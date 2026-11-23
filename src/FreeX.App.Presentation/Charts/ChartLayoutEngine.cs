@@ -3181,8 +3181,8 @@ public static class ChartLayoutEngine
 
         // Collect all values to find min/max for the gradient.
         var rawCells = new List<(int SeriesIdx, int CatIdx, double Value)>(seriesCount * categoryCount);
-        var minValue = 0.0;
-        var maxValue = 0.0;
+        var minValue = double.PositiveInfinity;
+        var maxValue = double.NegativeInfinity;
 
         for (var si = 0; si < seriesCount; si++)
         {
@@ -3191,51 +3191,130 @@ public static class ChartLayoutEngine
             {
                 if (s.Values[ci] is not { } v)
                     continue;
-                if (rawCells.Count == 0)
-                {
-                    minValue = v;
-                    maxValue = v;
-                }
-                else
-                {
-                    if (v < minValue) minValue = v;
-                    if (v > maxValue) maxValue = v;
-                }
+                minValue = Math.Min(minValue, v);
+                maxValue = Math.Max(maxValue, v);
                 rawCells.Add((si, ci, v));
             }
         }
 
-        // Build pixel-space grid: columns = categories, rows = series.
+        if (rawCells.Count == 0)
+            minValue = maxValue = 0;
+        else if (chart.Type == ChartType.ThreeDSurface && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+                 rawCells.Count < request.Series.Sum(series => series.Values.Count))
+        {
+            minValue = Math.Min(minValue, 0);
+            maxValue = Math.Max(maxValue, 0);
+        }
+
+        var isThreeDimensional = chart.Type == ChartType.ThreeDSurface;
+        var surfaceValueAxisScale = isThreeDimensional
+            ? SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart)
+            : null;
+
+        // Build pixel-space grid: columns = categories, rows = series. Three-D Surface instead
+        // uses the same matrix as a depth-sorted, obliquely projected mesh.
         var plotRect = plot.ToRect();
         var cellW = plotRect.Width  / categoryCount;
         var cellH = plotRect.Height / seriesCount;
 
         var surfaceCells = new List<SurfaceCell>(rawCells.Count);
-        foreach (var (si, ci, value) in rawCells)
+        if (!isThreeDimensional)
         {
-            var left = plotRect.Left + ci * cellW;
-            var top  = plotRect.Top  + si * cellH;
-            var rect = new LayoutRect(left, top, cellW, cellH);
-            var fill = GetSurfaceCellColor(value, minValue, maxValue);
-            surfaceCells.Add(new SurfaceCell(si, ci, value, rect, fill));
+            foreach (var (si, ci, value) in rawCells)
+            {
+                var left = plotRect.Left + ci * cellW;
+                var top  = plotRect.Top  + si * cellH;
+                var rect = new LayoutRect(left, top, cellW, cellH);
+                var fill = GetSurfaceCellColor(value, minValue, maxValue);
+                surfaceCells.Add(new SurfaceCell(si, ci, value, rect, fill));
+            }
         }
+
+        var matrix = request.Series
+            .Select(s => (IReadOnlyList<double?>)s.Values)
+            .ToList();
+        IReadOnlyList<SurfaceFacet> surfaceFacets = isThreeDimensional
+            ? SurfaceMeshPlanner.Build(
+                matrix,
+                chart.BlankDisplayMode,
+                surfaceValueAxisScale!.Minimum,
+                surfaceValueAxisScale.Maximum,
+                chart.ThreeDView)
+            : [];
+        IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceDepthAxisLabels = isThreeDimensional && seriesCount > 1
+            ? Enumerable.Range(0, seriesCount)
+                .Select(seriesIndex => new ProjectedSurfaceAxisLabel(
+                    request.Series[seriesIndex].Name ?? $"Series {seriesIndex + 1}",
+                    SurfaceMeshPlanner.ProjectDepthAxisLabel(
+                        seriesIndex / (double)(seriesCount - 1),
+                        chart.ThreeDView)))
+                .ToArray()
+            : [];
 
         // Axis ticks: category axis (X) and series/y axis.
         var catTicks = new List<AxisTick>(categoryCount);
+        var surfaceCategoryAxisLabels = new List<ProjectedSurfaceAxisLabel>(isThreeDimensional ? categoryCount : 0);
         for (var ci = 0; ci < categoryCount; ci++)
         {
             var label = ci < request.Categories.Count ? request.Categories[ci] : $"{ci + 1}";
-            var x = plotRect.Left + (ci + 0.5) * cellW;
+            if (isThreeDimensional)
+            {
+                var category = categoryCount > 1 ? ci / (double)(categoryCount - 1) : 0.5;
+                surfaceCategoryAxisLabels.Add(new ProjectedSurfaceAxisLabel(
+                    label,
+                    SurfaceMeshPlanner.ProjectCategoryAxisLabel(category, chart.ThreeDView)));
+                label = string.Empty;
+            }
+            var x = isThreeDimensional
+                ? plotRect.Left + ci / (double)Math.Max(1, categoryCount - 1) * plotRect.Width * 0.82
+                : plotRect.Left + (ci + 0.5) * cellW;
             catTicks.Add(new AxisTick(ci, x, label));
         }
 
         var serTicks = new List<AxisTick>(seriesCount);
+        var surfaceValueAxisLabels = new List<ProjectedSurfaceAxisLabel>();
+        var surfaceValueTickHeights = new List<double>();
         for (var si = 0; si < seriesCount; si++)
         {
-            var label = request.Series[si].Name ?? $"S{si + 1}";
-            var y = plotRect.Top + (si + 0.5) * cellH;
-            serTicks.Add(new AxisTick(si, y, label));
+            if (!isThreeDimensional)
+            {
+                var label = request.Series[si].Name ?? $"S{si + 1}";
+                var y = plotRect.Top + (si + 0.5) * cellH;
+                serTicks.Add(new AxisTick(si, y, label));
+            }
         }
+
+        if (isThreeDimensional)
+        {
+            foreach (var value in surfaceValueAxisScale!.GetMajorTickValues())
+            {
+                var fraction = surfaceValueAxisScale.Maximum == surfaceValueAxisScale.Minimum
+                    ? 0.5
+                    : (value - surfaceValueAxisScale.Minimum) / (surfaceValueAxisScale.Maximum - surfaceValueAxisScale.Minimum);
+                fraction = Math.Clamp(fraction, 0, 1);
+                var label = !string.IsNullOrEmpty(chart.YAxisNumberFormatCode)
+                    ? NumberFormatter.Format(new NumberValue(value), chart.YAxisNumberFormatCode)
+                    : ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, value);
+                surfaceValueTickHeights.Add(fraction);
+                surfaceValueAxisLabels.Add(new ProjectedSurfaceAxisLabel(
+                    label,
+                    SurfaceMeshPlanner.ProjectValueAxisLabel(fraction, chart.ThreeDView)));
+                serTicks.Add(new AxisTick(value, plotRect.Bottom - fraction * plotRect.Height, string.Empty));
+            }
+        }
+
+        IReadOnlyList<SurfaceLineSegment> surfaceCategoryGridLines = isThreeDimensional
+            ? SurfaceMeshPlanner.BuildCategoryGridLines(categoryCount, chart)
+            : [];
+        IReadOnlyList<SurfaceLineSegment> surfaceValueGridLines = isThreeDimensional
+            ? SurfaceMeshPlanner.BuildValueGridLines(surfaceValueTickHeights, chart)
+            : [];
+        IReadOnlyList<SurfaceLineSegment> surfaceAxisLines = isThreeDimensional
+            ? SurfaceMeshPlanner.BuildAxisFrame(chart.ThreeDView)
+            : [];
+        IReadOnlyList<SurfaceWall> surfaceWalls = isThreeDimensional
+            ? SurfaceMeshPlanner.BuildWalls(chart.ThreeDView)
+            : [];
 
         var categoryAxis = new AxisLayout
         {
@@ -3249,7 +3328,9 @@ public static class ChartLayoutEngine
             Side = AxisSide.Left,
             LinePosition = plotRect.Left,
             Ticks = serTicks,
-            Scale = AxisScale.CreateIndexAxis(0, seriesCount, plot, AxisSide.Left),
+            Scale = isThreeDimensional
+                ? surfaceValueAxisScale!
+                : AxisScale.CreateIndexAxis(0, seriesCount, plot, AxisSide.Left),
         };
 
         var seriesLayout = new SeriesLayout
@@ -3257,6 +3338,7 @@ public static class ChartLayoutEngine
             SeriesIndex = 0,
             Kind = SeriesGeometryKind.SurfaceCells,
             SurfaceCells = surfaceCells,
+            SurfaceFacets = surfaceFacets,
         };
 
         return new ChartLayout
@@ -3265,6 +3347,13 @@ public static class ChartLayoutEngine
             PlotArea = plotRect,
             CategoryAxis = categoryAxis,
             ValueAxis = seriesAxis,
+            SurfaceDepthAxisLabels = surfaceDepthAxisLabels,
+            SurfaceCategoryAxisLabels = surfaceCategoryAxisLabels,
+            SurfaceValueAxisLabels = surfaceValueAxisLabels,
+            SurfaceCategoryGridLines = surfaceCategoryGridLines,
+            SurfaceValueGridLines = surfaceValueGridLines,
+            SurfaceAxisLines = surfaceAxisLines,
+            SurfaceWalls = surfaceWalls,
             Series = [seriesLayout],
             Legend = legend,
         };

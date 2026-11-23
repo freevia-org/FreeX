@@ -526,13 +526,13 @@ public static class ChartElementMapPlanner
         for (var i = layout.Series.Count - 1; i >= 0; i--)
         {
             var series = layout.Series[i];
-            var shapes = BuildSeriesShapes(series);
+            var shapes = BuildSeriesShapes(series, layout.PlotArea);
             if (shapes.Count > 0)
                 regions.Add(new ChartElementRegion(ChartElementRef.ForSeries(series.SeriesIndex), shapes));
         }
     }
 
-    private static List<ChartHitShape> BuildSeriesShapes(SeriesLayout series)
+    private static List<ChartHitShape> BuildSeriesShapes(SeriesLayout series, LayoutRect plotArea)
     {
         var shapes = new List<ChartHitShape>();
 
@@ -544,6 +544,17 @@ public static class ChartElementMapPlanner
 
         foreach (var cell in series.SurfaceCells)
             shapes.Add(new RectHitShape(cell.Rect));
+
+        foreach (var facet in series.SurfaceFacets)
+        {
+            shapes.Add(new PolygonHitShape(
+            [
+                Project(facet.A),
+                Project(facet.B),
+                Project(facet.C),
+                Project(facet.D),
+            ]));
+        }
 
         if (series.Bubbles.Count > 0)
         {
@@ -582,6 +593,10 @@ public static class ChartElementMapPlanner
         }
 
         return shapes;
+
+        LayoutPoint Project(LayoutPoint point) => new(
+            plotArea.Left + point.X * plotArea.Width,
+            plotArea.Top + point.Y * plotArea.Height);
     }
 
     private static PolygonHitShape BuildAreaPolygon(SeriesLayout series, List<LayoutPoint> top)
