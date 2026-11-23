@@ -40,7 +40,7 @@ public sealed class SurfaceLayoutTests
     }
 
     [Fact]
-    public void ThreeDSurface_ProducesHeatmapCells_SameAsRegularSurface()
+    public void ThreeDSurface_ProducesProjectedMesh_InsteadOfHeatmapCells()
     {
         var request = Request(
             Chart(ChartType.ThreeDSurface),
@@ -53,7 +53,8 @@ public sealed class SurfaceLayoutTests
         var layout = ChartLayoutEngine.Layout(request);
 
         layout.Series[0].Kind.Should().Be(SeriesGeometryKind.SurfaceCells);
-        layout.Series[0].SurfaceCells.Should().HaveCount(4, "2 series × 2 categories");
+        layout.Series[0].SurfaceCells.Should().BeEmpty("3-D surfaces are rendered as projected facets");
+        layout.Series[0].SurfaceFacets.Should().HaveCount(1, "2 series × 2 categories form one mesh cell");
     }
 
     // ── Color gradient ───────────────────────────────────────────────────────
