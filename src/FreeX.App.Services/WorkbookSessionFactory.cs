@@ -37,6 +37,7 @@ public sealed class WorkbookSessionFactory
         ArgumentNullException.ThrowIfNull(viewportService);
         ArgumentNullException.ThrowIfNull(adapters);
         ArgumentNullException.ThrowIfNull(documentState);
+        WorkbookFactory.ApplyDefaultNewSheetPaperSize(source.Workbook);
 
         return new WorkbookSession(
             source,
@@ -60,6 +61,7 @@ public sealed class WorkbookSessionFactory
         IViewportService? viewportService = null)
     {
         ArgumentNullException.ThrowIfNull(source);
+        WorkbookFactory.ApplyDefaultNewSheetPaperSize(source.Workbook);
 
         var adapterCatalog = (adapters ?? WorkbookFileAdapterCatalog.CreateDefaultAdapters()).ToList();
         var workbook = source.Workbook;

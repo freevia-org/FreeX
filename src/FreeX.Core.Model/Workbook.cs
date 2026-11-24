@@ -120,6 +120,12 @@ public sealed class Workbook
     public string Name { get; set; }
 
     /// <summary>
+    /// Paper size assigned to worksheets inserted into this workbook. Hosts may set this from the
+    /// active printer before a user creates a sheet; the default remains A4 for headless use.
+    /// </summary>
+    public WorksheetPaperSize DefaultNewSheetPaperSize { get; set; } = WorksheetPaperSize.A4;
+
+    /// <summary>
     /// Full on-disk path of the workbook's last saved or opened location, or <see langword="null"/>
     /// when the workbook has never been saved (a brand-new, in-memory-only workbook). Consumed by
     /// <c>CELL("filename")</c> to reproduce Excel's "drive:\path\[filename]sheetname" result. The
@@ -614,7 +620,7 @@ public sealed class Workbook
     public Sheet AddSheet(string name)
     {
         EnsureCanUseSheetName(name);
-        var sheet = new Sheet(SheetId.New(), name);
+        var sheet = CreateNewSheet(name);
         _sheets.Add(sheet);
         _sheetById[sheet.Id] = sheet;
         RegisterSheetName(sheet);
@@ -625,10 +631,20 @@ public sealed class Workbook
     public Sheet InsertSheet(int index, string name)
     {
         EnsureCanUseSheetName(name);
-        var sheet = new Sheet(SheetId.New(), name);
+        var sheet = CreateNewSheet(name);
         _sheets.Insert(index, sheet);
         _sheetById[sheet.Id] = sheet;
         RegisterSheetName(sheet);
+        return sheet;
+    }
+
+    private Sheet CreateNewSheet(string name)
+    {
+        var sheet = new Sheet(SheetId.New(), name)
+        {
+            PaperSize = DefaultNewSheetPaperSize,
+            PaperSizeCode = PaperSizeCodes.GetCode(DefaultNewSheetPaperSize),
+        };
         return sheet;
     }
 

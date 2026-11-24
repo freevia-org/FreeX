@@ -1,4 +1,5 @@
 using FreeX.Core.Model;
+using Free.Shared.AppServices.Windows;
 
 namespace FreeX.App.Services;
 
@@ -25,6 +26,7 @@ public static class WorkbookFactory
         defaultStyle.FontScheme = CellFontScheme.None;
 
         var workbook = new Workbook(NormalizeWorkbookName(options.Name), defaultStyle);
+        ApplyDefaultNewSheetPaperSize(workbook);
         var sheetCount = NormalizeDefaultSheetCount(options.DefaultSheetCount);
         for (var sheetIndex = 1; sheetIndex <= sheetCount; sheetIndex++)
             workbook.AddSheet($"Sheet{sheetIndex}");
@@ -60,6 +62,17 @@ public static class WorkbookFactory
 
     public static int NormalizeDefaultSheetCount(int sheetCount) =>
         WorkbookCreationDefaults.NormalizeSheetCount(sheetCount);
+
+    internal static void ApplyDefaultNewSheetPaperSize(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+
+        var paperCode = WindowsDefaultPaperSize.TryGetDefaultPaperSizeCode();
+        workbook.DefaultNewSheetPaperSize = paperCode is { } code &&
+            PaperSizeCodes.TryGetEnum(code, out var paperSize)
+                ? paperSize
+                : WorksheetPaperSize.A4;
+    }
 
     public static string NormalizeUserName(string? userName) =>
         WorkbookCreationDefaults.NormalizeUserName(userName);

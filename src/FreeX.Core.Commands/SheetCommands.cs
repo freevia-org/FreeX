@@ -50,7 +50,11 @@ public sealed class AddSheetCommand : IWorkbookCommand, IWholeWorkbookRecalcComm
             // the re-created sheet a DIFFERENT id than the first Apply produced — breaking any
             // later redo-stack command that captured the original id. Re-create with the SAME
             // id captured below instead, via the "reinsert an existing sheet instance" overload.
-            sheet = new Sheet(existingId, _name);
+            sheet = new Sheet(existingId, _name)
+            {
+                PaperSize = ctx.Workbook.DefaultNewSheetPaperSize,
+                PaperSizeCode = PaperSizeCodes.GetCode(ctx.Workbook.DefaultNewSheetPaperSize),
+            };
             ctx.Workbook.InsertSheet(targetIndex, sheet);
         }
         else
