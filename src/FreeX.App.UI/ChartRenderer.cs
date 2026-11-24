@@ -327,7 +327,7 @@ public static partial class ChartRenderer
             return stockModel;
         }
 
-        if (chart.Type is ChartType.Surface or ChartType.ThreeDSurface)
+        if (chart.Type is ChartType.Surface or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe)
         {
             var surfaceModel = BuildSurfaceModel(chart, model, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, theme);
             AddChartDataTableAnnotations(surfaceModel, chart, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, theme);

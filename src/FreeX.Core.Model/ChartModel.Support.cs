@@ -32,7 +32,8 @@ public enum ChartType
     ThreeDBar,
     ThreeDArea,
     ThreeDLine,
-    ThreeDSurface
+    ThreeDSurface,
+    ThreeDSurfaceWireframe
 }
 
 // R62-io-chart-legend-datalabels-6-2: TopRight added (at the end, preserving the existing members'

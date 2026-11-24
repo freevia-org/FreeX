@@ -119,7 +119,7 @@ internal static partial class XlsxChartXmlWriter
                 RotationY = 20,
                 RightAngleAxes = true
             },
-            ChartType.ThreeDLine or ChartType.ThreeDArea or ChartType.ThreeDSurface => new Chart3DViewModel
+            ChartType.ThreeDLine or ChartType.ThreeDArea or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe => new Chart3DViewModel
             {
                 RotationX = 15,
                 RotationY = 20,
@@ -169,6 +169,7 @@ internal static partial class XlsxChartXmlWriter
             or ChartType.ThreeDArea
             or ChartType.ThreeDPie
             or ChartType.ThreeDSurface
+            or ChartType.ThreeDSurfaceWireframe
                 ? new XElement(chartNs + elementName,
                     new XElement(chartNs + "thickness", new XAttribute("val", "0")),
                     new XElement(chartNs + "spPr",

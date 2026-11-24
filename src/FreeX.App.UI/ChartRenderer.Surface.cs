@@ -62,14 +62,14 @@ public static partial class ChartRenderer
 
         if (surfaceValues.Count == 0)
             minValue = maxValue = 0;
-        else if (chart.Type == ChartType.ThreeDSurface && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+        else if ((chart.Type is ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe) && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
                  surfaceValues.Count < surfaceValueCapacity)
         {
             minValue = Math.Min(minValue, 0);
             maxValue = Math.Max(maxValue, 0);
         }
 
-        if (chart.Type == ChartType.ThreeDSurface)
+        if (chart.Type is ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe)
         {
             var meshRows = Enumerable.Range(0, categoryCount)
                 .Select(categoryIndex => (IReadOnlyList<double?>)valuesBySeries
@@ -77,7 +77,8 @@ public static partial class ChartRenderer
                     .ToArray())
                 .ToArray();
             AddThreeDSurfaceMesh(model, chart, meshRows, categories, seriesNames, minValue, maxValue, theme);
-            AddThreeDSurfaceColorLegend(model, chart, valueScale: SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart));
+            if (chart.Type == ChartType.ThreeDSurface)
+                AddThreeDSurfaceColorLegend(model, chart, valueScale: SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart));
             return model;
         }
 
@@ -206,26 +207,37 @@ public static partial class ChartRenderer
         foreach (var segment in SurfaceMeshPlanner.BuildValueGridLines(valueTickHeights, chart))
             AddSurfaceLine(segment, ToOxyColor(chart.YAxisMajorGridlineColor) ?? OxyColor.FromRgb(0xDC, 0xDC, 0xDC), chart.YAxisGridlineThickness, OxyPlot.Annotations.AnnotationLayer.BelowSeries);
 
-        foreach (var facet in SurfaceMeshPlanner.Build(
-                     values,
-                     chart.BlankDisplayMode,
-                     axisMinimum,
-                     axisMaximum,
-                     chart.ThreeDView,
-                     SurfaceColorScalePlanner.GetBandStep(valueScale),
-                     chart))
+        IReadOnlyList<SurfaceLineSegment> surfaceLines = chart.Type == ChartType.ThreeDSurfaceWireframe
+            ? SurfaceMeshPlanner.BuildWireframeLines(values, chart.BlankDisplayMode, axisMinimum, axisMaximum, chart.ThreeDView)
+            : [];
+        if (chart.Type == ChartType.ThreeDSurfaceWireframe)
         {
-            var fill = ToOxyColor(facet.FillColor) ?? OxyColors.Transparent;
-            var polygon = new OxyPlot.Annotations.PolygonAnnotation
+            foreach (var segment in surfaceLines)
+                AddSurfaceLine(segment, OxyColor.FromRgb(0x59, 0x59, 0x59), 1, OxyPlot.Annotations.AnnotationLayer.BelowSeries);
+        }
+        else
+        {
+            foreach (var facet in SurfaceMeshPlanner.Build(
+                         values,
+                         chart.BlankDisplayMode,
+                         axisMinimum,
+                         axisMaximum,
+                         chart.ThreeDView,
+                         SurfaceColorScalePlanner.GetBandStep(valueScale),
+                         chart))
             {
-                Fill = fill,
-                Stroke = OxyColors.Transparent,
-                StrokeThickness = 0,
-                Layer = OxyPlot.Annotations.AnnotationLayer.BelowSeries,
-            };
-            foreach (var point in facet.Vertices)
-                polygon.Points.Add(new DataPoint(point.X, point.Y));
-            model.Annotations.Add(polygon);
+                var fill = ToOxyColor(facet.FillColor) ?? OxyColors.Transparent;
+                var polygon = new OxyPlot.Annotations.PolygonAnnotation
+                {
+                    Fill = fill,
+                    Stroke = OxyColors.Transparent,
+                    StrokeThickness = 0,
+                    Layer = OxyPlot.Annotations.AnnotationLayer.BelowSeries,
+                };
+                foreach (var point in facet.Vertices)
+                    polygon.Points.Add(new DataPoint(point.X, point.Y));
+                model.Annotations.Add(polygon);
+            }
         }
 
         foreach (var segment in SurfaceMeshPlanner.BuildAxisFrame(chart.ThreeDView))

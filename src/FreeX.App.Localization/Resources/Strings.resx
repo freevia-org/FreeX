@@ -19481,6 +19481,9 @@ and {0} more.</value>
   <data name="ChartType_ThreeDSurface" xml:space="preserve">
     <value>3D Surface</value>
   </data>
+  <data name="ChartType_ThreeDSurfaceWireframe" xml:space="preserve">
+    <value>Wireframe 3D Surface</value>
+  </data>
   <data name="MainWindow_TooltipTitle_AddWatch" xml:space="preserve">
     <value>Add Watch</value>
   </data>

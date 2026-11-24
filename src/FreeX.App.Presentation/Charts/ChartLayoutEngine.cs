@@ -113,7 +113,8 @@ public static class ChartLayoutEngine
             or ChartType.Treemap
             or ChartType.Sunburst
             or ChartType.Surface
-            or ChartType.ThreeDSurface;
+            or ChartType.ThreeDSurface
+            or ChartType.ThreeDSurfaceWireframe;
 
     /// <summary>
     /// Lays out <paramref name="request"/> into a <see cref="ChartLayout"/>. Throws
@@ -192,7 +193,7 @@ public static class ChartLayoutEngine
             ChartType.BoxAndWhisker => LayoutBoxAndWhisker(request),
             ChartType.Treemap => LayoutTreemap(request),
             ChartType.Sunburst => LayoutSunburst(request),
-            ChartType.Surface or ChartType.ThreeDSurface => LayoutSurface(request),
+            ChartType.Surface or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe => LayoutSurface(request),
             _ => LayoutColumnLineArea(request),
         };
     }
@@ -3164,7 +3165,8 @@ public static class ChartLayoutEngine
     private static ChartLayout LayoutSurface(ChartLayoutRequest request)
     {
         var chart = request.Chart;
-        var isThreeDimensional = chart.Type == ChartType.ThreeDSurface;
+        var isWireframe = chart.Type == ChartType.ThreeDSurfaceWireframe;
+        var isThreeDimensional = chart.Type is ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe;
         PlotRect plot;
         LegendLayout legend;
         if (isThreeDimensional)
@@ -3210,7 +3212,7 @@ public static class ChartLayoutEngine
 
         if (rawCells.Count == 0)
             minValue = maxValue = 0;
-        else if (chart.Type == ChartType.ThreeDSurface && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+        else if (isThreeDimensional && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
                  rawCells.Count < request.Series.Sum(series => series.Values.Count))
         {
             minValue = Math.Min(minValue, 0);
@@ -3243,12 +3245,15 @@ public static class ChartLayoutEngine
         var surfaceColorLegend = SurfaceColorLegendLayout.None;
         if (isThreeDimensional)
         {
-            var bands = SurfaceColorScalePlanner.BuildBands(surfaceValueAxisScale!, chart);
-            surfaceColorLegend = SurfaceColorLegendLayoutBuilder.Build(request, bands, ref plot);
-            surfaceColorLegend = SurfaceColorLegendLayoutBuilder.ApplyManualLayout(request, surfaceColorLegend, ref plot);
-            plotRect = plot.ToRect();
-            cellW = plotRect.Width / categoryCount;
-            cellH = plotRect.Height / seriesCount;
+            if (!isWireframe)
+            {
+                var bands = SurfaceColorScalePlanner.BuildBands(surfaceValueAxisScale!, chart);
+                surfaceColorLegend = SurfaceColorLegendLayoutBuilder.Build(request, bands, ref plot);
+                surfaceColorLegend = SurfaceColorLegendLayoutBuilder.ApplyManualLayout(request, surfaceColorLegend, ref plot);
+                plotRect = plot.ToRect();
+                cellW = plotRect.Width / categoryCount;
+                cellH = plotRect.Height / seriesCount;
+            }
         }
 
         var matrix = isThreeDimensional
@@ -3258,7 +3263,7 @@ public static class ChartLayoutEngine
                     .ToArray())
                 .ToList()
             : request.Series.Select(s => (IReadOnlyList<double?>)s.Values).ToList();
-        IReadOnlyList<SurfaceFacet> surfaceFacets = isThreeDimensional
+        IReadOnlyList<SurfaceFacet> surfaceFacets = isThreeDimensional && !isWireframe
             ? SurfaceMeshPlanner.Build(
                 matrix,
                 chart.BlankDisplayMode,
@@ -3267,6 +3272,14 @@ public static class ChartLayoutEngine
                 chart.ThreeDView,
                 SurfaceColorScalePlanner.GetBandStep(surfaceValueAxisScale),
                 chart)
+            : [];
+        IReadOnlyList<SurfaceLineSegment> surfaceWireframeLines = isWireframe
+            ? SurfaceMeshPlanner.BuildWireframeLines(
+                matrix,
+                chart.BlankDisplayMode,
+                surfaceValueAxisScale!.Minimum,
+                surfaceValueAxisScale.Maximum,
+                chart.ThreeDView)
             : [];
         IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceSeriesAxisLabels = isThreeDimensional && seriesCount > 0
             ? Enumerable.Range(0, seriesCount)
@@ -3366,6 +3379,7 @@ public static class ChartLayoutEngine
             Kind = SeriesGeometryKind.SurfaceCells,
             SurfaceCells = surfaceCells,
             SurfaceFacets = surfaceFacets,
+            SurfaceWireframeLines = surfaceWireframeLines,
         };
 
         return new ChartLayout

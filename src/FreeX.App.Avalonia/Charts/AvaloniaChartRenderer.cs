@@ -120,7 +120,7 @@ public sealed class AvaloniaChartRenderer
         if (!isPie)
             AddPlotBackground(canvas, layout.PlotArea);
 
-        var isThreeDSurface = layout.Type == ModelChartType.ThreeDSurface;
+        var isThreeDSurface = layout.Type is ModelChartType.ThreeDSurface or ModelChartType.ThreeDSurfaceWireframe;
         if (isThreeDSurface)
         {
             RenderSurfaceWalls(canvas, layout);
@@ -2119,6 +2119,8 @@ public sealed class AvaloniaChartRenderer
             Canvas.SetTop(rect, cell.Rect.Top);
             canvas.Children.Add(rect);
         }
+
+        AddSurfaceLines(canvas, series.SurfaceWireframeLines, plotArea, AxisBrush, 1);
     }
 
     // ── Data labels ───────────────────────────────────────────────────────────

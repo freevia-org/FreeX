@@ -16,6 +16,7 @@ public static partial class XlsxChartPartReader
             var chartType = element.Name.LocalName switch
             {
                 "surfaceChart" => ChartType.Surface,
+                "surface3DChart" when IsWireframeSurface(element) => ChartType.ThreeDSurfaceWireframe,
                 "surface3DChart" => ChartType.ThreeDSurface,
                 "treemapChart" => ChartType.Treemap,
                 "sunburstChart" => ChartType.Sunburst,
@@ -42,6 +43,12 @@ public static partial class XlsxChartPartReader
 
         var mapChart = FindMapChartElement(plotArea);
         return mapChart is null ? null : (mapChart, ChartType.Map);
+    }
+
+    private static bool IsWireframeSurface(XElement surfaceChart)
+    {
+        var value = surfaceChart.Element(surfaceChart.Name.Namespace + "wireframe")?.Attribute("val")?.Value;
+        return value is "1" or "true" or "on";
     }
 
     private static XElement? FindPrimaryChartExSeries(IEnumerable<XElement> chartExSeries, out bool hasParetoLine)

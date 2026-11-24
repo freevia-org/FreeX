@@ -270,6 +270,9 @@ public sealed record SeriesLayout
     /// <summary>Projected, depth-sorted quadrilateral facets for a 3-D surface series.</summary>
     public IReadOnlyList<SurfaceFacet> SurfaceFacets { get; init; } = [];
 
+    /// <summary>Projected grid lines for a wireframe 3-D surface series.</summary>
+    public IReadOnlyList<SurfaceLineSegment> SurfaceWireframeLines { get; init; } = [];
+
     /// <summary>
     /// The trendline overlay for this series, when the chart requests one and the fit is defined;
     /// otherwise null. Additive: existing series have no trendline.

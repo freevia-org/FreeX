@@ -214,42 +214,96 @@ public static class SurfaceMeshPlanner
             return result;
         }
 
-        static void InterpolateBlanks(double?[,] data, int rows, int columns)
+    }
+
+    /// <summary>Builds the unfilled grid edges used by Excel's wireframe 3-D surface subtype.</summary>
+    public static IReadOnlyList<SurfaceLineSegment> BuildWireframeLines(
+        IReadOnlyList<IReadOnlyList<double?>> values,
+        ChartBlankDisplayMode blankDisplayMode,
+        double? axisMinimum,
+        double? axisMaximum,
+        Chart3DViewModel? view = null)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var rowCount = values.Count;
+        var columnCount = rowCount == 0 ? 0 : values.Max(row => row.Count);
+        if (rowCount < 2 || columnCount < 2)
+            return [];
+
+        var matrix = new double?[rowCount, columnCount];
+        for (var row = 0; row < rowCount; row++)
+        for (var column = 0; column < values[row].Count; column++)
         {
-            for (var row = 0; row < rows; row++)
-                InterpolateLine(columns, column => data[row, column], (column, value) => data[row, column] = value);
-            for (var column = 0; column < columns; column++)
-                InterpolateLine(rows, row => data[row, column], (row, value) => data[row, column] = value);
+            if (values[row][column] is { } value && double.IsFinite(value))
+                matrix[row, column] = value;
         }
 
-        static void InterpolateLine(int count, Func<int, double?> read, Action<int, double> write)
+        if (blankDisplayMode == ChartBlankDisplayMode.Zero)
         {
-            var left = 0;
-            while (left < count - 1)
-            {
-                while (left < count && read(left) is null)
-                    left++;
-                if (left >= count - 1)
-                    break;
-
-                var right = left + 1;
-                while (right < count && read(right) is null)
-                    right++;
-                if (right < count)
-                {
-                    var start = read(left)!.Value;
-                    var end = read(right)!.Value;
-                    for (var index = left + 1; index < right; index++)
-                    {
-                        var fraction = (index - left) / (double)(right - left);
-                        write(index, start + (end - start) * fraction);
-                    }
-                }
-
-                left = right;
-            }
+            for (var row = 0; row < rowCount; row++)
+            for (var column = 0; column < columnCount; column++)
+                matrix[row, column] ??= 0;
+        }
+        else if (blankDisplayMode == ChartBlankDisplayMode.Span)
+        {
+            InterpolateBlanks(matrix, rowCount, columnCount);
         }
 
+        var minimum = double.PositiveInfinity;
+        var maximum = double.NegativeInfinity;
+        for (var row = 0; row < rowCount; row++)
+        for (var column = 0; column < columnCount; column++)
+        {
+            if (matrix[row, column] is not { } value)
+                continue;
+            minimum = Math.Min(minimum, value);
+            maximum = Math.Max(maximum, value);
+        }
+        if (!double.IsFinite(minimum) || !double.IsFinite(maximum))
+            return [];
+
+        var projectionMinimum = axisMinimum is { } requestedMinimum && double.IsFinite(requestedMinimum)
+            ? requestedMinimum
+            : minimum;
+        var projectionMaximum = axisMaximum is { } requestedMaximum && double.IsFinite(requestedMaximum)
+            ? requestedMaximum
+            : maximum;
+        if (projectionMinimum >= projectionMaximum)
+        {
+            projectionMinimum = minimum;
+            projectionMaximum = maximum;
+        }
+
+        var lines = new List<SurfaceLineSegment>(rowCount * (columnCount - 1) + (rowCount - 1) * columnCount);
+        for (var row = rowCount - 1; row >= 0; row--)
+        for (var column = 0; column < columnCount; column++)
+        {
+            if (matrix[row, column] is not { } current)
+                continue;
+
+            var point = ProjectValue(row, column, current);
+            if (column + 1 < columnCount && matrix[row, column + 1] is { } nextSeries)
+                lines.Add(new SurfaceLineSegment(point, ProjectValue(row, column + 1, nextSeries)));
+            if (row + 1 < rowCount && matrix[row + 1, column] is { } nextDepth)
+                lines.Add(new SurfaceLineSegment(point, ProjectValue(row + 1, column, nextDepth)));
+        }
+        return lines;
+
+        LayoutPoint ProjectValue(int row, int column, double value)
+        {
+            var height = projectionMaximum == projectionMinimum
+                ? 0.5
+                : double.IsFinite(projectionMaximum - projectionMinimum)
+                    ? (value - projectionMinimum) / (projectionMaximum - projectionMinimum)
+                    : (value * 0.5 - projectionMinimum * 0.5) / (projectionMaximum * 0.5 - projectionMinimum * 0.5);
+            if (!double.IsFinite(height))
+                height = 0.5;
+            return ProjectNormalized(
+                column / (double)(columnCount - 1),
+                row / (double)(rowCount - 1),
+                Math.Clamp(height, 0, 1),
+                view);
+        }
     }
 
     /// <summary>Projects a normalized point: category is depth, series is the front horizontal axis.</summary>
@@ -307,6 +361,42 @@ public static class SurfaceMeshPlanner
             reverseOrder: chart.YAxisReverseOrder,
             includeZeroBaseline: false,
             exactDataRange: true);
+
+    private static void InterpolateBlanks(double?[,] data, int rows, int columns)
+    {
+        for (var row = 0; row < rows; row++)
+            InterpolateLine(columns, column => data[row, column], (column, value) => data[row, column] = value);
+        for (var column = 0; column < columns; column++)
+            InterpolateLine(rows, row => data[row, column], (row, value) => data[row, column] = value);
+    }
+
+    private static void InterpolateLine(int count, Func<int, double?> read, Action<int, double> write)
+    {
+        var left = 0;
+        while (left < count - 1)
+        {
+            while (left < count && read(left) is null)
+                left++;
+            if (left >= count - 1)
+                break;
+
+            var right = left + 1;
+            while (right < count && read(right) is null)
+                right++;
+            if (right < count)
+            {
+                var start = read(left)!.Value;
+                var end = read(right)!.Value;
+                for (var index = left + 1; index < right; index++)
+                {
+                    var fraction = (index - left) / (double)(right - left);
+                    write(index, start + (end - start) * fraction);
+                }
+            }
+
+            left = right;
+        }
+    }
 
     public static IReadOnlyList<SurfaceLineSegment> BuildAxisFrame(Chart3DViewModel? view)
     {

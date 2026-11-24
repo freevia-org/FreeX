@@ -51,7 +51,7 @@ public sealed class SetChart3DViewCommand : IWorkbookCommand
     }
 
     public static bool Supports(ChartType type) => type is
-        ChartType.ThreeDColumn or ChartType.ThreeDBar or ChartType.ThreeDSurface;
+        ChartType.ThreeDColumn or ChartType.ThreeDBar or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe;
 
     private static Chart3DViewModel Normalize(Chart3DViewModel view, ChartType type) => new()
     {
