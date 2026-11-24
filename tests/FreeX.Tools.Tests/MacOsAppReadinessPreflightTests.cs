@@ -807,7 +807,9 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("RecordFileAccessEvent(`\"workbook_file_access_scope`\", status, grantKind)");
         script.Should().Contain("[\"payloadRedacted\"] = string.IsNullOrWhiteSpace(grantKind) ? null : \"true\"");
         script.Should().Contain("_closeWorkbookMenuItem.Click += (_, _) => RunGuarded(() => ExecuteBackstageCommandWorkflowAsync(FreeXBackstageCommandId.Close));");
-        script.Should().Contain("_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)");
+        script.Should().Contain("_sessionFactory.CreateNew(");
+        script.Should().Contain("includeObjects: true,");
+        script.Should().Contain("DefaultWorksheetView: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView)))");
         script.Should().Contain("RefreshViewportSizeForZoom();");
         script.Should().Contain("private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e)");
         script.Should().Contain("private async Task<bool> ConfirmBeforeDestructiveWorkbookActionAsync(string title, string discardButtonText)");
@@ -815,7 +817,8 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("public WorkbookSession CreateNew(");
         script.Should().Contain("WorkbookFactory.Create(options)");
         script.Should().Contain("`\"Created new workbook.`\"");
-        script.Should().Contain("var result = _session.AddSheet(insertBeforeSheetId);");
+        script.Should().Contain("var result = _session.AddSheet(");
+        script.Should().Contain("_optionsRuntimeSession.LiveOptions.DefaultWorksheetView);");
         script.Should().Contain("var result = _session.RenameActiveSheet(newName);");
         script.Should().Contain("private async Task<string?> ShowRenameSheetDialogAsync(string currentName)");
         script.Should().Contain("AutomationProperties.SetAutomationId(nameBox, `\"RenameSheetNameBox`\");");
@@ -879,7 +882,8 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("public WorkbookCellEditResult SetActiveSheetTabColor(CellColor? color)");
         script.Should().Contain("public WorkbookCellEditResult SetSelectedSheetTabColor(CellColor? color)");
         script.Should().Contain("new SetSheetTabColorCommand(selectedSheetIds[0], color)");
-        script.Should().Contain("public WorkbookCellEditResult AddSheet(SheetId? insertBeforeSheetId = null)");
+        script.Should().Contain("public WorkbookCellEditResult AddSheet(");
+        script.Should().Contain("WorksheetViewMode defaultViewMode = WorksheetViewMode.Normal)");
         script.Should().Contain("public WorkbookCellEditResult RenameActiveSheet(string? name)");
         script.Should().Contain("new RenameSheetCommand(ActiveSheet.Id, newName)");
         script.Should().Contain("ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id)");
@@ -2957,7 +2961,12 @@ public sealed class MacOsAppReadinessPreflightTests
                     var fileMenu = CreateNativeFileMenu();
                     NativeFileMenuItemId.NewWorkbook => _newWorkbookMenuItem,
                     NativeFileMenuItemId.CloseWorkbook => _closeWorkbookMenuItem,
-                    _sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true);
+                    _sessionFactory.CreateNew(
+                        viewportHeight,
+                        viewportWidth,
+                        includeObjects: true,
+                        options: new WorkbookCreationOptions(
+                            DefaultWorksheetView: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView)));
                     RefreshViewportSizeForZoom();
                     Closing += MainWindow_Closing;
                     UiText.Get("DirtyWorkbook_CloseWorkbookTitle"),
@@ -3041,7 +3050,9 @@ public sealed class MacOsAppReadinessPreflightTests
                     _showFormulasMenuItem.Click += (_, _) => ToggleShowFormulas();
                     [NativeMenuTopLevelId.View] = viewMenu,
                     [NativeMenuTopLevelId.Sheet] = sheetMenu,
-                    var result = _session.AddSheet(insertBeforeSheetId);
+                    var result = _session.AddSheet(
+                        insertBeforeSheetId,
+                        _optionsRuntimeSession.LiveOptions.DefaultWorksheetView);
                     var result = _session.RenameActiveSheet(newName);
                     ShowRenameSheetDialogAsync(currentName).ToString();
                     AutomationProperties.SetAutomationId(nameBox, "RenameSheetNameBox");
@@ -4503,7 +4514,9 @@ public sealed class MacOsAppReadinessPreflightTests
                 SelectSheet(range.Start.Sheet);
                 private SheetId? ResolveSheetIdByName(string sheetName)
                 */
-                public WorkbookCellEditResult AddSheet(SheetId? insertBeforeSheetId = null) =>
+                public WorkbookCellEditResult AddSheet(
+                    SheetId? insertBeforeSheetId = null,
+                    WorksheetViewMode defaultViewMode = WorksheetViewMode.Normal) =>
                     ExecuteRepeatableCommandPreservingSelection(() =>
                         new AddSheetCommand(
                             SheetTabListPlanner.GenerateUniqueSheetName(Workbook),
