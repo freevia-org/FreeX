@@ -20508,7 +20508,7 @@ and {0} more.</value>
     <value>Language</value>
   </data>
   <data name="Options_CategoryEaseOfAccess" xml:space="preserve">
-    <value>Ease of Access</value>
+    <value>Accessibility</value>
   </data>
   <data name="Options_CategoryAdvanced" xml:space="preserve">
     <value>Advanced</value>
