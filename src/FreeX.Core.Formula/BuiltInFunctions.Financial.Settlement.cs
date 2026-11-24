@@ -117,49 +117,31 @@ public static partial class BuiltInFunctions
         // (a settlement ahead of that date gives a negative amount); it never starts before issue.
         bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
         DateTime accrualStart = calcMethod ? sd : Max(sd, fi.AddMonths(-12 / freq));
-        // Basis 1 (Actual/Actual) must accrue over the bond's own quasi-coupon periods (Excel's documented
-        // ACCRINT = par*(rate/frequency)*Sum(Ai/NLi)), not a single calendar-year-split fraction over the
-        // whole span -- a leap day inside the span otherwise throws off an accrual that should land on an
-        // exact whole number of coupon periods (see R28-financial-functions-deep-2-3). This is only
-        // unambiguous for the common "regular" first coupon (first_interest exactly one period after
-        // issue); an irregular/odd first coupon needs the fuller odd-period sub-division Excel documents,
-        // which is out of scope here, so that case keeps the existing whole-span fraction -- as do bases
-        // 0/2/3/4, which use a fixed period length so the whole-span and summed-period fractions are
-        // algebraically identical (left untouched).
+        // For a regular first coupon, Excel's Actual/Actual ACCRINT uses the actual issue-to-first-coupon
+        // length as the normal period length across the accrued span. Recomputing each later coupon
+        // period's own length drifts across leap years (for example, a later semiannual period can be
+        // 184 days after a 182-day first period), unlike Excel. Odd first coupons retain the existing
+        // calendar-year fraction until their quasi-coupon subdivision is modeled separately. Bases
+        // 0/2/3/4 use fixed year denominators and remain unchanged.
         double dcf = basis == 1 && sd.AddMonths(12 / freq) == fi
-            ? AccrintActualActualCouponFraction(sd, accrualStart, sett, freq)
+            ? AccrintActualActualCouponFraction(sd, fi, accrualStart, sett, freq)
             : DayCountFraction(accrualStart, sett, basis);
         return NumberResult(par * rate * dcf);
     }
 
-    // Sum of Ai/NLi over the quasi-coupon periods (anchored at the issue date, each 12/frequency months
-    // long) that overlap [accrualStart, settlement], divided by frequency. Period boundaries are computed
-    // directly from the issue date via AddMonths(k * monthsPerPeriod) rather than iteratively from the
-    // previous boundary, so an end-of-month issue date (e.g. Aug 31) keeps landing on the matching
-    // end-of-month coupon date every period instead of drifting (Feb 29 + 6 months = Aug 29, not Aug 31,
-    // if re-added from the already-clamped date).
-    private static double AccrintActualActualCouponFraction(DateTime issue, DateTime accrualStart, DateTime settlement, int frequency)
+    // Excel keeps the actual day count of the first regular coupon as NLi for the whole accrued span.
+    private static double AccrintActualActualCouponFraction(
+        DateTime issue,
+        DateTime firstInterest,
+        DateTime accrualStart,
+        DateTime settlement,
+        int frequency)
     {
-        if (settlement <= accrualStart) return 0.0;
-        int months = 12 / frequency;
-        int k = 0;
-        while (issue.AddMonths((k + 1) * months) <= accrualStart) k++;
+        var normalPeriodDays = (firstInterest - issue).TotalDays;
+        if (normalPeriodDays <= 0)
+            return 0.0;
 
-        double periods = 0.0;
-        DateTime periodStart = issue.AddMonths(k * months);
-        while (periodStart < settlement)
-        {
-            DateTime periodEnd = issue.AddMonths((k + 1) * months);
-            DateTime segStart = periodStart > accrualStart ? periodStart : accrualStart;
-            DateTime segEnd = periodEnd < settlement ? periodEnd : settlement;
-            double normalLength = (periodEnd - periodStart).TotalDays;
-            if (segEnd > segStart && normalLength > 0)
-                periods += (segEnd - segStart).TotalDays / normalLength;
-            k++;
-            periodStart = periodEnd;
-        }
-
-        return periods / frequency;
+        return (settlement - accrualStart).TotalDays / normalPeriodDays / frequency;
     }
 
     private static ScalarValue Accrintm(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

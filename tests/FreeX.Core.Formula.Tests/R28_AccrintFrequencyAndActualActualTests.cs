@@ -9,14 +9,11 @@ namespace FreeX.Core.Formula.Tests;
 ///   (2-2) ACCRINT never validated frequency ∈ {1,2,4} (every sibling bond/coupon function
 ///         does), so a bogus frequency silently produced a plausible-looking number instead
 ///         of the #NUM! error Excel returns.
-///   (2-3) ACCRINT with basis=1 (Actual/Actual) computed a single calendar-year-split
-///         day-count fraction over the whole span instead of Excel's documented
-///         Sum(Ai/NLi) over the bond's own quasi-coupon periods, so a leap day inside the
-///         span threw off an accrual that should land on an exact whole number of coupon
-///         periods. The fix only applies the coupon-period fraction for the regular
-///         (non-odd) first-coupon case -- an odd first coupon (first_interest not exactly
-///         one period after issue, e.g. the existing R20 cross-year-boundary regression)
-///         keeps the pre-existing whole-span fraction unchanged.
+///   (2-3) ACCRINT with basis=1 (Actual/Actual) must use the first regular coupon's actual
+///         day count as the normal period length for the full accrued span. Counting each
+///         later coupon period as exactly one diverges from Excel across leap years. The
+///         current fix covers a regular first coupon; odd first-coupon subdivision remains
+///         a known parity boundary.
 /// </summary>
 public sealed class R28_AccrintFrequencyAndActualActualTests
 {
@@ -65,20 +62,16 @@ public sealed class R28_AccrintFrequencyAndActualActualTests
 
     // ── R28-financial-functions-deep-2-3: basis=1 coupon-period accrual ────────
 
-    [Fact]
-    public void Accrint_Basis1_RegularSemiannualSpan_AccruesExactWholeCouponPeriods()
+    [Theory]
+    [InlineData("ACCRINT(DATE(2015,8,31),DATE(2016,2,29),DATE(2016,8,31),0.08,1000,2,1,TRUE)", 80.4395604395604)]
+    [InlineData("ACCRINT(DATE(2020,1,15),DATE(2020,7,15),DATE(2020,10,15),0.05,1000,2,1,TRUE)", 37.6373626373626)]
+    [InlineData("ACCRINT(DATE(2020,1,15),DATE(2020,7,15),DATE(2021,1,15),0.05,1000,2,1,TRUE)", 50.2747252747253)]
+    public void Accrint_Basis1_RegularCouponSpan_MatchesExcelActualActual(string formula, double expected)
     {
-        // Semiannual bond, basis=1, issue 2015-08-31 -> first_interest 2016-02-29 (exactly one
-        // regular 6-month period later) -> settlement 2016-08-31 (exactly the next coupon date),
-        // spanning the 2016 leap day. Two full coupon periods have elapsed, so
-        // ACCRINT = par*(rate/frequency)*(1+1) = 1000*0.04*2 = 80 exactly.
-        double accrued = Calc("ACCRINT(DATE(2015,8,31),DATE(2016,2,29),DATE(2016,8,31),0.08,1000,2,1,TRUE)");
-
-        accrued.Should().BeApproximately(80.0, 1e-9);
-
-        // Guard against regressing to the pre-fix whole-span calendar-year-split fraction, which
-        // gave approximately 80.07 (off by the leap-day-boundary split error).
-        accrued.Should().NotBeApproximately(80.07, 0.01);
+        // Values were queried from Microsoft Excel desktop. Excel keeps the first regular coupon's
+        // actual day count as the normal length across later spans; counting each later coupon as
+        // exactly one drifts across leap years.
+        Calc(formula).Should().BeApproximately(expected, 1e-9);
     }
 
     [Fact]
