@@ -18102,7 +18102,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             ItemsSource = fontNameChoices,
             SelectedItem = Array.Find(fontNameChoices, n => string.Equals(n, currentFontName, StringComparison.OrdinalIgnoreCase)),
-            Height = 120,
+            Height = 132,
             MinWidth = 180,
             FontSize = 12,
             FontFamily = FormulaBarFontFamily,
@@ -18122,7 +18122,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             ItemsSource = fontSizeChoices,
             SelectedItem = Array.Find(fontSizeChoices, s => s == currentFontSize.ToString("0.##", CultureInfo.InvariantCulture)),
-            Height = 120,
+            Height = 132,
             MinWidth = 70,
             FontSize = 12,
             FontFamily = FormulaBarFontFamily,
@@ -18237,7 +18237,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var fontStyleList = new ListBox
         {
             ItemsSource = fontStyleLabels,
-            Height = 96,
+            Height = 160,
             Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = AvaloniaVerticalAlignment.Top,
             FontSize = 12,
@@ -19083,15 +19083,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "FormatCellsAlignmentTab",
             alignmentBody);
         // Font tab, laid out like WPF FormatCellsDialog.xaml: a 2* / 1.25* / 90 grid inset 8px with
-        // the font, font-style and size editors in a 108px row, the underline and colour editors
+        // the font, font-style and size editors in a 160px row, the underline and colour editors
         // under their own labels, and below them the swatch row, the normal-font check box and the
         // effects group on the left with the bordered sample on the right. The font and size text
         // boxes are the value the result reads; their pick lists drop down from the field.
-        // WPF edits both in an editable drop-down (DlgFontNameBox / DlgFontSizeBox): a single 24px
-        // field at the top of the row whose pick list opens beneath it.
-        var fontNameColumn = CreateFormatCellsEditableDropDown(fontNameBox, fontNameList);
+        // Keep the editable text value and its browse list visible together, matching Excel's
+        // three-column Font tab instead of hiding family/size choices behind a popup.
+        var fontNameColumn = new StackPanel { Spacing = 4, Children = { fontNameBox, fontNameList } };
         fontNameColumn.Margin = new Thickness(0, 0, 8, 0);
-        var fontSizeColumn = CreateFormatCellsEditableDropDown(fontSizeBox, fontSizeList);
+        var fontSizeColumn = new StackPanel { Spacing = 4, Children = { fontSizeBox, fontSizeList } };
 
         var fontColorRow = new DockPanel();
         DockPanel.SetDock(fontColorBox, Dock.Right);
@@ -19155,7 +19155,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             Margin = new Thickness(FormatCellsDialogAlignmentLayout.ContentInset),
             ColumnDefinitions = new ColumnDefinitions("2*,1.25*,90"),
-            RowDefinitions = new RowDefinitions("Auto,108,Auto,Auto,*"),
+            RowDefinitions = new RowDefinitions("Auto,160,Auto,Auto,*"),
         };
         TextBlock CreateFontTabLabel(string resourceKey, Thickness margin) =>
             new()

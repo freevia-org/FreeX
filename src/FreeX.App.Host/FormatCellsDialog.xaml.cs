@@ -123,10 +123,12 @@ public partial class FormatCellsDialog : Window
         UpdateNumberControlAvailability();
         UpdateNumberPreview();
 
-        DlgFontNameBox.ItemsSource  = FontNamesWithFallback(s.FontName);
-        DlgFontNameBox.SelectedItem = s.FontName;
-        DlgFontSizeBox.ItemsSource  = new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36" };
+        DlgFontNameList.ItemsSource = FontNamesWithFallback(s.FontName);
+        DlgFontNameList.SelectedItem = s.FontName;
+        DlgFontNameBox.Text = s.FontName;
+        DlgFontSizeList.ItemsSource = new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36" };
         DlgFontSizeBox.Text         = s.FontSize.ToString("0.#");
+        DlgFontSizeList.SelectedItem = DlgFontSizeBox.Text;
         DlgFontStyleList.ItemsSource = new[]
         {
             FormatCellsDialogPlanner.FontStyleLabel(false, false, FontLabels()),
@@ -307,6 +309,24 @@ public partial class FormatCellsDialog : Window
         UpdateFontPreview();
     }
 
+    private void FontNameList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DlgFontNameList.SelectedItem is string fontName
+            && !string.Equals(DlgFontNameBox.Text, fontName, StringComparison.CurrentCulture))
+        {
+            DlgFontNameBox.Text = fontName;
+        }
+    }
+
+    private void FontSizeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DlgFontSizeList.SelectedItem is string fontSize
+            && !string.Equals(DlgFontSizeBox.Text, fontSize, StringComparison.CurrentCulture))
+        {
+            DlgFontSizeBox.Text = fontSize;
+        }
+    }
+
     private void UnderlineStyleBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (DlgUnderlineStyleBox.SelectedItem is not string underline)
@@ -381,7 +401,7 @@ public partial class FormatCellsDialog : Window
             Font: new FormatCellsDialogFontInput(
                 FontLabels(),
                 DlgFontNameBox.Text,
-                DlgFontNameBox.SelectedItem as string,
+                DlgFontNameList.SelectedItem as string,
                 DlgFontSizeBox.Text,
                 DlgFontStyleList.SelectedItem as string,
                 DlgUnderlineStyleBox.SelectedItem as string,

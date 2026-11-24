@@ -154,7 +154,7 @@
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="108"/>
+                        <RowDefinition Height="160"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -163,13 +163,18 @@
                     <Label Grid.Row="0" Grid.Column="0" Content="{local:Loc Key=FormatCells_Font2}" Target="{Binding ElementName=DlgFontNameBox}" Padding="0" Margin="0,4,8,2"/>
                     <Label Grid.Row="0" Grid.Column="1" Content="{local:Loc Key=FormatCells_FontStyle}" Target="{Binding ElementName=DlgFontStyleList}" Padding="0" Margin="0,4,8,2"/>
                     <Label Grid.Row="0" Grid.Column="2" Content="{local:Loc Key=FormatCells_Size}" Target="{Binding ElementName=DlgFontSizeBox}" Padding="0" Margin="0,4,0,2"/>
-                    <ComboBox x:Name="DlgFontNameBox" Grid.Row="1" Grid.Column="0" IsEditable="True" IsTextSearchEnabled="True"
-                              Height="24" VerticalAlignment="Top" Margin="0,0,8,0"
-                              SelectionChanged="FontPreviewInput_Changed" TextBoxBase.TextChanged="FontPreviewInput_Changed"/>
-                    <ListBox x:Name="DlgFontStyleList" Grid.Row="1" Grid.Column="1" Height="96" Margin="0,0,8,0"
+                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,8,0">
+                        <TextBox x:Name="DlgFontNameBox" Height="24" TextChanged="FontPreviewInput_Changed"/>
+                        <ListBox x:Name="DlgFontNameList" Height="132" Margin="0,4,0,0"
+                                 SelectionChanged="FontNameList_SelectionChanged"/>
+                    </StackPanel>
+                    <ListBox x:Name="DlgFontStyleList" Grid.Row="1" Grid.Column="1" Height="160" Margin="0,0,8,0"
                              SelectionChanged="FontStyleList_SelectionChanged"/>
-                    <ComboBox x:Name="DlgFontSizeBox" Grid.Row="1" Grid.Column="2" IsEditable="True" Height="24" VerticalAlignment="Top"
-                              SelectionChanged="FontPreviewInput_Changed" TextBoxBase.TextChanged="FontPreviewInput_Changed"/>
+                    <StackPanel Grid.Row="1" Grid.Column="2">
+                        <TextBox x:Name="DlgFontSizeBox" Height="24" TextChanged="FontPreviewInput_Changed"/>
+                        <ListBox x:Name="DlgFontSizeList" Height="132" Margin="0,4,0,0"
+                                 SelectionChanged="FontSizeList_SelectionChanged"/>
+                    </StackPanel>
 
                     <Label Grid.Row="2" Grid.Column="0" Content="{local:Loc Key=FormatCells_Underline}" Target="{Binding ElementName=DlgUnderlineStyleBox}" Padding="0" Margin="0,6,8,2"/>
                     <Label Grid.Row="2" Grid.Column="1" Content="{local:Loc Key=FormatCells_Color}" Target="{Binding ElementName=DlgFontColorBox}" Padding="0" Margin="0,6,8,2"/>
