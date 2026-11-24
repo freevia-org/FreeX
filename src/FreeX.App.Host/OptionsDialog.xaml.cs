@@ -125,6 +125,13 @@ public partial class OptionsDialog : Window
         OptDefaultFontSize.Text = AppOptions.NormalizeDefaultFontSize(_opts.DefaultFontSize).ToString();
 
         OptSheetCount.Text = _opts.DefaultSheetCount.ToString();
+        OptDefaultWorksheetView.ItemsSource = new[]
+        {
+            UiText.Get("MainWindow_Content_Normal"),
+            UiText.Get("MainWindow_Content_PageBreakPreview"),
+            UiText.Get("MainWindow_Content_PageLayout"),
+        };
+        OptDefaultWorksheetView.SelectedIndex = OptionsDialogPlanner.WorksheetViewToIndex(_opts.DefaultWorksheetView);
         OptUserName.Text   = _opts.UserName;
         OptCollapseRibbon.IsChecked = _opts.CollapseRibbonAutomatically;
         OptScreenTipStyle.ItemsSource = new[]
@@ -519,7 +526,8 @@ public partial class OptionsDialog : Window
                 objectsDisplay: OptionsDialogPlanner.IndexToObjectDisplay(OptObjectsDisplay.SelectedIndex),
                 collapseRibbonAutomatically: OptCollapseRibbon.IsChecked == true,
                 appLanguage: AppLanguageCatalog.NormalizeCultureName(OptAppLanguage.SelectedValue as string),
-                crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true))
+                crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true,
+                defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(OptDefaultWorksheetView.SelectedIndex)))
         {
             var presentation = OptionsDialogPlanner.DescribeInputError(inputError);
             ShowInvalidInputWarning(

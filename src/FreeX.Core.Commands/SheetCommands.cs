@@ -9,6 +9,7 @@ namespace FreeX.Core.Commands;
 public sealed class AddSheetCommand : IWorkbookCommand, IWholeWorkbookRecalcCommand
 {
     private readonly string _name;
+    private readonly WorksheetViewMode _defaultViewMode;
     // R84-calc-crosssheet-3d-5-3: null means "append at the end" (the historical, still-default
     // behavior -- matches the sheet-tab '+' button, which always adds after the last sheet, just
     // like real Excel's own New Sheet button). A non-null value inserts BEFORE that workbook
@@ -24,10 +25,14 @@ public sealed class AddSheetCommand : IWorkbookCommand, IWholeWorkbookRecalcComm
 
     public string Label => $"Add Sheet '{_name}'";
 
-    public AddSheetCommand(string name, int? insertIndex = null)
+    public AddSheetCommand(
+        string name,
+        int? insertIndex = null,
+        WorksheetViewMode defaultViewMode = WorksheetViewMode.Normal)
     {
         _name = name;
         _insertIndex = insertIndex;
+        _defaultViewMode = Enum.IsDefined(defaultViewMode) ? defaultViewMode : WorksheetViewMode.Normal;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -54,12 +59,14 @@ public sealed class AddSheetCommand : IWorkbookCommand, IWholeWorkbookRecalcComm
             {
                 PaperSize = ctx.Workbook.DefaultNewSheetPaperSize,
                 PaperSizeCode = PaperSizeCodes.GetCode(ctx.Workbook.DefaultNewSheetPaperSize),
+                ViewMode = _defaultViewMode,
             };
             ctx.Workbook.InsertSheet(targetIndex, sheet);
         }
         else
         {
             sheet = ctx.Workbook.InsertSheet(targetIndex, _name);
+            sheet.ViewMode = _defaultViewMode;
             _addedSheetId = sheet.Id;
         }
         sheet.ResetViewStateToA1();

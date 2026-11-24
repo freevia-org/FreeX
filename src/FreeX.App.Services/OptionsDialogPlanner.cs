@@ -3,6 +3,7 @@ using System.Linq;
 using Free.Shared.Localization;
 using Free.Shared.Ribbon;
 using FreeX.App.Presentation.Options;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
 
@@ -160,6 +161,7 @@ public static class OptionsDialogPlanner
         bool? CrashAnalyticsEnabled = null)
     {
         public RibbonScreenTipStyle? ScreenTipStyle { get; init; }
+        public WorksheetViewMode? DefaultWorksheetView { get; init; }
     }
 
     public sealed record OptionsDialogSupplementalInput(
@@ -195,6 +197,20 @@ public static class OptionsDialogPlanner
         1 => RibbonScreenTipStyle.ShowNamesOnly,
         2 => RibbonScreenTipStyle.HideScreenTips,
         _ => RibbonScreenTipStyle.ShowFeatureDescriptions,
+    };
+
+    public static int WorksheetViewToIndex(WorksheetViewMode viewMode) => viewMode switch
+    {
+        WorksheetViewMode.PageBreakPreview => 1,
+        WorksheetViewMode.PageLayout => 2,
+        _ => 0,
+    };
+
+    public static WorksheetViewMode IndexToWorksheetView(int index) => index switch
+    {
+        1 => WorksheetViewMode.PageBreakPreview,
+        2 => WorksheetViewMode.PageLayout,
+        _ => WorksheetViewMode.Normal,
     };
 
     public static bool TryParseDefaultFontSize(string? input, out int fontSize)
@@ -251,7 +267,8 @@ public static class OptionsDialogPlanner
         AppOptionsObjectDisplay? objectsDisplay = null,
         bool? collapseRibbonAutomatically = null,
         string? appLanguage = null,
-        bool? crashAnalyticsEnabled = null)
+        bool? crashAnalyticsEnabled = null,
+        WorksheetViewMode? defaultWorksheetView = null)
     {
         input = null!;
 
@@ -288,7 +305,10 @@ public static class OptionsDialogPlanner
             objectsDisplay,
             collapseRibbonAutomatically,
             appLanguage,
-            crashAnalyticsEnabled);
+            crashAnalyticsEnabled)
+        {
+            DefaultWorksheetView = defaultWorksheetView,
+        };
         return true;
     }
 
@@ -310,6 +330,7 @@ public static class OptionsDialogPlanner
             DefaultFontName = input.DefaultFontName,
             DefaultFontSize = input.DefaultFontSize,
             DefaultSheetCount = input.DefaultSheetCount,
+            DefaultWorksheetView = input.DefaultWorksheetView ?? existing.DefaultWorksheetView,
             UserName = input.UserName,
             ShowScreenTips = input.ShowScreenTips,
             ScreenTipStyle = input.ScreenTipStyle ?? (input.ShowScreenTips
@@ -412,6 +433,7 @@ public static class OptionsDialogPlanner
         if (edited.DefaultFontName != openTimeSnapshot.DefaultFontName) merged.DefaultFontName = edited.DefaultFontName;
         if (edited.DefaultFontSize != openTimeSnapshot.DefaultFontSize) merged.DefaultFontSize = edited.DefaultFontSize;
         if (edited.DefaultSheetCount != openTimeSnapshot.DefaultSheetCount) merged.DefaultSheetCount = edited.DefaultSheetCount;
+        if (edited.DefaultWorksheetView != openTimeSnapshot.DefaultWorksheetView) merged.DefaultWorksheetView = edited.DefaultWorksheetView;
         if (edited.UserName != openTimeSnapshot.UserName) merged.UserName = edited.UserName;
         if (edited.CollapseRibbonAutomatically != openTimeSnapshot.CollapseRibbonAutomatically) merged.CollapseRibbonAutomatically = edited.CollapseRibbonAutomatically;
         if (edited.ScreenTipStyle != openTimeSnapshot.ScreenTipStyle) merged.ScreenTipStyle = edited.ScreenTipStyle;
