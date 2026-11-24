@@ -55,6 +55,15 @@ public sealed class SurfaceLayoutTests
         layout.Series[0].Kind.Should().Be(SeriesGeometryKind.SurfaceCells);
         layout.Series[0].SurfaceCells.Should().BeEmpty("3-D surfaces are rendered as projected facets");
         layout.Series[0].SurfaceFacets.Should().HaveCount(1, "2 series × 2 categories form one mesh cell");
+        var facet = layout.Series[0].SurfaceFacets[0];
+        facet.B.X.Should().BeGreaterThan(facet.A.X, "the second series lies farther along the front axis");
+        facet.D.Y.Should().BeLessThan(facet.A.Y, "the later category recedes upward into chart depth");
+        layout.SurfaceCategoryAxisLabels.Select(label => label.Text).Should().Equal("X", "Y");
+        layout.SurfaceSeriesAxisLabels.Select(label => label.Text).Should().Equal("A", "B");
+        layout.SurfaceCategoryAxisLabels[1].Position.Y.Should().BeLessThan(layout.SurfaceCategoryAxisLabels[0].Position.Y,
+            "categories run away from the front edge into chart depth");
+        layout.SurfaceSeriesAxisLabels[1].Position.X.Should().BeGreaterThan(layout.SurfaceSeriesAxisLabels[0].Position.X,
+            "series names follow the chart's front horizontal axis");
     }
 
     // ── Color gradient ───────────────────────────────────────────────────────

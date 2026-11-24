@@ -324,7 +324,7 @@ public sealed partial class ChartRendererTests
     }
 
     [Fact]
-    public void SurfaceRenderer_UsesMatrixRectangleSeries()
+    public void ThreeDSurfaceRenderer_UsesProjectedMeshAndAxisLabels()
     {
         var sheetId = SheetId.New();
         var chart = new ChartModel
@@ -348,11 +348,13 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
-        series.Items.Should().HaveCount(4);
-        series.Items.Select(item => item.Color).Should().OnlyHaveUniqueItems();
+        model.Series.Should().BeEmpty("a 3-D surface is rendered as projected mesh facets, not a flat heatmap");
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Bottom);
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Left);
+        model.Annotations.OfType<PolygonAnnotation>().Should().ContainSingle(
+            "the 2-by-2 matrix forms one projected mesh facet");
+        var labels = model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text).ToArray();
+        labels.Should().Contain(["Q1", "Q2", "North", "South"], "categories and series identify the two horizontal dimensions");
     }
 
     [Fact]

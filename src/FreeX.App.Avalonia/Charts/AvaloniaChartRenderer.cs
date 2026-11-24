@@ -164,7 +164,7 @@ public sealed class AvaloniaChartRenderer
 
         if (isThreeDSurface)
             RenderSurfaceAxisLines(canvas, layout);
-        RenderSurfaceDepthAxisLabels(canvas, layout);
+        RenderSurfaceAxisLabels(canvas, layout);
 
         RenderLegend(canvas, layout.Legend);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
@@ -1976,16 +1976,16 @@ public sealed class AvaloniaChartRenderer
         }
     }
 
-    private static void RenderSurfaceDepthAxisLabels(Canvas canvas, ChartLayout layout)
+    private static void RenderSurfaceAxisLabels(Canvas canvas, ChartLayout layout)
     {
-        if (layout.SurfaceDepthAxisLabels.Count == 0 &&
+        if (layout.SurfaceSeriesAxisLabels.Count == 0 &&
             layout.SurfaceCategoryAxisLabels.Count == 0 &&
             layout.SurfaceValueAxisLabels.Count == 0)
             return;
 
         foreach (var axisLabel in layout.SurfaceCategoryAxisLabels
                      .Concat(layout.SurfaceValueAxisLabels)
-                     .Concat(layout.SurfaceDepthAxisLabels))
+                     .Concat(layout.SurfaceSeriesAxisLabels))
         {
             var label = new TextBlock
             {

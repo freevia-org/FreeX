@@ -3211,8 +3211,8 @@ public static class ChartLayoutEngine
             ? SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart)
             : null;
 
-        // Build pixel-space grid: columns = categories, rows = series. Three-D Surface instead
-        // uses the same matrix as a depth-sorted, obliquely projected mesh.
+        // Build pixel-space grid: columns = categories, rows = series for the flat Surface heatmap.
+        // Excel's 3-D Surface places categories along depth and data series along the front axis.
         var plotRect = plot.ToRect();
         var cellW = plotRect.Width  / categoryCount;
         var cellH = plotRect.Height / seriesCount;
@@ -3230,9 +3230,13 @@ public static class ChartLayoutEngine
             }
         }
 
-        var matrix = request.Series
-            .Select(s => (IReadOnlyList<double?>)s.Values)
-            .ToList();
+        var matrix = isThreeDimensional
+            ? Enumerable.Range(0, categoryCount)
+                .Select(categoryIndex => (IReadOnlyList<double?>)request.Series
+                    .Select(series => categoryIndex < series.Values.Count ? series.Values[categoryIndex] : null)
+                    .ToArray())
+                .ToList()
+            : request.Series.Select(s => (IReadOnlyList<double?>)s.Values).ToList();
         IReadOnlyList<SurfaceFacet> surfaceFacets = isThreeDimensional
             ? SurfaceMeshPlanner.Build(
                 matrix,
@@ -3241,13 +3245,11 @@ public static class ChartLayoutEngine
                 surfaceValueAxisScale.Maximum,
                 chart.ThreeDView)
             : [];
-        IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceDepthAxisLabels = isThreeDimensional && seriesCount > 1
+        IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceSeriesAxisLabels = isThreeDimensional && seriesCount > 1
             ? Enumerable.Range(0, seriesCount)
                 .Select(seriesIndex => new ProjectedSurfaceAxisLabel(
                     request.Series[seriesIndex].Name ?? $"Series {seriesIndex + 1}",
-                    SurfaceMeshPlanner.ProjectDepthAxisLabel(
-                        seriesIndex / (double)(seriesCount - 1),
-                        chart.ThreeDView)))
+                    SurfaceMeshPlanner.ProjectSeriesAxisLabel(seriesIndex / (double)(seriesCount - 1), chart.ThreeDView)))
                 .ToArray()
             : [];
 
@@ -3347,7 +3349,7 @@ public static class ChartLayoutEngine
             PlotArea = plotRect,
             CategoryAxis = categoryAxis,
             ValueAxis = seriesAxis,
-            SurfaceDepthAxisLabels = surfaceDepthAxisLabels,
+            SurfaceSeriesAxisLabels = surfaceSeriesAxisLabels,
             SurfaceCategoryAxisLabels = surfaceCategoryAxisLabels,
             SurfaceValueAxisLabels = surfaceValueAxisLabels,
             SurfaceCategoryGridLines = surfaceCategoryGridLines,
