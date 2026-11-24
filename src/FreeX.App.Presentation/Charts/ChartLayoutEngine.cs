@@ -3245,11 +3245,13 @@ public static class ChartLayoutEngine
                 surfaceValueAxisScale.Maximum,
                 chart.ThreeDView)
             : [];
-        IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceSeriesAxisLabels = isThreeDimensional && seriesCount > 1
+        IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceSeriesAxisLabels = isThreeDimensional && seriesCount > 0
             ? Enumerable.Range(0, seriesCount)
                 .Select(seriesIndex => new ProjectedSurfaceAxisLabel(
                     request.Series[seriesIndex].Name ?? $"Series {seriesIndex + 1}",
-                    SurfaceMeshPlanner.ProjectSeriesAxisLabel(seriesIndex / (double)(seriesCount - 1), chart.ThreeDView)))
+                    SurfaceMeshPlanner.ProjectSeriesAxisLabel(
+                        seriesCount > 1 ? seriesIndex / (double)(seriesCount - 1) : 0.5,
+                        chart.ThreeDView)))
                 .ToArray()
             : [];
 
