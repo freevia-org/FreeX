@@ -66,6 +66,9 @@ public sealed partial class FindReplaceDialog : Window
             },
             FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
         InitializeComponent();
+        Width = replaceMode
+            ? FindReplaceDialogPlanner.WpfReplaceCompactWidth
+            : FindReplaceDialogPlanner.WpfCompactWidth;
         ApplySharedDialogSchema();
         if (FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode))
         {
@@ -134,6 +137,9 @@ public sealed partial class FindReplaceDialog : Window
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private void FindReplaceTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        Width = FindReplaceDialogPlanner.ShowsReplaceCommands(OpenMode)
+            ? FindReplaceDialogPlanner.WpfReplaceCompactWidth
+            : FindReplaceDialogPlanner.WpfCompactWidth;
         UpdateReplaceButtonVisibility();
         if (IsLoaded)
             FocusSearchBox();

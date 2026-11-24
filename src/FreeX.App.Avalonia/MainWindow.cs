@@ -14444,6 +14444,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ShowInTaskbar = false,
         };
+        if (replaceMode)
+            dialog.Width = FindReplaceDialogPlanner.WpfReplaceCompactWidth - WpfResizableFrameWidth;
         AvaloniaCompactDialogChrome.ApplyWindow(dialog);
         AutomationProperties.SetAutomationId(dialog, "FindReplaceDialog");
 
@@ -14820,6 +14822,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
         tabs.SelectionChanged += (_, _) =>
         {
+            dialog.Width = (OnReplaceTab()
+                ? FindReplaceDialogPlanner.WpfReplaceCompactWidth
+                : FindReplaceDialogPlanner.WpfCompactWidth) - WpfResizableFrameWidth;
             UpdateButtonVisibility();
             if (dialog.IsVisible)
                 Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Input);
@@ -17924,6 +17929,108 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             textRotationSlider.Value = rotation;
             syncingTextRotation = false;
         };
+        var orientationDial = new Canvas
+        {
+            Width = 72,
+            Height = 72,
+            Background = Brushes.Transparent,
+            Focusable = true,
+        };
+        AutomationProperties.SetName(orientationDial, UiText.Get("FormatCells_TextOrientation"));
+        AutomationProperties.SetAutomationId(orientationDial, "FormatCellsOrientationDial");
+        var orientationCircle = new global::Avalonia.Controls.Shapes.Ellipse
+        {
+            Width = 64,
+            Height = 64,
+            Stroke = Brush(128, 128, 128),
+            StrokeThickness = 1,
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(orientationCircle, 4);
+        Canvas.SetTop(orientationCircle, 4);
+        orientationDial.Children.Add(orientationCircle);
+        var orientationNeedle = new global::Avalonia.Controls.Shapes.Line
+        {
+            StartPoint = new Point(36, 36),
+            EndPoint = new Point(61, 36),
+            Stroke = Brush(33, 115, 70),
+            StrokeThickness = 2,
+            IsHitTestVisible = false,
+        };
+        orientationDial.Children.Add(orientationNeedle);
+        var orientationHandle = new global::Avalonia.Controls.Shapes.Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = Brush(33, 115, 70),
+            Stroke = Brushes.White,
+            StrokeThickness = 1,
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(orientationHandle, 57);
+        Canvas.SetTop(orientationHandle, 32);
+        orientationDial.Children.Add(orientationHandle);
+        var orientationSample = new TextBlock
+        {
+            Text = UiText.Get("FormatCells_Text"),
+            IsHitTestVisible = false,
+            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+        };
+        Canvas.SetLeft(orientationSample, 20);
+        Canvas.SetTop(orientationSample, 28);
+        orientationDial.Children.Add(orientationSample);
+        void UpdateOrientationDial(int degrees)
+        {
+            var radians = degrees * Math.PI / 180;
+            orientationNeedle.EndPoint = new Point(36 + 25 * Math.Cos(radians), 36 - 25 * Math.Sin(radians));
+            Canvas.SetLeft(orientationHandle, orientationNeedle.EndPoint.X - 4);
+            Canvas.SetTop(orientationHandle, orientationNeedle.EndPoint.Y - 4);
+            orientationSample.RenderTransform = new RotateTransform(-degrees);
+        }
+        UpdateOrientationDial(currentTextRotation == 255 ? 0 : Math.Clamp(currentTextRotation, -90, 90));
+        textRotationSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == RangeBase.ValueProperty)
+                UpdateOrientationDial((int)Math.Round(textRotationSlider.Value));
+        };
+        var isOrientationDialDragging = false;
+        void SetOrientationFromPointer(PointerEventArgs e)
+        {
+            var point = e.GetPosition(orientationDial);
+            var dx = point.X - 36;
+            var dy = 36 - point.Y;
+            if (Math.Abs(dx) + Math.Abs(dy) < 3)
+                return;
+            textRotationSlider.Value = Math.Clamp(
+                Math.Atan2(dy, dx) * 180 / Math.PI,
+                -90,
+                90);
+        }
+        orientationDial.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(orientationDial).Properties.IsLeftButtonPressed)
+                return;
+            isOrientationDialDragging = true;
+            e.Pointer.Capture(orientationDial);
+            SetOrientationFromPointer(e);
+            e.Handled = true;
+        };
+        orientationDial.PointerMoved += (_, e) =>
+        {
+            if (isOrientationDialDragging && e.GetCurrentPoint(orientationDial).Properties.IsLeftButtonPressed)
+                SetOrientationFromPointer(e);
+        };
+        orientationDial.PointerReleased += (_, e) =>
+        {
+            isOrientationDialDragging = false;
+            e.Pointer.Capture(null);
+        };
+        var orientationControlRow = new StackPanel
+        {
+            Orientation = global::Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 8,
+            Children = { textRotationBox, orientationDial },
+        };
         var currentReadingOrder = currentFillStyle.ReadingOrder;
         var readingOrderBox = new ComboBox
         {
@@ -18997,7 +19104,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                         FormatCellsDialogAlignmentLayout.LabelBottomMargin)),
                 CreateFormatCellsField(
                     UiText.Get("FormatCells_TextRotation90To90Or255"),
-                    textRotationBox,
+                    orientationControlRow,
                     new Thickness(
                         0,
                         FormatCellsDialogAlignmentLayout.FollowupLabelTopMargin,

@@ -8,12 +8,12 @@ public static class FindReplaceDialogPlanner
 {
     public const double Width = 720;
     public const double Height = 430;
-    public const double MinWidth = 520;
+    public const double MinWidth = 440;
     public const double MinHeight = 360;
-    // Excel's collapsed Ctrl+H surface is substantially narrower than the result-bearing
-    // dialog used by the cross-platform host. Keep this WPF-only starting size separate so
-    // the Avalonia renderer can retain its independently verified result layout.
-    public const double WpfCompactWidth = 540;
+    // Excel's Find-only surface is narrower than Replace because it has fewer action buttons.
+    // Both shells use these outer-size targets; Avalonia subtracts its native frame dimensions.
+    public const double WpfCompactWidth = 452;
+    public const double WpfReplaceCompactWidth = 540;
     public const double WpfCompactMaximumHeight = Height;
     public const double WpfCompactActionButtonWidth = 90;
     public const double WpfCompactActionButtonSpacing = 12;

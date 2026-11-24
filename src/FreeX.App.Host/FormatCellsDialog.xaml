@@ -115,7 +115,28 @@
                     <Label Content="{local:Loc Key=FormatCells_IndentLevel015}" Target="{Binding ElementName=DlgIndentLevelBox}" Padding="0" Margin="0,8,0,2"/>
                     <TextBox x:Name="DlgIndentLevelBox" Height="24"/>
                     <Label Content="{local:Loc Key=FormatCells_TextRotation90To90Or255}" Target="{Binding ElementName=DlgTextRotationBox}" Padding="0" Margin="0,8,0,2"/>
-                    <TextBox x:Name="DlgTextRotationBox" Height="24" TextChanged="DlgTextRotationBox_TextChanged"/>
+                    <Grid Height="72" Margin="0,0,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="84"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Canvas x:Name="DlgOrientationDial" Width="72" Height="72" Background="Transparent"
+                                MouseLeftButtonDown="DlgOrientationDial_MouseLeftButtonDown"
+                                MouseMove="DlgOrientationDial_MouseMove"
+                                MouseLeftButtonUp="DlgOrientationDial_MouseLeftButtonUp"
+                                AutomationProperties.Name="{local:Loc Key=FormatCells_TextOrientation}">
+                            <Ellipse Width="64" Height="64" Canvas.Left="4" Canvas.Top="4"
+                                     Stroke="#808080" StrokeThickness="1"/>
+                            <Line x:Name="DlgOrientationNeedle" X1="36" Y1="36" X2="60" Y2="36"
+                                  Stroke="#217346" StrokeThickness="2"/>
+                            <Ellipse x:Name="DlgOrientationHandle" Width="8" Height="8" Canvas.Left="56" Canvas.Top="32"
+                                     Fill="#217346" Stroke="White" StrokeThickness="1"/>
+                            <TextBlock x:Name="DlgOrientationSample" Text="{local:Loc Key=FormatCells_Text}" Canvas.Left="20" Canvas.Top="28"
+                                       RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False"/>
+                        </Canvas>
+                        <TextBox x:Name="DlgTextRotationBox" Grid.Column="1" Height="24" VerticalAlignment="Center"
+                                 TextChanged="DlgTextRotationBox_TextChanged"/>
+                    </Grid>
                     <Slider x:Name="DlgTextRotationSlider" Minimum="-90" Maximum="90" TickFrequency="15" IsSnapToTickEnabled="False"
                             ValueChanged="DlgTextRotationSlider_ValueChanged" AutomationProperties.Name="{local:Loc Key=FormatCells_TextOrientation}"/>
                     <Label Content="{local:Loc Key=FormatCells_TextDirection}" Target="{Binding ElementName=DlgReadingOrderBox}" Padding="0" Margin="0,8,0,2"/>

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using FreeX.App.Services;
 using FreeX.Core.Model;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
@@ -26,6 +27,7 @@ public partial class FormatCellsDialog : Window
     private readonly string? _numberPreviewText;
     private bool _syncingNumberControls;
     private bool _syncingRotationControls;
+    private bool _orientationDialDragging;
     private bool _borderPresetClearRequested;
     private CellBorder? _borderPresetOutline;
     private CellBorder? _borderPresetInside;
@@ -171,6 +173,7 @@ public partial class FormatCellsDialog : Window
         DlgIndentLevelBox.Text = s.IndentLevel.ToString();
         DlgTextRotationBox.Text = s.TextRotation.ToString();
         DlgTextRotationSlider.Value = s.TextRotation == 255 ? 0 : s.TextRotation;
+        UpdateOrientationDial(s.TextRotation == 255 ? 0 : s.TextRotation);
         DlgReadingOrderBox.ItemsSource = Enum.GetNames(typeof(CellReadingOrder));
         DlgReadingOrderBox.SelectedItem = s.ReadingOrder.ToString();
 
@@ -231,6 +234,7 @@ public partial class FormatCellsDialog : Window
         _syncingRotationControls = true;
         DlgTextRotationBox.Text = ((int)Math.Round(e.NewValue)).ToString();
         _syncingRotationControls = false;
+        UpdateOrientationDial((int)Math.Round(e.NewValue));
     }
 
     private void DlgTextRotationBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -243,6 +247,51 @@ public partial class FormatCellsDialog : Window
         _syncingRotationControls = true;
         DlgTextRotationSlider.Value = rotation;
         _syncingRotationControls = false;
+        UpdateOrientationDial(rotation);
+    }
+
+    private void DlgOrientationDial_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _orientationDialDragging = true;
+        DlgOrientationDial.CaptureMouse();
+        SetRotationFromDial(e.GetPosition(DlgOrientationDial));
+        e.Handled = true;
+    }
+
+    private void DlgOrientationDial_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_orientationDialDragging && e.LeftButton == MouseButtonState.Pressed)
+            SetRotationFromDial(e.GetPosition(DlgOrientationDial));
+        else if (e.LeftButton != MouseButtonState.Pressed)
+            _orientationDialDragging = false;
+    }
+
+    private void DlgOrientationDial_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _orientationDialDragging = false;
+        DlgOrientationDial.ReleaseMouseCapture();
+    }
+
+    private void SetRotationFromDial(Point point)
+    {
+        var dx = point.X - 36;
+        var dy = 36 - point.Y;
+        if (Math.Abs(dx) + Math.Abs(dy) < 3)
+            return;
+        var degrees = (int)Math.Round(Math.Atan2(dy, dx) * 180 / Math.PI);
+        DlgTextRotationSlider.Value = Math.Clamp(degrees, -90, 90);
+    }
+
+    private void UpdateOrientationDial(int degrees)
+    {
+        if (DlgOrientationNeedle is null || DlgOrientationSample is null)
+            return;
+        var radians = degrees * Math.PI / 180;
+        DlgOrientationNeedle.X2 = 36 + 25 * Math.Cos(radians);
+        DlgOrientationNeedle.Y2 = 36 - 25 * Math.Sin(radians);
+        Canvas.SetLeft(DlgOrientationHandle, DlgOrientationNeedle.X2 - 4);
+        Canvas.SetTop(DlgOrientationHandle, DlgOrientationNeedle.Y2 - 4);
+        DlgOrientationSample.RenderTransform = new RotateTransform(-degrees);
     }
 
     private void FontStyleList_SelectionChanged(object sender, SelectionChangedEventArgs e)
