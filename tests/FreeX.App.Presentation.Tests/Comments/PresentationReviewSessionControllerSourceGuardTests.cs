@@ -34,14 +34,22 @@ public sealed class PresentationReviewSessionControllerSourceGuardTests
             repository,
             "FreeX.App.Avalonia",
             "MainWindow.Comments.cs"));
+        var avaloniaControllerSource = File.ReadAllText(Path.Combine(
+            repository,
+            "FreeX.App.Avalonia",
+            "MainWindow.ReviewSessionController.cs"));
 
         wpfSource.Should().Contain("ReviewSessionController.ToggleNoteVisibility");
         wpfSource.Should().Contain("ReviewSessionController.ToggleAllNotesVisibility");
         avaloniaSource.Should().Contain("ReviewSessionController.ToggleNoteVisibility");
         avaloniaSource.Should().Contain("ReviewSessionController.ToggleAllNotesVisibility");
-        avaloniaSource.Should().Contain("target => new ShowHideCommentCommand(target.Sheet, target)",
-            "the context menu routes through the repeatable command helper using the clicked cell");
-        avaloniaSource.Should().Contain("_session.ExecuteRepeatableCommandPreservingSelection",
+        avaloniaSource.Should().Contain(
+            "CreateReviewSessionController(address, preserveSelection: true, repeatable: true)");
+        avaloniaSource.Should().Contain(".ToggleNoteVisibility(address)",
+            "the context menu keeps the clicked-cell target even inside a multi-cell selection");
+        avaloniaControllerSource.Should().Contain("_session.ExecuteRepeatableCommandPreservingSelection",
             "Repeat Last targets the current selection after the initial clicked-cell execution");
+        avaloniaControllerSource.Should().Contain(
+            "var start = initialExecution ? fallbackRange.Start : _session.SelectedRange.Start");
     }
 }
