@@ -210,9 +210,42 @@ public partial class MainWindow
             FreeXBackstagePaneId.Home => SsHomeView,
             FreeXBackstagePaneId.Open => BuildBackstageOpenPane(),
             FreeXBackstagePaneId.Info => SsInfoView,
+            FreeXBackstagePaneId.SaveAs => BuildBackstageSaveAsPane(),
             FreeXBackstagePaneId.Print => SsPrintView,
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{pane}'.")
         };
+
+    private FrameworkElement BuildBackstageSaveAsPane()
+    {
+        var content = new StackPanel { Margin = new Thickness(40, 36, 40, 24) };
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("MainWindow_Text_SaveAs"),
+            FontSize = 28,
+            FontWeight = FontWeights.Light,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F)),
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("MainWindow_TooltipDescription_SaveTheWorkbookWithANewNameOrFormat"),
+            FontSize = 14,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)),
+            Margin = new Thickness(0, 12, 0, 20),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var browse = new Button
+        {
+            Content = UiText.Get("GetData_BrowseButton"),
+            MinWidth = 148,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(16, 8, 16, 8),
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(browse, "BackstageSaveAsBrowseButton");
+        System.Windows.Automation.AutomationProperties.SetName(browse, UiText.Get("GetData_BrowseButton"));
+        browse.Click += (_, _) => RunGuardedUiCommand("Save Workbook As", SaveAsFromBackstageAsync);
+        content.Children.Add(browse);
+        return content;
+    }
 
     private FrameworkElement BuildBackstageOpenPane()
     {

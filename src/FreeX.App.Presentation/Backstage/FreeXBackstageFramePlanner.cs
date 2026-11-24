@@ -6,6 +6,7 @@ public sealed record FreeXBackstagePaneSelectionPlan(
     string HomePaneAutomationId,
     string OpenPaneAutomationId,
     string InfoPaneAutomationId,
+    string SaveAsPaneAutomationId,
     string PrintPaneAutomationId)
 {
     public string For(FreeXBackstagePaneId pane) =>
@@ -14,6 +15,7 @@ public sealed record FreeXBackstagePaneSelectionPlan(
             FreeXBackstagePaneId.Home => HomePaneAutomationId,
             FreeXBackstagePaneId.Open => OpenPaneAutomationId,
             FreeXBackstagePaneId.Info => InfoPaneAutomationId,
+            FreeXBackstagePaneId.SaveAs => SaveAsPaneAutomationId,
             FreeXBackstagePaneId.Print => PrintPaneAutomationId,
             _ => throw new ArgumentOutOfRangeException(nameof(pane), pane, null)
         };
@@ -50,6 +52,7 @@ public static class FreeXBackstageFramePlanner
             FreeXBackstagePaneId.Home => "freex.backstage.pane.home",
             FreeXBackstagePaneId.Open => "freex.backstage.pane.open",
             FreeXBackstagePaneId.Info => "freex.backstage.pane.info",
+            FreeXBackstagePaneId.SaveAs => "freex.backstage.pane.saveas",
             FreeXBackstagePaneId.Print => "freex.backstage.pane.print",
             _ => throw new ArgumentOutOfRangeException(nameof(pane), pane, null),
         };
@@ -112,6 +115,7 @@ public static class FreeXBackstageFramePlanner
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Home),
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Open),
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Info),
+            FindPaneAutomationId(entries, FreeXBackstagePaneId.SaveAs),
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Print));
     }
 

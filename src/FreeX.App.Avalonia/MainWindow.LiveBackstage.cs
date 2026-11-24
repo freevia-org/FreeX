@@ -249,9 +249,48 @@ public sealed partial class MainWindow
             FreeXBackstagePaneId.Home => BuildLiveBackstageHomePane(),
             FreeXBackstagePaneId.Open => BuildLiveBackstageOpenPane(),
             FreeXBackstagePaneId.Info => BuildLiveBackstageInfoPane(),
+            FreeXBackstagePaneId.SaveAs => BuildLiveBackstageSaveAsPane(),
             FreeXBackstagePaneId.Print => BuildLiveBackstagePrintPane(),
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{flow.Pane}'."),
         };
+
+    private Control BuildLiveBackstageSaveAsPane()
+    {
+        var content = CreateLiveBackstagePaneStack(LiveBackstagePaneTopInset);
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("MainWindow_Text_SaveAs"),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 28,
+            FontWeight = FontWeight.Light,
+            Foreground = LiveBackstageInk,
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("MainWindow_TooltipDescription_SaveTheWorkbookWithANewNameOrFormat"),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 14,
+            Foreground = LiveBackstageBodyInk,
+            Margin = new Thickness(0, 12, 0, 20),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var browse = new Button
+        {
+            Content = StripDisplayMnemonic(UiText.Get("GetData_BrowseButton")),
+            MinWidth = 148,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            Padding = new Thickness(16, 8),
+        };
+        AutomationProperties.SetAutomationId(browse, "BackstageSaveAsBrowseButton");
+        AutomationProperties.SetName(browse, StripDisplayMnemonic(UiText.Get("GetData_BrowseButton")));
+        browse.Click += (_, _) => RunGuarded(async () =>
+        {
+            if (await SaveWorkbookAsAsync())
+                HideBackstageOverlay();
+        });
+        content.Children.Add(browse);
+        return content;
+    }
 
     private void ShowBackstageOverlay()
     {
