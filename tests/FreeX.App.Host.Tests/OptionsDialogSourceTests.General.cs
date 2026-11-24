@@ -29,18 +29,18 @@ public sealed partial class OptionsDialogSourceTests
             try
             {
                 var collapseRibbon = GetControl<CheckBox>(dialog, "OptCollapseRibbon");
-                var showScreenTips = GetControl<CheckBox>(dialog, "OptShowScreenTips");
+                var screenTipStyle = GetControl<ComboBox>(dialog, "OptScreenTipStyle");
 
                 collapseRibbon.IsChecked.Should().BeTrue();
-                showScreenTips.IsChecked.Should().BeFalse();
+                screenTipStyle.SelectedIndex.Should().Be(1, "legacy false maps to names-only ScreenTips");
 
                 collapseRibbon.IsChecked = false;
-                showScreenTips.IsChecked = true;
+                screenTipStyle.SelectedIndex = 0;
 
                 ClickOkAllowingNonModalDialogResult(dialog);
 
                 dialog.Result.CollapseRibbonAutomatically.Should().BeFalse();
-                dialog.Result.ShowScreenTips.Should().BeTrue();
+                dialog.Result.ScreenTipStyle.Should().Be(Free.Shared.Ribbon.RibbonScreenTipStyle.ShowFeatureDescriptions);
                 dialog.Result.SpellCheckCustomDictionaryWords.Should().Equal("adn", "TeH");
             }
             finally
@@ -51,7 +51,7 @@ public sealed partial class OptionsDialogSourceTests
 
         var reloaded = AppOptionsStore.LoadFromPath(path);
         reloaded.CollapseRibbonAutomatically.Should().BeFalse();
-        reloaded.ShowScreenTips.Should().BeTrue();
+        reloaded.ScreenTipStyle.Should().Be(Free.Shared.Ribbon.RibbonScreenTipStyle.ShowFeatureDescriptions);
         reloaded.SpellCheckCustomDictionaryWords.Should().Equal("adn", "TeH");
     }
 
