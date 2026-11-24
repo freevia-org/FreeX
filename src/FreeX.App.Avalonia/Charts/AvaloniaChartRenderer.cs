@@ -757,23 +757,32 @@ public sealed class AvaloniaChartRenderer
         // grey, both outlined (and the high-low line drawn) in tx1 65% unless the chart authors its own
         // Up/Down Bars formatting.
         CellColor? Resolve(WorkbookThemeColorReference? themed, CellColor? plain) => themed?.Resolve(_theme) ?? plain;
-        var strokeColor = Resolve(_chart.UpBarBorderThemeColor, _chart.UpBarBorderColor)
+        var upBorderColor = Resolve(_chart.UpBarBorderThemeColor, _chart.UpBarBorderColor)
             ?? Resolve(_chart.DownBarBorderThemeColor, _chart.DownBarBorderColor)
             ?? new CellColor(0x59, 0x59, 0x59);
-        var stroke = SolidBrush(strokeColor);
+        var downBorderColor = Resolve(_chart.DownBarBorderThemeColor, _chart.DownBarBorderColor)
+            ?? Resolve(_chart.UpBarBorderThemeColor, _chart.UpBarBorderColor)
+            ?? new CellColor(0x59, 0x59, 0x59);
+        var upStroke = SolidBrush(upBorderColor);
+        var downStroke = SolidBrush(downBorderColor);
+        var upStrokeThickness = StockBarBorderThickness(_chart.UpBarBorderThickness);
+        var downStrokeThickness = StockBarBorderThickness(_chart.DownBarBorderThickness);
         var upFill = SolidBrush(Resolve(_chart.UpBarFillThemeColor, _chart.UpBarFillColor) ?? new CellColor(0xFF, 0xFF, 0xFF));
         var downFill = SolidBrush(Resolve(_chart.DownBarFillThemeColor, _chart.DownBarFillColor) ?? new CellColor(0x40, 0x40, 0x40));
         const double tickLength = 4;
 
         foreach (var element in series.StockElements)
         {
+            var stroke = element.IsUp ? upStroke : downStroke;
+            var strokeThickness = element.IsUp ? upStrokeThickness : downStrokeThickness;
+
             // High-low vertical line for every category.
             canvas.Children.Add(new Line
             {
                 StartPoint = new AvaloniaPoint(element.X, element.HighY),
                 EndPoint = new AvaloniaPoint(element.X, element.LowY),
                 Stroke = stroke,
-                StrokeThickness = 1,
+                StrokeThickness = strokeThickness,
             });
 
             if (element.HasOpen)
@@ -787,7 +796,7 @@ public sealed class AvaloniaChartRenderer
                     Height = Math.Max(1, bottom - top),
                     Fill = element.IsUp ? upFill : downFill,
                     Stroke = stroke,
-                    StrokeThickness = 1,
+                    StrokeThickness = strokeThickness,
                 };
                 Canvas.SetLeft(box, element.X - tickLength);
                 Canvas.SetTop(box, top);
@@ -801,18 +810,23 @@ public sealed class AvaloniaChartRenderer
                     StartPoint = new AvaloniaPoint(element.X - tickLength, element.OpenY),
                     EndPoint = new AvaloniaPoint(element.X, element.OpenY),
                     Stroke = stroke,
-                    StrokeThickness = 1,
+                    StrokeThickness = strokeThickness,
                 });
                 canvas.Children.Add(new Line
                 {
                     StartPoint = new AvaloniaPoint(element.X, element.CloseY),
                     EndPoint = new AvaloniaPoint(element.X + tickLength, element.CloseY),
                     Stroke = stroke,
-                    StrokeThickness = 1,
+                    StrokeThickness = strokeThickness,
                 });
             }
         }
     }
+
+    private static double StockBarBorderThickness(double? thickness) =>
+        thickness is { } value && double.IsFinite(value)
+            ? Math.Clamp(value, 1, 20)
+            : 1.5;
 
     // Box-and-whisker overlay — paired SeriesPoints encode whisker/median segments.
     // Layout: groups of 6 points per box: [medianL, medianR, lowerW, Q1, Q3, upperW].
