@@ -98,6 +98,61 @@ public sealed class R128_PdfChartPlotAllKindsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_EmitsFilledContourBandsForSurfaceChart()
+    {
+        var workbook = new Workbook { Name = "SurfaceContourPdf.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateSurfaceChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Surface,
+            DataRange = GridRange.Parse("A1:D4", sheet.Id),
+            Title = "Surface contour",
+            Left = 24,
+            Top = 24,
+            Width = 320,
+            Height = 220,
+        });
+        var exportPlan = CreatePageSetupPdfPlan(workbook);
+
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, exportPlan);
+        var paths = document.Pages.Should().ContainSingle().Subject.Ops.OfType<PdfPath>().ToArray();
+
+        paths.Count(path => path.FillColor != null && path.Contours.Count == 1 && path.Contours[0].Closed)
+            .Should().BeGreaterThan(1, "interpolated value bands partition the surface plot");
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_EmitsOpenContourIsolinesForWireframeSurfaceChart()
+    {
+        var workbook = new Workbook { Name = "WireframeContourPdf.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateSurfaceChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.SurfaceWireframe,
+            DataRange = GridRange.Parse("A1:D4", sheet.Id),
+            Title = "Wireframe contour",
+            Left = 24,
+            Top = 24,
+            Width = 320,
+            Height = 220,
+        });
+        var exportPlan = CreatePageSetupPdfPlan(workbook);
+
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, exportPlan);
+        var paths = document.Pages.Should().ContainSingle().Subject.Ops.OfType<PdfPath>().ToArray();
+
+        paths.Should().Contain(path => path.FillColor == null && path.StrokeColor != null &&
+            path.Contours.Any(contour => !contour.Closed),
+            "wireframe contour levels are emitted as open stroked isolines");
+        paths.Should().NotContain(path => path.FillColor != null && path.Contours.Any(contour => contour.Closed),
+            "wireframe contour charts do not paint filled bands");
+    }
+
+    [Fact]
     public void BuildWithPageSetup_ColumnAndLineChartPlotOpsAreUnaffectedByNewChartKinds()
     {
         // No-regression sibling: the two chart kinds AddChartPlotOps already handled (Columns/Bars via
@@ -159,5 +214,22 @@ public sealed class R128_PdfChartPlotAllKindsTests
         sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(14));
         sheet.SetCell(new CellAddress(sheet.Id, 4, 1), new TextValue("Mar"));
         sheet.SetCell(new CellAddress(sheet.Id, 4, 2), new NumberValue(11));
+    }
+
+    private static void PopulateSurfaceChartSource(Sheet sheet)
+    {
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("North"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("South"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 4), new TextValue("West"));
+        string[] categories = ["Q1", "Q2", "Q3"];
+        double[,] values = { { 0, 40, 0 }, { 20, 20, 20 }, { 40, 0, 40 } };
+        for (var row = 0; row < categories.Length; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)row + 2, 1), new TextValue(categories[row]));
+            for (var column = 0; column < values.GetLength(1); column++)
+                sheet.SetCell(new CellAddress(sheet.Id, (uint)row + 2, (uint)column + 2),
+                    new NumberValue(values[row, column]));
+        }
     }
 }
