@@ -434,6 +434,7 @@ function Test-AvaloniaProject {
     Assert-True -Condition ($macOsSourceRemoves.Count -eq 0) -Message "Avalonia app must include macOS share-sheet source in the shipping net10.0 build."
 
     $allowedProjectReferences = @(
+        "Free.Shared.AppServices.Windows",
         "Free.Shared.Drawing",
         "Free.Shared.Drawing.Avalonia",
         "Free.Shared.Localization",
