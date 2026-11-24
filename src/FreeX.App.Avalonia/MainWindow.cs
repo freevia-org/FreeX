@@ -19,6 +19,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Free.Shared.AppServices.Windows;
 using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Globalization;
@@ -428,7 +429,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     ];
 
     private readonly WorkbookSessionFactory _sessionFactory =
-        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
+        new(
+            FindReplaceDialogSchema.ResolvePolicyText(UiText.Get),
+            WindowsDefaultPaperSize.TryGetDefaultPaperSizeCode);
     private readonly WorkbookOpenService _openService = new();
     private readonly WorkbookSaveService _saveService = new();
     private readonly WorkbookFileWorkflow _fileWorkflow;

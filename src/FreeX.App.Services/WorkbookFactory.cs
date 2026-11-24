@@ -1,5 +1,4 @@
 using FreeX.Core.Model;
-using Free.Shared.AppServices.Windows;
 
 namespace FreeX.App.Services;
 
@@ -26,7 +25,6 @@ public static class WorkbookFactory
         defaultStyle.FontScheme = CellFontScheme.None;
 
         var workbook = new Workbook(NormalizeWorkbookName(options.Name), defaultStyle);
-        ApplyDefaultNewSheetPaperSize(workbook);
         var sheetCount = NormalizeDefaultSheetCount(options.DefaultSheetCount);
         var defaultViewMode = NormalizeDefaultWorksheetView(options.DefaultWorksheetView);
         for (var sheetIndex = 1; sheetIndex <= sheetCount; sheetIndex++)
@@ -62,12 +60,11 @@ public static class WorkbookFactory
     public static WorksheetViewMode NormalizeDefaultWorksheetView(WorksheetViewMode viewMode) =>
         Enum.IsDefined(viewMode) ? viewMode : WorksheetViewMode.Normal;
 
-    internal static void ApplyDefaultNewSheetPaperSize(Workbook workbook)
+    internal static void ApplyDefaultNewSheetPaperSize(Workbook workbook, int? paperSizeCode)
     {
         ArgumentNullException.ThrowIfNull(workbook);
 
-        var paperCode = WindowsDefaultPaperSize.TryGetDefaultPaperSizeCode();
-        workbook.DefaultNewSheetPaperSize = paperCode is { } code &&
+        workbook.DefaultNewSheetPaperSize = paperSizeCode is { } code &&
             PaperSizeCodes.TryGetEnum(code, out var paperSize)
                 ? paperSize
                 : WorksheetPaperSize.A4;

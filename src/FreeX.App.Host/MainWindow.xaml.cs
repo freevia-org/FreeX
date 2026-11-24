@@ -17,6 +17,7 @@ using FreeX.App.Presentation.Sparklines;
 using FreeX.App.Presentation.SlicerTimeline;
 using FreeX.App.Services;
 using FreeX.App.UI;
+using Free.Shared.AppServices.Windows;
 using Free.Shared.Theme.Wpf;
 using Free.Shared.Shell.Wpf;
 
@@ -50,7 +51,9 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
     private readonly FreeXRibbonKeyTipInputSession _ribbonKeyTipSession = new();
     private readonly KeyboardCommandDispatcher _keyboardCommandDispatcher = new();
     private readonly WorkbookSessionFactory _sessionFactory =
-        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
+        new(
+            FindReplaceDialogSchema.ResolvePolicyText(UiText.Get),
+            WindowsDefaultPaperSize.TryGetDefaultPaperSizeCode);
     private WorkbookSession _session;
     private bool _workbookSessionDisposed;
     private readonly StandaloneAltKeyTipTracker _standaloneAltKeyTipTracker = new();

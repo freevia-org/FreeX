@@ -9,10 +9,14 @@ namespace FreeX.App.Services;
 public sealed class WorkbookSessionFactory
 {
     private readonly FindReplacePolicyTextSpec? _findReplacePolicyText;
+    private readonly Func<int?>? _defaultNewSheetPaperSizeCodeProvider;
 
-    public WorkbookSessionFactory(FindReplacePolicyTextSpec? findReplacePolicyText = null)
+    public WorkbookSessionFactory(
+        FindReplacePolicyTextSpec? findReplacePolicyText = null,
+        Func<int?>? defaultNewSheetPaperSizeCodeProvider = null)
     {
         _findReplacePolicyText = findReplacePolicyText;
+        _defaultNewSheetPaperSizeCodeProvider = defaultNewSheetPaperSizeCodeProvider;
     }
 
     /// <summary>
@@ -37,7 +41,9 @@ public sealed class WorkbookSessionFactory
         ArgumentNullException.ThrowIfNull(viewportService);
         ArgumentNullException.ThrowIfNull(adapters);
         ArgumentNullException.ThrowIfNull(documentState);
-        WorkbookFactory.ApplyDefaultNewSheetPaperSize(source.Workbook);
+        WorkbookFactory.ApplyDefaultNewSheetPaperSize(
+            source.Workbook,
+            _defaultNewSheetPaperSizeCodeProvider?.Invoke());
 
         return new WorkbookSession(
             source,
@@ -61,7 +67,9 @@ public sealed class WorkbookSessionFactory
         IViewportService? viewportService = null)
     {
         ArgumentNullException.ThrowIfNull(source);
-        WorkbookFactory.ApplyDefaultNewSheetPaperSize(source.Workbook);
+        WorkbookFactory.ApplyDefaultNewSheetPaperSize(
+            source.Workbook,
+            _defaultNewSheetPaperSizeCodeProvider?.Invoke());
 
         var adapterCatalog = (adapters ?? WorkbookFileAdapterCatalog.CreateDefaultAdapters()).ToList();
         var workbook = source.Workbook;

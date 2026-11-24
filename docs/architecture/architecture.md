@@ -47,7 +47,7 @@ projects:
 | `Free.Shared.Shell.Avalonia` | Avalonia-coupled shell helpers | FreeX.App.Avalonia, FreeW.App.Avalonia, FreeP.App.Avalonia |
 | `Free.Shared.Commands` | Document-agnostic undo/redo stack engine (`UndoRedoStack<TCommand, TPayload>`) extracted from FreeX's command bus | FreeX.Core.Commands, FreeW.Core.Model/App.Host, FreeP.Core.Model/App.Host |
 | `Free.Shared.AppServices` | Domain-neutral app-service helpers (e.g. Velopack self-update orchestration) extracted from `FreeX.App.Services` | FreeX.App.Services/App.Presentation, FreeW.App.Avalonia/App.Presentation, FreeP.App.Host/App.Avalonia/App.Rendering.Avalonia/App.Presentation |
-| `Free.Shared.AppServices.Windows` | Windows file-association registrar extracted from `FreeX.App.Host` | FreeX.App.Host |
+| `Free.Shared.AppServices.Windows` | Guarded Windows platform services, including file associations and default-printer paper-size lookup | FreeX.App.Host, FreeX.App.Avalonia |
 | `Free.Shared.Theme` | Neutral theme/color model (`BrandThemes`, `RibbonVisualPalette`) | FreeX.App.Avalonia, FreeW.App.Host/App.Avalonia, FreeP.App.Host/App.Avalonia |
 | `Free.Shared.Theme.Wpf` | WPF theme applier (`WpfThemeApplier`) over `Free.Shared.Theme` | FreeX.App.Host, FreeW.App.Host |
 | `Free.Shared.Theme.Avalonia` | Avalonia theme applier over `Free.Shared.Theme` | FreeX.App.Avalonia, FreeW.App.Avalonia, FreeP.App.Avalonia |
