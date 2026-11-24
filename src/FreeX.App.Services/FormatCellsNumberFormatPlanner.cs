@@ -279,11 +279,14 @@ public static class FormatCellsNumberFormatPlanner
 
     private static string QuoteNumberFormatLiteral(string symbol)
     {
-        if (symbol.Length == 0 || !symbol.Any(character => character is '.' or '#' or '0' or '?' or '@'
-                or ';' or '[' or ']' or '*' or '_' or '\\' or '"'))
+        if (symbol.Length == 0 || !symbol.Any(character => character is '.' or ',' or '#' or '0' or '?' or '@'
+                or '%' or ';' or '[' or ']' or '*' or '_' or '\\' or '"'))
             return symbol;
 
-        return $"\"{symbol.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+        var escapedSymbol = symbol
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal);
+        return $"\"{escapedSymbol}\"";
     }
 
     private static string BuildPercentageFormat(int decimals) =>
