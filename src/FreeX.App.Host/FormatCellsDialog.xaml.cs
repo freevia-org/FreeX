@@ -173,8 +173,8 @@ public partial class FormatCellsDialog : Window
         DlgTextRotationSlider.Value = s.TextRotation == 255 ? 0 : s.TextRotation;
         DlgVerticalTextCheck.IsChecked = s.TextRotation == 255;
         DlgTextRotationSlider.IsEnabled = s.TextRotation != 255;
-        DlgReadingOrderBox.ItemsSource = Enum.GetNames(typeof(CellReadingOrder));
-        DlgReadingOrderBox.SelectedItem = s.ReadingOrder.ToString();
+        DlgReadingOrderBox.ItemsSource = FormatCellsDialogPlanner.ReadingOrderChoices;
+        DlgReadingOrderBox.SelectedItem = FormatCellsDialogPlanner.ReadingOrderDisplayName(s.ReadingOrder);
 
         PopulateBorder(DlgBorderTopStyleBox, DlgBorderTopColorBox, s.BorderTop, _theme);
         PopulateBorder(DlgBorderRightStyleBox, DlgBorderRightColorBox, s.BorderRight, _theme);

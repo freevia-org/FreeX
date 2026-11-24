@@ -17894,8 +17894,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var currentReadingOrder = currentFillStyle.ReadingOrder;
         var readingOrderBox = new ComboBox
         {
-            ItemsSource = Enum.GetNames(typeof(CellReadingOrder)),
-            SelectedItem = currentReadingOrder.ToString(),
+            ItemsSource = FormatCellsDialogPlanner.ReadingOrderChoices,
+            SelectedItem = FormatCellsDialogPlanner.ReadingOrderDisplayName(currentReadingOrder),
             MinWidth = 180,
             HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
         };
@@ -18781,8 +18781,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 MergeCells: mergeCellsBox.IsChecked == true,
                 IndentLevelText: indentLevelBox.Text,
                 TextRotationText: textRotationBox.Text,
-                ReadingOrder: Enum.TryParse<CellReadingOrder>(readingOrderBox.SelectedItem as string, out var selectedReadingOrder)
-                    && Enum.IsDefined(selectedReadingOrder)
+                ReadingOrder: FormatCellsDialogPlanner.TryParseReadingOrder(readingOrderBox.SelectedItem as string, out var selectedReadingOrder)
                         ? selectedReadingOrder
                         : currentReadingOrder,
                 UseNormalFont: normalFont,

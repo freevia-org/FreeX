@@ -192,6 +192,42 @@ public sealed record FormatCellsDialogFillPatternDisplayChoice(CellFillPatternSt
 
 public static class FormatCellsDialogPlanner
 {
+    public static IReadOnlyList<string> ReadingOrderChoices { get; } =
+    [
+        "Context",
+        "Left-to-right",
+        "Right-to-left",
+    ];
+
+    public static string ReadingOrderDisplayName(CellReadingOrder readingOrder) => readingOrder switch
+    {
+        CellReadingOrder.Context => "Context",
+        CellReadingOrder.LeftToRight => "Left-to-right",
+        CellReadingOrder.RightToLeft => "Right-to-left",
+        _ => readingOrder.ToString(),
+    };
+
+    public static bool TryParseReadingOrder(string? value, out CellReadingOrder readingOrder)
+    {
+        if (Enum.TryParse(value, ignoreCase: true, out readingOrder) && Enum.IsDefined(readingOrder))
+            return true;
+
+        if (string.Equals(value, "Left-to-right", StringComparison.OrdinalIgnoreCase))
+        {
+            readingOrder = CellReadingOrder.LeftToRight;
+            return true;
+        }
+
+        if (string.Equals(value, "Right-to-left", StringComparison.OrdinalIgnoreCase))
+        {
+            readingOrder = CellReadingOrder.RightToLeft;
+            return true;
+        }
+
+        readingOrder = default;
+        return false;
+    }
+
     public static IReadOnlyList<FormatCellsDialogFillPatternChoice> FillPatternChoices { get; } =
     [
         new(CellFillPatternStyle.None, "FormatCells_FillPatternNone"),
@@ -343,8 +379,7 @@ public static class FormatCellsDialogPlanner
         var textRotation = FormatCellsInputParser.TryParseSupportedTextRotation(input.Alignment.TextRotationText ?? string.Empty);
         if (textRotation is null)
             return Fail(TextRotationValidation(), out validation);
-        if (!Enum.TryParse<CellReadingOrder>(input.Alignment.ReadingOrderText, out var readingOrder)
-            || !Enum.IsDefined(readingOrder))
+        if (!TryParseReadingOrder(input.Alignment.ReadingOrderText, out var readingOrder))
             readingOrder = current.ReadingOrder;
 
         if (!TryValidateBorder(input.Border, out validation))
