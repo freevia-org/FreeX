@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
 using CellVAlign = FreeX.Core.Model.VerticalAlignment;
@@ -164,6 +165,7 @@ public sealed class CellStyleDiffPlannerTests
     {
         var heading1 = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Heading1);
         var heading2 = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Heading2);
+        var heading3 = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Heading3);
         var note = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Note);
         var warning = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.WarningText);
         var total = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Total);
@@ -176,12 +178,18 @@ public sealed class CellStyleDiffPlannerTests
         heading1.FontColor.Should().Be(CellColor.Black);
         heading1.BorderBottom.Should().NotBeNull();
         heading1.BorderBottom!.Value.Style.Should().Be(BorderStyle.Medium);
+        heading1.BorderBottom.Value.ThemeColor.Should().Be(
+            new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1));
         heading2.Bold.Should().BeTrue();
         heading2.FontSize.Should().Be(14);
         heading2.FillColor.Should().BeNull();
         heading2.ClearFill.Should().BeTrue();
         heading2.BorderBottom.Should().NotBeNull();
         heading2.BorderBottom!.Value.Style.Should().Be(BorderStyle.Thin);
+        heading2.BorderBottom.Value.ThemeColor.Should().Be(
+            new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1));
+        heading3.BorderBottom!.Value.ThemeColor.Should().Be(
+            new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1));
         note.FillColor.Should().Be(new CellColor(255, 255, 204));
         note.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, CellColor.Black));
         warning.FillColor.Should().Be(new CellColor(255, 192, 0));
@@ -190,6 +198,31 @@ public sealed class CellStyleDiffPlannerTests
         total.Bold.Should().BeTrue();
         total.BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, CellColor.Black));
         total.BorderBottom.Should().Be(new CellBorder(BorderStyle.Double, CellColor.Black));
+    }
+
+    [Fact]
+    public void CellStylePreset_AccentBorder_RemainsThemeBoundAfterXlsxRoundTrip()
+    {
+        var theme = WorkbookTheme.Office.WithColor(WorkbookThemeColorSlot.Accent1, new CellColor(100, 150, 200));
+        var workbook = new Workbook("AccentStyleThemeRoundTrip") { Theme = theme };
+        var sheet = workbook.AddSheet("Sheet1");
+        var style = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Accent1_20, theme)
+            .ApplyTo(new CellStyle());
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), Cell.FromValue(new NumberValue(1)));
+        sheet.GetCell(1, 1)!.StyleId = workbook.RegisterStyle(style);
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var reloaded = adapter.Load(stream);
+        var reloadedCell = reloaded.GetSheetAt(0)!.GetCell(1, 1)!;
+        var reloadedStyle = reloaded.GetStyle(reloadedCell.StyleId);
+        var changedTheme = reloaded.Theme.WithColor(WorkbookThemeColorSlot.Accent1, new CellColor(215, 35, 95));
+
+        reloadedStyle.FillThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1, 0.8));
+        reloadedStyle.BorderBottom.ThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1));
+        reloadedStyle.BorderBottom.ResolveColor(changedTheme).Should().Be(new CellColor(215, 35, 95));
     }
 
     [Fact]
@@ -316,7 +349,15 @@ public sealed class CellStyleDiffPlannerTests
         diff.FillColor.Should().BeNull();
         diff.FillThemeColor.Should().Be(new WorkbookThemeColorReference(slot, expectedTint));
         diff.FillThemeColor!.Value.Resolve(theme).Should().Be(theme.ResolveColor(slot, expectedTint));
-        diff.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, theme.GetColor(slot)));
+        diff.BorderBottom.Should().Be(new CellBorder(
+            BorderStyle.Thin,
+            theme.GetColor(slot),
+            new WorkbookThemeColorReference(slot)));
+
+        var appliedStyle = diff.ApplyTo(new CellStyle());
+        var changedTheme = theme.WithColor(slot, new CellColor(215, 35, 95));
+        appliedStyle.BorderBottom.ThemeColor.Should().Be(new WorkbookThemeColorReference(slot));
+        appliedStyle.BorderBottom.ResolveColor(changedTheme).Should().Be(new CellColor(215, 35, 95));
         diff.FontColor.Should().Be(CellColor.Black);
     }
 

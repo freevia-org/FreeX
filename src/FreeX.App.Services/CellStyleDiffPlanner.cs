@@ -232,13 +232,19 @@ public static class CellStyleDiffPlanner
                 FontSize: 15,
                 FontColor: CellColor.Black,
                 ClearFill: true,
-                BorderBottom: new CellBorder(BorderStyle.Medium, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
+                BorderBottom: new CellBorder(
+                    BorderStyle.Medium,
+                    theme.GetColor(WorkbookThemeColorSlot.Accent1),
+                    new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1))),
             CellStylePreset.Heading2 => new StyleDiff(
                 Bold: true,
                 FontSize: 14,
                 FontColor: CellColor.Black,
                 ClearFill: true,
-                BorderBottom: new CellBorder(BorderStyle.Thin, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
+                BorderBottom: new CellBorder(
+                    BorderStyle.Thin,
+                    theme.GetColor(WorkbookThemeColorSlot.Accent1),
+                    new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1))),
             CellStylePreset.Note => new StyleDiff(
                 FillColor: new CellColor(255, 255, 204),
                 BorderBottom: new CellBorder(BorderStyle.Thin, CellColor.Black)),
@@ -273,7 +279,10 @@ public static class CellStyleDiffPlanner
                 FontSize: 12,
                 FontColor: CellColor.Black,
                 ClearFill: true,
-                BorderBottom: new CellBorder(BorderStyle.Thin, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
+                BorderBottom: new CellBorder(
+                    BorderStyle.Thin,
+                    theme.GetColor(WorkbookThemeColorSlot.Accent1),
+                    new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1))),
             CellStylePreset.Heading4 => new StyleDiff(
                 Bold: true,
                 FontColor: CellColor.Black,
@@ -327,7 +336,7 @@ public static class CellStyleDiffPlanner
         new(
             FillThemeColor: new WorkbookThemeColorReference(slot, tint),
             FontColor: CellColor.Black,
-            BorderBottom: new CellBorder(BorderStyle.Thin, theme.GetColor(slot)));
+            BorderBottom: new CellBorder(BorderStyle.Thin, theme.GetColor(slot), new WorkbookThemeColorReference(slot)));
 
     private static CellBorder ThinGrayBorder() =>
         new(BorderStyle.Thin, new CellColor(128, 128, 128));
