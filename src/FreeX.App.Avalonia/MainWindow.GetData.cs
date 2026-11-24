@@ -456,7 +456,8 @@ public sealed partial class MainWindow
         {
             if (resolvedDestination == ImportDestinationKind.NewSheet)
             {
-                var addResult = _session.AddSheet();
+                var addResult = _session.AddSheet(
+                    defaultViewMode: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView);
                 if (!addResult.Success)
                 {
                     error = addResult.ErrorMessage ?? UiText.Get("GetData_ImportFailed");

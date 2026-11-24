@@ -13518,7 +13518,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         ClearSelectedDrawingObject();
-        var result = _session.AddSheet(insertBeforeSheetId);
+        var result = _session.AddSheet(
+            insertBeforeSheetId,
+            _optionsRuntimeSession.LiveOptions.DefaultWorksheetView);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_NewSheetFailed"));
@@ -13542,7 +13544,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
+        ReplaceSession(_sessionFactory.CreateNew(
+            viewportHeight,
+            viewportWidth,
+            includeObjects: true,
+            options: new WorkbookCreationOptions(
+                DefaultWorksheetView: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView)));
         RefreshViewportSizeForZoom();
         ClearSelectedDrawingObject();
         RefreshShell(_session.StartupStatus);
@@ -13569,7 +13576,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ResetToNewWorkbook(string status)
     {
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
+        ReplaceSession(_sessionFactory.CreateNew(
+            viewportHeight,
+            viewportWidth,
+            includeObjects: true,
+            options: new WorkbookCreationOptions(
+                DefaultWorksheetView: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView)));
         RefreshViewportSizeForZoom();
         ClearSelectedDrawingObject();
         RefreshShell(status);

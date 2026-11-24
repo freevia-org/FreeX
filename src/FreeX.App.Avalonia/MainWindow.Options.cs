@@ -122,6 +122,20 @@ public sealed partial class MainWindow
         ApplyOptionsTextBoxChrome(sheetCountBox);
         AutomationProperties.SetAutomationId(sheetCountBox, "OptionsDefaultSheetCountBox");
 
+        var defaultWorksheetViewBox = new ComboBox
+        {
+            MinWidth = OptionsDialogPlanner.GeneralFontFieldWidth,
+            ItemsSource = new[]
+            {
+                UiText.Get("MainWindow_Content_Normal"),
+                UiText.Get("MainWindow_Content_PageBreakPreview"),
+                UiText.Get("MainWindow_Content_PageLayout"),
+            },
+            SelectedIndex = OptionsDialogPlanner.WorksheetViewToIndex(current.DefaultWorksheetView),
+        };
+        ApplyOptionsComboBoxChrome(defaultWorksheetViewBox);
+        AutomationProperties.SetAutomationId(defaultWorksheetViewBox, "OptionsDefaultWorksheetViewComboBox");
+
         var userNameBox = new TextBox { Text = current.UserName };
         ApplyOptionsTextBoxChrome(userNameBox);
         AutomationProperties.SetAutomationId(userNameBox, "OptionsUserNameBox");
@@ -166,6 +180,7 @@ public sealed partial class MainWindow
             OptionsLabeled(OptionsText("Options_DefaultFont"), fontBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralFontFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsLabeled(OptionsText("Options_FontSize"), fontSizeBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralSmallFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsLabeled(OptionsText("Options_IncludeThisManySheets"), sheetCountBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralSmallFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
+            OptionsLabeled(OptionsText("Options_DefaultWorksheetView"), defaultWorksheetViewBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralFontFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsSectionHeader(OptionsText("Options_PersonalizeYourCopyOfFreeX"), topMargin: OptionsDialogPlanner.GeneralSectionTopMargin, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             OptionsLabeled(OptionsText("Options_UserName"), userNameBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, stretchField: true, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralUserNameBottomMargin)));
         generalPanel.MinWidth = OptionsDialogPlanner.GeneralContentWidth;
@@ -1302,7 +1317,8 @@ public sealed partial class MainWindow
                     appLanguage: languageOptions.Count > 0 && languageBox.SelectedIndex >= 0 && languageBox.SelectedIndex < languageOptions.Count
                         ? AppLanguageCatalog.NormalizeCultureName(languageOptions[languageBox.SelectedIndex].CultureName)
                         : current.AppLanguage,
-                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true))
+                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
+                    defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(defaultWorksheetViewBox.SelectedIndex)))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(

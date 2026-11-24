@@ -2670,7 +2670,9 @@ public sealed partial class WorkbookSession : IDisposable
     /// The command is repeatable and the session owns naming, structural recalculation, selection,
     /// view-state initialization, and history reconciliation for every renderer.
     /// </summary>
-    public WorkbookCellEditResult AddSheet(SheetId? insertBeforeSheetId = null) =>
+    public WorkbookCellEditResult AddSheet(
+        SheetId? insertBeforeSheetId = null,
+        WorksheetViewMode defaultViewMode = WorksheetViewMode.Normal) =>
         ExecuteRepeatableCommandPreservingSelection(() =>
         {
             var insertIndex = insertBeforeSheetId is { } beforeId
@@ -2678,7 +2680,8 @@ public sealed partial class WorkbookSession : IDisposable
                 : Workbook.Sheets.Count;
             return new AddSheetCommand(
                 SheetTabListPlanner.GenerateUniqueSheetName(Workbook),
-                insertIndex);
+                insertIndex,
+                defaultViewMode);
         });
 
     public WorkbookCellEditResult DuplicateActiveSheet() => DuplicateSelectedSheets(ActiveSheet.Id);

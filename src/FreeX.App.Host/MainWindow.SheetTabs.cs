@@ -434,7 +434,7 @@ public partial class MainWindow
     {
         SynchronizeWorkbookSessionSelection();
         if (!CompleteWorksheetSessionCommand(
-                _session.AddSheet(insertBeforeSheetId),
+                _session.AddSheet(insertBeforeSheetId, _options.DefaultWorksheetView),
                 "Insert Sheet"))
         {
             return;

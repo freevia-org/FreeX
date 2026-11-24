@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Free.Shared.AppServices;
 using Free.Shared.Ribbon;
 using FreeX.Core.IO;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
 
@@ -43,6 +44,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public string DefaultFontName { get; set; } = DefaultFontNameFallback;
     public int DefaultFontSize { get; set; } = DefaultFontSizeFallback;
     public int DefaultSheetCount { get; set; } = 1;
+    public WorksheetViewMode DefaultWorksheetView { get; set; } = WorksheetViewMode.Normal;
     public string UserName { get; set; } = Environment.UserName;
     public bool CollapseRibbonAutomatically { get; set; }
     private RibbonScreenTipStyle _screenTipStyle = RibbonScreenTipStyle.ShowFeatureDescriptions;
@@ -155,6 +157,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         DefaultFontName = source.DefaultFontName;
         DefaultFontSize = source.DefaultFontSize;
         DefaultSheetCount = source.DefaultSheetCount;
+        DefaultWorksheetView = source.DefaultWorksheetView;
         UserName = source.UserName;
         CollapseRibbonAutomatically = source.CollapseRibbonAutomatically;
         ScreenTipStyle = source.ScreenTipStyle;
@@ -215,6 +218,8 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         DefaultFontSize = NormalizeDefaultFontSize(DefaultFontSize);
         DefaultFormat = NormalizeDefaultFormat(DefaultFormat);
         DefaultSheetCount = NormalizeDefaultSheetCount(DefaultSheetCount);
+        if (!Enum.IsDefined(DefaultWorksheetView))
+            DefaultWorksheetView = WorksheetViewMode.Normal;
         UserName = NormalizeUserName(UserName);
         SpellCheckCustomDictionaryWords = NormalizeSpellCheckCustomDictionaryWords(SpellCheckCustomDictionaryWords);
         CustomLists = NormalizeCustomLists(CustomLists);
