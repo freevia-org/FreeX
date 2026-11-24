@@ -171,6 +171,8 @@ public partial class FormatCellsDialog : Window
         DlgIndentLevelBox.Text = s.IndentLevel.ToString();
         DlgTextRotationBox.Text = s.TextRotation.ToString();
         DlgTextRotationSlider.Value = s.TextRotation == 255 ? 0 : s.TextRotation;
+        DlgVerticalTextCheck.IsChecked = s.TextRotation == 255;
+        DlgTextRotationSlider.IsEnabled = s.TextRotation != 255;
         DlgReadingOrderBox.ItemsSource = Enum.GetNames(typeof(CellReadingOrder));
         DlgReadingOrderBox.SelectedItem = s.ReadingOrder.ToString();
 
@@ -229,19 +231,44 @@ public partial class FormatCellsDialog : Window
             return;
 
         _syncingRotationControls = true;
+        DlgVerticalTextCheck.IsChecked = false;
+        DlgTextRotationSlider.IsEnabled = true;
         DlgTextRotationBox.Text = ((int)Math.Round(e.NewValue)).ToString();
+        _syncingRotationControls = false;
+    }
+
+    private void DlgVerticalTextCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingRotationControls || DlgTextRotationBox is null || DlgTextRotationSlider is null)
+            return;
+
+        _syncingRotationControls = true;
+        var vertical = DlgVerticalTextCheck.IsChecked == true;
+        DlgTextRotationSlider.IsEnabled = !vertical;
+        if (vertical)
+        {
+            DlgTextRotationBox.Text = "255";
+        }
+        else if (DlgTextRotationBox.Text == "255")
+        {
+            DlgTextRotationBox.Text = "0";
+        }
+
         _syncingRotationControls = false;
     }
 
     private void DlgTextRotationBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_syncingRotationControls || DlgTextRotationSlider is null
-            || !int.TryParse(DlgTextRotationBox.Text, out var rotation)
-            || rotation is < -90 or > 90)
+            || !int.TryParse(DlgTextRotationBox.Text, out var rotation))
             return;
 
         _syncingRotationControls = true;
-        DlgTextRotationSlider.Value = rotation;
+        var vertical = rotation == 255;
+        DlgVerticalTextCheck.IsChecked = vertical;
+        DlgTextRotationSlider.IsEnabled = !vertical;
+        if (rotation is >= -90 and <= 90)
+            DlgTextRotationSlider.Value = rotation;
         _syncingRotationControls = false;
     }
 

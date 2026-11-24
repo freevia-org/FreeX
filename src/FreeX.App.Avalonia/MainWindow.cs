@@ -17850,23 +17850,45 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetName(textRotationSlider, UiText.Get("FormatCells_TextOrientation"));
         AutomationProperties.SetAutomationId(textRotationSlider, "FormatCellsTextRotationSlider");
+        var verticalTextBox = CreateFormatCellsCheckBox(
+            UiText.Get("MainWindow_Header_VerticalText"),
+            "FormatCellsVerticalTextCheck",
+            currentTextRotation == 255,
+            FormatCellsDialogAlignmentLayout.FollowupCheckBoxTopMargin);
         var syncingTextRotation = false;
         textRotationSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property != RangeBase.ValueProperty || syncingTextRotation)
                 return;
             syncingTextRotation = true;
+            verticalTextBox.IsChecked = false;
             textRotationBox.Text = ((int)Math.Round(textRotationSlider.Value)).ToString(CultureInfo.InvariantCulture);
             syncingTextRotation = false;
         };
         textRotationBox.TextChanged += (_, _) =>
         {
             if (syncingTextRotation
-                || !int.TryParse(textRotationBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotation)
-                || rotation is < -90 or > 90)
+                || !int.TryParse(textRotationBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotation))
                 return;
             syncingTextRotation = true;
-            textRotationSlider.Value = rotation;
+            var vertical = rotation == 255;
+            verticalTextBox.IsChecked = vertical;
+            textRotationSlider.IsEnabled = !vertical;
+            if (rotation is >= -90 and <= 90)
+                textRotationSlider.Value = rotation;
+            syncingTextRotation = false;
+        };
+        verticalTextBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != ToggleButton.IsCheckedProperty || syncingTextRotation)
+                return;
+            syncingTextRotation = true;
+            var vertical = verticalTextBox.IsChecked == true;
+            textRotationSlider.IsEnabled = !vertical;
+            if (vertical)
+                textRotationBox.Text = "255";
+            else if (textRotationBox.Text == "255")
+                textRotationBox.Text = "0";
             syncingTextRotation = false;
         };
         var currentReadingOrder = currentFillStyle.ReadingOrder;
@@ -18949,6 +18971,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                         0,
                         FormatCellsDialogAlignmentLayout.LabelBottomMargin)),
                 textRotationSlider,
+                verticalTextBox,
                 CreateFormatCellsField(
                     UiText.Get("FormatCells_TextDirection"),
                     readingOrderBox,

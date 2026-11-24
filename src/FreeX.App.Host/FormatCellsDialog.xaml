@@ -118,6 +118,9 @@
                     <TextBox x:Name="DlgTextRotationBox" Height="24" TextChanged="DlgTextRotationBox_TextChanged"/>
                     <Slider x:Name="DlgTextRotationSlider" Minimum="-90" Maximum="90" TickFrequency="15" IsSnapToTickEnabled="False"
                             ValueChanged="DlgTextRotationSlider_ValueChanged" AutomationProperties.Name="{local:Loc Key=FormatCells_TextOrientation}"/>
+                    <CheckBox x:Name="DlgVerticalTextCheck" Content="{local:Loc Key=MainWindow_Header_VerticalText}" Margin="0,4,0,0"
+                              AutomationProperties.AutomationId="FormatCellsVerticalTextCheck"
+                              Checked="DlgVerticalTextCheck_Changed" Unchecked="DlgVerticalTextCheck_Changed"/>
                     <Label Content="{local:Loc Key=FormatCells_TextDirection}" Target="{Binding ElementName=DlgReadingOrderBox}" Padding="0" Margin="0,8,0,2"/>
                     <ComboBox x:Name="DlgReadingOrderBox" Height="24"/>
                 </StackPanel>
