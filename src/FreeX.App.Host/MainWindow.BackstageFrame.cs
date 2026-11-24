@@ -208,12 +208,40 @@ public partial class MainWindow
         pane switch
         {
             FreeXBackstagePaneId.Home => SsHomeView,
+            FreeXBackstagePaneId.New => BuildBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildBackstageOpenPane(),
             FreeXBackstagePaneId.Info => SsInfoView,
             FreeXBackstagePaneId.SaveAs => BuildBackstageSaveAsPane(),
             FreeXBackstagePaneId.Print => SsPrintView,
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{pane}'.")
         };
+
+    private FrameworkElement BuildBackstageNewPane()
+    {
+        var content = new StackPanel { Margin = new Thickness(40, 36, 40, 24) };
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("Common_New"),
+            FontSize = 28,
+            FontWeight = FontWeights.Light,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F)),
+        });
+        var blank = new Button
+        {
+            Content = UiText.Get("MainWindow_Text_BlankWorkbook"),
+            Width = 200,
+            Height = 112,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 22, 0, 0),
+            Padding = new Thickness(18),
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(blank, "BackstageNewBlankWorkbookButton");
+        System.Windows.Automation.AutomationProperties.SetName(blank, UiText.Get("MainWindow_Text_BlankWorkbook"));
+        blank.Click += (_, _) => RunGuardedUiCommand("New Workbook", RequestNewWorkbookAsync);
+        content.Children.Add(blank);
+        return content;
+    }
 
     private FrameworkElement BuildBackstageSaveAsPane()
     {

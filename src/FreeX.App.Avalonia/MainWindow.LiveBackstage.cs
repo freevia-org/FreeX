@@ -247,12 +247,47 @@ public sealed partial class MainWindow
         flow.Pane switch
         {
             FreeXBackstagePaneId.Home => BuildLiveBackstageHomePane(),
+            FreeXBackstagePaneId.New => BuildLiveBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildLiveBackstageOpenPane(),
             FreeXBackstagePaneId.Info => BuildLiveBackstageInfoPane(),
             FreeXBackstagePaneId.SaveAs => BuildLiveBackstageSaveAsPane(),
             FreeXBackstagePaneId.Print => BuildLiveBackstagePrintPane(),
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{flow.Pane}'."),
         };
+
+    private Control BuildLiveBackstageNewPane()
+    {
+        var content = CreateLiveBackstagePaneStack(LiveBackstagePaneTopInset);
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("Common_New"),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 28,
+            FontWeight = FontWeight.Light,
+            Foreground = LiveBackstageInk,
+        });
+        var blank = new Button
+        {
+            Content = StripDisplayMnemonic(UiText.Get("MainWindow_Text_BlankWorkbook")),
+            Width = 200,
+            Height = 112,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 22, 0, 0),
+            Padding = new Thickness(18),
+        };
+        AutomationProperties.SetAutomationId(blank, "BackstageNewBlankWorkbookButton");
+        AutomationProperties.SetName(blank, StripDisplayMnemonic(UiText.Get("MainWindow_Text_BlankWorkbook")));
+        blank.Click += (_, _) => RunGuarded(async () =>
+        {
+            var previousWorkbook = _session.Workbook;
+            await CreateNewWorkbookAsync();
+            if (!ReferenceEquals(_session.Workbook, previousWorkbook))
+                HideBackstageOverlay();
+        });
+        content.Children.Add(blank);
+        return content;
+    }
 
     private Control BuildLiveBackstageSaveAsPane()
     {
