@@ -68,15 +68,15 @@ public sealed class AvaloniaInteractionCoverageTests
         // 610 canonical shared placements plus the 42 runtime shape-gallery leaves. The canonical
         // count rose by 10 in r143 when the Cell Styles gallery gained the built-in styles Excel
         // ships that FreeX was missing. The Insert Form Controls group adds one dropdown and seven
-        // menu commands.
-        Assert.Equal(657, rows.Length);
-        Assert.Equal(313, rows.Count(row => row.Kind != nameof(RibbonMenuItem)));
+        // menu commands. The Format 3-D View command adds one chart-format placement.
+        Assert.Equal(658, rows.Length);
+        Assert.Equal(314, rows.Count(row => row.Kind != nameof(RibbonMenuItem)));
         Assert.Equal(344, rows.Count(row => row.Kind == nameof(RibbonMenuItem)));
-        Assert.Equal(620, rows.Select(row => row.CommandId).Distinct().Count());
+        Assert.Equal(621, rows.Select(row => row.CommandId).Distinct().Count());
         Assert.Equal(76, definition.Tabs.Sum(tab => tab.Groups.Count));
 
         var runner = File.ReadAllText(RepoFile("tools", "Run-FreeXLinuxInteractionValidation.ps1"));
-        Assert.Contains("$authoritativeRibbonBindingRowCount = 657", runner, StringComparison.Ordinal);
+        Assert.Contains("$authoritativeRibbonBindingRowCount = 658", runner, StringComparison.Ordinal);
         Assert.Contains("$authoritativeCollapsedRibbonGroupRowCount = 76", runner, StringComparison.Ordinal);
     }
 
@@ -118,9 +118,9 @@ public sealed class AvaloniaInteractionCoverageTests
                     ribbonOnly: false,
                     coreSection: "ribbon-bindings");
 
-                Assert.Equal(657, results.Count(result => result.Category == "ribbon-command"));
+                Assert.Equal(658, results.Count(result => result.Category == "ribbon-command"));
                 Assert.Equal(76, results.Count(result => result.Category == "ribbon-collapsed-group"));
-                Assert.Equal(733, results.Count);
+                Assert.Equal(734, results.Count);
                 Assert.All(results, result => Assert.Equal("passed", result.Status));
                 Assert.DoesNotContain(results, result => result.Category == "ribbon-command-behavior");
             }
