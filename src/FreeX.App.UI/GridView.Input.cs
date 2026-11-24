@@ -651,6 +651,12 @@ public partial class GridView
         }
 
         var pos = e.GetPosition(this);
+        if (TryActivateQuickAnalysisAffordance(pos))
+        {
+            e.Handled = true;
+            return;
+        }
+
         DismissCommentPreview(CommentPreviewActivation.Hover);
         TryOpenThreadedCardFromIndicatorClick(pos);
 

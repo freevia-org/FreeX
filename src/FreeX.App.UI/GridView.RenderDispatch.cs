@@ -29,6 +29,7 @@ public partial class GridView
             RenderHeaders(dc);
             RenderPreSelectionLayersWithCache(dc, skipHeavyLayers, isLiveResizing);
             RenderSelection(dc);
+            RenderQuickAnalysisAffordance(dc);
             RenderFlashFillGhosts(dc);
             RenderPostSelectionLayers(dc, skipHeavyLayers);
         }

@@ -65,6 +65,58 @@ public sealed class QuickAnalysisMenuPlacementPlannerTests
     }
 
     [Fact]
+    public void BuildAffordanceBounds_PlacesButtonBesideVisibleSelectionCorner()
+    {
+        var sheetId = SheetId.New();
+        var selection = new GridRange(new CellAddress(sheetId, 2, 2), new CellAddress(sheetId, 4, 4));
+        var viewport = new ViewportModel(
+            [],
+            [new RowMetric(2, 20, 20), new RowMetric(3, 20, 40), new RowMetric(4, 20, 60)],
+            [new ColMetric(2, 80, 80), new ColMetric(3, 80, 160), new ColMetric(4, 80, 240)]);
+
+        var bounds = QuickAnalysisMenuPlacementPlanner.BuildAffordanceBounds(
+            selection,
+            viewport,
+            rowHeaderWidth: 44,
+            columnHeaderHeight: 24,
+            viewportWidth: 440,
+            viewportHeight: 180);
+
+        bounds.Should().Be(new QuickAnalysisAffordanceBounds(368, 97, 22, 22));
+        bounds!.Value.Contains(378, 107).Should().BeTrue();
+        bounds.Value.Contains(390, 107).Should().BeFalse();
+    }
+
+    [Fact]
+    public void BuildAffordanceBounds_ClampsOffscreenSelectionAndRejectsUnsupportedRanges()
+    {
+        var sheetId = SheetId.New();
+        var selection = new GridRange(new CellAddress(sheetId, 2, 2), new CellAddress(sheetId, 20, 20));
+        var viewport = new ViewportModel(
+            [],
+            [new RowMetric(2, 20, 20), new RowMetric(3, 20, 40), new RowMetric(4, 20, 60)],
+            [new ColMetric(2, 80, 80), new ColMetric(3, 80, 160)]);
+
+        QuickAnalysisMenuPlacementPlanner.BuildAffordanceBounds(
+                selection,
+                viewport,
+                rowHeaderWidth: 44,
+                columnHeaderHeight: 24,
+                viewportWidth: 280,
+                viewportHeight: 100)
+            .Should().Be(new QuickAnalysisAffordanceBounds(258, 78, 22, 22));
+
+        QuickAnalysisMenuPlacementPlanner.BuildAffordanceBounds(
+                new GridRange(new CellAddress(sheetId, 2, 2), new CellAddress(sheetId, 2, 2)),
+                viewport,
+                rowHeaderWidth: 44,
+                columnHeaderHeight: 24,
+                viewportWidth: 280,
+                viewportHeight: 100)
+            .Should().BeNull();
+    }
+
+    [Fact]
     public void BuildAnchor_UsesIndexedMetricScans()
     {
         var source = DialogSourceTestSupport.ReadPresentationSources("QuickAnalysis", "QuickAnalysisMenuPlacementPlanner.cs");

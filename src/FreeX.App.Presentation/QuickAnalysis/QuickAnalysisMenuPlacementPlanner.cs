@@ -3,10 +3,45 @@ using FreeX.Core.Model;
 namespace FreeX.App.Presentation.QuickAnalysis;
 
 public readonly record struct QuickAnalysisMenuAnchor(double X, double Y);
+public readonly record struct QuickAnalysisAffordanceBounds(double X, double Y, double Width, double Height)
+{
+    public bool Contains(double x, double y) => x >= X && y >= Y && x < X + Width && y < Y + Height;
+}
 
 public static class QuickAnalysisMenuPlacementPlanner
 {
     private const double MenuOffset = 4;
+    public const double AffordanceSize = 22;
+
+    /// <summary>
+    /// Places Excel's Quick Analysis button beside the visible bottom-right edge of a supported
+    /// multi-cell selection. The selection may extend off-screen; the button follows its last
+    /// visible row and column and is clamped into the visible worksheet surface.
+    /// </summary>
+    public static QuickAnalysisAffordanceBounds? BuildAffordanceBounds(
+        GridRange selection,
+        ViewportModel viewport,
+        double rowHeaderWidth,
+        double columnHeaderHeight,
+        double viewportWidth,
+        double viewportHeight,
+        double metricScale = 1)
+    {
+        if (QuickAnalysisSelectionInterpreter.ClassifyEligibility(selection) != QuickAnalysisSelectionEligibility.Eligible ||
+            !double.IsFinite(metricScale) || metricScale <= 0)
+        {
+            return null;
+        }
+
+        var anchor = BuildAnchor(selection, viewport, rowHeaderWidth, columnHeaderHeight);
+        var x = anchor.X * metricScale;
+        var y = anchor.Y * metricScale - AffordanceSize / 2;
+        var maxX = Math.Max(0, viewportWidth - AffordanceSize);
+        var maxY = Math.Max(0, viewportHeight - AffordanceSize);
+        x = Math.Clamp(x, 0, maxX);
+        y = Math.Clamp(y, 0, maxY);
+        return new QuickAnalysisAffordanceBounds(x, y, AffordanceSize, AffordanceSize);
+    }
 
     public static QuickAnalysisMenuAnchor BuildAnchor(
         GridRange selection,

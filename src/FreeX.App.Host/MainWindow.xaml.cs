@@ -459,6 +459,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         SheetGrid.SelectionBorderDoubleClicked += OnSelectionBorderDoubleClicked;
         SheetGrid.SelectionMoveModifiersResolved += ctrlHeld => _selectionMoveCtrlHeld = ctrlHeld;
         SheetGrid.SelectionMoveRequested += OnSelectionMoveRequested;
+        SheetGrid.QuickAnalysisRequested += ShowQuickAnalysisMenu;
         SheetGrid.ContextMenuRequested += OnGridContextMenuRequested;
         SheetGrid.HeaderContextMenuRequested += OnGridHeaderContextMenuRequested;
         SheetGrid.AutoFilterDropdownRequested += OnAutoFilterDropdownRequested;

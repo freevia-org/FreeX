@@ -124,6 +124,9 @@ public partial class GridView
     /// <summary>Fired on right mouse button down with the clicked cell address.</summary>
     public event Action<CellAddress, System.Windows.Point>? ContextMenuRequested;
 
+    /// <summary>Fired when the user activates the Quick Analysis affordance beside a selection.</summary>
+    public event Action? QuickAnalysisRequested;
+
     /// <summary>Fired on right mouse button down over a row or column header.</summary>
     public event Action<GridHeaderContextMenuTarget, uint, System.Windows.Point>? HeaderContextMenuRequested;
 

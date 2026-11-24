@@ -5702,7 +5702,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AddTextBoxInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
 
         if (viewport.DrawingObjects is not { Count: > 0 })
+        {
+            AddQuickAnalysisAffordanceOverlay(overlay, viewport, showHeadings, zoomFactor);
             return overlay;
+        }
 
         foreach (var renderPlan in DrawingObjectRenderPlanner.Plan(viewport))
         {
@@ -5741,7 +5744,59 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             overlay.Children.Add(visual);
         }
 
+        AddQuickAnalysisAffordanceOverlay(overlay, viewport, showHeadings, zoomFactor);
         return overlay;
+    }
+
+    private void AddQuickAnalysisAffordanceOverlay(
+        Canvas overlay,
+        ViewportModel viewport,
+        bool showHeadings,
+        double zoomFactor)
+    {
+        if (_session.SelectedRanges.Count > 1)
+            return;
+
+        var selection = _session.SelectedRange;
+
+        var displayViewport = viewport with
+        {
+            RowMetrics = CombineSplitRowMetrics(viewport),
+            ColMetrics = CombineSplitColumnMetrics(viewport),
+        };
+        var bounds = QuickAnalysisMenuPlacementPlanner.BuildAffordanceBounds(
+            selection,
+            displayViewport,
+            showHeadings ? GetRowHeaderWidth(viewport, 1) : 0,
+            showHeadings ? GetColumnHeaderHeight(viewport, 1) : 0,
+            overlay.Width,
+            overlay.Height,
+            zoomFactor);
+        if (bounds is not { } rect)
+            return;
+
+        var button = new Button
+        {
+            Width = rect.Width,
+            Height = rect.Height,
+            Padding = new Thickness(0),
+            Content = "⚡",
+            FontFamily = new FontFamily("Segoe UI Symbol"),
+            FontSize = 14,
+            Foreground = Brush(0, 102, 204),
+            Background = Brushes.White,
+            BorderBrush = Brush(127, 127, 127),
+            BorderThickness = new Thickness(1),
+            HorizontalContentAlignment = AvaloniaHorizontalAlignment.Center,
+            VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
+        };
+        ToolTip.SetTip(button, UiText.Get("TableLoc_QaDialogTitle"));
+        AutomationProperties.SetName(button, UiText.Get("TableLoc_QaDialogTitle"));
+        AutomationProperties.SetAutomationId(button, "QuickAnalysisSelectionAffordance");
+        button.Click += (_, _) => RunGuarded(ShowQuickAnalysisDialogAsync);
+        Canvas.SetLeft(button, rect.X);
+        Canvas.SetTop(button, rect.Y);
+        overlay.Children.Add(button);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 
@@ -1089,6 +1090,53 @@ public partial class GridView
         RenderSelectionRange(dc, SelectedRange.Value, drawHandle: EnableFillHandleAndCellDragAndDrop);
         RenderSelectionMovePreview(dc, SelectedRange.Value);
         RenderActiveCellBox(dc);
+    }
+
+    private QuickAnalysisAffordanceBounds? GetQuickAnalysisAffordanceBounds()
+    {
+        if (Viewport is null || SelectedRange is not { } selection || SelectedRanges is { Count: > 1 })
+            return null;
+
+        return QuickAnalysisMenuPlacementPlanner.BuildAffordanceBounds(
+            selection,
+            Viewport,
+            ActualRowHeaderWidth,
+            EffectiveColHeaderHeight,
+            GetLogicalViewportWidth(),
+            GetLogicalViewportHeight());
+    }
+
+    private void RenderQuickAnalysisAffordance(DrawingContext dc)
+    {
+        if (GetQuickAnalysisAffordanceBounds() is not { } bounds)
+            return;
+
+        var rect = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        var background = Brushes.White;
+        var border = new Pen(new SolidColorBrush(Color.FromRgb(127, 127, 127)), 1);
+        var corner = Math.Min(3, bounds.Width / 4);
+        dc.DrawRoundedRectangle(background, border, rect, corner, corner);
+
+        var glyph = new FormattedText(
+            "⚡",
+            CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,
+            new Typeface("Segoe UI Symbol"),
+            14,
+            new SolidColorBrush(Color.FromRgb(0, 102, 204)),
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        dc.DrawText(glyph, new Point(
+            rect.Left + (rect.Width - glyph.Width) / 2,
+            rect.Top + (rect.Height - glyph.Height) / 2));
+    }
+
+    private bool TryActivateQuickAnalysisAffordance(Point point)
+    {
+        if (GetQuickAnalysisAffordanceBounds() is not { } bounds || !bounds.Contains(point.X, point.Y))
+            return false;
+
+        QuickAnalysisRequested?.Invoke();
+        return true;
     }
 
     // Excel always draws a dedicated, crisp box tightly around the active cell, independent of
