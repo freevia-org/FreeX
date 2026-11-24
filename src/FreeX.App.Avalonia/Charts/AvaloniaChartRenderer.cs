@@ -731,6 +731,23 @@ public sealed class AvaloniaChartRenderer
         var downFill = SolidBrush(Resolve(_chart.DownBarFillThemeColor, _chart.DownBarFillColor) ?? new CellColor(0x40, 0x40, 0x40));
         const double tickLength = 4;
 
+        // Volume is an independent primary-axis column series. Paint it first so OHLC elements remain
+        // visible above the columns, matching the WPF renderer's series order.
+        var volumeFill = PaletteFill(0);
+        foreach (var volume in series.StockVolumeBars)
+        {
+            var bar = new AvaloniaRectangle
+            {
+                Width = Math.Max(1, volume.Rect.Width),
+                Height = Math.Max(0, volume.Rect.Height),
+                Fill = volumeFill,
+                StrokeThickness = 0,
+            };
+            Canvas.SetLeft(bar, volume.Rect.X);
+            Canvas.SetTop(bar, volume.Rect.Y);
+            canvas.Children.Add(bar);
+        }
+
         foreach (var element in series.StockElements)
         {
             // High-low vertical line for every category.

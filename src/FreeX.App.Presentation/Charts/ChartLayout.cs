@@ -173,6 +173,9 @@ public readonly record struct StockElement(
     public bool IsUp => CloseValue >= OpenValue;
 }
 
+/// <summary>A stock-chart volume column, mapped to the primary volume axis.</summary>
+public readonly record struct StockVolumeBar(int PointIndex, double Value, LayoutRect Rect);
+
 /// <summary>
 /// One radar (spider) axis radiating from the plot center: the category index it represents, the
 /// angle in degrees (clockwise from 12 o'clock), and the spoke's outer endpoint at the axis maximum.
@@ -249,6 +252,9 @@ public sealed record SeriesLayout
 
     /// <summary>For stock series, the per-category high-low(-open)-close elements. Empty otherwise.</summary>
     public IReadOnlyList<StockElement> StockElements { get; init; } = [];
+
+    /// <summary>For volume stock charts, the per-category primary-axis volume columns. Empty otherwise.</summary>
+    public IReadOnlyList<StockVolumeBar> StockVolumeBars { get; init; } = [];
 
     /// <summary>For area series, the baseline pixel Y the fill drops to (the zero line).</summary>
     public double AreaBaseline { get; init; }

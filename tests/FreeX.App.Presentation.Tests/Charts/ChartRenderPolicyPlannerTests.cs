@@ -236,6 +236,119 @@ public sealed class ChartRenderPolicyPlannerTests
     }
 
     [Fact]
+    public void StockVolumeDataPlan_ExtractsTheLeadingVolumeColumnAlongsideOhlc()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock,
+            StockSubtype = StockChartSubtype.VolumeHighLowClose,
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true,
+            DataRange = new GridRange(
+                new CellAddress(default, 1, 1),
+                new CellAddress(default, 3, 5)),
+        };
+
+        var plan = ChartLayoutRequestBuilder.TryResolveData(
+            chart,
+            (uint row, uint column, out double value, out string text) =>
+            {
+                value = row * 100 + column;
+                text = row == 1
+                    ? column switch { 2 => "Volume", 3 => "High", 4 => "Low", 5 => "Close", _ => "Date" }
+                    : $"D{row}";
+                return true;
+            });
+
+        plan.Should().NotBeNull();
+        plan!.Series.Should().ContainSingle();
+        plan.Series[0].VolumeValues.Should().Equal(202, 302);
+        plan.Series[0].HighValues.Should().Equal(203, 303);
+        plan.Series[0].LowValues.Should().Equal(204, 304);
+        plan.Series[0].Values.Should().Equal(205, 305);
+        plan.Series[0].StockLegendNames.Should().Equal("Volume", "High", "Low", "Close");
+    }
+
+    [Fact]
+    public void StockVolumeEmbeddedFallback_MergesCachedVolumeWithTheOhlcDimensions()
+    {
+        var categories = new[] { "D1", "D2" };
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock,
+            StockSubtype = StockChartSubtype.VolumeOpenHighLowClose,
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true,
+            DataRange = new GridRange(
+                new CellAddress(default, 1, 1),
+                new CellAddress(default, 1, 1)),
+            EmbeddedSeriesData =
+            [
+                new ChartEmbeddedSeriesData(0, "Open", categories, [10, 12]),
+                new ChartEmbeddedSeriesData(1, "High", categories, [14, 18]),
+                new ChartEmbeddedSeriesData(2, "Low", categories, [8, 11]),
+                new ChartEmbeddedSeriesData(3, "Close", categories, [12, 16]),
+            ],
+            EmbeddedStockVolumeData = new ChartEmbeddedSeriesData(0, "Volume", categories, [100, 250]),
+        };
+
+        var plan = ChartLayoutRequestBuilder.TryResolveData(
+            chart,
+            (uint _, uint _, out double value, out string text) =>
+            {
+                value = 0;
+                text = "";
+                throw new InvalidOperationException("Named-range cache data must be authoritative.");
+            });
+
+        plan.Should().NotBeNull();
+        plan!.Categories.Should().Equal(categories);
+        plan.Series.Should().ContainSingle();
+        plan.Series[0].OpenValues.Should().Equal(10, 12);
+        plan.Series[0].HighValues.Should().Equal(14, 18);
+        plan.Series[0].LowValues.Should().Equal(8, 11);
+        plan.Series[0].Values.Should().Equal(12, 16);
+        plan.Series[0].VolumeValues.Should().Equal(100, 250);
+        ChartTypeSupport.GetDataSeriesCount(chart).Should().Be(4, "the cached volume subchart is separate from the OHLC dimension list");
+    }
+
+    [Fact]
+    public void StockVolumeCache_MergesWithLiveOhlcWhenTheBarSeriesUsesAnUnresolvedRange()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock,
+            StockSubtype = StockChartSubtype.VolumeOpenHighLowClose,
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true,
+            DataRange = new GridRange(
+                new CellAddress(default, 1, 1),
+                new CellAddress(default, 3, 5)),
+            EmbeddedStockVolumeData = new ChartEmbeddedSeriesData(0, "Traded volume", ["D2", "D3"], [100, 250]),
+        };
+
+        var plan = ChartLayoutRequestBuilder.TryResolveData(
+            chart,
+            (uint row, uint column, out double value, out string text) =>
+            {
+                value = row * 100 + column;
+                text = row == 1
+                    ? column switch { 2 => "Open", 3 => "High", 4 => "Low", 5 => "Close", _ => "Date" }
+                    : $"D{row}";
+                return true;
+            });
+
+        plan.Should().NotBeNull();
+        plan!.Series.Should().ContainSingle();
+        plan.Series[0].OpenValues.Should().Equal(202, 302);
+        plan.Series[0].HighValues.Should().Equal(203, 303);
+        plan.Series[0].LowValues.Should().Equal(204, 304);
+        plan.Series[0].Values.Should().Equal(205, 305);
+        plan.Series[0].VolumeValues.Should().Equal(100, 250);
+        plan.Series[0].StockLegendNames.Should().Equal("Traded volume", "Open", "High", "Low", "Close");
+    }
+
+    [Fact]
     public void DataPlan_AllowsTheNativeFallbackScatterOriginAsANarrowParameter()
     {
         var chart = new ChartModel

@@ -247,12 +247,22 @@ public static class ChartLayoutRequestBuilder
         if (dataRowCount == 0 || dataColumnCount == 0)
             return false;
 
+        var requiredSeriesColumnCount = (ulong)embeddedSeries.Count;
+        if (chart.Type == ChartType.Stock &&
+            (chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose) &&
+            chart.EmbeddedStockVolumeData is not null)
+        {
+            // Stock's volume values live in the separate <c:barChart> series. Require its own live
+            // data column before preferring the rectangular range over the per-series embedded cache.
+            requiredSeriesColumnCount++;
+        }
+
         var requiredPointCount = 0;
         foreach (var embedded in embeddedSeries)
             requiredPointCount = Math.Max(requiredPointCount, embedded.Values.Count);
 
         return dataRowCount >= (ulong)requiredPointCount &&
-            dataColumnCount >= (ulong)embeddedSeries.Count;
+            dataColumnCount >= requiredSeriesColumnCount;
     }
 
     private static bool HasNumericSeriesData(IReadOnlyList<ChartSeriesData> series)
@@ -307,8 +317,10 @@ public static class ChartLayoutRequestBuilder
         // non-empty cache across all series so the axis covers every series' points; this can only
         // add correctly-labelled category slots versus the old first-non-empty pick, never remove
         // any that were already covered.
-        var categories = embeddedSeries
-            .Select(s => s.Categories)
+        var categoryCaches = embeddedSeries.Select(s => s.Categories);
+        if (chart.EmbeddedStockVolumeData is { } volumeData)
+            categoryCaches = categoryCaches.Append(volumeData.Categories);
+        var categories = categoryCaches
             .Where(c => c.Count > 0)
             .OrderByDescending(c => c.Count)
             .FirstOrDefault()?.ToList() ?? [];
@@ -378,12 +390,7 @@ public static class ChartLayoutRequestBuilder
     /// <see cref="ChartLayoutEngine"/>'s <c>LayoutStock</c> expects. Mirrors
     /// <c>ChartRenderer.Stock.cs</c>'s <c>BuildStockModel</c> column-offset convention (using
     /// <see cref="ChartModel.StockSubtype"/> to tell Open-High-Low-Close from plain High-Low-Close),
-    /// except there is no live volume column to fold in here: the volume bar series lives in a
-    /// separate <c>&lt;c:barChart&gt;</c> the embedded-cache fallback never captures (only the
-    /// <c>&lt;c:stockChart&gt;</c> OHLC series get read into <see cref="ChartModel.EmbeddedSeriesData"/>),
-    /// so a fallback-loaded Volume-Stock chart still renders its price bars correctly but without the
-    /// volume bars -- a known, separate follow-up (the portable engine also has no volume rendering
-    /// support at all yet, live or fallback).
+    /// and merges optional cached volume data from <see cref="ChartModel.EmbeddedStockVolumeData"/>.
     /// </summary>
     private static ChartLayoutRequest BuildStockRequestFromEmbeddedData(
         ChartModel chart,
@@ -423,6 +430,7 @@ public static class ChartLayoutRequestBuilder
                     HighValues = highs,
                     LowValues = lows,
                     OpenValues = opens,
+                    VolumeValues = chart.EmbeddedStockVolumeData?.Values,
                 }
             ];
         }
@@ -618,15 +626,21 @@ public static class ChartLayoutRequestBuilder
         uint endCol)
     {
         var valueColumnCount = endCol >= dataStartCol ? endCol - dataStartCol + 1 : 0;
-        var hasVolumeColumn = chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose;
+        var hasVolumeChart = chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose;
         var hasOpenColumn = chart.StockSubtype is StockChartSubtype.OpenHighLowClose or StockChartSubtype.VolumeOpenHighLowClose ||
-                            (!hasVolumeColumn && valueColumnCount >= 4);
-        var volumeOffset = hasVolumeColumn ? 1u : 0u;
-        var requiredValueColumns = volumeOffset + (hasOpenColumn ? 4u : 3u);
+                            (!hasVolumeChart && valueColumnCount >= 4);
+        var ohlcColumnCount = hasOpenColumn ? 4u : 3u;
+        // The volume <c:barChart> formula can be a named range while the OHLC dimensions remain live.
+        // In that case it is absent from DataRange, so read the available OHLC columns from offset 0
+        // and merge the cached volume values carried by the chart model.
+        var hasLiveVolumeColumn = hasVolumeChart && valueColumnCount >= ohlcColumnCount + 1;
+        var volumeOffset = hasLiveVolumeColumn ? 1u : 0u;
+        var requiredValueColumns = volumeOffset + ohlcColumnCount;
         if (valueColumnCount < requiredValueColumns)
             return [];
 
         var openCol = hasOpenColumn ? dataStartCol + volumeOffset : (uint?)null;
+        var volumeCol = hasLiveVolumeColumn ? dataStartCol : (uint?)null;
         var highCol = dataStartCol + volumeOffset + (hasOpenColumn ? 1u : 0u);
         var lowCol = highCol + 1;
         var closeCol = highCol + 2;
@@ -638,6 +652,7 @@ public static class ChartLayoutRequestBuilder
         var lows = new List<double?>(pointCapacity);
         var closes = new List<double?>(pointCapacity);
         List<double?>? opens = openCol is null ? null : new List<double?>(pointCapacity);
+        List<double?>? volumes = volumeCol is null ? null : new List<double?>(pointCapacity);
 
         for (var r = dataStartRow; r <= endRow; r++)
         {
@@ -645,6 +660,7 @@ public static class ChartLayoutRequestBuilder
             lows.Add(cellAccessor(r, lowCol, out var l, out _) ? l : null);
             closes.Add(cellAccessor(r, closeCol, out var c, out _) ? c : null);
             opens?.Add(openCol is { } oc && cellAccessor(r, oc, out var o, out _) ? o : null);
+            volumes?.Add(volumeCol is { } vc && cellAccessor(r, vc, out var v, out _) ? v : null);
         }
 
         var legendNames = new List<string>(4);
@@ -666,6 +682,10 @@ public static class ChartLayoutRequestBuilder
             legendNames.Add(name);
         }
 
+        if (volumeCol is not null)
+            AddName(volumeCol, "Volume");
+        else if (hasVolumeChart)
+            legendNames.Add(chart.EmbeddedStockVolumeData?.SeriesName ?? "Volume");
         AddName(openCol, "Open");
         AddName(highCol, "High");
         AddName(lowCol, "Low");
@@ -681,6 +701,7 @@ public static class ChartLayoutRequestBuilder
                 HighValues = highs,
                 LowValues = lows,
                 OpenValues = opens,
+                VolumeValues = volumes ?? chart.EmbeddedStockVolumeData?.Values,
                 StockLegendNames = legendNames,
             }
         ];

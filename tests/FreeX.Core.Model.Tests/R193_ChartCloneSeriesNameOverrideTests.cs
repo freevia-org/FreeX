@@ -82,6 +82,17 @@ public sealed class R193_ChartCloneSeriesNameOverrideTests
     }
 
     [Fact]
+    public void CloneChart_CarriesEmbeddedStockVolumeData()
+    {
+        var volume = new ChartEmbeddedSeriesData(0, "Volume", ["A", "B", "C"], [10, 20, 30]);
+        var source = new ChartModel { Type = ChartType.Stock, EmbeddedStockVolumeData = volume };
+
+        var clone = DuplicateSheetDrawingCloner.CloneChart(source, SheetIdA, SheetIdB);
+
+        clone.EmbeddedStockVolumeData.Should().BeSameAs(volume);
+    }
+
+    [Fact]
     public void GenerateCopyName_WhenTheSuffixCutFallsInsideAPair_StillProducesAWellFormedName()
     {
         // r195: r194 guarded the INITIAL sheet-name truncation but not the dedup loops, which

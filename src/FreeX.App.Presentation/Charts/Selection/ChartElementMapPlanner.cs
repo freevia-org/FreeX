@@ -505,8 +505,11 @@ public static class ChartElementMapPlanner
                     LayoutRect.FromCorners(stock.X, Math.Min(stock.HighY, stock.LowY), stock.X, Math.Max(stock.HighY, stock.LowY)),
                     MarkerHitRadius));
             }
+            foreach (var volume in series.StockVolumeBars)
+                Add(volume.PointIndex, new RectHitShape(volume.Rect, 1));
 
-            if (series.Bars.Count == 0 && series.Slices.Count == 0 && series.Bubbles.Count == 0 && series.StockElements.Count == 0)
+            if (series.Bars.Count == 0 && series.Slices.Count == 0 && series.Bubbles.Count == 0 &&
+                series.StockElements.Count == 0 && series.StockVolumeBars.Count == 0)
             {
                 foreach (var point in series.Points)
                 {
@@ -558,6 +561,8 @@ public static class ChartElementMapPlanner
                 LayoutRect.FromCorners(stock.X, Math.Min(stock.HighY, stock.LowY), stock.X, Math.Max(stock.HighY, stock.LowY)),
                 MarkerHitRadius));
         }
+        foreach (var volume in series.StockVolumeBars)
+            shapes.Add(new RectHitShape(volume.Rect, 1));
 
         if (series.Points.Count > 0)
         {

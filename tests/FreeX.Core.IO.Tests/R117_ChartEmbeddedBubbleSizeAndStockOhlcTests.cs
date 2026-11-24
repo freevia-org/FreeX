@@ -9,22 +9,13 @@ using Xunit;
 namespace FreeX.Core.IO.Tests;
 
 /// <summary>
-/// R117-io-chart-embedded-bubble-size-1/R117-presentation-chart-stock-ohlc-1: r110-r112 taught the
-/// readers to fall back to a series' embedded &lt;c:numCache&gt;/&lt;c:strCache&gt; when its formula is
-/// an unresolvable named range (the OFFSET-based "auto-expanding chart" pattern), but
-/// <see cref="ChartEmbeddedSeriesData"/> only ever carried <c>Categories</c>/<c>Values</c> -- no
-/// per-point bubble radius, no explicit High/Low/Open/Close. This file proves:
+/// Embedded chart cache coverage for named-range fallbacks. This file proves:
 /// <list type="bullet">
 ///   <item>Bubble: the reader now captures the series' &lt;c:bubbleSize&gt; numCache into the new
 ///   <see cref="ChartEmbeddedSeriesData.SizeValues"/> field (a real reader/model gap; the
 ///   fail-before/pass-after evidence is below).</item>
-///   <item>Stock: the reader ALREADY captured each of Open/High/Low/Close correctly -- they are
-///   separate classic &lt;c:ser&gt; elements, so <c>TryReadEmbeddedSeriesData</c> already returns one
-///   list entry per dimension, in that fixed document order. There is no reader-level bug here (this
-///   test documents/confirms that, it is not a regression test); the actual Stock bug -- and its
-///   fix -- lives entirely in the two renderer-side consumers, which is where the fail-before/
-///   pass-after Stock tests live (<c>ChartRendererTests</c> in FreeX.App.UI.Tests and
-///   <c>ChartLayoutRequestBuilderTests</c>/<c>StockLayoutTests</c> in FreeX.App.Presentation.Tests).</item>
+///   <item>Stock: Open/High/Low/Close remain separate embedded series in document order; the
+///   separate volume bar chart now has its own cache field and a reader regression test.</item>
 /// </list>
 /// ROUND-TRIP FIXTURE RULE: every fixture below is produced by the product's OWN writer (via
 /// <see cref="XlsxFileAdapter"/>) and then surgically rewritten to swap the writer's plain cell-range
@@ -147,6 +138,61 @@ public sealed class R117_ChartEmbeddedBubbleSizeAndStockOhlcTests
         series[1].Values.Should().Equal(new double?[] { 108.0, 128.0, 145.0 }, "High is the second <c:ser> in document order");
         series[2].Values.Should().Equal(new double?[] { 98.0, 118.0, 135.0 }, "Low is the third <c:ser> in document order");
         series[3].Values.Should().Equal(new double?[] { 106.0, 126.0, 142.0 }, "Close is the fourth <c:ser> in document order");
+    }
+
+    [Fact]
+    public void VolumeStockChart_NamedRangeVolumeFormula_CapturesItsSeparateBarChartCache()
+    {
+        XElement NumericCache(string formula, params string[] values) =>
+            new(ChartNs + "numRef",
+                new XElement(ChartNs + "f", formula),
+                new XElement(ChartNs + "numCache",
+                    new XElement(ChartNs + "ptCount", new XAttribute("val", values.Length)),
+                    values.Select((value, index) => new XElement(ChartNs + "pt",
+                        new XAttribute("idx", index), new XElement(ChartNs + "v", value)))));
+        XElement CachedSeries(int index, string name, string rangeName, params string[] values) =>
+            new(ChartNs + "ser",
+                new XElement(ChartNs + "idx", new XAttribute("val", index)),
+                new XElement(ChartNs + "order", new XAttribute("val", index)),
+                new XElement(ChartNs + "tx",
+                    new XElement(ChartNs + "strRef",
+                        new XElement(ChartNs + "f", $"Sheet1!rng{name}"),
+                        new XElement(ChartNs + "strCache",
+                            new XElement(ChartNs + "ptCount", new XAttribute("val", 1)),
+                            new XElement(ChartNs + "pt", new XAttribute("idx", 0), new XElement(ChartNs + "v", name))))),
+                new XElement(ChartNs + "cat",
+                    new XElement(ChartNs + "strRef",
+                        new XElement(ChartNs + "f", "Sheet1!rngDate"),
+                        new XElement(ChartNs + "strCache",
+                            new XElement(ChartNs + "ptCount", new XAttribute("val", 2)),
+                            new XElement(ChartNs + "pt", new XAttribute("idx", 0), new XElement(ChartNs + "v", "D1")),
+                            new XElement(ChartNs + "pt", new XAttribute("idx", 1), new XElement(ChartNs + "v", "D2"))))),
+                new XElement(ChartNs + "val", NumericCache($"Sheet1!rng{rangeName}", values)));
+
+        var chartXml = new XDocument(
+            new XElement(ChartNs + "chartSpace",
+                new XElement(ChartNs + "chart",
+                    new XElement(ChartNs + "plotArea",
+                        new XElement(ChartNs + "barChart",
+                            new XElement(ChartNs + "barDir", new XAttribute("val", "col")),
+                            new XElement(ChartNs + "grouping", new XAttribute("val", "clustered")),
+                            CachedSeries(0, "Volume", "Volume", "100", "250")),
+                        new XElement(ChartNs + "stockChart",
+                            CachedSeries(0, "Open", "Open", "10", "12"),
+                            CachedSeries(1, "High", "High", "14", "18"),
+                            CachedSeries(2, "Low", "Low", "8", "11"),
+                            CachedSeries(3, "Close", "Close", "12", "16"))))));
+
+        XlsxChartPartReader.TryReadSupportedChart(chartXml, SheetId.New(), out var chart)
+            .Should().BeTrue();
+
+        chart.Type.Should().Be(ChartType.Stock);
+        chart.StockSubtype.Should().Be(StockChartSubtype.VolumeOpenHighLowClose);
+        chart.EmbeddedSeriesData.Should().HaveCount(4);
+        chart.EmbeddedStockVolumeData.Should().NotBeNull();
+        chart.EmbeddedStockVolumeData!.SeriesName.Should().Be("Volume");
+        chart.EmbeddedStockVolumeData.Categories.Should().Equal("D1", "D2");
+        chart.EmbeddedStockVolumeData.Values.Should().Equal(100, 250);
     }
 
     private static byte[] SaveBubbleChartWorkbook()

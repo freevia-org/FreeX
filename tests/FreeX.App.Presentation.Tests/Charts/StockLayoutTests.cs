@@ -96,4 +96,35 @@ public sealed class StockLayoutTests
         var layout = ChartLayoutEngine.Layout(Request(chart, ["D1"], [series]));
         layout.Series[0].StockElements.Should().BeEmpty();
     }
+
+    [Fact]
+    public void Volume_stock_chart_maps_volume_columns_to_primary_axis_and_prices_to_secondary_axis()
+    {
+        var chart = Chart(ChartType.Stock, c =>
+        {
+            c.StockSubtype = StockChartSubtype.VolumeHighLowClose;
+            c.ShowLegend = true;
+        });
+        var series = new ChartSeriesData
+        {
+            SeriesIndex = 0,
+            Name = "Stock",
+            Values = [12d, 15d],
+            HighValues = [14d, 18d],
+            LowValues = [10d, 13d],
+            VolumeValues = [100d, 250d],
+        };
+
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["D1", "D2"], [series]));
+
+        layout.ValueAxis!.Side.Should().Be(AxisSide.Left);
+        layout.SecondaryValueAxis!.Side.Should().Be(AxisSide.Right);
+        layout.Series[0].StockVolumeBars.Should().HaveCount(2);
+        var volumes = layout.Series[0].StockVolumeBars;
+        volumes[0].Rect.Width.Should().BePositive();
+        volumes[0].Rect.Bottom.Should().BeApproximately(layout.PlotArea.Bottom, 1e-9);
+        volumes[1].Rect.Top.Should().BeLessThan(volumes[0].Rect.Top);
+        layout.Series[0].StockElements.Should().HaveCount(2);
+        layout.Legend.Entries.Select(entry => entry.Label).Should().Equal("Volume", "High", "Low", "Close");
+    }
 }

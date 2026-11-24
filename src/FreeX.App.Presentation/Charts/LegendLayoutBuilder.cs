@@ -247,12 +247,18 @@ internal static class LegendLayoutBuilder
         if (chart.Type == ChartType.Waterfall)
             return [(0, "Increase", null), (1, "Decrease", null), (2, "Total", null)];
 
-        // A stock legend lists the High / Low / Close (and Open) columns by name, without swatches.
+        // A stock legend lists the Volume (when present), High / Low / Close (and Open) columns by name.
         if (chart.Type == ChartType.Stock && request.Series.Count > 0)
         {
             var stock = request.Series[0];
             IReadOnlyList<string> names = stock.StockLegendNames
-                ?? (stock.OpenValues is null ? new[] { "High", "Low", "Close" } : new[] { "Open", "High", "Low", "Close" });
+                ?? (stock.VolumeValues is not null
+                    ? stock.OpenValues is null
+                        ? new[] { "Volume", "High", "Low", "Close" }
+                        : new[] { "Volume", "Open", "High", "Low", "Close" }
+                    : stock.OpenValues is null
+                        ? new[] { "High", "Low", "Close" }
+                        : new[] { "Open", "High", "Low", "Close" });
             var stockLabels = new List<(int, string, ChartModel?)>(names.Count);
             for (var i = 0; i < names.Count; i++)
                 stockLabels.Add((i, names[i], null));
