@@ -68,10 +68,15 @@ public static partial class ChartRenderer
         var right = Math.Max(item.X0, item.X1);
         var bottom = Math.Min(item.Y0, item.Y1);
         var top = Math.Max(item.Y0, item.Y1);
-        var direction = top >= 0 ? 1.0 : -1.0;
+        // Column items are stored as ordered rectangle bounds, so their top edge remains at zero
+        // for negative values. Derive the extrusion direction from the value-facing endpoint
+        // instead of top >= 0; otherwise negative columns receive a false cap above the baseline.
+        var direction = item.Y0 >= 0 ? 1.0 : -1.0;
         var sideX = depthX >= 0 ? right : left;
         var projectedTop = top + direction * depthY;
         var projectedBottom = bottom + direction * depthY;
+        var valueEdge = direction > 0 ? top : bottom;
+        var projectedValueEdge = valueEdge + direction * depthY;
 
         // Right face sits behind the ordinary rectangle series; its left edge is naturally covered
         // by the front face, leaving only the offset facet visible.
@@ -81,7 +86,7 @@ public static partial class ChartRenderer
             AnnotationLayer.BelowSeries));
         // The top face has to be above the front rectangle to remain visible.
         model.Annotations.Add(CreateFacet(
-            [new DataPoint(left, top), new DataPoint(right, top), new DataPoint(right + depthX, projectedTop), new DataPoint(left + depthX, projectedTop)],
+            [new DataPoint(left, valueEdge), new DataPoint(right, valueEdge), new DataPoint(right + depthX, projectedValueEdge), new DataPoint(left + depthX, projectedValueEdge)],
             DarkenThreeDFacet(fill, 0.82),
             AnnotationLayer.AboveSeries));
     }

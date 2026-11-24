@@ -269,6 +269,30 @@ public sealed partial class ChartRendererTests
             "each 3-D column gets a visible top and right facet while the rectangle series remains the front face");
     }
 
+    [Fact]
+    public void ThreeDColumnRenderer_NegativeValueCapsAtTheValueEnd()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.ThreeDColumn,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 2, 2))
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [Cell(1, 1, "Category"), Cell(1, 2, "Sales"), Cell(2, 1, "Loss"), Cell(2, 2, "-20")],
+            [],
+            []));
+
+        var bar = model.Series.OfType<RectangleBarSeries>().Single().Items.Single();
+        var terminalEdge = Math.Min(bar.Y0, bar.Y1);
+        var cap = model.Annotations.OfType<PolygonAnnotation>().Last();
+
+        cap.Points.Count(point => Math.Abs(point.Y - terminalEdge) < 1e-9).Should().Be(2);
+        cap.Points.Count(point => point.Y < terminalEdge).Should().Be(2,
+            "a negative column's cap must project outward from its negative value endpoint");
+    }
+
     [Theory]
     [InlineData(ChartType.ThreeDColumn)]
     [InlineData(ChartType.ThreeDBar)]
