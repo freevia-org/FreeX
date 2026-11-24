@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using FreeX.App.Services;
 using FreeX.Core.Formula;
@@ -121,6 +122,17 @@ public sealed class FormatCellsNumberFormatPlannerTests
 
         labels.Should().OnlyHaveUniqueItems();
         labels.Should().Contain("Currency ($#,##0.00)");
+    }
+
+    [Fact]
+    public void Symbols_IncludesLocalizedCurrenciesBeyondTheInitialExamples()
+    {
+        var region = new RegionInfo("da-DK");
+        var label = $"{region.CurrencySymbol} {region.CurrencyNativeName}";
+
+        FormatCellsNumberFormatPlanner.Symbols.Should().Contain(label);
+        FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(0, label)
+            .Should().Contain(region.CurrencySymbol);
     }
 
     [Theory]

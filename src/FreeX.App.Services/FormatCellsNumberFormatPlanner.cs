@@ -337,6 +337,30 @@ public static class FormatCellsNumberFormatPlanner
             }
         }
 
+        // Excel's Accounting/Currency symbol pickers cover the full system currency catalog, not
+        // only the handful of cultures represented by the first-run examples above. The Windows
+        // globalization provider supplies the localized native currency names for the installed
+        // cultures; the sorted walk keeps the dropdown stable across calls on the same machine.
+        foreach (var culture in CultureInfo.GetCultures(CultureTypes.SpecificCultures)
+                     .OrderBy(culture => culture.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var region = new RegionInfo(culture.Name);
+                if (string.IsNullOrWhiteSpace(region.CurrencySymbol))
+                    continue;
+
+                if (!string.IsNullOrWhiteSpace(region.CurrencyNativeName))
+                    AddSymbolLabel(labels, $"{region.CurrencySymbol} {region.CurrencyNativeName}", region.CurrencySymbol);
+                if (!string.IsNullOrWhiteSpace(region.CurrencyEnglishName))
+                    AddSymbolLabel(labels, $"{region.CurrencySymbol} {region.CurrencyEnglishName}", region.CurrencySymbol);
+            }
+            catch (ArgumentException)
+            {
+                // Some platform culture entries do not expose region data; skip just that entry.
+            }
+        }
+
         AddSymbolLabel(labels, "None", string.Empty);
         return labels;
     }
