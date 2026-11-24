@@ -68,6 +68,7 @@ public sealed class ChartEditingPlannerTests
             ChartWorkflowCommandId.FormatBubbleChart,
             ChartWorkflowCommandId.FormatPieDoughnut,
             ChartWorkflowCommandId.FormatStockChart,
+            ChartWorkflowCommandId.Format3DView,
             ChartWorkflowCommandId.FormatDataLabels,
             ChartWorkflowCommandId.FormatTrendline,
             ChartWorkflowCommandId.FormatErrorBars,
@@ -79,6 +80,7 @@ public sealed class ChartEditingPlannerTests
         ChartWorkflowCommandCatalog.SelectDataSource.Label.Should().Be("Select Data Source");
         ChartWorkflowCommandCatalog.MoveChart.Label.Should().Be("Move Chart");
         ChartWorkflowCommandCatalog.FormatChartArea.Label.Should().Be("Format Chart Area");
+        ChartWorkflowCommandCatalog.Format3DView.Label.Should().Be("Format 3-D View");
 
         ChartWorkflowCommandCatalog.ChangeChartType.HostMissingSelectionMessageResourceKey
             .Should().Be(ChartWorkflowCommandCatalog.DefaultHostMissingSelectionMessageResourceKey);
