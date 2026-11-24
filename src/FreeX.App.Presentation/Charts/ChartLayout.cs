@@ -422,8 +422,8 @@ public sealed class ChartLayout
     public AxisLayout? CategoryAxis { get; init; }
     public AxisLayout? ValueAxis { get; init; }
 
-    /// <summary>Projected series/depth-axis labels for a 3-D surface chart.</summary>
-    public IReadOnlyList<ProjectedSurfaceAxisLabel> SurfaceDepthAxisLabels { get; init; } = [];
+    /// <summary>Projected series-axis labels along the front edge of a 3-D surface chart.</summary>
+    public IReadOnlyList<ProjectedSurfaceAxisLabel> SurfaceSeriesAxisLabels { get; init; } = [];
 
     /// <summary>Projected category and value-axis labels for a 3-D surface chart.</summary>
     public IReadOnlyList<ProjectedSurfaceAxisLabel> SurfaceCategoryAxisLabels { get; init; } = [];

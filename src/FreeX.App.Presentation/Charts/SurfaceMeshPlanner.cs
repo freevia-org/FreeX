@@ -5,7 +5,7 @@ namespace FreeX.App.Presentation.Charts;
 /// <summary>Builds a deterministic oblique mesh from a rectangular surface data matrix.</summary>
 public static class SurfaceMeshPlanner
 {
-    /// <param name="values">Rows are series/depth; columns are categories.</param>
+    /// <param name="values">Rows are categories/depth; columns are series along the front axis.</param>
     public static IReadOnlyList<SurfaceFacet> Build(
         IReadOnlyList<IReadOnlyList<double?>> values,
         ChartBlankDisplayMode blankDisplayMode = ChartBlankDisplayMode.Gap,
@@ -144,9 +144,9 @@ public static class SurfaceMeshPlanner
         }
     }
 
-    /// <summary>Projects a normalized point with the same 3-D view transform as the surface mesh.</summary>
-    public static LayoutPoint ProjectNormalized(double category, double depth, double height, Chart3DViewModel? view = null) =>
-        ProjectPoint(Math.Clamp(category, 0, 1), Math.Clamp(depth, 0, 1), Math.Clamp(height, 0, 1), view).Point;
+    /// <summary>Projects a normalized point: category is depth, series is the front horizontal axis.</summary>
+    public static LayoutPoint ProjectNormalized(double seriesAxis, double depth, double height, Chart3DViewModel? view = null) =>
+        ProjectPoint(Math.Clamp(seriesAxis, 0, 1), Math.Clamp(depth, 0, 1), Math.Clamp(height, 0, 1), view).Point;
 
     public static IReadOnlyList<SurfaceLineSegment> BuildCategoryGridLines(int categoryCount, ChartModel chart)
     {
@@ -158,8 +158,8 @@ public static class SurfaceMeshPlanner
         {
             var category = categoryCount > 1 ? categoryIndex / (double)(categoryCount - 1) : 0.5;
             lines[categoryIndex] = new SurfaceLineSegment(
-                ProjectNormalized(category, 0, 0, chart.ThreeDView),
-                ProjectNormalized(category, 1, 0, chart.ThreeDView));
+                ProjectNormalized(0, category, 0, chart.ThreeDView),
+                ProjectNormalized(1, category, 0, chart.ThreeDView));
         }
         return lines;
     }
@@ -206,12 +206,12 @@ public static class SurfaceMeshPlanner
         for (var depth = 0; depth <= 1; depth++)
         for (var height = 0; height <= 1; height++)
             lines.Add(new SurfaceLineSegment(ProjectNormalized(0, depth, height, view), ProjectNormalized(1, depth, height, view)));
-        for (var category = 0; category <= 1; category++)
+        for (var seriesAxis = 0; seriesAxis <= 1; seriesAxis++)
         for (var height = 0; height <= 1; height++)
-            lines.Add(new SurfaceLineSegment(ProjectNormalized(category, 0, height, view), ProjectNormalized(category, 1, height, view)));
-        for (var category = 0; category <= 1; category++)
+            lines.Add(new SurfaceLineSegment(ProjectNormalized(seriesAxis, 0, height, view), ProjectNormalized(seriesAxis, 1, height, view)));
+        for (var seriesAxis = 0; seriesAxis <= 1; seriesAxis++)
         for (var depth = 0; depth <= 1; depth++)
-            lines.Add(new SurfaceLineSegment(ProjectNormalized(category, depth, 0, view), ProjectNormalized(category, depth, 1, view)));
+            lines.Add(new SurfaceLineSegment(ProjectNormalized(seriesAxis, depth, 0, view), ProjectNormalized(seriesAxis, depth, 1, view)));
         return lines;
     }
 
@@ -237,23 +237,23 @@ public static class SurfaceMeshPlanner
             ProjectNormalized(0, 1, 1, view)),
     ];
 
-    /// <summary>Returns a point offset outside the projected depth edge for a series-axis label.</summary>
-    public static LayoutPoint ProjectDepthAxisLabel(double depth, Chart3DViewModel? view = null)
+    /// <summary>Returns a point outside the projected depth edge for an Excel category-axis label.</summary>
+    public static LayoutPoint ProjectCategoryAxisLabel(double category, Chart3DViewModel? view = null)
     {
         var axisStart = ProjectPoint(0, 0, 0, view).Point;
         var axisEnd = ProjectPoint(0, 1, 0, view).Point;
-        var categoryEnd = ProjectPoint(1, 0, 0, view).Point;
-        var center = ProjectPoint(0, depth, 0, view).Point;
-        return OffsetOutsideAxis(center, axisStart, axisEnd, axisStart.X - categoryEnd.X, axisStart.Y - categoryEnd.Y);
+        var seriesEnd = ProjectPoint(1, 0, 0, view).Point;
+        var center = ProjectPoint(0, category, 0, view).Point;
+        return OffsetOutsideAxis(center, axisStart, axisEnd, axisStart.X - seriesEnd.X, axisStart.Y - seriesEnd.Y);
     }
 
-    /// <summary>Returns a point offset outside the projected category edge for a category label.</summary>
-    public static LayoutPoint ProjectCategoryAxisLabel(double category, Chart3DViewModel? view = null)
+    /// <summary>Returns a point outside the projected front edge for an Excel series-axis label.</summary>
+    public static LayoutPoint ProjectSeriesAxisLabel(double series, Chart3DViewModel? view = null)
     {
         var axisStart = ProjectPoint(0, 0, 0, view).Point;
         var axisEnd = ProjectPoint(1, 0, 0, view).Point;
         var depthEnd = ProjectPoint(0, 1, 0, view).Point;
-        var center = ProjectPoint(category, 0, 0, view).Point;
+        var center = ProjectPoint(series, 0, 0, view).Point;
         return OffsetOutsideAxis(center, axisStart, axisEnd, axisStart.X - depthEnd.X, axisStart.Y - depthEnd.Y);
     }
 
@@ -262,15 +262,15 @@ public static class SurfaceMeshPlanner
     {
         var axisStart = ProjectPoint(0, 0, 0, view).Point;
         var axisEnd = ProjectPoint(0, 0, 1, view).Point;
-        var categoryEnd = ProjectPoint(1, 0, 0, view).Point;
+        var seriesEnd = ProjectPoint(1, 0, 0, view).Point;
         var depthEnd = ProjectPoint(0, 1, 0, view).Point;
         var center = ProjectPoint(0, 0, height, view).Point;
         return OffsetOutsideAxis(
             center,
             axisStart,
             axisEnd,
-            2 * axisStart.X - categoryEnd.X - depthEnd.X,
-            2 * axisStart.Y - categoryEnd.Y - depthEnd.Y);
+            2 * axisStart.X - seriesEnd.X - depthEnd.X,
+            2 * axisStart.Y - seriesEnd.Y - depthEnd.Y);
     }
 
     private static LayoutPoint OffsetOutsideAxis(LayoutPoint center, LayoutPoint axisStart, LayoutPoint axisEnd, double awayX, double awayY)
@@ -293,21 +293,22 @@ public static class SurfaceMeshPlanner
         return new LayoutPoint(center.X + normalX * labelOffset, center.Y + normalY * labelOffset);
     }
 
-    private static (LayoutPoint Point, double Depth) ProjectPoint(double category, double depth, double height, Chart3DViewModel? view)
+    private static (LayoutPoint Point, double Depth) ProjectPoint(double seriesAxis, double depth, double height, Chart3DViewModel? view)
     {
 
             var rotationX = (view?.RotationX ?? 15) * Math.PI / 180;
             var rotationY = (view?.RotationY ?? 20) * Math.PI / 180;
             var heightScale = Math.Clamp(view?.HeightPercent ?? 100, 5, 500) / 100.0;
             var depthScale = Math.Clamp(view?.DepthPercent ?? 100, 20, 2000) / 100.0;
-            var x = category - 0.5;
+            var x = seriesAxis - 0.5;
             var y = (depth - 0.5) * 0.6 * depthScale;
             var z = (height - 0.5) * 0.8 * heightScale;
 
             // rotY turns the category/depth plane; rotX raises or lowers the far side.
             var rotatedX = x * Math.Cos(rotationY) + y * Math.Sin(rotationY);
             var rotatedDepth = -x * Math.Sin(rotationY) + y * Math.Cos(rotationY);
-            var screenY = z * Math.Cos(rotationX) - rotatedDepth * Math.Sin(rotationX);
+            // Positive depth recedes from the viewer and rises on the default Excel 3-D view.
+            var screenY = z * Math.Cos(rotationX) + rotatedDepth * Math.Sin(rotationX);
             var cameraDepth = z * Math.Sin(rotationX) + rotatedDepth * Math.Cos(rotationX);
 
             var perspective = view?.RightAngleAxes == true
