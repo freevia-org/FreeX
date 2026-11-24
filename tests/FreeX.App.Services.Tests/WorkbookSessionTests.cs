@@ -6952,7 +6952,12 @@ public sealed class WorkbookSessionTests
         style.FillColor.Should().BeNull();
         style.FillThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2, 0.6));
         style.ResolveFillColor(workbook.Theme).Should().Be(workbook.Theme.ResolveColor(WorkbookThemeColorSlot.Accent2, 0.6));
-        style.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, workbook.Theme.GetColor(WorkbookThemeColorSlot.Accent2)));
+        style.BorderBottom.Should().Be(new CellBorder(
+            BorderStyle.Thin,
+            workbook.Theme.GetColor(WorkbookThemeColorSlot.Accent2),
+            new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2)));
+        style.BorderBottom.ThemeColor!.Value.Resolve(workbook.Theme)
+            .Should().Be(workbook.Theme.GetColor(WorkbookThemeColorSlot.Accent2));
         style.FontColor.Should().Be(CellColor.Black);
 
         // Regression for R33-commands-cellstyles-themes-1: the fill must be a live theme
@@ -6960,6 +6965,8 @@ public sealed class WorkbookSessionTests
         // the preset - matching Excel's cascading theme-linked cell styles.
         workbook.Theme = WorkbookTheme.Office.WithColor(WorkbookThemeColorSlot.Accent2, new CellColor(200, 210, 220));
         style.ResolveFillColor(workbook.Theme).Should().Be(workbook.Theme.ResolveColor(WorkbookThemeColorSlot.Accent2, 0.6));
+        style.BorderBottom.ThemeColor!.Value.Resolve(workbook.Theme)
+            .Should().Be(new CellColor(200, 210, 220));
     }
 
     [Fact]
