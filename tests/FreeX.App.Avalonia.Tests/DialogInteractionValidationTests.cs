@@ -136,10 +136,8 @@ public sealed class DialogInteractionValidationTests
                 await owner.ShowReplaceDialogForTestAsync();
                 FindOwnedWindow(owner, "FindReplaceDialog").Should().BeSameAs(findReplace);
                 findReplace.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex.Should().Be(1);
-                findReplace.GetVisualDescendants().OfType<Button>().Single(button =>
-                        // The dialog exposes FindReplaceReplaceWithChooseFormatFromCellButton; there is
-                        // no "...Replacement..." id, so this lookup could never match.
-                        AutomationProperties.GetAutomationId(button) == "FindReplaceReplaceWithChooseFormatFromCellButton")
+                findReplace.GetVisualDescendants().OfType<SplitButton>().Single(button =>
+                        AutomationProperties.GetAutomationId(button) == "FindReplaceReplaceWithFormatButton")
                     .IsVisible.Should().BeFalse("the compact WPF Replace surface hides the format buttons until Options is expanded");
                 findReplace.Close();
 
