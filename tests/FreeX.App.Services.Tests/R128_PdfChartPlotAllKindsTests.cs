@@ -172,11 +172,16 @@ public sealed class R128_PdfChartPlotAllKindsTests
         var exportPlan = CreatePageSetupPdfPlan(workbook);
 
         var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, exportPlan);
-        var paths = document.Pages.Should().ContainSingle().Subject.Ops.OfType<PdfPath>().ToArray();
+        var ops = document.Pages.Should().ContainSingle().Subject.Ops;
+        var paths = ops.OfType<PdfPath>().ToArray();
 
         paths.Should().Contain(path => path.FillColor == null && path.StrokeColor == new PdfColor(0x59, 0x59, 0x59) &&
             path.Contours.Any(contour => !contour.Closed),
             "the projected 3-D wireframe mesh is visible in the exported page");
+        paths.Should().Contain(path => path.FillColor == null && path.StrokeColor == new PdfColor(0x40, 0x40, 0x40) &&
+            path.Contours.Any(contour => !contour.Closed),
+            "the projected 3-D axis frame is visible in the exported page");
+        ops.OfType<PdfText>().Select(text => text.Text).Should().Contain("Q1").And.Contain("North");
     }
 
     [Fact]

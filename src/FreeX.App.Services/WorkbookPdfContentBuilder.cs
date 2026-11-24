@@ -1407,6 +1407,8 @@ public static class WorkbookPdfContentBuilder
         var barSeriesCount = chartLayout.Series.Count(series =>
             series.Kind is SeriesGeometryKind.Columns or SeriesGeometryKind.Bars);
 
+        AddChartSurfaceFrameOps(chartBlock.Bounds, chartLayout, chart, workbook.Theme, ops, pageHeightPoints, scaleX, scaleY);
+
         foreach (var series in chartLayout.Series)
         {
             switch (series.Kind)
@@ -1455,6 +1457,8 @@ public static class WorkbookPdfContentBuilder
             }
         }
 
+        AddChartSurfaceAxisOps(chartBlock.Bounds, chartLayout, chart, ops, pageHeightPoints, scaleX, scaleY, textMeasurer);
+
         foreach (var entry in chartLayout.SurfaceColorLegend.Entries)
         {
             var swatch = entry.SwatchRect;
@@ -1474,6 +1478,99 @@ public static class WorkbookPdfContentBuilder
                 new PdfColor(64, 64, 64),
                 entry.Band.Label));
         }
+    }
+
+    private static void AddChartSurfaceFrameOps(
+        LayoutRect chartBounds,
+        ChartLayout layout,
+        ChartModel chart,
+        WorkbookTheme theme,
+        List<PdfDrawOp> ops,
+        double pageHeightPoints,
+        double scaleX,
+        double scaleY)
+    {
+        foreach (var wall in layout.SurfaceWalls)
+        {
+            var format = wall.Kind switch
+            {
+                SurfaceWallKind.Floor => chart.FloorFormat,
+                SurfaceWallKind.Side => chart.SideWallFormat,
+                SurfaceWallKind.Back => chart.BackWallFormat,
+                _ => null,
+            };
+            if (format is null)
+                continue;
+
+            var points = new[] { wall.A, wall.B, wall.C, wall.D };
+            var pdfPoints = points.Select(Project).ToArray();
+            var contour = new PdfPathContour(pdfPoints[0], pdfPoints.Skip(1).Select(PdfPathSegment.LineTo).ToList(), Closed: true);
+            var fill = format.FillThemeColor?.Resolve(theme) ?? format.FillColor;
+            var stroke = format.BorderThemeColor?.Resolve(theme) ?? format.BorderColor;
+            if (fill is not null || stroke is not null)
+                ops.Add(new PdfPath([contour], fill is { } fillColor ? ToPdfColor(fillColor) : null,
+                    stroke is { } strokeColor ? ToPdfColor(strokeColor) : null,
+                    stroke is not null ? Math.Max(0, format.BorderThickness ?? 1) : 0));
+        }
+
+        AddLines(layout.SurfaceCategoryGridLines, chart.XAxisMajorGridlineColor ?? new CellColor(0xDC, 0xDC, 0xDC), chart.XAxisGridlineThickness);
+        AddLines(layout.SurfaceValueGridLines, chart.YAxisMajorGridlineColor ?? new CellColor(0xDC, 0xDC, 0xDC), chart.YAxisGridlineThickness);
+
+        void AddLines(IReadOnlyList<SurfaceLineSegment> segments, CellColor color, double thickness)
+        {
+            if (thickness <= 0) return;
+            foreach (var segment in segments)
+            {
+                var start = Project(segment.Start);
+                var end = Project(segment.End);
+                var contour = new PdfPathContour(start, [PdfPathSegment.LineTo(end)], Closed: false);
+                ops.Add(new PdfPath([contour], null, ToPdfColor(color), thickness));
+            }
+        }
+
+        PdfPathPoint Project(LayoutPoint point) => new(
+            ToPdfX(chartBounds.Left + layout.PlotArea.Left + point.X * layout.PlotArea.Width, scaleX),
+            ToPdfY(chartBounds.Top + layout.PlotArea.Top + point.Y * layout.PlotArea.Height, pageHeightPoints, scaleY));
+    }
+
+    private static void AddChartSurfaceAxisOps(
+        LayoutRect chartBounds,
+        ChartLayout layout,
+        ChartModel chart,
+        List<PdfDrawOp> ops,
+        double pageHeightPoints,
+        double scaleX,
+        double scaleY,
+        ITextMeasurer textMeasurer)
+    {
+        foreach (var segment in layout.SurfaceAxisLines)
+        {
+            var start = Project(segment.Start);
+            var end = Project(segment.End);
+            var contour = new PdfPathContour(start, [PdfPathSegment.LineTo(end)], Closed: false);
+            ops.Add(new PdfPath([contour], null, new PdfColor(0x40, 0x40, 0x40), 1));
+        }
+
+        foreach (var label in layout.SurfaceCategoryAxisLabels
+                     .Concat(layout.SurfaceValueAxisLabels)
+                     .Concat(layout.SurfaceSeriesAxisLabels))
+        {
+            const double fontSize = 10;
+            var measured = textMeasurer.Measure(label.Text, null, fontSize, false, false);
+            var centerX = chartBounds.Left + layout.PlotArea.Left + label.Position.X * layout.PlotArea.Width;
+            var baselineY = chartBounds.Top + layout.PlotArea.Top + label.Position.Y * layout.PlotArea.Height + measured.Height * 0.35;
+            ops.Add(new PdfText(
+                ToPdfX(centerX - measured.Width / 2, scaleX),
+                ToPdfY(baselineY, pageHeightPoints, scaleY),
+                fontSize * scaleY,
+                PdfFontFace.Regular,
+                new PdfColor(0x40, 0x40, 0x40),
+                label.Text));
+        }
+
+        PdfPathPoint Project(LayoutPoint point) => new(
+            ToPdfX(chartBounds.Left + layout.PlotArea.Left + point.X * layout.PlotArea.Width, scaleX),
+            ToPdfY(chartBounds.Top + layout.PlotArea.Top + point.Y * layout.PlotArea.Height, pageHeightPoints, scaleY));
     }
 
     private static void AddChartBarOps(
