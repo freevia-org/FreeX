@@ -111,20 +111,20 @@ public static partial class BuiltInFunctions
             !TryGetFinancialDate(firstInterest, out DateTime fi) ||
             !TryGetFinancialDate(settlement, out DateTime sett)) return ErrorValue.Num;
         if (sd >= sett || fi < sd) return ErrorValue.Num;
-        // calc_method (default TRUE) accrues from the issue date. Measured against Excel, FALSE does NOT
-        // start at first_interest as documented: it accrues from the coupon date one period BEFORE
-        // first_interest (first_interest minus 12/frequency months), whether settlement is before or after it
-        // (a settlement ahead of that date gives a negative amount); it never starts before issue.
+        // For bases other than Actual/Actual, measured Excel behavior for FALSE starts at the coupon
+        // date one period before first_interest (clamped to issue), including negative accrual when
+        // settlement precedes that date. Excel's basis=1 path continues to accrue from issue for an
+        // odd first coupon, even when calc_method is FALSE.
         bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
-        DateTime accrualStart = calcMethod ? sd : Max(sd, fi.AddMonths(-12 / freq));
+        DateTime accrualStart = basis == 1 || calcMethod
+            ? sd
+            : Max(sd, fi.AddMonths(-12 / freq));
         // Excel's Actual/Actual ACCRINT subdivides the odd first period into quasi-coupons, then uses
         // the final quasi-coupon's actual length as the normal period after first_interest. For a regular
         // first coupon this is the issue-to-first-interest period length; carrying it forward matters
-        // across leap years. The measured calc_method=FALSE path for an irregular first coupon retains
-        // its existing day-count calculation. Bases 0/2/3/4 remain unchanged.
-        int periodMonths = 12 / freq;
-        bool regularFirstCoupon = CouponScheduleDate(fi, periodMonths) == sd;
-        double dcf = basis == 1 && (calcMethod || regularFirstCoupon)
+        // across leap years. This coupon schedule applies to both calc_method values; bases 0/2/3/4
+        // retain their separate day-count handling.
+        double dcf = basis == 1
             ? AccrintActualActualCouponFraction(fi, accrualStart, sett, freq)
             : DayCountFraction(accrualStart, sett, basis);
         return NumberResult(par * rate * dcf);
