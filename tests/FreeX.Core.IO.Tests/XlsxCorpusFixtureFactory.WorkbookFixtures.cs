@@ -1811,7 +1811,13 @@ internal static partial class XlsxCorpusFixtureFactory
         Set(sheet, "A3", new TextValue("B")); Set(sheet, "B3", new NumberValue(4)); Set(sheet, "C3", new NumberValue(2));
         Set(sheet, "A4", new TextValue("C")); Set(sheet, "B4", new NumberValue(2)); Set(sheet, "C4", new NumberValue(5));
         sheet.Charts.Add(new ChartModel { Type = ChartType.SurfaceWireframe, DataRange = Range(sheet, "A1", "C4"), Title = "Wireframe Contour" });
-        sheet.Charts.Add(new ChartModel { Type = ChartType.ThreeDSurfaceWireframe, DataRange = Range(sheet, "A1", "C4"), Title = "Wireframe 3-D Surface" });
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.ThreeDSurfaceWireframe,
+            DataRange = Range(sheet, "A1", "C4"),
+            Title = "Wireframe 3-D Surface",
+            ThreeDView = new Chart3DViewModel { RotationX = 15, RotationY = 20, RightAngleAxes = false }
+        });
         return workbook;
     }
 
