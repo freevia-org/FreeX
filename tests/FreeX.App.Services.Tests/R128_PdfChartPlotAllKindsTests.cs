@@ -153,6 +153,33 @@ public sealed class R128_PdfChartPlotAllKindsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_EmitsProjectedGridLinesForThreeDWireframeSurfaceChart()
+    {
+        var workbook = new Workbook { Name = "Wireframe3DSurfacePdf.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateSurfaceChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.ThreeDSurfaceWireframe,
+            DataRange = GridRange.Parse("A1:D4", sheet.Id),
+            Title = "Wireframe 3-D surface",
+            Left = 24,
+            Top = 24,
+            Width = 320,
+            Height = 220,
+        });
+        var exportPlan = CreatePageSetupPdfPlan(workbook);
+
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, exportPlan);
+        var paths = document.Pages.Should().ContainSingle().Subject.Ops.OfType<PdfPath>().ToArray();
+
+        paths.Should().Contain(path => path.FillColor == null && path.StrokeColor == new PdfColor(0x59, 0x59, 0x59) &&
+            path.Contours.Any(contour => !contour.Closed),
+            "the projected 3-D wireframe mesh is visible in the exported page");
+    }
+
+    [Fact]
     public void BuildWithPageSetup_ColumnAndLineChartPlotOpsAreUnaffectedByNewChartKinds()
     {
         // No-regression sibling: the two chart kinds AddChartPlotOps already handled (Columns/Bars via

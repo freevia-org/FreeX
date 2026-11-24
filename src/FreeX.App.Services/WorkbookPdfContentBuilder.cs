@@ -1879,6 +1879,18 @@ public static class WorkbookPdfContentBuilder
             ops.Add(new PdfPath([contour], null, ToPdfColor(color), 0.75));
         }
 
+        foreach (var segment in series.SurfaceWireframeLines)
+        {
+            var start = new PdfPathPoint(
+                ToPdfX(chartBounds.Left + plotArea.Left + segment.Start.X * plotArea.Width, scaleX),
+                ToPdfY(chartBounds.Top + plotArea.Top + segment.Start.Y * plotArea.Height, pageHeightPoints, scaleY));
+            var end = new PdfPathPoint(
+                ToPdfX(chartBounds.Left + plotArea.Left + segment.End.X * plotArea.Width, scaleX),
+                ToPdfY(chartBounds.Top + plotArea.Top + segment.End.Y * plotArea.Height, pageHeightPoints, scaleY));
+            var contour = new PdfPathContour(start, [PdfPathSegment.LineTo(end)], Closed: false);
+            ops.Add(new PdfPath([contour], null, new PdfColor(0x59, 0x59, 0x59), 1));
+        }
+
     }
 
     // ── Series geometry helpers ──────────────────────────────────────────────
