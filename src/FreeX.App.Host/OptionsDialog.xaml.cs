@@ -127,7 +127,13 @@ public partial class OptionsDialog : Window
         OptSheetCount.Text = _opts.DefaultSheetCount.ToString();
         OptUserName.Text   = _opts.UserName;
         OptCollapseRibbon.IsChecked = _opts.CollapseRibbonAutomatically;
-        OptShowScreenTips.IsChecked = _opts.ShowScreenTips;
+        OptScreenTipStyle.ItemsSource = new[]
+        {
+            UiText.Get("Options_ScreenTipStyle_ShowDescriptions"),
+            UiText.Get("Options_ScreenTipStyle_ShowNamesOnly"),
+            UiText.Get("Options_ScreenTipStyle_Hide"),
+        };
+        OptScreenTipStyle.SelectedIndex = OptionsDialogPlanner.ScreenTipStyleToIndex(_opts.ScreenTipStyle);
 
         // Formulas — seeded from the live workbook's calculation settings, not the persisted
         // app-wide default, so the dialog reflects whatever the ribbon's Calculation Options
@@ -505,7 +511,7 @@ public partial class OptionsDialog : Window
                 OptShowGridlines.IsChecked == true,
                 OptShowHeadings.IsChecked == true,
                 OptionsDialogPlanner.IndexToDefaultFormat(OptDefaultFormat.SelectedIndex),
-                OptShowScreenTips.IsChecked == true,
+                OptionsDialogPlanner.IndexToScreenTipStyle(OptScreenTipStyle.SelectedIndex) == Free.Shared.Ribbon.RibbonScreenTipStyle.ShowFeatureDescriptions,
                 OptMoveAfterEnter.IsChecked == true,
                 OptionsDialogPlanner.IndexToAfterEnterDirection(OptAfterEnterDirection.SelectedIndex),
                 out var input,
@@ -523,6 +529,11 @@ public partial class OptionsDialog : Window
                     : OptSheetCount);
             return;
         }
+
+        input = input with
+        {
+            ScreenTipStyle = OptionsDialogPlanner.IndexToScreenTipStyle(OptScreenTipStyle.SelectedIndex),
+        };
 
         var iterativeEnabled = OptIterativeEnabled.IsChecked == true;
         if (!CalculationOptionsInputParser.TryParseBounds(

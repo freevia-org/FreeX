@@ -96,6 +96,9 @@ public interface IWorkbookWindow
     /// up the next time it happens to rebuild its own QAT for an unrelated reason.
     /// </summary>
     void ApplyQuickAccessToolbarChanged();
+
+    /// <summary>Refreshes this window's ribbon ScreenTips after the shared application option changes.</summary>
+    void ApplyScreenTipStyleChanged() { }
 }
 
 /// <summary>
@@ -337,6 +340,15 @@ public sealed class WorkbookWindowRegistry
             origin,
             WorkbookWindowNotificationAudience.AllExceptOrigin,
             static window => window.ApplyQuickAccessToolbarChanged());
+    }
+
+    public void BroadcastScreenTipStyleChanged(IWorkbookWindow origin)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        _core.Notify(
+            origin,
+            WorkbookWindowNotificationAudience.AllExceptOrigin,
+            static window => window.ApplyScreenTipStyleChanged());
     }
 
     /// <summary>

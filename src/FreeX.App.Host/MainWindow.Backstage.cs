@@ -1143,6 +1143,8 @@ public partial class MainWindow
         if (ShowOwnedDialog(dlg) == true)
         {
             _options = dlg.Result;
+            Free.Shared.Ribbon.Wpf.RibbonTooltip.ApplyScreenTipStyle(RibbonTabs, _options.ScreenTipStyle);
+            _windowRegistry?.BroadcastScreenTipStyleChanged(this);
             var appLanguageChanged = !StringComparer.OrdinalIgnoreCase.Equals(
                 previousAppLanguage,
                 AppLanguageCatalog.NormalizeCultureName(_options.AppLanguage));

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Free.Shared.AppServices;
+using Free.Shared.Ribbon;
 using FreeX.Core.IO;
 
 namespace FreeX.App.Services;
@@ -44,7 +45,30 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public int DefaultSheetCount { get; set; } = 1;
     public string UserName { get; set; } = Environment.UserName;
     public bool CollapseRibbonAutomatically { get; set; }
-    public bool ShowScreenTips { get; set; } = true;
+    private RibbonScreenTipStyle _screenTipStyle = RibbonScreenTipStyle.ShowFeatureDescriptions;
+
+    /// <summary>
+    /// Compatibility property for existing options files and callers. False maps to Excel's
+    /// "Don't show feature descriptions in ScreenTips" choice.
+    /// </summary>
+    public bool ShowScreenTips
+    {
+        get => _screenTipStyle == RibbonScreenTipStyle.ShowFeatureDescriptions;
+        set => _screenTipStyle = value
+            ? RibbonScreenTipStyle.ShowFeatureDescriptions
+            : RibbonScreenTipStyle.ShowNamesOnly;
+    }
+
+    // Older options files contain only ShowScreenTips. When both properties are present,
+    // deserialize the new choice last so it wins over the compatibility setter above.
+    [JsonPropertyOrder(100)]
+    public RibbonScreenTipStyle ScreenTipStyle
+    {
+        get => _screenTipStyle;
+        set => _screenTipStyle = Enum.IsDefined(value)
+            ? value
+            : RibbonScreenTipStyle.ShowFeatureDescriptions;
+    }
 
     public string AppLanguage { get; set; } = SystemDefaultCultureName;
 
@@ -133,7 +157,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         DefaultSheetCount = source.DefaultSheetCount;
         UserName = source.UserName;
         CollapseRibbonAutomatically = source.CollapseRibbonAutomatically;
-        ShowScreenTips = source.ShowScreenTips;
+        ScreenTipStyle = source.ScreenTipStyle;
         AppLanguage = source.AppLanguage;
         SpellCheckCustomDictionaryWords = source.SpellCheckCustomDictionaryWords.ToList();
         CustomLists = source.CustomLists.Select(list => list.ToList()).ToList();
@@ -185,6 +209,8 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
 
     public void NormalizePersistedCollections()
     {
+        if (!Enum.IsDefined(ScreenTipStyle))
+            ScreenTipStyle = RibbonScreenTipStyle.ShowFeatureDescriptions;
         DefaultFontName = NormalizeDefaultFontName(DefaultFontName);
         DefaultFontSize = NormalizeDefaultFontSize(DefaultFontSize);
         DefaultFormat = NormalizeDefaultFormat(DefaultFormat);

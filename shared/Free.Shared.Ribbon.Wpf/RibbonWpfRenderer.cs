@@ -24,7 +24,8 @@ public sealed record RibbonWpfRendererOptions(
     bool UseExternalDropdownZones = false,
     double MediumIconSize = RibbonVisualMetrics.MediumIconSize,
     double SmallIconSize = RibbonVisualMetrics.SmallIconSize,
-    double? LargeButtonWidth = null)
+    double? LargeButtonWidth = null,
+    RibbonScreenTipStyle ScreenTipStyle = RibbonScreenTipStyle.ShowFeatureDescriptions)
 {
     public static RibbonWpfRendererOptions Default { get; } = new();
 
@@ -947,6 +948,7 @@ public static class RibbonWpfRenderer
         // that resolve a command by its visible title). Default it to the Label so every rendered
         // control reports a meaningful title even when no explicit tooltip title was authored.
         var title = !string.IsNullOrEmpty(control.TooltipTitle) ? control.TooltipTitle : control.Label;
+        RibbonTooltip.SetScreenTipStyle(element, options.ScreenTipStyle);
         if (!string.IsNullOrEmpty(title))
             RibbonTooltip.SetTitle(element, title);
         if (!string.IsNullOrEmpty(control.TooltipDescription))

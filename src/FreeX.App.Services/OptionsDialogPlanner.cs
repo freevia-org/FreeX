@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq;
 using Free.Shared.Localization;
+using Free.Shared.Ribbon;
 using FreeX.App.Presentation.Options;
 
 namespace FreeX.App.Services;
@@ -156,7 +157,10 @@ public static class OptionsDialogPlanner
         AppOptionsObjectDisplay? ObjectsDisplay = null,
         bool? CollapseRibbonAutomatically = null,
         string? AppLanguage = null,
-        bool? CrashAnalyticsEnabled = null);
+        bool? CrashAnalyticsEnabled = null)
+    {
+        public RibbonScreenTipStyle? ScreenTipStyle { get; init; }
+    }
 
     public sealed record OptionsDialogSupplementalInput(
         bool EnableFillHandleAndCellDragAndDrop,
@@ -177,6 +181,21 @@ public static class OptionsDialogPlanner
     /// <summary>Font sizes offered in the Options dialog's default-size picker (parity with the WPF host).</summary>
     public static IReadOnlyList<string> FontSizes { get; } =
         ["8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36"];
+
+    public static int ScreenTipStyleToIndex(RibbonScreenTipStyle style) => style switch
+    {
+        RibbonScreenTipStyle.ShowFeatureDescriptions => 0,
+        RibbonScreenTipStyle.ShowNamesOnly => 1,
+        RibbonScreenTipStyle.HideScreenTips => 2,
+        _ => 0,
+    };
+
+    public static RibbonScreenTipStyle IndexToScreenTipStyle(int index) => index switch
+    {
+        1 => RibbonScreenTipStyle.ShowNamesOnly,
+        2 => RibbonScreenTipStyle.HideScreenTips,
+        _ => RibbonScreenTipStyle.ShowFeatureDescriptions,
+    };
 
     public static bool TryParseDefaultFontSize(string? input, out int fontSize)
     {
@@ -293,6 +312,9 @@ public static class OptionsDialogPlanner
             DefaultSheetCount = input.DefaultSheetCount,
             UserName = input.UserName,
             ShowScreenTips = input.ShowScreenTips,
+            ScreenTipStyle = input.ScreenTipStyle ?? (input.ShowScreenTips
+                ? RibbonScreenTipStyle.ShowFeatureDescriptions
+                : RibbonScreenTipStyle.ShowNamesOnly),
             AutoCalculate = input.AutoCalculate,
             UseR1C1ReferenceStyle = input.UseR1C1ReferenceStyle,
             ErrorCheckingEnabled = input.ErrorCheckingEnabled,
@@ -392,7 +414,7 @@ public static class OptionsDialogPlanner
         if (edited.DefaultSheetCount != openTimeSnapshot.DefaultSheetCount) merged.DefaultSheetCount = edited.DefaultSheetCount;
         if (edited.UserName != openTimeSnapshot.UserName) merged.UserName = edited.UserName;
         if (edited.CollapseRibbonAutomatically != openTimeSnapshot.CollapseRibbonAutomatically) merged.CollapseRibbonAutomatically = edited.CollapseRibbonAutomatically;
-        if (edited.ShowScreenTips != openTimeSnapshot.ShowScreenTips) merged.ShowScreenTips = edited.ShowScreenTips;
+        if (edited.ScreenTipStyle != openTimeSnapshot.ScreenTipStyle) merged.ScreenTipStyle = edited.ScreenTipStyle;
         if (!string.Equals(edited.AppLanguage, openTimeSnapshot.AppLanguage, StringComparison.Ordinal)) merged.AppLanguage = edited.AppLanguage;
         if (edited.AutoCalculate != openTimeSnapshot.AutoCalculate) merged.AutoCalculate = edited.AutoCalculate;
         if (edited.UseR1C1ReferenceStyle != openTimeSnapshot.UseR1C1ReferenceStyle) merged.UseR1C1ReferenceStyle = edited.UseR1C1ReferenceStyle;

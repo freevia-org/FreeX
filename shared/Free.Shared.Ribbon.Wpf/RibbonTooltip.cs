@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Free.Shared.Ribbon;
 using Free.Shared.Ribbon.KeyTips;
 
 namespace Free.Shared.Ribbon.Wpf;
@@ -24,6 +25,10 @@ public static class RibbonTooltip
         DependencyProperty.RegisterAttached("KeyTip", typeof(string), typeof(RibbonTooltip),
             new PropertyMetadata(null, OnKeyTipChanged));
 
+    public static readonly DependencyProperty ScreenTipStyleProperty =
+        DependencyProperty.RegisterAttached("ScreenTipStyle", typeof(RibbonScreenTipStyle), typeof(RibbonTooltip),
+            new PropertyMetadata(RibbonScreenTipStyle.ShowFeatureDescriptions, OnChanged));
+
     public static void SetTitle(DependencyObject o, string v) => o.SetValue(TitleProperty, v);
     public static string? GetTitle(DependencyObject o) => (string?)o.GetValue(TitleProperty);
 
@@ -32,6 +37,39 @@ public static class RibbonTooltip
 
     public static void SetKeyTip(DependencyObject o, string v) => o.SetValue(KeyTipProperty, v);
     public static string? GetKeyTip(DependencyObject o) => (string?)o.GetValue(KeyTipProperty);
+
+    public static void SetScreenTipStyle(DependencyObject o, RibbonScreenTipStyle v) => o.SetValue(ScreenTipStyleProperty, v);
+    public static RibbonScreenTipStyle GetScreenTipStyle(DependencyObject o) =>
+        (RibbonScreenTipStyle)o.GetValue(ScreenTipStyleProperty);
+
+    /// <summary>Applies an updated application ScreenTip preference to an already-rendered ribbon subtree.</summary>
+    public static void ApplyScreenTipStyle(DependencyObject root, RibbonScreenTipStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var pending = new Stack<DependencyObject>();
+        var visited = new HashSet<DependencyObject>(ReferenceEqualityComparer.Instance);
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (!visited.Add(current))
+                continue;
+
+            if (current is FrameworkElement element &&
+                (GetTitle(element) is not null || GetDescription(element) is not null))
+            {
+                SetScreenTipStyle(element, style);
+            }
+
+            foreach (var child in LogicalTreeHelper.GetChildren(current).OfType<DependencyObject>())
+                pending.Push(child);
+            if (current is Visual or System.Windows.Media.Media3D.Visual3D)
+            {
+                for (var index = 0; index < VisualTreeHelper.GetChildrenCount(current); index++)
+                    pending.Push(VisualTreeHelper.GetChild(current, index));
+            }
+        }
+    }
 
     public static bool TryOpenSubmenuForKeyTip(ItemsControl menu, string keyTip) =>
         TryOpenSubmenuForKeyTip(menu, keyTip, out _);
@@ -103,11 +141,16 @@ public static class RibbonTooltip
             string.IsNullOrWhiteSpace(AutomationProperties.GetName(fe)))
             AutomationProperties.SetName(fe, title);
 
-        if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(desc))
+        var style = GetScreenTipStyle(fe);
+        if (style == RibbonScreenTipStyle.HideScreenTips ||
+            (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(desc)))
         {
             fe.ClearValue(FrameworkElement.ToolTipProperty);
             return;
         }
+
+        if (style == RibbonScreenTipStyle.ShowNamesOnly)
+            desc = null;
 
         var panel = new StackPanel { MaxWidth = 270 };
 

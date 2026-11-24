@@ -55,6 +55,15 @@ public static partial class AvaloniaRibbonRenderer
     private const int MaxRowsPerColumn = 3;
     private static readonly AttachedProperty<string?> KeyTipProperty =
         AvaloniaProperty.RegisterAttached<Control, string?>("KeyTip", typeof(AvaloniaRibbonRenderer));
+    private static readonly AttachedProperty<bool> HasScreenTipMetadataProperty =
+        AvaloniaProperty.RegisterAttached<Control, bool>("HasScreenTipMetadata", typeof(AvaloniaRibbonRenderer));
+    private static readonly AttachedProperty<string?> ScreenTipTitleProperty =
+        AvaloniaProperty.RegisterAttached<Control, string?>("ScreenTipTitle", typeof(AvaloniaRibbonRenderer));
+    private static readonly AttachedProperty<string?> ScreenTipDescriptionProperty =
+        AvaloniaProperty.RegisterAttached<Control, string?>("ScreenTipDescription", typeof(AvaloniaRibbonRenderer));
+    private static readonly AttachedProperty<string?> ScreenTipKeyTipProperty =
+        AvaloniaProperty.RegisterAttached<Control, string?>("ScreenTipKeyTip", typeof(AvaloniaRibbonRenderer));
+    public static RibbonScreenTipStyle ScreenTipStyle { get; set; } = RibbonScreenTipStyle.ShowFeatureDescriptions;
     private static readonly ConditionalWeakTable<CheckBox, CheckBoxExecutionState> CheckBoxExecutionStates = new();
     private static readonly ConditionalWeakTable<Control, KeyTipFlyoutState> KeyTipFlyoutStates = new();
     private static readonly ConditionalWeakTable<MenuItem, MenuKeyTipState> MenuKeyTipStates = new();
@@ -2074,11 +2083,11 @@ public static partial class AvaloniaRibbonRenderer
             if (target is Button or ToggleButton or ComboBox)
             {
                 ApplyRibbonAutomationMetadata(target, title, description);
-                if (ToolTip.GetTip(target) is null)
-                {
-                    ToolTip.SetTip(target, BuildRibbonTooltipContent(title, description, keyTip));
-                    ToolTip.SetShowDelay(target, 500);
-                }
+                target.SetValue(HasScreenTipMetadataProperty, true);
+                target.SetValue(ScreenTipTitleProperty, title);
+                target.SetValue(ScreenTipDescriptionProperty, description);
+                target.SetValue(ScreenTipKeyTipProperty, keyTip);
+                ApplyScreenTipToControl(target, ScreenTipStyle);
 
                 return;
             }
@@ -2091,6 +2100,45 @@ public static partial class AvaloniaRibbonRenderer
         }
 
         Walk(element);
+    }
+
+    /// <summary>Applies an updated ScreenTip preference to an already-rendered ribbon.</summary>
+    public static void ApplyScreenTipStyle(Control root, RibbonScreenTipStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ScreenTipStyle = Enum.IsDefined(style) ? style : RibbonScreenTipStyle.ShowFeatureDescriptions;
+        var pending = new Stack<Control>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (current.GetValue(HasScreenTipMetadataProperty))
+                ApplyScreenTipToControl(current, ScreenTipStyle);
+
+            foreach (var child in current.GetLogicalChildren())
+            {
+                if (child is Control childControl)
+                    pending.Push(childControl);
+            }
+        }
+    }
+
+    private static void ApplyScreenTipToControl(Control target, RibbonScreenTipStyle style)
+    {
+        if (style == RibbonScreenTipStyle.HideScreenTips)
+        {
+            ToolTip.SetTip(target, null);
+            return;
+        }
+
+        var description = style == RibbonScreenTipStyle.ShowFeatureDescriptions
+            ? target.GetValue(ScreenTipDescriptionProperty)
+            : null;
+        ToolTip.SetTip(target, BuildRibbonTooltipContent(
+            target.GetValue(ScreenTipTitleProperty),
+            description,
+            target.GetValue(ScreenTipKeyTipProperty)));
+        ToolTip.SetShowDelay(target, 500);
     }
 
     // Complex icon/caption visuals do not give Avalonia's content peers a usable name: their

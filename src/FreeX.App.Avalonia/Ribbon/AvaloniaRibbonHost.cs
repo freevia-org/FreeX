@@ -76,8 +76,10 @@ internal static class AvaloniaRibbonHost
         Action<string> setStatus,
         AvaloniaRibbonHostCallbacks callbacks,
         IRibbonContextSource? contextSource,
-        IRibbonStateStore? stateStore = null)
+        IRibbonStateStore? stateStore = null,
+        RibbonScreenTipStyle screenTipStyle = RibbonScreenTipStyle.ShowFeatureDescriptions)
     {
+        AvaloniaRibbonRenderer.ScreenTipStyle = screenTipStyle;
         var registry = AvaloniaRibbonComposition.BuildRegistry(session, setStatus, callbacks);
         var definition = AvaloniaRibbonComposition.BuildDefinition();
         var palette = ResolveRibbonPalette();
