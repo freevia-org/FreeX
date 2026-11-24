@@ -5746,6 +5746,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         bool showHeadings,
         double zoomFactor)
     {
+        if (!_optionsRuntimeSession.LiveOptions.ShowQuickAnalysisOptionsOnSelection)
+            return;
+
         if (_session.SelectedRanges.Count > 1)
             return;
 
@@ -5790,6 +5793,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Canvas.SetTop(button, rect.Y);
         overlay.Children.Add(button);
     }
+
+    internal void ApplyQuickAnalysisOptionsChanged() => RefreshShellForGridPreview();
 
     /// <summary>
     /// Draws the Freeze Panes divider line(s) at the boundary between the pinned frozen

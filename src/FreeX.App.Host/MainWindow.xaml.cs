@@ -414,6 +414,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         _fileWorkflow = CreateWorkbookFileWorkflow();
 
         InitializeComponent();
+        SheetGrid.ShouldShowQuickAnalysisAffordance = () => _options.ShowQuickAnalysisOptionsOnSelection;
         ApplySisterAppClientFrameContractRows();
         ConfigureStatusZoomSlider();
         // Merge the active brand theme into this window's own resources (as the last entry so it

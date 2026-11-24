@@ -287,6 +287,8 @@ public partial class MainWindow
     /// </summary>
     public void ApplyQuickAccessToolbarChanged() => RebuildQuickAccessToolbar();
 
+    public void ApplyQuickAnalysisOptionsChanged() => SheetGrid.InvalidateVisual();
+
     private void RegisterQuickAccessToolbarName(string name, FrameworkElement element)
     {
         RegisterName(name, element);

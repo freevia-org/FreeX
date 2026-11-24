@@ -28,6 +28,9 @@ public enum GridObjectDisplayMode
 /// </summary>
 public partial class GridView : FrameworkElement
 {
+    /// <summary>Reads the shared application preference controlling the selection-edge Quick Analysis button.</summary>
+    public Func<bool>? ShouldShowQuickAnalysisAffordance { get; set; }
+
     public GridView()
     {
         Focusable = true;

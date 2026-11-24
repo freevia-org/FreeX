@@ -607,6 +607,14 @@ public sealed partial class MainWindow
                 new Thickness(0, OptionsDialogPlanner.LanguageDescriptionTopMargin, 0, 0)));
         languagePanel.Spacing = 0;
 
+        var showQuickAnalysisOptionsOnSelectionBox = OptionsCheckBox(
+            OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
+            isChecked: current.ShowQuickAnalysisOptionsOnSelection,
+            height: OptionsDialogPlanner.EaseCheckBoxHeight);
+        AutomationProperties.SetAutomationId(
+            showQuickAnalysisOptionsOnSelectionBox,
+            "OptionsShowQuickAnalysisOptionsOnSelectionCheckBox");
+
         var easePanel = OptionsCategoryPanel(
             OptionsSectionHeader(
                 OptionsText("Options_EaseOfAccessOptions"),
@@ -618,7 +626,7 @@ public sealed partial class MainWindow
                 OptionsCheckBox(OptionsText("Options_ProvideFeedbackWithSound"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
-                OptionsCheckBox(OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"), isChecked: true, isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
+                showQuickAnalysisOptionsOnSelectionBox,
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_OptimizeDisplayForAccessibility"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
@@ -1305,6 +1313,7 @@ public sealed partial class MainWindow
         async Task<bool> TryCommit()
         {
             warningText.IsVisible = false;
+            var previousQuickAnalysisPreference = current.ShowQuickAnalysisOptionsOnSelection;
 
             if (!OptionsDialogPlanner.TryBuildInput(
                     fontBox.SelectedItem as string,
@@ -1332,7 +1341,8 @@ public sealed partial class MainWindow
                         : current.AppLanguage,
                     crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
                     defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(defaultWorksheetViewBox.SelectedIndex),
-                    showMiniToolbar: showMiniToolbarBox.IsChecked == true))
+                    showMiniToolbar: showMiniToolbarBox.IsChecked == true,
+                    showQuickAnalysisOptionsOnSelection: showQuickAnalysisOptionsOnSelectionBox.IsChecked == true))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(
@@ -1391,6 +1401,11 @@ public sealed partial class MainWindow
             }
 
             current = saveResult.Options;
+            if (previousQuickAnalysisPreference != current.ShowQuickAnalysisOptionsOnSelection)
+            {
+                RefreshShellForGridPreview();
+                WindowRegistry.NotifyQuickAnalysisOptionsChanged(this);
+            }
             if (_ribbonControl is { } ribbon)
                 Free.Shared.Ribbon.Avalonia.AvaloniaRibbonRenderer.ApplyScreenTipStyle(ribbon, current.ScreenTipStyle);
             WindowRegistry.NotifyScreenTipStyleChanged(this);

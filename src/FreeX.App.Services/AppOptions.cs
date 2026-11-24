@@ -46,6 +46,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public int DefaultSheetCount { get; set; } = 1;
     public WorksheetViewMode DefaultWorksheetView { get; set; } = WorksheetViewMode.Normal;
     public bool ShowMiniToolbar { get; set; } = true;
+    public bool ShowQuickAnalysisOptionsOnSelection { get; set; } = true;
     public string UserName { get; set; } = Environment.UserName;
     public bool CollapseRibbonAutomatically { get; set; }
     private RibbonScreenTipStyle _screenTipStyle = RibbonScreenTipStyle.ShowFeatureDescriptions;
@@ -160,6 +161,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         DefaultSheetCount = source.DefaultSheetCount;
         DefaultWorksheetView = source.DefaultWorksheetView;
         ShowMiniToolbar = source.ShowMiniToolbar;
+        ShowQuickAnalysisOptionsOnSelection = source.ShowQuickAnalysisOptionsOnSelection;
         UserName = source.UserName;
         CollapseRibbonAutomatically = source.CollapseRibbonAutomatically;
         ScreenTipStyle = source.ScreenTipStyle;

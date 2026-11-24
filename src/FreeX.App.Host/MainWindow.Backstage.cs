@@ -1134,6 +1134,7 @@ public partial class MainWindow
     private void ShowOptionsDialog(OptionsDialogInitialSection initialSection = OptionsDialogInitialSection.General)
     {
         var previousAppLanguage = AppLanguageCatalog.NormalizeCultureName(_options.AppLanguage);
+        var previousQuickAnalysisPreference = _options.ShowQuickAnalysisOptionsOnSelection;
         var dlg = new OptionsDialog(
             _options,
             _workbook.DisabledFormulaErrorCodes,
@@ -1143,6 +1144,11 @@ public partial class MainWindow
         if (ShowOwnedDialog(dlg) == true)
         {
             _options = dlg.Result;
+            if (previousQuickAnalysisPreference != _options.ShowQuickAnalysisOptionsOnSelection)
+            {
+                SheetGrid.InvalidateVisual();
+                _windowRegistry?.BroadcastQuickAnalysisOptionsChanged(this);
+            }
             Free.Shared.Ribbon.Wpf.RibbonTooltip.ApplyScreenTipStyle(RibbonTabs, _options.ScreenTipStyle);
             _windowRegistry?.BroadcastScreenTipStyleChanged(this);
             var appLanguageChanged = !StringComparer.OrdinalIgnoreCase.Equals(

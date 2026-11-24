@@ -142,6 +142,7 @@ public partial class OptionsDialog : Window
         };
         OptScreenTipStyle.SelectedIndex = OptionsDialogPlanner.ScreenTipStyleToIndex(_opts.ScreenTipStyle);
         OptShowMiniToolbar.IsChecked = _opts.ShowMiniToolbar;
+        OptEaseQuickAnalysis.IsChecked = _opts.ShowQuickAnalysisOptionsOnSelection;
 
         // Formulas — seeded from the live workbook's calculation settings, not the persisted
         // app-wide default, so the dialog reflects whatever the ribbon's Calculation Options
@@ -529,7 +530,8 @@ public partial class OptionsDialog : Window
                 appLanguage: AppLanguageCatalog.NormalizeCultureName(OptAppLanguage.SelectedValue as string),
                 crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true,
                 defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(OptDefaultWorksheetView.SelectedIndex),
-                showMiniToolbar: OptShowMiniToolbar.IsChecked == true))
+                showMiniToolbar: OptShowMiniToolbar.IsChecked == true,
+                showQuickAnalysisOptionsOnSelection: OptEaseQuickAnalysis.IsChecked == true))
         {
             var presentation = OptionsDialogPlanner.DescribeInputError(inputError);
             ShowInvalidInputWarning(

@@ -1094,6 +1094,9 @@ public partial class GridView
 
     private QuickAnalysisAffordanceBounds? GetQuickAnalysisAffordanceBounds()
     {
+        if (ShouldShowQuickAnalysisAffordance?.Invoke() == false)
+            return null;
+
         if (Viewport is null || SelectedRange is not { } selection || SelectedRanges is { Count: > 1 })
             return null;
 

@@ -99,6 +99,9 @@ public interface IWorkbookWindow
 
     /// <summary>Refreshes this window's ribbon ScreenTips after the shared application option changes.</summary>
     void ApplyScreenTipStyleChanged() { }
+
+    /// <summary>Repaints the selection-edge Quick Analysis affordance after the shared preference changes.</summary>
+    void ApplyQuickAnalysisOptionsChanged() { }
 }
 
 /// <summary>
@@ -349,6 +352,15 @@ public sealed class WorkbookWindowRegistry
             origin,
             WorkbookWindowNotificationAudience.AllExceptOrigin,
             static window => window.ApplyScreenTipStyleChanged());
+    }
+
+    public void BroadcastQuickAnalysisOptionsChanged(IWorkbookWindow origin)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        _core.Notify(
+            origin,
+            WorkbookWindowNotificationAudience.AllExceptOrigin,
+            static window => window.ApplyQuickAnalysisOptionsChanged());
     }
 
     /// <summary>

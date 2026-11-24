@@ -163,6 +163,7 @@ public static class OptionsDialogPlanner
         public RibbonScreenTipStyle? ScreenTipStyle { get; init; }
         public WorksheetViewMode? DefaultWorksheetView { get; init; }
         public bool? ShowMiniToolbar { get; init; }
+        public bool? ShowQuickAnalysisOptionsOnSelection { get; init; }
     }
 
     public sealed record OptionsDialogSupplementalInput(
@@ -270,7 +271,8 @@ public static class OptionsDialogPlanner
         string? appLanguage = null,
         bool? crashAnalyticsEnabled = null,
         WorksheetViewMode? defaultWorksheetView = null,
-        bool? showMiniToolbar = null)
+        bool? showMiniToolbar = null,
+        bool? showQuickAnalysisOptionsOnSelection = null)
     {
         input = null!;
 
@@ -311,6 +313,7 @@ public static class OptionsDialogPlanner
         {
             DefaultWorksheetView = defaultWorksheetView,
             ShowMiniToolbar = showMiniToolbar,
+            ShowQuickAnalysisOptionsOnSelection = showQuickAnalysisOptionsOnSelection,
         };
         return true;
     }
@@ -335,6 +338,7 @@ public static class OptionsDialogPlanner
             DefaultSheetCount = input.DefaultSheetCount,
             DefaultWorksheetView = input.DefaultWorksheetView ?? existing.DefaultWorksheetView,
             ShowMiniToolbar = input.ShowMiniToolbar ?? existing.ShowMiniToolbar,
+            ShowQuickAnalysisOptionsOnSelection = input.ShowQuickAnalysisOptionsOnSelection ?? existing.ShowQuickAnalysisOptionsOnSelection,
             UserName = input.UserName,
             ShowScreenTips = input.ShowScreenTips,
             ScreenTipStyle = input.ScreenTipStyle ?? (input.ShowScreenTips
@@ -439,6 +443,7 @@ public static class OptionsDialogPlanner
         if (edited.DefaultSheetCount != openTimeSnapshot.DefaultSheetCount) merged.DefaultSheetCount = edited.DefaultSheetCount;
         if (edited.DefaultWorksheetView != openTimeSnapshot.DefaultWorksheetView) merged.DefaultWorksheetView = edited.DefaultWorksheetView;
         if (edited.ShowMiniToolbar != openTimeSnapshot.ShowMiniToolbar) merged.ShowMiniToolbar = edited.ShowMiniToolbar;
+        if (edited.ShowQuickAnalysisOptionsOnSelection != openTimeSnapshot.ShowQuickAnalysisOptionsOnSelection) merged.ShowQuickAnalysisOptionsOnSelection = edited.ShowQuickAnalysisOptionsOnSelection;
         if (edited.UserName != openTimeSnapshot.UserName) merged.UserName = edited.UserName;
         if (edited.CollapseRibbonAutomatically != openTimeSnapshot.CollapseRibbonAutomatically) merged.CollapseRibbonAutomatically = edited.CollapseRibbonAutomatically;
         if (edited.ScreenTipStyle != openTimeSnapshot.ScreenTipStyle) merged.ScreenTipStyle = edited.ScreenTipStyle;
