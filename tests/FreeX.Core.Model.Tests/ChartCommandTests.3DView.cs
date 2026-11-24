@@ -80,4 +80,22 @@ public sealed partial class ChartCommandTests
             Perspective = 240,
         });
     }
+
+    [Fact]
+    public void SetChart3DViewCommand_RejectsProtectedChartEdits()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2));
+        new AddChartCommand(sheet.Id, range, ChartType.ThreeDSurface, "Surface").Apply(context);
+        var chart = sheet.Charts[0];
+        sheet.ProtectionPermissions.Clear();
+        sheet.IsProtected = true;
+
+        var result = new SetChart3DViewCommand(sheet.Id, chart.Id, new Chart3DViewModel { RotationY = 90 }).Apply(context);
+
+        result.Success.Should().BeFalse();
+        chart.ThreeDView.Should().BeNull();
+    }
 }

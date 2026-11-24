@@ -273,6 +273,7 @@ public class ProtectionGuardCoverageTests
         ["SetChartStyleCommand"] = "Chart style; EditObjects audit pending.",
         ["SetChartLayoutCommand"] = "Chart layout; EditObjects audit pending.",
         ["SetChartBoundsCommand"] = "Chart bounds; EditObjects audit pending.",
+        ["SetChart3DViewCommand"] = "3-D surface view metadata; explicitly EditObjects guarded; chart command audit pending.",
         ["SetWaterfallTotalPointCommand"] = "Chart series point flag; EditObjects audit pending.",
         ["ConfigurePivotChartOptionsCommand"] = "Pivot chart options; audit pending.",
 
