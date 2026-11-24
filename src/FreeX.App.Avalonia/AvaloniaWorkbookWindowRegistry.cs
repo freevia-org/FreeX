@@ -159,6 +159,15 @@ internal sealed class AvaloniaWorkbookWindowRegistry
             static window => window.ApplyQuickAccessToolbarChanged());
     }
 
+    internal void NotifyScreenTipStyleChanged(MainWindow origin)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        _core.Notify(
+            origin,
+            WorkbookWindowNotificationAudience.AllExceptOrigin,
+            static window => window.ApplyScreenTipStyleChanged());
+    }
+
     internal MainWindow? NextWindowTarget(MainWindow currentWindow, bool forward)
     {
         ArgumentNullException.ThrowIfNull(currentWindow);

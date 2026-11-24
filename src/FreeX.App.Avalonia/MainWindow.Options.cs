@@ -126,13 +126,19 @@ public sealed partial class MainWindow
         ApplyOptionsTextBoxChrome(userNameBox);
         AutomationProperties.SetAutomationId(userNameBox, "OptionsUserNameBox");
 
-        var screenTipsBox = new CheckBox { Content = OptionsText("Options_ShowFeatureDescriptionsInScreenTips"), IsChecked = current.ShowScreenTips };
-        ApplyOptionsCheckBoxChrome(screenTipsBox);
-        screenTipsBox.Height = OptionsDialogPlanner.GeneralCheckBoxHeight;
-        screenTipsBox.MinHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
-        screenTipsBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
-        screenTipsBox.Margin = new Thickness(0, 0, 0, 4);
-        AutomationProperties.SetAutomationId(screenTipsBox, "OptionsShowScreenTipsCheckBox");
+        var screenTipStyleBox = new ComboBox
+        {
+            MinWidth = OptionsDialogPlanner.GeneralFontFieldWidth,
+            ItemsSource = new[]
+            {
+                OptionsText("Options_ScreenTipStyle_ShowDescriptions"),
+                OptionsText("Options_ScreenTipStyle_ShowNamesOnly"),
+                OptionsText("Options_ScreenTipStyle_Hide"),
+            },
+            SelectedIndex = OptionsDialogPlanner.ScreenTipStyleToIndex(current.ScreenTipStyle),
+        };
+        ApplyOptionsComboBoxChrome(screenTipStyleBox);
+        AutomationProperties.SetAutomationId(screenTipStyleBox, "OptionsScreenTipStyleComboBox");
         var collapseRibbonBox = new CheckBox
         {
             Content = OptionsText("Options_CollapseTheRibbonAutomatically"),
@@ -149,7 +155,13 @@ public sealed partial class MainWindow
             OptionsDescription(OptionsText("Options_GeneralOptionsForWorkingWithFreeX"), bottomMargin: OptionsDialogPlanner.GeneralDescriptionBottomMargin),
             OptionsSectionHeader(OptionsText("Options_UserInterfaceOptions"), topMargin: 0, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             collapseRibbonBox,
-            screenTipsBox,
+            OptionsLabeled(
+                OptionsText("Options_ScreenTipStyle"),
+                screenTipStyleBox,
+                labelWidth: OptionsDialogPlanner.GeneralLabelWidth,
+                fieldWidth: OptionsDialogPlanner.GeneralFontFieldWidth,
+                spacing: OptionsDialogPlanner.GeneralFieldSpacing,
+                margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsSectionHeader(OptionsText("Options_WhenCreatingNewWorkbooks"), topMargin: OptionsDialogPlanner.GeneralSectionTopMargin, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             OptionsLabeled(OptionsText("Options_DefaultFont"), fontBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralFontFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsLabeled(OptionsText("Options_FontSize"), fontSizeBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralSmallFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
@@ -1280,7 +1292,7 @@ public sealed partial class MainWindow
                     showGridlinesBox.IsChecked == true,
                     showHeadingsBox.IsChecked == true,
                     OptionsDialogPlanner.IndexToDefaultFormat(defaultFormatBox.SelectedIndex),
-                    screenTipsBox.IsChecked == true,
+                    OptionsDialogPlanner.IndexToScreenTipStyle(screenTipStyleBox.SelectedIndex) == Free.Shared.Ribbon.RibbonScreenTipStyle.ShowFeatureDescriptions,
                     moveAfterEnterBox.IsChecked == true,
                      OptionsDialogPlanner.IndexToAfterEnterDirection(afterEnterDirectionBox.SelectedIndex),
                      out var input,
@@ -1300,6 +1312,11 @@ public sealed partial class MainWindow
                         : sheetCountBox);
                 return false;
             }
+
+            input = input with
+            {
+                ScreenTipStyle = OptionsDialogPlanner.IndexToScreenTipStyle(screenTipStyleBox.SelectedIndex),
+            };
 
             var iterativeEnabled = iterativeBox.IsChecked == true;
             if (!CalculationOptionsInputParser.TryParseBounds(
@@ -1344,6 +1361,9 @@ public sealed partial class MainWindow
             }
 
             current = saveResult.Options;
+            if (_ribbonControl is { } ribbon)
+                Free.Shared.Ribbon.Avalonia.AvaloniaRibbonRenderer.ApplyScreenTipStyle(ribbon, current.ScreenTipStyle);
+            WindowRegistry.NotifyScreenTipStyleChanged(this);
             _avaloniaQuickAccessOptions = current;
             RebuildAvaloniaQuickAccessToolbar();
 

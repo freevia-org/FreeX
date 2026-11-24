@@ -337,6 +337,14 @@ public sealed partial class MainWindow
     /// </summary>
     internal void ApplyQuickAccessToolbarChanged() => RebuildAvaloniaQuickAccessToolbar();
 
+    internal void ApplyScreenTipStyleChanged()
+    {
+        if (_ribbonControl is { } ribbon)
+            Free.Shared.Ribbon.Avalonia.AvaloniaRibbonRenderer.ApplyScreenTipStyle(
+                ribbon,
+                _optionsRuntimeSession.LiveOptions.ScreenTipStyle);
+    }
+
     private QuickAccessToolbarHistoryMenuState CreateAvaloniaQuickAccessHistoryState(string commandId)
     {
         var isRedo = string.Equals(commandId, QuickAccessToolbarCommandIds.Redo, StringComparison.OrdinalIgnoreCase);

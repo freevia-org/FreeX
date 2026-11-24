@@ -17552,6 +17552,18 @@ Continue saving?</value>
   <data name="Options_ShowFeatureDescriptionsInScreenTips" xml:space="preserve">
     <value>Show feature descriptions in _ScreenTips</value>
   </data>
+  <data name="Options_ScreenTipStyle" xml:space="preserve">
+    <value>ScreenTip style:</value>
+  </data>
+  <data name="Options_ScreenTipStyle_ShowDescriptions" xml:space="preserve">
+    <value>Show feature descriptions in ScreenTips</value>
+  </data>
+  <data name="Options_ScreenTipStyle_ShowNamesOnly" xml:space="preserve">
+    <value>Don't show feature descriptions in ScreenTips</value>
+  </data>
+  <data name="Options_ScreenTipStyle_Hide" xml:space="preserve">
+    <value>Don't show ScreenTips</value>
+  </data>
   <data name="MainWindowMessage_SelectionPaneTitle" xml:space="preserve">
     <value>Selection Pane</value>
   </data>

@@ -1720,7 +1720,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             RefreshShell,
             ribbonCallbacks,
             _ribbonContextSource,
-            _ribbonStateStore);
+            _ribbonStateStore,
+            _optionsRuntimeSession.LiveOptions.ScreenTipStyle);
         _refreshRibbonToggleStates = () =>
         {
             refreshRibbonToggleStates();

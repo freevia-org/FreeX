@@ -14,6 +14,9 @@ namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    public void ApplyScreenTipStyleChanged() =>
+        RibbonTooltip.ApplyScreenTipStyle(RibbonTabs, _options.ScreenTipStyle);
+
     /// <summary>
     /// The Home ▸ Borders menu icons built at ribbon materialization, tracked so the theme-backed
     /// "Accent n" swatches can be repainted when the workbook theme changes
@@ -66,7 +69,7 @@ public partial class MainWindow
                     this,
                     registry,
                     _ribbonState,
-                    RibbonWpfRendererOptions.FreeXHost);
+                    RibbonWpfRendererOptions.FreeXHost with { ScreenTipStyle = _options.ScreenTipStyle });
 
                 // The Home tab keeps the HomeRibbonPanel backplane in its rendered subtree so commands
                 // injected into it at runtime (Excel add-ins / tests) still surface as keytip candidates.
