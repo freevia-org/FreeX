@@ -336,7 +336,8 @@ public static class FreeXRibbonDefinition
                 .Medium("Format Bar/Column", "Format Bar/Column", Ico.ChartColumn, "B")
                 .Medium("Format Pie/Doughnut", "Format Pie/Doughnut", Ico.ChartPie, "P")
                 .Medium("Format Bubble Chart", "Format Bubble Chart", Ico.ChartScatter, "U")
-                .Medium("Format Stock Chart", "Format Stock Chart", Ico.ChartLine, "S"))
+                .Medium("Format Stock Chart", "Format Stock Chart", Ico.ChartLine, "S")
+                .Medium(FreeXRibbonCommandIds.ChartFormat3DView, "Format 3-D View", Ico.Rotate, "3DV"))
             .Group("ChartFormatShapeStylesGroup", "Shape Styles", null, priority: 170,
                 g => g
                 .Medium("Chart Area Fill", "Chart Area Fill", Ico.Fill, "AF")

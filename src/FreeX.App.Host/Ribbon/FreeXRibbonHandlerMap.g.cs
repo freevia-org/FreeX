@@ -284,6 +284,7 @@ public partial class MainWindow
             ["Format Picture"] = new(static (owner, sender, eventArgs) => owner.PictureSizeBtn_Click(sender, eventArgs), nameof(PictureSizeBtn_Click)),
             ["Format Pie/Doughnut"] = new(static (owner, sender, eventArgs) => owner.ChartPieFormatBtn_Click(sender, eventArgs), nameof(ChartPieFormatBtn_Click)),
             ["Format Stock Chart"] = new(static (owner, sender, eventArgs) => owner.ChartStockFormatBtn_Click(sender, eventArgs), nameof(ChartStockFormatBtn_Click)),
+            [FreeXRibbonCommandIds.ChartFormat3DView] = new(static (owner, sender, eventArgs) => owner.Chart3DViewBtn_Click(sender, eventArgs), nameof(Chart3DViewBtn_Click)),
             ["Format as Table"] = new(static (owner, sender, eventArgs) => owner.FormatTableBtn_Click(sender, eventArgs), nameof(FormatTableBtn_Click)),
             ["Formula Bar"] = new(static (owner, sender, eventArgs) => owner.ViewFormulaBarChk_Changed(sender, eventArgs), nameof(ViewFormulaBarChk_Changed)),
             ["Formulas"] = new(static (owner, sender, eventArgs) => owner.FindFormulasMenuItem_Click(sender, eventArgs), nameof(FindFormulasMenuItem_Click)),

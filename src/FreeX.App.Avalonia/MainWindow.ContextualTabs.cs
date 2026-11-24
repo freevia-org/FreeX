@@ -107,6 +107,7 @@ public sealed partial class MainWindow
             ["Format Pie/Doughnut"] = () => RunGuarded(ShowChartPieFormatDialog),
             ["Format Bubble Chart"] = () => RunGuarded(ShowChartBubbleFormatDialog),
             ["Format Stock Chart"] = () => RunGuarded(ShowChartStockFormatDialog),
+            [FreeXRibbonCommandIds.ChartFormat3DView] = () => RunGuarded(ShowChart3DViewDialog),
             // Shape Styles ▸ Series Dash / Marker Size quick cycles; Series Marker opens the full series dialog
             // (same ChartSeriesFormatPlanner dialog as Series Width).
             ["Series Dash"] = CycleChartSeriesDash,

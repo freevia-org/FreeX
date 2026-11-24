@@ -256,6 +256,7 @@ When a chart is selected, a Chart tab appears in the ribbon with commands for:
 - **Gridlines** - Toggle major/minor horizontal and vertical gridlines.
 - **Format Bar/Column** - Set gap width (0-500%) and overlap (-100-100%) for bar and column charts.
 - **Format Bubble Chart** - Set bubble scale (1-300%), show/hide negative bubbles, and bubble size representation (Area or Width).
+- **Format 3-D View** - For 3-D charts, edit X/Y rotation, height, depth, right-angle axes, and perspective.
 
 ### Editing Chart Data
 

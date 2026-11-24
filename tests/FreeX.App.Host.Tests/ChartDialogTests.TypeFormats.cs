@@ -13,6 +13,21 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class ChartDialogTests
 {
     [Fact]
+    public void Chart3DViewDialog_UsesSharedPlannerAndExposesAllExcelViewSettings()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("Chart3DViewDialog.cs");
+
+        source.Should().Contain("Chart3DViewPlanner.Read(chart)");
+        source.Should().Contain("Chart3DViewPlanner.TryParse(");
+        source.Should().Contain("Chart3DView_RightAngleAxes");
+        source.Should().Contain("Chart3DViewRotationXBox");
+        source.Should().Contain("Chart3DViewRotationYBox");
+        source.Should().Contain("Chart3DViewHeightBox");
+        source.Should().Contain("Chart3DViewDepthBox");
+        source.Should().Contain("Chart3DViewPerspectiveBox");
+    }
+
+    [Fact]
     public void ChartTypeFormatDialogs_ReturnSharedEditingContracts()
     {
         var source = DialogSourceTestSupport.ReadHostSources("ChartTypeFormatDialogs.cs");

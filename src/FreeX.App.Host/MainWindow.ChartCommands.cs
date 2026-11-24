@@ -502,6 +502,28 @@ public partial class MainWindow
         ApplyChartLayoutDialogResult(caption, chart, ChartStockFormatPlanner.Plan(dialog.Result));
     }
 
+    private void Chart3DViewBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var command = ChartWorkflowCommandCatalog.Format3DView;
+        var caption = ChartWorkflowCaption(command);
+        if (!TryGetFirstChartForDialog(command, out var chart))
+            return;
+
+        if (!ChartWorkflowCommandCatalog.CanOpenDialog(chart, command))
+        {
+            ShowUnsupportedChartWorkflow(command);
+            return;
+        }
+
+        var dialog = new Chart3DViewDialog(chart) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        TryExecuteCommand(
+            Chart3DViewPlanner.BuildCommand(_currentSheetId, chart, dialog.Result),
+            caption);
+    }
+
     private void ChartDataLabelsBtn_Click(object sender, RoutedEventArgs e)
     {
         ShowChartDataLabelsDialog();

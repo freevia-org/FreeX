@@ -15,6 +15,7 @@ public enum ChartWorkflowCommandId
     FormatBubbleChart,
     FormatPieDoughnut,
     FormatStockChart,
+    Format3DView,
     FormatDataLabels,
     FormatTrendline,
     FormatErrorBars,
@@ -106,6 +107,14 @@ public static class ChartWorkflowCommandCatalog
         "MainWindowMessage_ChartStockOptionsUnsupported",
         "ChartLoc_OptionsAvailableStock");
 
+    public static readonly ChartWorkflowCommandDescriptor Format3DView = new(
+        ChartWorkflowCommandId.Format3DView,
+        "Format 3-D View",
+        "MainWindowMessage_ChartSelectThreeDForOptions",
+        Chart3DViewPlanner.TitleResourceKey,
+        "MainWindowMessage_ChartThreeDViewUnsupported",
+        "ChartLoc_ThreeDViewAvailableOn");
+
     public static readonly ChartWorkflowCommandDescriptor FormatDataLabels = new(
         ChartWorkflowCommandId.FormatDataLabels,
         "Format Data Labels",
@@ -163,6 +172,7 @@ public static class ChartWorkflowCommandCatalog
         FormatBubbleChart,
         FormatPieDoughnut,
         FormatStockChart,
+        Format3DView,
         FormatDataLabels,
         FormatTrendline,
         FormatErrorBars,
@@ -197,6 +207,7 @@ public static class ChartWorkflowCommandCatalog
             ChartWorkflowCommandId.FormatBubbleChart => ChartBubbleFormatPlanner.Supports(chart),
             ChartWorkflowCommandId.FormatPieDoughnut => ChartPieFormatPlanner.Supports(chart),
             ChartWorkflowCommandId.FormatStockChart => ChartStockFormatPlanner.Supports(chart),
+            ChartWorkflowCommandId.Format3DView => Chart3DViewPlanner.Supports(chart),
             ChartWorkflowCommandId.FormatTrendline => ChartTrendlinePlanner.SupportsTrendlines(chart.Type),
             ChartWorkflowCommandId.FormatErrorBars => ChartErrorBarsPlanner.SupportsErrorBars(chart.Type),
             ChartWorkflowCommandId.FormatDataSeries => ChartSeriesFormatPlanner.HasDataSeries(chart),

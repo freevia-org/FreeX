@@ -5,6 +5,20 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class AvaloniaChartFormatDialogSourceTests
 {
     [Fact]
+    public void ThreeDViewDialog_IsAvailableForSupportedChartsAndUsesSharedCommand()
+    {
+        var contextual = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ContextualTabs.cs"));
+        var dialogs = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartTypeFormatDialogs.cs"));
+        var workflow = File.ReadAllText(RepoFile("src", "FreeX.App.Presentation", "Charts", "Editing", "ChartWorkflowCommandCatalog.cs"));
+
+        contextual.Should().Contain("[FreeXRibbonCommandIds.ChartFormat3DView] = () => RunGuarded(ShowChart3DViewDialog)");
+        dialogs.Should().Contain("ChartWorkflowCommandCatalog.Format3DView");
+        dialogs.Should().Contain("Chart3DViewPlanner.BuildCommand(_session.ActiveSheet.Id, chart, edited)");
+        dialogs.Should().Contain("Chart3DView_RightAngleAxes");
+        workflow.Should().Contain("ChartWorkflowCommandId.Format3DView => Chart3DViewPlanner.Supports(chart)");
+    }
+
+    [Fact]
     public void ChartDialogFamily_UsesSharedAvaloniaCompactChrome()
     {
         var chartTabsSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartTabs.cs"));

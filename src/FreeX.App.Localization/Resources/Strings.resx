@@ -21323,4 +21323,26 @@ and {0} more.</value>
   <data name="ColorPicker_InvalidRgbMessage" xml:space="preserve">
     <value>Enter RGB values from 0 to 255.</value>
   </data>
+  <data name="Chart3DView_Title" xml:space="preserve"><value>3-D View</value></data>
+  <data name="Chart3DView_OptionsGroup" xml:space="preserve"><value>3-D Rotation and Perspective</value></data>
+  <data name="Chart3DView_HelpText" xml:space="preserve"><value>Adjust the chart's viewing angle, depth, and perspective.</value></data>
+  <data name="Chart3DView_RotationX" xml:space="preserve"><value>Rotation X (-90 to 90)</value></data>
+  <data name="Chart3DView_RotationXHelpText" xml:space="preserve"><value>Tilts the chart above or below the horizontal plane.</value></data>
+  <data name="Chart3DView_RotationY" xml:space="preserve"><value>Rotation Y (0 to 360)</value></data>
+  <data name="Chart3DView_RotationYHelpText" xml:space="preserve"><value>Rotates the chart around the vertical axis.</value></data>
+  <data name="Chart3DView_Height" xml:space="preserve"><value>Height (%)</value></data>
+  <data name="Chart3DView_HeightHelpText" xml:space="preserve"><value>Changes the height of the chart walls relative to the plot width.</value></data>
+  <data name="Chart3DView_Depth" xml:space="preserve"><value>Depth (%)</value></data>
+  <data name="Chart3DView_DepthHelpText" xml:space="preserve"><value>Changes the apparent front-to-back depth of the chart.</value></data>
+  <data name="Chart3DView_RightAngleAxes" xml:space="preserve"><value>Right-angle axes</value></data>
+  <data name="Chart3DView_Perspective" xml:space="preserve"><value>Perspective (0 to 240)</value></data>
+  <data name="Chart3DView_PerspectiveHelpText" xml:space="preserve"><value>Adjusts perspective projection; zero keeps parallel edges.</value></data>
+  <data name="Chart3DView_InvalidRotationX" xml:space="preserve"><value>Rotation X must be a whole number from -90 to 90.</value></data>
+  <data name="Chart3DView_InvalidRotationY" xml:space="preserve"><value>Rotation Y must be a whole number from 0 to 360.</value></data>
+  <data name="Chart3DView_InvalidHeight" xml:space="preserve"><value>Height must be a whole number from 5 to 500.</value></data>
+  <data name="Chart3DView_InvalidDepth" xml:space="preserve"><value>Depth must be a whole number from 20 to 2000.</value></data>
+  <data name="Chart3DView_InvalidPerspective" xml:space="preserve"><value>Perspective must be a whole number from 0 to 240.</value></data>
+  <data name="MainWindowMessage_ChartSelectThreeDForOptions" xml:space="preserve"><value>Select a 3-D chart first.</value></data>
+  <data name="MainWindowMessage_ChartThreeDViewUnsupported" xml:space="preserve"><value>3-D view settings are only available for 3-D surface charts.</value></data>
+  <data name="ChartLoc_ThreeDViewAvailableOn" xml:space="preserve"><value>3-D view settings are available on 3-D surface charts.</value></data>
 </root>

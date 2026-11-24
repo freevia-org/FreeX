@@ -26,6 +26,7 @@ public static class FreeXRibbonCommandIds
     public const string DrawingShapeEffectSoftEdges = "drawing.shapeEffect.softEdges";
     public const string DrawingShapeEffectBevel = "drawing.shapeEffect.bevel";
     public const string DrawingShapeEffectThreeDRotation = "drawing.shapeEffect.threeDRotation";
+    public const string ChartFormat3DView = "chart.format3DView";
 
     public const string PageLayoutThemeOffice = "pageLayout.theme.office";
     public const string PageLayoutThemeColorful = "pageLayout.theme.colorful";
