@@ -21351,4 +21351,8 @@ and {0} more.</value>
   <data name="MainWindowMessage_ChartSelectThreeDForOptions" xml:space="preserve"><value>Select a 3-D chart first.</value></data>
   <data name="MainWindowMessage_ChartThreeDViewUnsupported" xml:space="preserve"><value>3-D view settings are available for 3-D column, bar, and surface charts.</value></data>
   <data name="ChartLoc_ThreeDViewAvailableOn" xml:space="preserve"><value>3-D view settings are available on 3-D column, bar, and surface charts.</value></data>
+  <data name="Backstage_Open_Workbooks" xml:space="preserve"><value>Workbooks</value></data>
+  <data name="Backstage_Open_Folders" xml:space="preserve"><value>Folders</value></data>
+  <data name="Backstage_Open_NoRecentFolders" xml:space="preserve"><value>No recent folders.</value></data>
+  <data name="Backstage_Open_NoMatchingFolders" xml:space="preserve"><value>No folders match your search.</value></data>
 </root>

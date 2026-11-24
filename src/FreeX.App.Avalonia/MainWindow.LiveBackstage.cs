@@ -637,6 +637,25 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(recentHeader, recent.AutomationId);
         content.Children.Add(recentHeader);
 
+        var showingFolders = false;
+        var currentFilter = string.Empty;
+        var tabs = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        var workbooksTab = CreateOpenRecentTab("Backstage_Open_Workbooks", "BackstageOpenWorkbooksTab");
+        var foldersTab = CreateOpenRecentTab("Backstage_Open_Folders", "BackstageOpenFoldersTab");
+        tabs.Children.Add(workbooksTab);
+        tabs.Children.Add(foldersTab);
+        content.Children.Add(tabs);
+
+        void ApplyTabState()
+        {
+            ApplyOpenRecentTabState(workbooksTab, isSelected: !showingFolders);
+            ApplyOpenRecentTabState(foldersTab, isSelected: showingFolders);
+        }
+
         var searchPlan = LiveBackstageHomePanePlan.Search;
         var search = new TextBox
         {
@@ -661,8 +680,36 @@ public sealed partial class MainWindow
         void PopulateRecentFiles(string filter)
         {
             files.Children.Clear();
+            var entries = ReloadRecentFilesStore().Snapshot();
+            if (showingFolders)
+            {
+                var folders = BackstageRecentFolderListPlanner.Build(
+                    entries,
+                    filter,
+                    _recentFilePathExistenceCache.Exists);
+                foreach (var folder in folders)
+                    files.Children.Add(BuildLiveBackstageRecentFolderRow(folder));
+
+                if (folders.Count == 0)
+                {
+                    var emptyKey = string.IsNullOrWhiteSpace(filter)
+                        ? "Backstage_Open_NoRecentFolders"
+                        : "Backstage_Open_NoMatchingFolders";
+                    files.Children.Add(new TextBlock
+                    {
+                        Text = UiText.Get(emptyKey),
+                        FontFamily = FormulaBarFontFamily,
+                        FontSize = 13,
+                        Foreground = LiveBackstageMutedInk,
+                        Margin = new Thickness(0, 14, 0, 0),
+                    });
+                }
+
+                return;
+            }
+
             var recentPlan = BackstageRecentFileListPlanner.Build(
-                ReloadRecentFilesStore().Snapshot(),
+                entries,
                 filter,
                 _recentFilePathExistenceCache.Exists);
             foreach (var entry in recentPlan.RecentItems)
@@ -688,9 +735,90 @@ public sealed partial class MainWindow
             }
         }
 
-        search.TextChanged += (_, _) => PopulateRecentFiles(search.Text ?? string.Empty);
+        void SelectRecentView(bool folders)
+        {
+            showingFolders = folders;
+            ApplyTabState();
+            PopulateRecentFiles(currentFilter);
+        }
+
+        search.TextChanged += (_, _) =>
+        {
+            currentFilter = search.Text ?? string.Empty;
+            PopulateRecentFiles(currentFilter);
+        };
+        workbooksTab.Click += (_, _) => SelectRecentView(folders: false);
+        foldersTab.Click += (_, _) => SelectRecentView(folders: true);
+        ApplyTabState();
         PopulateRecentFiles(string.Empty);
         return content;
+
+        Button CreateOpenRecentTab(string resourceKey, string automationId)
+        {
+            var button = new Button
+            {
+                Content = UiText.Get(resourceKey),
+                Padding = new Thickness(0, 4, 16, 6),
+                MinWidth = 78,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0, 0, 0, 2),
+                FontSize = 13,
+            };
+            AutomationProperties.SetAutomationId(button, automationId);
+            return button;
+        }
+
+        static void ApplyOpenRecentTabState(Button button, bool isSelected)
+        {
+            button.FontWeight = isSelected ? FontWeight.SemiBold : FontWeight.Normal;
+            button.BorderBrush = isSelected ? Brush(0x00, 0x78, 0xD4) : Brushes.Transparent;
+        }
+    }
+
+    private Button BuildLiveBackstageRecentFolderRow(BackstageRecentFolderViewModel folder)
+    {
+        var button = new Button
+        {
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
+            HorizontalContentAlignment = AvaloniaHorizontalAlignment.Stretch,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(8, 10),
+            MinHeight = 54,
+            Content = new StackPanel
+            {
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = folder.FolderName,
+                        FontFamily = FormulaBarFontFamily,
+                        FontSize = 13,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = LiveBackstageInk,
+                    },
+                    new TextBlock
+                    {
+                        Text = folder.Path,
+                        FontFamily = FormulaBarFontFamily,
+                        FontSize = 11,
+                        Foreground = LiveBackstageMutedInk,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                    },
+                    new TextBlock
+                    {
+                        Text = folder.LastOpenedText,
+                        FontFamily = FormulaBarFontFamily,
+                        FontSize = 11,
+                        Foreground = LiveBackstageMutedInk,
+                    },
+                },
+            },
+        };
+        AutomationProperties.SetAutomationId(button, "BackstageOpenRecentFolderButton");
+        AutomationProperties.SetName(button, $"{folder.FolderName}, {folder.Path}");
+        button.Click += (_, _) => RunGuarded(() => OpenWorkbookFromDirectoryAsync(folder.Path));
+        return button;
     }
 
     // WPF "Blank workbook" card: a 144x108 mini-worksheet thumbnail (header strips, grid lines, selected

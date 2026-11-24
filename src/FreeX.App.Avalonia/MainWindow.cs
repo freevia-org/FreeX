@@ -29645,7 +29645,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
     }
 
-    private async Task OpenWorkbookAsync()
+    private Task OpenWorkbookAsync() => OpenWorkbookFromDirectoryAsync(suggestedStartDirectory: null);
+
+    private async Task OpenWorkbookFromDirectoryAsync(string? suggestedStartDirectory)
     {
         if (_isOpening || _isSaving)
             return;
@@ -29675,9 +29677,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
+            var request = AvaloniaFilePickerOpenRequest.FromDescriptors("Open Workbook", openPlan.FileTypes);
+            if (await TryGetOpenPickerStartLocationAsync(suggestedStartDirectory) is { } startLocation)
+                request = request with { SuggestedStartLocation = startLocation };
+
             var pickedStorageFile = await AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(
                 StorageProvider,
-                AvaloniaFilePickerOpenRequest.FromDescriptors("Open Workbook", openPlan.FileTypes));
+                request);
 
             if (pickedStorageFile is null)
                 return;
@@ -29704,6 +29710,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             _isOpening = false;
             UpdateSaveButton();
+        }
+    }
+
+    private async Task<IStorageFolder?> TryGetOpenPickerStartLocationAsync(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !System.IO.Directory.Exists(directory) ||
+            !Uri.TryCreate(directory, UriKind.Absolute, out var directoryUri))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await StorageProvider.TryGetFolderFromPathAsync(directoryUri);
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            // The folder may have been removed or become inaccessible since the recent list was drawn.
+            // Let the native picker choose its normal start location in that case.
+            return null;
         }
     }
 

@@ -283,6 +283,7 @@ public partial class MainWindow
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         content.Children.Add(new TextBlock
         {
@@ -318,6 +319,26 @@ public partial class MainWindow
         Grid.SetRow(recentHeader, 2);
         content.Children.Add(recentHeader);
 
+        var showingFolders = false;
+        var currentFilter = string.Empty;
+        var tabBar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        var workbooksTab = CreateOpenRecentTab("Backstage_Open_Workbooks", "BackstageOpenWorkbooksTab");
+        var foldersTab = CreateOpenRecentTab("Backstage_Open_Folders", "BackstageOpenFoldersTab");
+        tabBar.Children.Add(workbooksTab);
+        tabBar.Children.Add(foldersTab);
+        Grid.SetRow(tabBar, 3);
+        content.Children.Add(tabBar);
+
+        void ApplyTabState()
+        {
+            ApplyOpenRecentTabState(workbooksTab, isSelected: !showingFolders);
+            ApplyOpenRecentTabState(foldersTab, isSelected: showingFolders);
+        }
+
         var searchPlan = FreeXBackstageHomePanePlanner.Build().Search;
         var search = new System.Windows.Controls.TextBox
         {
@@ -334,20 +355,89 @@ public partial class MainWindow
         };
         System.Windows.Automation.AutomationProperties.SetAutomationId(search, "BackstageOpenSearchBox");
         System.Windows.Automation.AutomationProperties.SetName(search, UiText.Get(searchPlan.AutomationNameKey));
-        Grid.SetRow(search, 3);
+        Grid.SetRow(search, 4);
         content.Children.Add(search);
 
         var files = new StackPanel();
         var recentScroll = new ScrollViewer { Content = files, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         System.Windows.Automation.AutomationProperties.SetAutomationId(recentScroll, recent.AutomationId);
-        Grid.SetRow(recentScroll, 4);
+        Grid.SetRow(recentScroll, 5);
         content.Children.Add(recentScroll);
 
         void PopulateRecentFiles(string filter)
         {
             files.Children.Clear();
+            var entries = ReloadRecentFilesStore().Snapshot();
+            if (showingFolders)
+            {
+                var folders = BackstageRecentFolderListPlanner.Build(
+                    entries,
+                    filter,
+                    _recentFilePathExistenceCache.Exists);
+                foreach (var folder in folders)
+                {
+                    var button = new Button
+                    {
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        BorderThickness = new Thickness(0),
+                        Background = Brushes.Transparent,
+                        Padding = new Thickness(8, 10, 8, 10),
+                        MinHeight = 54,
+                        Content = new DockPanel
+                        {
+                            LastChildFill = true,
+                            Children =
+                            {
+                                new TextBlock
+                                {
+                                    Text = folder.LastOpenedText,
+                                    Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66)),
+                                    VerticalAlignment = VerticalAlignment.Center,
+                                    Width = 150,
+                                },
+                                new StackPanel
+                                {
+                                    Children =
+                                    {
+                                        new TextBlock { Text = folder.FolderName, FontSize = 13 },
+                                        new TextBlock
+                                        {
+                                            Text = folder.Path,
+                                            FontSize = 11,
+                                            Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
+                                            TextTrimming = TextTrimming.CharacterEllipsis,
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    };
+                    System.Windows.Automation.AutomationProperties.SetAutomationId(button, "BackstageOpenRecentFolderButton");
+                    System.Windows.Automation.AutomationProperties.SetName(button, $"{folder.FolderName}, {folder.Path}");
+                    button.Click += (_, _) => RunGuardedUiCommand(
+                        "Open Recent Folder",
+                        () => OpenFromBackstageAsync(folder.Path));
+                    files.Children.Add(button);
+                }
+
+                if (folders.Count == 0)
+                {
+                    var emptyKey = string.IsNullOrWhiteSpace(filter)
+                        ? "Backstage_Open_NoRecentFolders"
+                        : "Backstage_Open_NoMatchingFolders";
+                    files.Children.Add(new TextBlock
+                    {
+                        Text = UiText.Get(emptyKey),
+                        Margin = new Thickness(8, 14, 8, 0),
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
+                    });
+                }
+
+                return;
+            }
+
             var recentPlan = BackstageRecentFileListPlanner.Build(
-                ReloadRecentFilesStore().Snapshot(),
+                entries,
                 filter,
                 _recentFilePathExistenceCache.Exists);
             foreach (var file in recentPlan.RecentItems)
@@ -412,9 +502,46 @@ public partial class MainWindow
             }
         }
 
-        search.TextChanged += (_, _) => PopulateRecentFiles(search.Text);
+        void SelectRecentView(bool folders)
+        {
+            showingFolders = folders;
+            ApplyTabState();
+            PopulateRecentFiles(currentFilter);
+        }
+
+        search.TextChanged += (_, _) =>
+        {
+            currentFilter = search.Text;
+            PopulateRecentFiles(currentFilter);
+        };
+        workbooksTab.Click += (_, _) => SelectRecentView(folders: false);
+        foldersTab.Click += (_, _) => SelectRecentView(folders: true);
+        ApplyTabState();
         PopulateRecentFiles(string.Empty);
         return content;
+
+        Button CreateOpenRecentTab(string resourceKey, string automationId)
+        {
+            var button = new Button
+            {
+                Content = UiText.Get(resourceKey),
+                Padding = new Thickness(0, 4, 16, 6),
+                MinWidth = 78,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0, 0, 0, 2),
+                FontSize = 13,
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(button, automationId);
+            return button;
+        }
+
+        static void ApplyOpenRecentTabState(Button button, bool isSelected)
+        {
+            button.FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
+            button.BorderBrush = isSelected
+                ? new SolidColorBrush(Color.FromRgb(0x00, 0x78, 0xD4))
+                : Brushes.Transparent;
+        }
     }
 
     private void ApplyBackstagePaneFocus(FreeXBackstagePaneFlowPlan plan)

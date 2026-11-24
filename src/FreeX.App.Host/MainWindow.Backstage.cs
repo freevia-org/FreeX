@@ -1300,7 +1300,9 @@ public partial class MainWindow
     private void OpenButton_Click(object sender, RoutedEventArgs e) =>
         RunGuardedUiCommand("Backstage Open", OpenFromBackstageAsync);
 
-    private async Task OpenFromBackstageAsync()
+    private Task OpenFromBackstageAsync() => OpenFromBackstageAsync(initialDirectory: null);
+
+    private async Task OpenFromBackstageAsync(string? initialDirectory)
     {
         var plan = WorkbookFilePickerPlanner.BuildOpenDialogPlan(_fileAdapters);
         var result = WpfFileDialogService.ShowOpenDialog(
@@ -1308,7 +1310,8 @@ public partial class MainWindow
             plan.Filter,
             plan.DefaultExtensionWithDot,
             checkFileExists: true,
-            multiselect: false);
+            multiselect: false,
+            initialDirectory: initialDirectory);
 
         if (result.Chosen)
             await OpenFileAsync(result.FileName!);
