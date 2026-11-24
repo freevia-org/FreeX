@@ -18,6 +18,67 @@ public sealed class AvaloniaChartSurfaceMeshTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Surface_renders_filled_contour_bands_and_value_legend()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.Surface, ShowLegend = true };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["Q1", "Q2", "Q3"],
+                Series =
+                [
+                    new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [0, 20, 40] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "South", Values = [40, 20, 0] },
+                    new ChartSeriesData { SeriesIndex = 2, Name = "West", Values = [0, 20, 40] },
+                ],
+                PlotArea = new PlotRect(0, 0, 300, 200),
+                TextMeasurer = new AvaloniaTextMeasurer(),
+            };
+
+            var layout = ChartLayoutEngine.Layout(request);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+
+            layout.Series.Should().ContainSingle().Which.SurfaceFacets.Should().HaveCountGreaterThan(1);
+            layout.SurfaceColorLegend.Entries.Should().NotBeEmpty();
+            canvas.Children.OfType<Polygon>().Should().Contain(polygon => polygon.Points.Count >= 3,
+                "a filled contour chart paints interpolated value bands");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SurfaceWireframe_renders_contour_lines_without_filled_bands()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.SurfaceWireframe, ShowLegend = true };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["Q1", "Q2", "Q3"],
+                Series =
+                [
+                    new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [0, 20, 40] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "South", Values = [40, 20, 0] },
+                    new ChartSeriesData { SeriesIndex = 2, Name = "West", Values = [0, 20, 40] },
+                ],
+                PlotArea = new PlotRect(0, 0, 300, 200),
+                TextMeasurer = new AvaloniaTextMeasurer(),
+            };
+
+            var layout = ChartLayoutEngine.Layout(request);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+
+            layout.Series.Should().ContainSingle().Which.SurfaceContourLines.Should().NotBeEmpty();
+            layout.Series[0].SurfaceFacets.Should().BeEmpty();
+            layout.SurfaceColorLegend.Entries.Should().NotBeEmpty();
+            canvas.Children.OfType<Polygon>().Should().BeEmpty("wireframe contours have no filled surface bands");
+            canvas.Children.OfType<Line>().Should().NotBeEmpty("equal-value contours are rendered as isolines");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ThreeDSurface_renders_projected_facets_and_category_and_series_axis_labels()
     {
         await Session.Dispatch(() =>

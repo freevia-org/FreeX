@@ -474,6 +474,58 @@ public sealed partial class ChartRendererTests
     }
 
     [Fact]
+    public void SurfaceRenderer_UsesFilledContourBandsForDenseData()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Surface,
+            ShowLegend = true,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 4, 4))
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"), Cell(1, 2, "North"), Cell(1, 3, "South"), Cell(1, 4, "West"),
+                Cell(2, 1, "Q1"), Cell(2, 2, "0"), Cell(2, 3, "40"), Cell(2, 4, "0"),
+                Cell(3, 1, "Q2"), Cell(3, 2, "20"), Cell(3, 3, "20"), Cell(3, 4, "20"),
+                Cell(4, 1, "Q3"), Cell(4, 2, "40"), Cell(4, 3, "0"), Cell(4, 4, "40")
+            ],
+            [],
+            []));
+
+        model.Annotations.OfType<PolygonAnnotation>().Should().HaveCountGreaterThan(1,
+            "surface values are interpolated into colored contour bands");
+        model.Series.OfType<ScatterSeries>().Select(series => series.Title).Should().Contain("0-5");
+    }
+
+    [Fact]
+    public void SurfaceWireframeRenderer_UsesEqualValueIsolinesWithoutFilledPolygons()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.SurfaceWireframe,
+            ShowLegend = true,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 4, 4))
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"), Cell(1, 2, "North"), Cell(1, 3, "South"), Cell(1, 4, "West"),
+                Cell(2, 1, "Q1"), Cell(2, 2, "0"), Cell(2, 3, "40"), Cell(2, 4, "0"),
+                Cell(3, 1, "Q2"), Cell(3, 2, "20"), Cell(3, 3, "20"), Cell(3, 4, "20"),
+                Cell(4, 1, "Q3"), Cell(4, 2, "40"), Cell(4, 3, "0"), Cell(4, 4, "40")
+            ],
+            [],
+            []));
+
+        model.Annotations.OfType<OxyPlot.Annotations.PolylineAnnotation>().Should().NotBeEmpty();
+        model.Annotations.OfType<PolygonAnnotation>().Should().BeEmpty();
+        model.Series.OfType<LineSeries>().Select(series => series.Title).Should().Contain("0-5");
+    }
+
+    [Fact]
     public void SurfaceRenderer_AvoidsMinMaxLinqScaffolding()
     {
         var source = AppUiSourceTestSupport.ReadAppUiSources("ChartRenderer.Surface.cs");

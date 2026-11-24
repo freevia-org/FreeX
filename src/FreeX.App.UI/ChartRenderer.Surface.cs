@@ -127,7 +127,7 @@ public static partial class ChartRenderer
                 });
             model.Series.Add(surfaceSeries);
         }
-        if (contour.Bands.Count > 0 && chart.ShowLegend && chart.LegendPosition != ChartLegendPosition.None)
+        if (surfaceValues.Count > 0 && chart.ShowLegend && chart.LegendPosition != ChartLegendPosition.None)
         {
             var valueScale = SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart);
             foreach (var band in SurfaceColorScalePlanner.BuildBands(valueScale, chart).Reverse())
