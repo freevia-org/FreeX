@@ -1113,9 +1113,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private async Task CreateNewWorkbookAsync()");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_NewWorkbookTitle\"),");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_DiscardAndCreate\"))");
-        source.Should().Contain("_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)");
-        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(_session.StartupStatus);");
-        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(status);");
+        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(\n            viewportHeight,\n            viewportWidth,\n            includeObjects: true,\n            options: new WorkbookCreationOptions(\n                DefaultWorksheetView: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView)));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(_session.StartupStatus);");
+        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(\n            viewportHeight,\n            viewportWidth,\n            includeObjects: true,\n            options: new WorkbookCreationOptions(\n                DefaultWorksheetView: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView)));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(status);");
         source.Should().Contain("RefreshShell(_session.StartupStatus);");
         source.Should().Contain("RecordStartupRecentWorkbook(source);");
         source.Should().Contain("private NativeMenu CreateNativeOpenRecentMenu(bool isIdle)");
@@ -5124,7 +5123,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private int FindActiveSheetTabIndex()");
         source.Should().Contain("private void AddNewSheet()");
         source.Should().Contain("private void AddNewSheet(SheetId? insertBeforeSheetId)");
-        source.Should().Contain("var result = _session.AddSheet(insertBeforeSheetId);");
+        source.Should().Contain("var result = _session.AddSheet(\n            insertBeforeSheetId,\n            _optionsRuntimeSession.LiveOptions.DefaultWorksheetView);");
         source.Should().Contain("RefreshShell(UiText.Format(\"SheetTabs_InsertedStatusFormat\", _session.ActiveSheet.Name));");
         source.Should().Contain("private async Task RenameActiveSheetAsync()");
         source.Should().Contain("var newName = await ShowRenameSheetDialogAsync(currentName);");
@@ -6014,7 +6013,7 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().Contain("command => _session.ExecuteReviewCommand(command)");
         getDataSource.Should().Contain("previousExtent);");
         getDataSource.Should().NotContain("new ImportSheetCommand(");
-        getDataSource.Should().Contain("_session.AddSheet()");
+        getDataSource.Should().Contain("_session.AddSheet(\n                    defaultViewMode: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView);");
         getDataSource.Should().Contain("new WorkbookImportRefreshSource(");
         getDataSource.Should().Contain("private Task RefreshImportedDataAsync()");
         getDataSource.Should().Contain("FileByteReadWorkflow.ReadLocalPathAsync(path)");

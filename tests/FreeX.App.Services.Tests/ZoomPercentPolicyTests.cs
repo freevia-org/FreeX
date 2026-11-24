@@ -80,7 +80,7 @@ public sealed class ZoomPercentPolicyTests
     [Fact]
     public void PresetLadders_StayAppOwnedButShareMembershipAndLabelPolicy()
     {
-        ZoomDialogPlanner.Presets.Should().Equal(400, 200, 100, 75, 50, 25);
+        ZoomDialogPlanner.Presets.Should().Equal(200, 100, 75, 50, 25);
 
         foreach (var preset in ZoomDialogPlanner.Presets)
         {

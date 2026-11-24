@@ -13,6 +13,7 @@ public sealed class AvaloniaProjectPortabilityGuardTests
         "FreeX.App.Localization",
         "FreeX.App.Presentation",
         "FreeX.App.Services",
+        "Free.Shared.AppServices.Windows",
         "FreeX.Core.Calc",
         "FreeX.Core.Commands",
         "FreeX.Core.IO",

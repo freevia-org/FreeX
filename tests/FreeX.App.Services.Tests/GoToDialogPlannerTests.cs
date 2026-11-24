@@ -13,7 +13,7 @@ public sealed class GoToDialogPlannerTests
     {
         FindReplaceDialogPlanner.Width.Should().Be(720);
         FindReplaceDialogPlanner.Height.Should().Be(430);
-        FindReplaceDialogPlanner.MinWidth.Should().Be(520);
+        FindReplaceDialogPlanner.MinWidth.Should().Be(440);
         FindReplaceDialogPlanner.MinHeight.Should().Be(360);
     }
 
