@@ -2131,7 +2131,8 @@ function Test-SourceWiring {
                 "_showFormulasMenuItem.Click += (_, _) => ToggleShowFormulas();",
                 "[NativeMenuTopLevelId.View] = viewMenu,",
                 "[NativeMenuTopLevelId.Sheet] = sheetMenu,",
-                "var result = _session.AddSheet(insertBeforeSheetId);",
+                "var result = _session.AddSheet(",
+                "_optionsRuntimeSession.LiveOptions.DefaultWorksheetView);",
                 "var result = _session.RenameActiveSheet(newName);",
                 "private async Task<string?> ShowRenameSheetDialogAsync(string currentName)",
                 "AutomationProperties.SetAutomationId(nameBox, `"RenameSheetNameBox`");",
@@ -2824,7 +2825,8 @@ function Test-SourceWiring {
         @{
             Path = "src/FreeX.App.Services/WorkbookSession.cs"
             Markers = @(
-                "public WorkbookCellEditResult AddSheet(SheetId? insertBeforeSheetId = null)",
+                "public WorkbookCellEditResult AddSheet(",
+                "WorksheetViewMode defaultViewMode = WorksheetViewMode.Normal)",
                 "ExecuteRepeatableCommandPreservingSelection(() =>",
                 "public WorkbookCellEditResult RenameActiveSheet(string? name)",
                 "new RenameSheetCommand(ActiveSheet.Id, newName)",
