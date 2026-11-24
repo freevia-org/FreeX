@@ -282,8 +282,10 @@ public sealed record SeriesLayout
     public ErrorBarLayout? ErrorBars { get; init; }
 
     /// <summary>
-    /// True when this series is plotted against the chart's secondary value axis (combo charts).
-    /// Consumers map the series with <see cref="ChartLayout.SecondaryValueAxis"/> when set.
+    /// True when stock price elements or a combo series use the chart's secondary value axis. Consumers
+    /// map <see cref="StockElements"/> for stock layouts and the full series geometry for combo charts
+    /// through <see cref="ChartLayout.SecondaryValueAxis"/> when set. On volume-stock layouts, the
+    /// <see cref="Bars"/> carry volume and remain on the primary value axis even when this is true.
     /// </summary>
     public bool UsesSecondaryAxis { get; init; }
 

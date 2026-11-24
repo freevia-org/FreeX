@@ -35,8 +35,9 @@ public sealed class ChartSeriesData
     public IReadOnlyList<double?>? OpenValues { get; init; }
 
     /// <summary>
-    /// For stock series: the legend names of the merged columns in plotting order (Open?, High, Low, Close),
-    /// taken from the header cells. Null falls back to the English column roles.
+    /// For stock series: legend names of the merged columns in plotting order, taken from header cells.
+    /// For live volume-stock data, Volume is first, followed by Open (when present), High, Low, and Close.
+    /// Null falls back to the English column roles for the available stock price columns.
     /// </summary>
     public IReadOnlyList<string>? StockLegendNames { get; init; }
 }
