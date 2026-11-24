@@ -52,7 +52,9 @@ public sealed class FormatCellsNumberFormatPlannerTests
     [Theory]
     [InlineData("Number", "#,##0.00", "0", "None", 0, "#,##0")]
     [InlineData("Currency", "$#,##0.00", "3", "EUR", 2, "EUR#,##0.000;(EUR#,##0.000)")]
+    [InlineData("Currency", "2", "2", "kr.", 0, "\"kr.\"#,##0.00")]
     [InlineData("Accounting", "$#,##0.00", "2", "GBP", 0, "_(GBP* #,##0.00_);_(GBP* (#,##0.00);_(GBP* \"-\"??_);_(@_)")]
+    [InlineData("Accounting", "2", "2", "kr.", 0, "_(\"kr.\"* #,##0.00_);_(\"kr.\"* (#,##0.00);_(\"kr.\"* \"-\"??_);_(@_)")]
     [InlineData("Percentage", "0.00%", "1", "None", 0, "0.0%")]
     public void ResolveNumberFormat_ComposesGeneratedCategories(
         string category,
