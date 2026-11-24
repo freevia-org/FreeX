@@ -179,6 +179,29 @@ public sealed class ChartElementSelectionTests
     }
 
     [Fact]
+    public void Surface_hit_testing_ignores_unrendered_fallback_cells_when_contour_facets_exist()
+    {
+        var chart = Chart(ChartType.Surface, c => c.ShowYAxisMajorGridlines = false);
+        var request = Request(
+            chart,
+            ["Q1", "Q2", "Q3"],
+            [
+                Series(0, "North", 0, 10, null),
+                Series(1, "South", 10, 0, null),
+                Series(2, "West", null, null, 100),
+            ],
+            Inset);
+        var layout = ChartLayoutEngine.Layout(request);
+        var map = ChartElementMapPlanner.Plan(chart, layout, 400, 300, request.TextMeasurer);
+
+        layout.Series[0].SurfaceFacets.Should().NotBeEmpty();
+        var isolatedUnrenderedCell = layout.Series[0].SurfaceCells.Single(cell => cell.Row == 2 && cell.Col == 2);
+        map.HitTest(isolatedUnrenderedCell.Rect.Center)
+            .Should().Be(new ChartElementRef(ChartElementKind.PlotArea),
+                "the Avalonia and WPF renderers omit fallback cells when contour facets are available");
+    }
+
+    [Fact]
     public void Highlight_bounds_outline_each_bar_of_a_series_and_the_whole_chart_for_chart_area()
     {
         var (_, layout, map) = Build(ChartType.Column);

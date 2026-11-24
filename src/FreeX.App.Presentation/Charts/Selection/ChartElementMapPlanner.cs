@@ -549,8 +549,14 @@ public static class ChartElementMapPlanner
         foreach (var slice in series.Slices)
             shapes.Add(new ArcHitShape(slice.Arc));
 
-        foreach (var cell in series.SurfaceCells)
-            shapes.Add(new RectHitShape(cell.Rect));
+        // The renderers use source-cell rectangles only as a sparse-data fallback. When contour
+        // facets exist, those are the painted surface geometry; invisible fallback cells must not
+        // expand the series hit target into blank holes in the contour.
+        if (series.SurfaceFacets.Count == 0)
+        {
+            foreach (var cell in series.SurfaceCells)
+                shapes.Add(new RectHitShape(cell.Rect));
+        }
 
         foreach (var facet in series.SurfaceFacets)
         {
