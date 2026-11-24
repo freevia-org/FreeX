@@ -131,8 +131,10 @@ public sealed class FormatCellsNumberFormatPlannerTests
         var label = $"{region.CurrencySymbol} {region.CurrencyNativeName}";
 
         FormatCellsNumberFormatPlanner.Symbols.Should().Contain(label);
-        FormatCellsNumberFormatPlanner.BuildAccountingFormatFor(0, label)
-            .Should().Contain(region.CurrencySymbol);
+        var format = FormatCellsNumberFormatPlanner.ResolveSelectedNumberFormat(
+            "Accounting", "", 0, "2", label, 0)!;
+        format.Should().Contain(region.CurrencySymbol);
+        FormatCellsNumberFormatPlanner.PreviewForFormat(format).Should().Contain(region.CurrencySymbol);
     }
 
     [Theory]

@@ -255,7 +255,7 @@ public static class FormatCellsNumberFormatPlanner
 
     private static string BuildCurrencyFormat(int decimals, string symbol, int negativeIndex)
     {
-        var format = $"{symbol}#,##0{DecimalPart(decimals)}";
+        var format = $"{QuoteNumberFormatLiteral(symbol)}#,##0{DecimalPart(decimals)}";
         return ApplyNegativeFormat(format, negativeIndex);
     }
 
@@ -273,7 +273,17 @@ public static class FormatCellsNumberFormatPlanner
         var decimalPart = DecimalPart(decimals);
         var zeroPadding = decimals > 0 ? new string('?', decimals) : string.Empty;
         var zeroPart = decimals > 0 ? $"\"-\"{zeroPadding}" : "\"-\"";
-        return $"_({symbol}* #,##0{decimalPart}_);_({symbol}* (#,##0{decimalPart});_({symbol}* {zeroPart}_);_(@_)";
+        var symbolLiteral = QuoteNumberFormatLiteral(symbol);
+        return $"_({symbolLiteral}* #,##0{decimalPart}_);_({symbolLiteral}* (#,##0{decimalPart});_({symbolLiteral}* {zeroPart}_);_(@_)";
+    }
+
+    private static string QuoteNumberFormatLiteral(string symbol)
+    {
+        if (symbol.Length == 0 || !symbol.Any(character => character is '.' or '#' or '0' or '?' or '@'
+                or ';' or '[' or ']' or '*' or '_' or '\\' or '"'))
+            return symbol;
+
+        return $"\"{symbol.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
     }
 
     private static string BuildPercentageFormat(int decimals) =>
