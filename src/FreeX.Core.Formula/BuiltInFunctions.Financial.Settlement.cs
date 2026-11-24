@@ -117,31 +117,63 @@ public static partial class BuiltInFunctions
         // (a settlement ahead of that date gives a negative amount); it never starts before issue.
         bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
         DateTime accrualStart = calcMethod ? sd : Max(sd, fi.AddMonths(-12 / freq));
-        // For a regular first coupon, Excel's Actual/Actual ACCRINT uses the actual issue-to-first-coupon
-        // length as the normal period length across the accrued span. Recomputing each later coupon
-        // period's own length drifts across leap years (for example, a later semiannual period can be
-        // 184 days after a 182-day first period), unlike Excel. Odd first coupons retain the existing
-        // calendar-year fraction until their quasi-coupon subdivision is modeled separately. Bases
-        // 0/2/3/4 use fixed year denominators and remain unchanged.
-        double dcf = basis == 1 && sd.AddMonths(12 / freq) == fi
-            ? AccrintActualActualCouponFraction(sd, fi, accrualStart, sett, freq)
+        // Excel's Actual/Actual ACCRINT subdivides the odd first period into quasi-coupons, then uses
+        // the final quasi-coupon's actual length as the normal period after first_interest. For a regular
+        // first coupon this is the issue-to-first-interest period length; carrying it forward matters
+        // across leap years. The measured calc_method=FALSE path for an irregular first coupon retains
+        // its existing day-count calculation. Bases 0/2/3/4 remain unchanged.
+        int periodMonths = 12 / freq;
+        bool regularFirstCoupon = CouponScheduleDate(fi, periodMonths) == sd;
+        double dcf = basis == 1 && (calcMethod || regularFirstCoupon)
+            ? AccrintActualActualCouponFraction(fi, accrualStart, sett, freq)
             : DayCountFraction(accrualStart, sett, basis);
         return NumberResult(par * rate * dcf);
     }
 
-    // Excel keeps the actual day count of the first regular coupon as NLi for the whole accrued span.
+    // Excel's Actual/Actual ACCRINT splits the odd first period into quasi-coupon periods anchored
+    // backwards from first_interest. Each segment is divided by its own actual length. After the first
+    // interest date, Excel continues with the actual length of the final quasi-coupon segment as NLi.
     private static double AccrintActualActualCouponFraction(
-        DateTime issue,
         DateTime firstInterest,
         DateTime accrualStart,
         DateTime settlement,
         int frequency)
     {
-        var normalPeriodDays = (firstInterest - issue).TotalDays;
+        int monthsPerPeriod = 12 / frequency;
+        var previousCoupon = CouponScheduleDate(firstInterest, monthsPerPeriod);
+        var normalPeriodDays = (firstInterest - previousCoupon).TotalDays;
         if (normalPeriodDays <= 0)
             return 0.0;
 
-        return (settlement - accrualStart).TotalDays / normalPeriodDays / frequency;
+        if (settlement == accrualStart)
+            return 0.0;
+
+        var reverse = settlement < accrualStart;
+        var lower = reverse ? settlement : accrualStart;
+        var upper = reverse ? accrualStart : settlement;
+        var fraction = 0.0;
+
+        var oddPeriodEnd = upper < firstInterest ? upper : firstInterest;
+        var quasiCouponEnd = firstInterest;
+        for (var periodsBack = 1; lower < oddPeriodEnd && quasiCouponEnd > lower; periodsBack++)
+        {
+            var quasiCouponStart = CouponScheduleDate(firstInterest, periodsBack * monthsPerPeriod);
+            var overlapStart = lower > quasiCouponStart ? lower : quasiCouponStart;
+            var overlapEnd = oddPeriodEnd < quasiCouponEnd ? oddPeriodEnd : quasiCouponEnd;
+            var quasiCouponDays = (quasiCouponEnd - quasiCouponStart).TotalDays;
+            if (overlapEnd > overlapStart && quasiCouponDays > 0)
+                fraction += (overlapEnd - overlapStart).TotalDays / quasiCouponDays;
+
+            quasiCouponEnd = quasiCouponStart;
+        }
+
+        if (upper > firstInterest)
+        {
+            var regularAccrualStart = lower > firstInterest ? lower : firstInterest;
+            fraction += (upper - regularAccrualStart).TotalDays / normalPeriodDays;
+        }
+
+        return (reverse ? -fraction : fraction) / frequency;
     }
 
     private static ScalarValue Accrintm(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

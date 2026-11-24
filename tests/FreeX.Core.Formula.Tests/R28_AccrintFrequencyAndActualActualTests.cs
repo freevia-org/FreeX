@@ -12,8 +12,8 @@ namespace FreeX.Core.Formula.Tests;
 ///   (2-3) ACCRINT with basis=1 (Actual/Actual) must use the first regular coupon's actual
 ///         day count as the normal period length for the full accrued span. Counting each
 ///         later coupon period as exactly one diverges from Excel across leap years. The
-///         current fix covers a regular first coupon; odd first-coupon subdivision remains
-///         a known parity boundary.
+///         fix covers regular first coupons and the default/TRUE odd-first-coupon schedule;
+///         calc_method=FALSE with an irregular first coupon remains a separate parity edge.
 /// </summary>
 public sealed class R28_AccrintFrequencyAndActualActualTests
 {
@@ -74,18 +74,16 @@ public sealed class R28_AccrintFrequencyAndActualActualTests
         Calc(formula).Should().BeApproximately(expected, 1e-9);
     }
 
-    [Fact]
-    public void Accrint_Basis1_OddFirstCoupon_CrossYearBoundary_UnaffectedByFix()
+    [Theory]
+    [InlineData("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,7,15),0.05,1000,2,1,TRUE)", 29.2119565217391)]
+    [InlineData("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,9,15),0.05,1000,2,1,TRUE)", 37.7284400382227)]
+    [InlineData("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2025,1,15),0.05,1000,2,1,TRUE)", 54.4866817964644)]
+    [InlineData("ACCRINT(DATE(2020,1,15),DATE(2020,10,15),DATE(2021,4,15),0.05,1000,2,1,TRUE)", 62.2950819672131)]
+    public void Accrint_Basis1_OddFirstCoupon_MatchesExcelQuasiCouponPeriods(string formula, double expected)
     {
-        // Sibling no-regression case: same scenario as R20_FinancialDayCountTests'
-        // Accrint_Basis1_AcrossYearBoundary_UsesTrueActualActualFraction. first_interest
-        // (2024-07-15) is NOT exactly one 6-month period after issue (2023-12-15), so this is an
-        // odd first coupon; the coupon-period fraction is deliberately not applied here and the
-        // existing whole-span Actual/Actual fraction must still hold.
-        double accrued = Calc("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,1,15),0.05,1000,2,1)");
-        double expectedDcf = 17.0 / 365.0 + 14.0 / 366.0;
-
-        accrued.Should().BeApproximately(1000 * 0.05 * expectedDcf, 1e-6);
+        // Values were queried from Microsoft Excel desktop for short and long odd first coupons,
+        // settlements inside the odd period, at the first coupon and across later coupon periods.
+        Calc(formula).Should().BeApproximately(expected, 1e-9);
     }
 
     [Fact]

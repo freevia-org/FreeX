@@ -65,15 +65,13 @@ public sealed class R20_financial_daycount_Tests
     }
 
     [Fact]
-    public void Accrint_Basis1_AcrossYearBoundary_UsesTrueActualActualFraction()
+    public void Accrint_Basis1_OddFirstPeriod_UsesExcelQuasiCouponFraction()
     {
-        // ACCRINT = par * rate * DayCountFraction(issue, settlement, basis).
-        // issue=2023-12-15, settlement=2024-01-15 (same cross-year span as above).
+        // Excel desktop uses the preceding quasi-coupon period (2023-07-15..2024-01-15)
+        // to normalize the accrued days in this odd first period.
         double accrued = Calc("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,1,15),0.05,1000,2,1)");
-        double expectedDcf = 17.0 / 365.0 + 14.0 / 366.0;
-        double expected = 1000 * 0.05 * expectedDcf;
 
-        accrued.Should().BeApproximately(expected, 1e-6);
+        accrued.Should().BeApproximately(4.21195652173913, 1e-9);
     }
 
     // ── R20-financial-functions-2: PRICE/DURATION basis-aware coupon fraction ──
