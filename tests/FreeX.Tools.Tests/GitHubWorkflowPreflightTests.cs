@@ -28,7 +28,15 @@ public sealed class GitHubWorkflowPreflightTests
         workflow.Should().Contain("contents: read");
         workflow.Should().NotContain("contents: write");
         workflow.Should().NotContain("pull_request_target");
-        workflow.Should().Contain("runs-on: ${{ matrix.runner }}");
+        var dispatch = ExtractRequiredYamlBlock(workflow, "workflow_dispatch:");
+        var runnerPool = ExtractRequiredYamlBlock(dispatch, "runner_pool:");
+        runnerPool.Should().Contain("- self-hosted");
+        runnerPool.Should().Contain("- hosted");
+        runnerPool.Should().Contain("default: self-hosted");
+        var testsJob = ExtractRequiredYamlBlock(workflow, "tests:");
+        testsJob.Should().Contain("'freex-i5-windows'");
+        testsJob.Should().Contain("'freex-i5-linux'");
+        testsJob.Should().Contain("|| matrix.runner }}", "hosted runners remain the explicit fallback");
         workflow.Should().Contain("timeout-minutes: 45");
         workflow.Should().Contain("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1");
         workflow.Should().Contain("persist-credentials: false");
@@ -587,7 +595,7 @@ public sealed class GitHubWorkflowPreflightTests
             $"-WorkflowDirectory \"{temp.Path}\"");
 
         result.ExitCode.Should().NotBe(0);
-        result.CombinedOutput.Should().Contain("workflow must not use self-hosted runners");
+        result.CombinedOutput.Should().Contain("runs-on must use the exact registered FreeX custom label without requiring the self-hosted label");
         result.CombinedOutput.Should().Contain("broken.yml");
     }
 
