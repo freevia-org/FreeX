@@ -563,27 +563,59 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(recentHeader, recent.AutomationId);
         content.Children.Add(recentHeader);
 
+        var searchPlan = LiveBackstageHomePanePlan.Search;
+        var search = new TextBox
+        {
+            Width = 260,
+            Height = 28,
+            MinHeight = 0,
+            Padding = new Thickness(8, 3),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 12,
+            Background = Brush(0xF5, 0xF5, 0xF5),
+            BorderBrush = Brush(0xD8, 0xD8, 0xD8),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(2),
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        AutomationProperties.SetAutomationId(search, "BackstageOpenSearchBox");
+        AutomationProperties.SetName(search, UiText.Get(searchPlan.AutomationNameKey));
+        content.Children.Add(search);
+
         var files = new StackPanel();
         content.Children.Add(files);
-        var recentPlan = BackstageRecentFileListPlanner.Build(
-            ReloadRecentFilesStore().Snapshot(),
-            string.Empty,
-            _recentFilePathExistenceCache.Exists);
-        foreach (var entry in recentPlan.RecentItems)
-            files.Children.Add(BuildLiveBackstageRecentRow(entry));
-
-        if (recentPlan.RecentItems.Count == 0)
+        void PopulateRecentFiles(string filter)
         {
-            files.Children.Add(new TextBlock
+            files.Children.Clear();
+            var recentPlan = BackstageRecentFileListPlanner.Build(
+                ReloadRecentFilesStore().Snapshot(),
+                filter,
+                _recentFilePathExistenceCache.Exists);
+            foreach (var entry in recentPlan.RecentItems)
+                files.Children.Add(BuildLiveBackstageRecentRow(entry));
+
+            if (recentPlan.RecentItems.Count == 0)
             {
-                Text = UiText.Get("Backstage_Home_NoRecentWorkbooks"),
-                FontFamily = FormulaBarFontFamily,
-                FontSize = 13,
-                Foreground = LiveBackstageMutedInk,
-                Margin = new Thickness(0, 14, 0, 0),
-            });
+                var emptyKey = FreeXBackstageHomePanePlanner.ResolveEmptyStateKey(
+                    FreeXBackstageRecentTabId.Recent,
+                    !string.IsNullOrWhiteSpace(filter),
+                    recentPlan.RecentItems.Count);
+                if (emptyKey is not null)
+                {
+                    files.Children.Add(new TextBlock
+                    {
+                        Text = UiText.Get(emptyKey),
+                        FontFamily = FormulaBarFontFamily,
+                        FontSize = 13,
+                        Foreground = LiveBackstageMutedInk,
+                        Margin = new Thickness(0, 14, 0, 0),
+                    });
+                }
+            }
         }
 
+        search.TextChanged += (_, _) => PopulateRecentFiles(search.Text ?? string.Empty);
+        PopulateRecentFiles(string.Empty);
         return content;
     }
 
