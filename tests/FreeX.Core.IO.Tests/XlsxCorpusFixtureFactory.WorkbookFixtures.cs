@@ -1799,8 +1799,19 @@ internal static partial class XlsxCorpusFixtureFactory
         sheet.Charts.Add(new ChartModel { Type = ChartType.Area, DataRange = Range(sheet, "A1", "B5"), Title = "Area" });
         sheet.Charts.Add(new ChartModel { Type = ChartType.Bar, DataRange = Range(sheet, "A1", "B5"), Title = "Bar" });
         sheet.Charts.Add(new ChartModel { Type = ChartType.Scatter, DataRange = Range(sheet, "B1", "C5"), Title = "Scatter" });
-        sheet.Charts.Add(new ChartModel { Type = ChartType.SurfaceWireframe, DataRange = Range(sheet, "A1", "C5"), Title = "Wireframe Contour" });
-        sheet.Charts.Add(new ChartModel { Type = ChartType.ThreeDSurfaceWireframe, DataRange = Range(sheet, "A1", "C5"), Title = "Wireframe 3-D Surface" });
+        return workbook;
+    }
+
+    private static Workbook CreateWireframeSurfaceCharts()
+    {
+        var workbook = NewWorkbook("generated-chart-surface-wireframes-001");
+        var sheet = workbook.AddSheet("Surface Charts");
+        Set(sheet, "A1", new TextValue("Category")); Set(sheet, "B1", new TextValue("Series 1")); Set(sheet, "C1", new TextValue("Series 2"));
+        Set(sheet, "A2", new TextValue("A")); Set(sheet, "B2", new NumberValue(1)); Set(sheet, "C2", new NumberValue(3));
+        Set(sheet, "A3", new TextValue("B")); Set(sheet, "B3", new NumberValue(4)); Set(sheet, "C3", new NumberValue(2));
+        Set(sheet, "A4", new TextValue("C")); Set(sheet, "B4", new NumberValue(2)); Set(sheet, "C4", new NumberValue(5));
+        sheet.Charts.Add(new ChartModel { Type = ChartType.SurfaceWireframe, DataRange = Range(sheet, "A1", "C4"), Title = "Wireframe Contour" });
+        sheet.Charts.Add(new ChartModel { Type = ChartType.ThreeDSurfaceWireframe, DataRange = Range(sheet, "A1", "C4"), Title = "Wireframe 3-D Surface" });
         return workbook;
     }
 
