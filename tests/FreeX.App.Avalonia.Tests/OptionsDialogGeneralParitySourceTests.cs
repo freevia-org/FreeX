@@ -9,6 +9,7 @@ public sealed class OptionsDialogGeneralParitySourceTests
     {
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));
         var wpf = File.ReadAllText(RepoFile("src", "FreeX.App.Host", "OptionsDialog.xaml"));
+        var wpfCode = File.ReadAllText(RepoFile("src", "FreeX.App.Host", "OptionsDialog.xaml.cs"));
 
         source.Should().Contain("generalPanel.Spacing = 0;");
         source.Should().Contain("OptionsDialogPlanner.GeneralContentWidth");
@@ -16,13 +17,20 @@ public sealed class OptionsDialogGeneralParitySourceTests
         source.Should().Contain("OptionsDialogPlanner.GeneralSmallFieldWidth");
         source.Should().Contain("OptionsDialogPlanner.GeneralFieldSpacing");
         source.Should().Contain("IsEditable = true");
-        source.Should().Contain("OptionsText(\"Options_ShowFeatureDescriptionsInScreenTips\")");
+        source.Should().Contain("OptionsText(\"Options_ScreenTipStyle_ShowDescriptions\")");
+        source.Should().Contain("OptionsText(\"Options_ScreenTipStyle_ShowNamesOnly\")");
+        source.Should().Contain("OptionsText(\"Options_ScreenTipStyle_Hide\")");
+        source.Should().Contain("SelectedIndex = OptionsDialogPlanner.ScreenTipStyleToIndex(current.ScreenTipStyle)");
         source.Should().Contain("IsChecked = current.CollapseRibbonAutomatically");
         source.Should().Contain("collapseRibbonAutomatically: collapseRibbonBox.IsChecked == true");
         source.Should().Contain("ColumnDefinitions = new ColumnDefinitions($\"{OptionsDialogPlanner.CategoryColumnWidth},*\")");
         source.Should().Contain("ColumnDefinitions = new ColumnDefinitions($\"{labelWidth},*\")");
 
-        wpf.Should().Contain("Options_ShowFeatureDescriptionsInScreenTips");
+        wpf.Should().Contain("Options_ScreenTipStyle");
+        wpfCode.Should().Contain("OptScreenTipStyle.ItemsSource = new[]");
+        wpfCode.Should().Contain("Options_ScreenTipStyle_ShowDescriptions");
+        wpfCode.Should().Contain("Options_ScreenTipStyle_ShowNamesOnly");
+        wpfCode.Should().Contain("Options_ScreenTipStyle_Hide");
         wpf.Should().Contain("ColumnDefinition Width=\"230\"");
         wpf.Should().Contain("Height=\"24\"");
     }
