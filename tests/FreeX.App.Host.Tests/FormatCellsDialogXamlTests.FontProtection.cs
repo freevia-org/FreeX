@@ -109,8 +109,8 @@ public sealed partial class FormatCellsDialogXamlTests
             {
                 InvokeDialogHandler(dialog, "DlgNormalFontCheck_Checked", GetControl<CheckBox>(dialog, "DlgNormalFontCheck"));
 
-                GetControl<ComboBox>(dialog, "DlgFontNameBox").Text.Should().Be(CellStyle.Default.FontName);
-                GetControl<ComboBox>(dialog, "DlgFontSizeBox").Text.Should().Be("11");
+                GetControl<TextBox>(dialog, "DlgFontNameBox").Text.Should().Be(CellStyle.Default.FontName);
+                GetControl<TextBox>(dialog, "DlgFontSizeBox").Text.Should().Be("11");
                 GetControl<ListBox>(dialog, "DlgFontStyleList").SelectedItem.Should().Be("Regular");
                 GetControl<ComboBox>(dialog, "DlgUnderlineStyleBox").SelectedItem.Should().Be("None");
                 GetControl<CheckBox>(dialog, "DlgDoubleUnderlineCheck").IsChecked.Should().BeFalse();
@@ -182,13 +182,15 @@ public sealed partial class FormatCellsDialogXamlTests
     }
 
     [Fact]
-    public void FormatCellsDialog_FontTab_UsesEditableFontNameCombo()
+    public void FormatCellsDialog_FontTab_UsesEditableFontAndSizeFieldsWithBrowseableLists()
     {
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FormatCellsDialog.xaml");
 
         xaml.Should().Contain("x:Name=\"DlgFontNameBox\"");
-        xaml.Should().Contain("IsEditable=\"True\"");
-        xaml.Should().Contain("TextBoxBase.TextChanged=\"FontPreviewInput_Changed\"");
+        xaml.Should().Contain("x:Name=\"DlgFontNameList\"");
+        xaml.Should().Contain("x:Name=\"DlgFontSizeBox\"");
+        xaml.Should().Contain("x:Name=\"DlgFontSizeList\"");
+        xaml.Should().Contain("TextChanged=\"FontPreviewInput_Changed\"");
     }
 
     [Fact]
@@ -200,11 +202,13 @@ public sealed partial class FormatCellsDialogXamlTests
             var dialog = ShowDialogForTest(new CellStyle { FontName = customFont });
             try
             {
-                var fontBox = GetControl<ComboBox>(dialog, "DlgFontNameBox");
-                var availableFonts = fontBox.Items.Cast<string>().ToArray();
+                var fontBox = GetControl<TextBox>(dialog, "DlgFontNameBox");
+                var fontList = GetControl<ListBox>(dialog, "DlgFontNameList");
+                var availableFonts = fontList.Items.Cast<string>().ToArray();
 
                 availableFonts.Should().Contain(customFont);
-                fontBox.SelectedItem.Should().Be(customFont);
+                fontBox.Text.Should().Be(customFont);
+                fontList.SelectedItem.Should().Be(customFont);
                 availableFonts.Should().Contain(Fonts.SystemFontFamilies.Select(f => f.Source));
                 availableFonts.Should().HaveCountGreaterThan(6);
             }
@@ -224,8 +228,7 @@ public sealed partial class FormatCellsDialogXamlTests
             var dialog = ShowDialogForTest(new CellStyle());
             try
             {
-                var fontBox = GetControl<ComboBox>(dialog, "DlgFontNameBox");
-                fontBox.SelectedItem = null;
+                var fontBox = GetControl<TextBox>(dialog, "DlgFontNameBox");
                 fontBox.Text = $"  {typedFont}  ";
 
                 ClickOkForTest(dialog);
