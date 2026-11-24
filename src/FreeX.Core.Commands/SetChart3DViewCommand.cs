@@ -2,7 +2,7 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
-/// <summary>Updates a 3-D surface chart's view settings as one undoable chart edit.</summary>
+/// <summary>Updates a supported 3-D chart's view settings as one undoable chart edit.</summary>
 public sealed class SetChart3DViewCommand : IWorkbookCommand
 {
     private readonly SheetId _sheetId;
@@ -11,7 +11,7 @@ public sealed class SetChart3DViewCommand : IWorkbookCommand
     private Chart3DViewModel? _previous;
     private bool _applied;
 
-    public string Label => "3-D Surface View";
+    public string Label => "3-D Chart View";
 
     public SetChart3DViewCommand(SheetId sheetId, Guid chartId, Chart3DViewModel view)
     {
@@ -30,7 +30,7 @@ public sealed class SetChart3DViewCommand : IWorkbookCommand
         if (!Supports(chart.Type))
             return new CommandOutcome(false, "3-D view settings are only available for 3-D chart types.");
 
-        var normalized = Normalize(_view);
+        var normalized = Normalize(_view, chart.Type);
         if (Equals(chart.ThreeDView, normalized))
             return new CommandOutcome(true, IsNoOp: true);
 
@@ -50,15 +50,16 @@ public sealed class SetChart3DViewCommand : IWorkbookCommand
         _applied = false;
     }
 
-    public static bool Supports(ChartType type) => type == ChartType.ThreeDSurface;
+    public static bool Supports(ChartType type) => type is
+        ChartType.ThreeDColumn or ChartType.ThreeDBar or ChartType.ThreeDSurface;
 
-    private static Chart3DViewModel Normalize(Chart3DViewModel view) => new()
+    private static Chart3DViewModel Normalize(Chart3DViewModel view, ChartType type) => new()
     {
         RotationX = Math.Clamp(view.RotationX ?? 15, -90, 90),
         HeightPercent = Math.Clamp(view.HeightPercent ?? 100, 5, 500),
         RotationY = Math.Clamp(view.RotationY ?? 20, 0, 360),
         DepthPercent = Math.Clamp(view.DepthPercent ?? 100, 20, 2000),
-        RightAngleAxes = view.RightAngleAxes ?? false,
+        RightAngleAxes = view.RightAngleAxes ?? (type is ChartType.ThreeDColumn or ChartType.ThreeDBar),
         Perspective = Math.Clamp(view.Perspective ?? 0, 0, 240),
     };
 

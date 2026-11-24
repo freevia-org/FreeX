@@ -47,7 +47,9 @@ public static partial class ChartRenderer
         if (maximumMagnitude <= 0)
             return;
 
-        var depthY = maximumMagnitude * ThreeDColumnDepthValueFraction;
+        var viewDepth = ThreeDRectangularChartProjectionPlanner.Build(chart.ThreeDView);
+        var depthX = ThreeDColumnDepthX * viewDepth.HorizontalScale;
+        var depthY = maximumMagnitude * ThreeDColumnDepthValueFraction * viewDepth.VerticalScale;
         for (var seriesOrdinal = 0; seriesOrdinal < series.Length; seriesOrdinal++)
         {
             var barSeries = series[seriesOrdinal];
@@ -55,30 +57,31 @@ public static partial class ChartRenderer
             {
                 var item = barSeries.Items[itemIndex];
                 var fill = ResolveThreeDFill(model, chart, theme, seriesOrdinal, itemIndex, item.Color);
-                AddThreeDColumnFacetPair(model, item, fill, depthY);
+                AddThreeDColumnFacetPair(model, item, fill, depthX, depthY);
             }
         }
     }
 
-    private static void AddThreeDColumnFacetPair(PlotModel model, RectangleBarItem item, OxyColor fill, double depthY)
+    private static void AddThreeDColumnFacetPair(PlotModel model, RectangleBarItem item, OxyColor fill, double depthX, double depthY)
     {
         var left = Math.Min(item.X0, item.X1);
         var right = Math.Max(item.X0, item.X1);
         var bottom = Math.Min(item.Y0, item.Y1);
         var top = Math.Max(item.Y0, item.Y1);
         var direction = top >= 0 ? 1.0 : -1.0;
+        var sideX = depthX >= 0 ? right : left;
         var projectedTop = top + direction * depthY;
         var projectedBottom = bottom + direction * depthY;
 
         // Right face sits behind the ordinary rectangle series; its left edge is naturally covered
         // by the front face, leaving only the offset facet visible.
         model.Annotations.Add(CreateFacet(
-            [new DataPoint(right, bottom), new DataPoint(right, top), new DataPoint(right + ThreeDColumnDepthX, projectedTop), new DataPoint(right + ThreeDColumnDepthX, projectedBottom)],
+            [new DataPoint(sideX, bottom), new DataPoint(sideX, top), new DataPoint(sideX + depthX, projectedTop), new DataPoint(sideX + depthX, projectedBottom)],
             DarkenThreeDFacet(fill, 0.66),
             AnnotationLayer.BelowSeries));
         // The top face has to be above the front rectangle to remain visible.
         model.Annotations.Add(CreateFacet(
-            [new DataPoint(left, top), new DataPoint(right, top), new DataPoint(right + ThreeDColumnDepthX, projectedTop), new DataPoint(left + ThreeDColumnDepthX, projectedTop)],
+            [new DataPoint(left, top), new DataPoint(right, top), new DataPoint(right + depthX, projectedTop), new DataPoint(left + depthX, projectedTop)],
             DarkenThreeDFacet(fill, 0.82),
             AnnotationLayer.AboveSeries));
     }
@@ -97,7 +100,9 @@ public static partial class ChartRenderer
         if (maximumMagnitude <= 0)
             return;
 
-        var depthX = maximumMagnitude * ThreeDBarDepthValueFraction;
+        var viewDepth = ThreeDRectangularChartProjectionPlanner.Build(chart.ThreeDView);
+        var depthX = maximumMagnitude * ThreeDBarDepthValueFraction * viewDepth.HorizontalScale;
+        var depthCategory = ThreeDBarDepthCategory * viewDepth.VerticalScale;
         for (var seriesOrdinal = 0; seriesOrdinal < series.Length; seriesOrdinal++)
         {
             var barSeries = series[seriesOrdinal];
@@ -105,12 +110,12 @@ public static partial class ChartRenderer
             {
                 var item = barSeries.Items[itemIndex];
                 var fill = ResolveThreeDFill(model, chart, theme, seriesOrdinal, itemIndex, item.Color);
-                AddThreeDBarFacetPair(model, item.Value, itemIndex, fill, depthX);
+                AddThreeDBarFacetPair(model, item.Value, itemIndex, fill, depthX, depthCategory);
             }
         }
     }
 
-    private static void AddThreeDBarFacetPair(PlotModel model, double value, int categoryIndex, OxyColor fill, double depthX)
+    private static void AddThreeDBarFacetPair(PlotModel model, double value, int categoryIndex, OxyColor fill, double depthX, double depthCategory)
     {
         var left = Math.Min(0, value);
         var right = Math.Max(0, value);
@@ -120,11 +125,11 @@ public static partial class ChartRenderer
         var projectedRight = right + direction * depthX;
 
         model.Annotations.Add(CreateFacet(
-            [new DataPoint(right, top), new DataPoint(right, bottom), new DataPoint(projectedRight, bottom - ThreeDBarDepthCategory), new DataPoint(projectedRight, top - ThreeDBarDepthCategory)],
+            [new DataPoint(right, top), new DataPoint(right, bottom), new DataPoint(projectedRight, bottom - depthCategory), new DataPoint(projectedRight, top - depthCategory)],
             DarkenThreeDFacet(fill, 0.66),
             AnnotationLayer.BelowSeries));
         model.Annotations.Add(CreateFacet(
-            [new DataPoint(left, top), new DataPoint(right, top), new DataPoint(projectedRight, top - ThreeDBarDepthCategory), new DataPoint(left + direction * depthX, top - ThreeDBarDepthCategory)],
+            [new DataPoint(left, top), new DataPoint(right, top), new DataPoint(projectedRight, top - depthCategory), new DataPoint(left + direction * depthX, top - depthCategory)],
             DarkenThreeDFacet(fill, 0.82),
             AnnotationLayer.AboveSeries));
     }

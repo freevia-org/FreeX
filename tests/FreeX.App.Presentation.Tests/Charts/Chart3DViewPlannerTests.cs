@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.Core.Model;
 
@@ -7,13 +8,13 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class Chart3DViewPlannerTests
 {
     [Theory]
+    [InlineData(ChartType.ThreeDColumn)]
+    [InlineData(ChartType.ThreeDBar)]
     [InlineData(ChartType.ThreeDSurface)]
-    public void Supports3DSurfaceWhereViewSettingsAreRendered(ChartType type) =>
+    public void SupportsViewSettingsWhereRenderersConsumeThem(ChartType type) =>
         Chart3DViewPlanner.Supports(new ChartModel { Type = type }).Should().BeTrue();
 
     [Theory]
-    [InlineData(ChartType.ThreeDColumn)]
-    [InlineData(ChartType.ThreeDBar)]
     [InlineData(ChartType.ThreeDArea)]
     [InlineData(ChartType.ThreeDLine)]
     [InlineData(ChartType.ThreeDPie)]
@@ -25,11 +26,54 @@ public sealed class Chart3DViewPlannerTests
     {
         Chart3DViewPlanner.Read(new ChartModel { Type = ChartType.ThreeDSurface })
             .Should().Be(new Chart3DViewInput(15, 20, 100, 100, false, 0));
+        Chart3DViewPlanner.Read(new ChartModel { Type = ChartType.ThreeDColumn })
+            .Should().Be(new Chart3DViewInput(15, 20, 100, 100, true, 0));
         Chart3DViewPlanner.Read(new ChartModel
         {
             Type = ChartType.ThreeDSurface,
             ThreeDView = new Chart3DViewModel { RotationX = 30, RotationY = 45, HeightPercent = 150, DepthPercent = 200, RightAngleAxes = false, Perspective = 75 },
         }).Should().Be(new Chart3DViewInput(30, 45, 150, 200, false, 75));
+    }
+
+    [Fact]
+    public void ThreeDRectangularProjection_UsesExcelViewDefaultsAndAppliesRotationDepthAndPerspective()
+    {
+        ThreeDRectangularChartProjectionPlanner.Build(null)
+            .Should().Be(new ThreeDRectangularDepth(1, 1));
+
+        ThreeDRectangularChartProjectionPlanner.Build(new Chart3DViewModel
+            { RotationX = 15, RotationY = 20, HeightPercent = 100, DepthPercent = 100, RightAngleAxes = true, Perspective = 240 })
+            .Should().Be(new ThreeDRectangularDepth(1, 1), "right-angle axes disable perspective in Excel");
+
+        var doubledDepth = ThreeDRectangularChartProjectionPlanner.Build(new Chart3DViewModel
+            { RotationX = 15, RotationY = 20, HeightPercent = 100, DepthPercent = 200, RightAngleAxes = true, Perspective = 0 });
+        doubledDepth.HorizontalScale.Should().BeApproximately(2, 1e-6);
+        doubledDepth.VerticalScale.Should().BeApproximately(2, 1e-6);
+
+        var heightChange = ThreeDRectangularChartProjectionPlanner.Build(new Chart3DViewModel
+            { RotationX = 15, RotationY = 20, HeightPercent = 200, DepthPercent = 100, RightAngleAxes = true, Perspective = 0 });
+        heightChange.HorizontalScale.Should().BeApproximately(1, 1e-6);
+        heightChange.VerticalScale.Should().BeApproximately(2, 1e-6);
+
+        ThreeDRectangularChartProjectionPlanner.Build(new Chart3DViewModel
+            { RotationX = 15, RotationY = 0, HeightPercent = 100, DepthPercent = 100, RightAngleAxes = true })
+            .HorizontalScale.Should().BeApproximately(0, 1e-6);
+        ThreeDRectangularChartProjectionPlanner.Build(new Chart3DViewModel
+            { RotationX = 0, RotationY = 20, HeightPercent = 100, DepthPercent = 100, RightAngleAxes = true })
+            .VerticalScale.Should().BeApproximately(0, 1e-6);
+
+        var changed = ThreeDRectangularChartProjectionPlanner.Build(new Chart3DViewModel
+        {
+            RotationX = 30,
+            RotationY = 45,
+            HeightPercent = 150,
+            DepthPercent = 200,
+            RightAngleAxes = false,
+            Perspective = 120,
+        });
+
+        changed.HorizontalScale.Should().NotBeApproximately(1, 1e-6);
+        changed.VerticalScale.Should().NotBeApproximately(1, 1e-6);
     }
 
     [Theory]

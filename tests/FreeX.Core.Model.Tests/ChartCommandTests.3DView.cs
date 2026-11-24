@@ -6,6 +6,34 @@ namespace FreeX.Core.Model.Tests;
 
 public sealed partial class ChartCommandTests
 {
+    [Theory]
+    [InlineData(ChartType.ThreeDColumn)]
+    [InlineData(ChartType.ThreeDBar)]
+    public void SetChart3DViewCommand_AppliesExcelRectangularDefaults(ChartType type)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2));
+        new AddChartCommand(sheet.Id, range, type, "3-D chart").Apply(context);
+        var chart = sheet.Charts[0];
+        var command = new SetChart3DViewCommand(sheet.Id, chart.Id, new Chart3DViewModel { RotationY = 45 });
+
+        command.Apply(context).Success.Should().BeTrue();
+        chart.ThreeDView.Should().BeEquivalentTo(new Chart3DViewModel
+        {
+            RotationX = 15,
+            RotationY = 45,
+            HeightPercent = 100,
+            DepthPercent = 100,
+            RightAngleAxes = true,
+            Perspective = 0,
+        });
+
+        command.Revert(context);
+        chart.ThreeDView.Should().BeNull();
+    }
+
     [Fact]
     public void SetChart3DViewCommand_UpdatesAndUndoRestoresAllSettings()
     {

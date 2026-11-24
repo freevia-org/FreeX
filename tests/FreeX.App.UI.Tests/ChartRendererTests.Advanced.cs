@@ -269,6 +269,41 @@ public sealed partial class ChartRendererTests
             "each 3-D column gets a visible top and right facet while the rectangle series remains the front face");
     }
 
+    [Theory]
+    [InlineData(ChartType.ThreeDColumn)]
+    [InlineData(ChartType.ThreeDBar)]
+    public void ThreeDRectangularChartViewSettings_ChangeProjectedFacets(ChartType type)
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = type,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 2))
+        };
+        var viewport = new ViewportModel(
+        [
+            Cell(1, 1, "Category"), Cell(1, 2, "Sales"),
+            Cell(2, 1, "A"), Cell(2, 2, "10"),
+            Cell(3, 1, "B"), Cell(3, 2, "20")
+        ], [], []);
+
+        var defaults = BuildPlotModel(chart, viewport).Annotations.OfType<PolygonAnnotation>()
+            .SelectMany(polygon => polygon.Points).Select(point => (point.X, point.Y)).ToArray();
+        chart.ThreeDView = new Chart3DViewModel
+        {
+            RotationX = 30,
+            RotationY = 45,
+            HeightPercent = 150,
+            DepthPercent = 200,
+            RightAngleAxes = false,
+            Perspective = 120,
+        };
+        var changed = BuildPlotModel(chart, viewport).Annotations.OfType<PolygonAnnotation>()
+            .SelectMany(polygon => polygon.Points).Select(point => (point.X, point.Y)).ToArray();
+
+        changed.Should().NotEqual(defaults);
+    }
+
     [Fact]
     public void ThreeDAreaRenderer_UsesAreaSeries()
     {

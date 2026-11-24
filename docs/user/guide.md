@@ -243,7 +243,7 @@ Home -> Format Painter (paint-brush icon) copies the format of the selected cell
 | Combo | Mixed series using secondary axis |
 | Area | Area, Stacked Area |
 
-Charts not yet supported for authoring/rendering: Filled Map. 3-D surface charts render as a projected mesh with value bands, projected axes, and chart walls.
+Charts not yet supported for authoring/rendering: Filled Map. 3-D surface charts render as a projected mesh with value bands, projected axes, and chart walls. 3-D column and bar charts use the editable view settings to adjust their depth projection.
 
 ### Chart Tab (Context)
 
@@ -256,7 +256,7 @@ When a chart is selected, a Chart tab appears in the ribbon with commands for:
 - **Gridlines** - Toggle major/minor horizontal and vertical gridlines.
 - **Format Bar/Column** - Set gap width (0-500%) and overlap (-100-100%) for bar and column charts.
 - **Format Bubble Chart** - Set bubble scale (1-300%), show/hide negative bubbles, and bubble size representation (Area or Width).
-- **Format 3-D View** - For 3-D charts, edit X/Y rotation, height, depth, right-angle axes, and perspective.
+- **Format 3-D View** - For 3-D column, bar, and surface charts, edit X/Y rotation, height, depth, right-angle axes, and perspective.
 
 ### Editing Chart Data
 

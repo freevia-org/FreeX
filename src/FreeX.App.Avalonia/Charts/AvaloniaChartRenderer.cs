@@ -409,7 +409,7 @@ public sealed class AvaloniaChartRenderer
             // Paint only the Office-style depth facets here, in the host that owns pixel geometry,
             // so WPF/Avalonia retain identical values, axes, and hit targets.
             if (isThreeD && barColor is { } threeDFill)
-                AddThreeDSideFacet(canvas, bar.Rect, threeDFill);
+                AddThreeDSideFacet(canvas, bar, threeDFill);
 
             var rect = new AvaloniaRectangle
             {
@@ -424,7 +424,7 @@ public sealed class AvaloniaChartRenderer
             canvas.Children.Add(rect);
 
             if (isThreeD && barColor is { } topFill)
-                AddThreeDTopFacet(canvas, bar.Rect, topFill);
+                AddThreeDTopFacet(canvas, bar, topFill);
         }
 
         // Waterfall connector lines between bars.
@@ -432,30 +432,49 @@ public sealed class AvaloniaChartRenderer
             RenderWaterfallConnectors(canvas, series.WaterfallConnectors);
     }
 
-    private void AddThreeDSideFacet(Canvas canvas, LayoutRect rect, CellColor fill)
+    private void AddThreeDSideFacet(Canvas canvas, SeriesBar bar, CellColor fill)
     {
+        var rect = bar.Rect;
         var (depthX, depthY) = ResolveThreeDDepth(rect);
+        var valueDirection = bar.Value >= 0 ? 1 : -1;
         var points = _chart.Type == ModelChartType.ThreeDColumn
             ? new[]
             {
-                new AvaloniaPoint(rect.Right, rect.Bottom),
-                new AvaloniaPoint(rect.Right, rect.Top),
-                new AvaloniaPoint(rect.Right + depthX, rect.Top - depthY),
-                new AvaloniaPoint(rect.Right + depthX, rect.Bottom - depthY),
+                new AvaloniaPoint(depthX >= 0 ? rect.Right : rect.Left, rect.Bottom),
+                new AvaloniaPoint(depthX >= 0 ? rect.Right : rect.Left, rect.Top),
+                new AvaloniaPoint((depthX >= 0 ? rect.Right : rect.Left) + depthX, rect.Top - valueDirection * depthY),
+                new AvaloniaPoint((depthX >= 0 ? rect.Right : rect.Left) + depthX, rect.Bottom - valueDirection * depthY),
             }
             : new[]
             {
-                new AvaloniaPoint(rect.Right, rect.Top),
-                new AvaloniaPoint(rect.Right, rect.Bottom),
-                new AvaloniaPoint(rect.Right + depthX, rect.Bottom - depthY),
-                new AvaloniaPoint(rect.Right + depthX, rect.Top - depthY),
+                new AvaloniaPoint(valueDirection > 0 ? rect.Right : rect.Left, rect.Top),
+                new AvaloniaPoint(valueDirection > 0 ? rect.Right : rect.Left, rect.Bottom),
+                new AvaloniaPoint((valueDirection > 0 ? rect.Right : rect.Left) + valueDirection * depthX, rect.Bottom - depthY),
+                new AvaloniaPoint((valueDirection > 0 ? rect.Right : rect.Left) + valueDirection * depthX, rect.Top - depthY),
             };
         canvas.Children.Add(CreateThreeDFacet(points, DarkenThreeDFacet(fill, 0.66)));
     }
 
-    private void AddThreeDTopFacet(Canvas canvas, LayoutRect rect, CellColor fill)
+    private void AddThreeDTopFacet(Canvas canvas, SeriesBar bar, CellColor fill)
     {
+        var rect = bar.Rect;
         var (depthX, depthY) = ResolveThreeDDepth(rect);
+        var valueDirection = bar.Value >= 0 ? 1 : -1;
+        if (_chart.Type == ModelChartType.ThreeDColumn)
+        {
+            var valueEdge = valueDirection > 0 ? rect.Top : rect.Bottom;
+            canvas.Children.Add(CreateThreeDFacet(
+                [
+                    new AvaloniaPoint(rect.Left, valueEdge),
+                    new AvaloniaPoint(rect.Right, valueEdge),
+                    new AvaloniaPoint(rect.Right + depthX, valueEdge - valueDirection * depthY),
+                    new AvaloniaPoint(rect.Left + depthX, valueEdge - valueDirection * depthY),
+                ],
+                DarkenThreeDFacet(fill, 0.82)));
+            return;
+        }
+
+        depthX *= valueDirection;
         var points = new[]
         {
             new AvaloniaPoint(rect.Left, rect.Top),
@@ -466,11 +485,12 @@ public sealed class AvaloniaChartRenderer
         canvas.Children.Add(CreateThreeDFacet(points, DarkenThreeDFacet(fill, 0.82)));
     }
 
-    private static (double X, double Y) ResolveThreeDDepth(LayoutRect rect)
+    private (double X, double Y) ResolveThreeDDepth(LayoutRect rect)
     {
         var x = Math.Clamp(rect.Width * 0.25, 4, 12);
         var y = Math.Clamp(x * 0.8, 3, 10);
-        return (x, y);
+        var projection = ThreeDRectangularChartProjectionPlanner.Build(_chart.ThreeDView);
+        return (x * projection.HorizontalScale, y * projection.VerticalScale);
     }
 
     private static AvaloniaPolygon CreateThreeDFacet(IEnumerable<AvaloniaPoint> points, CellColor fill) =>

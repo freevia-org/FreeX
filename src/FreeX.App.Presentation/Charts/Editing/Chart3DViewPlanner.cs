@@ -27,7 +27,7 @@ public static class Chart3DViewPlanner
             view?.RotationY ?? 20,
             view?.HeightPercent ?? 100,
             view?.DepthPercent ?? 100,
-            view?.RightAngleAxes ?? false,
+            view?.RightAngleAxes ?? (chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar),
             view?.Perspective ?? 0);
     }
 

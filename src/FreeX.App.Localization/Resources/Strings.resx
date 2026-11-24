@@ -21343,6 +21343,6 @@ and {0} more.</value>
   <data name="Chart3DView_InvalidDepth" xml:space="preserve"><value>Depth must be a whole number from 20 to 2000.</value></data>
   <data name="Chart3DView_InvalidPerspective" xml:space="preserve"><value>Perspective must be a whole number from 0 to 240.</value></data>
   <data name="MainWindowMessage_ChartSelectThreeDForOptions" xml:space="preserve"><value>Select a 3-D chart first.</value></data>
-  <data name="MainWindowMessage_ChartThreeDViewUnsupported" xml:space="preserve"><value>3-D view settings are only available for 3-D surface charts.</value></data>
-  <data name="ChartLoc_ThreeDViewAvailableOn" xml:space="preserve"><value>3-D view settings are available on 3-D surface charts.</value></data>
+  <data name="MainWindowMessage_ChartThreeDViewUnsupported" xml:space="preserve"><value>3-D view settings are available for 3-D column, bar, and surface charts.</value></data>
+  <data name="ChartLoc_ThreeDViewAvailableOn" xml:space="preserve"><value>3-D view settings are available on 3-D column, bar, and surface charts.</value></data>
 </root>
