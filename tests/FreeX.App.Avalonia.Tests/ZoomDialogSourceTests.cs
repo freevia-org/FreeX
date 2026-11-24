@@ -5,7 +5,7 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class ZoomDialogSourceTests
 {
     [Fact]
-    public void ZoomDialog_UsesWpfGeometrySharedChromeAndTwoColumnContent()
+    public void ZoomDialog_UsesWpfGeometrySharedChromeAndSingleColumnContent()
     {
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
 
@@ -16,8 +16,7 @@ public sealed class ZoomDialogSourceTests
         source.Should().Contain("CompactRadioButtonHeight = ZoomDialogVisualMetrics.AvaloniaCompactRadioButtonHeight,");
         source.Should().Contain("TextBoxHeight = ZoomDialogVisualMetrics.CustomPercentBoxHeight,");
         source.Should().Contain("AvaloniaCompactDialogChrome.ApplyCompactRadioButton(button, zoomDialogChrome);");
-        source.Should().Contain("ColumnDefinitions = new ColumnDefinitions(");
-        source.Should().Contain("ZoomDialogVisualMetrics.PresetColumnWidth");
+        source.Should().Contain("var choices = new StackPanel { Spacing = 0 };");
         source.Should().Contain("Header = UiText.Get(\"Zoom_Magnification\")");
         source.Should().Contain("AvaloniaCompactDialogChrome.ApplyGroupBox(magnificationGroup, zoomDialogChrome);");
         source.Should().Contain("AvaloniaCompactDialogChrome.CreateActionRow([okButton, cancelButton])");

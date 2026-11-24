@@ -135,10 +135,7 @@ public sealed class ZoomDialog : Window
             Padding = new Thickness(ZoomDialogVisualMetrics.MagnificationGroupPadding),
             Margin = new Thickness(0, 0, 0, ZoomDialogVisualMetrics.MagnificationGroupBottomMargin)
         };
-        var choices = new Grid();
-        choices.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ZoomDialogVisualMetrics.PresetColumnWidth) });
-        choices.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var presets = new StackPanel();
+        var choices = new StackPanel();
         foreach (var preset in ZoomDialogPlanner.Presets)
         {
             var button = new RadioButton
@@ -150,23 +147,19 @@ public sealed class ZoomDialog : Window
                 Margin = new Thickness(0, 0, 0, ZoomDialogVisualMetrics.PresetItemBottomMargin)
             };
             _presetButtons.Add(button);
-            presets.Children.Add(button);
+            choices.Children.Add(button);
         }
 
-        choices.Children.Add(presets);
-        var customChoices = new StackPanel();
         _customZoomButton.IsChecked = !ZoomDialogPlanner.IsPreset(currentZoomPercent);
         _fitSelectionButton.Margin = new Thickness(0, 0, 0, ZoomDialogVisualMetrics.FitSelectionBottomMargin);
-        customChoices.Children.Add(_fitSelectionButton);
+        choices.Children.Add(_fitSelectionButton);
         var customRow = new StackPanel { Orientation = Orientation.Horizontal };
         customRow.Children.Add(_customZoomButton);
         _zoomBox.Width = ZoomDialogVisualMetrics.CustomPercentBoxWidth;
         _zoomBox.Height = ZoomDialogVisualMetrics.CustomPercentBoxHeight;
         customRow.Children.Add(_zoomBox);
         customRow.Children.Add(new TextBlock { Text = "%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
-        customChoices.Children.Add(customRow);
-        Grid.SetColumn(customChoices, 1);
-        choices.Children.Add(customChoices);
+        choices.Children.Add(customRow);
         group.Content = choices;
         stack.Children.Add(group);
         stack.Children.Add(DialogButtonRowFactory.Create(Accept, ZoomDialogVisualMetrics.ActionButtonWidth));

@@ -13750,7 +13750,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var dialog = new Window
         {
             Title = UiText.Get("Zoom_Zoom"),
-            // The WPF Zoom reference is captured with its CLIENT area pinned to 300x240
+            // The WPF Zoom reference uses the shared single-column client geometry
             // (TryGetFixedDialogClientCaptureSize), so the reference canvas is the client size: the
             // 16x39 Windows frame is not subtracted here. A 284x201 client would also cut the action
             // row, which ends at y=202 in this top-down layout.
@@ -13779,7 +13779,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetAutomationId(dialog, ZoomDialogVisualMetrics.DialogAutomationId);
 
         var presetButtons = new List<RadioButton>();
-        var presetPanel = new StackPanel { Spacing = 0 };
+        var choices = new StackPanel { Spacing = 0 };
         for (var index = 0; index < ZoomDialogPlanner.Presets.Count; index++)
         {
             var zoom = ZoomDialogPlanner.Presets[index];
@@ -13794,7 +13794,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             AvaloniaCompactDialogChrome.ApplyCompactRadioButton(button, zoomDialogChrome);
             AutomationProperties.SetAutomationId(button, ZoomDialogVisualMetrics.PresetButtonAutomationId(zoom));
             presetButtons.Add(button);
-            presetPanel.Children.Add(button);
+            choices.Children.Add(button);
         }
 
         var fitSelectionButton = new RadioButton
@@ -13934,22 +13934,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             },
         };
 
-        var choices = new AvaloniaGrid
-        {
-            ColumnDefinitions = new ColumnDefinitions(
-                $"{ZoomDialogVisualMetrics.PresetColumnWidth},*"),
-        };
-        choices.Children.Add(presetPanel);
-        var customChoices = new StackPanel
-        {
-            Children =
-            {
-                fitSelectionButton,
-                customRow,
-            },
-        };
-        AvaloniaGrid.SetColumn(customChoices, 1);
-        choices.Children.Add(customChoices);
+        choices.Children.Add(fitSelectionButton);
+        choices.Children.Add(customRow);
 
         var magnificationGroup = new GroupBox
         {
