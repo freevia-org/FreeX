@@ -109,6 +109,10 @@
                                    Padding="0" VerticalAlignment="Center" FontSize="12"/>
                             <ComboBox x:Name="OptScreenTipStyle" Grid.Column="1" Height="24"/>
                         </Grid>
+                        <CheckBox x:Name="OptShowMiniToolbar"
+                                  Content="{local:Loc Key=Options_ShowMiniToolbarOnSelection}"
+                                  Margin="0,0,0,6" FontSize="12"
+                                  AutomationProperties.AutomationId="OptionsShowMiniToolbarCheckBox"/>
 
                         <!-- When creating new workbooks -->
                         <TextBlock Text="{local:Loc Key=Options_WhenCreatingNewWorkbooks}"

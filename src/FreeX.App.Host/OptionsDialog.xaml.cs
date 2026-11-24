@@ -141,6 +141,7 @@ public partial class OptionsDialog : Window
             UiText.Get("Options_ScreenTipStyle_Hide"),
         };
         OptScreenTipStyle.SelectedIndex = OptionsDialogPlanner.ScreenTipStyleToIndex(_opts.ScreenTipStyle);
+        OptShowMiniToolbar.IsChecked = _opts.ShowMiniToolbar;
 
         // Formulas — seeded from the live workbook's calculation settings, not the persisted
         // app-wide default, so the dialog reflects whatever the ribbon's Calculation Options
@@ -527,7 +528,8 @@ public partial class OptionsDialog : Window
                 collapseRibbonAutomatically: OptCollapseRibbon.IsChecked == true,
                 appLanguage: AppLanguageCatalog.NormalizeCultureName(OptAppLanguage.SelectedValue as string),
                 crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true,
-                defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(OptDefaultWorksheetView.SelectedIndex)))
+                defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(OptDefaultWorksheetView.SelectedIndex),
+                showMiniToolbar: OptShowMiniToolbar.IsChecked == true))
         {
             var presentation = OptionsDialogPlanner.DescribeInputError(inputError);
             ShowInvalidInputWarning(

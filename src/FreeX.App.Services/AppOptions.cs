@@ -45,6 +45,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public int DefaultFontSize { get; set; } = DefaultFontSizeFallback;
     public int DefaultSheetCount { get; set; } = 1;
     public WorksheetViewMode DefaultWorksheetView { get; set; } = WorksheetViewMode.Normal;
+    public bool ShowMiniToolbar { get; set; } = true;
     public string UserName { get; set; } = Environment.UserName;
     public bool CollapseRibbonAutomatically { get; set; }
     private RibbonScreenTipStyle _screenTipStyle = RibbonScreenTipStyle.ShowFeatureDescriptions;
@@ -158,6 +159,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         DefaultFontSize = source.DefaultFontSize;
         DefaultSheetCount = source.DefaultSheetCount;
         DefaultWorksheetView = source.DefaultWorksheetView;
+        ShowMiniToolbar = source.ShowMiniToolbar;
         UserName = source.UserName;
         CollapseRibbonAutomatically = source.CollapseRibbonAutomatically;
         ScreenTipStyle = source.ScreenTipStyle;

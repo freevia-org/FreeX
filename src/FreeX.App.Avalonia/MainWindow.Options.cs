@@ -165,10 +165,23 @@ public sealed partial class MainWindow
         collapseRibbonBox.Margin = new Thickness(0, 0, 0, 6);
         AutomationProperties.SetAutomationId(collapseRibbonBox, "OptionsCollapseRibbonAutomaticallyCheckBox");
 
+        var showMiniToolbarBox = new CheckBox
+        {
+            Content = OptionsText("Options_ShowMiniToolbarOnSelection"),
+            IsChecked = current.ShowMiniToolbar,
+        };
+        ApplyOptionsCheckBoxChrome(showMiniToolbarBox);
+        showMiniToolbarBox.Height = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        showMiniToolbarBox.MinHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        showMiniToolbarBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        showMiniToolbarBox.Margin = new Thickness(0, 0, 0, 6);
+        AutomationProperties.SetAutomationId(showMiniToolbarBox, "OptionsShowMiniToolbarCheckBox");
+
         var generalPanel = OptionsCategoryPanel(
             OptionsDescription(OptionsText("Options_GeneralOptionsForWorkingWithFreeX"), bottomMargin: OptionsDialogPlanner.GeneralDescriptionBottomMargin),
             OptionsSectionHeader(OptionsText("Options_UserInterfaceOptions"), topMargin: 0, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             collapseRibbonBox,
+            showMiniToolbarBox,
             OptionsLabeled(
                 OptionsText("Options_ScreenTipStyle"),
                 screenTipStyleBox,
@@ -1318,7 +1331,8 @@ public sealed partial class MainWindow
                         ? AppLanguageCatalog.NormalizeCultureName(languageOptions[languageBox.SelectedIndex].CultureName)
                         : current.AppLanguage,
                     crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
-                    defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(defaultWorksheetViewBox.SelectedIndex)))
+                    defaultWorksheetView: OptionsDialogPlanner.IndexToWorksheetView(defaultWorksheetViewBox.SelectedIndex),
+                    showMiniToolbar: showMiniToolbarBox.IsChecked == true))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(
