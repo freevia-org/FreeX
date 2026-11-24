@@ -176,7 +176,7 @@ public sealed class FindReplaceDialogXamlTests
     }
 
     [Fact]
-    public void Dialog_KeepsFormatPickersOutOfTheCompactSurfaceUntilOptionsAreExpanded()
+    public void Dialog_ExpandsOptionsForReplaceModeAndHidesFormatPickersWhenCollapsed()
     {
         StaTestRunner.Run(() =>
         {
@@ -195,11 +195,7 @@ public sealed class FindReplaceDialogXamlTests
                 var format = GetPrivateControl<Button>(dialog, "ReplaceFindFormatButton");
                 var chooseFromCell = GetPrivateControl<Button>(dialog, "ReplaceFindChooseFormatFromCellButton");
 
-                format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-
-                options.IsExpanded = true;
-
+                options.IsExpanded.Should().BeTrue("Excel exposes scope and match options when Replace opens");
                 format.Visibility.Should().Be(System.Windows.Visibility.Visible);
                 chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Visible);
 

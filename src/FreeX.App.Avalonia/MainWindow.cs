@@ -14595,7 +14595,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetAutomationId(statusLabel, "FindReplaceStatusLabel");
         // WPF UpdateFormatSurfaceVisibility: the Format / Choose Format From Cell / Clear buttons only
-        // exist while the Options expander is open (collapsed Ctrl+H is just the text fields).
+        // exist while Options is open; Find starts compact and Replace opens this section by default.
         var formatSurfaceVisible = false;
         void RefreshFormatSurfaceVisibility()
         {
@@ -15069,9 +15069,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         optionsExpander.Children.Add(optionsHeader);
         optionsExpander.Children.Add(optionsContent);
         var collapsedFieldHeights = new Dictionary<TextBox, (double Height, double MinHeight, double MaxHeight)>();
-        optionsHeader.Click += (_, _) =>
+        void SetOptionsExpanded(bool expanded)
         {
-            optionsContent.IsVisible = !optionsContent.IsVisible;
+            optionsContent.IsVisible = expanded;
             formatSurfaceVisible = optionsContent.IsVisible;
             RefreshFormatSurfaceVisibility();
             foreach (var box in new[] { findBox, replaceFindBox, replaceWithBox })
@@ -15097,7 +15097,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
                 Margin = new Thickness(0, optionsContent.IsVisible ? 2 : -2, 0, 0),
             };
-        };
+        }
+        optionsHeader.Click += (_, _) => SetOptionsExpanded(!optionsContent.IsVisible);
+        SetOptionsExpanded(replaceMode);
 
         // WPF compact host (3d5eb06c4a): <Grid Margin="10"> inside a size-to-content window, so the
         // right/bottom frame share no longer applies.

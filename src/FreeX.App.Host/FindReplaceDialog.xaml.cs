@@ -74,6 +74,7 @@ public sealed partial class FindReplaceDialog : Window
         {
             FindReplaceTabs.SelectedItem = ReplaceTab;
         }
+        OptionsExpander.IsExpanded = replaceMode;
         UpdateReplaceButtonVisibility();
         Loaded += (_, _) => FocusInitialKeyboardTarget();
         Loaded += (_, _) => CaptureSelectionScopeAtOpen();
