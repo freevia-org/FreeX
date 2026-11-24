@@ -12,6 +12,9 @@ public enum ChartFormatRowKind
     /// <summary>Free text (a title).</summary>
     Text,
 
+    /// <summary>A section heading within the selected element's options.</summary>
+    Section,
+
     /// <summary>A number, entered as text; blank is ignored.</summary>
     Number,
 
@@ -44,9 +47,9 @@ public sealed record ChartFormatPaneModel(
 
 /// <summary>
 /// The shared model behind Excel's docked "Format Chart Area / Title / Legend / Axis / Series..." task
-/// pane. <see cref="Build"/> lists the options of the selected element; <see cref="Plan"/> turns one
-/// edit into a <see cref="ChartLayoutOptions"/> the host executes through <see cref="SetChartLayoutCommand"/>
-/// (the same command the existing dialogs use, so each edit is one undo step). The pane's
+/// pane. <see cref="Build"/> lists the options of the selected element; <see cref="Plan"/> turns layout
+/// edits into <see cref="ChartLayoutOptions"/>, while <see cref="PlanThreeDView"/> plans chart view edits
+/// for <see cref="SetChart3DViewCommand"/>. Each pane edit is one undo step. The pane's
 /// "More Options" button opens the existing full dialog for anything not listed here.
 /// </summary>
 public static class ChartFormatPanePlanner
@@ -87,6 +90,13 @@ public static class ChartFormatPanePlanner
     public const string RowSeriesDashStyle = "seriesDashStyle";
     public const string RowSeriesMarkerStyle = "seriesMarkerStyle";
     public const string RowSeriesMarkerSize = "seriesMarkerSize";
+    public const string RowThreeDViewSection = "threeDViewSection";
+    public const string RowThreeDRotationX = "threeDRotationX";
+    public const string RowThreeDRotationY = "threeDRotationY";
+    public const string RowThreeDHeight = "threeDHeight";
+    public const string RowThreeDDepth = "threeDDepth";
+    public const string RowThreeDRightAngleAxes = "threeDRightAngleAxes";
+    public const string RowThreeDPerspective = "threeDPerspective";
 
     /// <summary>The pane's content for <paramref name="element"/> of <paramref name="chart"/>.</summary>
     public static ChartFormatPaneModel Build(ChartModel chart, ChartElementRef element, string? seriesName = null)
@@ -100,6 +110,7 @@ public static class ChartFormatPanePlanner
                 rows.Add(Text(RowText, "ChartFormatPane_ChartTitleText", chart.Title));
                 rows.Add(Toggle(RowShowLegend, "ChartFormatPane_ShowLegend", chart.ShowLegend));
                 rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels", chart.ShowDataLabels));
+                AddThreeDViewRows(rows, chart);
                 break;
             case ChartElementKind.PlotArea:
                 rows.Add(Number(RowBorderThickness, "ChartFormatPane_BorderThickness", chart.PlotAreaBorderThickness));
@@ -176,6 +187,40 @@ public static class ChartFormatPanePlanner
             ChartElementCommandPlanner.Describe(element, seriesName),
             rows,
             ChartElementCommandPlanner.GetFormatTarget(chart, element));
+    }
+
+    public static bool IsThreeDViewRow(string rowId) =>
+        rowId is RowThreeDRotationX or RowThreeDRotationY or RowThreeDHeight or RowThreeDDepth
+            or RowThreeDRightAngleAxes or RowThreeDPerspective;
+
+    /// <summary>Plans one 3-D view edit while preserving every other saved view setting.</summary>
+    public static Chart3DViewInput? PlanThreeDView(ChartModel chart, ChartElementRef element, string rowId, string value)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (element.Kind != ChartElementKind.ChartArea || !Chart3DViewPlanner.Supports(chart) || !IsThreeDViewRow(rowId))
+            return null;
+
+        value ??= string.Empty;
+        var current = Chart3DViewPlanner.Read(chart);
+        if (rowId == RowThreeDRightAngleAxes)
+        {
+            return bool.TryParse(value, out var rightAngleAxes)
+                ? current with { RightAngleAxes = rightAngleAxes }
+                : null;
+        }
+
+        if (!int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+            return null;
+
+        return rowId switch
+        {
+            RowThreeDRotationX when number is >= -90 and <= 90 => current with { RotationX = number },
+            RowThreeDRotationY when number is >= 0 and <= 360 => current with { RotationY = number },
+            RowThreeDHeight when number is >= 5 and <= 500 => current with { HeightPercent = number },
+            RowThreeDDepth when number is >= 20 and <= 2000 => current with { DepthPercent = number },
+            RowThreeDPerspective when number is >= 0 and <= 240 => current with { Perspective = number },
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -456,6 +501,21 @@ public static class ChartFormatPanePlanner
             ChartFormatRowKind.Choice,
             chart.DataLabelPosition.ToString(),
             LabelPositionChoices));
+    }
+
+    private static void AddThreeDViewRows(List<ChartFormatPaneRow> rows, ChartModel chart)
+    {
+        if (!Chart3DViewPlanner.Supports(chart))
+            return;
+
+        var view = Chart3DViewPlanner.Read(chart);
+        rows.Add(new ChartFormatPaneRow(RowThreeDViewSection, "Chart3DView_OptionsGroup", ChartFormatRowKind.Section));
+        rows.Add(Text(RowThreeDRotationX, "Chart3DView_RotationX", view.RotationX.ToString(CultureInfo.InvariantCulture)));
+        rows.Add(Text(RowThreeDRotationY, "Chart3DView_RotationY", view.RotationY.ToString(CultureInfo.InvariantCulture)));
+        rows.Add(Text(RowThreeDHeight, "Chart3DView_Height", view.HeightPercent.ToString(CultureInfo.InvariantCulture)));
+        rows.Add(Text(RowThreeDDepth, "Chart3DView_Depth", view.DepthPercent.ToString(CultureInfo.InvariantCulture)));
+        rows.Add(Toggle(RowThreeDRightAngleAxes, "Chart3DView_RightAngleAxes", view.RightAngleAxes));
+        rows.Add(Text(RowThreeDPerspective, "Chart3DView_Perspective", view.Perspective.ToString(CultureInfo.InvariantCulture)));
     }
 
     private static readonly IReadOnlyList<ChartFormatPaneChoice> LegendChoices =

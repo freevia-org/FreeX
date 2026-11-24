@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -104,8 +105,9 @@ public sealed class ChartFormatPanePlannerTests
         {
             var pane = ChartFormatPanePlanner.Build(Column(), new ChartElementRef(kind, 0));
             pane.ElementName.Should().NotBeNull();
-            pane.Rows.Should().OnlyContain(r => r.LabelKey.StartsWith("ChartFormatPane_"));
-            foreach (var row in pane.Rows.Where(r => r.Kind != ChartFormatRowKind.Button))
+            pane.Rows.Should().OnlyContain(r =>
+                r.LabelKey.StartsWith("ChartFormatPane_") || r.LabelKey.StartsWith("Chart3DView_"));
+            foreach (var row in pane.Rows.Where(r => r.Kind is not (ChartFormatRowKind.Button or ChartFormatRowKind.Section)))
             {
                 // Blank number rows (auto bounds) have nothing to apply; everything else must plan a change.
                 if (row.Kind == ChartFormatRowKind.Number && row.Value.Length == 0)
@@ -175,5 +177,65 @@ public sealed class ChartFormatPanePlannerTests
             .TrendlineTargetSeriesIndex.Should().Be(2);
         ChartFormatPanePlanner.Plan(Column(), element, ChartFormatPanePlanner.RowShowErrorBars, "true")!
             .ErrorBarTargetSeriesIndex.Should().Be(2);
+    }
+
+    [Fact]
+    public void Three_d_chart_area_pane_exposes_rotation_and_view_settings()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.ThreeDColumn,
+            ThreeDView = new Chart3DViewModel
+            {
+                RotationX = 12,
+                RotationY = 34,
+                HeightPercent = 125,
+                DepthPercent = 140,
+                RightAngleAxes = true,
+                Perspective = 45,
+            },
+        };
+
+        var pane = ChartFormatPanePlanner.Build(chart, ChartElementRef.ChartArea);
+
+        pane.Rows.Select(row => row.Id).Should().ContainInOrder(
+            ChartFormatPanePlanner.RowThreeDViewSection,
+            ChartFormatPanePlanner.RowThreeDRotationX,
+            ChartFormatPanePlanner.RowThreeDRotationY,
+            ChartFormatPanePlanner.RowThreeDHeight,
+            ChartFormatPanePlanner.RowThreeDDepth,
+            ChartFormatPanePlanner.RowThreeDRightAngleAxes,
+            ChartFormatPanePlanner.RowThreeDPerspective);
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRotationX).Value.Should().Be("12");
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowThreeDRightAngleAxes).Value.Should().Be("true");
+    }
+
+    [Fact]
+    public void Three_d_view_edits_validate_ranges_and_preserve_other_settings()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.ThreeDColumn,
+            ThreeDView = new Chart3DViewModel
+            {
+                RotationX = 12,
+                RotationY = 34,
+                HeightPercent = 125,
+                DepthPercent = 140,
+                RightAngleAxes = true,
+                Perspective = 45,
+            },
+        };
+
+        var edited = ChartFormatPanePlanner.PlanThreeDView(
+            chart, ChartElementRef.ChartArea, ChartFormatPanePlanner.RowThreeDRotationX, "-80");
+
+        edited.Should().Be(new Chart3DViewInput(-80, 34, 125, 140, true, 45));
+        ChartFormatPanePlanner.PlanThreeDView(
+            chart, ChartElementRef.ChartArea, ChartFormatPanePlanner.RowThreeDRotationX, "91").Should().BeNull();
+        ChartFormatPanePlanner.PlanThreeDView(
+            chart, ChartElementRef.ChartArea, ChartFormatPanePlanner.RowThreeDDepth, "19").Should().BeNull();
+        ChartFormatPanePlanner.PlanThreeDView(
+            chart, ChartElementRef.ChartArea, ChartFormatPanePlanner.RowThreeDRightAngleAxes, "invalid").Should().BeNull();
     }
 }

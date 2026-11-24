@@ -7,16 +7,19 @@ public sealed class ChartCommandSourceTests
 {
 
     [Fact]
-    public void Chart3DViewCommand_IsRegisteredOnTheFormatTabAndUsesUndoableCoreCommand()
+    public void Chart3DViewCommand_OpensTheFormatAreaPaneWithUndoableViewSettings()
     {
         var source = ReadHostSourceFile("MainWindow.ChartCommands.cs");
+        var pane = ReadHostSourceFile("MainWindow.ChartFormatPane.cs");
         var ribbonDefinition = DialogSourceTestSupport.ReadRibbonDefinitionSource("FreeXRibbonDefinition.cs");
         var handlerMap = DialogSourceTestSupport.ReadHostSourceFile("Ribbon", "FreeXRibbonHandlerMap.g.cs");
 
         ribbonDefinition.Should().Contain("FreeXRibbonCommandIds.ChartFormat3DView");
         handlerMap.Should().Contain("FreeXRibbonCommandIds.ChartFormat3DView");
         source.Should().Contain("private void Chart3DViewBtn_Click(object sender, RoutedEventArgs e)");
-        source.Should().Contain("Chart3DViewPlanner.BuildCommand(_currentSheetId, chart, dialog.Result)");
+        source.Should().Contain("ShowChartFormatPane(chart, ChartElementRef.ChartArea)");
+        pane.Should().Contain("ChartFormatPanePlanner.PlanThreeDView(chart, model.Element, row.Id, value)");
+        pane.Should().Contain("Chart3DViewPlanner.BuildCommand(_currentSheetId, chart, view)");
         source.Should().Contain("ChartWorkflowCommandCatalog.Format3DView");
     }
 

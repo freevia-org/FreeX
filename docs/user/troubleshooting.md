@@ -293,7 +293,7 @@ These are documented product decisions, not bugs. They will not be fixed unless 
 | **No Microsoft 365 cloud sync or co-authoring** | Requires Microsoft identity, OneDrive/SharePoint infrastructure, and real-time conflict resolution. |
 | **No external linked-data types** (Stocks, Geography) | Requires live Microsoft data service connectivity. |
 | **Filled Map charts are not authorable** | Map charts are recognized as deferred scope and preserved when possible; they are not yet modeled for FreeX authoring/rendering. |
-| **3-D chart view settings need manual tuning** | 3-D column, bar, and surface charts use saved rotation, height, depth, right-angle axes, and perspective settings. Use Chart Format > Format 3-D View to edit these values; rotation is numeric rather than an interactive drag control. |
+| **3-D chart view settings need manual tuning** | 3-D column, bar, and surface charts use saved rotation, height, depth, right-angle axes, and perspective settings. Use Chart Format > Format 3-D View to open the Chart Area pane's 3-D Rotation settings. |
 | **Theme-color effects are partial** | Full OOXML theme-effect chains (reflection, bevel, 3D, etc.) are not interpreted; base theme colors plus bounded non-chart theme outer-shadow, inner-shadow, glow, and soft-edge defaults are applied. |
 | **Advanced multi-window workbook view** | New Window, Switch Windows, Hide/Unhide, View Side by Side, Synchronous Scrolling, and Reset Window Position are registry-backed. Arrange All stores the workbook arrangement choice; automatic tiling for every Arrange All layout remains partial. |
 | **OLE embedded objects are not interactive** | Embedded Word documents, images, or other OLE objects are preserved as package bytes but not rendered or editable. |

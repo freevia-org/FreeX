@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -344,84 +345,21 @@ public sealed partial class MainWindow
         ApplyChartLayout(command, chart, ChartStockFormatPlanner.Plan(edited));
     }
 
-    private async Task ShowChart3DViewDialog()
+    private Task ShowChart3DViewPane()
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
-            return;
+            return Task.CompletedTask;
         var command = ChartWorkflowCommandCatalog.Format3DView;
         if (!TryGetSelectedChart(command, out var chart))
-            return;
+            return Task.CompletedTask;
         if (!ChartWorkflowCommandCatalog.CanOpenDialog(chart, command))
         {
             RefreshUnsupportedChartWorkflow(command);
-            return;
+            return Task.CompletedTask;
         }
 
-        var result = await ShowChart3DViewDialogAsync(Chart3DViewPlanner.Read(chart));
-        if (result is not { } edited || !TryGetSelectedChart(command, out chart))
-            return;
-
-        var commandResult = _session.ExecuteReviewCommand(Chart3DViewPlanner.BuildCommand(_session.ActiveSheet.Id, chart, edited));
-        RefreshShell(ChartWorkflowCommandCatalog
-            .DescribeCommandResult(commandResult.Success, ChartWorkflowCaption(command), commandResult.ErrorMessage)
-            .Resolve(UiText.Get, UiText.Format));
-    }
-
-    private async Task<Chart3DViewInput?> ShowChart3DViewDialogAsync(Chart3DViewInput current)
-    {
-        var rotationXBox = CreateChartTextBox(current.RotationX.ToString(CultureInfo.InvariantCulture), 260);
-        var rotationYBox = CreateChartTextBox(current.RotationY.ToString(CultureInfo.InvariantCulture), 260);
-        var heightBox = CreateChartTextBox(current.HeightPercent.ToString(CultureInfo.InvariantCulture), 260);
-        var depthBox = CreateChartTextBox(current.DepthPercent.ToString(CultureInfo.InvariantCulture), 260);
-        var perspectiveBox = CreateChartTextBox(current.Perspective.ToString(CultureInfo.InvariantCulture), 260);
-        var rightAngleAxesBox = new CheckBox { Content = UiText.Get("Chart3DView_RightAngleAxes"), IsChecked = current.RightAngleAxes };
-        ApplyTypeFormatDescriptorAutomation(rotationXBox, "Chart3DView_RotationX", "Chart3DViewRotationXBox");
-        ApplyTypeFormatDescriptorAutomation(rotationYBox, "Chart3DView_RotationY", "Chart3DViewRotationYBox");
-        ApplyTypeFormatDescriptorAutomation(heightBox, "Chart3DView_Height", "Chart3DViewHeightBox");
-        ApplyTypeFormatDescriptorAutomation(depthBox, "Chart3DView_Depth", "Chart3DViewDepthBox");
-        ApplyTypeFormatDescriptorAutomation(rightAngleAxesBox, "Chart3DView_RightAngleAxes", "Chart3DViewRightAngleAxesCheckBox");
-        ApplyTypeFormatDescriptorAutomation(perspectiveBox, "Chart3DView_Perspective", "Chart3DViewPerspectiveBox");
-
-        var dialog = NewChartDialog(UiText.Get(Chart3DViewPlanner.TitleResourceKey), "Chart3DViewDialog", rotationXBox);
-        var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("Chart3DView");
-        okButton.Click += (_, _) =>
-        {
-            if (!Chart3DViewPlanner.TryParse(
-                    rotationXBox.Text ?? string.Empty,
-                    rotationYBox.Text ?? string.Empty,
-                    heightBox.Text ?? string.Empty,
-                    depthBox.Text ?? string.Empty,
-                    rightAngleAxesBox.IsChecked == true,
-                    perspectiveBox.Text ?? string.Empty,
-                    out var input,
-                    out var errorKey))
-            {
-                RefreshShell(UiText.Get(errorKey!));
-                return;
-            }
-            dialog.Close((Chart3DViewInput?)input);
-        };
-        cancelButton.Click += (_, _) => dialog.Close((Chart3DViewInput?)null);
-
-        HostTypeFormatDialogContent(
-            dialog,
-            390,
-            "Chart3DView_OptionsGroup",
-            "Chart3DView_HelpText",
-            new StackPanel
-            {
-                Children =
-                {
-                    TypeFormatDescriptorLabel("Chart3DView_RotationX"), rotationXBox,
-                    TypeFormatDescriptorLabel("Chart3DView_RotationY"), rotationYBox,
-                    TypeFormatDescriptorLabel("Chart3DView_Height"), heightBox,
-                    TypeFormatDescriptorLabel("Chart3DView_Depth"), depthBox,
-                    rightAngleAxesBox,
-                    TypeFormatDescriptorLabel("Chart3DView_Perspective"), perspectiveBox,
-                },
-            },
-            buttonRow);
-        return await dialog.ShowDialog<Chart3DViewInput?>(this);
+        ShowChartFormatPane(chart, ChartElementRef.ChartArea);
+        return Task.CompletedTask;
     }
 
     private async Task<ChartStockFormatInput?> ShowChartStockFormatDialogAsync(ChartStockFormatInput current)

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -12,8 +13,8 @@ namespace FreeX.App.Host;
 /// column at the right of the grid that lists the options of the selected chart element. What it lists
 /// and how an edit becomes a command both come from the shared <see cref="ChartFormatPanePlanner"/>
 /// (the same planner the Avalonia host uses); this partial only builds the controls and executes the
-/// resulting <see cref="SetChartLayoutCommand"/> (one undo step per edit). "More Options" opens the
-/// existing full dialog for anything the pane does not list.
+/// resulting <see cref="SetChartLayoutCommand"/> or <see cref="SetChart3DViewCommand"/> (one undo step per edit).
+/// "More Options" opens the existing full dialog for anything the pane does not list.
 /// </summary>
 public partial class MainWindow
 {
@@ -27,6 +28,13 @@ public partial class MainWindow
     {
         if (GetSelectedChartOnCurrentSheet() is not { } chart)
             return;
+
+        ShowChartFormatPane(chart, element);
+    }
+
+    internal void ShowChartFormatPane(ChartModel chart, ChartElementRef element)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
 
         if (IsCommentsPaneOpen)
             CloseCommentsPane(restoreGridFocus: false);
@@ -108,6 +116,23 @@ public partial class MainWindow
         var label = UiText.Get(row.LabelKey);
         void Apply(string value)
         {
+            if (ChartFormatPanePlanner.IsThreeDViewRow(row.Id))
+            {
+                if (ChartFormatPanePlanner.PlanThreeDView(chart, model.Element, row.Id, value) is not { } view)
+                {
+                    RebuildChartFormatPane(chart);
+                    return;
+                }
+
+                if (TryExecuteCommand(Chart3DViewPlanner.BuildCommand(_currentSheetId, chart, view), label)
+                    && IsChartFormatPaneOpen)
+                {
+                    RebuildChartFormatPane(chart);
+                }
+
+                return;
+            }
+
             if (ChartFormatPanePlanner.Plan(chart, model.Element, row.Id, value) is not { } options)
             {
                 RebuildChartFormatPane(chart);
@@ -121,6 +146,14 @@ public partial class MainWindow
         var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 4) };
         switch (row.Kind)
         {
+            case ChartFormatRowKind.Section:
+                panel.Children.Add(new TextBlock
+                {
+                    Text = label,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 10, 0, 2),
+                });
+                break;
             case ChartFormatRowKind.Toggle:
             {
                 var box = new CheckBox { Content = label, IsChecked = row.Value == "true" };

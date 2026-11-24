@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -505,7 +506,6 @@ public partial class MainWindow
     private void Chart3DViewBtn_Click(object sender, RoutedEventArgs e)
     {
         var command = ChartWorkflowCommandCatalog.Format3DView;
-        var caption = ChartWorkflowCaption(command);
         if (!TryGetFirstChartForDialog(command, out var chart))
             return;
 
@@ -515,13 +515,7 @@ public partial class MainWindow
             return;
         }
 
-        var dialog = new Chart3DViewDialog(chart) { Owner = this };
-        if (dialog.ShowDialog() != true)
-            return;
-
-        TryExecuteCommand(
-            Chart3DViewPlanner.BuildCommand(_currentSheetId, chart, dialog.Result),
-            caption);
+        ShowChartFormatPane(chart, ChartElementRef.ChartArea);
     }
 
     private void ChartDataLabelsBtn_Click(object sender, RoutedEventArgs e)

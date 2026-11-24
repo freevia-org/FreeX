@@ -5,16 +5,18 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class AvaloniaChartFormatDialogSourceTests
 {
     [Fact]
-    public void ThreeDViewDialog_IsAvailableForSupportedChartsAndUsesSharedCommand()
+    public void ThreeDViewCommand_OpensTheFormatAreaPaneForSupportedCharts()
     {
         var contextual = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ContextualTabs.cs"));
-        var dialogs = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartTypeFormatDialogs.cs"));
+        var routing = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartTypeFormatDialogs.cs"));
+        var pane = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "Charts", "MainWindow.ChartFormatPane.cs"));
         var workflow = File.ReadAllText(RepoFile("src", "FreeX.App.Presentation", "Charts", "Editing", "ChartWorkflowCommandCatalog.cs"));
 
-        contextual.Should().Contain("[FreeXRibbonCommandIds.ChartFormat3DView] = () => RunGuarded(ShowChart3DViewDialog)");
-        dialogs.Should().Contain("ChartWorkflowCommandCatalog.Format3DView");
-        dialogs.Should().Contain("Chart3DViewPlanner.BuildCommand(_session.ActiveSheet.Id, chart, edited)");
-        dialogs.Should().Contain("Chart3DView_RightAngleAxes");
+        contextual.Should().Contain("[FreeXRibbonCommandIds.ChartFormat3DView] = () => RunGuarded(ShowChart3DViewPane)");
+        routing.Should().Contain("private Task ShowChart3DViewPane()");
+        routing.Should().Contain("ShowChartFormatPane(chart, ChartElementRef.ChartArea)");
+        pane.Should().Contain("ChartFormatPanePlanner.PlanThreeDView(chart, model.Element, row.Id, value)");
+        pane.Should().Contain("Chart3DViewPlanner.BuildCommand(_session.ActiveSheet.Id, chart, view)");
         workflow.Should().Contain("ChartWorkflowCommandId.Format3DView => Chart3DViewPlanner.Supports(chart)");
     }
 
