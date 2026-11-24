@@ -536,7 +536,7 @@ internal static partial class XlsxChartXmlWriter
             return position is "bestFit" or "inBase" ? "ctr" : position;
 
         var hasNoValidPosition = chartType is ChartType.Area or ChartType.ThreeDArea
-            or ChartType.Radar or ChartType.Surface or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe or ChartType.Stock;
+            or ChartType.Radar or ChartType.Surface or ChartType.SurfaceWireframe or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe or ChartType.Stock;
         if (hasNoValidPosition)
             return null;
 

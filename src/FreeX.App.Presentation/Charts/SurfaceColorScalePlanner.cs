@@ -1,9 +1,10 @@
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
+using System.Globalization;
 
 namespace FreeX.App.Presentation.Charts;
 
-/// <summary>Shared Excel-style value bands and colors for 3-D surface charts.</summary>
+/// <summary>Shared Excel-style value bands and colors for surface charts.</summary>
 public static class SurfaceColorScalePlanner
 {
     // The Office theme surface palette, sampled from a default Excel 3-D Surface chart rendered on
@@ -30,7 +31,9 @@ public static class SurfaceColorScalePlanner
     public static double GetBandStep(AxisScale scale)
     {
         ArgumentNullException.ThrowIfNull(scale);
-        return (scale.Maximum - scale.Minimum) / DefaultPalette.Length;
+        return double.IsFinite(scale.MajorStep) && scale.MajorStep > 0
+            ? scale.MajorStep
+            : (scale.Maximum - scale.Minimum) / DefaultPalette.Length;
     }
 
     public static IReadOnlyList<SurfaceColorBand> BuildBands(
@@ -42,7 +45,7 @@ public static class SurfaceColorScalePlanner
         if (!double.IsFinite(minimum) || !double.IsFinite(maximum) || maximum <= minimum)
         {
             var color = DefaultPalette[0];
-            return [new SurfaceColorBand(minimum, maximum, color, Format(minimum, chart))];
+            return [new SurfaceColorBand(minimum, maximum, color, Format(minimum, chart)) { BandIndex = 0 }];
         }
 
         if (!double.IsFinite(step) || step <= 0)
@@ -63,10 +66,29 @@ public static class SurfaceColorScalePlanner
                 lower,
                 upper,
                 DefaultPalette[index % DefaultPalette.Length],
-                $"{Format(lower, chart)}-{Format(upper, chart)}");
+                $"{Format(lower, chart)}-{Format(upper, chart)}") { BandIndex = index };
+        }
+
+        if (chart?.SurfaceBandFormats is { Count: > 0 })
+        {
+            foreach (var customBand in chart.SurfaceBandFormats)
+            {
+                if (customBand.BandIndex >= 0 && customBand.BandIndex < bands.Length)
+                {
+                    var fill = customBand.Format.FillColor;
+                    if (fill is not null)
+                        bands[customBand.BandIndex] = bands[customBand.BandIndex] with { Color = fill.Value };
+                }
+            }
         }
 
         return bands;
+    }
+
+    public static CellColor ResolveBandColor(int bandIndex, CellColor fallback, ChartModel chart, WorkbookTheme theme)
+    {
+        var format = chart.SurfaceBandFormats.FirstOrDefault(candidate => candidate.BandIndex == bandIndex)?.Format;
+        return format?.FillThemeColor?.Resolve(theme) ?? format?.FillColor ?? fallback;
     }
 
     public static int GetBandIndex(double value, IReadOnlyList<SurfaceColorBand> bands)
@@ -114,7 +136,8 @@ internal static class SurfaceColorLegendLayoutBuilder
     public static SurfaceColorLegendLayout Build(
         ChartLayoutRequest request,
         IReadOnlyList<SurfaceColorBand> bands,
-        ref PlotRect plot)
+        ref PlotRect plot,
+        bool wireframe = false)
     {
         var chart = request.Chart;
         if (!chart.ShowLegend || chart.LegendPosition == ChartLegendPosition.None || bands.Count == 0)
@@ -129,6 +152,7 @@ internal static class SurfaceColorLegendLayoutBuilder
             })
             .ToArray();
         var entryHeight = Math.Max(SwatchSize, measured.Max(entry => entry.Height));
+        var swatchHeight = wireframe ? 2 : SwatchSize;
         var vertical = chart.LegendPosition is ChartLegendPosition.Left or ChartLegendPosition.Right or ChartLegendPosition.TopRight;
         if (vertical)
         {
@@ -154,7 +178,7 @@ internal static class SurfaceColorLegendLayoutBuilder
             for (var index = 0; index < measured.Length; index++)
             {
                 var item = measured[index];
-                var swatch = new LayoutRect(bounds.X + Padding, y + (entryHeight - SwatchSize) / 2, SwatchSize, SwatchSize);
+                var swatch = new LayoutRect(bounds.X + Padding, y + (entryHeight - swatchHeight) / 2, SwatchSize, swatchHeight);
                 var label = new LayoutRect(swatch.Right + SwatchLabelGap, y + (entryHeight - item.Height) / 2, item.Width, item.Height);
                 entries[index] = new SurfaceColorLegendEntry(item.Band, swatch, label);
                 y += entryHeight + EntrySpacing;
@@ -209,7 +233,7 @@ internal static class SurfaceColorLegendLayoutBuilder
             foreach (var index in row)
             {
                 var item = measured[index];
-                var swatch = new LayoutRect(x, rowY + (entryHeight - SwatchSize) / 2, SwatchSize, SwatchSize);
+                var swatch = new LayoutRect(x, rowY + (entryHeight - swatchHeight) / 2, SwatchSize, swatchHeight);
                 var label = new LayoutRect(swatch.Right + SwatchLabelGap, rowY + (entryHeight - item.Height) / 2, item.Width, item.Height);
                 horizontalEntries[index] = new SurfaceColorLegendEntry(item.Band, swatch, label);
                 x = label.Right + EntrySpacing;

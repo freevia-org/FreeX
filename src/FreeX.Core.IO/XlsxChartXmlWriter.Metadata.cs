@@ -158,6 +158,73 @@ internal static partial class XlsxChartXmlWriter
             : new XElement(chartNs + elementName, shapeProperties);
     }
 
+    private static XElement? ToChartSurfaceBandFormatsXml(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
+    {
+        if (chart.SurfaceBandFormats.Count == 0)
+            return null;
+
+        var bands = chart.SurfaceBandFormats
+            .Where(band => band.BandIndex is >= 0 and < 64 && band.Format is not null)
+            .GroupBy(band => band.BandIndex)
+            .Select(group => group.Last())
+            .OrderBy(band => band.BandIndex)
+            .Select(band =>
+            {
+                var format = band.Format;
+                var shapeProperties = ToChartSurfaceShapeProperties(
+                    chartNs,
+                    drawingNs,
+                    band.RawShapePropertiesXml,
+                    format.FillThemeColor,
+                    format.FillColor,
+                    format.BorderThemeColor,
+                    format.BorderColor,
+                    format.BorderThickness);
+                return shapeProperties is null
+                    ? null
+                    : new XElement(chartNs + "bandFmt",
+                        new XElement(chartNs + "idx", new XAttribute("val", band.BandIndex)),
+                        shapeProperties);
+            })
+            .Where(element => element is not null)
+            .ToArray();
+        return bands.Length == 0 ? null : new XElement(chartNs + "bandFmts", bands);
+    }
+
+    private static XElement? ToChartSurfaceShapeProperties(
+        XNamespace chartNs,
+        XNamespace drawingNs,
+        string? rawShapePropertiesXml,
+        WorkbookThemeColorReference? fillThemeColor,
+        CellColor? fillColor,
+        WorkbookThemeColorReference? borderThemeColor,
+        CellColor? borderColor,
+        double? borderThickness)
+    {
+        if (!string.IsNullOrWhiteSpace(rawShapePropertiesXml))
+        {
+            try
+            {
+                var raw = XElement.Parse(rawShapePropertiesXml, LoadOptions.PreserveWhitespace);
+                if (raw.Name == drawingNs + "spPr")
+                    return raw;
+            }
+            catch (System.Xml.XmlException)
+            {
+                // Invalid raw metadata falls back to the structured format rather than breaking save.
+            }
+        }
+
+        return ToShapeProperties(
+            chartNs,
+            drawingNs,
+            fillThemeColor,
+            fillColor,
+            borderThemeColor,
+            borderColor,
+            borderThickness);
+    }
+
     private static XElement? ToExcelNativeDefault3DSurfaceFormatXml(
         ChartType chartType,
         XNamespace chartNs,

@@ -2064,7 +2064,8 @@ public sealed class AvaloniaChartRenderer
             {
                 Width = entry.SwatchRect.Width,
                 Height = entry.SwatchRect.Height,
-                Fill = SolidBrush(entry.Band.Color),
+                Fill = SolidBrush(SurfaceColorScalePlanner.ResolveBandColor(
+                    entry.Band.BandIndex, entry.Band.Color, _chart, _theme)),
                 Stroke = null,
             };
             Canvas.SetLeft(swatch, entry.SwatchRect.Left);
@@ -2086,14 +2087,15 @@ public sealed class AvaloniaChartRenderer
         }
     }
 
-    private static void RenderSurfaceCells(Canvas canvas, SeriesLayout series, LayoutRect plotArea)
+    private void RenderSurfaceCells(Canvas canvas, SeriesLayout series, LayoutRect plotArea)
     {
         foreach (var facet in series.SurfaceFacets)
         {
             var vertices = facet.Vertices;
             var polygon = new AvaloniaPolygon
             {
-                Fill = SolidBrush(facet.FillColor),
+                Fill = SolidBrush(SurfaceColorScalePlanner.ResolveBandColor(
+                    facet.ColorBandIndex, facet.FillColor, _chart, _theme)),
                 Stroke = null,
                 Points = new Points(vertices.Select(point =>
                     new AvaloniaPoint(
@@ -2103,7 +2105,7 @@ public sealed class AvaloniaChartRenderer
             canvas.Children.Add(polygon);
         }
 
-        foreach (var cell in series.SurfaceCells)
+        foreach (var cell in series.SurfaceFacets.Count == 0 ? series.SurfaceCells : [])
         {
             if (cell.Rect.Width <= 0 || cell.Rect.Height <= 0)
                 continue;
@@ -2118,6 +2120,18 @@ public sealed class AvaloniaChartRenderer
             Canvas.SetLeft(rect, cell.Rect.Left);
             Canvas.SetTop(rect, cell.Rect.Top);
             canvas.Children.Add(rect);
+        }
+
+        foreach (var segment in series.SurfaceContourLines)
+        {
+            canvas.Children.Add(new Line
+            {
+                StartPoint = new AvaloniaPoint(plotArea.Left + segment.Start.X * plotArea.Width, plotArea.Top + segment.Start.Y * plotArea.Height),
+                EndPoint = new AvaloniaPoint(plotArea.Left + segment.End.X * plotArea.Width, plotArea.Top + segment.End.Y * plotArea.Height),
+                Stroke = SolidBrush(SurfaceColorScalePlanner.ResolveBandColor(
+                    segment.ColorBandIndex, new CellColor(64, 64, 64), _chart, _theme)),
+                StrokeThickness = 1,
+            });
         }
 
         AddSurfaceLines(canvas, series.SurfaceWireframeLines, plotArea, AxisBrush, 1);

@@ -163,6 +163,21 @@ public sealed partial class NativeJsonAdapter
         SanitizeChartSurfaceFormat(chart.FloorFormat);
         SanitizeChartSurfaceFormat(chart.SideWallFormat);
         SanitizeChartSurfaceFormat(chart.BackWallFormat);
+        foreach (var band in chart.SurfaceBandFormats)
+        {
+            SanitizeChartSurfaceFormat(band.Format);
+            if (band.RawShapePropertiesXml is { Length: > 65_536 })
+                band.RawShapePropertiesXml = null;
+        }
+        chart.SurfaceBandFormats = chart.SurfaceBandFormats
+            .Where(format => format is not null && format.BandIndex >= 0 && format.BandIndex < 64 && format.Format is not null)
+            .GroupBy(format => format.BandIndex)
+            .Select(group => group.Last())
+            .Where(format => format.Format.FillColor is not null ||
+                format.Format.FillThemeColor is not null ||
+                format.RawShapePropertiesXml is not null)
+            .OrderBy(format => format.BandIndex)
+            .ToList();
         ChartTrendlineSupportPolicy.NormalizeUnsupported(
             chart,
             UnsupportedChartTrendlineState.LabelFormatting |

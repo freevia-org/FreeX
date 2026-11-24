@@ -91,7 +91,7 @@ internal static partial class XlsxChartXmlWriter
         chartType is not ChartType.Pie and not ChartType.ThreeDPie and not ChartType.Doughnut;
 
     private static bool UsesSeriesAxis(ChartType chartType) =>
-        chartType is ChartType.Surface
+        chartType is ChartType.Surface or ChartType.SurfaceWireframe
             or ChartType.ThreeDSurface
             or ChartType.ThreeDSurfaceWireframe
             or ChartType.ThreeDLine
@@ -260,11 +260,16 @@ internal static partial class XlsxChartXmlWriter
                 new XElement(chartNs + "radarStyle", new XAttribute("val", chart.RadarFilled == true ? "filled" : "marker")),
                 BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries, forceLineShapeProperties: true)),
             ChartType.Stock => CreateStockPlotChart(chart, workbook, sheet, chartNs, drawingNs, includeSeries),
-            ChartType.Surface => new XElement(chartNs + "surfaceChart",
-                BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries)),
+            ChartType.Surface or ChartType.SurfaceWireframe => new XElement(chartNs + "surfaceChart",
+                chart.Type == ChartType.SurfaceWireframe
+                    ? new XElement(chartNs + "wireframe", new XAttribute("val", "1"))
+                    : null,
+                BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries),
+                ToChartSurfaceBandFormatsXml(chart, chartNs, drawingNs)),
             ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe => new XElement(chartNs + "surface3DChart",
                 new XElement(chartNs + "wireframe", new XAttribute("val", chart.Type == ChartType.ThreeDSurfaceWireframe ? "1" : "0")),
-                BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries)),
+                BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries),
+                ToChartSurfaceBandFormatsXml(chart, chartNs, drawingNs)),
             ChartType.Area or ChartType.StackedArea or ChartType.PercentStackedArea => new XElement(chartNs + "areaChart",
                 new XElement(chartNs + "grouping", new XAttribute("val", ToXlsxAreaGrouping(chart.Type))),
                 BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries)),

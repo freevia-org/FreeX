@@ -127,7 +127,8 @@ public static class SurfaceMeshPlanner
                     points[^1],
                     band.Color,
                     depth,
-                    points));
+                    points,
+                    bandIndex));
             }
         }
 

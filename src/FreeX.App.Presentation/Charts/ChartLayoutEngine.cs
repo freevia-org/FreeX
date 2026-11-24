@@ -113,6 +113,7 @@ public static class ChartLayoutEngine
             or ChartType.Treemap
             or ChartType.Sunburst
             or ChartType.Surface
+            or ChartType.SurfaceWireframe
             or ChartType.ThreeDSurface
             or ChartType.ThreeDSurfaceWireframe;
 
@@ -193,7 +194,7 @@ public static class ChartLayoutEngine
             ChartType.BoxAndWhisker => LayoutBoxAndWhisker(request),
             ChartType.Treemap => LayoutTreemap(request),
             ChartType.Sunburst => LayoutSunburst(request),
-            ChartType.Surface or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe => LayoutSurface(request),
+            ChartType.Surface or ChartType.SurfaceWireframe or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe => LayoutSurface(request),
             _ => LayoutColumnLineArea(request),
         };
     }
@@ -3159,25 +3160,14 @@ public static class ChartLayoutEngine
 
     // ---- Surface / heatmap ---------------------------------------------------------------
 
-    // Surface: 2D heatmap grid. Rows = series, columns = categories. Each cell is a rect
-    // colored by its z-value mapped through a blue (min) → yellow (max) gradient, matching
-    // the shell renderer GetSurfaceCellColor logic (ChartRenderer.Surface.cs R:68→255 G:114→192 B:196→0).
+    // Surface: 2D contour map with interpolated color bands. Rows = series, columns = categories.
     private static ChartLayout LayoutSurface(ChartLayoutRequest request)
     {
         var chart = request.Chart;
-        var isWireframe = chart.Type == ChartType.ThreeDSurfaceWireframe;
+        var isWireframe = chart.Type is ChartType.SurfaceWireframe or ChartType.ThreeDSurfaceWireframe;
         var isThreeDimensional = chart.Type is ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe;
-        PlotRect plot;
-        LegendLayout legend;
-        if (isThreeDimensional)
-        {
-            plot = request.PlotArea;
-            legend = LegendLayout.None;
-        }
-        else
-        {
-            legend = LegendLayoutBuilder.Build(request, out plot);
-        }
+        PlotRect plot = request.PlotArea;
+        var legend = LegendLayout.None;
 
         var seriesCount   = request.Series.Count;
         var categoryCount = request.Categories.Count;
@@ -3212,7 +3202,7 @@ public static class ChartLayoutEngine
 
         if (rawCells.Count == 0)
             minValue = maxValue = 0;
-        else if (isThreeDimensional && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+        else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
                  rawCells.Count < request.Series.Sum(series => series.Values.Count))
         {
             minValue = Math.Min(minValue, 0);
@@ -3230,15 +3220,23 @@ public static class ChartLayoutEngine
         var cellH = plotRect.Height / seriesCount;
 
         var surfaceCells = new List<SurfaceCell>(rawCells.Count);
+        IReadOnlyList<SurfaceFacet> contourBands = [];
+        IReadOnlyList<SurfaceLineSegment> contourLines = [];
         if (!isThreeDimensional)
         {
-            foreach (var (si, ci, value) in rawCells)
+            var contourData = request.Series.Select(series => (IReadOnlyList<double?>)series.Values).ToArray();
+            var contour = ContourSurfacePlanner.Build(contourData, chart);
+            contourBands = contour.Bands;
+            contourLines = contour.Lines;
+            if (!isWireframe)
             {
-                var left = plotRect.Left + ci * cellW;
-                var top  = plotRect.Top  + si * cellH;
-                var rect = new LayoutRect(left, top, cellW, cellH);
-                var fill = GetSurfaceCellColor(value, minValue, maxValue);
-                surfaceCells.Add(new SurfaceCell(si, ci, value, rect, fill));
+                foreach (var (si, ci, value) in rawCells)
+                {
+                    var left = plotRect.Left + ci * cellW;
+                    var top  = plotRect.Top  + si * cellH;
+                    var rect = new LayoutRect(left, top, cellW, cellH);
+                    surfaceCells.Add(new SurfaceCell(si, ci, value, rect, GetSurfaceCellColor(value, minValue, maxValue)));
+                }
             }
         }
 
@@ -3254,6 +3252,16 @@ public static class ChartLayoutEngine
                 cellW = plotRect.Width / categoryCount;
                 cellH = plotRect.Height / seriesCount;
             }
+        }
+        else
+        {
+            var valueScale = SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart);
+            var bands = SurfaceColorScalePlanner.BuildBands(valueScale, chart);
+            surfaceColorLegend = SurfaceColorLegendLayoutBuilder.Build(request, bands, ref plot, wireframe: isWireframe);
+            surfaceColorLegend = SurfaceColorLegendLayoutBuilder.ApplyManualLayout(request, surfaceColorLegend, ref plot);
+            plotRect = plot.ToRect();
+            cellW = plotRect.Width / categoryCount;
+            cellH = plotRect.Height / seriesCount;
         }
 
         var matrix = isThreeDimensional
@@ -3273,7 +3281,7 @@ public static class ChartLayoutEngine
                 SurfaceColorScalePlanner.GetBandStep(surfaceValueAxisScale),
                 chart)
             : [];
-        IReadOnlyList<SurfaceLineSegment> surfaceWireframeLines = isWireframe
+        IReadOnlyList<SurfaceLineSegment> surfaceWireframeLines = isThreeDimensional && isWireframe
             ? SurfaceMeshPlanner.BuildWireframeLines(
                 matrix,
                 chart.BlankDisplayMode,
@@ -3378,7 +3386,8 @@ public static class ChartLayoutEngine
             SeriesIndex = 0,
             Kind = SeriesGeometryKind.SurfaceCells,
             SurfaceCells = surfaceCells,
-            SurfaceFacets = surfaceFacets,
+            SurfaceFacets = isThreeDimensional ? surfaceFacets : isWireframe ? [] : contourBands,
+            SurfaceContourLines = !isThreeDimensional && isWireframe ? contourLines : [],
             SurfaceWireframeLines = surfaceWireframeLines,
         };
 

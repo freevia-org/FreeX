@@ -42,6 +42,7 @@ public sealed partial class NativeJsonAdapter
         FloorFormat = FromChartSurfaceFormat(chart.FloorFormat),
         SideWallFormat = FromChartSurfaceFormat(chart.SideWallFormat),
         BackWallFormat = FromChartSurfaceFormat(chart.BackWallFormat),
+        SurfaceBandFormats = NonNullChartList(chart.SurfaceBandFormats),
         ShowPivotChartFieldButtons = chart.ShowPivotChartFieldButtons,
         ShowPivotChartReportFilterButtons = chart.ShowPivotChartReportFilterButtons,
         ShowPivotChartAxisFieldButtons = chart.ShowPivotChartAxisFieldButtons,

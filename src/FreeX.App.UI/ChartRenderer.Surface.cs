@@ -62,7 +62,7 @@ public static partial class ChartRenderer
 
         if (surfaceValues.Count == 0)
             minValue = maxValue = 0;
-        else if ((chart.Type is ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe) && chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
+        else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero &&
                  surfaceValues.Count < surfaceValueCapacity)
         {
             minValue = Math.Min(minValue, 0);
@@ -78,27 +78,86 @@ public static partial class ChartRenderer
                 .ToArray();
             AddThreeDSurfaceMesh(model, chart, meshRows, categories, seriesNames, minValue, maxValue, theme);
             if (chart.Type == ChartType.ThreeDSurface)
-                AddThreeDSurfaceColorLegend(model, chart, valueScale: SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart));
+                AddThreeDSurfaceColorLegend(model, chart, theme, valueScale: SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart));
             return model;
         }
 
-        var surfaceSeries = new RectangleBarSeries { Title = chart.Title ?? "Surface" };
-        ApplyRectangleBarFormat(surfaceSeries, GetSeriesFormat(chart, 0), theme);
-
-        foreach (var (categoryIndex, seriesIndex, value) in surfaceValues)
+        var contour = ContourSurfacePlanner.Build(valuesBySeries, chart);
+        if (chart.Type == ChartType.SurfaceWireframe)
         {
-            surfaceSeries.Items.Add(new RectangleBarItem(
-                categoryIndex - 0.45,
-                seriesIndex - 0.45,
-                categoryIndex + 0.45,
-                seriesIndex + 0.45)
+            foreach (var segment in contour.Lines)
             {
-                Color = ToOxyColor(ChartRenderPolicyPlanner.ResolveSurfaceCellColor(value, minValue, maxValue))
-                    ?? OxyColors.Transparent
-            });
+                var line = new OxyPlot.Annotations.PolylineAnnotation
+                {
+                    Color = ToOxyColor(SurfaceColorScalePlanner.ResolveBandColor(
+                        segment.ColorBandIndex, new CellColor(64, 64, 64), chart, theme)) ?? OxyColors.Black,
+                    StrokeThickness = 1,
+                    Layer = OxyPlot.Annotations.AnnotationLayer.AboveSeries,
+                };
+                line.Points.Add(new DataPoint(segment.Start.X * (categoryCount - 1), segment.Start.Y * (seriesCount - 1)));
+                line.Points.Add(new DataPoint(segment.End.X * (categoryCount - 1), segment.End.Y * (seriesCount - 1)));
+                model.Annotations.Add(line);
+            }
         }
-
-        model.Series.Add(surfaceSeries);
+        else if (contour.Bands.Count > 0)
+        {
+            foreach (var facet in contour.Bands)
+            {
+                var polygon = new OxyPlot.Annotations.PolygonAnnotation
+                {
+                    Fill = ToOxyColor(SurfaceColorScalePlanner.ResolveBandColor(
+                        facet.ColorBandIndex, facet.FillColor, chart, theme)) ?? OxyColors.Transparent,
+                    Stroke = OxyColors.Transparent,
+                    Layer = OxyPlot.Annotations.AnnotationLayer.BelowSeries,
+                };
+                foreach (var point in facet.Vertices)
+                    polygon.Points.Add(new DataPoint(point.X * (categoryCount - 1), point.Y * (seriesCount - 1)));
+                model.Annotations.Add(polygon);
+            }
+        }
+        else if (chart.Type == ChartType.Surface)
+        {
+            var surfaceSeries = new RectangleBarSeries { Title = chart.Title ?? "Surface" };
+            ApplyRectangleBarFormat(surfaceSeries, GetSeriesFormat(chart, 0), theme);
+            foreach (var (categoryIndex, seriesIndex, value) in surfaceValues)
+                surfaceSeries.Items.Add(new RectangleBarItem(categoryIndex - 0.45, seriesIndex - 0.45,
+                    categoryIndex + 0.45, seriesIndex + 0.45)
+                {
+                    Color = ToOxyColor(ChartRenderPolicyPlanner.ResolveSurfaceCellColor(value, minValue, maxValue)) ?? OxyColors.Transparent
+                });
+            model.Series.Add(surfaceSeries);
+        }
+        if (contour.Bands.Count > 0 && chart.ShowLegend && chart.LegendPosition != ChartLegendPosition.None)
+        {
+            var valueScale = SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart);
+            foreach (var band in SurfaceColorScalePlanner.BuildBands(valueScale, chart).Reverse())
+            {
+                var color = ToOxyColor(SurfaceColorScalePlanner.ResolveBandColor(
+                    band.BandIndex, band.Color, chart, theme)) ?? OxyColors.Transparent;
+                if (chart.Type == ChartType.SurfaceWireframe)
+                {
+                    model.Series.Add(new LineSeries
+                    {
+                        Title = band.Label,
+                        Color = color,
+                        StrokeThickness = 1.5,
+                        Points = { new DataPoint(0, 0), new DataPoint(0, 0) },
+                    });
+                }
+                else
+                {
+                    model.Series.Add(new ScatterSeries
+                    {
+                        Title = band.Label,
+                        MarkerType = MarkerType.Square,
+                        MarkerSize = 6,
+                        MarkerFill = color,
+                        MarkerStroke = OxyColors.Transparent,
+                        MarkerStrokeThickness = 0,
+                    });
+                }
+            }
+        }
         return model;
     }
 
@@ -226,7 +285,8 @@ public static partial class ChartRenderer
                          SurfaceColorScalePlanner.GetBandStep(valueScale),
                          chart))
             {
-                var fill = ToOxyColor(facet.FillColor) ?? OxyColors.Transparent;
+                var fill = ToOxyColor(SurfaceColorScalePlanner.ResolveBandColor(
+                    facet.ColorBandIndex, facet.FillColor, chart, theme)) ?? OxyColors.Transparent;
                 var polygon = new OxyPlot.Annotations.PolygonAnnotation
                 {
                     Fill = fill,
@@ -285,7 +345,7 @@ public static partial class ChartRenderer
         }
     }
 
-    private static void AddThreeDSurfaceColorLegend(PlotModel model, ChartModel chart, AxisScale valueScale)
+    private static void AddThreeDSurfaceColorLegend(PlotModel model, ChartModel chart, WorkbookTheme theme, AxisScale valueScale)
     {
         if (!chart.ShowLegend || chart.LegendPosition == ChartLegendPosition.None)
             return;
@@ -297,7 +357,8 @@ public static partial class ChartRenderer
                 Title = band.Label,
                 MarkerType = MarkerType.Square,
                 MarkerSize = 6,
-                MarkerFill = ToOxyColor(band.Color) ?? OxyColors.Transparent,
+                MarkerFill = ToOxyColor(SurfaceColorScalePlanner.ResolveBandColor(
+                    band.BandIndex, band.Color, chart, theme)) ?? OxyColors.Transparent,
                 MarkerStroke = OxyColors.Transparent,
                 MarkerStrokeThickness = 0,
             });

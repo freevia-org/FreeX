@@ -951,6 +951,12 @@ internal static class DuplicateSheetDrawingCloner
             FloorFormat = CloneSurfaceFormat(chart.FloorFormat),
             SideWallFormat = CloneSurfaceFormat(chart.SideWallFormat),
             BackWallFormat = CloneSurfaceFormat(chart.BackWallFormat),
+            SurfaceBandFormats = chart.SurfaceBandFormats.Select(format => new ChartSurfaceBandFormatModel
+            {
+                BandIndex = format.BandIndex,
+                Format = CloneSurfaceFormat(format.Format) ?? new ChartSurfaceFormatModel(),
+                RawShapePropertiesXml = format.RawShapePropertiesXml,
+            }).ToList(),
             PrintSettings = ClonePrintSettings(chart.PrintSettings),
             UserShapes = CloneUserShapes(chart.UserShapes),
             BarGapWidth = chart.BarGapWidth,

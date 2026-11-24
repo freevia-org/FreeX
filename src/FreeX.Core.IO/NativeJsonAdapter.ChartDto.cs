@@ -53,6 +53,7 @@ public sealed partial class NativeJsonAdapter
         public ChartSurfaceFormatDto? FloorFormat { get; set; }
         public ChartSurfaceFormatDto? SideWallFormat { get; set; }
         public ChartSurfaceFormatDto? BackWallFormat { get; set; }
+        public List<ChartSurfaceBandFormatModel>? SurfaceBandFormats { get; set; }
         public bool ShowPivotChartFieldButtons { get; set; } = true;
         public bool ShowPivotChartReportFilterButtons { get; set; } = true;
         public bool ShowPivotChartAxisFieldButtons { get; set; } = true;

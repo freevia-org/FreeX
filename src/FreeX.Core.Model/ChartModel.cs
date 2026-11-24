@@ -111,6 +111,8 @@ public sealed class ChartModel
     public ChartSurfaceFormatModel? FloorFormat { get; set; }
     public ChartSurfaceFormatModel? SideWallFormat { get; set; }
     public ChartSurfaceFormatModel? BackWallFormat { get; set; }
+    /// <summary>Per-value color-band overrides authored by Excel for 2-D and 3-D Surface charts.</summary>
+    public List<ChartSurfaceBandFormatModel> SurfaceBandFormats { get; set; } = [];
     public int? BarGapWidth { get; set; }
     public int? BarOverlap { get; set; }
     public bool? VaryColorsByPoint { get; set; }

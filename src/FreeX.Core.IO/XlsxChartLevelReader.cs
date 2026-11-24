@@ -38,6 +38,7 @@ internal static class XlsxChartLevelReader
         chart.FloorFormat = XlsxChartFormattingReader.ReadSurfaceFormat(chartElement?.Element(ChartNs + "floor"));
         chart.SideWallFormat = XlsxChartFormattingReader.ReadSurfaceFormat(chartElement?.Element(ChartNs + "sideWall"));
         chart.BackWallFormat = XlsxChartFormattingReader.ReadSurfaceFormat(chartElement?.Element(ChartNs + "backWall"));
+        chart.SurfaceBandFormats = ReadSurfaceBandFormats(plotArea, chart.Type);
         chart.DataTable = ReadChartDataTable(plotArea?.Element(chartNs + "dTable"));
         XlsxChartFormattingReader.ApplyPlotAreaShapeProperties(plotArea?.Element(chartNs + "spPr"), chart);
         XlsxChartAxisReader.ApplyAxisMetadata(plotArea, chart);
@@ -81,6 +82,38 @@ internal static class XlsxChartLevelReader
             ?? legend.Attribute("overlay")?.Value);
         chart.LegendEntries = ReadLegendEntries(legend, chartNs);
         ApplyLegendFormatting(legend, chartNs, chart);
+    }
+
+    private static List<ChartSurfaceBandFormatModel> ReadSurfaceBandFormats(XElement? plotArea, ChartType chartType)
+    {
+        var chartElementName = chartType is ChartType.Surface or ChartType.SurfaceWireframe ? "surfaceChart" : "surface3DChart";
+        var bandFmts = plotArea?.Elements(ChartNs + chartElementName)
+            .SelectMany(element => element.Elements(ChartNs + "bandFmts"))
+            .FirstOrDefault();
+        if (bandFmts is null)
+            return [];
+
+        var result = new List<ChartSurfaceBandFormatModel>();
+        foreach (var bandFmt in bandFmts.Elements(ChartNs + "bandFmt"))
+        {
+            if (!int.TryParse(bandFmt.Element(ChartNs + "idx")?.Attribute("val")?.Value,
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out var bandIndex) || bandIndex < 0 || bandIndex >= 64)
+                continue;
+            if (XlsxChartFormattingReader.ReadSurfaceFormat(bandFmt) is { } format)
+            {
+                var rawShapeProperties = bandFmt.Element(ChartNs + "spPr")?.ToString(SaveOptions.DisableFormatting);
+                result.Add(new ChartSurfaceBandFormatModel
+                {
+                    BandIndex = bandIndex,
+                    Format = format,
+                    RawShapePropertiesXml = format.FillColor is null && format.FillThemeColor is null
+                        ? rawShapeProperties
+                        : null,
+                });
+            }
+        }
+
+        return result;
     }
 
     private static List<ChartLegendEntryModel> ReadLegendEntries(XElement legend, XNamespace chartNs) =>

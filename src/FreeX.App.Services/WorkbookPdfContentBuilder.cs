@@ -1450,9 +1450,29 @@ public static class WorkbookPdfContentBuilder
                     AddChartTreemapOps(chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
                     break;
                 case SeriesGeometryKind.SurfaceCells:
-                    AddChartSurfaceOps(chartBlock.Bounds, series, ops, pageHeightPoints, scaleX, scaleY);
+                    AddChartSurfaceOps(chartBlock.Bounds, chartLayout.PlotArea, chart, workbook.Theme, series, ops, pageHeightPoints, scaleX, scaleY);
                     break;
             }
+        }
+
+        foreach (var entry in chartLayout.SurfaceColorLegend.Entries)
+        {
+            var swatch = entry.SwatchRect;
+            ops.Add(new PdfFillRect(
+                ToPdfX(chartBlock.Bounds.Left + swatch.Left, scaleX),
+                ToPdfY(chartBlock.Bounds.Top + swatch.Bottom, pageHeightPoints, scaleY),
+                swatch.Width * scaleX,
+                swatch.Height * scaleY,
+                ToPdfColor(SurfaceColorScalePlanner.ResolveBandColor(
+                    entry.Band.BandIndex, entry.Band.Color, chart, workbook.Theme))));
+            var label = entry.LabelRect;
+            ops.Add(new PdfText(
+                ToPdfX(chartBlock.Bounds.Left + label.Left, scaleX),
+                ToPdfY(chartBlock.Bounds.Top + label.Bottom, pageHeightPoints, scaleY),
+                Math.Max(6, chart.LegendFontSize) * scaleY,
+                PdfFontFace.Regular,
+                new PdfColor(64, 64, 64),
+                entry.Band.Label));
         }
     }
 
@@ -1815,19 +1835,50 @@ public static class WorkbookPdfContentBuilder
     // Surface/heatmap cells -- pre-colored grid, no stroke, matching AvaloniaChartRenderer.RenderSurfaceCells.
     private static void AddChartSurfaceOps(
         LayoutRect chartBounds,
+        LayoutRect plotArea,
+        ChartModel chart,
+        WorkbookTheme theme,
         SeriesLayout series,
         List<PdfDrawOp> ops,
         double pageHeightPoints,
         double scaleX,
         double scaleY)
     {
-        foreach (var cell in series.SurfaceCells)
+        foreach (var facet in series.SurfaceFacets)
+        {
+            var vertices = facet.Vertices;
+            if (vertices.Count < 3)
+                continue;
+            var points = vertices.Select(point => new PdfPathPoint(
+                ToPdfX(chartBounds.Left + plotArea.Left + point.X * plotArea.Width, scaleX),
+                ToPdfY(chartBounds.Top + plotArea.Top + point.Y * plotArea.Height, pageHeightPoints, scaleY))).ToArray();
+            var contour = new PdfPathContour(points[0], points.Skip(1).Select(PdfPathSegment.LineTo).ToList(), Closed: true);
+            ops.Add(new PdfPath([contour], ToPdfColor(SurfaceColorScalePlanner.ResolveBandColor(
+                facet.ColorBandIndex, facet.FillColor, chart, theme)), null, 0));
+        }
+
+        foreach (var cell in series.SurfaceFacets.Count == 0 ? series.SurfaceCells : [])
         {
             if (cell.Rect.Width <= 0 || cell.Rect.Height <= 0)
                 continue;
 
             AddSeriesFillRect(ops, chartBounds, cell.Rect, ToPdfColor(cell.FillColor), pageHeightPoints, scaleX, scaleY);
         }
+
+        foreach (var segment in series.SurfaceContourLines)
+        {
+            var start = new PdfPathPoint(
+                ToPdfX(chartBounds.Left + plotArea.Left + segment.Start.X * plotArea.Width, scaleX),
+                ToPdfY(chartBounds.Top + plotArea.Top + segment.Start.Y * plotArea.Height, pageHeightPoints, scaleY));
+            var end = new PdfPathPoint(
+                ToPdfX(chartBounds.Left + plotArea.Left + segment.End.X * plotArea.Width, scaleX),
+                ToPdfY(chartBounds.Top + plotArea.Top + segment.End.Y * plotArea.Height, pageHeightPoints, scaleY));
+            var contour = new PdfPathContour(start, [PdfPathSegment.LineTo(end)], Closed: false);
+            var color = SurfaceColorScalePlanner.ResolveBandColor(
+                segment.ColorBandIndex, new CellColor(64, 64, 64), chart, theme);
+            ops.Add(new PdfPath([contour], null, ToPdfColor(color), 0.75));
+        }
+
     }
 
     // ── Series geometry helpers ──────────────────────────────────────────────

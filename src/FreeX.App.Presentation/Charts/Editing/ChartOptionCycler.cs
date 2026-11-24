@@ -104,6 +104,7 @@ public static class ChartOptionCycler
             "area" => ChartType.Area,
             "3d area" or "three d area" or "three-dimensional area" => ChartType.ThreeDArea,
             "surface" or "surface chart" => ChartType.Surface,
+            "wireframe contour" or "wireframe contour chart" => ChartType.SurfaceWireframe,
             "3d surface" or "3d surface chart" or "three d surface" or "three-dimensional surface" => ChartType.ThreeDSurface,
             "wireframe 3d surface" or "wireframe 3d surface chart" or "wireframe three d surface" => ChartType.ThreeDSurfaceWireframe,
             "treemap" or "treemap chart" => ChartType.Treemap,

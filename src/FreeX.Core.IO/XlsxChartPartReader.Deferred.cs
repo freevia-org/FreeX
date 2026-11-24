@@ -15,6 +15,7 @@ public static partial class XlsxChartPartReader
         {
             var chartType = element.Name.LocalName switch
             {
+                "surfaceChart" when IsWireframeSurface(element) => ChartType.SurfaceWireframe,
                 "surfaceChart" => ChartType.Surface,
                 "surface3DChart" when IsWireframeSurface(element) => ChartType.ThreeDSurfaceWireframe,
                 "surface3DChart" => ChartType.ThreeDSurface,

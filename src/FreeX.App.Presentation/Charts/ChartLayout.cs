@@ -94,9 +94,8 @@ public enum SeriesGeometryKind
     /// <summary>Treemap tiles: solid colored rectangles with labels centered inside each tile.</summary>
     TreemapTiles,
     /// <summary>
-    /// Surface/heatmap cells: a grid of solid colored rectangles where each cell's fill is mapped
-    /// from its z-value through a min→max color gradient (blue at minimum, yellow at maximum).
-    /// Rows correspond to series, columns to categories. Rendered by the shell renderers.
+    /// 2-D surface geometry: interpolated color-band facets when the grid has at least two rows
+    /// and columns, with pre-colored source cells as the degenerate-grid fallback.
     /// </summary>
     SurfaceCells,
     /// <summary>
@@ -264,7 +263,7 @@ public sealed record SeriesLayout
     /// </summary>
     public IReadOnlyList<SeriesPoint> BaselinePoints { get; init; } = [];
 
-    /// <summary>For surface/heatmap series, the laid-out grid cells (row × col, each pre-colored). Empty otherwise.</summary>
+    /// <summary>Pre-colored grid cells used when a surface chart has too few points to form contour bands.</summary>
     public IReadOnlyList<SurfaceCell> SurfaceCells { get; init; } = [];
 
     /// <summary>Projected, depth-sorted quadrilateral facets for a 3-D surface series.</summary>
@@ -272,6 +271,9 @@ public sealed record SeriesLayout
 
     /// <summary>Projected grid lines for a wireframe 3-D surface series.</summary>
     public IReadOnlyList<SurfaceLineSegment> SurfaceWireframeLines { get; init; } = [];
+
+    /// <summary>Equal-value isolines for a 2-D wireframe contour chart.</summary>
+    public IReadOnlyList<SurfaceLineSegment> SurfaceContourLines { get; init; } = [];
 
     /// <summary>
     /// The trendline overlay for this series, when the chart requests one and the fit is defined;
@@ -302,12 +304,12 @@ public sealed record SeriesLayout
 }
 
 /// <summary>
-/// One laid-out surface/heatmap cell: the row (series) index, column (category) index, the source
+/// One laid-out surface fallback cell: the row (series) index, column (category) index, the source
 /// z-value, its pixel rectangle, and the pre-computed gradient fill color.
 /// </summary>
 public readonly record struct SurfaceCell(int Row, int Col, double Value, LayoutRect Rect, CellColor FillColor);
 
-/// <summary>A colored polygon in a projected 3-D surface mesh, in normalized plot coordinates.</summary>
+/// <summary>A colored polygon in a 2-D contour map or projected 3-D surface, in normalized plot coordinates.</summary>
 public readonly record struct SurfaceFacet(
     LayoutPoint A,
     LayoutPoint B,
@@ -315,13 +317,17 @@ public readonly record struct SurfaceFacet(
     LayoutPoint D,
     CellColor FillColor,
     double Depth = 0,
-    IReadOnlyList<LayoutPoint>? ClippedPolygon = null)
+    IReadOnlyList<LayoutPoint>? ClippedPolygon = null,
+    int ColorBandIndex = -1)
 {
     public IReadOnlyList<LayoutPoint> Vertices => ClippedPolygon ?? [A, B, C, D];
 }
 
-/// <summary>A single value interval in a 3-D surface chart's color scale.</summary>
-public readonly record struct SurfaceColorBand(double Minimum, double Maximum, CellColor Color, string Label);
+/// <summary>A single value interval in a surface chart's color scale.</summary>
+public readonly record struct SurfaceColorBand(double Minimum, double Maximum, CellColor Color, string Label)
+{
+    public int BandIndex { get; init; }
+}
 
 /// <summary>A color-band legend entry with its swatch and label in chart-pixel coordinates.</summary>
 public readonly record struct SurfaceColorLegendEntry(
@@ -329,7 +335,7 @@ public readonly record struct SurfaceColorLegendEntry(
     LayoutRect SwatchRect,
     LayoutRect LabelRect);
 
-/// <summary>The value-range color legend shown by a 3-D surface chart.</summary>
+/// <summary>The value-range color legend shown by a surface chart.</summary>
 public sealed class SurfaceColorLegendLayout
 {
     public ChartLegendPosition Position { get; init; }
@@ -343,7 +349,7 @@ public sealed class SurfaceColorLegendLayout
 public readonly record struct ProjectedSurfaceAxisLabel(string Text, LayoutPoint Position);
 
 /// <summary>A projected chart-frame or gridline segment in normalized plot coordinates.</summary>
-public readonly record struct SurfaceLineSegment(LayoutPoint Start, LayoutPoint End);
+public readonly record struct SurfaceLineSegment(LayoutPoint Start, LayoutPoint End, int ColorBandIndex = -1);
 
 public enum SurfaceWallKind
 {

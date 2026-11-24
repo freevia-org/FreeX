@@ -49,6 +49,7 @@ public static class ChartTypeSupport
             or ChartType.Radar
             or ChartType.Stock
             or ChartType.Surface
+            or ChartType.SurfaceWireframe
             or ChartType.ThreeDSurface
             or ChartType.ThreeDSurfaceWireframe
             or ChartType.ThreeDColumn
@@ -133,7 +134,7 @@ public static class ChartTypeSupport
     /// so writing data labels there produces a schema-invalid chart part.
     /// </summary>
     public static bool SupportsDataLabels(ChartType type) =>
-        type is not (ChartType.Surface or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe);
+        type is not (ChartType.Surface or ChartType.SurfaceWireframe or ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe);
 
     public static int GetDataSeriesCount(ChartModel chart)
     {

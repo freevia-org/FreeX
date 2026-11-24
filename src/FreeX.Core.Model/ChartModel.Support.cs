@@ -33,7 +33,8 @@ public enum ChartType
     ThreeDArea,
     ThreeDLine,
     ThreeDSurface,
-    ThreeDSurfaceWireframe
+    ThreeDSurfaceWireframe,
+    SurfaceWireframe
 }
 
 // R62-io-chart-legend-datalabels-6-2: TopRight added (at the end, preserving the existing members'
@@ -415,6 +416,15 @@ public sealed class ChartSurfaceFormatModel
     public CellColor? BorderColor { get; set; }
     public WorkbookThemeColorReference? BorderThemeColor { get; set; }
     public double? BorderThickness { get; set; }
+}
+
+/// <summary>A value-band fill override from a Surface chart's OOXML <c>bandFmts</c> collection.</summary>
+public sealed class ChartSurfaceBandFormatModel
+{
+    public int BandIndex { get; set; }
+    public ChartSurfaceFormatModel Format { get; set; } = new();
+    /// <summary>Authored DrawingML shape properties retained for fills the renderer cannot model.</summary>
+    public string? RawShapePropertiesXml { get; set; }
 }
 
 /// <summary>
