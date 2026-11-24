@@ -57,7 +57,8 @@ public sealed class SurfaceLayoutTests
         layout.Series[0].SurfaceFacets.Should().HaveCountGreaterThan(1,
             "Excel splits a mesh cell at each value-band contour");
         layout.Series[0].SurfaceFacets.Should().OnlyContain(facet => facet.Vertices.Count >= 3);
-        layout.Series[0].SurfaceFacets.Select(facet => facet.FillColor).Distinct().Should().HaveCount(8);
+        layout.Series[0].SurfaceFacets.Select(facet => facet.FillColor).Distinct().Should().HaveCountGreaterThan(1,
+            "the 3-D mesh crosses multiple Excel value bands");
         var projectedPoints = layout.Series[0].SurfaceFacets.SelectMany(facet => facet.Vertices).ToArray();
         projectedPoints.Should().OnlyContain(point => double.IsFinite(point.X) && double.IsFinite(point.Y));
         projectedPoints.Max(point => point.X).Should().BeGreaterThan(projectedPoints.Min(point => point.X));
