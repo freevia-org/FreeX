@@ -18330,7 +18330,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // WPF colour row: an R,G,B box with a 54px pick button docked on its right. The picker
         // stays the value the planner reads, so an untouched box still means no colour change;
         // the box only pushes a colour into the picker once its text was actually edited.
-        fontColorBox.ConfigureCompactPickButton();
+        fontColorBox.ConfigureCompactPickButton("▾");
         fontColorBox.BorderBrush = Brush(112, 112, 112);
         fontColorBox.CornerRadius = new CornerRadius(0);
         fontColorBox.Margin = new Thickness(6, 0, 0, 0);
@@ -18372,53 +18372,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (TryParseRgb(fontColorTextBox.Text, out var typedPreviewColor))
                 fontPreview.Foreground = Brush(typedPreviewColor);
         };
-
-        var fontColorPalette = new UniformGrid
-        {
-            Columns = 8,
-            Rows = 1,
-            Margin = new Thickness(0, 10, 8, 0),
-            VerticalAlignment = AvaloniaVerticalAlignment.Top,
-            // Stays inside the left column (WPF row 4, column 0): never wider than its cell.
-            HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
-            ClipToBounds = true,
-        };
-        foreach (var fontSwatchEntry in new (string ResourceKey, CellColor Color)[]
-        {
-            ("FormatCells_AutomaticFontColor", new CellColor(0, 0, 0)),
-            ("FormatCells_GrayFont", new CellColor(128, 128, 128)),
-            ("FormatCells_RedFont", new CellColor(192, 0, 0)),
-            ("FormatCells_OrangeFont", new CellColor(237, 125, 49)),
-            ("FormatCells_GoldFont", new CellColor(255, 192, 0)),
-            ("FormatCells_GreenFont", new CellColor(0, 176, 80)),
-            ("FormatCells_BlueFont", new CellColor(0, 112, 192)),
-            ("FormatCells_PurpleFont", new CellColor(112, 48, 160)),
-        })
-        {
-            var fontSwatchColor = fontSwatchEntry.Color;
-            var fontSwatchLabel = UiText.Get(fontSwatchEntry.ResourceKey);
-            var fontSwatchButton = new Button
-            {
-                // Width alone loses to the push-button minimum width, which made each swatch about
-                // 42px and the row of eight wider than the left column. Pin every bound to 22x18.
-                Width = 22,
-                MinWidth = 22,
-                MaxWidth = 22,
-                Height = 18,
-                MinHeight = 18,
-                MaxHeight = 18,
-                HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
-                VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                Padding = new Thickness(0),
-                Background = Brush(fontSwatchColor),
-                BorderBrush = Brushes.Gray,
-                BorderThickness = new Thickness(1),
-            };
-            AutomationProperties.SetName(fontSwatchButton, fontSwatchLabel);
-            ToolTip.SetTip(fontSwatchButton, fontSwatchLabel);
-            fontSwatchButton.Click += (_, _) => fontColorBox.SelectColor(fontSwatchColor);
-            fontColorPalette.Children.Add(fontSwatchButton);
-        }
 
         var fillEditor = new FormatCellsFillEditor(
             _recentColors,
@@ -18940,6 +18893,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 FontNameText: fontNameBox.Text,
                 FontSizeText: fontSizeBox.Text,
                 FontColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.Color,
+                FontThemeColor: (fontColorBox.SelectedItem as FormatCellsColorChoice)?.ThemeColor,
                 FillColorText: fillEditor.FillColorTextBox.Text,
                 ClearFill: clearFill,
                 FillPatternStyle: SelectedFormatCellsValue(currentFillStyle.FillPatternStyle, fillPatternStyleBox),
@@ -19145,7 +19099,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         fontColorRow.Children.Add(fontColorTextBox);
 
         ApplyFormatCellsCompactCheckBoxHeight(normalFontBox);
-        normalFontBox.Margin = new Thickness(0, 36, 8, 0);
+        normalFontBox.Margin = new Thickness(0, 0, 8, 0);
         normalFontBox.HorizontalAlignment = AvaloniaHorizontalAlignment.Left;
         normalFontBox.VerticalAlignment = AvaloniaVerticalAlignment.Top;
 
@@ -19165,7 +19119,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             Header = UiText.Get("FormatCells_Effects"),
             Padding = new Thickness(0),
-            Margin = new Thickness(0, 64, 8, 0),
+            Margin = new Thickness(0, 28, 8, 0),
             Content = fontEffectsPanel,
         };
         ApplyPlainWindowGroupBoxChrome(fontEffectsGroup, AvaloniaCompactDialogChrome.WindowsStyle);
@@ -19227,7 +19181,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AddFontTabChild(CreateFontTabLabel("FormatCells_Color", new Thickness(0, 6, 8, 2)), 2, 1);
         AddFontTabChild(underlineStyleBox, 3, 0);
         AddFontTabChild(fontColorRow, 3, 1, columnSpan: 2);
-        AddFontTabChild(fontColorPalette, 4, 0);
         AddFontTabChild(normalFontBox, 4, 0);
         AddFontTabChild(fontEffectsGroup, 4, 0);
         AddFontTabChild(fontSamplePanel, 4, 1, columnSpan: 2);
@@ -19881,7 +19834,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     ];
 
     private FormatCellsColorPicker CreateFormatCellsColorPicker(string noColorLabel, bool includeClear, string moreColorsTitle) =>
-        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle);
+        new(_recentColors, ShowMoreColorsDialogAsync, noColorLabel, includeClear, moreColorsTitle, theme: _session.Workbook.Theme);
 
     private static IReadOnlyList<FormatCellsNullableChoice<CellFillPatternStyle>> CreateFormatCellsFillPatternStyleChoices() =>
     [

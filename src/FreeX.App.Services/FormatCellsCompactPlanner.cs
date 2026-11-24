@@ -34,7 +34,8 @@ public sealed record FormatCellsCompactRequest(
     bool? Subscript = null,
     CellFillPatternStyle? FillPatternStyle = null,
     CellColor? FillPatternColor = null,
-    CellReadingOrder? ReadingOrder = null);
+    CellReadingOrder? ReadingOrder = null,
+    WorkbookThemeColorReference? FontThemeColor = null);
 
 public readonly record struct FormatCellsCompactBorderPresetMetadata(
     CellBorderPreset Preset,
@@ -89,6 +90,7 @@ public static class FormatCellsCompactPlanner
             FontName: NormalizeFontName(request.FontName),
             FontSize: NormalizeFontSize(request.FontSize),
             FontColor: request.FontColor,
+            FontThemeColor: request.FontThemeColor,
             FillColor: request.ClearFill ? null : request.FillColor,
             FillPatternStyle: request.ClearFill ? null : request.FillPatternStyle,
             FillPatternColor: request.ClearFill ? null : request.FillPatternColor,

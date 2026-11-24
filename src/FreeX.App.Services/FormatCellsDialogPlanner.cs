@@ -69,7 +69,8 @@ public sealed record FormatCellsDialogFontInput(
     bool? Strikethrough,
     bool? Superscript,
     bool? Subscript,
-    string? FontColorText);
+    string? FontColorText,
+    WorkbookThemeColorReference? FontThemeColor = null);
 
 public sealed record FormatCellsDialogFillInput(
     string? FillColorText,
@@ -161,7 +162,8 @@ public sealed record FormatCellsCompactDialogInput(
     CellBorder? BorderRight,
     CellBorder? BorderBottom,
     CellBorder? BorderLeft,
-    CellReadingOrder? ReadingOrder = null);
+    CellReadingOrder? ReadingOrder = null,
+    WorkbookThemeColorReference? FontThemeColor = null);
 
 public sealed record FormatCellsCompactDialogPlan(
     FormatCellsCompactRequest Request,
@@ -366,7 +368,7 @@ public static class FormatCellsDialogPlanner
                 FontName: ResolveSelectedFontName(input.Font.FontNameText, input.Font.SelectedFontName),
                 FontSize: fontSize,
                 FontColor: fontColor,
-                FontThemeColor: PreservedThemeLink(
+                FontThemeColor: input.Font.FontThemeColor ?? PreservedThemeLink(
                     current.FontThemeColor, current.ResolveFontColor(theme), fontColor),
                 FillColor: input.Fill.ClearFill ? null : fillColor,
                 FillThemeColor: input.Fill.ClearFill
@@ -506,7 +508,8 @@ public static class FormatCellsDialogPlanner
                 : Changed(current.FillPatternStyle, input.FillPatternStyle),
             FillPatternColor: input.ClearFill
                 ? null
-                : ChangedOptional(current.FillPatternColor, fillPatternColor));
+                : ChangedOptional(current.FillPatternColor, fillPatternColor),
+            FontThemeColor: input.UseNormalFont ? null : input.FontThemeColor);
 
         plan = new FormatCellsCompactDialogPlan(
             request,
