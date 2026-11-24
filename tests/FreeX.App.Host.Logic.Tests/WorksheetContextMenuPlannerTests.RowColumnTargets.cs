@@ -12,6 +12,7 @@ public sealed partial class WorksheetContextMenuPlannerTests
         commands.Select(command => command.Header).Should().ContainInOrder(
             "Cut",
             "Copy",
+            "Paste",
             "Paste Options",
             "Insert",
             "Delete",
@@ -27,7 +28,6 @@ public sealed partial class WorksheetContextMenuPlannerTests
                     WorksheetContextMenuAction.PasteSpecial,
                     AccessHeader: "Paste _Special"));
         commands.Select(command => command.Header).Should().NotContain([
-            "Paste",
             "Insert Column Left",
             "Insert Row Above",
             "Delete Row(s)",

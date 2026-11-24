@@ -452,6 +452,7 @@ public static class WorksheetContextMenuPlanner
         Freeze([
         new("Cut", WorksheetContextMenuAction.Cut, AccessHeader: "Cu_t"),
         new("Copy", WorksheetContextMenuAction.Copy, AccessHeader: "_Copy"),
+        new("Paste", WorksheetContextMenuAction.Paste, AccessHeader: "_Paste"),
         Submenu(
             "Paste Options",
             "_Paste Options",
