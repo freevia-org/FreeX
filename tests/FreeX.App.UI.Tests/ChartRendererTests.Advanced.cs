@@ -416,6 +416,31 @@ public sealed partial class ChartRendererTests
             "each value band is rendered as a separate projected facet");
         var labels = model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text).ToArray();
         labels.Should().Contain(["Q1", "Q2", "North", "South"], "categories and series identify the two horizontal dimensions");
+        labels.Any(label => double.TryParse(label, out _)).Should().BeTrue("numeric value ticks remain on the value axis");
+    }
+
+    [Fact]
+    public void ThreeDSurfaceRenderer_ShowsDepthAxisLabelForSingleSeries()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.ThreeDSurface,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 2, 2))
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Category"),
+                Cell(1, 2, "Only series"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "10")
+            ],
+            [],
+            []));
+
+        model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text)
+            .Should().Contain("Only series");
     }
 
     [Fact]

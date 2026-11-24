@@ -262,12 +262,14 @@ public static partial class ChartRenderer
             AddAxisText(label, SurfaceMeshPlanner.ProjectValueAxisLabel(fraction, chart.ThreeDView));
         }
 
-        if (seriesNames.Count > 1)
+        if (seriesNames.Count > 0)
         {
             for (var seriesIndex = 0; seriesIndex < seriesNames.Count; seriesIndex++)
                 AddAxisText(
                     seriesNames[seriesIndex],
-                    SurfaceMeshPlanner.ProjectSeriesAxisLabel(seriesIndex / (double)(seriesNames.Count - 1), chart.ThreeDView));
+                    SurfaceMeshPlanner.ProjectSeriesAxisLabel(
+                        seriesNames.Count > 1 ? seriesIndex / (double)(seriesNames.Count - 1) : 0.5,
+                        chart.ThreeDView));
         }
     }
 
