@@ -179,7 +179,7 @@ public sealed class ChartElementSelectionTests
     }
 
     [Fact]
-    public void Surface_hit_testing_ignores_unrendered_fallback_cells_when_contour_facets_exist()
+    public void Surface_hit_testing_uses_only_rendered_contours_in_sparse_holes()
     {
         var chart = Chart(ChartType.Surface, c => c.ShowYAxisMajorGridlines = false);
         var request = Request(
@@ -195,10 +195,12 @@ public sealed class ChartElementSelectionTests
         var map = ChartElementMapPlanner.Plan(chart, layout, 400, 300, request.TextMeasurer);
 
         layout.Series[0].SurfaceFacets.Should().NotBeEmpty();
-        var isolatedUnrenderedCell = layout.Series[0].SurfaceCells.Single(cell => cell.Row == 2 && cell.Col == 2);
-        map.HitTest(isolatedUnrenderedCell.Rect.Center)
+        layout.Series[0].SurfaceCells.Should().BeEmpty("contour facets cover the visible surface geometry");
+        map.HitTest(new LayoutPoint(
+                layout.PlotArea.Left + layout.PlotArea.Width * 0.75,
+                layout.PlotArea.Top + layout.PlotArea.Height * 0.75))
             .Should().Be(new ChartElementRef(ChartElementKind.PlotArea),
-                "the Avalonia and WPF renderers omit fallback cells when contour facets are available");
+                "a sparse corner with no rendered contour must remain a plot-area hit target");
     }
 
     [Fact]

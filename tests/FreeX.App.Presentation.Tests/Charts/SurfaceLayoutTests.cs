@@ -17,12 +17,12 @@ public sealed class SurfaceLayoutTests
         ChartLayoutEngine.IsSupported(type).Should().BeTrue();
     }
 
-    // ── Cell count ───────────────────────────────────────────────────────────
+    // ── Contour and fallback geometry ────────────────────────────────────────
 
     [Fact]
-    public void LayoutSurface_ProducesExactly_RowsTimesColumns_Cells()
+    public void LayoutSurface_UsesContourBandsForDenseMatrices()
     {
-        // 3 series (rows) × 4 categories (columns) = 12 cells
+        // 3 series (rows) × 4 categories (columns) = 12 sampled values
         var request = Request(
             Chart(ChartType.Surface),
             ["A", "B", "C", "D"],
@@ -36,7 +36,8 @@ public sealed class SurfaceLayoutTests
 
         layout.Series.Should().HaveCount(1);
         layout.Series[0].Kind.Should().Be(SeriesGeometryKind.SurfaceCells);
-        layout.Series[0].SurfaceCells.Should().HaveCount(12, "3 series × 4 categories");
+        layout.Series[0].SurfaceCells.Should().BeEmpty("dense contour charts render facets instead of fallback rectangles");
+        layout.Series[0].SurfaceFacets.Should().HaveCountGreaterThan(12, "3 series × 4 categories are split at value bands");
     }
 
     [Fact]
@@ -163,7 +164,7 @@ public sealed class SurfaceLayoutTests
     }
 
     [Fact]
-    public void AllCells_HaveNonNegativeRGB_AndStayWithinByteRange()
+    public void DenseContourBands_HaveValidFillColors()
     {
         var request = Request(
             Chart(ChartType.Surface),
@@ -174,20 +175,15 @@ public sealed class SurfaceLayoutTests
             ]);
 
         var layout = ChartLayoutEngine.Layout(request);
-        var cells = layout.Series[0].SurfaceCells;
-
-        foreach (var cell in cells)
-        {
-            // CellColor.R/G/B are bytes so they can't go negative or above 255;
-            // just verify the gradient produces valid values for boundary inputs.
-            cell.FillColor.Should().NotBe(default(CellColor), "cell should have a non-default color");
-        }
+        var facets = layout.Series[0].SurfaceFacets;
+        facets.Should().NotBeEmpty();
+        facets.Select(facet => facet.FillColor).Should().OnlyContain(color => color != default);
     }
 
-    // ── Cell geometry ────────────────────────────────────────────────────────
+    // ── Filled contour geometry ───────────────────────────────────────────────
 
     [Fact]
-    public void Cells_FillPlotAreaExactly_NoBordersOrGaps()
+    public void ContourBands_CoverPlotAreaWithoutGaps()
     {
         var plot = new PlotRect(0, 0, 400, 300);
         var request = Request(
@@ -201,33 +197,28 @@ public sealed class SurfaceLayoutTests
             plot);
 
         var layout = ChartLayoutEngine.Layout(request);
-        var cells = layout.Series[0].SurfaceCells;
-
-        // Each cell should be 100×100 (400/4 wide, 300/3 tall).
-        foreach (var cell in cells)
-        {
-            cell.Rect.Width.Should().BeApproximately(100, 1e-6, "width = plot width / category count");
-            cell.Rect.Height.Should().BeApproximately(100, 1e-6, "height = plot height / series count");
-        }
+        var facets = layout.Series[0].SurfaceFacets;
+        var normalizedArea = facets.Sum(facet => PolygonArea(facet.Vertices));
+        normalizedArea.Should().BeApproximately(1, 1e-6,
+            "the filled contour bands partition the normalized surface domain");
     }
 
     [Fact]
-    public void Cells_CoverEntirePlotArea()
+    public void SparseSurface_UsesFallbackCellsWhenContoursCannotBeFormed()
     {
         var plot = new PlotRect(10, 20, 200, 150);
         var request = Request(
             Chart(ChartType.Surface),
             ["A", "B"],
-            [
-                Series(0, "S1", 5.0, 10.0),
-                Series(1, "S2", 3.0, 7.0),
-            ],
+            [Series(0, "S1", 5.0, 10.0)],
             plot);
 
         var layout = ChartLayoutEngine.Layout(request);
         var cells = layout.Series[0].SurfaceCells;
 
-        // Total area of all cells should equal the plot area.
+        layout.Series[0].SurfaceFacets.Should().BeEmpty();
+        // Sparse data with no complete 2×2 mesh keeps the visible cell fallback.
+        cells.Should().HaveCount(2);
         var totalArea = cells.Sum(c => c.Rect.Width * c.Rect.Height);
         var plotArea = 200.0 * 150.0;
         totalArea.Should().BeApproximately(plotArea, 1e-6);
@@ -268,5 +259,17 @@ public sealed class SurfaceLayoutTests
         color.R.Should().Be((byte)Math.Round(68  + (255 - 68)  * 0.5));
         color.G.Should().Be((byte)Math.Round(114 + (192 - 114) * 0.5));
         color.B.Should().Be((byte)Math.Round(196 + (0   - 196) * 0.5));
+    }
+
+    private static double PolygonArea(IReadOnlyList<LayoutPoint> points)
+    {
+        var twiceArea = 0d;
+        for (var index = 0; index < points.Count; index++)
+        {
+            var next = (index + 1) % points.Count;
+            twiceArea += points[index].X * points[next].Y - points[next].X * points[index].Y;
+        }
+
+        return Math.Abs(twiceArea) / 2;
     }
 }

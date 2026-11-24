@@ -3228,7 +3228,7 @@ public static class ChartLayoutEngine
             var contour = ContourSurfacePlanner.Build(contourData, chart);
             contourBands = contour.Bands;
             contourLines = contour.Lines;
-            if (!isWireframe)
+            if (!isWireframe && contourBands.Count == 0)
             {
                 foreach (var (si, ci, value) in rawCells)
                 {
