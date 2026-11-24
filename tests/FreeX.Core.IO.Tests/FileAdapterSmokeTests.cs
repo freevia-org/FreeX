@@ -8624,7 +8624,9 @@ public partial class FileAdapterSmokeTests
     [InlineData(ChartType.Radar, "radarChart", null)]
     [InlineData(ChartType.Stock, "stockChart", null)]
     [InlineData(ChartType.Surface, "surfaceChart", null)]
+    [InlineData(ChartType.SurfaceWireframe, "surfaceChart", null)]
     [InlineData(ChartType.ThreeDSurface, "surface3DChart", null)]
+    [InlineData(ChartType.ThreeDSurfaceWireframe, "surface3DChart", null)]
     [InlineData(ChartType.ThreeDLine, "line3DChart", null)]
     [InlineData(ChartType.ThreeDArea, "area3DChart", null)]
     [InlineData(ChartType.ThreeDColumn, "bar3DChart", "col")]
@@ -8669,11 +8671,14 @@ public partial class FileAdapterSmokeTests
             var plotChart = chartXml.Descendants(chartNs + expectedElementName).Should().ContainSingle().Subject;
             if (expectedBarDirection is not null)
                 plotChart.Element(chartNs + "barDir")?.Attribute("val")!.Value.Should().Be(expectedBarDirection);
-            if (chartType is ChartType.Surface or ChartType.ThreeDSurface)
+            if (chartType is ChartType.Surface or ChartType.SurfaceWireframe or
+                ChartType.ThreeDSurface or ChartType.ThreeDSurfaceWireframe)
             {
                 plotChart.Elements(chartNs + "axId").Should().HaveCount(3);
                 chartXml.Descendants(chartNs + "serAx").Should().ContainSingle();
             }
+            if (chartType is ChartType.SurfaceWireframe or ChartType.ThreeDSurfaceWireframe)
+                plotChart.Element(chartNs + "wireframe")?.Attribute("val")!.Value.Should().Be("1");
             chartXml.Descendants(chartNs + "ser").Should().HaveCount(2);
         }
 
