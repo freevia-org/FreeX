@@ -19,7 +19,8 @@ public partial class XlsxCorpusRunnerTests
             .Where(row => row.FeatureTags.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains("surface-charts"))
             .ToArray();
 
-        rows.Should().ContainSingle("surface charts are now a supported native chart family and need deterministic corpus coverage");
+        rows.Select(row => row.Id).Should().Contain(["generated-charts-001", "generated-chart-surface-wireframes-001"],
+            "surface charts are now a supported native chart family and need deterministic corpus coverage");
         rows.Should().OnlyContain(row => XlsxCorpusFixtureFactory.CanCreate(row.Id));
 
         var workbook = XlsxCorpusFixtureFactory.Create(rows[0].Id);
