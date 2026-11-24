@@ -3871,7 +3871,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("ShowEditIssue(result.ErrorMessage ?? fallbackMessage);");
         source.Should().Contain("ApplyReviewRefreshPlan(");
         controllerSource.Should().Contain("PresentationReviewSessionController");
-        controllerSource.Should().Contain("_session.ExecuteReviewCommand(plan.CreateCommand(fallbackRange))");
+        controllerSource.Should().Contain("var command = plan.CreateCommand(fallbackRange);");
+        controllerSource.Should().Contain("_session.ExecuteReviewCommand(command)");
+        controllerSource.Should().Contain("_session.ExecuteCommandPreservingSelection(command)");
         controllerSource.Should().Contain("RefreshShell(status)");
 
         sessionSource.Should().Contain("public ReviewWorkflowPlan GetReviewWorkflowPlan(");
