@@ -7084,6 +7084,9 @@ Changing cell value: {2}</value>
   <data name="Options_DefaultWorksheetView" xml:space="preserve">
     <value>Default worksheet view</value>
   </data>
+  <data name="Options_ShowMiniToolbarOnSelection" xml:space="preserve">
+    <value>Show Mini Toolbar on selection</value>
+  </data>
   <data name="MainWindowMessage_ChartTargetSheetNotFound" xml:space="preserve">
     <value>Target sheet was not found.</value>
   </data>
