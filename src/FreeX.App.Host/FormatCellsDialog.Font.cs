@@ -65,9 +65,10 @@ public partial class FormatCellsDialog
     {
         var normal = CellStyle.Default;
         EnsureFontNameAvailable(normal.FontName);
-        DlgFontNameBox.SelectedItem = FindFontNameItem(normal.FontName);
+        DlgFontNameList.SelectedItem = FindFontNameItem(normal.FontName);
         DlgFontNameBox.Text = normal.FontName;
         DlgFontSizeBox.Text = normal.FontSize.ToString("0.#");
+        DlgFontSizeList.SelectedItem = DlgFontSizeBox.Text;
         DlgFontStyleList.SelectedItem = FontStyleLabel(normal.Bold, normal.Italic);
         DlgUnderlineStyleBox.SelectedItem = FontLabels().UnderlineNone;
         DlgDoubleUnderlineCheck.IsChecked = normal.DoubleUnderline;
@@ -80,7 +81,7 @@ public partial class FormatCellsDialog
 
     private string? FindFontNameItem(string fontName)
     {
-        foreach (var item in DlgFontNameBox.Items)
+        foreach (var item in DlgFontNameList.Items)
         {
             if (item is string font && string.Equals(font, fontName, StringComparison.CurrentCultureIgnoreCase))
                 return font;
@@ -103,10 +104,10 @@ public partial class FormatCellsDialog
 
     private void EnsureFontNameAvailable(string fontName)
     {
-        if (DlgFontNameBox.Items.OfType<string>().Contains(fontName, StringComparer.CurrentCultureIgnoreCase))
+        if (DlgFontNameList.Items.OfType<string>().Contains(fontName, StringComparer.CurrentCultureIgnoreCase))
             return;
 
-        DlgFontNameBox.ItemsSource = FontNamesWithFallback(fontName);
+        DlgFontNameList.ItemsSource = FontNamesWithFallback(fontName);
     }
 
     private static string[] FontNamesWithFallback(string fontName)
