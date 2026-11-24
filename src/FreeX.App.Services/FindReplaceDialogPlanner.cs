@@ -91,18 +91,26 @@ public static class FindReplaceDialogPlanner
         StyleDiff? requiredFormat = null,
         IReadOnlyList<GridRange>? selectionScope = null) =>
         new(
-            Within: withinSelectedIndex == 1 ? FindWithin.Workbook : FindWithin.Sheet,
+            Within: WithinForSelectedIndex(withinSelectedIndex),
             CurrentSheetId: currentSheetId,
-            SearchOrder: searchOrderSelectedIndex == 1 ? FindSearchOrder.ByColumns : FindSearchOrder.ByRows,
-            LookIn: lookInSelectedIndex switch
-            {
-                0 => FindLookIn.Formulas,
-                2 => FindLookIn.Notes,
-                3 => FindLookIn.Comments,
-                _ => FindLookIn.Values
-            },
+            SearchOrder: SearchOrderForSelectedIndex(searchOrderSelectedIndex),
+            LookIn: LookInForSelectedIndex(lookInSelectedIndex),
             RequiredFormat: requiredFormat,
             SelectionScope: selectionScope);
+
+    public static FindWithin WithinForSelectedIndex(int selectedIndex) =>
+        selectedIndex == 1 ? FindWithin.Workbook : FindWithin.Sheet;
+
+    public static FindSearchOrder SearchOrderForSelectedIndex(int selectedIndex) =>
+        selectedIndex == 1 ? FindSearchOrder.ByColumns : FindSearchOrder.ByRows;
+
+    public static FindLookIn LookInForSelectedIndex(int selectedIndex) => selectedIndex switch
+    {
+        0 => FindLookIn.Formulas,
+        2 => FindLookIn.Notes,
+        3 => FindLookIn.Comments,
+        _ => FindLookIn.Values
+    };
 
     public static IReadOnlyList<GridRange>? ResolveSelectionScopeAtOpen(
         GridRange? selectedRange,

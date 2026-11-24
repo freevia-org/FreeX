@@ -16,12 +16,15 @@ public sealed class AvaloniaFindReplaceSurfaceTests
         source.Should().Contain("if (selectedFormat is not null)");
         source.Should().Contain("var optionsControls = CreateFindOptionsControls(\"FindReplace\", defaultLookInIndex: 0);");
 
-        source.Should().Contain("var findFormatButton = CreateFindReplaceFormatButton(\"FindReplaceFindFormatButton\"");
-        source.Should().Contain("var findChooseFormatButton = CreateFindReplaceFormatButton(\"FindReplaceFindChooseFormatFromCellButton\"");
-        source.Should().Contain("var replaceFindFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceFindFormatButton\"");
-        source.Should().Contain("var replaceFindChooseFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceFindChooseFormatFromCellButton\"");
-        source.Should().Contain("var replaceWithFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceWithFormatButton\"");
-        source.Should().Contain("var replaceWithChooseFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceWithChooseFormatFromCellButton\"");
+        source.Should().Contain("var findFormatButton = CreateFindReplaceFormatSplitButton(");
+        source.Should().Contain("\"FindReplaceFindFormatButton\",");
+        source.Should().Contain("var replaceFindFormatButton = CreateFindReplaceFormatSplitButton(");
+        source.Should().Contain("\"FindReplaceReplaceFindFormatButton\",");
+        source.Should().Contain("var replaceWithFormatButton = CreateFindReplaceFormatSplitButton(");
+        source.Should().Contain("\"FindReplaceReplaceWithFormatButton\",");
+        source.Should().Contain("private static SplitButton CreateFindReplaceFormatSplitButton(");
+        source.Should().Contain("AutomationProperties.SetAutomationId(chooseFromCellItem, $\"{automationId}ChooseFromCell\");");
+        source.Should().Contain("AutomationProperties.SetAutomationId(clearFormatItem, $\"{automationId}ClearFormat\");");
         source.Should().Contain("var optionsHeader = new Button");
         source.Should().Contain("AutomationProperties.SetAutomationId(optionsHeader, \"FindReplaceOptionsExpander\")");
         source.Should().Contain("optionsHeader.Click += (_, _) => SetOptionsExpanded(!optionsContent.IsVisible);");

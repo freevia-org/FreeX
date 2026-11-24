@@ -188,8 +188,8 @@ public sealed partial class FindReplaceDialog : Window
         var lookInChoices = FindReplaceDialogSchema.LookInChoices;
         var lookInIndex = Math.Clamp(LookInCombo.SelectedIndex, 0, lookInChoices.Count - 1);
         _preferenceStore.Update(new FindReplaceDialogPreferences(
-            WithinCombo.SelectedIndex == 1 ? FindWithin.Workbook : FindWithin.Sheet,
-            SearchCombo.SelectedIndex == 1 ? FindSearchOrder.ByColumns : FindSearchOrder.ByRows,
+            FindReplaceDialogPlanner.WithinForSelectedIndex(WithinCombo.SelectedIndex),
+            FindReplaceDialogPlanner.SearchOrderForSelectedIndex(SearchCombo.SelectedIndex),
             OpenMode == FindReplaceOpenMode.Replace ? previous.LookIn : lookInChoices[lookInIndex].Value,
             MatchCaseBox.IsChecked == true,
             MatchEntireBox.IsChecked == true));

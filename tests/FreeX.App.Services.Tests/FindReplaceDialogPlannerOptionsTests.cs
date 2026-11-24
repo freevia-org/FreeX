@@ -94,6 +94,22 @@ public sealed class FindReplaceDialogPlannerOptionsTests
         options.LookIn.Should().Be(expectedLookIn);
     }
 
+    [Theory]
+    [InlineData(0, FindWithin.Sheet, FindSearchOrder.ByRows, FindLookIn.Formulas)]
+    [InlineData(1, FindWithin.Workbook, FindSearchOrder.ByColumns, FindLookIn.Values)]
+    [InlineData(2, FindWithin.Sheet, FindSearchOrder.ByRows, FindLookIn.Notes)]
+    [InlineData(3, FindWithin.Sheet, FindSearchOrder.ByRows, FindLookIn.Comments)]
+    public void SelectionIndexMappers_KeepRendererPreferenceAndSearchMappingsConsistent(
+        int selectedIndex,
+        FindWithin expectedWithin,
+        FindSearchOrder expectedOrder,
+        FindLookIn expectedLookIn)
+    {
+        FindReplaceDialogPlanner.WithinForSelectedIndex(selectedIndex).Should().Be(expectedWithin);
+        FindReplaceDialogPlanner.SearchOrderForSelectedIndex(selectedIndex).Should().Be(expectedOrder);
+        FindReplaceDialogPlanner.LookInForSelectedIndex(selectedIndex).Should().Be(expectedLookIn);
+    }
+
     [Fact]
     public void CreateFindOptions_PreservesMissingCurrentSheet()
     {

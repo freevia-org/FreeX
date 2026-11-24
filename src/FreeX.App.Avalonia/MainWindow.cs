@@ -14827,8 +14827,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var lookInChoices = FindReplaceDialogSchema.LookInChoices;
             var lookInIndex = Math.Clamp(optionsControls.LookInBox.SelectedIndex, 0, lookInChoices.Count - 1);
             _findReplacePreferences.Update(new FindReplaceDialogPreferences(
-                optionsControls.WithinBox.SelectedIndex == 1 ? FindWithin.Workbook : FindWithin.Sheet,
-                optionsControls.SearchBox.SelectedIndex == 1 ? FindSearchOrder.ByColumns : FindSearchOrder.ByRows,
+                FindReplaceDialogPlanner.WithinForSelectedIndex(optionsControls.WithinBox.SelectedIndex),
+                FindReplaceDialogPlanner.SearchOrderForSelectedIndex(optionsControls.SearchBox.SelectedIndex),
                 OnReplaceTab() ? previous.LookIn : lookInChoices[lookInIndex].Value,
                 optionsControls.MatchCaseBox.IsChecked == true,
                 optionsControls.MatchEntireCellBox.IsChecked == true));
