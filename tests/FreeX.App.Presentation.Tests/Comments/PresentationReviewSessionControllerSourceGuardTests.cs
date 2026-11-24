@@ -23,7 +23,7 @@ public sealed class PresentationReviewSessionControllerSourceGuardTests
     }
 
     [Fact]
-    public void Renderers_DelegateNoteVisibilityCommandsToSharedReviewController()
+    public void ActiveNoteVisibilityUsesSharedController_AndContextMenuKeepsRepeatableTargeting()
     {
         var repository = RepositoryFileLocator.FindDirectory("src");
         var wpfSource = File.ReadAllText(Path.Combine(
@@ -37,11 +37,11 @@ public sealed class PresentationReviewSessionControllerSourceGuardTests
 
         wpfSource.Should().Contain("ReviewSessionController.ToggleNoteVisibility");
         wpfSource.Should().Contain("ReviewSessionController.ToggleAllNotesVisibility");
-        wpfSource.Should().NotContain("new ShowHideCommentCommand");
-        wpfSource.Should().NotContain("new ShowAllNotesCommand");
         avaloniaSource.Should().Contain("ReviewSessionController.ToggleNoteVisibility");
         avaloniaSource.Should().Contain("ReviewSessionController.ToggleAllNotesVisibility");
-        avaloniaSource.Should().NotContain("new ShowHideCommentCommand");
-        avaloniaSource.Should().NotContain("new ShowAllNotesCommand");
+        avaloniaSource.Should().Contain("target => new ShowHideCommentCommand(target.Sheet, target)",
+            "the context menu routes through the repeatable command helper using the clicked cell");
+        avaloniaSource.Should().Contain("_session.ExecuteRepeatableCommandPreservingSelection",
+            "Repeat Last targets the current selection after the initial clicked-cell execution");
     }
 }
