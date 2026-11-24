@@ -25,12 +25,15 @@ public sealed partial class FindReplaceDialog : Window
     private readonly Action _onWorkbookChanged;
     private readonly Func<CellAddress?> _getActiveSelectionCell;
     private readonly FindReplaceWorkflowSession _workflow;
+    private readonly FindReplaceDialogPreferenceStore _preferenceStore;
     private IReadOnlyList<FindResult> _results = [];
     private int _currentIndex = -1;
     private StyleDiff? _findFormatDiff;
     private StyleDiff? _replaceFormatDiff;
     private bool _syncingSearchText;
     private IReadOnlyList<GridRange>? _selectionScopeAtOpen;
+    private FindReplaceOpenMode _lastLookInMode = FindReplaceOpenMode.Find;
+    private int _findLookInSelectedIndex;
 
     public FindReplaceDialog(
         Func<Workbook> getWorkbook,
@@ -39,13 +42,15 @@ public sealed partial class FindReplaceDialog : Window
         bool replaceMode = false,
         Func<SheetId?>? getCurrentSheetId = null,
         Func<CellAddress?>? getActiveSelectionCell = null,
-        Action? onWorkbookChanged = null)
+        Action? onWorkbookChanged = null,
+        FindReplaceDialogPreferenceStore? preferenceStore = null)
     {
         _getWorkbook = getWorkbook;
         _getCurrentSheetId = getCurrentSheetId ?? (() => null);
         _navigateTo = navigateTo;
         _onWorkbookChanged = onWorkbookChanged ?? (() => { });
         _getActiveSelectionCell = getActiveSelectionCell ?? (() => null);
+        _preferenceStore = preferenceStore ?? new FindReplaceDialogPreferenceStore();
         _workflow = new FindReplaceWorkflowSession(
             getWorkbook,
             _getActiveSelectionCell,
@@ -75,6 +80,14 @@ public sealed partial class FindReplaceDialog : Window
             FindReplaceTabs.SelectedItem = ReplaceTab;
         }
         OptionsExpander.IsExpanded = replaceMode;
+        UpdateLookInChoicesForMode();
+        WithinCombo.SelectionChanged += DialogOptions_Changed;
+        SearchCombo.SelectionChanged += DialogOptions_Changed;
+        LookInCombo.SelectionChanged += DialogOptions_Changed;
+        MatchCaseBox.Checked += DialogOptions_Changed;
+        MatchCaseBox.Unchecked += DialogOptions_Changed;
+        MatchEntireBox.Checked += DialogOptions_Changed;
+        MatchEntireBox.Unchecked += DialogOptions_Changed;
         UpdateReplaceButtonVisibility();
         Loaded += (_, _) => FocusInitialKeyboardTarget();
         Loaded += (_, _) => CaptureSelectionScopeAtOpen();
@@ -138,12 +151,48 @@ public sealed partial class FindReplaceDialog : Window
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private void FindReplaceTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (!ReferenceEquals(e.Source, FindReplaceTabs))
+            return;
+
+        UpdateLookInChoicesForMode();
         Width = FindReplaceDialogPlanner.ShowsReplaceCommands(OpenMode)
             ? FindReplaceDialogPlanner.WpfReplaceCompactWidth
             : FindReplaceDialogPlanner.WpfCompactWidth;
         UpdateReplaceButtonVisibility();
         if (IsLoaded)
             FocusSearchBox();
+    }
+
+    private void UpdateLookInChoicesForMode()
+    {
+        var mode = OpenMode;
+        if (mode == _lastLookInMode)
+            return;
+
+        if (_lastLookInMode == FindReplaceOpenMode.Find)
+            _findLookInSelectedIndex = Math.Max(0, LookInCombo.SelectedIndex);
+
+        var choices = FindReplaceDialogSchema.LookInChoicesFor(mode);
+        LookInCombo.ItemsSource = choices
+            .Select(choice => DialogText(choice.Text))
+            .ToArray();
+        LookInCombo.SelectedIndex = mode == FindReplaceOpenMode.Find
+            ? Math.Clamp(_findLookInSelectedIndex, 0, choices.Count - 1)
+            : 0;
+        _lastLookInMode = mode;
+    }
+
+    private void DialogOptions_Changed(object sender, RoutedEventArgs e)
+    {
+        var previous = _preferenceStore.Current;
+        var lookInChoices = FindReplaceDialogSchema.LookInChoices;
+        var lookInIndex = Math.Clamp(LookInCombo.SelectedIndex, 0, lookInChoices.Count - 1);
+        _preferenceStore.Update(new FindReplaceDialogPreferences(
+            WithinCombo.SelectedIndex == 1 ? FindWithin.Workbook : FindWithin.Sheet,
+            SearchCombo.SelectedIndex == 1 ? FindSearchOrder.ByColumns : FindSearchOrder.ByRows,
+            OpenMode == FindReplaceOpenMode.Replace ? previous.LookIn : lookInChoices[lookInIndex].Value,
+            MatchCaseBox.IsChecked == true,
+            MatchEntireBox.IsChecked == true));
     }
 
     private void UpdateReplaceButtonVisibility()
@@ -176,6 +225,15 @@ public sealed partial class FindReplaceDialog : Window
     private void ReplaceWithFormatButton_Click(object sender, RoutedEventArgs e) => PickFormat(ref _replaceFormatDiff, ReplaceWithFormatButton);
     private void ChooseFindFormatFromCellButton_Click(object sender, RoutedEventArgs e) => PickFormatFromCell(ref _findFormatDiff);
     private void ChooseReplaceWithFormatFromCellButton_Click(object sender, RoutedEventArgs e) => PickFormatFromCell(ref _replaceFormatDiff);
+    private void FindFormatMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button)
+            return;
+
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
+    }
+
     private void FindClearFormatButton_Click(object sender, RoutedEventArgs e)
     {
         _findFormatDiff = null;
@@ -396,9 +454,9 @@ public sealed partial class FindReplaceDialog : Window
 
     private void UpdateFormatStateButtons()
     {
-        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), FindFormatButton, FindClearFormatButton);
-        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), ReplaceFindFormatButton, ReplaceFindClearFormatButton);
-        SetFormatState(_replaceFormatDiff is not null, DialogText(FindReplaceDialogText.ReplaceFormatSetToolTip), ReplaceWithFormatButton, ReplaceWithClearFormatButton);
+        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), FindFormatButton, FindFormatMenuButton);
+        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), ReplaceFindFormatButton, ReplaceFindFormatMenuButton);
+        SetFormatState(_replaceFormatDiff is not null, DialogText(FindReplaceDialogText.ReplaceFormatSetToolTip), ReplaceWithFormatButton, ReplaceWithFormatMenuButton);
     }
 
     private void UpdateFormatSurfaceVisibility()
@@ -407,7 +465,7 @@ public sealed partial class FindReplaceDialog : Window
         foreach (var button in new[]
                  {
                      FindFormatButton, ReplaceFindFormatButton, ReplaceWithFormatButton,
-                     FindChooseFormatFromCellButton, ReplaceFindChooseFormatFromCellButton, ReplaceWithChooseFormatFromCellButton
+                     FindFormatMenuButton, ReplaceFindFormatMenuButton, ReplaceWithFormatMenuButton
                  })
         {
             button.Visibility = visibility;
@@ -416,13 +474,14 @@ public sealed partial class FindReplaceDialog : Window
         UpdateFormatStateButtons();
     }
 
-    private void SetFormatState(bool isSet, string toolTip, Button formatButton, Button clearButton)
+    private void SetFormatState(bool isSet, string toolTip, Button formatButton, Button menuButton)
     {
         formatButton.Content = isSet
             ? DialogText(FindReplaceDialogText.FormatSetButton)
             : DialogText(FindReplaceDialogText.Format);
         formatButton.ToolTip = isSet ? toolTip : null;
-        clearButton.Visibility = isSet && OptionsExpander.IsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        if (menuButton.ContextMenu?.Items.OfType<MenuItem>().LastOrDefault() is { } clearMenuItem)
+            clearMenuItem.IsEnabled = isSet;
     }
 
     private void UpdateResultsGrid()
@@ -476,6 +535,10 @@ public sealed partial class FindReplaceDialog : Window
 
     private void ApplySharedDialogSchema()
     {
+        ConfigureFormatMenu(FindFormatMenuButton, ChooseFindFormatFromCellButton_Click, FindClearFormatButton_Click);
+        ConfigureFormatMenu(ReplaceFindFormatMenuButton, ChooseFindFormatFromCellButton_Click, FindClearFormatButton_Click);
+        ConfigureFormatMenu(ReplaceWithFormatMenuButton, ChooseReplaceWithFormatFromCellButton_Click, ReplaceWithClearFormatButton_Click);
+
         Title = DialogText(FindReplaceDialogText.Title);
         FindTab.Header = DialogText(FindReplaceDialogText.Find);
         ReplaceTab.Header = DialogText(FindReplaceDialogText.Replace);
@@ -485,11 +548,6 @@ public sealed partial class FindReplaceDialog : Window
 
         foreach (var button in new[] { FindFormatButton, ReplaceFindFormatButton, ReplaceWithFormatButton })
             button.Content = DialogText(FindReplaceDialogText.Format);
-        foreach (var button in new[] { FindClearFormatButton, ReplaceFindClearFormatButton, ReplaceWithClearFormatButton })
-            button.Content = DialogText(FindReplaceDialogText.Clear);
-        foreach (var button in new[] { FindChooseFormatFromCellButton, ReplaceFindChooseFormatFromCellButton, ReplaceWithChooseFormatFromCellButton })
-            button.Content = DialogText(FindReplaceDialogText.ChooseFromCell);
-
         OptionsExpander.Header = DialogText(FindReplaceDialogText.Options);
         WithinLabel.Content = DialogText(FindReplaceDialogText.Within);
         SearchLabel.Content = DialogText(FindReplaceDialogText.Search);
@@ -500,12 +558,17 @@ public sealed partial class FindReplaceDialog : Window
         SearchCombo.ItemsSource = FindReplaceDialogSchema.SearchChoices
             .Select(choice => DialogText(choice.Text))
             .ToArray();
-        LookInCombo.ItemsSource = FindReplaceDialogSchema.LookInChoices
+        LookInCombo.ItemsSource = FindReplaceDialogSchema.LookInChoicesFor(FindReplaceOpenMode.Find)
             .Select(choice => DialogText(choice.Text))
             .ToArray();
-        WithinCombo.SelectedIndex = 0;
-        SearchCombo.SelectedIndex = 0;
-        LookInCombo.SelectedIndex = 0;
+        var preferences = _preferenceStore.Current;
+        WithinCombo.SelectedIndex = preferences.Within == FindWithin.Workbook ? 1 : 0;
+        SearchCombo.SelectedIndex = preferences.SearchOrder == FindSearchOrder.ByColumns ? 1 : 0;
+        LookInCombo.SelectedIndex = FindReplaceDialogSchema.LookInChoices
+            .Select((choice, index) => (choice, index))
+            .FirstOrDefault(item => item.choice.Value == preferences.LookIn).index;
+        MatchCaseBox.IsChecked = preferences.MatchCase;
+        MatchEntireBox.IsChecked = preferences.MatchEntireCell;
         MatchCaseBox.Content = DialogText(FindReplaceDialogText.MatchCase);
         MatchEntireBox.Content = DialogText(FindReplaceDialogText.MatchEntireCellContents);
 
@@ -526,6 +589,27 @@ public sealed partial class FindReplaceDialog : Window
         ReplaceBtn.Content = DialogText(FindReplaceDialogText.Replace);
         ReplaceAllBtn.Content = DialogText(FindReplaceDialogText.ReplaceAll);
         CloseBtn.Content = DialogText(FindReplaceDialogText.Close);
+    }
+
+    private void ConfigureFormatMenu(Button button, RoutedEventHandler chooseFromCell, RoutedEventHandler clearFormat)
+    {
+        var menu = new ContextMenu
+        {
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+        };
+        menu.Items.Add(new MenuItem
+        {
+            Header = DialogText(FindReplaceDialogText.ChooseFromCell),
+        });
+        menu.Items.Add(new MenuItem
+        {
+            Header = DialogText(FindReplaceDialogText.Clear),
+            IsEnabled = false,
+        });
+        ((MenuItem)menu.Items[0]).Click += chooseFromCell;
+        ((MenuItem)menu.Items[1]).Click += clearFormat;
+        button.ContextMenu = menu;
+        AutomationProperties.SetName(button, DialogText(FindReplaceDialogText.Format));
     }
 
     private static string DialogText(FindReplaceDialogText text, params object?[] arguments) =>

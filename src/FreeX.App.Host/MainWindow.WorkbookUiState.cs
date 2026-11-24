@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Ribbon;
+using FreeX.App.Services;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -430,6 +431,8 @@ public partial class MainWindow
     }
 
     private FindReplaceDialog? _findReplaceDialog;
+    private static FindReplaceDialogPreferenceStore FindReplacePreferences =>
+        FindReplaceDialogPreferenceStore.Application;
 
     private void FindButton_Click(object sender, RoutedEventArgs e) =>
         OpenFindReplaceDialog(replaceMode: false);
@@ -454,7 +457,8 @@ public partial class MainWindow
             replaceMode: replaceMode,
             () => _currentSheetId,
             () => SheetGrid.SelectedRange?.Start,
-            RefreshAfterFindReplaceSessionEdit)
+            RefreshAfterFindReplaceSessionEdit,
+            preferenceStore: FindReplacePreferences)
         {
             Owner = this
         };

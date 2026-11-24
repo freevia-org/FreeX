@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Xml.Linq;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using FreeX.App.Services;
 using FluentAssertions;
 
 namespace FreeX.App.Host.Tests;
@@ -75,8 +76,9 @@ public sealed class FindReplaceDialogXamlTests
         xaml.Should().NotContain("FindReplaceDialogPlanner.OptionsHeaderMinimumWidth");
         xaml.Should().Contain("FindReplaceDialogPlanner.FieldMinWidth");
         xaml.Should().Contain("FindReplaceDialogPlanner.FormatButtonWidth");
-        xaml.Should().Contain("FindReplaceDialogPlanner.ClearFormatButtonWidth");
-        xaml.Should().Contain("FindReplaceDialogPlanner.ChooseFormatButtonWidth");
+        xaml.Should().Contain("FindFormatMenuButton");
+        xaml.Should().Contain("ReplaceFindFormatMenuButton");
+        xaml.Should().Contain("ReplaceWithFormatMenuButton");
         xaml.Should().Contain("FindReplaceDialogPlanner.ResultsMinimumHeight");
         xaml.Should().Contain("FindReplaceDialogPlanner.WpfCompactWidth");
         xaml.Should().Contain("SizeToContent=\"Height\"");
@@ -142,19 +144,13 @@ public sealed class FindReplaceDialogXamlTests
         AssertNamedButton(document, presentation, xaml, "FindFormatButton", "FindFormatButton_Click");
         AssertNamedButton(document, presentation, xaml, "ReplaceFindFormatButton", "FindFormatButton_Click");
         AssertNamedButton(document, presentation, xaml, "ReplaceWithFormatButton", "ReplaceWithFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "FindChooseFormatFromCellButton", "ChooseFindFormatFromCellButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceFindChooseFormatFromCellButton", "ChooseFindFormatFromCellButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceWithChooseFormatFromCellButton", "ChooseReplaceWithFormatFromCellButton_Click");
-        AssertNamedButton(document, presentation, xaml, "FindClearFormatButton", "FindClearFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceFindClearFormatButton", "FindClearFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceWithClearFormatButton", "ReplaceWithClearFormatButton_Click");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "FindClearFormatButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceFindClearFormatButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceWithClearFormatButton", "Visibility", "Collapsed");
+        AssertNamedButton(document, presentation, xaml, "FindFormatMenuButton", "FindFormatMenuButton_Click");
+        AssertNamedButton(document, presentation, xaml, "ReplaceFindFormatMenuButton", "FindFormatMenuButton_Click");
+        AssertNamedButton(document, presentation, xaml, "ReplaceWithFormatMenuButton", "FindFormatMenuButton_Click");
         AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceFindFormatButton", "Visibility", "Collapsed");
         AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceWithFormatButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceFindChooseFormatFromCellButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceWithChooseFormatFromCellButton", "Visibility", "Collapsed");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceFindFormatMenuButton", "Visibility", "Collapsed");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceWithFormatMenuButton", "Visibility", "Collapsed");
 
         AssertNamedElement(document, presentation, xaml, "DataGrid", "FindResultsGrid");
 
@@ -170,8 +166,10 @@ public sealed class FindReplaceDialogXamlTests
             GetPrivateControl<CheckBox>(dialog, "MatchCaseBox").Content.Should().Be("Match _case");
             GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").Content.Should().Be("Match entire cell _contents");
             GetPrivateControl<Button>(dialog, "FindFormatButton").Content.Should().Be("For_mat...");
-            GetPrivateControl<Button>(dialog, "FindChooseFormatFromCellButton").Content.Should().Be("Choose From _Cell...");
-            GetPrivateControl<Button>(dialog, "FindClearFormatButton").Content.Should().Be("_Clear");
+            var formatMenu = GetPrivateControl<Button>(dialog, "FindFormatMenuButton").ContextMenu!;
+            ((MenuItem)formatMenu.Items[0]).Header.Should().Be("Choose From _Cell...");
+            ((MenuItem)formatMenu.Items[1]).Header.Should().Be("_Clear");
+            ((MenuItem)formatMenu.Items[1]).IsEnabled.Should().BeFalse();
         });
     }
 
@@ -193,16 +191,16 @@ public sealed class FindReplaceDialogXamlTests
             {
                 var options = GetPrivateControl<Expander>(dialog, "OptionsExpander");
                 var format = GetPrivateControl<Button>(dialog, "ReplaceFindFormatButton");
-                var chooseFromCell = GetPrivateControl<Button>(dialog, "ReplaceFindChooseFormatFromCellButton");
+                var formatMenu = GetPrivateControl<Button>(dialog, "ReplaceFindFormatMenuButton");
 
                 options.IsExpanded.Should().BeTrue("Excel exposes scope and match options when Replace opens");
                 format.Visibility.Should().Be(System.Windows.Visibility.Visible);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Visible);
+                formatMenu.Visibility.Should().Be(System.Windows.Visibility.Visible);
 
                 options.IsExpanded = false;
 
                 format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
+                formatMenu.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
             }
             finally
             {
@@ -215,6 +213,48 @@ public sealed class FindReplaceDialogXamlTests
     public void Dialog_DefaultsWithinScopeToSheet()
     {
         WithDialog(dialog => GetPrivateControl<ComboBox>(dialog, "WithinCombo").SelectedIndex.Should().Be(0));
+    }
+
+    [Fact]
+    public void Dialog_ReplaceTabRestrictsLookInToFormulasAndRestoresFindChoice()
+    {
+        WithDialog(dialog =>
+        {
+            var tabs = GetPrivateControl<TabControl>(dialog, "FindReplaceTabs");
+            var lookIn = GetPrivateControl<ComboBox>(dialog, "LookInCombo");
+            lookIn.SelectedIndex = 3;
+
+            tabs.SelectedIndex = 1;
+            lookIn.Items.Cast<string>().Should().Equal("Formulas");
+            lookIn.SelectedIndex.Should().Be(0);
+
+            tabs.SelectedIndex = 0;
+            lookIn.Items.Cast<string>().Should().Equal("Formulas", "Values", "Notes", "Comments");
+            lookIn.SelectedIndex.Should().Be(3);
+        });
+    }
+
+    [Fact]
+    public void Dialog_RetainsSearchOptionsAcrossCloseAndReopen()
+    {
+        var preferences = new FindReplaceDialogPreferenceStore();
+        WithDialog(dialog =>
+        {
+            GetPrivateControl<ComboBox>(dialog, "WithinCombo").SelectedIndex = 1;
+            GetPrivateControl<ComboBox>(dialog, "SearchCombo").SelectedIndex = 1;
+            GetPrivateControl<ComboBox>(dialog, "LookInCombo").SelectedIndex = 2;
+            GetPrivateControl<CheckBox>(dialog, "MatchCaseBox").IsChecked = true;
+            GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").IsChecked = true;
+        }, preferences);
+
+        WithDialog(dialog =>
+        {
+            GetPrivateControl<ComboBox>(dialog, "WithinCombo").SelectedIndex.Should().Be(1);
+            GetPrivateControl<ComboBox>(dialog, "SearchCombo").SelectedIndex.Should().Be(1);
+            GetPrivateControl<ComboBox>(dialog, "LookInCombo").SelectedIndex.Should().Be(2);
+            GetPrivateControl<CheckBox>(dialog, "MatchCaseBox").IsChecked.Should().BeTrue();
+            GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").IsChecked.Should().BeTrue();
+        }, preferences);
     }
 
     [Fact]
@@ -640,7 +680,9 @@ public sealed class FindReplaceDialogXamlTests
         where T : class
         => DialogSourceTestSupport.GetPrivateField<T>(dialog, fieldName);
 
-    private static void WithDialog(Action<FindReplaceDialog> assertion)
+    private static void WithDialog(
+        Action<FindReplaceDialog> assertion,
+        FindReplaceDialogPreferenceStore? preferenceStore = null)
     {
         StaTestRunner.Run(() =>
         {
@@ -650,7 +692,8 @@ public sealed class FindReplaceDialogXamlTests
             var dialog = new FindReplaceDialog(
                 () => workbook,
                 command => commandBus.Execute(workbook.Id, command),
-                _ => { });
+                _ => { },
+                preferenceStore: preferenceStore);
             try
             {
                 assertion(dialog);

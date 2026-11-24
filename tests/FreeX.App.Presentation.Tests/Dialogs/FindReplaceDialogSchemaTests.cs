@@ -19,6 +19,17 @@ public sealed class FindReplaceDialogSchemaTests
     }
 
     [Fact]
+    public void LookInChoices_ReplaceModeMatchesExcelFormulaOnlyScope()
+    {
+        FindReplaceDialogSchema.LookInChoicesFor(FindReplaceOpenMode.Find)
+            .Select(choice => choice.Value)
+            .Should().Equal(FindLookIn.Formulas, FindLookIn.Values, FindLookIn.Notes, FindLookIn.Comments);
+        FindReplaceDialogSchema.LookInChoicesFor(FindReplaceOpenMode.Replace)
+            .Select(choice => choice.Value)
+            .Should().Equal(FindLookIn.Formulas);
+    }
+
+    [Fact]
     public void EverySemanticTextId_HasAPortableDescriptor()
     {
         foreach (var text in Enum.GetValues<FindReplaceDialogText>())

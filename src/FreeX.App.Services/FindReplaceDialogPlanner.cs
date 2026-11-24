@@ -12,7 +12,7 @@ public static class FindReplaceDialogPlanner
     public const double MinHeight = 360;
     // Excel's Find-only surface is narrower than Replace because it has fewer action buttons.
     // Both shells use these outer-size targets; Avalonia subtracts its native frame dimensions.
-    public const double WpfCompactWidth = 452;
+    public const double WpfCompactWidth = 440;
     public const double WpfReplaceCompactWidth = 540;
     public const double WpfCompactMaximumHeight = Height;
     public const double WpfCompactActionButtonWidth = 90;

@@ -99,11 +99,20 @@ public static class FindReplaceDialogSchema
             new FindReplaceDialogChoice<FindLookIn>(FindLookIn.Comments, FindReplaceDialogText.Comments),
         ]);
 
+    private static readonly IReadOnlyList<FindReplaceDialogChoice<FindLookIn>> FormulaOnlyLookInChoiceValues =
+        Array.AsReadOnly(
+        [
+            LookInChoiceValues[0],
+        ]);
+
     public static IReadOnlyList<FindReplaceDialogChoice<FindWithin>> WithinChoices => WithinChoiceValues;
 
     public static IReadOnlyList<FindReplaceDialogChoice<FindSearchOrder>> SearchChoices => SearchChoiceValues;
 
     public static IReadOnlyList<FindReplaceDialogChoice<FindLookIn>> LookInChoices => LookInChoiceValues;
+
+    public static IReadOnlyList<FindReplaceDialogChoice<FindLookIn>> LookInChoicesFor(FindReplaceOpenMode mode) =>
+        mode == FindReplaceOpenMode.Replace ? FormulaOnlyLookInChoiceValues : LookInChoiceValues;
 
     public static FindReplacePolicyTextSpec ResolvePolicyText(Func<string, string?>? getText = null) =>
         FindReplacePolicyTextSpec.FromDescriptor(PolicyTextDescriptor, getText);
