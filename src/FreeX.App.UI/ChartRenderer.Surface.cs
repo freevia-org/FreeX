@@ -37,7 +37,7 @@ public static partial class ChartRenderer
             ? seriesCount * categoryCount
             : 0;
         var surfaceValues = new List<(int CategoryIndex, int SeriesIndex, double Value)>(surfaceValueCapacity);
-        var meshRows = new List<IReadOnlyList<double?>>(seriesCount);
+        var valuesBySeries = new List<IReadOnlyList<double?>>(seriesCount);
         var minValue = double.PositiveInfinity;
         var maxValue = double.NegativeInfinity;
         var scanSeriesIndex = 0;
@@ -57,7 +57,7 @@ public static partial class ChartRenderer
                     meshRow[categoryIndex] = value;
                 }
             }
-            meshRows.Add(meshRow);
+            valuesBySeries.Add(meshRow);
         }
 
         if (surfaceValues.Count == 0)
@@ -71,6 +71,11 @@ public static partial class ChartRenderer
 
         if (chart.Type == ChartType.ThreeDSurface)
         {
+            var meshRows = Enumerable.Range(0, categoryCount)
+                .Select(categoryIndex => (IReadOnlyList<double?>)valuesBySeries
+                    .Select(series => categoryIndex < series.Count ? series[categoryIndex] : null)
+                    .ToArray())
+                .ToArray();
             AddThreeDSurfaceMesh(model, chart, meshRows, categories, seriesNames, minValue, maxValue, theme);
             return model;
         }
@@ -258,9 +263,7 @@ public static partial class ChartRenderer
             for (var seriesIndex = 0; seriesIndex < seriesNames.Count; seriesIndex++)
                 AddAxisText(
                     seriesNames[seriesIndex],
-                    SurfaceMeshPlanner.ProjectDepthAxisLabel(
-                        seriesIndex / (double)(seriesNames.Count - 1),
-                        chart.ThreeDView));
+                    SurfaceMeshPlanner.ProjectSeriesAxisLabel(seriesIndex / (double)(seriesNames.Count - 1), chart.ThreeDView));
         }
     }
 
