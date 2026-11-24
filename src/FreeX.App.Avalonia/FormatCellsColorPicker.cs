@@ -23,7 +23,11 @@ namespace FreeX.App.Avalonia;
 /// dialog (in <c>MainWindow</c>) share exactly one choice type — the dialog still reads
 /// <c>(box.SelectedItem as FormatCellsColorChoice)?.Color</c>.
 /// </summary>
-internal sealed record FormatCellsColorChoice(string Label, CellColor? Color, bool Clear)
+internal sealed record FormatCellsColorChoice(
+    string Label,
+    CellColor? Color,
+    bool Clear,
+    WorkbookThemeColorReference? ThemeColor = null)
 {
     public override string ToString() => Label;
 }
@@ -48,6 +52,7 @@ internal sealed class FormatCellsColorPicker : Button
     private readonly FormatCellsColorChoice? _clearChoice;
     private readonly string _moreColorsTitle;
     private readonly Action<Func<Task>> _runGuarded;
+    private readonly WorkbookTheme? _theme;
 
     private readonly Border _previewSwatch;
     private readonly TextBlock _previewLabel;
@@ -61,12 +66,14 @@ internal sealed class FormatCellsColorPicker : Button
         string noColorLabel,
         bool includeClear,
         string moreColorsTitle,
-        Action<Func<Task>>? runGuarded = null)
+        Action<Func<Task>>? runGuarded = null,
+        WorkbookTheme? theme = null)
     {
         _recentColors = recentColors ?? throw new ArgumentNullException(nameof(recentColors));
         _showMoreColorsAsync = showMoreColorsAsync ?? throw new ArgumentNullException(nameof(showMoreColorsAsync));
         _moreColorsTitle = moreColorsTitle;
         _runGuarded = runGuarded ?? RunGuardedLocally;
+        _theme = theme;
         _includeClear = includeClear;
         _noColorChoice = new FormatCellsColorChoice(noColorLabel, null, Clear: false);
         _clearChoice = includeClear ? new FormatCellsColorChoice(UiText.Get("FormatCells_NoFill"), null, Clear: true) : null;
@@ -111,7 +118,7 @@ internal sealed class FormatCellsColorPicker : Button
     public CellColor? SelectedColor => _selected.Color;
 
     /// <summary>Use the picker as the compact WPF-style Pick button beside an RGB field.</summary>
-    public void ConfigureCompactPickButton()
+    public void ConfigureCompactPickButton(string? content = null)
     {
         _compactPickButton = true;
         Width = 54;
@@ -124,7 +131,7 @@ internal sealed class FormatCellsColorPicker : Button
         Background = new SolidColorBrush(Color.FromRgb(221, 221, 221));
         BorderBrush = new SolidColorBrush(Color.FromRgb(128, 128, 128));
         BorderThickness = new Thickness(1);
-        Content = UiText.Get("ColorPicker_Pick");
+        Content = content ?? UiText.Get("ColorPicker_Pick");
     }
 
     /// <summary>Select the palette/recent entry matching <paramref name="color"/>, or fall back to
@@ -196,7 +203,7 @@ internal sealed class FormatCellsColorPicker : Button
             _flyoutRoot.Children.Add(CreateTextChoiceButton(clearChoice, "FormatCellsColorPickerNoFillItem"));
 
         _flyoutRoot.Children.Add(new TextBlock { Text = UiText.Get("ColorPicker_ThemeAndStandardColors") });
-        _flyoutRoot.Children.Add(BuildSwatchGrid(CellColorPalettePlanner.BuildDefaultSwatches()));
+        _flyoutRoot.Children.Add(BuildSwatchGrid(CellColorPalettePlanner.BuildDefaultSwatches(_theme)));
 
         _recentRow = new StackPanel { Spacing = 4 };
         _flyoutRoot.Children.Add(_recentRow);
@@ -261,7 +268,11 @@ internal sealed class FormatCellsColorPicker : Button
             if (automationIdPrefix is { } prefix)
                 AutomationProperties.SetAutomationId(button, $"{prefix}{index}");
 
-            button.Click += (_, _) => SetSelected(new FormatCellsColorChoice(swatch.Hex, swatchColor, Clear: false));
+            button.Click += (_, _) => SetSelected(new FormatCellsColorChoice(
+                swatch.Hex,
+                swatchColor,
+                Clear: false,
+                ThemeColor: swatch.ThemeColor));
             panel.Children.Add(button);
             index++;
         }

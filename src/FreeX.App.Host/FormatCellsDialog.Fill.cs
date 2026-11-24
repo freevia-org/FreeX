@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using FreeX.App.Services;
 using FreeX.Core.Model;
@@ -9,13 +10,29 @@ namespace FreeX.App.Host;
 
 public partial class FormatCellsDialog
 {
-    private void DlgFontColorPickerButton_Click(object sender, RoutedEventArgs e) =>
+    private void DlgFontColorPickerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_fontColorPalettePopup is null)
+            BuildFontColorPalette();
+
+        if (_fontColorPalettePopup is { } popup)
+            popup.IsOpen = !popup.IsOpen;
+    }
+
+    private void DlgFontColorMoreColorsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_fontColorPalettePopup is { } popup)
+            popup.IsOpen = false;
         PickColorInto(DlgFontColorBox, allowNoColor: false, UiText.Get("FormatCells_FontColorTitle"));
+    }
 
     private void DlgFontColorSwatchButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string colorText })
+        {
+            _fontThemeColor = null;
             DlgFontColorBox.Text = colorText;
+        }
     }
 
     private void DlgFillColorPickerButton_Click(object sender, RoutedEventArgs e) =>
@@ -90,6 +107,102 @@ public partial class FormatCellsDialog
             button.Click += entry.IsMore ? DlgFillPatternColorPickerButton_Click : DlgFillPatternSwatchButton_Click;
             DlgFillPatternColorPalettePanel.Children.Add(button);
         }
+    }
+
+    private void BuildFontColorPalette()
+    {
+        DlgFontColorPalettePanel.Visibility = Visibility.Collapsed;
+
+        var content = new StackPanel { Margin = new Thickness(8), MinWidth = 218 };
+        AddFontColorPaletteSection(content, UiText.Get("ColorPicker_ThemeColors"), BuildThemeSwatchesInDisplayOrder());
+        AddFontColorPaletteSection(content, UiText.Get("ColorPicker_StandardColors"), CellColorPalettePlanner.BuildStandardSwatches());
+
+        var moreColors = new Button
+        {
+            Content = UiText.Get("ColorPicker_MoreColorsEllipsis"),
+            HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
+            Margin = new Thickness(0, 6, 0, 0),
+            Padding = new Thickness(6, 3, 6, 3),
+        };
+        moreColors.Click += DlgFontColorMoreColorsButton_Click;
+        content.Children.Add(moreColors);
+
+        _fontColorPalettePopup = new ContextMenu
+        {
+            PlacementTarget = DlgFontColorPickerButton,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            HasDropShadow = true,
+        };
+        _fontColorPalettePopup.Items.Add(new MenuItem
+        {
+            Header = new Border
+            {
+                Background = SystemColors.WindowBrush,
+                BorderBrush = SystemColors.ActiveBorderBrush,
+                BorderThickness = new Thickness(1),
+                Child = content,
+            },
+            Padding = new Thickness(0),
+            StaysOpenOnClick = true,
+        });
+        DlgFontColorPickerButton.ContextMenu = _fontColorPalettePopup;
+    }
+
+    private IReadOnlyList<CellColorSwatch> BuildThemeSwatchesInDisplayOrder()
+    {
+        var columns = CellColorPalettePlanner.BuildThemePalette(_theme);
+        return Enumerable.Range(0, columns[0].Shades.Count)
+            .SelectMany(row => columns.Select(column => column.Shades[row]))
+            .ToList();
+    }
+
+    private void AddFontColorPaletteSection(
+        Panel target,
+        string heading,
+        IReadOnlyList<CellColorSwatch> swatches)
+    {
+        target.Children.Add(new TextBlock
+        {
+            Text = heading,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 2, 0, 3),
+        });
+
+        var palette = new System.Windows.Controls.Primitives.UniformGrid { Columns = 10 };
+        foreach (var swatch in swatches)
+        {
+            var button = new Button
+            {
+                Width = 18,
+                Height = 18,
+                Margin = new Thickness(1),
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Color.FromRgb(swatch.Color.R, swatch.Color.G, swatch.Color.B)),
+                BorderBrush = Brushes.Gray,
+                BorderThickness = new Thickness(1),
+                ToolTip = swatch.Hex,
+            };
+            AutomationProperties.SetName(button, swatch.Hex);
+            button.Click += (_, _) =>
+            {
+                _fontThemeColor = swatch.ThemeColor;
+                _fontColorSetFromPalette = true;
+                try
+                {
+                    DlgFontColorBox.Text = ColorInputParser.FormatRgbColor(swatch.Color);
+                }
+                finally
+                {
+                    _fontColorSetFromPalette = false;
+                }
+                if (_fontColorPalettePopup is { } popup)
+                    popup.IsOpen = false;
+            };
+            palette.Children.Add(button);
+        }
+
+        target.Children.Add(palette);
     }
 
     private void PickColorInto(TextBox target, bool allowNoColor, string title)

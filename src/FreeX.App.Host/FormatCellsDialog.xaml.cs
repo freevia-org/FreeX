@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using FreeX.App.Services;
@@ -29,6 +30,9 @@ public partial class FormatCellsDialog : Window
     private bool _syncingRotationControls;
     private bool _orientationDialDragging;
     private bool _borderPresetClearRequested;
+    private bool _fontColorSetFromPalette;
+    private WorkbookThemeColorReference? _fontThemeColor;
+    private ContextMenu? _fontColorPalettePopup;
     private CellBorder? _borderPresetOutline;
     private CellBorder? _borderPresetInside;
 
@@ -98,6 +102,7 @@ public partial class FormatCellsDialog : Window
     private void Populate(CellStyle s)
     {
         PopulateFillPalettes();
+        BuildFontColorPalette();
         NumberCategoryList.ItemsSource = FormatCellsNumberFormatPlanner.Categories;
         NumberSymbolCombo.ItemsSource = FormatCellsNumberFormatPlanner.Symbols;
         NumberSymbolCombo.SelectedIndex = 0;
@@ -313,6 +318,9 @@ public partial class FormatCellsDialog : Window
 
     private void FontPreviewInput_Changed(object sender, RoutedEventArgs e)
     {
+        if (ReferenceEquals(sender, DlgFontColorBox) && !_fontColorSetFromPalette)
+            _fontThemeColor = null;
+
         if (DlgFontSamplePreview is null)
             return;
 
@@ -381,7 +389,8 @@ public partial class FormatCellsDialog : Window
                 DlgStrikeCheck.IsChecked,
                 DlgSuperscriptCheck.IsChecked,
                 DlgSubscriptCheck.IsChecked,
-                DlgFontColorBox.Text),
+                DlgFontColorBox.Text,
+                _fontThemeColor),
             Fill: new FormatCellsDialogFillInput(
                 DlgFillColorBox.Text,
                 DlgFillPatternColorBox.Text,
