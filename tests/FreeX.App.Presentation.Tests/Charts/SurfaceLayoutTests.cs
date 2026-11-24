@@ -66,6 +66,22 @@ public sealed class SurfaceLayoutTests
             "series names follow the chart's front horizontal axis");
     }
 
+    [Fact]
+    public void ThreeDSurface_OneSeries_StillLabelsTheDepthAxis()
+    {
+        var request = Request(
+            Chart(ChartType.ThreeDSurface),
+            ["X", "Y"],
+            [Series(0, "Only series", 1.0, 5.0)]);
+
+        var layout = ChartLayoutEngine.Layout(request);
+
+        layout.SurfaceSeriesAxisLabels.Should().ContainSingle();
+        layout.SurfaceSeriesAxisLabels[0].Text.Should().Be("Only series");
+        layout.SurfaceSeriesAxisLabels[0].Position.Should().Be(
+            SurfaceMeshPlanner.ProjectSeriesAxisLabel(0.5, request.Chart.ThreeDView));
+    }
+
     // ── Color gradient ───────────────────────────────────────────────────────
 
     [Fact]
