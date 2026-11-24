@@ -123,6 +123,7 @@ public sealed class MoveChartToNewSheetCommand : IWorkbookCommand
             // the SAME id captured below instead, via the "reinsert an existing sheet instance"
             // overload (mirrors AddSheetCommand's R16 redo fix).
             target = new Sheet(existingSheetId, _sheetName);
+            ctx.Workbook.InitializeNewSheetPageSetup(target);
             ctx.Workbook.InsertSheet(ctx.Workbook.Sheets.Count, target);
         }
         else

@@ -41,6 +41,7 @@ public sealed class ForecastSheetCommand : IWorkbookCommand
             // with the SAME id captured below instead, via the "reinsert an existing sheet
             // instance" overload (mirrors AddSheetCommand's R16 redo fix).
             forecastSheet = new Sheet(existingSheetId, GetForecastSheetName(ctx.Workbook));
+            ctx.Workbook.InitializeNewSheetPageSetup(forecastSheet);
             ctx.Workbook.InsertSheet(ctx.Workbook.Sheets.Count, forecastSheet);
         }
         else

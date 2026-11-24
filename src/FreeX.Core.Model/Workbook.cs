@@ -640,12 +640,17 @@ public sealed class Workbook
 
     private Sheet CreateNewSheet(string name)
     {
-        var sheet = new Sheet(SheetId.New(), name)
-        {
-            PaperSize = DefaultNewSheetPaperSize,
-            PaperSizeCode = PaperSizeCodes.GetCode(DefaultNewSheetPaperSize),
-        };
+        var sheet = new Sheet(SheetId.New(), name);
+        InitializeNewSheetPageSetup(sheet);
         return sheet;
+    }
+
+    /// <summary>Apply this workbook's default page setup to a newly created sheet.</summary>
+    public void InitializeNewSheetPageSetup(Sheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        sheet.PaperSize = DefaultNewSheetPaperSize;
+        sheet.PaperSizeCode = PaperSizeCodes.GetCode(DefaultNewSheetPaperSize);
     }
 
     /// <summary>Reinsert an existing sheet instance at a specific position.</summary>

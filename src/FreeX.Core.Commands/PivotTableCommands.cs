@@ -257,6 +257,7 @@ public sealed class AddPivotTableToNewWorksheetCommand : IWorkbookCommand
         if (_createdSheetId is { } existingSheetId)
         {
             sheet = new Sheet(existingSheetId, GetUniquePivotSheetName(ctx.Workbook));
+            ctx.Workbook.InitializeNewSheetPageSetup(sheet);
             ctx.Workbook.InsertSheet(ctx.Workbook.Sheets.Count, sheet);
         }
         else
