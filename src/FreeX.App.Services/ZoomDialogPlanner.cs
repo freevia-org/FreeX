@@ -8,7 +8,7 @@ public static class ZoomDialogPlanner
 {
     public const string ValidationFallbackResourceKey = "Zoom_EnterAValidZoomPercent";
 
-    private static readonly int[] PresetValues = [400, 200, 100, 75, 50, 25];
+    private static readonly int[] PresetValues = [200, 100, 75, 50, 25];
 
     public static IReadOnlyList<int> Presets => PresetValues;
 

@@ -9,19 +9,18 @@ public sealed class ZoomDialogPlannerTests
     [Fact]
     public void Presets_ExposeExcelZoomDialogChoicesInDisplayOrder()
     {
-        ZoomDialogPlanner.Presets.Should().Equal(400, 200, 100, 75, 50, 25);
+        ZoomDialogPlanner.Presets.Should().Equal(200, 100, 75, 50, 25);
     }
 
     [Fact]
     public void VisualContract_LivesInSharedShellMetrics()
     {
         ZoomDialogPlanner.ValidationFallbackResourceKey.Should().Be("Zoom_EnterAValidZoomPercent");
-        ZoomDialogVisualMetrics.WindowWidth.Should().Be(300);
-        ZoomDialogVisualMetrics.WindowHeight.Should().Be(240);
+        ZoomDialogVisualMetrics.WindowWidth.Should().Be(260);
+        ZoomDialogVisualMetrics.WindowHeight.Should().Be(280);
         ZoomDialogVisualMetrics.OuterPadding.Should().Be(12);
         ZoomDialogVisualMetrics.MagnificationGroupPadding.Should().Be(8);
         ZoomDialogVisualMetrics.MagnificationGroupBottomMargin.Should().Be(12);
-        ZoomDialogVisualMetrics.PresetColumnWidth.Should().Be(96);
         ZoomDialogVisualMetrics.CustomPercentBoxWidth.Should().Be(72);
         ZoomDialogVisualMetrics.CustomPercentBoxHeight.Should().Be(24);
         ZoomDialogVisualMetrics.ActionButtonWidth.Should().Be(72);

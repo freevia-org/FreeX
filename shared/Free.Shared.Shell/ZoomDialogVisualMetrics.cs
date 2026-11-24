@@ -2,12 +2,11 @@ namespace Free.Shared.Shell;
 
 public static class ZoomDialogVisualMetrics
 {
-    public const double WindowWidth = 300;
-    public const double WindowHeight = 240;
+    public const double WindowWidth = 260;
+    public const double WindowHeight = 280;
     public const double OuterPadding = 12;
     public const double MagnificationGroupPadding = 8;
     public const double MagnificationGroupBottomMargin = 12;
-    public const double PresetColumnWidth = 96;
     public const double PresetItemBottomMargin = 4;
     public const double FitSelectionBottomMargin = 10;
     public const double CustomPercentBoxWidth = 72;
