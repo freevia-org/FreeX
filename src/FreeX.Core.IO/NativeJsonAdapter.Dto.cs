@@ -15,6 +15,7 @@ public sealed partial class NativeJsonAdapter
         public int? SchemaVersion { get; set; }
         public int? MinimumReaderVersion { get; set; }
         public string Name { get; set; } = "";
+        public WorksheetPaperSize? DefaultNewSheetPaperSize { get; set; }
         public WorkbookThemeDto? Theme { get; set; }
         public bool Uses1904DateSystem { get; set; }
         public bool? ShowInkAnnotations { get; set; }

@@ -1799,6 +1799,8 @@ internal static partial class XlsxCorpusFixtureFactory
         sheet.Charts.Add(new ChartModel { Type = ChartType.Area, DataRange = Range(sheet, "A1", "B5"), Title = "Area" });
         sheet.Charts.Add(new ChartModel { Type = ChartType.Bar, DataRange = Range(sheet, "A1", "B5"), Title = "Bar" });
         sheet.Charts.Add(new ChartModel { Type = ChartType.Scatter, DataRange = Range(sheet, "B1", "C5"), Title = "Scatter" });
+        sheet.Charts.Add(new ChartModel { Type = ChartType.SurfaceWireframe, DataRange = Range(sheet, "A1", "C5"), Title = "Wireframe Contour" });
+        sheet.Charts.Add(new ChartModel { Type = ChartType.ThreeDSurfaceWireframe, DataRange = Range(sheet, "A1", "C5"), Title = "Wireframe 3-D Surface" });
         return workbook;
     }
 

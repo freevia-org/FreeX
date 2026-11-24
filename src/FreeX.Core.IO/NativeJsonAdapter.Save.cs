@@ -75,6 +75,7 @@ public sealed partial class NativeJsonAdapter
             SchemaVersion = CurrentSchemaVersion,
             MinimumReaderVersion = CurrentMinimumReaderVersion,
             Name = workbook.Name,
+            DefaultNewSheetPaperSize = workbook.DefaultNewSheetPaperSize,
             Theme = FromWorkbookTheme(workbook.Theme),
             Uses1904DateSystem = workbook.Uses1904DateSystem,
             ShowInkAnnotations = workbook.ShowInkAnnotations,
