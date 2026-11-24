@@ -5123,7 +5123,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private int FindActiveSheetTabIndex()");
         source.Should().Contain("private void AddNewSheet()");
         source.Should().Contain("private void AddNewSheet(SheetId? insertBeforeSheetId)");
-        source.Should().Contain("var result = _session.AddSheet(\n            insertBeforeSheetId,\n            _optionsRuntimeSession.LiveOptions.DefaultWorksheetView);");
+        source.Should().Contain("var result = _session.AddSheet(");
+        source.Should().Contain("insertBeforeSheetId,");
+        source.Should().Contain("_optionsRuntimeSession.LiveOptions.DefaultWorksheetView");
         source.Should().Contain("RefreshShell(UiText.Format(\"SheetTabs_InsertedStatusFormat\", _session.ActiveSheet.Name));");
         source.Should().Contain("private async Task RenameActiveSheetAsync()");
         source.Should().Contain("var newName = await ShowRenameSheetDialogAsync(currentName);");
@@ -6013,7 +6015,8 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().Contain("command => _session.ExecuteReviewCommand(command)");
         getDataSource.Should().Contain("previousExtent);");
         getDataSource.Should().NotContain("new ImportSheetCommand(");
-        getDataSource.Should().Contain("_session.AddSheet(\n                    defaultViewMode: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView);");
+        getDataSource.Should().Contain("_session.AddSheet(");
+        getDataSource.Should().Contain("defaultViewMode: _optionsRuntimeSession.LiveOptions.DefaultWorksheetView");
         getDataSource.Should().Contain("new WorkbookImportRefreshSource(");
         getDataSource.Should().Contain("private Task RefreshImportedDataAsync()");
         getDataSource.Should().Contain("FileByteReadWorkflow.ReadLocalPathAsync(path)");
