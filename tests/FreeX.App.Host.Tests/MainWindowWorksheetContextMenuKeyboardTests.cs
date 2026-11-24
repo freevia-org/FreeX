@@ -101,10 +101,10 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 new CellAddress(harness.CurrentSheetId, 5, 1),
                 new CellAddress(harness.CurrentSheetId, 5, CellAddress.MaxCol)));
             harness.OpenMenuHeaders.Should().ContainInOrder([
-                "Cu_t", "_Copy", "_Paste Options", "_Insert", "_Delete",
+                "Cu_t", "_Copy", "_Paste", "_Paste Options", "_Insert", "_Delete",
                 "Clear C_ontents", "Format _Cells", "Row _Height", "_Hide", "Un_hide"
             ]);
-            harness.OpenMenuHeaders.Should().NotContain(["_Paste", "AutoFit Row He_ight", "_Group", "_Ungroup", "Column _Width..."]);
+            harness.OpenMenuHeaders.Should().NotContain(["AutoFit Row He_ight", "_Group", "_Ungroup", "Column _Width..."]);
             harness.OpenMenuHeadersRecursive.Should().Contain("Paste _Special");
         });
     }
@@ -139,6 +139,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
 
             harness.SelectedRange.Should().Be(expectedRange);
             harness.OpenMenuHeaders.Should().Contain("Row _Height");
+            harness.OpenMenuHeaders.Should().Contain("_Paste");
             harness.OpenMenuHeaders.Should().Contain("_Paste Options");
             harness.OpenMenuHeaders.Should().NotContain(["AutoFit Row He_ight", "_Group", "_Ungroup", "Column _Width..."]);
         });
@@ -176,6 +177,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
             harness.OpenMenuHeaders.Should().ContainInOrder([
                 "Cu_t",
                 "_Copy",
+                "_Paste",
                 "_Paste Options",
                 "_Insert",
                 "_Delete",
@@ -206,9 +208,9 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 new CellAddress(harness.CurrentSheetId, 3, 1),
                 new CellAddress(harness.CurrentSheetId, 3, CellAddress.MaxCol)));
             harness.OpenMenuHeaders.Should().Contain("_Paste Options");
+            harness.OpenMenuHeaders.Should().ContainInOrder(["_Copy", "_Paste", "_Paste Options"]);
             harness.OpenMenuHeaders.Should().Contain("_Insert");
             harness.OpenMenuHeaders.Should().Contain("_Delete");
-            harness.OpenMenuHeaders.Should().NotContain("_Paste");
         });
     }
 

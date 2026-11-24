@@ -26,6 +26,7 @@ public sealed class WorksheetContextMenuRendererTests
             menu.Items.OfType<MenuItem>().Select(item => item.Header as string).Should().ContainInOrder(
                 "Cu_t",
                 "_Copy",
+                "_Paste",
                 "_Paste Options",
                 "_Insert",
                 "_Delete",
@@ -35,7 +36,7 @@ public sealed class WorksheetContextMenuRendererTests
                 "_Hide",
                 "Un_hide");
             menu.Items.OfType<MenuItem>().Select(item => item.Header as string)
-                .Should().NotContain(["_Paste", "AutoFit Row He_ight", "_Group", "_Ungroup"]);
+                .Should().NotContain(["AutoFit Row He_ight", "_Group", "_Ungroup"]);
             menu.Items.OfType<MenuItem>()
                 .Single(item => (string)item.Header == "_Paste Options")
                 .Items.OfType<MenuItem>().Select(item => item.Header as string)
