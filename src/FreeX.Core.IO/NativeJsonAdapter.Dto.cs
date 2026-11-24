@@ -505,6 +505,14 @@ public sealed partial class NativeJsonAdapter
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<uint>? HiddenCols { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<uint>? GroupHiddenRows { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<uint>? GroupHiddenCols { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<uint>? CollapsedAnchorRows { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<uint>? CollapsedAnchorCols { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<uint>? FilterHiddenRows { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public WorksheetAutoFilterDto? AutoFilter { get; set; }

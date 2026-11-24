@@ -99,7 +99,11 @@ public sealed class CustomViewCommandTests
     public void SaveCustomViewCommand_CapturesExcelIncludeOptions()
     {
         var workbook = new Workbook("Book1");
-        workbook.AddSheet("Sheet1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.GroupHiddenRows.Add(4);
+        sheet.GroupHiddenCols.Add(3);
+        sheet.CollapsedAnchorRows.Add(5);
+        sheet.CollapsedAnchorCols.Add(4);
         var command = new SaveCustomViewCommand(
             "No Print",
             includePrintSettings: false,
@@ -110,6 +114,68 @@ public sealed class CustomViewCommandTests
         var view = workbook.CustomViews.Should().ContainSingle().Subject;
         view.IncludePrintSettings.Should().BeFalse();
         view.IncludeHiddenRowsColumnsAndFilterSettings.Should().BeTrue();
+        var state = view.Sheets.Should().ContainSingle().Subject;
+        state.GroupHiddenRows.Should().Equal(4);
+        state.GroupHiddenCols.Should().Equal(3);
+        state.CollapsedAnchorRows.Should().Equal(5);
+        state.CollapsedAnchorCols.Should().Equal(4);
+    }
+
+    [Fact]
+    public void CustomView_RestoresOutlineCollapseAndUndoRestoresCurrentOutline()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.GroupHiddenRows.UnionWith([2u, 3u]);
+        sheet.GroupHiddenCols.Add(4);
+        sheet.CollapsedAnchorRows.Add(4);
+        sheet.CollapsedAnchorCols.Add(5);
+        var context = new TestCommandContext(workbook);
+
+        new SaveCustomViewCommand("Collapsed").Apply(context).Success.Should().BeTrue();
+
+        sheet.GroupHiddenRows.Clear();
+        sheet.GroupHiddenRows.Add(8);
+        sheet.GroupHiddenCols.Clear();
+        sheet.CollapsedAnchorRows.Clear();
+        sheet.CollapsedAnchorRows.Add(9);
+        sheet.CollapsedAnchorCols.Clear();
+        sheet.CollapsedAnchorCols.Add(10);
+
+        var apply = new ApplyCustomViewCommand("Collapsed");
+        apply.Apply(context).Success.Should().BeTrue();
+
+        sheet.GroupHiddenRows.Should().BeEquivalentTo([2u, 3u]);
+        sheet.GroupHiddenCols.Should().BeEquivalentTo([4u]);
+        sheet.CollapsedAnchorRows.Should().BeEquivalentTo([4u]);
+        sheet.CollapsedAnchorCols.Should().BeEquivalentTo([5u]);
+
+        apply.Revert(context);
+
+        sheet.GroupHiddenRows.Should().BeEquivalentTo([8u]);
+        sheet.GroupHiddenCols.Should().BeEmpty();
+        sheet.CollapsedAnchorRows.Should().BeEquivalentTo([9u]);
+        sheet.CollapsedAnchorCols.Should().BeEquivalentTo([10u]);
+    }
+
+    [Fact]
+    public void SaveCustomViewCommand_DoesNotCaptureOutlineCollapseWhenOptionIsOff()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.GroupHiddenRows.Add(4);
+        sheet.GroupHiddenCols.Add(3);
+        sheet.CollapsedAnchorRows.Add(5);
+        sheet.CollapsedAnchorCols.Add(4);
+
+        new SaveCustomViewCommand("No Hidden State", includeHiddenRowsColumnsAndFilterSettings: false)
+            .Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        var state = workbook.CustomViews.Should().ContainSingle().Subject.Sheets.Should().ContainSingle().Subject;
+        state.GroupHiddenRows.Should().BeNull();
+        state.GroupHiddenCols.Should().BeNull();
+        state.CollapsedAnchorRows.Should().BeNull();
+        state.CollapsedAnchorCols.Should().BeNull();
     }
 
     [Fact]

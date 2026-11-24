@@ -122,6 +122,10 @@ public sealed class SaveCustomViewCommand : IWorkbookCommand
             {
                 HiddenRows = sheet.HiddenRows.Count > 0 ? sheet.HiddenRows.ToList() : [],
                 HiddenCols = sheet.HiddenCols.Count > 0 ? sheet.HiddenCols.ToList() : [],
+                GroupHiddenRows = sheet.GroupHiddenRows.Count > 0 ? sheet.GroupHiddenRows.Order().ToList() : [],
+                GroupHiddenCols = sheet.GroupHiddenCols.Count > 0 ? sheet.GroupHiddenCols.Order().ToList() : [],
+                CollapsedAnchorRows = sheet.CollapsedAnchorRows.Count > 0 ? sheet.CollapsedAnchorRows.Order().ToList() : [],
+                CollapsedAnchorCols = sheet.CollapsedAnchorCols.Count > 0 ? sheet.CollapsedAnchorCols.Order().ToList() : [],
                 FilterHiddenRows = sheet.FilterHiddenRows.Count > 0 ? sheet.FilterHiddenRows.ToList() : [],
                 // R111-custom-view-autofilter-alias: sheet.AutoFilter is a live, mutable object
                 // that ordinary filter commands mutate in place (WorksheetAutoFilterColumnSync).

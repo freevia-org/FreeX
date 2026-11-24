@@ -39,6 +39,10 @@ internal static class WorksheetCustomViewStateComparer
         && left.ViewLeftCol == right.ViewLeftCol
         && SameList(left.HiddenRows, right.HiddenRows)
         && SameList(left.HiddenCols, right.HiddenCols)
+        && SameList(left.GroupHiddenRows, right.GroupHiddenRows)
+        && SameList(left.GroupHiddenCols, right.GroupHiddenCols)
+        && SameList(left.CollapsedAnchorRows, right.CollapsedAnchorRows)
+        && SameList(left.CollapsedAnchorCols, right.CollapsedAnchorCols)
         && SameList(left.FilterHiddenRows, right.FilterHiddenRows)
         && Equals(left.AutoFilter, right.AutoFilter)
         && SameList(left.PrintAreas, right.PrintAreas)

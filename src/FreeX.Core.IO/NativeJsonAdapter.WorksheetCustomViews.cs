@@ -50,6 +50,10 @@ public sealed partial class NativeJsonAdapter
             scaleToFit,
             sheetDto.FitToPage)
         {
+            GroupHiddenRows = SanitizeRows(sheetDto.GroupHiddenRows),
+            GroupHiddenCols = SanitizeColumns(sheetDto.GroupHiddenCols),
+            CollapsedAnchorRows = SanitizeRows(sheetDto.CollapsedAnchorRows),
+            CollapsedAnchorCols = SanitizeColumns(sheetDto.CollapsedAnchorCols),
             PrintSettings = ToCustomViewPrintSettings(sheetDto.PrintSettings),
             PrintAreaReferenceForms = ParsePrintAreaForms(sheetDto.PrintAreaReferenceForms, sheetId),
             OpaquePrintAreaExpression = sheetDto.OpaquePrintAreaExpression,
@@ -98,6 +102,10 @@ public sealed partial class NativeJsonAdapter
             ViewLeftCol = NativeJsonValueSanitizer.ValidColumnPaneOrNull(state.ViewLeftCol),
             HiddenRows = SanitizeRows(state.HiddenRows)?.ToList(),
             HiddenCols = SanitizeColumns(state.HiddenCols)?.ToList(),
+            GroupHiddenRows = SanitizeRows(state.GroupHiddenRows)?.ToList(),
+            GroupHiddenCols = SanitizeColumns(state.GroupHiddenCols)?.ToList(),
+            CollapsedAnchorRows = SanitizeRows(state.CollapsedAnchorRows)?.ToList(),
+            CollapsedAnchorCols = SanitizeColumns(state.CollapsedAnchorCols)?.ToList(),
             FilterHiddenRows = SanitizeRows(state.FilterHiddenRows)?.ToList(),
             AutoFilter = ToWorksheetAutoFilterDto(state.AutoFilter, serializedSheetId),
             PrintAreas = state.PrintAreas?.Select(range => range.ToString()).ToArray(),

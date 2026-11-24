@@ -125,6 +125,30 @@ public static class CustomViewStatePlanner
             foreach (var col in hiddenCols)
                 sheet.HiddenCols.Add(col);
         }
+        if (state.GroupHiddenRows is { } groupHiddenRows)
+        {
+            sheet.GroupHiddenRows.Clear();
+            foreach (var row in groupHiddenRows)
+                sheet.GroupHiddenRows.Add(row);
+        }
+        if (state.GroupHiddenCols is { } groupHiddenCols)
+        {
+            sheet.GroupHiddenCols.Clear();
+            foreach (var col in groupHiddenCols)
+                sheet.GroupHiddenCols.Add(col);
+        }
+        if (state.CollapsedAnchorRows is { } collapsedAnchorRows)
+        {
+            sheet.CollapsedAnchorRows.Clear();
+            foreach (var row in collapsedAnchorRows)
+                sheet.CollapsedAnchorRows.Add(row);
+        }
+        if (state.CollapsedAnchorCols is { } collapsedAnchorCols)
+        {
+            sheet.CollapsedAnchorCols.Clear();
+            foreach (var col in collapsedAnchorCols)
+                sheet.CollapsedAnchorCols.Add(col);
+        }
         if (state.FilterHiddenRows is { } filterHiddenRows)
         {
             sheet.FilterHiddenRows.Clear();

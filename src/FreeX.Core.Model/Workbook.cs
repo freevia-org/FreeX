@@ -1106,6 +1106,14 @@ public sealed record WorksheetCustomViewState(
     /// <summary>Fit-to-page flag (Sheet.FitToPage) at capture time. See <see cref="PrintAreas"/>.</summary>
     bool? FitToPage = null)
 {
+    /// <summary>Outline-collapsed rows captured with hidden-row settings; null means not captured.</summary>
+    public IReadOnlyList<uint>? GroupHiddenRows { get; init; }
+    /// <summary>Outline-collapsed columns captured with hidden-column settings; null means not captured.</summary>
+    public IReadOnlyList<uint>? GroupHiddenCols { get; init; }
+    /// <summary>Visible row anchors for collapsed outline groups; null means not captured.</summary>
+    public IReadOnlyList<uint>? CollapsedAnchorRows { get; init; }
+    /// <summary>Visible column anchors for collapsed outline groups; null means not captured.</summary>
+    public IReadOnlyList<uint>? CollapsedAnchorCols { get; init; }
     public WorksheetCustomViewPrintSettings? PrintSettings { get; init; }
     public IReadOnlyList<WorksheetCustomViewPrintAreaForm>? PrintAreaReferenceForms { get; init; }
     public string? OpaquePrintAreaExpression { get; init; }
