@@ -5,13 +5,17 @@ namespace FreeX.App.Presentation.Charts;
 /// <summary>Builds a deterministic oblique mesh from a rectangular surface data matrix.</summary>
 public static class SurfaceMeshPlanner
 {
+    private readonly record struct SurfaceVertex(double SeriesAxis, double DepthAxis, double Value);
+
     /// <param name="values">Rows are categories/depth; columns are series along the front axis.</param>
     public static IReadOnlyList<SurfaceFacet> Build(
         IReadOnlyList<IReadOnlyList<double?>> values,
         ChartBlankDisplayMode blankDisplayMode = ChartBlankDisplayMode.Gap,
         double? axisMinimum = null,
         double? axisMaximum = null,
-        Chart3DViewModel? view = null)
+        Chart3DViewModel? view = null,
+        double? colorBandStep = null,
+        ChartModel? chart = null)
     {
         ArgumentNullException.ThrowIfNull(values);
         var rowCount = values.Count;
@@ -64,7 +68,12 @@ public static class SurfaceMeshPlanner
             projectionMaximum = maximum;
         }
 
-        var facets = new List<SurfaceFacet>((rowCount - 1) * (columnCount - 1));
+        var bands = SurfaceColorScalePlanner.BuildBands(
+            projectionMinimum,
+            projectionMaximum,
+            colorBandStep ?? (projectionMaximum - projectionMinimum) / 8,
+            chart);
+        var facets = new List<SurfaceFacet>((rowCount - 1) * (columnCount - 1) * 4);
         for (var row = rowCount - 2; row >= 0; row--)
         for (var column = 0; column < columnCount - 1; column++)
         {
@@ -74,22 +83,136 @@ public static class SurfaceMeshPlanner
                 matrix[row + 1, column] is not { } d)
                 continue;
 
-            var average = a * 0.25 + b * 0.25 + c * 0.25 + d * 0.25;
-            var projectedA = Project(row, column, a);
-            var projectedB = Project(row, column + 1, b);
-            var projectedC = Project(row + 1, column + 1, c);
-            var projectedD = Project(row + 1, column, d);
-            facets.Add(new SurfaceFacet(
-                projectedA.Point,
-                projectedB.Point,
-                projectedC.Point,
-                projectedD.Point,
-                ChartLayoutEngine.GetSurfaceCellColor(average, minimum, maximum),
-                (projectedA.Depth + projectedB.Depth + projectedC.Depth + projectedD.Depth) / 4));
+            var depthA = row / (double)(rowCount - 1);
+            var depthB = (row + 1) / (double)(rowCount - 1);
+            var seriesA = column / (double)(columnCount - 1);
+            var seriesB = (column + 1) / (double)(columnCount - 1);
+            var vertexA = new SurfaceVertex(seriesA, depthA, a);
+            var vertexB = new SurfaceVertex(seriesB, depthA, b);
+            var vertexC = new SurfaceVertex(seriesB, depthB, c);
+            var vertexD = new SurfaceVertex(seriesA, depthB, d);
+
+            // A bilinear quad is split along a stable diagonal, then each triangle is clipped to
+            // every value band. That creates the horizontal color contours Excel draws instead of
+            // assigning one average color to a whole data cell.
+            AddTriangleBands(vertexA, vertexB, vertexC);
+            AddTriangleBands(vertexA, vertexC, vertexD);
         }
 
         // In 3-D view, draw distant facets first so nearer facets cover their overlap.
         return facets.OrderBy(facet => facet.Depth).ToArray();
+
+        void AddTriangleBands(SurfaceVertex first, SurfaceVertex second, SurfaceVertex third)
+        {
+            var triangle = new List<SurfaceVertex>(3) { first, second, third };
+            var triangleMinimum = Math.Min(first.Value, Math.Min(second.Value, third.Value));
+            var triangleMaximum = Math.Max(first.Value, Math.Max(second.Value, third.Value));
+            var firstBand = SurfaceColorScalePlanner.GetBandIndex(triangleMinimum, bands);
+            var lastBand = SurfaceColorScalePlanner.GetBandIndex(triangleMaximum, bands);
+
+            for (var bandIndex = firstBand; bandIndex <= lastBand; bandIndex++)
+            {
+                var band = bands[bandIndex];
+                var polygon = ClipToValue(ClipToValue(triangle, band.Minimum, keepGreater: true), band.Maximum, keepGreater: false);
+                if (polygon.Count < 3 || Math.Abs(SignedArea(polygon)) < 1e-12)
+                    continue;
+
+                var projected = polygon.Select(Project).ToArray();
+                var points = projected.Select(point => point.Point).ToArray();
+                var depth = projected.Average(point => point.Depth);
+                facets.Add(new SurfaceFacet(
+                    points[0],
+                    points[1],
+                    points[2],
+                    points[^1],
+                    band.Color,
+                    depth,
+                    points));
+            }
+        }
+
+        List<SurfaceVertex> ClipToValue(IReadOnlyList<SurfaceVertex> polygon, double boundary, bool keepGreater)
+        {
+            if (polygon.Count == 0)
+                return [];
+
+            var output = new List<SurfaceVertex>(polygon.Count + 1);
+            var previous = polygon[^1];
+            var previousInside = keepGreater ? previous.Value >= boundary : previous.Value <= boundary;
+            foreach (var current in polygon)
+            {
+                var currentInside = keepGreater ? current.Value >= boundary : current.Value <= boundary;
+                if (currentInside != previousInside)
+                {
+                    var denominator = current.Value - previous.Value;
+                    if (denominator != 0)
+                    {
+                        var fraction = Math.Clamp((boundary - previous.Value) / denominator, 0, 1);
+                        output.Add(new SurfaceVertex(
+                            previous.SeriesAxis + (current.SeriesAxis - previous.SeriesAxis) * fraction,
+                            previous.DepthAxis + (current.DepthAxis - previous.DepthAxis) * fraction,
+                            boundary));
+                    }
+                }
+
+                if (currentInside)
+                    output.Add(current);
+                previous = current;
+                previousInside = currentInside;
+            }
+
+            return RemoveAdjacentDuplicates(output);
+        }
+
+        (LayoutPoint Point, double Depth) Project(SurfaceVertex vertex)
+        {
+            var height = projectionMaximum == projectionMinimum
+                ? 0.5
+                : double.IsFinite(projectionMaximum - projectionMinimum)
+                    ? (vertex.Value - projectionMinimum) / (projectionMaximum - projectionMinimum)
+                    : (vertex.Value * 0.5 - projectionMinimum * 0.5) / (projectionMaximum * 0.5 - projectionMinimum * 0.5);
+            if (!double.IsFinite(height))
+                height = 0.5;
+
+            return ProjectPoint(vertex.SeriesAxis, vertex.DepthAxis, Math.Clamp(height, 0, 1), view);
+        }
+
+        static double SignedArea(IReadOnlyList<SurfaceVertex> polygon)
+        {
+            var area = 0d;
+            for (var index = 0; index < polygon.Count; index++)
+            {
+                var current = polygon[index];
+                var next = polygon[(index + 1) % polygon.Count];
+                area += current.SeriesAxis * next.DepthAxis - next.SeriesAxis * current.DepthAxis;
+            }
+
+            return area * 0.5;
+        }
+
+        static List<SurfaceVertex> RemoveAdjacentDuplicates(List<SurfaceVertex> polygon)
+        {
+            if (polygon.Count < 2)
+                return polygon;
+
+            var result = new List<SurfaceVertex>(polygon.Count);
+            foreach (var vertex in polygon)
+            {
+                if (result.Count == 0 ||
+                    Math.Abs(result[^1].SeriesAxis - vertex.SeriesAxis) > 1e-12 ||
+                    Math.Abs(result[^1].DepthAxis - vertex.DepthAxis) > 1e-12 ||
+                    Math.Abs(result[^1].Value - vertex.Value) > 1e-12)
+                    result.Add(vertex);
+            }
+
+            if (result.Count > 1 &&
+                Math.Abs(result[0].SeriesAxis - result[^1].SeriesAxis) <= 1e-12 &&
+                Math.Abs(result[0].DepthAxis - result[^1].DepthAxis) <= 1e-12 &&
+                Math.Abs(result[0].Value - result[^1].Value) <= 1e-12)
+                result.RemoveAt(result.Count - 1);
+
+            return result;
+        }
 
         static void InterpolateBlanks(double?[,] data, int rows, int columns)
         {
@@ -127,21 +250,6 @@ public static class SurfaceMeshPlanner
             }
         }
 
-        (LayoutPoint Point, double Depth) Project(int row, int column, double value)
-        {
-            var depth = rowCount == 1 ? 0 : row / (double)(rowCount - 1);
-            var category = columnCount == 1 ? 0 : column / (double)(columnCount - 1);
-            var height = projectionMaximum == projectionMinimum
-                ? 0.5
-                : double.IsFinite(projectionMaximum - projectionMinimum)
-                    ? (value - projectionMinimum) / (projectionMaximum - projectionMinimum)
-                    : (value * 0.5 - projectionMinimum * 0.5) / (projectionMaximum * 0.5 - projectionMinimum * 0.5);
-            if (!double.IsFinite(height))
-                height = 0.5;
-            height = Math.Clamp(height, 0, 1);
-
-            return ProjectPoint(category, depth, height, view);
-        }
     }
 
     /// <summary>Projects a normalized point: category is depth, series is the front horizontal axis.</summary>

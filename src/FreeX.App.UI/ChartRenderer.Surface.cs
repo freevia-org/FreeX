@@ -77,6 +77,7 @@ public static partial class ChartRenderer
                     .ToArray())
                 .ToArray();
             AddThreeDSurfaceMesh(model, chart, meshRows, categories, seriesNames, minValue, maxValue, theme);
+            AddThreeDSurfaceColorLegend(model, chart, valueScale: SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart));
             return model;
         }
 
@@ -210,18 +211,21 @@ public static partial class ChartRenderer
                      chart.BlankDisplayMode,
                      axisMinimum,
                      axisMaximum,
-                     chart.ThreeDView))
+                     chart.ThreeDView,
+                     SurfaceColorScalePlanner.GetBandStep(valueScale),
+                     chart))
         {
             var fill = ToOxyColor(facet.FillColor) ?? OxyColors.Transparent;
-            model.Annotations.Add(CreateFacet(
-                [
-                    new DataPoint(facet.A.X, facet.A.Y),
-                    new DataPoint(facet.B.X, facet.B.Y),
-                    new DataPoint(facet.C.X, facet.C.Y),
-                    new DataPoint(facet.D.X, facet.D.Y),
-                ],
-                fill,
-                OxyPlot.Annotations.AnnotationLayer.BelowSeries));
+            var polygon = new OxyPlot.Annotations.PolygonAnnotation
+            {
+                Fill = fill,
+                Stroke = OxyColors.Transparent,
+                StrokeThickness = 0,
+                Layer = OxyPlot.Annotations.AnnotationLayer.BelowSeries,
+            };
+            foreach (var point in facet.Vertices)
+                polygon.Points.Add(new DataPoint(point.X, point.Y));
+            model.Annotations.Add(polygon);
         }
 
         foreach (var segment in SurfaceMeshPlanner.BuildAxisFrame(chart.ThreeDView))
@@ -264,6 +268,25 @@ public static partial class ChartRenderer
                 AddAxisText(
                     seriesNames[seriesIndex],
                     SurfaceMeshPlanner.ProjectSeriesAxisLabel(seriesIndex / (double)(seriesNames.Count - 1), chart.ThreeDView));
+        }
+    }
+
+    private static void AddThreeDSurfaceColorLegend(PlotModel model, ChartModel chart, AxisScale valueScale)
+    {
+        if (!chart.ShowLegend || chart.LegendPosition == ChartLegendPosition.None)
+            return;
+
+        foreach (var band in SurfaceColorScalePlanner.BuildBands(valueScale, chart).Reverse())
+        {
+            model.Series.Add(new ScatterSeries
+            {
+                Title = band.Label,
+                MarkerType = MarkerType.Square,
+                MarkerSize = 6,
+                MarkerFill = ToOxyColor(band.Color) ?? OxyColors.Transparent,
+                MarkerStroke = OxyColors.Transparent,
+                MarkerStrokeThickness = 0,
+            });
         }
     }
 

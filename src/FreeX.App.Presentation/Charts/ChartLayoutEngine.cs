@@ -3164,7 +3164,18 @@ public static class ChartLayoutEngine
     private static ChartLayout LayoutSurface(ChartLayoutRequest request)
     {
         var chart = request.Chart;
-        var legend = LegendLayoutBuilder.Build(request, out var plot);
+        var isThreeDimensional = chart.Type == ChartType.ThreeDSurface;
+        PlotRect plot;
+        LegendLayout legend;
+        if (isThreeDimensional)
+        {
+            plot = request.PlotArea;
+            legend = LegendLayout.None;
+        }
+        else
+        {
+            legend = LegendLayoutBuilder.Build(request, out plot);
+        }
 
         var seriesCount   = request.Series.Count;
         var categoryCount = request.Categories.Count;
@@ -3206,7 +3217,6 @@ public static class ChartLayoutEngine
             maxValue = Math.Max(maxValue, 0);
         }
 
-        var isThreeDimensional = chart.Type == ChartType.ThreeDSurface;
         var surfaceValueAxisScale = isThreeDimensional
             ? SurfaceMeshPlanner.BuildValueAxisScale(minValue, maxValue, chart)
             : null;
@@ -3230,6 +3240,17 @@ public static class ChartLayoutEngine
             }
         }
 
+        var surfaceColorLegend = SurfaceColorLegendLayout.None;
+        if (isThreeDimensional)
+        {
+            var bands = SurfaceColorScalePlanner.BuildBands(surfaceValueAxisScale!, chart);
+            surfaceColorLegend = SurfaceColorLegendLayoutBuilder.Build(request, bands, ref plot);
+            surfaceColorLegend = SurfaceColorLegendLayoutBuilder.ApplyManualLayout(request, surfaceColorLegend, ref plot);
+            plotRect = plot.ToRect();
+            cellW = plotRect.Width / categoryCount;
+            cellH = plotRect.Height / seriesCount;
+        }
+
         var matrix = isThreeDimensional
             ? Enumerable.Range(0, categoryCount)
                 .Select(categoryIndex => (IReadOnlyList<double?>)request.Series
@@ -3243,7 +3264,9 @@ public static class ChartLayoutEngine
                 chart.BlankDisplayMode,
                 surfaceValueAxisScale!.Minimum,
                 surfaceValueAxisScale.Maximum,
-                chart.ThreeDView)
+                chart.ThreeDView,
+                SurfaceColorScalePlanner.GetBandStep(surfaceValueAxisScale),
+                chart)
             : [];
         IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceSeriesAxisLabels = isThreeDimensional && seriesCount > 1
             ? Enumerable.Range(0, seriesCount)
@@ -3358,6 +3381,7 @@ public static class ChartLayoutEngine
             SurfaceWalls = surfaceWalls,
             Series = [seriesLayout],
             Legend = legend,
+            SurfaceColorLegend = surfaceColorLegend,
         };
     }
 

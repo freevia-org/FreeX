@@ -147,6 +147,21 @@ public sealed class ChartElementSelectionExtendedTests
             .Should().Be(ChartElementRef.ForDataPoint(0, slice.PointIndex));
     }
 
+    [Fact]
+    public void Three_d_surface_value_band_facets_remain_selectable()
+    {
+        var (chart, layout, map) = Build(ChartType.ThreeDSurface);
+        var facet = layout.Series[0].SurfaceFacets[0];
+        var points = facet.Vertices
+            .Select(point => new LayoutPoint(
+                layout.PlotArea.Left + point.X * layout.PlotArea.Width,
+                layout.PlotArea.Top + point.Y * layout.PlotArea.Height))
+            .ToArray();
+        var center = new LayoutPoint(points.Average(point => point.X), points.Average(point => point.Y));
+
+        map.HitTest(center).Should().Be(ChartElementRef.ForSeries(0));
+    }
+
     // ---- Legend entries -------------------------------------------------------------------
 
     [Fact]

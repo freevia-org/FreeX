@@ -22,15 +22,15 @@ public sealed class AvaloniaChartSurfaceMeshTests
     {
         await Session.Dispatch(() =>
         {
-            var chart = new ChartModel { Type = ChartType.ThreeDSurface, ShowLegend = false };
+            var chart = new ChartModel { Type = ChartType.ThreeDSurface, ShowLegend = true };
             var request = new ChartLayoutRequest
             {
                 Chart = chart,
                 Categories = ["Q1", "Q2"],
                 Series =
                 [
-                    new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [10, 30] },
-                    new ChartSeriesData { SeriesIndex = 1, Name = "South", Values = [20, 40] },
+                    new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [0, 30] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "South", Values = [10, 40] },
                 ],
                 PlotArea = new PlotRect(0, 0, 300, 200),
                 TextMeasurer = new AvaloniaTextMeasurer(),
@@ -38,12 +38,13 @@ public sealed class AvaloniaChartSurfaceMeshTests
             var layout = ChartLayoutEngine.Layout(request);
             var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
 
-            layout.Series.Should().ContainSingle().Which.SurfaceFacets.Should().ContainSingle();
-            canvas.Children.OfType<Polygon>().Should().Contain(polygon => polygon.Points.Count == 4,
-                "the 2-by-2 data matrix forms one four-corner mesh facet");
+            layout.Series.Should().ContainSingle().Which.SurfaceFacets.Should().HaveCountGreaterThan(1);
+            canvas.Children.OfType<Polygon>().Should().Contain(polygon => polygon.Points.Count >= 3,
+                "band clipping creates filled surface polygons");
             canvas.Children.OfType<Line>().Should().NotBeEmpty("the projected chart keeps its 3-D axis frame");
             canvas.Children.OfType<TextBlock>().Select(label => label.Text).Should()
-                .Contain(["Q1", "Q2", "North", "South"], "the two horizontal dimensions must remain readable");
+                .Contain(["Q1", "Q2", "North", "South", "0-5", "35-40"],
+                    "axis labels and the color-range legend remain readable");
         }, CancellationToken.None);
     }
 }

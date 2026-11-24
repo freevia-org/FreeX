@@ -167,6 +167,7 @@ public sealed class AvaloniaChartRenderer
         RenderSurfaceAxisLabels(canvas, layout);
 
         RenderLegend(canvas, layout.Legend);
+        RenderSurfaceColorLegend(canvas, layout.SurfaceColorLegend);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
         if (!isTreemap)
             RenderDataLabels(canvas, layout.DataLabels);
@@ -2007,22 +2008,77 @@ public sealed class AvaloniaChartRenderer
         }
     }
 
+    private void RenderSurfaceColorLegend(Canvas canvas, SurfaceColorLegendLayout legend)
+    {
+        if (legend.Bounds.Width > 0 && legend.Bounds.Height > 0)
+        {
+            IBrush? fill = _chart.ResolveLegendFillColor(_theme) is { } fillColor
+                ? SolidBrush(fillColor)
+                : null;
+            IBrush? border = _chart.ResolveLegendBorderColor(_theme) is { } borderColor
+                ? SolidBrush(borderColor)
+                : null;
+            if (fill is not null || (border is not null && _chart.LegendBorderThickness > 0))
+            {
+                var background = new AvaloniaRectangle
+                {
+                    Width = legend.Bounds.Width,
+                    Height = legend.Bounds.Height,
+                    Fill = fill ?? Brushes.Transparent,
+                    Stroke = border,
+                    StrokeThickness = border is not null ? _chart.LegendBorderThickness : 0,
+                };
+                Canvas.SetLeft(background, legend.Bounds.Left);
+                Canvas.SetTop(background, legend.Bounds.Top);
+                canvas.Children.Add(background);
+            }
+        }
+
+        var fontSize = _chart.LegendFontSize > 0 ? _chart.LegendFontSize : DefaultLegendFontSize;
+        IBrush textBrush = _chart.ResolveLegendTextColor(_theme) is { } textColor
+            ? SolidBrush(textColor)
+            : AxisLabelBrush;
+        foreach (var entry in legend.Entries)
+        {
+            var swatch = new AvaloniaRectangle
+            {
+                Width = entry.SwatchRect.Width,
+                Height = entry.SwatchRect.Height,
+                Fill = SolidBrush(entry.Band.Color),
+                Stroke = null,
+            };
+            Canvas.SetLeft(swatch, entry.SwatchRect.Left);
+            Canvas.SetTop(swatch, entry.SwatchRect.Top);
+            canvas.Children.Add(swatch);
+
+            var label = new TextBlock
+            {
+                Text = entry.Band.Label,
+                FontSize = fontSize,
+                Foreground = textBrush,
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            };
+            label.Measure(Size.Infinity);
+            Canvas.SetLeft(label, entry.LabelRect.Left);
+            Canvas.SetTop(label, entry.LabelRect.Top);
+            canvas.Children.Add(label);
+        }
+    }
+
     private static void RenderSurfaceCells(Canvas canvas, SeriesLayout series, LayoutRect plotArea)
     {
         foreach (var facet in series.SurfaceFacets)
         {
+            var vertices = facet.Vertices;
             var polygon = new AvaloniaPolygon
             {
                 Fill = SolidBrush(facet.FillColor),
-                Stroke = SolidBrush(0x88, 0x88, 0x88),
-                StrokeThickness = 0.5,
-                Points = new Points
-                {
-                    new(plotArea.Left + facet.A.X * plotArea.Width, plotArea.Top + facet.A.Y * plotArea.Height),
-                    new(plotArea.Left + facet.B.X * plotArea.Width, plotArea.Top + facet.B.Y * plotArea.Height),
-                    new(plotArea.Left + facet.C.X * plotArea.Width, plotArea.Top + facet.C.Y * plotArea.Height),
-                    new(plotArea.Left + facet.D.X * plotArea.Width, plotArea.Top + facet.D.Y * plotArea.Height),
-                }
+                Stroke = null,
+                Points = new Points(vertices.Select(point =>
+                    new AvaloniaPoint(
+                        plotArea.Left + point.X * plotArea.Width,
+                        plotArea.Top + point.Y * plotArea.Height)))
             };
             canvas.Children.Add(polygon);
         }

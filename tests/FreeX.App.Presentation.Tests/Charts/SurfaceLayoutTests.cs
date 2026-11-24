@@ -54,16 +54,46 @@ public sealed class SurfaceLayoutTests
 
         layout.Series[0].Kind.Should().Be(SeriesGeometryKind.SurfaceCells);
         layout.Series[0].SurfaceCells.Should().BeEmpty("3-D surfaces are rendered as projected facets");
-        layout.Series[0].SurfaceFacets.Should().HaveCount(1, "2 series × 2 categories form one mesh cell");
-        var facet = layout.Series[0].SurfaceFacets[0];
-        facet.B.X.Should().BeGreaterThan(facet.A.X, "the second series lies farther along the front axis");
-        facet.D.Y.Should().BeLessThan(facet.A.Y, "the later category recedes upward into chart depth");
+        layout.Series[0].SurfaceFacets.Should().HaveCountGreaterThan(1,
+            "Excel splits a mesh cell at each value-band contour");
+        layout.Series[0].SurfaceFacets.Should().OnlyContain(facet => facet.Vertices.Count >= 3);
+        layout.Series[0].SurfaceFacets.Select(facet => facet.FillColor).Distinct().Should().HaveCount(8);
+        var projectedPoints = layout.Series[0].SurfaceFacets.SelectMany(facet => facet.Vertices).ToArray();
+        projectedPoints.Should().OnlyContain(point => double.IsFinite(point.X) && double.IsFinite(point.Y));
+        projectedPoints.Max(point => point.X).Should().BeGreaterThan(projectedPoints.Min(point => point.X));
         layout.SurfaceCategoryAxisLabels.Select(label => label.Text).Should().Equal("X", "Y");
         layout.SurfaceSeriesAxisLabels.Select(label => label.Text).Should().Equal("A", "B");
         layout.SurfaceCategoryAxisLabels[1].Position.Y.Should().BeLessThan(layout.SurfaceCategoryAxisLabels[0].Position.Y,
             "categories run away from the front edge into chart depth");
         layout.SurfaceSeriesAxisLabels[1].Position.X.Should().BeGreaterThan(layout.SurfaceSeriesAxisLabels[0].Position.X,
             "series names follow the chart's front horizontal axis");
+    }
+
+    [Fact]
+    public void ThreeDSurface_UsesExcelValueBandsAndReservesColorLegendGutter()
+    {
+        var chart = Chart(ChartType.ThreeDSurface, model =>
+        {
+            model.ShowLegend = true;
+            model.LegendPosition = ChartLegendPosition.Right;
+        });
+        var request = Request(
+            chart,
+            ["Q1", "Q2"],
+            [
+                Series(0, "North", 0.0, 40.0),
+                Series(1, "South", 0.0, 40.0),
+            ]);
+
+        var layout = ChartLayoutEngine.Layout(request);
+
+        layout.Legend.Entries.Should().BeEmpty("3-D surfaces use a value legend instead of a series legend");
+        layout.SurfaceColorLegend.Entries.Should().HaveCount(8);
+        layout.SurfaceColorLegend.Entries.Select(entry => entry.Band.Label)
+            .Should().Equal("35-40", "30-35", "25-30", "20-25", "15-20", "10-15", "5-10", "0-5");
+        layout.SurfaceColorLegend.Entries.Last().Band.Color.Should().Be(new CellColor(0x11, 0x54, 0x72));
+        layout.SurfaceColorLegend.Entries.First().Band.Color.Should().Be(new CellColor(0xEE, 0xA1, 0x8A));
+        layout.PlotArea.Width.Should().BeLessThan(request.PlotArea.Width);
     }
 
     // ── Color gradient ───────────────────────────────────────────────────────

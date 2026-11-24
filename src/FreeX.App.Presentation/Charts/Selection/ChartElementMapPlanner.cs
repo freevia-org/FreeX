@@ -162,6 +162,13 @@ public static class ChartElementMapPlanner
         }
 
         var legend = layout?.Legend;
+        var surfaceLegend = layout?.SurfaceColorLegend;
+        if (surfaceLegend is { Entries.Count: > 0 })
+        {
+            regions.Add(Region(ChartElementKind.Legend, new RectHitShape(surfaceLegend.Bounds)));
+            return;
+        }
+
         if (legend is null || legend.Position == ChartLegendPosition.None || legend.Entries.Count == 0)
             return;
 
@@ -548,12 +555,7 @@ public static class ChartElementMapPlanner
         foreach (var facet in series.SurfaceFacets)
         {
             shapes.Add(new PolygonHitShape(
-            [
-                Project(facet.A),
-                Project(facet.B),
-                Project(facet.C),
-                Project(facet.D),
-            ]));
+                facet.Vertices.Select(Project).ToArray()));
         }
 
         if (series.Bubbles.Count > 0)

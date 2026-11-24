@@ -304,14 +304,37 @@ public sealed record SeriesLayout
 /// </summary>
 public readonly record struct SurfaceCell(int Row, int Col, double Value, LayoutRect Rect, CellColor FillColor);
 
-/// <summary>A colored quadrilateral in a projected 3-D surface mesh, in normalized plot coordinates.</summary>
+/// <summary>A colored polygon in a projected 3-D surface mesh, in normalized plot coordinates.</summary>
 public readonly record struct SurfaceFacet(
     LayoutPoint A,
     LayoutPoint B,
     LayoutPoint C,
     LayoutPoint D,
     CellColor FillColor,
-    double Depth = 0);
+    double Depth = 0,
+    IReadOnlyList<LayoutPoint>? ClippedPolygon = null)
+{
+    public IReadOnlyList<LayoutPoint> Vertices => ClippedPolygon ?? [A, B, C, D];
+}
+
+/// <summary>A single value interval in a 3-D surface chart's color scale.</summary>
+public readonly record struct SurfaceColorBand(double Minimum, double Maximum, CellColor Color, string Label);
+
+/// <summary>A color-band legend entry with its swatch and label in chart-pixel coordinates.</summary>
+public readonly record struct SurfaceColorLegendEntry(
+    SurfaceColorBand Band,
+    LayoutRect SwatchRect,
+    LayoutRect LabelRect);
+
+/// <summary>The value-range color legend shown by a 3-D surface chart.</summary>
+public sealed class SurfaceColorLegendLayout
+{
+    public ChartLegendPosition Position { get; init; }
+    public LayoutRect Bounds { get; init; }
+    public IReadOnlyList<SurfaceColorLegendEntry> Entries { get; init; } = [];
+
+    public static readonly SurfaceColorLegendLayout None = new() { Position = ChartLegendPosition.None };
+}
 
 /// <summary>A series label and its projected location along a 3-D surface depth axis.</summary>
 public readonly record struct ProjectedSurfaceAxisLabel(string Text, LayoutPoint Position);
@@ -432,6 +455,7 @@ public sealed class ChartLayout
     public IReadOnlyList<SurfaceLineSegment> SurfaceValueGridLines { get; init; } = [];
     public IReadOnlyList<SurfaceLineSegment> SurfaceAxisLines { get; init; } = [];
     public IReadOnlyList<SurfaceWall> SurfaceWalls { get; init; } = [];
+    public SurfaceColorLegendLayout SurfaceColorLegend { get; init; } = SurfaceColorLegendLayout.None;
 
     /// <summary>
     /// The secondary value axis for combo charts, when the chart enables one and at least one series

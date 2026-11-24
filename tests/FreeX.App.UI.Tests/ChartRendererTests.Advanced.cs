@@ -330,6 +330,7 @@ public sealed partial class ChartRendererTests
         var chart = new ChartModel
         {
             Type = ChartType.ThreeDSurface,
+            ShowLegend = true,
             DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 3))
         };
 
@@ -339,8 +340,8 @@ public sealed partial class ChartRendererTests
                 Cell(1, 2, "North"),
                 Cell(1, 3, "South"),
                 Cell(2, 1, "Q1"),
-                Cell(2, 2, "10"),
-                Cell(2, 3, "20"),
+                Cell(2, 2, "0"),
+                Cell(2, 3, "10"),
                 Cell(3, 1, "Q2"),
                 Cell(3, 2, "30"),
                 Cell(3, 3, "40")
@@ -348,11 +349,12 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        model.Series.Should().BeEmpty("a 3-D surface is rendered as projected mesh facets, not a flat heatmap");
+        model.Series.OfType<ScatterSeries>().Select(series => series.Title).Should()
+            .Equal("35-40", "30-35", "25-30", "20-25", "15-20", "10-15", "5-10", "0-5");
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Bottom);
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Left);
-        model.Annotations.OfType<PolygonAnnotation>().Should().ContainSingle(
-            "the 2-by-2 matrix forms one projected mesh facet");
+        model.Annotations.OfType<PolygonAnnotation>().Should().HaveCountGreaterThan(1,
+            "each value band is rendered as a separate projected facet");
         var labels = model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text).ToArray();
         labels.Should().Contain(["Q1", "Q2", "North", "South"], "categories and series identify the two horizontal dimensions");
     }
