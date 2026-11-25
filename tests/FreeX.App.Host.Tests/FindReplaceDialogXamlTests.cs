@@ -75,8 +75,7 @@ public sealed class FindReplaceDialogXamlTests
         xaml.Should().NotContain("FindReplaceDialogPlanner.OptionsHeaderMinimumWidth");
         xaml.Should().Contain("FindReplaceDialogPlanner.FieldMinWidth");
         xaml.Should().Contain("FindReplaceDialogPlanner.FormatButtonWidth");
-        xaml.Should().Contain("FindReplaceDialogPlanner.ClearFormatButtonWidth");
-        xaml.Should().Contain("FindReplaceDialogPlanner.ChooseFormatButtonWidth");
+        xaml.Should().Contain("Button.ContextMenu");
         xaml.Should().Contain("FindReplaceDialogPlanner.ResultsMinimumHeight");
         xaml.Should().Contain("FindReplaceDialogPlanner.WpfCompactWidth");
         xaml.Should().Contain("SizeToContent=\"Height\"");
@@ -139,22 +138,17 @@ public sealed class FindReplaceDialogXamlTests
 
         AssertNamedElementHasAttribute(document, presentation, xaml, "ComboBox", "LookInCombo", "SelectedIndex", "0");
 
-        AssertNamedButton(document, presentation, xaml, "FindFormatButton", "FindFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceFindFormatButton", "FindFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceWithFormatButton", "ReplaceWithFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "FindChooseFormatFromCellButton", "ChooseFindFormatFromCellButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceFindChooseFormatFromCellButton", "ChooseFindFormatFromCellButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceWithChooseFormatFromCellButton", "ChooseReplaceWithFormatFromCellButton_Click");
-        AssertNamedButton(document, presentation, xaml, "FindClearFormatButton", "FindClearFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceFindClearFormatButton", "FindClearFormatButton_Click");
-        AssertNamedButton(document, presentation, xaml, "ReplaceWithClearFormatButton", "ReplaceWithClearFormatButton_Click");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "FindClearFormatButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceFindClearFormatButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceWithClearFormatButton", "Visibility", "Collapsed");
+        AssertNamedButton(document, presentation, xaml, "FindFormatButton", "OpenFindFormatMenu_Click");
+        AssertNamedButton(document, presentation, xaml, "ReplaceFindFormatButton", "OpenFindFormatMenu_Click");
+        AssertNamedButton(document, presentation, xaml, "ReplaceWithFormatButton", "OpenReplaceWithFormatMenu_Click");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "MenuItem", "FindFormatMenuItem", "Click", "FindFormatButton_Click");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "MenuItem", "FindChooseFormatFromCellMenuItem", "Click", "ChooseFindFormatFromCellButton_Click");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "MenuItem", "FindClearFormatMenuItem", "Click", "FindClearFormatButton_Click");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "MenuItem", "ReplaceWithChooseFormatFromCellMenuItem", "Click", "ChooseReplaceWithFormatFromCellButton_Click");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "MenuItem", "ReplaceWithClearFormatMenuItem", "Click", "ReplaceWithClearFormatButton_Click");
         AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceFindFormatButton", "Visibility", "Collapsed");
         AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceWithFormatButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceFindChooseFormatFromCellButton", "Visibility", "Collapsed");
-        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "ReplaceWithChooseFormatFromCellButton", "Visibility", "Collapsed");
+        AssertNamedElementHasAttribute(document, presentation, xaml, "Button", "FindFormatButton", "Visibility", "Collapsed");
 
         AssertNamedElement(document, presentation, xaml, "DataGrid", "FindResultsGrid");
 
@@ -169,9 +163,11 @@ public sealed class FindReplaceDialogXamlTests
                 .Should().Equal("Formulas", "Values", "Notes", "Comments");
             GetPrivateControl<CheckBox>(dialog, "MatchCaseBox").Content.Should().Be("Match _case");
             GetPrivateControl<CheckBox>(dialog, "MatchEntireBox").Content.Should().Be("Match entire cell _contents");
-            GetPrivateControl<Button>(dialog, "FindFormatButton").Content.Should().Be("For_mat...");
-            GetPrivateControl<Button>(dialog, "FindChooseFormatFromCellButton").Content.Should().Be("Choose From _Cell...");
-            GetPrivateControl<Button>(dialog, "FindClearFormatButton").Content.Should().Be("_Clear");
+            var formatButton = GetPrivateControl<Button>(dialog, "FindFormatButton");
+            formatButton.Content.Should().Be("For_mat... ▾");
+            var formatMenuItems = formatButton.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+            formatMenuItems.Select(item => item.Header).Should().Equal("For_mat...", "Choose From _Cell...", "_Clear");
+            formatMenuItems[2].IsEnabled.Should().BeFalse("clear has no effect until a format criterion is set");
         });
     }
 
@@ -193,20 +189,17 @@ public sealed class FindReplaceDialogXamlTests
             {
                 var options = GetPrivateControl<Expander>(dialog, "OptionsExpander");
                 var format = GetPrivateControl<Button>(dialog, "ReplaceFindFormatButton");
-                var chooseFromCell = GetPrivateControl<Button>(dialog, "ReplaceFindChooseFormatFromCellButton");
 
                 format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
+                format.ContextMenu!.Items.OfType<MenuItem>().Should().HaveCount(3);
 
                 options.IsExpanded = true;
 
                 format.Visibility.Should().Be(System.Windows.Visibility.Visible);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Visible);
 
                 options.IsExpanded = false;
 
                 format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
             }
             finally
             {

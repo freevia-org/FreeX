@@ -26,14 +26,18 @@
                         <ColumnDefinition Width="{x:Static local:FindReplaceDialog.FindReplaceFieldLabelColumnWidth}"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <Label x:Name="FindWhatLabel" Target="{Binding ElementName=FindBox}" VerticalAlignment="Center"/>
                     <TextBox x:Name="FindBox" Grid.Column="1" MinWidth="{x:Static services:FindReplaceDialogPlanner.FieldMinWidth}" KeyDown="FindBox_KeyDown" TextChanged="FindBox_TextChanged"/>
-                    <Button x:Name="FindFormatButton" Grid.Column="2" Width="{x:Static services:FindReplaceDialogPlanner.FormatButtonWidth}" Margin="8,0,0,0" Visibility="Collapsed" Click="FindFormatButton_Click"/>
-                    <Button x:Name="FindClearFormatButton" Grid.Column="3" Width="{x:Static services:FindReplaceDialogPlanner.ClearFormatButtonWidth}" Margin="6,0,0,0" Visibility="Collapsed" Click="FindClearFormatButton_Click"/>
-                    <Button x:Name="FindChooseFormatFromCellButton" Grid.Column="4" Width="{x:Static services:FindReplaceDialogPlanner.ChooseFormatButtonWidth}" Margin="6,0,0,0" Visibility="Collapsed" Click="ChooseFindFormatFromCellButton_Click"/>
+                    <Button x:Name="FindFormatButton" Grid.Column="2" Width="{x:Static services:FindReplaceDialogPlanner.FormatButtonWidth}" Margin="8,0,0,0" Visibility="Collapsed" Click="OpenFindFormatMenu_Click">
+                        <Button.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem x:Name="FindFormatMenuItem" Click="FindFormatButton_Click"/>
+                                <MenuItem x:Name="FindChooseFormatFromCellMenuItem" Click="ChooseFindFormatFromCellButton_Click"/>
+                                <MenuItem x:Name="FindClearFormatMenuItem" Click="FindClearFormatButton_Click"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                 </Grid>
             </TabItem>
 
@@ -49,14 +53,18 @@
                             <ColumnDefinition Width="{x:Static local:FindReplaceDialog.FindReplaceFieldLabelColumnWidth}"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <Label x:Name="ReplaceFindWhatLabel" Target="{Binding ElementName=ReplaceFindBox}" VerticalAlignment="Center"/>
                         <TextBox x:Name="ReplaceFindBox" Grid.Column="1" MinWidth="{x:Static services:FindReplaceDialogPlanner.FieldMinWidth}" KeyDown="FindBox_KeyDown" TextChanged="FindBox_TextChanged"/>
-                        <Button x:Name="ReplaceFindFormatButton" Grid.Column="2" Width="{x:Static services:FindReplaceDialogPlanner.FormatButtonWidth}" Margin="8,0,0,0" Visibility="Collapsed" Click="FindFormatButton_Click"/>
-                        <Button x:Name="ReplaceFindClearFormatButton" Grid.Column="3" Width="{x:Static services:FindReplaceDialogPlanner.ClearFormatButtonWidth}" Margin="6,0,0,0" Visibility="Collapsed" Click="FindClearFormatButton_Click"/>
-                        <Button x:Name="ReplaceFindChooseFormatFromCellButton" Grid.Column="4" Width="{x:Static services:FindReplaceDialogPlanner.ChooseFormatButtonWidth}" Margin="6,0,0,0" Visibility="Collapsed" Click="ChooseFindFormatFromCellButton_Click"/>
+                        <Button x:Name="ReplaceFindFormatButton" Grid.Column="2" Width="{x:Static services:FindReplaceDialogPlanner.FormatButtonWidth}" Margin="8,0,0,0" Visibility="Collapsed" Click="OpenFindFormatMenu_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem x:Name="ReplaceFindFormatMenuItem" Click="FindFormatButton_Click"/>
+                                    <MenuItem x:Name="ReplaceFindChooseFormatFromCellMenuItem" Click="ChooseFindFormatFromCellButton_Click"/>
+                                    <MenuItem x:Name="ReplaceFindClearFormatMenuItem" Click="FindClearFormatButton_Click"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
                     </Grid>
 
                     <Grid x:Name="ReplaceRow" Grid.Row="1" Margin="0,4,0,0">
@@ -64,14 +72,18 @@
                             <ColumnDefinition Width="{x:Static local:FindReplaceDialog.FindReplaceFieldLabelColumnWidth}"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <Label x:Name="ReplaceWithLabel" Target="{Binding ElementName=ReplaceBox}" VerticalAlignment="Center"/>
                         <TextBox x:Name="ReplaceBox" Grid.Column="1" MinWidth="{x:Static services:FindReplaceDialogPlanner.FieldMinWidth}"/>
-                        <Button x:Name="ReplaceWithFormatButton" Grid.Column="2" Width="{x:Static services:FindReplaceDialogPlanner.FormatButtonWidth}" Margin="8,0,0,0" Visibility="Collapsed" Click="ReplaceWithFormatButton_Click"/>
-                        <Button x:Name="ReplaceWithClearFormatButton" Grid.Column="3" Width="{x:Static services:FindReplaceDialogPlanner.ClearFormatButtonWidth}" Margin="6,0,0,0" Visibility="Collapsed" Click="ReplaceWithClearFormatButton_Click"/>
-                        <Button x:Name="ReplaceWithChooseFormatFromCellButton" Grid.Column="4" Width="{x:Static services:FindReplaceDialogPlanner.ChooseFormatButtonWidth}" Margin="6,0,0,0" Visibility="Collapsed" Click="ChooseReplaceWithFormatFromCellButton_Click"/>
+                        <Button x:Name="ReplaceWithFormatButton" Grid.Column="2" Width="{x:Static services:FindReplaceDialogPlanner.FormatButtonWidth}" Margin="8,0,0,0" Visibility="Collapsed" Click="OpenReplaceWithFormatMenu_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem x:Name="ReplaceWithFormatMenuItem" Click="ReplaceWithFormatButton_Click"/>
+                                    <MenuItem x:Name="ReplaceWithChooseFormatFromCellMenuItem" Click="ChooseReplaceWithFormatFromCellButton_Click"/>
+                                    <MenuItem x:Name="ReplaceWithClearFormatMenuItem" Click="ReplaceWithClearFormatButton_Click"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
                     </Grid>
                 </Grid>
             </TabItem>

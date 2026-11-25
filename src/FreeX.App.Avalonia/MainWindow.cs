@@ -14432,72 +14432,60 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             syncing = false;
         };
 
-        var findFormatButton = CreateFindReplaceFormatButton("FindReplaceFindFormatButton", FindReplaceDialogText.Format);
-        var findFormatClearButton = CreateFindReplaceFormatButton("FindReplaceFindClearFormatButton", FindReplaceDialogText.Clear);
-        var findChooseFormatButton = CreateFindReplaceFormatButton("FindReplaceFindChooseFormatFromCellButton", FindReplaceDialogText.ChooseFromCell);
+        var findFormatButton = CreateFindReplaceFormatButton("FindReplaceFindFormatButton", $"{Fr(FindReplaceDialogText.Format)} ▾", FindReplaceDialogPlanner.FormatButtonWidth);
+        var findFormatMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceFindFormatAction", Fr(FindReplaceDialogText.Format));
+        var findFormatClearMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceFindClearFormatButton", Fr(FindReplaceDialogText.Clear));
+        var findChooseFormatMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceFindChooseFormatFromCellButton", Fr(FindReplaceDialogText.ChooseFromCell));
         findFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.FormatButtonMargin, 0, 0, 0);
-        findFormatClearButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);
-        findChooseFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);
+        findFormatButton.Flyout = CreateFindReplaceFormatFlyout(findFormatMenuItem, findChooseFormatMenuItem, findFormatClearMenuItem);
 
         var findTabGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions($"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions($"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto"),
             Margin = new Thickness(4, 6, 4, 4),
         };
         var findLabel = new TextBlock { Text = Fr(FindReplaceDialogText.FindWhat), VerticalAlignment = AvaloniaVerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         Grid.SetColumn(findLabel, 0);
         Grid.SetColumn(findBox, 1);
         Grid.SetColumn(findFormatButton, 2);
-        Grid.SetColumn(findFormatClearButton, 3);
-        Grid.SetColumn(findChooseFormatButton, 4);
         findTabGrid.Children.Add(findLabel);
         findTabGrid.Children.Add(findBox);
         findTabGrid.Children.Add(findFormatButton);
-        findTabGrid.Children.Add(findFormatClearButton);
-        findTabGrid.Children.Add(findChooseFormatButton);
 
-        var replaceFindFormatButton = CreateFindReplaceFormatButton("FindReplaceReplaceFindFormatButton", FindReplaceDialogText.Format);
-        var replaceFindFormatClearButton = CreateFindReplaceFormatButton("FindReplaceReplaceFindClearFormatButton", FindReplaceDialogText.Clear);
-        var replaceFindChooseFormatButton = CreateFindReplaceFormatButton("FindReplaceReplaceFindChooseFormatFromCellButton", FindReplaceDialogText.ChooseFromCell);
-        var replaceWithFormatButton = CreateFindReplaceFormatButton("FindReplaceReplaceWithFormatButton", FindReplaceDialogText.Format);
-        var replaceWithFormatClearButton = CreateFindReplaceFormatButton("FindReplaceReplaceWithClearFormatButton", FindReplaceDialogText.Clear);
-        var replaceWithChooseFormatButton = CreateFindReplaceFormatButton("FindReplaceReplaceWithChooseFormatFromCellButton", FindReplaceDialogText.ChooseFromCell);
+        var replaceFindFormatButton = CreateFindReplaceFormatButton("FindReplaceReplaceFindFormatButton", $"{Fr(FindReplaceDialogText.Format)} ▾", FindReplaceDialogPlanner.FormatButtonWidth);
+        var replaceFindFormatMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceReplaceFindFormatAction", Fr(FindReplaceDialogText.Format));
+        var replaceFindFormatClearMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceReplaceFindClearFormatButton", Fr(FindReplaceDialogText.Clear));
+        var replaceFindChooseFormatMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceReplaceFindChooseFormatFromCellButton", Fr(FindReplaceDialogText.ChooseFromCell));
+        var replaceWithFormatButton = CreateFindReplaceFormatButton("FindReplaceReplaceWithFormatButton", $"{Fr(FindReplaceDialogText.Format)} ▾", FindReplaceDialogPlanner.FormatButtonWidth);
+        var replaceWithFormatMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceReplaceWithFormatAction", Fr(FindReplaceDialogText.Format));
+        var replaceWithFormatClearMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceReplaceWithClearFormatButton", Fr(FindReplaceDialogText.Clear));
+        var replaceWithChooseFormatMenuItem = CreateFindReplaceFormatMenuItem("FindReplaceReplaceWithChooseFormatFromCellButton", Fr(FindReplaceDialogText.ChooseFromCell));
         replaceFindFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.FormatButtonMargin, 0, 0, 0);
-        replaceFindFormatClearButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);
-        replaceFindChooseFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);
+        replaceFindFormatButton.Flyout = CreateFindReplaceFormatFlyout(replaceFindFormatMenuItem, replaceFindChooseFormatMenuItem, replaceFindFormatClearMenuItem);
         replaceWithFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.FormatButtonMargin, 0, 0, 0);
-        replaceWithFormatClearButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);
-        replaceWithChooseFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);
+        replaceWithFormatButton.Flyout = CreateFindReplaceFormatFlyout(replaceWithFormatMenuItem, replaceWithChooseFormatMenuItem, replaceWithFormatClearMenuItem);
 
         var replaceTabPanel = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,Auto"),
             Margin = new Thickness(4, 6, 4, 4),
         };
-        var replaceFindRow = new Grid { ColumnDefinitions = new ColumnDefinitions($"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto,Auto,Auto") };
+        var replaceFindRow = new Grid { ColumnDefinitions = new ColumnDefinitions($"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto") };
         var replaceFindLabel = new TextBlock { Text = Fr(FindReplaceDialogText.FindWhat), VerticalAlignment = AvaloniaVerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         Grid.SetColumn(replaceFindLabel, 0);
         Grid.SetColumn(replaceFindBox, 1);
         Grid.SetColumn(replaceFindFormatButton, 2);
-        Grid.SetColumn(replaceFindFormatClearButton, 3);
-        Grid.SetColumn(replaceFindChooseFormatButton, 4);
         replaceFindRow.Children.Add(replaceFindLabel);
         replaceFindRow.Children.Add(replaceFindBox);
         replaceFindRow.Children.Add(replaceFindFormatButton);
-        replaceFindRow.Children.Add(replaceFindFormatClearButton);
-        replaceFindRow.Children.Add(replaceFindChooseFormatButton);
-        var replaceWithRow = new Grid { ColumnDefinitions = new ColumnDefinitions($"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto,Auto,Auto") };
+        var replaceWithRow = new Grid { ColumnDefinitions = new ColumnDefinitions($"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto") };
         var replaceWithLabel = new TextBlock { Text = Fr(FindReplaceDialogText.ReplaceWith), VerticalAlignment = AvaloniaVerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         Grid.SetColumn(replaceWithLabel, 0);
         Grid.SetColumn(replaceWithBox, 1);
         Grid.SetColumn(replaceWithFormatButton, 2);
-        Grid.SetColumn(replaceWithFormatClearButton, 3);
-        Grid.SetColumn(replaceWithChooseFormatButton, 4);
         replaceWithRow.Children.Add(replaceWithLabel);
         replaceWithRow.Children.Add(replaceWithBox);
         replaceWithRow.Children.Add(replaceWithFormatButton);
-        replaceWithRow.Children.Add(replaceWithFormatClearButton);
-        replaceWithRow.Children.Add(replaceWithChooseFormatButton);
         Grid.SetRow(replaceFindRow, 0);
         Grid.SetRow(replaceWithRow, 1);
         // WPF FindReplaceDialog.xaml gives ReplaceRow a 4px top margin.
@@ -14537,97 +14525,97 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 statusLabel.IsVisible = !string.IsNullOrEmpty(statusLabel.Text);
         };
         AutomationProperties.SetAutomationId(statusLabel, "FindReplaceStatusLabel");
-        // WPF UpdateFormatSurfaceVisibility: the Format / Choose Format From Cell / Clear buttons only
-        // exist while the Options expander is open (collapsed Ctrl+H is just the text fields).
+        // WPF UpdateFormatSurfaceVisibility: the compact Format controls only appear while the Options
+        // expander is open; Choose From Cell and Clear stay inside each control's flyout.
         var formatSurfaceVisible = false;
         void RefreshFormatSurfaceVisibility()
         {
             foreach (var button in new[]
                      {
                          findFormatButton, replaceFindFormatButton, replaceWithFormatButton,
-                         findChooseFormatButton, replaceFindChooseFormatButton, replaceWithChooseFormatButton,
                      })
             {
                 button.IsVisible = formatSurfaceVisible;
             }
 
-            findFormatClearButton.IsVisible = formatSurfaceVisible && findFormat is not null;
-            replaceFindFormatClearButton.IsVisible = formatSurfaceVisible && findFormat is not null;
-            replaceWithFormatClearButton.IsVisible = formatSurfaceVisible && replacementFormat is not null;
+            findFormatClearMenuItem.IsEnabled = findFormat is not null;
+            replaceFindFormatClearMenuItem.IsEnabled = findFormat is not null;
+            replaceWithFormatClearMenuItem.IsEnabled = replacementFormat is not null;
         }
         void UpdateFormatButtons(
             StyleDiff? format,
             Button formatButton,
-            Button clearButton)
+            MenuItem clearMenuItem,
+            FindReplaceDialogText toolTipText)
         {
-            UpdateFindReplaceFormatButtonState(
-                format,
-                formatButton,
-                clearButton,
-                Fr(FindReplaceDialogText.Format),
-                Fr(FindReplaceDialogText.FormatSetButton));
+            var label = format is null
+                ? Fr(FindReplaceDialogText.Format)
+                : Fr(FindReplaceDialogText.FormatSetButton);
+            formatButton.Content = $"{label} ▾";
+            ToolTip.SetTip(formatButton, format is null ? null : Fr(toolTipText));
+            clearMenuItem.IsEnabled = format is not null;
             RefreshFormatSurfaceVisibility();
         }
 
-        UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
-        UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
-        UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
-        findFormatButton.Click += (_, _) => RunGuarded(async () =>
+        UpdateFormatButtons(findFormat, findFormatButton, findFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
+        UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
+        UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearMenuItem, FindReplaceDialogText.ReplaceFormatSetToolTip);
+        findFormatMenuItem.Click += (_, _) => RunGuarded(async () =>
         {
             var selectedFormat = await PickFindReplaceFormatAsync(findFormat);
             if (selectedFormat is not null)
             {
                 findFormat = selectedFormat;
-                UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
+                UpdateFormatButtons(findFormat, findFormatButton, findFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
             }
         });
-        findFormatClearButton.Click += (_, _) =>
+        findFormatClearMenuItem.Click += (_, _) =>
         {
             findFormat = null;
-            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
+            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
         };
-        findChooseFormatButton.Click += (_, _) =>
+        findChooseFormatMenuItem.Click += (_, _) =>
         {
             findFormat = _session.CreateFormatDiffFromActiveCell();
-            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearButton);
+            UpdateFormatButtons(findFormat, findFormatButton, findFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
         };
-        replaceFindFormatButton.Click += (_, _) => RunGuarded(async () =>
+        replaceFindFormatMenuItem.Click += (_, _) => RunGuarded(async () =>
         {
             var selectedFormat = await PickFindReplaceFormatAsync(findFormat);
             if (selectedFormat is not null)
             {
                 findFormat = selectedFormat;
-                UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
+                UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
             }
         });
-        replaceFindFormatClearButton.Click += (_, _) =>
+        replaceFindFormatClearMenuItem.Click += (_, _) =>
         {
             findFormat = null;
-            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
+            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
         };
-        replaceFindChooseFormatButton.Click += (_, _) =>
+        replaceFindChooseFormatMenuItem.Click += (_, _) =>
         {
             findFormat = _session.CreateFormatDiffFromActiveCell();
-            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearButton);
+            UpdateFormatButtons(findFormat, replaceFindFormatButton, replaceFindFormatClearMenuItem, FindReplaceDialogText.FindFormatSetToolTip);
         };
-        replaceWithFormatButton.Click += (_, _) => RunGuarded(async () =>
+        replaceWithFormatMenuItem.Click += (_, _) => RunGuarded(async () =>
         {
             var selectedFormat = await PickFindReplaceFormatAsync(replacementFormat);
             if (selectedFormat is not null)
             {
                 replacementFormat = selectedFormat;
-                UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
+                UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearMenuItem, FindReplaceDialogText.ReplaceFormatSetToolTip);
             }
         });
-        replaceWithFormatClearButton.Click += (_, _) =>
+        replaceWithFormatClearMenuItem.Click += (_, _) =>
         {
             replacementFormat = null;
-            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
+            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearMenuItem, FindReplaceDialogText.ReplaceFormatSetToolTip);
         };
-        replaceWithChooseFormatButton.Click += (_, _) =>
+        replaceWithChooseFormatMenuItem.Click += (_, _) =>
         {
             replacementFormat = _session.CreateFormatDiffFromActiveCell();
-            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearButton);
+            UpdateFormatButtons(replacementFormat, replaceWithFormatButton, replaceWithFormatClearMenuItem, FindReplaceDialogText.ReplaceFormatSetToolTip);
         };
 
         async Task<StyleDiff?> PickFindReplaceFormatAsync(StyleDiff? existingFormat)
@@ -14714,9 +14702,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         ApplyDialogButtonChrome(closeButton);
 
         foreach (var button in new[] { findAllButton, findNextButton, replaceButton, replaceAllButton, closeButton,
-                                       findFormatButton, findFormatClearButton, findChooseFormatButton,
-                                       replaceFindFormatButton, replaceFindFormatClearButton, replaceFindChooseFormatButton,
-                                       replaceWithFormatButton, replaceWithFormatClearButton, replaceWithChooseFormatButton })
+                                       findFormatButton, replaceFindFormatButton, replaceWithFormatButton })
         {
             button.Height = FindReplaceDialogPlanner.ActionButtonHeight;
             button.MinHeight = FindReplaceDialogPlanner.ActionButtonHeight;
@@ -14727,9 +14713,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             button.BorderBrush = button.IsDefault ? Brush(0, 120, 215) : Brush(112, 112, 112);
         }
         // WPF stretches the format buttons to their field row: a 26px button beside each search box.
-        foreach (var button in new[] { findFormatButton, findFormatClearButton, findChooseFormatButton,
-                                       replaceFindFormatButton, replaceFindFormatClearButton, replaceFindChooseFormatButton,
-                                       replaceWithFormatButton, replaceWithFormatClearButton, replaceWithChooseFormatButton })
+        foreach (var button in new[] { findFormatButton, replaceFindFormatButton, replaceWithFormatButton })
         {
             button.Height = 26;
             button.MinHeight = 26;
@@ -20098,6 +20082,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         ApplyDialogButtonChrome(button, width);
         return button;
     }
+
+    private static MenuItem CreateFindReplaceFormatMenuItem(string automationId, string header)
+    {
+        var item = new MenuItem { Header = header };
+        AutomationProperties.SetAutomationId(item, automationId);
+        return item;
+    }
+
+    private static MenuFlyout CreateFindReplaceFormatFlyout(
+        MenuItem formatItem,
+        MenuItem chooseFromCellItem,
+        MenuItem clearItem) =>
+        new()
+        {
+            ItemsSource = new Control[] { formatItem, chooseFromCellItem, clearItem },
+        };
 
     private static void UpdateFindReplaceFormatButtonState(
         StyleDiff? format,
