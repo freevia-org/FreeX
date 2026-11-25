@@ -52,6 +52,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var columnWidths = new Dictionary<uint, double>();
         var styledRows = new HashSet<uint>();
         var styledColumns = new HashSet<uint>();
+        var rowStyleIndexes = new Dictionary<uint, int>();
+        var columnStyleIndexes = new Dictionary<uint, int>();
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
@@ -72,7 +74,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             foreach (var row in root.Element(worksheetNs + "sheetData")?.Elements(rowName) ?? [])
             {
                 if (uint.TryParse(row.Attribute("r")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rowNumber))
-                    ReadRowLayout(RowLayoutAttributes.From(row), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows);
+                    ReadRowLayout(RowLayoutAttributes.From(row), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows, rowStyleIndexes);
 
                 foreach (var cell in row.Elements(cellName))
                 {
@@ -94,7 +96,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             foreach (var cols in root.Elements(worksheetNs + "cols"))
             {
                 foreach (var col in cols.Elements(worksheetNs + "col"))
-                    ReadColumnLayout(col, hiddenCols, colOutlineLevels, groupHiddenCols, collapsedAnchorCols, columnWidths, styledColumns);
+                    ReadColumnLayout(col, hiddenCols, colOutlineLevels, groupHiddenCols, collapsedAnchorCols, columnWidths, styledColumns, columnStyleIndexes);
             }
         }
 
@@ -111,7 +113,9 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 collapsedAnchorRows,
                 collapsedAnchorCols,
                 styledRows,
-                styledColumns),
+                styledColumns,
+                rowStyleIndexes,
+                columnStyleIndexes),
             new XlsxWorksheetCellLayout(
                 cachedFormulaErrors,
                 explicitPopulatedCellStyles,
@@ -148,6 +152,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var columnWidths = new Dictionary<uint, double>();
         var styledRows = new HashSet<uint>();
         var styledColumns = new HashSet<uint>();
+        var rowStyleIndexes = new Dictionary<uint, int>();
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
@@ -255,7 +260,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 }
 
                 if (uint.TryParse(reader.GetAttribute("r"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rowNumber))
-                    ReadRowLayout(RowLayoutAttributes.From(reader), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows);
+                    ReadRowLayout(RowLayoutAttributes.From(reader), rowNumber, hiddenRows, rowOutlineLevels, collapsedAnchorRows, rowHeights, styledRows, rowStyleIndexes);
 
                 rowDepth = reader.Depth;
                 if (reader.IsEmptyElement)
@@ -369,7 +374,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                     collapsedAnchorRows,
                     collapsedAnchorCols,
                     styledRows,
-                    styledColumns),
+                    styledColumns,
+                    rowStyleIndexes),
                 new XlsxWorksheetCellLayout(
                     cachedFormulaErrors,
                     explicitPopulatedCellStyles,
@@ -468,7 +474,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         Dictionary<uint, int> rowOutlineLevels,
         HashSet<uint> collapsedAnchorRows,
         Dictionary<uint, double> rowHeights,
-        HashSet<uint>? styledRows = null)
+        HashSet<uint>? styledRows = null,
+        Dictionary<uint, int>? rowStyleIndexes = null)
     {
         var isHidden = XlsxWorksheetXmlValueParser.IsTruthy(row.Hidden);
         if (TryReadRowHeight(row.Height, row.CustomHeight, out var height))
@@ -496,6 +503,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             rowStyleIndex != 0)
         {
             styledRows.Add(rowNumber);
+            rowStyleIndexes?.Add(rowNumber, rowStyleIndex);
         }
     }
 
@@ -545,7 +553,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         HashSet<uint> groupHiddenCols,
         HashSet<uint> collapsedAnchorCols,
         Dictionary<uint, double> columnWidths,
-        HashSet<uint>? styledColumns = null)
+        HashSet<uint>? styledColumns = null,
+        Dictionary<uint, int>? columnStyleIndexes = null)
     {
         if (!uint.TryParse(col.Attribute("min")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var min))
             return;
@@ -594,7 +603,11 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             colStyleIndex != 0)
         {
             for (var colNumber = min; colNumber <= max; colNumber++)
+            {
                 styledColumns.Add(colNumber);
+                if (columnStyleIndexes is not null)
+                    columnStyleIndexes[colNumber] = colStyleIndex;
+            }
         }
 
         if (XlsxWorksheetXmlValueParser.IsTruthy(col.Attribute("customWidth")?.Value) &&
@@ -821,4 +834,6 @@ internal sealed record XlsxWorksheetRowColumnLayout(
     // <col style> range) with no per-cell override -- see R136-io-worksheet-props-col-row-default-style.
     // Trailing optional for the same reason as CollapsedAnchorRows/Cols above.
     HashSet<uint>? StyledRows = null,
-    HashSet<uint>? StyledColumns = null);
+    HashSet<uint>? StyledColumns = null,
+    Dictionary<uint, int>? RowStyleIndexes = null,
+    Dictionary<uint, int>? ColumnStyleIndexes = null);

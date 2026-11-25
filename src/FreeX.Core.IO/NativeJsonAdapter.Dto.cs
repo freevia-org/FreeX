@@ -1031,6 +1031,8 @@ public sealed partial class NativeJsonAdapter
     // round-trip their captured CellStyle (see PictureCellDto.Style, P26).
     internal class CellStyleDto
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? NamedStyleName { get; set; }
         public string FontName { get; set; } = "Calibri";
         public double FontSize { get; set; } = 11;
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

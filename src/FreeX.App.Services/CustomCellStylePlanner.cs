@@ -72,7 +72,7 @@ public static class CustomCellStylePlanner
         if (parts.HasFlag(CustomCellStyleParts.Protection))
             diff = diff with { Locked = full.Locked, Hidden = full.Hidden };
 
-        return diff;
+        return diff with { NamedStyleName = style.Name };
     }
 
     /// <summary>

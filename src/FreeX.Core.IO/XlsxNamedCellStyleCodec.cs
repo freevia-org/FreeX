@@ -28,6 +28,42 @@ internal static class XlsxNamedCellStyleCodec
         return root is null ? [] : ReadRoot(root, theme, indexedColors);
     }
 
+    /// <summary>Maps worksheet <c>cellXfs</c> indexes to their named base style.</summary>
+    internal static Dictionary<int, string> ReadCellStyleNamesByXfIndex(XDocument? stylesXml)
+    {
+        var root = stylesXml?.Root;
+        var result = new Dictionary<int, string>();
+        var cellXfs = root?.Element(Ns + "cellXfs")?.Elements(Ns + "xf").ToList();
+        var cellStyles = root?.Element(Ns + "cellStyles")?.Elements(Ns + "cellStyle").ToList();
+        if (cellXfs is null || cellStyles is null)
+            return result;
+
+        var nameByStyleXf = new Dictionary<int, string>();
+        foreach (var cellStyle in cellStyles)
+        {
+            var name = cellStyle.Attribute("name")?.Value?.Trim();
+            if (string.IsNullOrEmpty(name) || !TryParseInt(cellStyle.Attribute("xfId")?.Value, out var styleXf))
+                continue;
+
+            // Prefer the built-in entry if multiple names alias the same style XF.
+            var isBuiltIn = cellStyle.Attribute("builtinId") is not null || IsBuiltInStyleName(name);
+            if (!nameByStyleXf.ContainsKey(styleXf) || isBuiltIn)
+                nameByStyleXf[styleXf] = name;
+        }
+
+        for (var index = 0; index < cellXfs.Count; index++)
+        {
+            var xfIdText = cellXfs[index].Attribute("xfId")?.Value;
+            if (xfIdText is null)
+                xfIdText = "0";
+            if (TryParseInt(xfIdText, out var styleXf) &&
+                nameByStyleXf.TryGetValue(styleXf, out var name))
+                result[index] = name;
+        }
+
+        return result;
+    }
+
     private static List<CustomCellStyle> ReadRoot(
         XElement root,
         WorkbookTheme theme,
@@ -65,15 +101,75 @@ internal static class XlsxNamedCellStyleCodec
     {
         "Normal", "Good", "Bad", "Neutral", "Calculation", "Check Cell", "Explanatory Text", "Input",
         "Linked Cell", "Note", "Output", "Warning Text", "Heading 1", "Heading 2", "Heading 3", "Heading 4",
-        "Title", "Total", "Comma", "Comma [0]", "Currency", "Currency [0]", "Percent", "Hyperlink",
+        "Emphasis 1", "Emphasis 2", "Emphasis 3", "Title", "Total", "Comma", "Comma [0]", "Currency",
+        "Currency [0]", "Percent", "Hyperlink",
         "Followed Hyperlink", "Accent1", "Accent2", "Accent3", "Accent4", "Accent5", "Accent6",
         "20% - Accent1", "20% - Accent2", "20% - Accent3", "20% - Accent4", "20% - Accent5", "20% - Accent6",
         "40% - Accent1", "40% - Accent2", "40% - Accent3", "40% - Accent4", "40% - Accent5", "40% - Accent6",
         "60% - Accent1", "60% - Accent2", "60% - Accent3", "60% - Accent4", "60% - Accent5", "60% - Accent6",
     };
 
+    private static readonly Dictionary<string, int> BuiltInStyleIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Normal"] = 0,
+        ["Comma"] = 3,
+        ["Currency"] = 4,
+        ["Percent"] = 5,
+        ["Comma [0]"] = 6,
+        ["Currency [0]"] = 7,
+        ["Hyperlink"] = 8,
+        ["Followed Hyperlink"] = 9,
+        ["Note"] = 10,
+        ["Warning Text"] = 11,
+        ["Emphasis 1"] = 12,
+        ["Emphasis 2"] = 13,
+        ["Emphasis 3"] = 14,
+        ["Title"] = 15,
+        ["Heading 1"] = 16,
+        ["Heading 2"] = 17,
+        ["Heading 3"] = 18,
+        ["Heading 4"] = 19,
+        ["Input"] = 20,
+        ["Output"] = 21,
+        ["Calculation"] = 22,
+        ["Check Cell"] = 23,
+        ["Linked Cell"] = 24,
+        ["Total"] = 25,
+        ["Good"] = 26,
+        ["Bad"] = 27,
+        ["Neutral"] = 28,
+        ["Accent1"] = 29,
+        ["20% - Accent1"] = 30,
+        ["40% - Accent1"] = 31,
+        ["60% - Accent1"] = 32,
+        ["Accent2"] = 33,
+        ["20% - Accent2"] = 34,
+        ["40% - Accent2"] = 35,
+        ["60% - Accent2"] = 36,
+        ["Accent3"] = 37,
+        ["20% - Accent3"] = 38,
+        ["40% - Accent3"] = 39,
+        ["60% - Accent3"] = 40,
+        ["Accent4"] = 41,
+        ["20% - Accent4"] = 42,
+        ["40% - Accent4"] = 43,
+        ["60% - Accent4"] = 44,
+        ["Accent5"] = 45,
+        ["20% - Accent5"] = 46,
+        ["40% - Accent5"] = 47,
+        ["60% - Accent5"] = 48,
+        ["Accent6"] = 49,
+        ["20% - Accent6"] = 50,
+        ["40% - Accent6"] = 51,
+        ["60% - Accent6"] = 52,
+        ["Explanatory Text"] = 53,
+    };
+
     /// <summary>True for Excel's built-in cell style names, which the gallery already owns.</summary>
     internal static bool IsBuiltInStyleName(string name) => BuiltInStyleNames.Contains(name);
+
+    internal static bool TryGetBuiltInStyleId(string name, out int builtInId) =>
+        BuiltInStyleIds.TryGetValue(name, out builtInId);
 
     private static CustomCellStyle ReadStyle(
         XElement root,
