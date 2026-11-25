@@ -91,6 +91,9 @@ public sealed class BackstageWpfParityPaneTests
             overlay.CurrentEntryId.Should().Be("freex.backstage.pane.open");
             FindById<Button>(content, "BackstageOpenBrowseButton");
             FindById<TextBlock>(content, "BackstageOpenRecentLocation");
+            var recentSearch = FindById<TextBox>(content, "BackstageOpenSearchBox");
+            AutomationProperties.GetName(recentSearch).Should().NotBeNullOrWhiteSpace();
+            AutomationProperties.GetHelpText(recentSearch).Should().NotBeNullOrWhiteSpace();
 
             var routing = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ApplicationCommandRouting.cs"));
             var keyboardRouteStart = routing.IndexOf(

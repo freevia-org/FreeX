@@ -24,7 +24,8 @@ public sealed class FreeXResourceBypassTailSourceTests
 
         var backstage = Read("src", "FreeX.App.Avalonia", "MainWindow.LiveBackstage.cs");
         backstage.Should().Contain("FreeXBackstageInfoSurface.AvaloniaLivePane");
-        backstage.Should().Contain("UiText.Get(\"Backstage_Home_NoRecentWorkbooks\")");
+        backstage.Should().Contain("UiText.Get(emptyStateKey)");
+        backstage.Should().Contain("FreeXBackstageHomePanePlanner.ResolveEmptyStateKey(");
         // WPF's Print pane has no description paragraph (SsPrintView), so the live pane must not add one.
         backstage.Should().NotContain("Backstage_Print_Description");
         backstage.Should().NotContain("Text = \"(No recent workbooks)\"");
