@@ -1089,6 +1089,34 @@ public partial class GridView
         RenderSelectionRange(dc, SelectedRange.Value, drawHandle: EnableFillHandleAndCellDragAndDrop);
         RenderSelectionMovePreview(dc, SelectedRange.Value);
         RenderActiveCellBox(dc);
+        RenderQuickAnalysisAffordance(dc);
+    }
+
+    private Rect? GetQuickAnalysisAffordanceRect()
+    {
+        if (!ShowQuickAnalysisAffordance || Viewport is null || SelectedRange is not { CellCount: > 1 } range)
+            return null;
+        var layout = CalculateVisibleSelectionLayout(Viewport, range, ActualRowHeaderWidth, EffectiveColHeaderHeight);
+        if (layout is not { HasBottomEdge: true, HasRightEdge: true } visible)
+            return null;
+        var zoom = ZoomFactor > 0 ? ZoomFactor : 1.0;
+        var planned = QuickAnalysisAffordancePlanner.Calculate(
+            true, true, visible.HasRightEdge, visible.HasBottomEdge,
+            new QuickAnalysisAffordanceRect(visible.Rect.Left, visible.Rect.Top, visible.Rect.Width, visible.Rect.Height),
+            new QuickAnalysisAffordanceRect(0, 0, GetLogicalViewportWidth(), GetLogicalViewportHeight()),
+            24 / zoom);
+        return planned is { } rect ? new Rect(rect.Left, rect.Top, rect.Width, rect.Height) : null;
+    }
+
+    private void RenderQuickAnalysisAffordance(DrawingContext dc)
+    {
+        if (GetQuickAnalysisAffordanceRect() is not { } rect)
+            return;
+        dc.DrawRoundedRectangle(Brushes.White, new Pen(SelectionPen.Brush, 1), rect, 3, 3);
+        var text = new FormattedText("⚡", System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight, new Typeface("Segoe UI Symbol"), 14,
+            SelectionPen.Brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        dc.DrawText(text, new Point(rect.Left + (rect.Width - text.Width) / 2, rect.Top + (rect.Height - text.Height) / 2));
     }
 
     // Excel always draws a dedicated, crisp box tightly around the active cell, independent of

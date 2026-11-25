@@ -128,6 +128,7 @@ public partial class OptionsDialog : Window
         OptUserName.Text   = _opts.UserName;
         OptCollapseRibbon.IsChecked = _opts.CollapseRibbonAutomatically;
         OptShowScreenTips.IsChecked = _opts.ShowScreenTips;
+        OptEaseQuickAnalysis.IsChecked = _opts.ShowQuickAnalysisOptionsOnSelection;
 
         // Formulas — seeded from the live workbook's calculation settings, not the persisted
         // app-wide default, so the dialog reflects whatever the ribbon's Calculation Options
@@ -513,7 +514,8 @@ public partial class OptionsDialog : Window
                 objectsDisplay: OptionsDialogPlanner.IndexToObjectDisplay(OptObjectsDisplay.SelectedIndex),
                 collapseRibbonAutomatically: OptCollapseRibbon.IsChecked == true,
                 appLanguage: AppLanguageCatalog.NormalizeCultureName(OptAppLanguage.SelectedValue as string),
-                crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true))
+                crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true,
+                showQuickAnalysisOptionsOnSelection: OptEaseQuickAnalysis.IsChecked == true))
         {
             var presentation = OptionsDialogPlanner.DescribeInputError(inputError);
             ShowInvalidInputWarning(

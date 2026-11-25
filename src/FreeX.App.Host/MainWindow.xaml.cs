@@ -445,6 +445,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         
         // Wire up grid interactions
         SheetGrid.MouseDown += SheetGrid_MouseDown;
+        SheetGrid.QuickAnalysisAffordanceRequested += ShowQuickAnalysisMenu;
         SheetGrid.ColumnResized  += OnColumnResized;
         SheetGrid.RowResized     += OnRowResized;
         SheetGrid.ColumnAutoFitRequested += OnColumnAutoFitRequested;

@@ -121,6 +121,9 @@ public partial class GridView
     /// <summary>Fired when the user drags a selected range border and releases on a new range.</summary>
     public event Action<GridRange, GridRange>? SelectionMoveRequested;
 
+    /// <summary>Fired when the user activates the Quick Analysis selection-edge affordance.</summary>
+    public event Action? QuickAnalysisAffordanceRequested;
+
     /// <summary>Fired on right mouse button down with the clicked cell address.</summary>
     public event Action<CellAddress, System.Windows.Point>? ContextMenuRequested;
 

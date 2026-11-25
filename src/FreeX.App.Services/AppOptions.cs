@@ -75,6 +75,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public bool MoveSelectionAfterEnter { get; set; } = true;
     public AppOptionsEnterDirection AfterEnterDirection { get; set; } = AppOptionsEnterDirection.Down;
     public bool EnableFillHandleAndCellDragAndDrop { get; set; } = true;
+    public bool ShowQuickAnalysisOptionsOnSelection { get; set; } = true;
 
     // Advanced — editing options. Parity with Excel's "Enable AutoComplete for cell values": while
     // typing a plain text entry, offers to complete it from a matching entry already in the same
@@ -148,6 +149,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         MoveSelectionAfterEnter = source.MoveSelectionAfterEnter;
         AfterEnterDirection = source.AfterEnterDirection;
         EnableFillHandleAndCellDragAndDrop = source.EnableFillHandleAndCellDragAndDrop;
+        ShowQuickAnalysisOptionsOnSelection = source.ShowQuickAnalysisOptionsOnSelection;
         EnableAutoCompleteForCellValues = source.EnableAutoCompleteForCellValues;
         AutomaticallyFlashFill = source.AutomaticallyFlashFill;
         ShowGridlines = source.ShowGridlines;

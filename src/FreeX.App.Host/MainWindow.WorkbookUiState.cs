@@ -17,6 +17,7 @@ public partial class MainWindow
     {
         SheetGrid.UseR1C1ReferenceStyle = _options.UseR1C1ReferenceStyle;
         SheetGrid.EnableFillHandleAndCellDragAndDrop = _options.EnableFillHandleAndCellDragAndDrop;
+        SheetGrid.ShowQuickAnalysisAffordance = _options.ShowQuickAnalysisOptionsOnSelection;
         ApplyFormulaBarVisibility(_options.ShowFormulaBar);
         _suppressAppViewOptionSync = true;
         try

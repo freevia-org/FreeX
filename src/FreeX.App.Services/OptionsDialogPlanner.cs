@@ -156,7 +156,8 @@ public static class OptionsDialogPlanner
         AppOptionsObjectDisplay? ObjectsDisplay = null,
         bool? CollapseRibbonAutomatically = null,
         string? AppLanguage = null,
-        bool? CrashAnalyticsEnabled = null);
+        bool? CrashAnalyticsEnabled = null,
+        bool? ShowQuickAnalysisOptionsOnSelection = null);
 
     public sealed record OptionsDialogSupplementalInput(
         bool EnableFillHandleAndCellDragAndDrop,
@@ -232,7 +233,8 @@ public static class OptionsDialogPlanner
         AppOptionsObjectDisplay? objectsDisplay = null,
         bool? collapseRibbonAutomatically = null,
         string? appLanguage = null,
-        bool? crashAnalyticsEnabled = null)
+        bool? crashAnalyticsEnabled = null,
+        bool? showQuickAnalysisOptionsOnSelection = null)
     {
         input = null!;
 
@@ -269,7 +271,8 @@ public static class OptionsDialogPlanner
             objectsDisplay,
             collapseRibbonAutomatically,
             appLanguage,
-            crashAnalyticsEnabled);
+            crashAnalyticsEnabled,
+            showQuickAnalysisOptionsOnSelection);
         return true;
     }
 
@@ -305,6 +308,7 @@ public static class OptionsDialogPlanner
             MoveSelectionAfterEnter = input.MoveSelectionAfterEnter,
             AfterEnterDirection = input.AfterEnterDirection,
             ObjectsDisplay = input.ObjectsDisplay ?? existing.ObjectsDisplay,
+            ShowQuickAnalysisOptionsOnSelection = input.ShowQuickAnalysisOptionsOnSelection ?? existing.ShowQuickAnalysisOptionsOnSelection,
 
             // Remaining values are carried over because this dialog does not surface them.
             CollapseRibbonAutomatically = input.CollapseRibbonAutomatically ?? existing.CollapseRibbonAutomatically,

@@ -178,6 +178,18 @@ public partial class GridView
         set => SetValue(QuickAnalysisPreviewVisualProperty, value);
     }
 
+    private bool _showQuickAnalysisAffordance;
+    public bool ShowQuickAnalysisAffordance
+    {
+        get => _showQuickAnalysisAffordance;
+        set
+        {
+            if (_showQuickAnalysisAffordance == value) return;
+            _showQuickAnalysisAffordance = value;
+            InvalidateVisual();
+        }
+    }
+
     public static readonly DependencyProperty EditingCellProperty =
         DependencyProperty.Register(nameof(EditingCell), typeof(CellAddress?), typeof(GridView),
             new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));

@@ -10792,6 +10792,30 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _activeSelectionHasBottomEdge = hasBottomEdge;
             _activeSelectionHasRightEdge = hasRightEdge;
 
+            if (_optionsRuntimeSession.LiveOptions.ShowQuickAnalysisOptionsOnSelection &&
+                range.CellCount > 1 && hasBottomEdge && hasRightEdge)
+            {
+                var quickButton = new Button
+                {
+                    Content = "⚡",
+                    Width = 24,
+                    Height = 24,
+                    Padding = new Thickness(0),
+                    Background = Brushes.White,
+                    BorderBrush = SelectionBorder,
+                    BorderThickness = new Thickness(1),
+                    HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
+                    VerticalAlignment = AvaloniaVerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, -24, -24),
+                    ZIndex = 102,
+                };
+                AutomationProperties.SetAutomationId(quickButton, "QuickAnalysisSelectionButton");
+                quickButton.Click += (_, _) => RunGuarded(ShowQuickAnalysisDialogAsync);
+                AvaloniaGrid.SetRow(quickButton, rowIndex + rowSpan - 1 + headerOffset);
+                AvaloniaGrid.SetColumn(quickButton, colIndex + colSpan - 1 + headerOffset);
+                grid.Children.Add(quickButton);
+            }
+
             if (!EnableFillHandleAndCellDragAndDrop || !hasRightEdge || !hasBottomEdge)
                 continue;
 

@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Threading;
 using FreeX.App.Presentation.Accessibility;
 using FreeX.App.Presentation.GridInteraction;
@@ -31,6 +32,14 @@ public partial class GridView : FrameworkElement
     public GridView()
     {
         Focusable = true;
+        PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Left || GetQuickAnalysisAffordanceRect() is not { } button ||
+                !button.Contains(e.GetPosition(this)))
+                return;
+            QuickAnalysisAffordanceRequested?.Invoke();
+            e.Handled = true;
+        };
         FocusVisualStyle = null;
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);

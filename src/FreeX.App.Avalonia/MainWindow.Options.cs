@@ -567,6 +567,10 @@ public sealed partial class MainWindow
                 new Thickness(0, OptionsDialogPlanner.LanguageDescriptionTopMargin, 0, 0)));
         languagePanel.Spacing = 0;
 
+        var quickAnalysisOptionsBox = OptionsCheckBox(
+            OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
+            isChecked: current.ShowQuickAnalysisOptionsOnSelection,
+            height: OptionsDialogPlanner.EaseCheckBoxHeight);
         var easePanel = OptionsCategoryPanel(
             OptionsSectionHeader(
                 OptionsText("Options_EaseOfAccessOptions"),
@@ -578,7 +582,7 @@ public sealed partial class MainWindow
                 OptionsCheckBox(OptionsText("Options_ProvideFeedbackWithSound"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
-                OptionsCheckBox(OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"), isChecked: true, isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
+                quickAnalysisOptionsBox,
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_OptimizeDisplayForAccessibility"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
@@ -1290,7 +1294,8 @@ public sealed partial class MainWindow
                     appLanguage: languageOptions.Count > 0 && languageBox.SelectedIndex >= 0 && languageBox.SelectedIndex < languageOptions.Count
                         ? AppLanguageCatalog.NormalizeCultureName(languageOptions[languageBox.SelectedIndex].CultureName)
                         : current.AppLanguage,
-                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true))
+                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
+                    showQuickAnalysisOptionsOnSelection: quickAnalysisOptionsBox.IsChecked == true))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(

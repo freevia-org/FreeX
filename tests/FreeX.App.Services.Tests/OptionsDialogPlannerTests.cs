@@ -174,6 +174,26 @@ public sealed class OptionsDialogPlannerTests
     }
 
     [Fact]
+    public void Project_PersistsQuickAnalysisSelectionOption()
+    {
+        var existing = new AppOptions { ShowQuickAnalysisOptionsOnSelection = true };
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Tester",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: true,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var input, out _, showQuickAnalysisOptionsOnSelection: false).Should().BeTrue();
+
+        OptionsDialogPlanner.Project(existing, input).ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+
+        var copy = new AppOptions();
+        copy.CopyFrom(new AppOptions { ShowQuickAnalysisOptionsOnSelection = false });
+        copy.ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+    }
+
+    [Fact]
     public void Project_SupplementalInputOwnsAdvancedAndCustomizationFields()
     {
         OptionsDialogPlanner.TryBuildInput(
