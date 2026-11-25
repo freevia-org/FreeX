@@ -424,7 +424,10 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             sheetXmlLayout,
             sheetXmlLayoutHadWarnings,
             xlWorkbook.Worksheets.Count);
-        var workbook = new Workbook("Untitled", XlsxClosedXmlCellMapper.MapStyle(xlWorkbook.Style, workbookTheme, indexedColors));
+        var workbookDefaultStyle = XlsxClosedXmlCellMapper.MapStyle(xlWorkbook.Style, workbookTheme, indexedColors);
+        if (namedStyleNamesByXfIndex.TryGetValue(0, out var workbookDefaultStyleName))
+            workbookDefaultStyle.NamedStyleName = workbookDefaultStyleName;
+        var workbook = new Workbook("Untitled", workbookDefaultStyle);
         workbook.Theme = workbookTheme;
         workbook.HasVbaProjectPackage = packageParts.HasVbaProjectPackage;
         workbook.Uses1904DateSystem = workbookMetadata.Uses1904DateSystem;
@@ -848,7 +851,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     var style = MapStyleWithNativeFills(xlCell.Style, workbook.Theme, indexedColors, cellBorderStyles, cellGradientFills, styleIndex);
                     if (namedStyleNamesByXfIndex.TryGetValue(styleIndex, out var namedStyleName))
                         style.NamedStyleName = namedStyleName;
-                    styleId = style.Equals(CellStyle.Default)
+                    styleId = style.Equals(workbook.GetStyle(StyleId.Default))
                         ? null
                         : workbook.RegisterStyle(style);
                     explicitStyleOnlyStyleIdsByXlsxStyleIndex[styleIndex] = styleId;
@@ -895,7 +898,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     columnStyleCache ??= new Dictionary<CellStyle, StyleId?>();
                     if (!columnStyleCache.TryGetValue(style, out var styleId))
                     {
-                        styleId = style.Equals(CellStyle.Default) ? null : workbook.RegisterStyle(style);
+                        styleId = style.Equals(workbook.GetStyle(StyleId.Default)) ? null : workbook.RegisterStyle(style);
                         columnStyleCache[style] = styleId;
                     }
 
@@ -921,7 +924,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     rowStyleCache ??= new Dictionary<CellStyle, StyleId?>();
                     if (!rowStyleCache.TryGetValue(style, out var styleId))
                     {
-                        styleId = style.Equals(CellStyle.Default) ? null : workbook.RegisterStyle(style);
+                        styleId = style.Equals(workbook.GetStyle(StyleId.Default)) ? null : workbook.RegisterStyle(style);
                         rowStyleCache[style] = styleId;
                     }
 
@@ -1642,7 +1645,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                         return cachedGradId;
                     var gradStyle = MapStyleWithNativeFills(xlCell.Style, theme, indexedColors, cellBorderStyles, cellGradientFills, styleIndex);
                     gradStyle.NamedStyleName = namedStyleName;
-                    StyleId? gradStyleId = gradStyle.Equals(CellStyle.Default) ? null : workbook.RegisterStyle(gradStyle);
+                    StyleId? gradStyleId = gradStyle.Equals(workbook.GetStyle(StyleId.Default)) ? null : workbook.RegisterStyle(gradStyle);
                     styleIdsByNativeGradientStyleIndex[styleIndex] = gradStyleId;
                     return gradStyleId;
                 }
@@ -1651,7 +1654,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     return cachedNativeStyleId;
                 var nativeStyle = MapStyleWithNativeFills(xlCell.Style, theme, indexedColors, cellBorderStyles, cellGradientFills, styleIndex);
                 nativeStyle.NamedStyleName = namedStyleName;
-                StyleId? nativeStyleId = nativeStyle.Equals(CellStyle.Default) ? null : workbook.RegisterStyle(nativeStyle);
+                StyleId? nativeStyleId = nativeStyle.Equals(workbook.GetStyle(StyleId.Default)) ? null : workbook.RegisterStyle(nativeStyle);
                 styleIdsByNativeBorderStyleIndex[styleIndex] = nativeStyleId;
                 return nativeStyleId;
             }
@@ -1669,7 +1672,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
 
         var style = XlsxClosedXmlCellMapper.MapStyle(xlCell.Style, theme, indexedColors);
         style.NamedStyleName = styleNameForValue;
-        StyleId? styleId = style.Equals(CellStyle.Default)
+        StyleId? styleId = style.Equals(workbook.GetStyle(StyleId.Default))
             ? null
             : workbook.RegisterStyle(style);
         if (styleNameForValue is null && styleValue is not null)

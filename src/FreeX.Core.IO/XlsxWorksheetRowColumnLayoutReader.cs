@@ -375,7 +375,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                     collapsedAnchorCols,
                     styledRows,
                     styledColumns,
-                    rowStyleIndexes),
+                    rowStyleIndexes,
+                    new Dictionary<uint, int>()),
                 new XlsxWorksheetCellLayout(
                     cachedFormulaErrors,
                     explicitPopulatedCellStyles,
