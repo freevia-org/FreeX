@@ -73,6 +73,7 @@ public sealed class CellStyleDiffPlannerTests
         var expected = CellStyle.Default.Clone();
         expected.FontName = WorkbookCreationDefaults.FontName;
         expected.FontScheme = CellFontScheme.None;
+        expected.NamedStyleName = "Normal";
         result.Should().Be(expected);
     }
 
