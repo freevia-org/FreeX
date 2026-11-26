@@ -75,7 +75,7 @@ public static class TextToColumnsApplyPlanner
         Sheet sheet,
         GridRange range,
         IReadOnlyList<int> breakPositions) =>
-        BuildEdits(sheet, range, range.Start, null, null, text => SplitFixedWidthText(text, breakPositions));
+        BuildEdits(sheet, range, range.Start, null, null, text => SplitFixedWidthText(text, breakPositions), keepTextSpaces: false);
 
     public static List<(CellAddress Address, Cell NewCell)> BuildFixedWidthEdits(
         Sheet sheet,
@@ -84,7 +84,7 @@ public static class TextToColumnsApplyPlanner
         IReadOnlyList<int> breakPositions,
         IReadOnlyList<TextToColumnsColumnFormat>? columnFormats = null,
         TextToColumnsAdvancedOptions? advancedOptions = null) =>
-        BuildEdits(sheet, range, destination, columnFormats, advancedOptions, text => SplitFixedWidthText(text, breakPositions));
+        BuildEdits(sheet, range, destination, columnFormats, advancedOptions, text => SplitFixedWidthText(text, breakPositions), keepTextSpaces: false);
 
     public static IReadOnlyList<TextToColumnsSheetApplyPlan> BuildSheetPlans(
         Workbook workbook,
@@ -230,7 +230,8 @@ public static class TextToColumnsApplyPlanner
         CellAddress destination,
         IReadOnlyList<TextToColumnsColumnFormat>? columnFormats,
         TextToColumnsAdvancedOptions? advancedOptions,
-        Func<string, string[]> split)
+        Func<string, string[]> split,
+        bool keepTextSpaces = true)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(split);
@@ -276,7 +277,8 @@ public static class TextToColumnsApplyPlanner
                 columnFormats,
                 advancedOptions,
                 fillMissingFields: false,
-                trimFields: true);
+                trimFields: true,
+                keepTextSpaces: keepTextSpaces);
         }
 
         return edits;
@@ -292,7 +294,8 @@ public static class TextToColumnsApplyPlanner
         IReadOnlyList<TextToColumnsColumnFormat>? columnFormats,
         TextToColumnsAdvancedOptions? advancedOptions,
         bool fillMissingFields,
-        bool trimFields)
+        bool trimFields,
+        bool keepTextSpaces = true)
     {
         var outputIndex = 0u;
         for (var index = 0; index < fieldCount; index++)
@@ -309,11 +312,42 @@ public static class TextToColumnsApplyPlanner
                 continue;
 
             var text = index < fields.Count ? fields[index] : string.Empty;
-            if (trimFields)
-                text = text.Trim();
-
             var address = new CellAddress(sheetId, targetRow, targetCol);
-            var value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions);
+            ScalarValue value;
+            if (text.Length == 0)
+            {
+                // Excel leaves the cell of an empty field empty rather than storing "".
+                value = BlankValue.Instance;
+            }
+            else if (index == 0 && columnFormat == TextToColumnsColumnFormat.General && text.Length > 1 && text.StartsWith("'", StringComparison.Ordinal))
+            {
+                // A leading apostrophe on the first field is Excel's text marker and is not kept.
+                edits.Add((address, Cell.FromValue(new TextValue(text[1..]))));
+                outputIndex++;
+                continue;
+            }
+            else if (columnFormat == TextToColumnsColumnFormat.General && text.Length > 1 && text[0] == '=')
+            {
+                // Like typing it: a field that starts with "=" becomes a formula.
+                edits.Add((address, Cell.FromFormula(text[1..])));
+                outputIndex++;
+                continue;
+            }
+            else if (trimFields && columnFormat != TextToColumnsColumnFormat.Text)
+            {
+                // Numbers, dates and the like are recognised on the trimmed text, but a field that
+                // stays text keeps its surrounding spaces, exactly as Excel does.
+                // Delimited fields that stay text keep their surrounding spaces; fixed-width fields
+                // are trimmed (both match Excel).
+                value = TextToColumnsValueConverter.ConvertValue(text.Trim(), columnFormat, advancedOptions);
+                if (value is TextValue && keepTextSpaces)
+                    value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions);
+            }
+            else
+            {
+                value = TextToColumnsValueConverter.ConvertValue(text, columnFormat, advancedOptions);
+            }
+
             edits.Add((address, Cell.FromValue(value)));
             outputIndex++;
         }

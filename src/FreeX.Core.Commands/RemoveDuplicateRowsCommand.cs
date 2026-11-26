@@ -448,8 +448,11 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
         // same date shown as "1/1/2024", and 0.54 / 0.5 are distinct even when both show "0.5".
         if (value is NumberValue or DateTimeValue && cell is not null && workbook is not null)
         {
-            var format = workbook.GetStyle(cell.StyleId).NumberFormat;
-            var shown = NumberFormatter.Format(value, format, workbook.Uses1904DateSystem);
+            string? format = workbook.GetStyle(cell.StyleId).NumberFormat;
+            // General cells compare on their value alone (a date serial and the equal plain number).
+            if (string.Equals(format, CellStyle.Default.NumberFormat, StringComparison.OrdinalIgnoreCase))
+                format = null;
+            var shown = format is null ? null : NumberFormatter.Format(value, format, workbook.Uses1904DateSystem);
             if (shown is not null)
                 return "D:" + (value is NumberValue nv ? nv.Value : ((DateTimeValue)value).Value).ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "|" + shown;
         }
