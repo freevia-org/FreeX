@@ -332,7 +332,7 @@ public sealed partial class PivotTableRefreshServiceTests
             CacheId = 1,
             SourceRange = Range(sheet, "A1", "C5"),
             TargetRange = Range(sheet, "E2", "H14"),
-            ReportLayout = PivotReportLayout.Tabular,
+            ReportLayout = PivotReportLayout.Compact,
             ShowSubtotals = true,
             SubtotalPlacement = PivotSubtotalPlacement.Top
         };
@@ -343,30 +343,25 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "E3").Should().Be("East Total");
-        Number(sheet, "G3").Should().Be(50);
-        Text(sheet, "E4").Should().Be("East");
-        Text(sheet, "F4").Should().Be("Q1");
-        Number(sheet, "G4").Should().Be(10);
-        Text(sheet, "E5").Should().Be("East");
-        Text(sheet, "F5").Should().Be("Q2");
-        Number(sheet, "G5").Should().Be(15);
-        Text(sheet, "E6").Should().Be("East");
-        Text(sheet, "F6").Should().Be("Q1 + Q2");
-        Number(sheet, "G6").Should().Be(25);
-        Text(sheet, "E7").Should().Be("West Total");
-        Number(sheet, "G7").Should().Be(90);
-        Text(sheet, "E8").Should().Be("West");
-        Text(sheet, "F8").Should().Be("Q1");
-        Number(sheet, "G8").Should().Be(20);
-        Text(sheet, "E9").Should().Be("West");
-        Text(sheet, "F9").Should().Be("Q2");
-        Number(sheet, "G9").Should().Be(25);
-        Text(sheet, "E10").Should().Be("West");
-        Text(sheet, "F10").Should().Be("Q1 + Q2");
-        Number(sheet, "G10").Should().Be(45);
+        // Compact form, subtotals at top: each group's header row carries its subtotal.
+        Text(sheet, "E3").Should().Be("East");
+        Number(sheet, "F3").Should().Be(50);
+        Text(sheet, "E4").Should().Be("Q1");
+        Number(sheet, "F4").Should().Be(10);
+        Text(sheet, "E5").Should().Be("Q2");
+        Number(sheet, "F5").Should().Be(15);
+        Text(sheet, "E6").Should().Be("Q1 + Q2");
+        Number(sheet, "F6").Should().Be(25);
+        Text(sheet, "E7").Should().Be("West");
+        Number(sheet, "F7").Should().Be(90);
+        Text(sheet, "E8").Should().Be("Q1");
+        Number(sheet, "F8").Should().Be(20);
+        Text(sheet, "E9").Should().Be("Q2");
+        Number(sheet, "F9").Should().Be(25);
+        Text(sheet, "E10").Should().Be("Q1 + Q2");
+        Number(sheet, "F10").Should().Be(45);
         Text(sheet, "E11").Should().Be("Grand Total");
-        Number(sheet, "G11").Should().Be(140);
+        Number(sheet, "F11").Should().Be(140);
     }
 
     // Sibling of Refresh_TopSubtotalsIncludeCalculatedItemContribution for the other subtotal

@@ -62,8 +62,8 @@ public sealed partial class PivotTableCommandTests
         command.Revert(ctx);
 
         pivot.EmptyValueText.Should().BeNull();
-        sheet.GetCell(Addr(sheet, "G3"))!.Value.Should().Be(new NumberValue(0));
-        sheet.GetCell(Addr(sheet, "F4"))!.Value.Should().Be(new NumberValue(0));
+        sheet.GetValue(Addr(sheet, "G3")).Should().BeOfType<BlankValue>();
+        sheet.GetValue(Addr(sheet, "F4")).Should().BeOfType<BlankValue>();
     }
 
     [Fact]

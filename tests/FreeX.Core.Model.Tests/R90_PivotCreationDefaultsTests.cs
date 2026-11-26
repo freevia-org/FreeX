@@ -70,11 +70,12 @@ public sealed class R90_PivotCreationDefaultsTests
             "Excel's out-of-the-box default report form is Compact, not Tabular");
 
         // Rendered-output check through the real command path: Compact layout uses the generic
-        // "Row Labels" header, and the Region subtotal ("East Total") is rendered ABOVE East's own
-        // Quarter detail rows (Top placement), not below them.
+        // "Row Labels" header, and (Top placement, as in Excel) the Region subtotal sits on East's own
+        // header row ABOVE its Quarter detail rows -- there is no separate "East Total" row.
         Text(sheet, "E2").Should().Be("Row Labels");
-        Text(sheet, "E3").Should().Be("East Total");
-        Text(sheet, "E4").Should().Be("East");
+        Text(sheet, "E3").Should().Be("East");
+        ((NumberValue)sheet.GetCell(Addr(sheet, "F3"))!.Value).Value.Should().Be(25);
+        Text(sheet, "E4").Should().Be("Q1");
     }
 
     [Fact]
