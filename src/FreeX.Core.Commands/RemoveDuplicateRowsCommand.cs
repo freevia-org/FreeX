@@ -28,6 +28,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
     // value, so the command stays internally consistent.
     private GridRange _range;
     private readonly IReadOnlyList<uint>? _columnOffsets;
+    private Workbook? _workbook;
 
     // Snapshot of every in-range cell before Apply, used by Revert.
     private List<CellSnapshot>? _snapshot;
@@ -76,6 +77,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
     public CommandOutcome Apply(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
+        _workbook = ctx.Workbook;
         if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
             return protectedOutcome;
 
@@ -419,7 +421,7 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
         {
             if (!first) parts.Append('\t');
             first = false;
-            var part = ScalarKeyPart(sheet.GetValue(row, col));
+            var part = ScalarKeyPart(sheet.GetValue(row, col), sheet.GetCell(row, col), _workbook);
             parts.Append(part.Length);
             parts.Append(':');
             parts.Append(part);
@@ -439,12 +441,26 @@ public sealed class RemoveDuplicateRowsCommand : IWorkbookCommand, IEstimatesMem
     /// using its own default record ToString(), unchanged. Mirrors
     /// ViewportConditionalFormatEvaluator.Aggregates.GetDuplicateValueKey's Number/DateTime bucket.
     /// </summary>
-    private static string ScalarKeyPart(ScalarValue value) => value switch
+    private static string ScalarKeyPart(ScalarValue value, Cell? cell, Workbook? workbook)
     {
-        NumberValue n => "N:" + n.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeValue d => "N:" + d.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-        _ => value.ToString() ?? string.Empty,
-    };
+        // Excel needs the stored number AND its display to agree: 1 shown as "1.00" is not a
+        // duplicate of 1 shown as "1", the date 1/1/2024 shown as "2024" is not a duplicate of the
+        // same date shown as "1/1/2024", and 0.54 / 0.5 are distinct even when both show "0.5".
+        if (value is NumberValue or DateTimeValue && cell is not null && workbook is not null)
+        {
+            var format = workbook.GetStyle(cell.StyleId).NumberFormat;
+            var shown = NumberFormatter.Format(value, format, workbook.Uses1904DateSystem);
+            if (shown is not null)
+                return "D:" + (value is NumberValue nv ? nv.Value : ((DateTimeValue)value).Value).ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "|" + shown;
+        }
+
+        return value switch
+        {
+            NumberValue n => "N:" + n.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            DateTimeValue d => "N:" + d.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? string.Empty,
+        };
+    }
 
     private IEnumerable<uint> DuplicateKeyColumns()
     {

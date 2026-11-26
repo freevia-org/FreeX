@@ -64,9 +64,19 @@ internal static class FormulaWildcardHelper
                 continue;
             }
 
+            // A "~" that escapes nothing (end of pattern, or before an ordinary character) cannot match.
+            if (ch == '~' && !anchored && i == pattern.Length - 1)
+            {
+                sb.Append("(?!)");
+                continue;
+            }
+
             switch (ch)
             {
-                case '*': sb.Append(RegexTextElement).Append('*'); break;
+                // Excel's partial-match Find/Replace takes the SHORTEST span a "*" can cover
+                // ("*e" replaces "Apple" and " pie" separately in "Apple pie"; "a*b" takes "aXb" in
+                // "aXbXb"), except that a "*" ending the pattern runs to the end of the text.
+                case '*': sb.Append(RegexTextElement).Append(anchored || i == pattern.Length - 1 ? "*" : "*?"); break;
                 case '?': sb.Append(RegexTextElement); break;
                 default:  sb.Append(Regex.Escape(ch.ToString())); break;
             }
