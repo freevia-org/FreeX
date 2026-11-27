@@ -7548,7 +7548,8 @@ public sealed partial class DocumentView : Control
                     continue;
                 }
 
-                var fieldText = ResolveHeaderFooterFieldForLayout(run, fieldResolutionContext);
+                var fieldText = TryGetHeaderFooterCaseFieldText(run, fieldResolutionContext, out var caseFieldText)
+                    ? caseFieldText : HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext);
                 var isField = fieldText is not null;
                 var text = fieldText ?? run.Text;
                 if (run.Image is { } image)

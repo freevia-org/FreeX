@@ -156,6 +156,81 @@ internal static class HeaderFooterCaseRegression
                     return new { Mode = mode, Footer = footer, FirstKind = first.Kind, SecondKind = second.Kind, Rects = rects };
                 });
 
+            foreach (var alignment in new[] { FreeW.Core.Model.TextAlignment.Right, FreeW.Core.Model.TextAlignment.Center })
+            foreach (var footer in new[] { false, true })
+                Case($"adjacent-cell-aligned-hit-{alignment}-{footer}", () =>
+                {
+                    var fmt = Format with { AllCaps = true }; var first = Paragraph("i", fmt); first.Formatting = first.Formatting with { Alignment = alignment };
+                    var second = Paragraph("next", fmt); var document = Document(first, "literal", footer); var story = footer ? document.Footer! : document.Header!;
+                    var table = Table.Create(1, 2); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = 180;
+                    table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(first);
+                    table.Rows[0].Cells[1].Paragraphs.Clear(); table.Rows[0].Cells[1].Paragraphs.Add(second);
+                    story.Table = table; story.Paragraphs.Clear(); story.Paragraphs.Add(first); story.Paragraphs.Add(second);
+                    var view = View(document); view.PlaceCaretInHeaderFooter(footer, 0, 0); var caret = Caret(view);
+                    Hit(view, new Point(caret.X + Width("I", fmt) / 2, caret.Y + caret.Height / 2));
+                    Check(view.HeaderFooterCaretInfo?.ParaIdx == 0, "actual aligned first-cell glyph must not snap into adjacent case cell");
+                    return new { Alignment = alignment, Footer = footer, Caret = caret, ActualParagraph = view.HeaderFooterCaretInfo?.ParaIdx };
+                });
+
+            foreach (var wrap in new[] { false, true })
+                Case($"authored-cell-control-wrap-{wrap}", () =>
+                {
+                    var format = Format with { SmallCaps = true }; var paragraph = Paragraph("alpha beta gamma delta epsilon", format, true);
+                    paragraph.Runs[0].Control = new ContentControl(ContentControlKind.DatePicker, Tag: "wrapped-picker");
+                    paragraph.Formatting = paragraph.Formatting with { LineRule = LineSpacingRule.Exact, LineHeightPt = 20 };
+                    var document = Document(paragraph, "table"); var table = document.Header!.Table!; table.PreferredWidthPt = 66; table.Rows[0].Cells[0].WrapText = wrap;
+                    var view = View(document); var pdf = Text(view); var baselines = pdf.Select(t => t.Y).Distinct().ToArray();
+                    Check(wrap ? baselines.Length > 1 : baselines.Length == 1, "admitted SDT must honor authored WrapText rather than legacy literal-only capability");
+                    var fill = Flatten(view.BuildPdfContent().Pages.SelectMany(p => p.Ops)).OfType<PdfFillRect>().Single(f => f.Color == new PdfColor(221, 238, 255));
+                    Check(Math.Abs(fill.Height - (baselines.Length * 20 + 8)) < .01, "row extent must reserve every full-source exact-height wrapped line plus authored padding");
+                    var starts = new[] { 0, 6, 11, 17, 23 }; var carets = new List<Rect>();
+                    foreach (var offset in wrap ? starts : new[] { 0 })
+                    {
+                        view.PlaceCaretInHeaderFooter(false, 0, offset); var available = MaybeCaret(view);
+                        Check(available is not null, "wrapped source caret must remain available inside its expanded cell");
+                        if (available is not { } caret) continue;
+                        carets.Add(caret);
+                        Hit(view, new(caret.X + .01, caret.Y + caret.Height / 2));
+                        Check(view.HeaderFooterCaretInfo?.Offset == offset, "each wrapped SDT line hit must retain its source caret boundary");
+                        var picker = typeof(DocumentView).GetMethod("ContentControlAtPoint", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, [new Point(caret.X + 1, caret.Y + caret.Height / 2)]);
+                        Check(ReferenceEquals(picker, paragraph.Runs[0].Control), "each wrapped SDT line must retain picker metadata");
+                    }
+                    if (wrap) Check(carets.Select(c => c.Y).Distinct().Count() > 1, "wrapped control caret must move to its actual later line");
+                    var clipRight = carets[0].X - 6 * Scale + fill.Width * Scale;
+                    var outside = typeof(DocumentView).GetMethod("ContentControlAtPoint", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, [new Point(clipRight + 1, carets[0].Y + 2)]);
+                    Check(outside is null, "control containment must respect the actual cell clip");
+                    using (var saved = File.Create(Path.Combine(output, $"wrapped-control-{wrap}.pdf"))) FreeWAvaloniaPdfExport.Save(view, saved);
+                    return new { Wrap = wrap, Baselines = baselines, RowHeight = fill.Height, Carets = carets, Pdf = pdf };
+                });
+
+            Case("wrapped-nonempty-atomic-field-endpoints", () =>
+            {
+                var format = Format with { AllCaps = true }; var paragraph = Paragraph("prefix ", format);
+                var fieldFormat = format with { ColorHex = "#118833" }; var control = new ContentControl(ContentControlKind.DatePicker, Tag: "atomic-picker");
+                var field = Run.DateField("cache", fieldFormat); field.Control = control; paragraph.Runs.Add(field); paragraph.Runs.Add(new Run(" tail", format));
+                paragraph.Formatting = paragraph.Formatting with { LineRule = LineSpacingRule.Exact, LineHeightPt = 20 };
+                var document = Document(paragraph, "table"); document.Header!.Table!.PreferredWidthPt = 66;
+                var view = View(document); view.PlaceCaretInHeaderFooter(false, 0, 0); var start = Caret(view);
+                view.PlaceCaretInHeaderFooter(false, 0, 12); var availableEnd = MaybeCaret(view);
+                Check(availableEnd is not null, "wrapped atomic source end must retain an actual visible caret");
+                Check(field.Text == "cache", "wrapped field must not overwrite source cache");
+                if (availableEnd is not { } end) return new { Start = start, End = availableEnd };
+                Check(end.Y > start.Y, "nonempty resolved atomic field must honor table wrapping");
+                Hit(view, new(end.X + .01, end.Y + end.Height / 2)); Check(view.HeaderFooterCaretInfo?.Offset == 12, "wrapped atomic end maps to its original cache end");
+                var green = Flatten(view.BuildPdfContent().Pages.SelectMany(p => p.Ops)).OfType<PdfText>().Where(t => t.Color == new PdfColor(17, 136, 51)).ToArray();
+                var pageX = start.X - 42 * Scale; var pageY = start.Y - 22 * Scale;
+                using var natural = new TextLayout("Ag", new Typeface(DocumentFontFamilyResolver.Resolve(format.FontFamily)), 11 * Scale, Brushes.Black);
+                foreach (var text in green)
+                {
+                    var point = new Point(pageX + text.X * Scale + Width(text.Text, fieldFormat) / 2,
+                        pageY + (document.Page.HeightPt - text.Y) * Scale - natural.TextLines[0].Baseline + 10 * Scale);
+                    Hit(view, point); Check(view.HeaderFooterCaretInfo?.Offset is 7 or 12, "wrapped atomic field cannot invent internal source cache stops");
+                    var picker = typeof(DocumentView).GetMethod("ContentControlAtPoint", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, [point]);
+                    Check(ReferenceEquals(picker, control), "wrapped atomic field retains its picker metadata");
+                }
+                Check(field.Text == "cache", "wrapped field must not overwrite source cache"); return new { Start = start, End = end, FieldSpans = green };
+            });
+
             Case("zero-cache-atomic-source-fallback", () =>
             {
                 var fmt = Format with { AllCaps = true }; var paragraph = Paragraph("left", fmt); var field = Run.PageNumberField(fmt); field.Text = string.Empty;
@@ -242,7 +317,8 @@ internal static class HeaderFooterCaseRegression
     private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> ops) { foreach (var op in ops) if (op is PdfClipGroup c) { foreach (var x in Flatten(c.Ops)) yield return x; } else if (op is PdfOpacityGroup o) { foreach (var x in Flatten(o.Ops)) yield return x; } else yield return op; }
     private static object? Field(object o, string n) => o.GetType().GetField(n, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(o);
     private static IEnumerable<object> Items(DocumentView v) => ((System.Collections.IEnumerable)typeof(DocumentView).GetField("_headerFooterItems", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(v)!).Cast<object>();
-    private static Rect Caret(DocumentView v) { object?[] a = [null]; var ok = (bool)typeof(DocumentView).GetMethod("TryGetHfCaretRect", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(v, a)!; if (!ok) throw new InvalidOperationException("No actual HF caret"); return (Rect)a[0]!; }
+    private static Rect? MaybeCaret(DocumentView v) { object?[] a = [null]; var ok = (bool)typeof(DocumentView).GetMethod("TryGetHfCaretRect", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(v, a)!; return ok ? (Rect)a[0]! : null; }
+    private static Rect Caret(DocumentView v) => MaybeCaret(v) ?? throw new InvalidOperationException("No actual HF caret");
     private static void Hit(DocumentView v, Point p) => typeof(DocumentView).GetMethod("TryHitTestHeaderFooter", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(v, [p, false]);
     private static void Paint(DocumentView v) { var g = new DrawingGroup(); using var c = g.Open(); v.Render(c); }
 }

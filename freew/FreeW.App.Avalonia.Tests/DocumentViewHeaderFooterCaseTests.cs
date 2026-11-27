@@ -101,6 +101,35 @@ public sealed class DocumentViewHeaderFooterCaseTests
         first.PlainText.Should().Be("first section"); final.PlainText.Should().Be("final section");
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public Task AlignedCellCaseHitKeepsItsOriginalParagraph(bool footer, bool centered) => Session.Dispatch(() =>
+    {
+        var format = Format with { AllCaps = true }; var first = new Paragraph { Runs = { new Run("i", format) }, Formatting = ParagraphFormatting.Default with { Alignment = centered ? FreeW.Core.Model.TextAlignment.Center : FreeW.Core.Model.TextAlignment.Right } };
+        var second = new Paragraph { Runs = { new Run("next", format) } }; var table = Table.Create(1, 2);
+        table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(first); table.Rows[0].Cells[1].Paragraphs.Clear(); table.Rows[0].Cells[1].Paragraphs.Add(second);
+        var story = new HeaderFooter { Table = table }; story.Paragraphs.Add(first); story.Paragraphs.Add(second); var d = Document(); if (footer) d.Footer = story; else d.Header = story;
+        var view = View(d); view.PlaceCaretInHeaderFooter(footer, 0, 0); var start = view.HfCaretRectForTest!.Value; view.PlaceCaretInHeaderFooter(footer, 0, 1); var end = view.HfCaretRectForTest!.Value;
+        view.HitTestHeaderFooterForTest(new Point((start.X + end.X) / 2, start.Y + start.Height / 2)).Should().BeTrue();
+        view.HeaderFooterCaretInfo!.Value.ParaIdx.Should().Be(0);
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public Task CaseControlCellHonorsAuthoredWrappingAndFullLineAdvance(bool wrap) => Session.Dispatch(() =>
+    {
+        var format = Format with { SmallCaps = true }; var control = new ContentControl(ContentControlKind.DatePicker, Tag: "wrap");
+        var paragraph = new Paragraph { Runs = { new Run("alpha beta gamma delta epsilon", format) { Control = control } }, Formatting = ParagraphFormatting.Default with { LineRule = LineSpacingRule.Exact, LineHeightPt = 20, SpaceAfterPt = 0 } };
+        var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = 66; table.DefaultCellMargins = new(4, 6, 4, 6); table.Rows[0].Cells[0].WrapText = wrap;
+        table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph); table.Rows[0].Cells[0].ShadingColorHex = "#DDEEFF";
+        var story = new HeaderFooter { Table = table }; story.Paragraphs.Add(paragraph); var d = Document(); d.Header = story; var v = View(d);
+        var lines = Text(v).Select(t => t.Y).Distinct().ToArray(); if (wrap) lines.Length.Should().BeGreaterThan(1); else lines.Should().ContainSingle();
+        var fill = Flatten(v.BuildPdfContent().Pages.SelectMany(p => p.Ops)).OfType<PdfFillRect>().Single(f => f.Color == new PdfColor(221, 238, 255));
+        fill.Height.Should().BeApproximately(lines.Length * 20 + 8, .01);
+        if (wrap) { v.PlaceCaretInHeaderFooter(false, 0, paragraph.PlainText.Length); var caret = v.HfCaretRectForTest!.Value; v.HitTestHeaderFooterForTest(new Point(caret.X - .01, caret.Y + caret.Height / 2)).Should().BeTrue(); v.HeaderFooterCaretInfo!.Value.Offset.Should().Be(paragraph.PlainText.Length); }
+        paragraph.Runs[0].Control.Should().BeSameAs(control);
+    }, CancellationToken.None);
+
     private static TextDocument Document() { var d = TextDocument.CreateEmpty(); d.DefaultRun = Format; d.Page.WidthPt = 360; d.Page.HeightPt = 480; d.Page.MarginTopPt = d.Page.MarginBottomPt = d.Page.MarginLeftPt = d.Page.MarginRightPt = 36; d.Page.HeaderDistancePt = d.Page.FooterDistancePt = 18; return d; }
     private static DocumentView View(TextDocument d) { var v = new DocumentView(); v.LoadDocument(d); v.Measure(new Size(1000, 2000)); v.Arrange(new Rect(0, 0, 1000, 2000)); return v; }
     private static PdfText[] Text(DocumentView v) => Flatten(v.BuildPdfContent().Pages.SelectMany(p => p.Ops)).OfType<PdfText>().Where(t => t.Color == new PdfColor(118, 50, 164)).ToArray();

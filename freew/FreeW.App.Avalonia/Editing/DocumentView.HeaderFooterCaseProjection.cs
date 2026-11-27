@@ -30,9 +30,8 @@ public sealed partial class DocumentView
         }
         return text;
     }
-    private string? ResolveHeaderFooterFieldForLayout(Run run, HeaderFooterFieldResolutionContext context) =>
-        _headerFooterCaseFieldText.TryGetValue(CaseFieldKey(run, context), out var text)
-            ? text : HeaderFooterVisualPlanner.ResolveFieldText(run, context);
+    private bool TryGetHeaderFooterCaseFieldText(Run run, HeaderFooterFieldResolutionContext context, out string? text) =>
+        _headerFooterCaseFieldText.TryGetValue(CaseFieldKey(run, context), out text);
 
     // A case result never replaces semantic run/keyboard/native text. Only this layout owns visual
     // strings and synthetic point sizes, with source-size font metrics retained independently.

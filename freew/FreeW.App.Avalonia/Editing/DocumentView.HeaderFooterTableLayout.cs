@@ -197,7 +197,7 @@ public sealed partial class DocumentView
                     if (casePlan is not null)
                     {
                         var layout = CaseLayout(casePlan, 0, casePlan.Projection.VisualText.Length,
-                            cell.ContentBounds.WidthDip, cell.SourceCell.WrapText && HeaderFooterUsesSharedLiteralLayout(paragraph), pf.Alignment, pf);
+                            cell.ContentBounds.WidthDip, cell.SourceCell.WrapText, pf.Alignment, pf);
                         var item = new HfRenderItem
                         {
                             Text = casePlan.Projection.SemanticText, Fmt = casePlan.Fallback, Slot = slot,
