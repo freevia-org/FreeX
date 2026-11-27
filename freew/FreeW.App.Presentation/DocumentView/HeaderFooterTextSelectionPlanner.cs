@@ -21,6 +21,7 @@ public static class HeaderFooterTextSelectionPlanner
     public static HeaderFooterTextPosition Clamp(HeaderFooter story, HeaderFooterTextPosition position)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         if (story.Paragraphs.Count == 0)
             return new HeaderFooterTextPosition(0, 0);
 
@@ -35,6 +36,7 @@ public static class HeaderFooterTextSelectionPlanner
         HeaderFooterTextPosition? selectionAnchor)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         if (selectionAnchor is null)
             return null;
 
@@ -54,6 +56,7 @@ public static class HeaderFooterTextSelectionPlanner
         int delta)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         position = Clamp(story, position);
         if (story.Paragraphs.Count == 0 || delta == 0)
             return position;
@@ -91,6 +94,7 @@ public static class HeaderFooterTextSelectionPlanner
         bool toStart)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         position = Clamp(story, position);
         return position with { Offset = toStart ? 0 : ParagraphLength(story, position.ParagraphIndex) };
     }
@@ -101,6 +105,7 @@ public static class HeaderFooterTextSelectionPlanner
         int paragraphDelta)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         position = Clamp(story, position);
         if (story.Paragraphs.Count == 0 || paragraphDelta == 0)
             return position;
@@ -117,6 +122,7 @@ public static class HeaderFooterTextSelectionPlanner
     public static string GetText(HeaderFooter story, HeaderFooterTextRange range)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         var normalized = Normalize(story, range.End, range.Start);
         if (normalized is null)
             return string.Empty;

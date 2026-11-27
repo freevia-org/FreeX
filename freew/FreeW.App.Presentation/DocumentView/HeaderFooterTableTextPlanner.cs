@@ -2,13 +2,17 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.DocumentView;
 
-/// <summary>One cell-local splice in a table-preserving header/footer selection deletion.</summary>
+/// <summary>One owner-local paragraph splice in a container-preserving header/footer deletion.</summary>
 public sealed record HeaderFooterTableCellDeletePlan(
     int FirstParagraphIndex,
     int RemoveCount,
-    IReadOnlyList<Paragraph> ReplacementParagraphs);
+    IReadOnlyList<Paragraph> ReplacementParagraphs)
+{
+    public HeaderFooterParagraphAddress? Address { get; internal init; }
+    internal HeaderFooterDeleteSource? Source { get; init; }
+}
 
-/// <summary>A table-preserving deletion, applied from the last cell back to the first.</summary>
+/// <summary>A container-preserving deletion. Ordered plans are published as one canonical batch.</summary>
 public sealed record HeaderFooterTableDeletePlan(
     HeaderFooterTextPosition Caret,
     IReadOnlyList<HeaderFooterTableCellDeletePlan> CellPlans);
@@ -28,6 +32,8 @@ public static class HeaderFooterTableTextPlanner
         HeaderFooterTextRange selection)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
+        if (story.HasOrderedBlocks) return PlanOrderedDelete(story, selection);
         if (story.Table is null)
             return null;
 
@@ -93,6 +99,29 @@ public static class HeaderFooterTableTextPlanner
         return plans.Count > 0 && caret is not null
             ? new HeaderFooterTableDeletePlan(caret.Value, plans)
             : null;
+    }
+
+    private static HeaderFooterTableDeletePlan? PlanOrderedDelete(HeaderFooter story, HeaderFooterTextRange selection)
+    {
+        var normalized = HeaderFooterTextSelectionPlanner.Normalize(story, selection.End, selection.Start);
+        if (normalized is null) return null;
+        selection = normalized.Value;
+        var plans = new List<HeaderFooterTableCellDeletePlan>(); HeaderFooterTextPosition? caret = null;
+        for (var first = selection.Start.ParagraphIndex; first <= selection.End.ParagraphIndex;)
+        {
+            var last = first;
+            while (last < selection.End.ParagraphIndex && story.CanSpliceParagraphs(first, last - first + 2)) last++;
+            var start = new HeaderFooterTextPosition(first, first == selection.Start.ParagraphIndex ? selection.Start.Offset : 0);
+            var end = new HeaderFooterTextPosition(last, last == selection.End.ParagraphIndex ? selection.End.Offset : story.Paragraphs[last].PlainText.Length);
+            var plan = HeaderFooterTextEditPlanner.PlanDelete(story, new(start, end));
+            if (plan is not null)
+            {
+                plans.Add(new(plan.FirstParagraphIndex, plan.RemoveCount, plan.ReplacementParagraphs) { Address = plan.Address, Source = plan.Source });
+                caret ??= plan.Caret;
+            }
+            first = last + 1;
+        }
+        return plans.Count == 0 ? null : new(caret!.Value, plans.AsReadOnly());
     }
 
     private static IEnumerable<(HeaderFooterTableParagraphAddress Address, TableCell Cell)> EnumerateCells(
