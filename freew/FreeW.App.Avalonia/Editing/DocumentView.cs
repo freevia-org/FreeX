@@ -1651,6 +1651,11 @@ public sealed partial class DocumentView : Control
     /// <summary>Horizontal distance from <paramref name="x"/> to a rendered H/F item's drawn text range (0 when inside).</summary>
     private double HfItemHorizontalDistance(HfRenderItem item, double x)
     {
+        if (item.CaseLayout is { } projected)
+        {
+            var left = HeaderFooterCaseOrigin(item).X;
+            return x < left ? left - x : x > left + projected.Width ? x - left - projected.Width : 0;
+        }
         if (_headerFooterTableParagraphs.TryGetValue(item, out var tableLayout))
         {
             if (tableLayout.Layout.TextLines.Count == 0)
@@ -1682,6 +1687,11 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private int HfOffsetFromPoint(HfRenderItem item, double x, double y)
     {
+        if (item.CaseLayout is { } projected)
+        {
+            var origin = HeaderFooterCaseOrigin(item);
+            return projected.HitTest(new Point(x - origin.X, y - origin.Y));
+        }
         if (_headerFooterTableParagraphs.TryGetValue(item, out var tableLayout))
             return item.ModelStartOffset + tableLayout.HitTest(new Point(x - item.X,
                 y - item.Y - RunBaselinePositionPlanner.ResolveOffsetDip(item.Fmt, PxPerPoint)));
@@ -6296,7 +6306,7 @@ public sealed partial class DocumentView : Control
                 BuildHeaderFooterItems();
                 // AV-CCEDIT: a field can live in the header/footer band alone, so its hover affordances
                 // must survive the "does this layout hold a field at all" short-circuit.
-                _hasContentControlGlyphs |= _headerFooterItems.Any(item => item.Control is not null);
+                _hasContentControlGlyphs |= _headerFooterItems.Any(item => item.Control is not null || item.CaseLayout?.HasControls == true);
             }
 
             // AV-NOTERENDER: footnotes render in the bottom margin band of the page hosting their
@@ -7436,6 +7446,13 @@ public sealed partial class DocumentView : Control
             var pf = ResolveParagraphFmt(para);
             var paraTarget = targetFactory?.Invoke(paraIdx);
 
+            if (EmitHeaderFooterCaseParagraph(para, y, availWidth, paraTarget, slot,
+                pageNumberText, pageCount, sectionOrdinal, sectionPageCount, tableStyleBold, out var caseReservation))
+            {
+                y += caseReservation;
+                continue;
+            }
+
             if (HeaderFooterUsesSharedLiteralLayout(para))
             {
                 using var layout = BuildHeaderFooterParagraphLayout(para);
@@ -7531,7 +7548,8 @@ public sealed partial class DocumentView : Control
                     continue;
                 }
 
-                var fieldText = HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext);
+                var fieldText = TryGetHeaderFooterCaseFieldText(run, fieldResolutionContext, out var caseFieldText)
+                    ? caseFieldText : HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext);
                 var isField = fieldText is not null;
                 var text = fieldText ?? run.Text;
                 if (run.Image is { } image)
@@ -12353,6 +12371,11 @@ public sealed partial class DocumentView : Control
             {
                 using var tableClip = PushHeaderFooterTableClip(context, item);
                 DrawHeaderFooterSelection(context, item);
+                if (item.CaseLayout is { } projected)
+                {
+                    projected.Draw(this, context, HeaderFooterCaseOrigin(item));
+                    continue;
+                }
                 if (DrawHeaderFooterTableParagraph(context, item))
                     continue;
                 if (item.Image is { } image)
@@ -12705,6 +12728,14 @@ public sealed partial class DocumentView : Control
             ? selection.End.Offset
             : int.MaxValue;
 
+        if (item.CaseLayout is { } projected)
+        {
+            var origin = HeaderFooterCaseOrigin(item);
+            foreach (var bounds in projected.SelectionBounds(selectionStart, selectionEnd))
+                context.FillRectangle(SelectionBrush, bounds.Translate(new Vector(origin.X, origin.Y)));
+            return;
+        }
+
         if (string.IsNullOrEmpty(item.Text))
         {
             if (item.Width > 0
@@ -12785,7 +12816,7 @@ public sealed partial class DocumentView : Control
                 continue;
             firstForTarget ??= item;
             var start = item.ModelStartOffset;
-            var end = start + item.Text.Length;
+            var end = item.CaseLayout?.SourceEnd ?? (start + item.Text.Length);
             if (hc.Offset >= start && hc.Offset <= end)
             {
                 hostItem = item;
@@ -12800,6 +12831,14 @@ public sealed partial class DocumentView : Control
             return false;
         }
 
+        if (hostItem.CaseLayout is { } projected)
+        {
+            var caret = projected.InsertionBounds(hc.Offset);
+            var origin = HeaderFooterCaseOrigin(hostItem);
+            rect = new Rect(origin.X + caret.X, origin.Y + caret.Y, 1.5, Math.Max(1, caret.Height));
+            if (_headerFooterTableClips.TryGetValue(hostItem, out var caseClip)) rect = rect.Intersect(caseClip);
+            return rect.Height > 0;
+        }
         if (_headerFooterTableParagraphs.TryGetValue(hostItem, out var tableLayout))
         {
             var caret = tableLayout.InsertionBounds(hc.Offset - hostItem.ModelStartOffset);
@@ -17142,6 +17181,13 @@ public sealed partial class DocumentView : Control
         // there needs its own pass to advertise itself.
         foreach (var item in _headerFooterItems)
         {
+            if (item.CaseLayout is { } projected)
+            {
+                if (_headerFooterTableClips.TryGetValue(item, out var clip) && !clip.Contains(point)) continue;
+                var origin = HeaderFooterCaseOrigin(item);
+                if (projected.ControlAt(new Point(point.X - origin.X, point.Y - origin.Y)) is { } control) return control;
+                continue;
+            }
             if (item.Control is null || string.IsNullOrEmpty(item.Text))
                 continue;
             var text = Build(item.Text, item.Fmt);
@@ -27724,6 +27770,7 @@ public sealed partial class DocumentView : Control
         /// </summary>
         public int ModelStartOffset;
         public HfTarget? OwnerTarget;
+        public HfCaseLayout? CaseLayout;
     }
 
     // ── AV-NOTERENDER: footnote / endnote render item ─────────────────────────────────────────────────
