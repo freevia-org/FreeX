@@ -206,7 +206,7 @@ public static class DocumentModelCloner
         return clone;
     }
 
-    /// <summary>Deep-clones a header/footer's content paragraphs, or returns null when <paramref name="source"/> is null.</summary>
+    /// <summary>Deep-clones a header/footer's table and paragraph aliases, or returns null when <paramref name="source"/> is null.</summary>
     public static HeaderFooter? CloneHeaderFooter(HeaderFooter? source, RevisionClonePolicy revisionPolicy) =>
         source is null ? null : CloneHeaderFooter(source, ShouldPreserveRevisions(revisionPolicy));
 
@@ -307,6 +307,7 @@ public static class DocumentModelCloner
         StyleId = source.StyleId,
         RevisionAuthor = preserveRevisions ? source.RevisionAuthor : null,
         RevisionDateXml = preserveRevisions ? source.RevisionDateXml : null,
+        NestedRevision = preserveRevisions ? source.NestedRevision : null,
         MoveRevisionId = preserveRevisions ? source.MoveRevisionId : null,
         FormatRevision = preserveRevisions ? source.FormatRevision : null
     };
@@ -466,6 +467,7 @@ public static class DocumentModelCloner
                 HeightPt = row.HeightPt,
                 HeightRule = row.HeightRule,
                 AllowBreakAcrossPages = row.AllowBreakAcrossPages,
+                IsRepeatingHeader = row.IsRepeatingHeader,
                 RowRevision = preserveRevisions ? row.RowRevision : RevisionKind.None,
                 RowRevisionAuthor = preserveRevisions ? row.RowRevisionAuthor : null,
                 RowRevisionDateXml = preserveRevisions ? row.RowRevisionDateXml : null
@@ -523,9 +525,6 @@ public static class DocumentModelCloner
         if (source is null)
             return null;
 
-        var clone = new HeaderFooter();
-        foreach (var paragraph in source.Paragraphs)
-            clone.Paragraphs.Add(CloneParagraphCore(paragraph, preserveRevisions));
-        return clone;
+        return HeaderFooterCloneGraph.Clone(source, block => CloneBlockCore(block, preserveRevisions));
     }
 }

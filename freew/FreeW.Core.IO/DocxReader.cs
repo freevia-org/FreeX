@@ -159,6 +159,15 @@ public static partial class DocxReader
         var documentXml = LoadPart(archive, "word/document.xml")
             ?? throw new InvalidDataException("Not a Word document: word/document.xml is missing.");
 
+        // Strict is an alternate encoding of the same Word document, not a separate Open format.
+        // Normalize after the original archive passes the size guard, for every caller (including
+        // direct readers and embedded documents), using this archive even when the source cannot seek.
+        if (documentXml.Root?.Name.NamespaceName == "http://purl.oclc.org/ooxml/wordprocessingml/main")
+        {
+            using var transitional = StrictOoxmlTransform.RewriteStrictToTransitional(archive);
+            return ReadCore(transitional);
+        }
+
         var document = new TextDocument
         {
             // Word applies its application paragraph default when the package cascade contains no
@@ -2113,7 +2122,7 @@ public static partial class DocxReader
             else
             {
                 current.Instruction.Append(string.Concat(run.Elements(W + "instrText").Select(text => text.Value)));
-                current.Instruction.Append(string.Concat(run.Elements(W + "t").Select(text => text.Value)));
+                current.Instruction.Append(string.Concat(run.Elements(W + "t").Select(ReadLiteralRunText)));
             }
 
             return true;
@@ -2435,13 +2444,21 @@ public static partial class DocxReader
             Math.Max(0, distancePt));
     }
 
+    private static string ReadLiteralRunText(XElement textElement) =>
+        // Word displays physical XML line endings inside w:t/w:delText as spaces, even
+        // with xml:space="preserve". XML parsing already normalizes physical CR/CRLF
+        // to LF. Leave escaped CR character references alone; explicit w:br/w:cr
+        // elements are handled separately as actual model line breaks.
+        textElement.Value.Replace('\n', ' ');
+
     /// <summary>
     /// Appends the text content of a field-result run element to <paramref name="sb"/>. Handles:
     /// <list type="bullet">
-    /// <item><c>w:t</c> — literal run text (normal characters).</item>
+    /// <item><c>w:t</c> / <c>w:delText</c> — literal or tracked-deleted run text.</item>
     /// <item><c>w:tab</c> — a tab character ('\t'). TOC entries use tabs between the heading title and
     ///   the page number; without this the tab leader is lost in the cached result text.</item>
-    /// <item><c>w:br</c> — a line break ('\n'). Preserves soft return structure in multi-line fields.</item>
+    /// <item><c>w:br</c> / <c>w:cr</c> — a line break ('\n'). Preserves soft return structure in multi-line fields.</item>
+    /// <item><c>w:softHyphen</c> / <c>w:noBreakHyphen</c> — explicit hyphen characters.</item>
     /// </list>
     /// All other children (e.g. drawing runs, footnote references) are ignored in the result accumulation.
     /// </summary>
@@ -2449,12 +2466,16 @@ public static partial class DocxReader
     {
         foreach (var child in run.Elements())
         {
-            if (child.Name == W + "t")
-                sb.Append(child.Value);
-            else if (child.Name == W + "tab")
+            if (child.Name == W + "t" || child.Name == W + "delText")
+                sb.Append(ReadLiteralRunText(child));
+            else if (child.Name == W + "tab" || child.Name == W + "ptab")
                 sb.Append('\t');
-            else if (child.Name == W + "br")
+            else if (child.Name == W + "br" || child.Name == W + "cr")
                 sb.Append('\n');
+            else if (child.Name == W + "softHyphen")
+                sb.Append(Hyphenator.SoftHyphen);
+            else if (child.Name == W + "noBreakHyphen")
+                sb.Append(Hyphenator.NoBreakHyphen);
         }
     }
 
@@ -2804,7 +2825,7 @@ public static partial class DocxReader
             else if (!state.PastSeparate)
             {
                 state.Instruction.Append(string.Concat(run.Elements(W + "instrText").Select(text => text.Value)));
-                state.Instruction.Append(string.Concat(run.Elements(W + "t").Select(text => text.Value)));
+                state.Instruction.Append(string.Concat(run.Elements(W + "t").Select(ReadLiteralRunText)));
                 run.Remove();
             }
         }
@@ -3544,8 +3565,8 @@ public static partial class DocxReader
 
         foreach (var sourceRun in container.Elements(W + "r"))
         {
-            var text = string.Concat(sourceRun.Elements(W + "t").Select(textElement => textElement.Value))
-                + string.Concat(sourceRun.Elements(W + "delText").Select(textElement => textElement.Value));
+            var text = string.Concat(sourceRun.Elements(W + "t").Select(ReadLiteralRunText))
+                + string.Concat(sourceRun.Elements(W + "delText").Select(ReadLiteralRunText));
             if (sourceRun.Elements(W + "tab").Any())
                 text += "\t";
             if (text.Length > 0)
@@ -3576,7 +3597,10 @@ public static partial class DocxReader
     {
         var instruction = fldSimple.Attribute(W + "instr")?.Value ?? string.Empty;
         var inner = fldSimple.Element(W + "r");
-        var text = string.Concat(fldSimple.Descendants(W + "t").Select(t => t.Value));
+        var cachedText = new System.Text.StringBuilder();
+        foreach (var resultRun in fldSimple.Descendants(W + "r"))
+            AppendRunResultText(cachedText, resultRun);
+        var text = cachedText.ToString();
         var formatting = ReadRunFormatting(inner?.Element(W + "rPr"));
 
         // A Mark Citation (TA) field: the instruction's leading keyword is "TA". Recover the long/short
@@ -4926,7 +4950,7 @@ public static partial class DocxReader
         foreach (var child in r.Elements())
         {
             if (child.Name == W + "t" || child.Name == W + "delText")
-                text.Append(child.Value);
+                text.Append(ReadLiteralRunText(child));
             else if (child.Name == W + "softHyphen")
                 text.Append(Hyphenator.SoftHyphen);
             else if (child.Name == W + "noBreakHyphen")
@@ -5195,8 +5219,10 @@ public static partial class DocxReader
         // Visually right-to-left table (w:bidiVisual): columns are mirrored, first grid column at the right.
         table.RightToLeft = ReadToggle(tblPr, "bidiVisual");
 
-        // Default cell margins (w:tblCellMar); absent → null (use the implicit docx default).
-        table.DefaultCellMargins = ReadCellMargins(tblPr?.Element(W + "tblCellMar"));
+        // Imported padding depends on the selected/default table style, not the native model's
+        // 5.4pt default. Resolve it before applying direct table, row, and cell edge overrides.
+        var styleMargins = ReadTableStyleCellMargins(preservedDrawingTarget?.Styles, tblStyleId);
+        table.DefaultCellMargins = ReadCellMargins(tblPr?.Element(W + "tblCellMar"), styleMargins) ?? styleMargins;
 
         // The table grid (w:tblGrid/w:gridCol) carries per-column widths in dxa.
         var grid = tbl.Element(W + "tblGrid");
@@ -5267,6 +5293,8 @@ public static partial class DocxReader
                 }
             }
 
+            var rowMargins = ReadCellMargins(tr.Element(W + "tblPrEx")?.Element(W + "tblCellMar"), table.DefaultCellMargins);
+
             // The writer emits legacy light fills as explicit cell shading so Word honours them even when a
             // named table style is also present. Explicit OOXML shading must win over the catalog style on
             // read, so only strip those legacy values for tables without a named catalog style.
@@ -5276,7 +5304,7 @@ public static partial class DocxReader
                 && TableBanding.IsBandedBodyRow(rowIndex, headerRow);
             foreach (var tc in EnumerateRowCells(tr))
             {
-                var cell = new TableCell();
+                var cell = new TableCell { Margins = rowMargins };
                 var tcPr = tc.Element(W + "tcPr");
                 if (tcPr is not null)
                 {
@@ -5320,8 +5348,9 @@ public static partial class DocxReader
                     // Per-cell border override (w:tcBorders); absent → null (inherit table-level borders).
                     cell.Borders = ReadCellBorders(tcPr.Element(W + "tcBorders"));
 
-                    // Per-cell margin override (w:tcMar); absent → null (inherit table default).
-                    cell.Margins = ReadCellMargins(tcPr.Element(W + "tcMar"));
+                    // Resolve each explicit cell edge over the row exception and table/style edges.
+                    // A partial tcMar must not discard the row's remaining padding.
+                    cell.Margins = ReadCellMargins(tcPr.Element(W + "tcMar"), rowMargins ?? table.DefaultCellMargins) ?? rowMargins;
 
                     // Text direction (w:textDirection w:val); absent → Horizontal.
                     cell.TextDirection = (tcPr.Element(W + "textDirection")?.Attribute(W + "val")?.Value) switch
@@ -5393,17 +5422,6 @@ public static partial class DocxReader
                     cell.Paragraphs.Add(new Paragraph());
                 row.Cells.Add(cell);
             }
-            // Row-level table property exception (w:tblPrEx/w:tblCellMar): this row's cells take its margins
-            // instead of the table default, unless a cell carries its own w:tcMar. An edge the exception
-            // omits keeps the table default for that edge.
-            if (tr.Element(W + "tblPrEx")?.Element(W + "tblCellMar") is { } rowMargins)
-            {
-                var rowFallback = table.DefaultCellMargins ?? TableCellMargins.Default;
-                var rowOverride = ReadCellMargins(rowMargins, rowFallback);
-                foreach (var rowCell in row.Cells)
-                    rowCell.Margins ??= rowOverride;
-            }
-
             table.Rows.Add(row);
             rowIndex++;
         }
@@ -5416,8 +5434,48 @@ public static partial class DocxReader
     private const string StyleHeaderFill = "D9E2F3";
     private const string StyleBandedFill = "F2F2F2";
 
-    // Reads a cell-margins container (w:tblCellMar or w:tcMar) into a TableCellMargins, or null when the
-    // element is absent. Each edge defaults to the model's default if missing from the element.
+    private static TableCellMargins ReadTableStyleCellMargins(
+        IReadOnlyDictionary<string, DocumentStyle>? styles, string? styleId)
+    {
+        DocumentStyle? selected = null;
+        if (styles is not null)
+        {
+            if (styleId is not null && styles.TryGetValue(styleId, out var explicitStyle)
+                && explicitStyle is { Type: StyleType.Table, PreservedTableStyleXml.Length: > 0 })
+                selected = explicitStyle;
+            selected ??= styles.Values.FirstOrDefault(style =>
+                style is { Type: StyleType.Table, IsDefault: true, PreservedTableStyleXml.Length: > 0 });
+        }
+
+        // Word distinguishes an unstyled table from a selected, marginless table style.
+        // Neither fallback is the native editor's 5.4pt left/right padding.
+        if (selected is null)
+            return new TableCellMargins(TopPt: 0, LeftPt: 0.5, BottomPt: 0, RightPt: 0.5);
+        var margins = new TableCellMargins(0, 0, 0, 0);
+        var chain = new List<DocumentStyle>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = selected; current is not null && seen.Add(current.Id);)
+        {
+            chain.Add(current);
+            current = current.BasedOnStyleId is { } parentId && styles!.TryGetValue(parentId, out var parent)
+                && parent.Type == StyleType.Table ? parent : null;
+        }
+        for (var index = chain.Count - 1; index >= 0; index--)
+        {
+            if (chain[index].PreservedTableStyleXml is not { Length: > 0 } xml)
+                continue;
+            XElement definition;
+            try { definition = XElement.Parse(xml); }
+            catch (System.Xml.XmlException) { continue; }
+            // Resolve whole-style defaults only. Conditional tblStylePr margins require a
+            // cell-position-aware cascade; applying every condition here would corrupt all cells.
+            margins = ReadCellMargins(definition.Element(W + "tblPr")?.Element(W + "tblCellMar"), margins) ?? margins;
+        }
+        return margins;
+    }
+
+    // An absent container remains absent. Edges omitted from a present container inherit the
+    // caller's already-resolved lower-priority margins; explicit zero remains an override.
     private static TableCellMargins? ReadCellMargins(XElement? container, TableCellMargins? fallback = null)
     {
         if (container is null)
@@ -6095,7 +6153,7 @@ public static partial class DocxReader
         if (style is null)
             return null;
 
-        var text = string.Concat(txbxContent.Descendants(W + "t").Select(t => t.Value));
+        var text = string.Concat(txbxContent.Descendants(W + "t").Select(ReadLiteralRunText));
         var fontSizePt = HalfPointsToPoints(rPr?.Element(W + "sz")?.Attribute(W + "val")?.Value) ?? 36;
 
         var wordArt = new WordArt(text, style.Value, fontSizePt)
@@ -8317,8 +8375,8 @@ public static partial class DocxReader
         /// <summary>
         /// Resolves <see cref="ParagraphFormatting.ListStartOverride"/> for the next Number/MultiLevel
         /// paragraph in document order (numId/level as read off its <c>w:numPr</c>); null means "continue
-        /// the running counter" (including the very first list of its kind in the document — nothing has
-        /// counted yet, so the natural default is already correct and forcing an override there would only
+        /// the running counter" (including the very first list of its kind when its declared start is 1 —
+        /// the natural default is already correct and forcing an override there would only
         /// pollute a round-tripped document with a needless dedicated restart <c>w:num</c>, see
         /// <c>PreservedNumberingRoundTripTests.FreeWAuthoredLists_RoundTripUnchanged_WithNoPreservedNumbering</c>
         /// and <c>DocxRoundTripTests.NumberedList_StartOverride_RoundTripsAndEmitsLvlOverride</c>). Mutates the
@@ -8349,10 +8407,19 @@ public static partial class DocxReader
 
             var key = (numId, level);
 
+            // The native renderers reset deeper levels when a parent item advances. Mirror that
+            // boundary here so the next child receives its declared/default or explicit start again.
+            for (var deeper = level + 1; deeper < MultiLevelListFormat.LevelCount; deeper++)
+            {
+                _instanceCounts.Remove((numId, deeper));
+                _consumedOverrides.Remove((numId, deeper));
+            }
+
             // An explicit startOverride restarts its numbering INSTANCE once, at the run's first paragraph.
             // The paragraphs after it continue that run and must read back as "continue" (null) — the model
             // convention the render layer and the writer's RestartNumbering both rely on — so the override is
-            // consumed on first use. Handing it to every paragraph on the numId would restart the counter on
+            // consumed on first use (and available again after a parent resets this level). Handing it
+            // to every paragraph on the numId would restart the counter on
             // each one (5, 5, 5 instead of 5, 6, 7) now that a restarted run's continuations correctly share
             // their anchor's numId.
             if (explicitStart is { } start && _consumedOverrides.Add(key))
@@ -8363,10 +8430,16 @@ public static partial class DocxReader
 
             if (previousNumId is null || previousNumId == numId)
             {
-                // No prior instance to conflict with, or continuing the same one uninterrupted — don't
-                // restart. Mirror the render layer's own running increment locally so a LATER interruption
-                // (by a different numId) followed by a return to this one can resume from the correct value.
-                _instanceCounts[key] = _instanceCounts.TryGetValue(key, out var running) ? running + 1 : 1;
+                // A level's first item uses its declared start even for the first list in the document.
+                // Only the normal start at 1 can rely on the renderer's implicit initial counter.
+                if (!_instanceCounts.TryGetValue(key, out var running))
+                {
+                    var initial = _defaultStarts.TryGetValue(key, out var initialStart) ? initialStart : 1;
+                    _instanceCounts[key] = initial;
+                    return initial == 1 ? null : initial;
+                }
+                // Mirror the running increment so returning after another instance resumes this count.
+                _instanceCounts[key] = running + 1;
                 return null;
             }
 
@@ -8421,6 +8494,22 @@ public static partial class DocxReader
             ? -DxaToPoints(hang.Value)
             : ind.Attribute(W + "firstLine") is { } fl ? DxaToPoints(fl.Value) : null;
         return (left, first);
+    }
+
+    private static bool RequiresPreservedNumberingPolicy(XElement level) =>
+        level.Element(W + "lvlRestart") is not null || level.Element(W + "isLgl") is not null;
+
+    // OOXML's omitted w:start defaults to zero. Keep malformed/negative explicit values on the
+    // existing safe fallback at 1; Word accepts nonnegative starts, including an explicit zero.
+    private static int ReadNumberingStart(XElement? element)
+    {
+        if (element is null)
+            return 0;
+        return int.TryParse(
+            element.Attribute(W + "val")?.Value,
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var start) && start >= 0 ? start : 1;
     }
 
     /// <summary>
@@ -8484,12 +8573,15 @@ public static partial class DocxReader
         var abstractMarkerTexts = new Dictionary<int, string?>();
         var abstractNumberFormats = new Dictionary<int, ListNumberFormat>();
         var abstractLevelIndents = new Dictionary<int, Dictionary<int, (double? Left, double? FirstLine)>>();
+        var abstractPreservedPolicies = new HashSet<int>();
         foreach (var abstractNum in root.Elements(W + "abstractNum"))
         {
             var abstractNumId = ParseInt(abstractNum.Attribute(W + "abstractNumId")?.Value);
             var levels = abstractNum.Elements(W + "lvl")
                 .OrderBy(l => ParseInt(l.Attribute(W + "ilvl")?.Value))
                 .ToList();
+            if (levels.Any(RequiresPreservedNumberingPolicy))
+                abstractPreservedPolicies.Add(abstractNumId);
             // Evaluate IsMultiLevel before inspecting level-0's numFmt: a "fancy" multilevel template
             // whose level-0 happens to be a bullet (e.g. Word's List Bullet Multilevel style) is
             // MultiLevel, not Bullet — the deeper levels carry decimal/letter formats that the model
@@ -8519,13 +8611,7 @@ public static partial class DocxReader
             {
                 var ilvl = ParseInt(level.Attribute(W + "ilvl")?.Value);
                 levelIndents[ilvl] = ReadLevelIndent(level);
-                levelStarts[ilvl] = int.TryParse(
-                    level.Element(W + "start")?.Attribute(W + "val")?.Value,
-                    System.Globalization.NumberStyles.Integer,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out var startVal)
-                    ? startVal
-                    : 1;
+                levelStarts[ilvl] = ReadNumberingStart(level.Element(W + "start"));
             }
             abstractLevelStarts[abstractNumId] = levelStarts;
         }
@@ -8542,6 +8628,24 @@ public static partial class DocxReader
             {
                 foreach (var (indentLevel, indent) in indentsForAbstract)
                     map.LevelIndents[(numId, indentLevel)] = indent;
+            }
+            // Layout also needs an instance's overridden indents when that instance stays on
+            // the preserved-numbering path below, so capture them before choosing the route.
+            foreach (var levelOverride in num.Elements(W + "lvlOverride"))
+            {
+                if (levelOverride.Element(W + "lvl") is { } overriddenLevel)
+                {
+                    var levelIndex = ParseInt(levelOverride.Attribute(W + "ilvl")?.Value);
+                    map.LevelIndents[(numId, levelIndex)] = ReadLevelIndent(overriddenLevel);
+                }
+            }
+            // Native lists have one shared outline definition and cannot express per-instance
+            // restart policies or legal-numbering formatting. Keep their complete definitions and
+            // paragraph references on the existing preserved path, whose shared planner renders them.
+            if (abstractPreservedPolicies.Contains(abstractNumId)
+                || num.Elements(W + "lvlOverride").Elements(W + "lvl").Any(RequiresPreservedNumberingPolicy))
+            {
+                continue;
             }
             if (abstractKinds.TryGetValue(abstractNumId, out var kind))
             {
@@ -8600,20 +8704,19 @@ public static partial class DocxReader
                 var level = ParseInt(lvlOverride.Attribute(W + "ilvl")?.Value);
                 if (lvlOverride.Element(W + "lvl") is { } overriddenLvl)
                 {
-                    map.LevelIndents[(numId, level)] = ReadLevelIndent(overriddenLvl);
                     if (level == 0 && kind is ListKind.Bullet or ListKind.Number)
                     {
                         (map.MarkerTextByNumId[numId], map.NumberFormatByNumId[numId]) = NormalizeFlatListMarker(
                             overriddenLvl.Element(W + "numFmt")?.Attribute(W + "val")?.Value,
                             overriddenLvl.Element(W + "lvlText")?.Attribute(W + "val")?.Value);
                     }
-                    continue;
+                    // Word ignores w:start inside this overriding w:lvl, but a sibling
+                    // w:startOverride still applies and takes precedence over the abstract start.
                 }
                 var startOverrideEl = lvlOverride.Element(W + "startOverride");
                 if (startOverrideEl is null)
                     continue;
-                var startVal = ParseInt(startOverrideEl.Attribute(W + "val")?.Value);
-                startOverrides[(numId, level)] = startVal;
+                startOverrides[(numId, level)] = ReadNumberingStart(startOverrideEl);
             }
         }
         return (map, new NumberingRestartState(startOverrides, defaultStarts));

@@ -352,7 +352,8 @@ public sealed partial class MainWindow : Window
             UnlinkCurrentField: _editor.UnlinkFieldAtCaret,
             ToggleCurrentFieldCode: _editor.ToggleFieldCodeAtCaret,
             ToggleFieldCodes: _editor.ToggleFieldCodes,
-            UpdateCurrentField: _editor.UpdateFieldAtCaret));
+            UpdateCurrentField: _editor.UpdateFieldAtCaret,
+            InsertHyperlink: () => FreeWApplicationCommandRouter.ExecuteInsertHyperlink(_ribbonRegistry)));
         _autosave = new AutosaveAdapter(
             _editor,
             _fileWorkflow.Workflow,
@@ -397,7 +398,7 @@ public sealed partial class MainWindow : Window
 
         _scroller = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalScrollBarVisibility = HorizontalScrollingFor(_editor.ViewMode),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Padding = new Thickness(48, 24),
             Content = new LayoutTransformControl { LayoutTransform = _zoom, Child = _editor },
@@ -459,6 +460,7 @@ public sealed partial class MainWindow : Window
         _editor.CaretMoved += () => { if (_thesaurusPane.IsVisible) _thesaurusPane.Refresh(); };
         _editor.ViewModeChanged += () => UpdateStatus(_editor);
         _editor.ViewModeChanged += UpdateViewModeButtons;
+        _editor.ViewModeChanged += UpdateHorizontalScrolling;
         _editor.HyperlinkActivated += OpenExternalUri;
         _editor.ContextMenuCommandRequested += OnEditorContextMenuCommandRequested;
 
@@ -480,7 +482,7 @@ public sealed partial class MainWindow : Window
             .Where(entry => entry.OpenInNewWindow)
             .ToArray();
         // r148-startup-fileopen: TryOpenStartupDocument returns null both when nothing was asked for
-        // (no startup arguments -- silently show the blank sample document, unchanged) and when a
+        // (no startup arguments -- show a clean blank document) and when a
         // requested file could not be opened (missing/locked/corrupt/unsupported -- WPF's equivalent
         // OpenPath already pops ShowError for this; Avalonia previously showed nothing at all). Only
         // the second case should alert, so gate on there having been an actual argument to try (NOT on
@@ -489,7 +491,7 @@ public sealed partial class MainWindow : Window
         _startupOpenFailed = startupDocument is null && startupArguments.Count > 0;
         _startupOpenFailurePath = startupArguments.Count > 0 ? startupArguments[0] : null;
         if (startupDocument is null)
-            LoadDocumentAsSaved(SampleDocument.Create(), path: null);
+            LoadDocumentAsSaved(TextDocument.CreateEmpty(), path: null);
         else
             ApplyOpenResult(startupDocument);
         AddHandler(
@@ -594,6 +596,7 @@ public sealed partial class MainWindow : Window
             titleBarVisuals);
 
         Content = windowFrame.Root;
+        InstallMacOsMenu();
         UpdateStatus();
     }
 
@@ -1800,8 +1803,16 @@ public sealed partial class MainWindow : Window
             DetachFromParent(_liveWorkspaceContent);
             _workspace.Child = _liveWorkspaceContent;
         }
+        UpdateHorizontalScrolling();
+    }
+
+    private static ScrollBarVisibility HorizontalScrollingFor(DocumentViewMode mode) =>
+        mode == DocumentViewMode.PrintLayout ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+
+    private void UpdateHorizontalScrolling()
+    {
         if (_scroller is not null)
-            _scroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _scroller.HorizontalScrollBarVisibility = HorizontalScrollingFor(_editor.ViewMode);
     }
 
     private void EnterSplitPreview(FreeWViewDepthPlan plan)
@@ -1857,11 +1868,13 @@ public sealed partial class MainWindow : Window
 
         var splitScroller = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = HorizontalScrollingFor(splitEditor.ViewMode),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Padding = new Thickness(FreeWSplitEditorGeometry.SplitScrollerPaddingDip),
             Content = new LayoutTransformControl { LayoutTransform = _zoom, Child = splitEditor },
         };
+        splitEditor.ViewModeChanged += () =>
+            splitScroller.HorizontalScrollBarVisibility = HorizontalScrollingFor(splitEditor.ViewMode);
         Grid.SetRow(splitScroller, 2);
         splitGrid.Children.Add(splitScroller);
 
@@ -2286,6 +2299,7 @@ public sealed partial class MainWindow : Window
             ToggleSpellcheck: ToggleSpellCheck,
             IsSpellcheckActive: () => _editor.SpellCheckEnabled,
             AddToDictionary: AddCurrentWordToDictionary,
+            OpenSpellingAndGrammar: StartSpellingAndGrammarCheck,
             OpenThesaurus: ToggleThesaurusPane,
             SetProofingLanguage: () => RunUiTask(OpenProofingLanguageDialogAsync),
             ToggleReadAloud: ToggleReadAloud,
@@ -3298,6 +3312,17 @@ public sealed partial class MainWindow : Window
         if (TryHandleRibbonKeyTips(e))
             return;
 
+        if (FreeWKeyboardGestures.IsCommandRedo(e))
+        {
+            _applicationCommands.Execute(FreeWKeyboardCommand.Redo);
+            e.Handled = true;
+            return;
+        }
+
+        // Preserve the exact primary chord before Meta is folded into Control below.
+        if (e.Key == Key.K && e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta))
+            return;
+
         if (TryMapKeyboardKey(e.Key, out var key) &&
             _applicationCommands.TryExecute(
                 key,
@@ -3365,6 +3390,7 @@ public sealed partial class MainWindow : Window
             Key.C => FreeWKeyboardKey.C,
             Key.F => FreeWKeyboardKey.F,
             Key.H => FreeWKeyboardKey.H,
+            Key.K => FreeWKeyboardKey.K,
             Key.N => FreeWKeyboardKey.N,
             Key.O => FreeWKeyboardKey.O,
             Key.P => FreeWKeyboardKey.P,
@@ -3379,7 +3405,7 @@ public sealed partial class MainWindow : Window
             Key.F11 => FreeWKeyboardKey.F11,
             _ => default,
         };
-        return key is Key.A or Key.C or Key.F or Key.H or Key.N or Key.O or Key.P or Key.S
+        return key is Key.A or Key.C or Key.F or Key.H or Key.K or Key.N or Key.O or Key.P or Key.S
             or Key.V or Key.X or Key.Y or Key.Z or Key.F1 or Key.F7 or Key.F9 or Key.F11;
     }
 
@@ -3482,7 +3508,7 @@ public sealed partial class MainWindow : Window
         _scroller.Offset = new Vector(horizontal, target);
     }
 
-    private async Task<FreeWClipboardTransferResult> CopyAsync(DocumentView? source = null)
+    private async Task<FreeWClipboardTransferResult> CopyAsync(DocumentView? source = null, bool requireNativeDocument = false)
     {
         // shell-clipboard F2: unlike the WPF shell's native RichTextBox Copy/Cut (which places RTF
         // and an HTML/Xaml payload on the clipboard automatically), this editor is a custom control
@@ -3490,15 +3516,27 @@ public sealed partial class MainWindow : Window
         // Copy+Paste round trip silently drops all character formatting, even within this document.
         var editor = source ?? ResolveActiveDocumentEditor();
         var (document, ranges) = editor.GetSelectionRichSnapshot();
-        var richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
+        TextDocument? richDocument = null;
         // ...and alongside it FreeW's own flavour, which keeps what RTF/HTML cannot express — a content
         // control, a tracked change's author, a comment anchor — for a paste back into FreeW.
-        var nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        TextDocument? nativeDocument = null;
+        if (editor.TryGetDisplaySelectionProjection(out var paragraph, out var projection))
+        {
+            var projected = FreeWDisplaySelectionClipboardBuilder.Build(document, paragraph, projection);
+            richDocument = projected.RichDocument;
+            nativeDocument = projected.NativeDocument;
+        }
+        else if (!editor.HasUnsupportedRichDisplaySelection())
+        {
+            richDocument = FreeWClipboardApplicationWorkflow.BuildSelectionRichDocument(document, ranges);
+            nativeDocument = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        }
         var result = await FreeWClipboardApplicationWorkflow.WriteSelectionAsync(
             _platformClipboard,
             editor.SelectedText,
             richDocument,
-            nativeDocument);
+            nativeDocument,
+            requireNativeDocument: requireNativeDocument);
         if (result.Status is FreeWClipboardTransferStatus.Unsupported or FreeWClipboardTransferStatus.Failed)
             ApplyClipboardFeedback(result);
         return result;
@@ -3598,8 +3636,14 @@ public sealed partial class MainWindow : Window
     private async Task CutAsync()
     {
         var editor = ResolveActiveDocumentEditor();
-        var copy = await CopyAsync(editor);
-        if (copy.CanCommitCut)
+        if (editor.IsDisplaySelectionDeletionBlocked())
+            return;
+        var selection = editor.CaptureClipboardSelectionStamp();
+        var requireNativeDocument = editor.TryGetDisplaySelectionProjection(out _, out _);
+        var copy = await CopyAsync(editor, requireNativeDocument);
+        if ((copy.IsSuccess || !requireNativeDocument && copy.CanCommitCut)
+            && ReferenceEquals(editor, ResolveActiveDocumentEditor())
+            && editor.MatchesClipboardSelectionStamp(selection))
             editor.TryDeleteSelection();
     }
 
@@ -4303,7 +4347,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// r148-startup-fileopen: a command-line/file-association startup path that could not be opened
-    /// used to fall back to the blank sample document with no feedback anywhere -- the WPF host's
+    /// used to fall back to a starter document with no feedback anywhere -- the WPF host's
     /// equivalent (<c>FileCommands.OpenPath</c>, see the R133-wpf-startup-file-args constructor
     /// comment) already shows a modal ShowError for the identical gesture.
     /// <see cref="FreeWApplicationStartup.TryOpenStartupDocument"/> returns null uniformly for "no
@@ -4503,7 +4547,7 @@ public sealed partial class MainWindow : Window
             || e.Key is not (Key.Z or Key.Y))
             return;
 
-        if (e.Key == Key.Z)
+        if (e.Key == Key.Z && !FreeWKeyboardGestures.IsCommandRedo(e))
             ResolveHistoryDocumentEditor().Undo();
         else
             ResolveHistoryDocumentEditor().Redo();

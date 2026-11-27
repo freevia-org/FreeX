@@ -473,7 +473,7 @@ internal sealed class SectionAwareDocumentPaginator : DocumentPaginator
         double marginLeft,
         double contentWidth)
     {
-        if (slot is not { IsEmpty: false } || contentWidth <= 0)
+        if (slot is not { HasContent: true } || contentWidth <= 0)
             return;
 
         var maxHeight = HeaderFooterBandRenderer.MaxBandHeightDip(page);

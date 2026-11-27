@@ -21,6 +21,26 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IReadOnlyList<(int Block, int Start, int Length, Rect Bounds)> BodyTextLinesForTest =>
+        _bodyTextLines.Select(item => (item.Block, item.Line.FirstTextSourceIndex, item.Line.Length,
+            new Rect(BodyTextOrigin(item), new Size(item.Line.WidthIncludingTrailingWhitespace, item.AdvanceHeight)))).ToArray();
+
+    internal bool PlaceBodyHitForTest(Point point)
+    {
+        if (!TryHitTest(point, out var position)) return false;
+        SetBodyCaretFromHit(position);
+        _selectionAnchor = _caret;
+        CaretMoved?.Invoke();
+        return true;
+    }
+
+    internal bool HitBodyTextForTest(Point point, out int offset)
+    {
+        var result = TryHitTest(point, out var position);
+        offset = position.Offset;
+        return result;
+    }
+
 
     /// <summary>
     /// Opens the date-picker calendar for a body field and hands back the flyout, so a test can inspect
@@ -197,6 +217,25 @@ public sealed partial class DocumentView
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         return TryHitTestHeaderFooter(point);
+    }
+
+    internal IReadOnlyList<(int Start, int Length, int NewLineLength, double Height, string Runs, bool ContainsCaret)>
+        HeaderFooterBackendLinesForTest()
+    {
+        if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph)
+            return [];
+        using var layout = BuildHeaderFooterParagraphLayout(paragraph);
+        var bounds = HeaderFooterInsertionBounds(layout, paragraph.PlainText, caret.Offset);
+        var top = 0.0;
+        var lines = new List<(int, int, int, double, string, bool)>();
+        foreach (var line in layout.TextLines)
+        {
+            lines.Add((line.FirstTextSourceIndex, line.Length, line.NewLineLength, line.Height,
+                string.Join(",", line.TextRuns.Select(run => $"{run.GetType().Name}:{run.Length}")),
+                Math.Abs(top - bounds.Y) < 0.01));
+            top += line.Height;
+        }
+        return lines;
     }
 
     internal Rect? HfCaretRectForTest => TryGetHfCaretRect(out var rect) ? rect : null;
@@ -781,6 +820,9 @@ public sealed partial class DocumentView
             return _markers.Select(m => m.Text).ToList();
         }
     }
+
+    internal IReadOnlyList<(double X, double Y, string Text)> RenderedMarkerPositionsForTest =>
+        _markers.Select(marker => (marker.X, marker.Y, marker.Text)).ToArray();
 
     /// <summary>
     /// Simulates pressing Down (+1) or Up (-1) arrow from the current caret position.

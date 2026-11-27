@@ -20,6 +20,10 @@ using FreeW.Core.Model;
 [assembly: AvaloniaTestApplication(typeof(ShellCaptureApp))]
 
 var output = Required(args, "--output");
+if (args.Contains("--verify-text-spans", StringComparer.OrdinalIgnoreCase))
+    return await BodyTextSpanRegression.RunAsync(output);
+if (args.Contains("--verify-body-line-metrics", StringComparer.OrdinalIgnoreCase))
+    return await BodyLineMetricRegression.RunAsync(output, Optional(args, "--body-metric-baseline"));
 var includeContextual = args.Contains("--include-contextual", StringComparer.OrdinalIgnoreCase);
 var includeSplit = args.Contains("--include-split", StringComparer.OrdinalIgnoreCase);
 var widths = Optional(args, "--widths")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

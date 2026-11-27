@@ -190,6 +190,24 @@ public sealed class DocumentSaveCompatibilityPlannerTests
     }
 
     [Fact]
+    public void Build_PlainTextWarnsAboutRunlessHeaderTableButNotPlainEmptyParagraph()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Header = new HeaderFooter();
+        document.Header.Paragraphs.Add(new Paragraph());
+        var target = ResolveTarget("Plain.txt");
+        DocumentSaveCompatibilityPlanner.Build(document, target).Warnings.Should()
+            .NotContain(warning => warning.Kind == DocumentSaveCompatibilityWarningKind.HeadersAndFooters);
+        var table = Table.Create(1, 2);
+        document.Header.Table = table;
+        document.Header.Paragraphs.Clear();
+        foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs[0].Runs.Clear(); document.Header.Paragraphs.Add(cell.Paragraphs[0]); }
+        table.Rows[0].Cells[0].ShadingColorHex = "#943634";
+        DocumentSaveCompatibilityPlanner.Build(document, target).Warnings.Should()
+            .Contain(warning => warning.Kind == DocumentSaveCompatibilityWarningKind.HeadersAndFooters);
+    }
+
+    [Fact]
     public void Build_PlainTextWithMixedContent_ListsFeatureLossWarningsDeterministically()
     {
         var document = TextDocument.CreateEmpty();

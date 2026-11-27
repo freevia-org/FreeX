@@ -122,7 +122,7 @@ public static class HeaderFooterSectionLinkPlanner
         var ownerIndex = ResolveOwnerIndex(sections, index, slot);
         if (ownerIndex < 0)
         {
-            if (content.IsEmpty)
+            if (!content.HasContent)
                 return -1;
             // Nobody defines the slot yet. The content belongs to the start of the link chain, which is
             // what every linked section up to and including this one displays.

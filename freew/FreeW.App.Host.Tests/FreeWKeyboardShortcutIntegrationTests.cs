@@ -4,6 +4,8 @@ using Free.Shared.AppServices;
 using System.IO;
 using System.Windows.Input;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using FreeW.App.Host.Editing;
 using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.Options;
@@ -34,6 +36,78 @@ public sealed class FreeWKeyboardShortcutIntegrationTests
             actual.Should().HaveCount(expected.Length);
             actual.Should().BeEquivalentTo(expected);
         });
+    }
+
+    [StaFact]
+    public void CtrlKBindingRoutesToExistingDialogAndCancellationPreservesSelection()
+    {
+        // Modal dialog and focus tests own a fresh, shown shell rather than a shared state-test shell.
+        var window = new MainWindow(new FreeWOptions(), messageService: new NoUiMessageService())
+        {
+            WindowState = WindowState.Normal,
+            Left = -32000,
+            Top = -32000,
+            ShowInTaskbar = false,
+            ShowActivated = false
+        };
+        try
+        {
+            window.Show();
+            // Print Layout uses page editors and detaches the continuous model editor. This test
+            // routes from the continuous editing surface, so attach it by selecting Draft first.
+            window.SetViewModeForTests(FreeW.App.Presentation.DocumentView.DocumentViewMode.Draft);
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            window.IsVisible.Should().BeTrue();
+            var editor = window.BodyEditorForTests;
+            var document = TextDocument.CreateEmpty();
+            ((Paragraph)document.Blocks[0]).Runs.Add(new Run("selected text"));
+            editor.LoadModel(document);
+            editor.Focus();
+            editor.SelectAll();
+            Window.GetWindow(editor).Should().BeSameAs(window);
+            editor.IsVisible.Should().BeTrue(
+                $"Draft must expose its command target (editor Visibility={editor.Visibility}, " +
+                $"workspace visible={window.WorkspaceScrollerForTests.IsVisible}, " +
+                $"paged surface active={window.PrintLayoutPagesForTests is not null})");
+            var selected = editor.Selection.Text;
+            var before = editor.Model.PlainText;
+            var binding = window.InputBindings.OfType<KeyBinding>()
+                .Single(item => item.Key == Key.K && item.Modifiers == ModifierKeys.Control);
+            var command = binding.Command.Should().BeOfType<RoutedUICommand>().Subject;
+            string? dialogSeed = null;
+            var inspect = window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<HyperlinkDialog>().SingleOrDefault();
+                if (dialog is null)
+                    return;
+                try
+                {
+                    var grid = ((StackPanel)dialog.Content).Children.OfType<Grid>().Single();
+                    dialogSeed = grid.Children.OfType<TextBox>().Single(box => Grid.GetRow(box) == 0).Text;
+                }
+                finally
+                {
+                    dialog.Close();
+                }
+            }));
+            try
+            {
+                command.CanExecute(null, editor).Should().BeTrue();
+                command.Execute(null, editor);
+                dialogSeed.Should().Be(selected);
+                editor.Model.PlainText.Should().Be(before);
+                editor.Selection.Text.Should().Be(selected);
+            }
+            finally
+            {
+                inspect.Abort();
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [StaFact]
@@ -147,6 +221,16 @@ public sealed class FreeWKeyboardShortcutIntegrationTests
 
     private static Key ToWpfKey(FreeWKeyboardKey key) =>
         Enum.Parse<Key>(key.ToString());
+
+    private sealed class NoUiMessageService : IUserMessageService
+    {
+        public void ShowError(string message, string title = "Error") { }
+        public void ShowWarning(string message, string title = "Warning") { }
+        public void ShowInfo(string message, string title = "Information") { }
+        public bool AskYesNo(string message, string title = "Confirm") => false;
+        public UserMessageResult ShowMessage(string message, string title, UserMessageButtons buttons, UserMessageIcon icon) =>
+            UserMessageResult.No;
+    }
 
     private static DocumentView BuildFieldEditor(ComplexField field, string cachedResult)
     {
