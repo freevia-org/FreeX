@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Threading;
 using FreeW.App.Host.Editing;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
@@ -117,6 +119,65 @@ public sealed class HeaderFooterOrderedConsumerTests
         Assert.Same(nestedCell.Paragraphs[0], result.Paragraphs[3]);
         Assert.Equal(new[] { 1 }, cell.NestedTableParagraphOffsets);
         Assert.Equal(new[] { "before", "after" }, cell.Paragraphs.Select(p => p.PlainText));
+    }
+
+    [StaFact]
+    public void NestedReadOnlyFocus_RoutedPreviewEnterDoesNotSplitTheStaleOuterCaret()
+    {
+        var table = Table("outer cell");
+        table.Rows[0].Cells[0].NestedTables.Add(Table("read-only nested"));
+        table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
+        var editor = Editor(HeaderFooter.FromOrderedBlocks([new ModelParagraph("stale outer caret"), table]));
+        editor.MaxHeight = double.PositiveInfinity;
+        editor.MinHeight = 0;
+        var window = new Window
+        {
+            Content = editor, Width = 640, Height = 480, WindowState = WindowState.Normal,
+            ShowInTaskbar = false, ShowActivated = true
+        };
+        try
+        {
+            window.Show();
+            window.Activate();
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            var outerParagraph = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock);
+            editor.Focus();
+            editor.CaretPosition = outerParagraph.Inlines.OfType<WpfRun>().Single().ContentStart.GetPositionAtOffset(2)!;
+            var nativeCell = editor.Document.Blocks.OfType<WpfTable>().Single().RowGroups[0].Rows[0].Cells[0];
+            var inner = Assert.IsType<RichTextBox>(Assert.Single(nativeCell.Blocks.OfType<BlockUIContainer>()).Child);
+            Assert.True(inner.IsReadOnly);
+            inner.Focus();
+            Keyboard.Focus(inner);
+            window.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            Assert.Same(inner, Keyboard.FocusedElement); // A focus/setup failure is not a product RED.
+            Assert.Equal(ModifierKeys.None, Keyboard.Modifiers);
+            editor.CommitToModel();
+            var before = editor.Model.PlainText;
+            var beforeCaretParagraph = editor.CaretPosition.Paragraph;
+            Assert.NotNull(beforeCaretParagraph);
+            var beforeCaret = new TextRange(beforeCaretParagraph.ContentStart, editor.CaretPosition).Text;
+            var canUndo = editor.Commands.CanUndo;
+            var canRedo = editor.Commands.CanRedo;
+            var presentation = PresentationSource.FromVisual(inner);
+            Assert.NotNull(presentation);
+            var enter = new KeyEventArgs(Keyboard.PrimaryDevice, presentation, Environment.TickCount, Key.Enter)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            };
+            inner.RaiseEvent(enter); // Real WPF tunnel from the actual nested host; no physical-key claim.
+            Assert.Equal(before, editor.Model.PlainText);
+            Assert.Same(beforeCaretParagraph, editor.CaretPosition.Paragraph);
+            Assert.Equal(beforeCaret, new TextRange(beforeCaretParagraph.ContentStart, editor.CaretPosition).Text);
+            Assert.Equal(canUndo, editor.Commands.CanUndo);
+            Assert.Equal(canRedo, editor.Commands.CanRedo);
+            editor.CommitToModel();
+            Assert.Equal(before, editor.Model.PlainText);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [StaTheory]
