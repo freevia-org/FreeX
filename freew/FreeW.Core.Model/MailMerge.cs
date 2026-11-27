@@ -2091,14 +2091,15 @@ public static class MailMerge
             doc.Styles[id] = style;
 
         doc.CompatibilityFlags.AddRange(template.CompatibilityFlags);
-        CopyDocumentState(template, doc, block => CloneBlockWithRules(template, block, row, state, recordIndex));
+        var context = new MergeCloneContext();
+        CopyDocumentState(template, doc, block => CloneBlockWithRules(template, block, row, state, recordIndex, context));
         doc.Preserved.CopyFrom(template.Preserved);
         CopyPageSettings(template.Page, doc.Page);
         CopySectionHeadersFooters(template.FinalSectionHeadersFooters, doc.FinalSectionHeadersFooters,
-            source => CloneHeaderFooterWithRules(template, source, row, state, recordIndex));
+            source => CloneHeaderFooterWithRules(template, source, row, state, recordIndex, context));
 
         foreach (var block in template.Blocks)
-            doc.Blocks.Add(CloneBlockWithRules(template, block, row, state, recordIndex));
+            doc.Blocks.Add(CloneBlockWithRules(template, block, row, state, recordIndex, context));
 
         return doc;
     }
@@ -2424,15 +2425,23 @@ public static class MailMerge
                     ScanParagraph(paragraph, scan);
     }
 
+    private sealed class MergeCloneContext
+    {
+        internal DocumentModelCloner.CloneContext Model { get; } = new(RevisionClonePolicy.Preserve);
+        internal HashSet<HeaderFooter> TransformedOrderedStories { get; } = new(ReferenceEqualityComparer.Instance);
+    }
+
     private static Block CloneBlockWithRules(
         TextDocument template,
         Block block,
         IReadOnlyDictionary<string, string> row,
         MergeState state,
-        int recordIndex)
+        int recordIndex,
+        MergeCloneContext context,
+        bool alreadyCloned = false)
     {
-        var clone = DocumentMerge.CloneBlock(block);
-        TransformBlockText(clone, Resolve, ResolveNativeSpecialField);
+        var clone = alreadyCloned ? block : DocumentModelCloner.CloneBlock(block, context.Model);
+        TransformBlockText(clone, Resolve, ResolveNativeSpecialField, context.TransformedOrderedStories);
         return clone;
 
         string Resolve(string text)
@@ -3042,26 +3051,27 @@ public static class MailMerge
     private static void TransformBlockText(
         Block block,
         Func<string, string> transform,
-        Func<Run, bool>? transformRun = null)
+        Func<Run, bool>? transformRun = null,
+        HashSet<HeaderFooter>? orderedStories = null)
     {
         switch (block)
         {
             case Paragraph paragraph:
-                TransformParagraphText(paragraph, transform, transformRun);
+                TransformParagraphText(paragraph, transform, transformRun, orderedStories);
                 break;
             case Table table:
                 foreach (var row in table.Rows)
                     foreach (var cell in row.Cells)
                     {
                         foreach (var paragraph in cell.Paragraphs)
-                            TransformParagraphText(paragraph, transform, transformRun);
+                            TransformParagraphText(paragraph, transform, transformRun, orderedStories);
                         // Tables nested directly inside a cell (TableCell.NestedTables) live outside
                         // cell.Paragraphs, so recurse into them too -- otherwise a MERGEFIELD/IF/SKIPIF/
                         // NEXTIF/ADDRESSBLOCK/GREETINGLINE/REF field placed inside a table nested in a
                         // table cell is never substituted and its literal placeholder ships in every
                         // merged record.
                         foreach (var nestedTable in cell.NestedTables)
-                            TransformBlockText(nestedTable, transform, transformRun);
+                            TransformBlockText(nestedTable, transform, transformRun, orderedStories);
                     }
                 break;
         }
@@ -3070,19 +3080,21 @@ public static class MailMerge
     private static void TransformParagraphText(
         Paragraph paragraph,
         Func<string, string> transform,
-        Func<Run, bool>? transformRun = null)
+        Func<Run, bool>? transformRun = null,
+        HashSet<HeaderFooter>? orderedStories = null)
     {
         foreach (var run in paragraph.Runs)
-            TransformRunText(run, transform, transformRun);
+            TransformRunText(run, transform, transformRun, orderedStories);
 
         if (paragraph.SectionBreak is { } section)
-            TransformSectionHeadersFootersText(section.HeadersFooters, transform, transformRun);
+            TransformSectionHeadersFootersText(section.HeadersFooters, transform, transformRun, orderedStories);
     }
 
     private static void TransformRunText(
         Run run,
         Func<string, string> transform,
-        Func<Run, bool>? transformRun = null)
+        Func<Run, bool>? transformRun = null,
+        HashSet<HeaderFooter>? orderedStories = null)
     {
         var textWasMaterialized = transformRun?.Invoke(run) == true;
         if (!textWasMaterialized && run.Ruby is { } ruby)
@@ -3096,7 +3108,7 @@ public static class MailMerge
         }
 
         if (run.Shape is { } shape)
-            TransformShapeText(shape, transform, transformRun);
+            TransformShapeText(shape, transform, transformRun, orderedStories);
         if (run.WordArt is { } wordArt)
             wordArt.Text = transform(wordArt.Text);
         if (run.SmartArt is { } smartArt)
@@ -3104,7 +3116,7 @@ public static class MailMerge
         if (run.Chart is { } chart)
             TransformChartText(chart, transform);
         if (run.DrawingGroup is { } drawingGroup)
-            TransformDrawingGroupText(drawingGroup, transform, transformRun);
+            TransformDrawingGroupText(drawingGroup, transform, transformRun, orderedStories);
     }
 
     private static void TransformRubyFragments(
@@ -3118,10 +3130,11 @@ public static class MailMerge
     private static void TransformShapeText(
         Shape shape,
         Func<string, string> transform,
-        Func<Run, bool>? transformRun = null)
+        Func<Run, bool>? transformRun = null,
+        HashSet<HeaderFooter>? orderedStories = null)
     {
         foreach (var paragraph in shape.TextParagraphs)
-            TransformParagraphText(paragraph, transform, transformRun);
+            TransformParagraphText(paragraph, transform, transformRun, orderedStories);
     }
 
     private static void TransformSmartArtText(SmartArt smartArt, Func<string, string> transform)
@@ -3155,14 +3168,15 @@ public static class MailMerge
     private static void TransformDrawingGroupText(
         DrawingGroup group,
         Func<string, string> transform,
-        Func<Run, bool>? transformRun = null)
+        Func<Run, bool>? transformRun = null,
+        HashSet<HeaderFooter>? orderedStories = null)
     {
         foreach (var child in group.Children)
         {
             switch (child)
             {
                 case Shape shape:
-                    TransformShapeText(shape, transform, transformRun);
+                    TransformShapeText(shape, transform, transformRun, orderedStories);
                     break;
                 case WordArt wordArt:
                     wordArt.Text = transform(wordArt.Text);
@@ -3174,7 +3188,7 @@ public static class MailMerge
                     TransformChartText(chart, transform);
                     break;
                 case DrawingGroup nested:
-                    TransformDrawingGroupText(nested, transform, transformRun);
+                    TransformDrawingGroupText(nested, transform, transformRun, orderedStories);
                     break;
             }
         }
@@ -3183,7 +3197,8 @@ public static class MailMerge
     private static void TransformSectionHeadersFootersText(
         SectionHeadersFooters headersFooters,
         Func<string, string> transform,
-        Func<Run, bool>? transformRun = null)
+        Func<Run, bool>? transformRun = null,
+        HashSet<HeaderFooter>? orderedStories = null)
     {
         foreach (var headerFooter in new[]
                  {
@@ -3197,17 +3212,26 @@ public static class MailMerge
         {
             if (headerFooter is null)
                 continue;
+            headerFooter.EnsureValidStructure();
+            if (headerFooter.HasOrderedBlocks && orderedStories is not null && !orderedStories.Add(headerFooter)) continue;
             foreach (var paragraph in headerFooter.Paragraphs)
-                TransformParagraphText(paragraph, transform, transformRun);
+                TransformParagraphText(paragraph, transform, transformRun, orderedStories);
         }
     }
 
-    private static HeaderFooter? CloneHeaderFooterWithRules(TextDocument template, HeaderFooter? source, IReadOnlyDictionary<string, string> row, MergeState state, int recordIndex)
+    private static HeaderFooter? CloneHeaderFooterWithRules(TextDocument template, HeaderFooter? source, IReadOnlyDictionary<string, string> row, MergeState state, int recordIndex, MergeCloneContext context)
     {
         if (source is null)
             return null;
+        if (source.HasOrderedBlocks)
+        {
+            var clone = DocumentModelCloner.CloneHeaderFooter(source, context.Model)!;
+            if (!context.TransformedOrderedStories.Add(clone)) return clone;
+            foreach (var block in clone.OrderedBlocks!) CloneBlockWithRules(template, block, row, state, recordIndex, context, alreadyCloned: true);
+            return clone;
+        }
         return HeaderFooterCloneGraph.Clone(source,
-            block => CloneBlockWithRules(template, block, row, state, recordIndex));
+            block => CloneBlockWithRules(template, block, row, state, recordIndex, context));
     }
 
     private static void CopyDocumentState(TextDocument source, TextDocument target, Func<Block, Block> cloneBlock)
@@ -3293,12 +3317,19 @@ public static class MailMerge
         SectionHeadersFooters target,
         Func<HeaderFooter?, HeaderFooter?> clone)
     {
-        target.Header = clone(source.Header);
-        target.Footer = clone(source.Footer);
-        target.EvenHeader = clone(source.EvenHeader);
-        target.EvenFooter = clone(source.EvenFooter);
-        target.FirstHeader = clone(source.FirstHeader);
-        target.FirstFooter = clone(source.FirstFooter);
+        var ordered = new Dictionary<HeaderFooter, HeaderFooter>(ReferenceEqualityComparer.Instance);
+        target.Header = Clone(source.Header);
+        target.Footer = Clone(source.Footer);
+        target.EvenHeader = Clone(source.EvenHeader);
+        target.EvenFooter = Clone(source.EvenFooter);
+        target.FirstHeader = Clone(source.FirstHeader);
+        target.FirstFooter = Clone(source.FirstFooter);
+        HeaderFooter? Clone(HeaderFooter? story)
+        {
+            if (story is null || !story.HasOrderedBlocks) return clone(story);
+            if (!ordered.TryGetValue(story, out var result)) ordered.Add(story, result = clone(story)!);
+            return result;
+        }
     }
 
     private static void CopyPageSettings(PageSettings from, PageSettings to)

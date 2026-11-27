@@ -3330,9 +3330,10 @@ public sealed record ProtectionSettings(ProtectionMode Mode = ProtectionMode.Non
 /// (footer) margin of every page. Maps onto a WordprocessingML header/footer part (w:hdr / w:ftr).
 /// A footer paragraph may contain a page-number field run (see <see cref="Run.PageNumberField"/>).
 /// </summary>
-public sealed class HeaderFooter
+public sealed partial class HeaderFooter
 {
     public List<Paragraph> Paragraphs { get; } = [];
+    private Table? _legacyTable;
 
     /// <summary>
     /// Optional side-by-side layout table (e.g. Word's classic single-row, three-cell Left/Center/Right
@@ -3344,8 +3345,19 @@ public sealed class HeaderFooter
     /// use this property instead of <see cref="Paragraphs"/>; renderers that have not been updated still see
     /// correct (if visually flattened) text via <see cref="Paragraphs"/>. Null for the overwhelming majority
     /// of headers/footers (plain paragraph content), so existing headers/footers are unaffected.
+    /// In ordered mode this is only a compatibility alias for a sole root table with adjacent runless
+    /// paragraphs; OrderedBlocks remains authoritative and this setter rejects structural changes.
     /// </summary>
-    public Table? Table { get; set; }
+    public Table? Table
+    {
+        get => HasOrderedBlocks ? OrderedTableAlias() : _legacyTable;
+        set
+        {
+            if (HasOrderedBlocks)
+                throw new InvalidOperationException("Use an ordered story edit to replace root blocks.");
+            _legacyTable = value;
+        }
+    }
 
     public HeaderFooter() { }
 
@@ -3357,10 +3369,11 @@ public sealed class HeaderFooter
     /// <summary>
     /// Conservative content-preservation check for storage, ownership and rendering: an authored table
     /// carries structure and can paint or occupy space even when every cell paragraph has zero runs.
-    /// Plain runless paragraphs retain their legacy empty behavior. This is not a visible-ink test;
+    /// Legacy plain runless paragraphs retain their empty behavior; ordered mode preserves every supplied
+    /// root, including authored blank paragraphs. This is not a visible-ink test;
     /// <see cref="IsEmpty"/> and <see cref="HasContent"/> can both be true for a runless table.
     /// </summary>
-    public bool HasContent => Table is not null || !IsEmpty;
+    public bool HasContent => HasOrderedBlocks ? OrderedBlocks!.Count > 0 : Table is not null || !IsEmpty;
 
     public string PlainText => string.Join("\n", Paragraphs.Select(p => p.PlainText));
 }

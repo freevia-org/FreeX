@@ -256,8 +256,16 @@ public static class RevisionList
         return false;
     }
 
-    private static bool TryResolveMarkInHeaderFooter(HeaderFooter? headerFooter, Paragraph target, bool accept) =>
-        headerFooter is not null && TryResolveMarkInParagraphList(headerFooter.Paragraphs, target, accept);
+    private static bool TryResolveMarkInHeaderFooter(HeaderFooter? headerFooter, Paragraph target, bool accept)
+    {
+        if (headerFooter is null) return false;
+        if (!headerFooter.HasOrderedBlocks) return TryResolveMarkInParagraphList(headerFooter.Paragraphs, target, accept);
+        headerFooter.EnsureValidStructure();
+        if (TrackChanges.ResolveOrderedHeaderFooterMark(headerFooter, target, accept)) return true;
+        foreach (var paragraph in headerFooter.Paragraphs)
+            if (TryResolveMarkInShapes(paragraph, target, accept)) return true;
+        return false;
+    }
 
     // Top-level body block list: a paragraph may merge into a following paragraph in the SAME list, but
     // only when that next block is itself a paragraph (a pilcrow cannot merge text into a table). Tables

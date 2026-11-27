@@ -903,9 +903,9 @@ public static class DocumentCompare
     // sides populate the slot with plain paragraph content, diff their paragraphs with the same engine used
     // for table cells and footnotes/endnotes (DiffParagraphList) so an edit confined to a header/footer
     // carries real revision marks instead of silently showing revised's text with none. A side-by-side
-    // layout header/footer (HeaderFooter.Table set) is left cloned-through unmarked on either side: its
-    // Paragraphs are required to be the SAME instances flattened from Table's cells, an invariant a fresh
-    // word-diffed paragraph list would break.
+    // layout header/footer, or an ordered story containing tables/explicit wrapper groups, is left
+    // cloned-through unmarked: its canonical ownership must survive unchanged. Plain paragraph-only
+    // ordered stories retain the supported paragraph diff and return an ordered result.
     private static HeaderFooter? DiffHeaderFooterSlot(
         HeaderFooter? original,
         HeaderFooter? revised,
@@ -915,12 +915,21 @@ public static class DocumentCompare
     {
         if (revised is null)
             return null;
-        if (original is null || original.Table is not null || revised.Table is not null)
+        if (original is null || IsComplex(original) || IsComplex(revised))
             return DocumentModelCloner.CloneHeaderFooter(revised, RevisionClonePolicy.Strip);
 
+        original.EnsureValidStructure(); revised.EnsureValidStructure();
+        var paragraphs = DiffParagraphList(original.Paragraphs, revised.Paragraphs, author, dateXml, settings);
+        if (revised.HasOrderedBlocks) return HeaderFooter.FromOrderedBlocks(paragraphs);
         var diffed = new HeaderFooter();
-        diffed.Paragraphs.AddRange(DiffParagraphList(original.Paragraphs, revised.Paragraphs, author, dateXml, settings));
+        diffed.Paragraphs.AddRange(paragraphs);
         return diffed;
+
+        // Fine-grained comparison remains supported for plain paragraphs. Tables and explicit
+        // wrapper groups use the existing table clone-through policy, preserving the revised graph.
+        static bool IsComplex(HeaderFooter story) => story.HasOrderedBlocks
+            ? story.OrderedBlocks!.Any(block => block is not Paragraph || block.BlockContentControl is not null || block.BlockCustomXml is not null)
+            : story.Table is not null;
     }
 
     // Compared body runs retain their comment ids. Carry the revised document's comment graph as owned

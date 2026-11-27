@@ -56,23 +56,23 @@ public static class DocumentModelCloner
     public static IReadOnlyList<Block> CloneBlocks(TextDocument source, RevisionClonePolicy revisionPolicy)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
+        var context = new CloneContext(revisionPolicy);
         var clones = new List<Block>(source.Blocks.Count);
         foreach (var block in source.Blocks)
-            clones.Add(CloneBlockCore(block, preserveRevisions));
+            clones.Add(CloneBlockCore(block, context));
         return clones;
     }
 
     public static Block CloneBlock(Block source, RevisionClonePolicy revisionPolicy)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return CloneBlockCore(source, ShouldPreserveRevisions(revisionPolicy));
+        return CloneBlockCore(source, new CloneContext(revisionPolicy));
     }
 
     public static Paragraph CloneParagraph(Paragraph source, RevisionClonePolicy revisionPolicy)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return CloneParagraphCore(source, ShouldPreserveRevisions(revisionPolicy));
+        return CloneParagraphCore(source, new CloneContext(revisionPolicy));
     }
 
     /// <summary>
@@ -89,8 +89,8 @@ public static class DocumentModelCloner
         bool preserveUnselectedText = false)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
-        var clone = CloneParagraphCore(source, preserveRevisions);
+        var context = new CloneContext(revisionPolicy);
+        var clone = CloneParagraphCore(source, context);
         var bookmarkPositions = BookmarkBoundaryMapper.Capture(source);
         clone.Runs.Clear();
 
@@ -108,7 +108,7 @@ public static class DocumentModelCloner
             {
                 if (length == 0 || runEnd <= lo || runStart >= hi)
                 {
-                    clone.Runs.Add(CloneRunWithTextCore(sourceRun, sourceRun.Text, preserveRevisions));
+                    clone.Runs.Add(CloneRunWithTextCore(sourceRun, sourceRun.Text, context));
                     continue;
                 }
 
@@ -119,13 +119,13 @@ public static class DocumentModelCloner
                     clone.Runs.Add(CloneRunWithTextCore(
                         sourceRun,
                         sourceRun.Text[..(selectedStart - runStart)],
-                        preserveRevisions));
+                        context));
                 }
 
                 var selected = CloneRunWithTextCore(
                     sourceRun,
                     sourceRun.Text[(selectedStart - runStart)..(selectedEnd - runStart)],
-                    preserveRevisions);
+                    context);
                 if (selectedFormatting is not null)
                     selected.Formatting = selectedFormatting(sourceRun.Formatting);
                 clone.Runs.Add(selected);
@@ -135,7 +135,7 @@ public static class DocumentModelCloner
                     clone.Runs.Add(CloneRunWithTextCore(
                         sourceRun,
                         sourceRun.Text[(selectedEnd - runStart)..],
-                        preserveRevisions));
+                        context));
                 }
                 continue;
             }
@@ -143,7 +143,7 @@ public static class DocumentModelCloner
             if (length == 0)
             {
                 if (runStart >= lo && (runStart < hi || runStart == hi && hi == source.PlainText.Length))
-                    clone.Runs.Add(CloneRunWithTextCore(sourceRun, sourceRun.Text, preserveRevisions));
+                    clone.Runs.Add(CloneRunWithTextCore(sourceRun, sourceRun.Text, context));
                 continue;
             }
 
@@ -155,7 +155,7 @@ public static class DocumentModelCloner
             var fragment = CloneRunWithTextCore(
                 sourceRun,
                 sourceRun.Text[(overlapStart - runStart)..(overlapEnd - runStart)],
-                preserveRevisions);
+                context);
             if (selectedFormatting is not null)
                 fragment.Formatting = selectedFormatting(sourceRun.Formatting);
             clone.Runs.Add(fragment);
@@ -181,17 +181,17 @@ public static class DocumentModelCloner
     public static Run CloneRun(Run source, RevisionClonePolicy revisionPolicy)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return CloneRunCore(source, ShouldPreserveRevisions(revisionPolicy));
+        return CloneRunCore(source, new CloneContext(revisionPolicy));
     }
 
     /// <summary>Deep-clones a footnote's content paragraphs.</summary>
     public static Footnote CloneFootnote(Footnote source, RevisionClonePolicy revisionPolicy)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
+        var context = new CloneContext(revisionPolicy);
         var clone = new Footnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
         foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, preserveRevisions));
+            clone.Content.Add(CloneParagraphCore(paragraph, context));
         return clone;
     }
 
@@ -199,23 +199,32 @@ public static class DocumentModelCloner
     public static Endnote CloneEndnote(Endnote source, RevisionClonePolicy revisionPolicy)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var preserveRevisions = ShouldPreserveRevisions(revisionPolicy);
+        var context = new CloneContext(revisionPolicy);
         var clone = new Endnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
         foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, preserveRevisions));
+            clone.Content.Add(CloneParagraphCore(paragraph, context));
         return clone;
     }
 
-    /// <summary>Deep-clones a header/footer's table and paragraph aliases, or returns null when <paramref name="source"/> is null.</summary>
+    /// <summary>Deep-clones a header/footer's canonical or legacy graph and paragraph aliases, or returns null when <paramref name="source"/> is null.</summary>
     public static HeaderFooter? CloneHeaderFooter(HeaderFooter? source, RevisionClonePolicy revisionPolicy) =>
-        source is null ? null : CloneHeaderFooter(source, ShouldPreserveRevisions(revisionPolicy));
+        source is null ? null : CloneHeaderFooter(source, new CloneContext(revisionPolicy));
 
     /// <summary>Deep-clones a section's default/even/first header and footer slots.</summary>
     public static SectionHeadersFooters CloneSectionHeadersFooters(SectionHeadersFooters source, RevisionClonePolicy revisionPolicy)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return CloneSectionHeadersFooters(source, ShouldPreserveRevisions(revisionPolicy));
+        return CloneSectionHeadersFooters(source, new CloneContext(revisionPolicy));
     }
+
+    // Explicit operation scope: independent public calls never share rendered/model story objects.
+    internal sealed class CloneContext(RevisionClonePolicy policy)
+    {
+        internal bool PreserveRevisions { get; } = ShouldPreserveRevisions(policy);
+        internal Dictionary<HeaderFooter, HeaderFooter> OrderedStories { get; } = new(ReferenceEqualityComparer.Instance);
+    }
+
+    internal static Block CloneBlock(Block source, CloneContext context) => CloneBlockCore(source, context);
 
     private static bool ShouldPreserveRevisions(RevisionClonePolicy revisionPolicy) => revisionPolicy switch
     {
@@ -224,10 +233,10 @@ public static class DocumentModelCloner
         _ => throw new ArgumentOutOfRangeException(nameof(revisionPolicy), revisionPolicy, null)
     };
 
-    private static Block CloneBlockCore(Block source, bool preserveRevisions) => source switch
+    private static Block CloneBlockCore(Block source, CloneContext context) => source switch
     {
-        Paragraph paragraph => CloneParagraphCore(paragraph, preserveRevisions),
-        Table table => CloneTable(table, preserveRevisions),
+        Paragraph paragraph => CloneParagraphCore(paragraph, context),
+        Table table => CloneTable(table, context),
         AltChunkBlock altChunk => new AltChunkBlock(altChunk.PreservedPartName)
         {
             BlockContentControl = altChunk.BlockContentControl,
@@ -236,7 +245,7 @@ public static class DocumentModelCloner
         _ => source
     };
 
-    private static Paragraph CloneParagraphCore(Paragraph source, bool preserveRevisions)
+    private static Paragraph CloneParagraphCore(Paragraph source, CloneContext context)
     {
         var clone = new Paragraph
         {
@@ -252,29 +261,29 @@ public static class DocumentModelCloner
             Frame = source.Frame,
             LegacyTextBoxFrame = source.LegacyTextBoxFrame,
             SectionBreak = source.SectionBreak is { } section
-                ? CloneSection(section, preserveRevisions)
+                ? CloneSection(section, context)
                 : null,
             PreservedNumbering = source.PreservedNumbering,
-            ParagraphFormatRevision = preserveRevisions ? source.ParagraphFormatRevision : null,
-            MarkRevision = preserveRevisions ? source.MarkRevision : RevisionKind.None,
-            MarkRevisionAuthor = preserveRevisions ? source.MarkRevisionAuthor : null,
-            MarkRevisionDateXml = preserveRevisions ? source.MarkRevisionDateXml : null,
+            ParagraphFormatRevision = context.PreserveRevisions ? source.ParagraphFormatRevision : null,
+            MarkRevision = context.PreserveRevisions ? source.MarkRevision : RevisionKind.None,
+            MarkRevisionAuthor = context.PreserveRevisions ? source.MarkRevisionAuthor : null,
+            MarkRevisionDateXml = context.PreserveRevisions ? source.MarkRevisionDateXml : null,
             // Direct formatting, not a tracked change — copies unconditionally like Formatting above,
-            // regardless of preserveRevisions.
+            // regardless of revision policy.
             MarkFormatting = source.MarkFormatting
         };
         clone.BookmarkNames.AddRange(source.BookmarkNames);
         clone.BookmarkBoundaries.AddRange(source.BookmarkBoundaries);
         foreach (var run in source.Runs)
-            clone.Runs.Add(CloneRunCore(run, preserveRevisions));
+            clone.Runs.Add(CloneRunCore(run, context));
         return clone;
     }
 
-    private static Run CloneRunCore(Run source, bool preserveRevisions) => new(source.Text, source.Formatting)
+    private static Run CloneRunCore(Run source, CloneContext context) => new(source.Text, source.Formatting)
     {
         Image = source.Image?.Clone(),
         Equation = source.Equation?.Clone(),
-        Shape = source.Shape is { } shape ? CloneShape(shape, preserveRevisions) : null,
+        Shape = source.Shape is { } shape ? CloneShape(shape, context) : null,
         WordArt = source.WordArt?.Clone(),
         SmartArt = source.SmartArt is { } smartArt ? SmartArtCommandCopy.Clone(smartArt) : null,
         Chart = source.Chart?.Clone(),
@@ -283,7 +292,7 @@ public static class DocumentModelCloner
         PreservedDrawing = source.PreservedDrawing?.Duplicate(),
         PreservedDrawingPreview = source.PreservedDrawingPreview,
         DrawingGroup = source.DrawingGroup is { } drawingGroup
-            ? CloneDrawingGroup(drawingGroup, preserveRevisions)
+            ? CloneDrawingGroup(drawingGroup, context)
             : null,
         HyperlinkUrl = source.HyperlinkUrl,
         HyperlinkAnchor = source.HyperlinkAnchor,
@@ -299,29 +308,29 @@ public static class DocumentModelCloner
         IsCommentReference = source.IsCommentReference,
         IsPageBreak = source.IsPageBreak,
         IsColumnBreak = source.IsColumnBreak,
-        Revision = preserveRevisions ? source.Revision : RevisionKind.None,
+        Revision = context.PreserveRevisions ? source.Revision : RevisionKind.None,
         Control = source.Control,
         Citation = source.Citation,
         CrossReference = source.CrossReference,
         ComplexField = source.ComplexField,
         StyleId = source.StyleId,
-        RevisionAuthor = preserveRevisions ? source.RevisionAuthor : null,
-        RevisionDateXml = preserveRevisions ? source.RevisionDateXml : null,
-        NestedRevision = preserveRevisions ? source.NestedRevision : null,
-        MoveRevisionId = preserveRevisions ? source.MoveRevisionId : null,
-        FormatRevision = preserveRevisions ? source.FormatRevision : null
+        RevisionAuthor = context.PreserveRevisions ? source.RevisionAuthor : null,
+        RevisionDateXml = context.PreserveRevisions ? source.RevisionDateXml : null,
+        NestedRevision = context.PreserveRevisions ? source.NestedRevision : null,
+        MoveRevisionId = context.PreserveRevisions ? source.MoveRevisionId : null,
+        FormatRevision = context.PreserveRevisions ? source.FormatRevision : null
     };
 
-    private static Run CloneRunWithTextCore(Run source, string text, bool preserveRevisions)
+    private static Run CloneRunWithTextCore(Run source, string text, CloneContext context)
     {
-        var clone = CloneRunCore(source, preserveRevisions);
+        var clone = CloneRunCore(source, context);
         clone.Text = text;
         if (!string.Equals(text, source.Text, StringComparison.Ordinal))
             clone.Ruby = null;
         return clone;
     }
 
-    private static Shape CloneShape(Shape source, bool preserveRevisions)
+    private static Shape CloneShape(Shape source, CloneContext context)
     {
         var clone = new Shape
         {
@@ -349,7 +358,7 @@ public static class DocumentModelCloner
         };
         clone.PresetAdjustments.AddRange(source.PresetAdjustments);
         foreach (var paragraph in source.TextParagraphs)
-            clone.TextParagraphs.Add(CloneParagraphCore(paragraph, preserveRevisions));
+            clone.TextParagraphs.Add(CloneParagraphCore(paragraph, context));
         return clone;
     }
 
@@ -409,7 +418,7 @@ public static class DocumentModelCloner
         return clone;
     }
 
-    private static DrawingGroup CloneDrawingGroup(DrawingGroup source, bool preserveRevisions)
+    private static DrawingGroup CloneDrawingGroup(DrawingGroup source, CloneContext context)
     {
         var clone = new DrawingGroup
         {
@@ -421,23 +430,23 @@ public static class DocumentModelCloner
             FlipV = source.FlipV
         };
         foreach (var child in source.Children)
-            clone.Children.Add(CloneDrawingGroupChild(child, preserveRevisions));
+            clone.Children.Add(CloneDrawingGroupChild(child, context));
         clone.ChildOffsets.AddRange(source.ChildOffsets);
         return clone;
     }
 
-    private static object CloneDrawingGroupChild(object source, bool preserveRevisions) => source switch
+    private static object CloneDrawingGroupChild(object source, CloneContext context) => source switch
     {
         InlineImage image => image.Clone(),
-        Shape shape => CloneShape(shape, preserveRevisions),
+        Shape shape => CloneShape(shape, context),
         Chart chart => chart.Clone(),
         SmartArt smartArt => SmartArtCommandCopy.Clone(smartArt),
         WordArt wordArt => wordArt.Clone(),
-        DrawingGroup drawingGroup => CloneDrawingGroup(drawingGroup, preserveRevisions),
+        DrawingGroup drawingGroup => CloneDrawingGroup(drawingGroup, context),
         _ => source
     };
 
-    private static Table CloneTable(Table source, bool preserveRevisions)
+    private static Table CloneTable(Table source, CloneContext context)
     {
         var clone = new Table
         {
@@ -468,18 +477,18 @@ public static class DocumentModelCloner
                 HeightRule = row.HeightRule,
                 AllowBreakAcrossPages = row.AllowBreakAcrossPages,
                 IsRepeatingHeader = row.IsRepeatingHeader,
-                RowRevision = preserveRevisions ? row.RowRevision : RevisionKind.None,
-                RowRevisionAuthor = preserveRevisions ? row.RowRevisionAuthor : null,
-                RowRevisionDateXml = preserveRevisions ? row.RowRevisionDateXml : null
+                RowRevision = context.PreserveRevisions ? row.RowRevision : RevisionKind.None,
+                RowRevisionAuthor = context.PreserveRevisions ? row.RowRevisionAuthor : null,
+                RowRevisionDateXml = context.PreserveRevisions ? row.RowRevisionDateXml : null
             };
             foreach (var cell in row.Cells)
-                rowClone.Cells.Add(CloneCell(cell, preserveRevisions));
+                rowClone.Cells.Add(CloneCell(cell, context));
             clone.Rows.Add(rowClone);
         }
         return clone;
     }
 
-    private static TableCell CloneCell(TableCell source, bool preserveRevisions)
+    private static TableCell CloneCell(TableCell source, CloneContext context)
     {
         var clone = new TableCell
         {
@@ -495,36 +504,37 @@ public static class DocumentModelCloner
             FitText = source.FitText
         };
         foreach (var paragraph in source.Paragraphs)
-            clone.Paragraphs.Add(CloneParagraphCore(paragraph, preserveRevisions));
+            clone.Paragraphs.Add(CloneParagraphCore(paragraph, context));
         foreach (var nestedTable in source.NestedTables)
-            clone.NestedTables.Add(CloneTable(nestedTable, preserveRevisions));
+            clone.NestedTables.Add(CloneTable(nestedTable, context));
         clone.NestedTableParagraphOffsets.AddRange(source.NestedTableParagraphOffsets);
         return clone;
     }
 
-    private static Section CloneSection(Section source, bool preserveRevisions) =>
+    private static Section CloneSection(Section source, CloneContext context) =>
         new(source.Page.Clone(), source.BreakKind)
         {
-            HeadersFooters = CloneSectionHeadersFooters(source.HeadersFooters, preserveRevisions)
+            HeadersFooters = CloneSectionHeadersFooters(source.HeadersFooters, context)
         };
 
-    private static SectionHeadersFooters CloneSectionHeadersFooters(
-        SectionHeadersFooters source,
-        bool preserveRevisions) => new()
+    private static SectionHeadersFooters CloneSectionHeadersFooters(SectionHeadersFooters source, CloneContext context)
     {
-        Header = CloneHeaderFooter(source.Header, preserveRevisions),
-        Footer = CloneHeaderFooter(source.Footer, preserveRevisions),
-        EvenHeader = CloneHeaderFooter(source.EvenHeader, preserveRevisions),
-        EvenFooter = CloneHeaderFooter(source.EvenFooter, preserveRevisions),
-        FirstHeader = CloneHeaderFooter(source.FirstHeader, preserveRevisions),
-        FirstFooter = CloneHeaderFooter(source.FirstFooter, preserveRevisions)
-    };
+        return new()
+        {
+            Header = CloneHeaderFooter(source.Header, context), Footer = CloneHeaderFooter(source.Footer, context),
+            EvenHeader = CloneHeaderFooter(source.EvenHeader, context), EvenFooter = CloneHeaderFooter(source.EvenFooter, context),
+            FirstHeader = CloneHeaderFooter(source.FirstHeader, context), FirstFooter = CloneHeaderFooter(source.FirstFooter, context)
+        };
+    }
 
-    private static HeaderFooter? CloneHeaderFooter(HeaderFooter? source, bool preserveRevisions)
+    internal static HeaderFooter? CloneHeaderFooter(HeaderFooter? source, CloneContext context)
     {
         if (source is null)
             return null;
 
-        return HeaderFooterCloneGraph.Clone(source, block => CloneBlockCore(block, preserveRevisions));
+        if (source.HasOrderedBlocks && context.OrderedStories.TryGetValue(source, out var existing)) return existing;
+        var clone = HeaderFooterCloneGraph.Clone(source, block => CloneBlockCore(block, context));
+        if (source.HasOrderedBlocks) context.OrderedStories.Add(source, clone);
+        return clone;
     }
 }

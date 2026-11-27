@@ -48,8 +48,8 @@ public static class TrackChanges
 
     private static bool HeaderFooterHasRevisions(HeaderFooter? headerFooter) =>
         headerFooter is not null &&
-        (headerFooter.Paragraphs.Any(ParagraphHasRevisions) ||
-         (headerFooter.Table is { } table && TableHasRevisions(table)));
+        (headerFooter.HasOrderedBlocks ? BlocksHaveRevisions(headerFooter.OrderedBlocks!)
+            : headerFooter.Paragraphs.Any(ParagraphHasRevisions) || (headerFooter.Table is { } table && TableHasRevisions(table)));
 
     /// <summary>
     /// Accept every tracked change: inserted runs/rows/paragraph marks become ordinary content (their
@@ -106,23 +106,31 @@ public static class TrackChanges
     // AcceptAll) silently left those revisions in the saved document while reporting "no revisions".
     private static void Resolve(TextDocument document, bool accept)
     {
+        HeaderFooter.ValidateOrderedDocumentOwnership(document);
         ResolveBlockList(document.Blocks, accept);
+        var orderedStories = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
 
         foreach (var section in document.Sections)
         {
             var headersFooters = section.HeadersFooters;
-            ResolveHeaderFooter(headersFooters.Header, accept);
-            ResolveHeaderFooter(headersFooters.Footer, accept);
-            ResolveHeaderFooter(headersFooters.EvenHeader, accept);
-            ResolveHeaderFooter(headersFooters.EvenFooter, accept);
-            ResolveHeaderFooter(headersFooters.FirstHeader, accept);
-            ResolveHeaderFooter(headersFooters.FirstFooter, accept);
+            ResolveStory(headersFooters.Header);
+            ResolveStory(headersFooters.Footer);
+            ResolveStory(headersFooters.EvenHeader);
+            ResolveStory(headersFooters.EvenFooter);
+            ResolveStory(headersFooters.FirstHeader);
+            ResolveStory(headersFooters.FirstFooter);
         }
 
         foreach (var footnote in document.Footnotes.Values)
             ResolveParagraphContainer(footnote.Content, accept);
         foreach (var endnote in document.Endnotes.Values)
             ResolveParagraphContainer(endnote.Content, accept);
+
+        void ResolveStory(HeaderFooter? story)
+        {
+            if (story is not null && story.HasOrderedBlocks && !orderedStories.Add(story)) return;
+            ResolveHeaderFooter(story, accept);
+        }
     }
 
     // Resolves one header/footer slot. Most headers/footers are plain paragraph content
@@ -137,6 +145,11 @@ public static class TrackChanges
         if (headerFooter is null)
             return;
 
+        if (headerFooter.HasOrderedBlocks)
+        {
+            ResolveOrderedBlocks(headerFooter, headerFooter.OrderedBlocks!, accept);
+            return;
+        }
         if (headerFooter.Table is { } table)
         {
             ResolveTable(table, accept, accept ? RevisionKind.Deleted : RevisionKind.Inserted);
@@ -148,6 +161,68 @@ public static class TrackChanges
         }
 
         ResolveParagraphContainer(headerFooter.Paragraphs, accept);
+    }
+
+    // Ordered stories resolve actual block/cell owners. Flat Paragraphs is an alias projection,
+    // never a mutable paragraph container; a nested table or wrapper boundary blocks a mark join.
+    private static void ResolveOrderedBlocks(HeaderFooter story, IReadOnlyList<Block> blocks, bool accept)
+    {
+        var drop = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
+        foreach (var block in blocks.ToArray())
+        {
+            if (block is Paragraph paragraph)
+            {
+                if (!story.Paragraphs.Contains(paragraph)) continue;
+                ResolveRunsAndFormat(paragraph, accept, drop);
+                if (paragraph.MarkRevision != RevisionKind.None) ResolveOrderedHeaderFooterMark(story, paragraph, accept);
+            }
+            else if (block is Table table)
+            {
+                for (var index = table.Rows.Count - 1; index >= 0; index--)
+                {
+                    var row = table.Rows[index];
+                    if (row.RowRevision == drop)
+                    {
+                        story.PrepareRowsSplice(story.ResolveTable(table), index, 1, Array.Empty<TableRow>()).Apply();
+                        continue;
+                    }
+                    if (row.RowRevision != RevisionKind.None)
+                    {
+                        row.RowRevision = RevisionKind.None; row.RowRevisionAuthor = null; row.RowRevisionDateXml = null;
+                    }
+                    foreach (var cell in row.Cells.ToArray())
+                        ResolveOrderedBlocks(story, story.GetContainerBlocks(story.ResolveCellContainer(cell)), accept);
+                }
+            }
+        }
+    }
+
+    internal static bool ResolveOrderedHeaderFooterMark(HeaderFooter story, Paragraph paragraph, bool accept)
+    {
+        var index = story.Paragraphs.IndexOf(paragraph);
+        if (index < 0 || paragraph.MarkRevision == RevisionKind.None) return false;
+        var address = story.ResolveParagraph(index);
+        var blocks = story.GetContainerBlocks(address.Container);
+        var blockIndex = HeaderFooterStoryStructure.IndexOfReference(blocks, (Block)paragraph);
+        if (paragraph.MarkRevision == (accept ? RevisionKind.Deleted : RevisionKind.Inserted))
+        {
+            if (story.CanSpliceParagraphs(index, 2))
+            {
+                var next = (Paragraph)blocks[blockIndex + 1];
+                story.PrepareParagraphSplice(address, 1, Array.Empty<Paragraph>()).Apply();
+                next.Runs.InsertRange(0, paragraph.Runs);
+                return true;
+            }
+            // Keep the final cell paragraph even when a preceding table is the only other block.
+            if (IsEmptyUnanchoredParagraph(paragraph) && blocks.Count > 1
+                && (address.Container.Cell is null || blockIndex < blocks.Count - 1))
+            {
+                story.PrepareParagraphSplice(address, 1, Array.Empty<Paragraph>()).Apply();
+                return true;
+            }
+        }
+        ClearMarkRevision(paragraph);
+        return true;
     }
 
     // Walk a body's block list (top-level document blocks). Tables are resolved row-by-row (rows may be
