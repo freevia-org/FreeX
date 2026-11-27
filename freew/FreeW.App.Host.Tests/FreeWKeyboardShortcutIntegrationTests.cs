@@ -43,12 +43,17 @@ public sealed class FreeWKeyboardShortcutIntegrationTests
     {
         ReusableFreeWMainWindowSession.Run(window =>
         {
+            // Print Layout uses page editors and detaches the continuous model editor. This test
+            // routes from the continuous editing surface, so attach it by selecting Draft first.
+            window.SetViewModeForTests(FreeW.App.Presentation.DocumentView.DocumentViewMode.Draft);
             var editor = window.BodyEditorForTests;
             var document = TextDocument.CreateEmpty();
             ((Paragraph)document.Blocks[0]).Runs.Add(new Run("selected text"));
             editor.LoadModel(document);
             editor.Focus();
             editor.SelectAll();
+            Window.GetWindow(editor).Should().BeSameAs(window);
+            editor.IsVisible.Should().BeTrue();
             var selected = editor.Selection.Text;
             var before = editor.Model.PlainText;
             var binding = window.InputBindings.OfType<KeyBinding>()
