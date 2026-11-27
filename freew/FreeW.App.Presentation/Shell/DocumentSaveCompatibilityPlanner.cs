@@ -497,7 +497,7 @@ public static class DocumentSaveCompatibilityPlanner
             var hasTables = document.Blocks.OfType<Table>().Any();
             var hasDrawings = false;
             var hasContentControls = document.Blocks.Any(block => block.BlockContentControl is not null);
-            var hasHeadersFooters = document.Sections.Any(section => !section.HeadersFooters.IsEmpty);
+            var hasHeadersFooters = document.Sections.Any(section => section.HeadersFooters.HasContent);
             var hasRichFormatting =
                 !document.MultiLevelList.NumberFormats.SequenceEqual(MultiLevelListFormat.DecimalNumberFormats);
 

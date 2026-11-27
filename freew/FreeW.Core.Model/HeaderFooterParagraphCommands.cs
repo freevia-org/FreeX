@@ -11,7 +11,7 @@ public sealed class EnsureHeaderFooterCommand(bool isFooter) : IDocumentCommand
     public void Apply(IDocumentCommandContext context)
     {
         _previous = isFooter ? context.Document.Footer : context.Document.Header;
-        if (_previous is { IsEmpty: false })
+        if (_previous is { HasContent: true })
             return;
 
         var region = new HeaderFooter();

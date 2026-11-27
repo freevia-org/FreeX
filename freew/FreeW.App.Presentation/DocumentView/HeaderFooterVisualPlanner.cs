@@ -268,7 +268,7 @@ public static class HeaderFooterVisualPlanner
         HeaderFooterPageSectionPlan pageSection,
         PageNumberDisplayPlan? displayPlan)
     {
-        if (slot is null || slot.IsEmpty)
+        if (slot is null || !slot.HasContent)
             return;
 
         var sectionOrdinal = pageSection.SectionIndex + 1;

@@ -817,7 +817,7 @@ public static partial class DocxWriter
                 // precisely to STOP inheriting an earlier section's content ("Link to Previous" off). Without
                 // its own reference Word (and our reader) would treat the section as linked again.
                 var keepsSectionUnlinked = content is not null && linkRequiredSlots.Contains(content);
-                if ((content is null || content.IsEmpty) && !hasWatermark && !keepsSectionUnlinked)
+                if ((content is null || !content.HasContent) && !hasWatermark && !keepsSectionUnlinked)
                     return;
                 content ??= new HeaderFooter();
                 int index;
@@ -954,7 +954,7 @@ public static partial class DocxWriter
                     continue;
                 }
 
-                if (content.IsEmpty)
+                if (!content.HasContent)
                 {
                     if (inheritsVisibleContent)
                         result.Add(content);

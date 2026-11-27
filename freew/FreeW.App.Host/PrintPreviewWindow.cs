@@ -670,7 +670,7 @@ internal static class PrintLayout
         HeaderFooter? header,
         HeaderFooter? footer)
     {
-        if (header is not { IsEmpty: false } && footer is not { IsEmpty: false })
+        if (header is not { HasContent: true } && footer is not { HasContent: true })
             return (0, 0);
 
         var (topDip, bottomDip) = HeaderFooterBandRenderer.ResolveBodyInsetsDip(
@@ -906,7 +906,7 @@ internal static class PrintLayout
 
     private static bool NeedsSectionAwareRendering(TextDocument document) =>
         document.Sections.Any(section =>
-            !section.HeadersFooters.IsEmpty
+            section.HeadersFooters.HasContent
             || PageGeometryDiffers(section.Page, document.Page)
             || LineNumberingDiffers(section.Page, document.Page));
 
@@ -1164,7 +1164,7 @@ internal sealed class HeaderFooterPaginator(
         // PrintLayout.ResolveFloatingObjectsByPage for how each one's real target page is resolved.
         var pageFloatingObjects = floatingObjectsByPage?.GetValueOrDefault(pageNumber);
         var hasFloatingObjects = pageFloatingObjects is { Count: > 0 };
-        if (model.FinalSectionHeadersFooters.IsEmpty
+        if (!model.FinalSectionHeadersFooters.HasContent
             && !hasWatermark && !hasBorder && !hasLineNumbers && !hasColumnRule && !hasNotesAtFoot
             && !hasBalloons && !hasChangeBars && !hasFloatingObjects)
             return basePage;
@@ -2154,7 +2154,7 @@ internal sealed class HeaderFooterPaginator(
             page,
             FreeW.App.Presentation.Ribbon.HeaderFooterPagePlanner.UsesDifferentOddEvenPages(model));
 
-        if (slots.Header is { IsEmpty: false } header)
+        if (slots.Header is { HasContent: true } header)
         {
             var metrics = ResolveBandMetrics(header, isHeader: true, contentWidth, maxHeight);
             var origin = new Point(marginLeft, HeaderFooterBandRenderer.HeaderDistanceDip(page));
@@ -2165,7 +2165,7 @@ internal sealed class HeaderFooterPaginator(
             }
         }
 
-        if (slots.Footer is { IsEmpty: false } footer)
+        if (slots.Footer is { HasContent: true } footer)
         {
             var metrics = ResolveBandMetrics(footer, isHeader: false, contentWidth, maxHeight);
             var top = size.Height - HeaderFooterBandRenderer.FooterDistanceDip(page) - metrics.HeightDip;

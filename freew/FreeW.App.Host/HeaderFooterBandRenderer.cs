@@ -110,14 +110,14 @@ internal static class HeaderFooterBandRenderer
         var maxHeight = MaxBandHeightDip(page);
         var top = 0.0;
         var bottom = 0.0;
-        if (header is not null && (!header.IsEmpty || (includeEmptyParagraphs && HasLayoutContent(header)))
+        if (header is not null && (header.HasContent || (includeEmptyParagraphs && HasLayoutContent(header)))
             && page.MarginTopPt >= 0)
         {
             var height = Measure(model, header, isHeader: true, contentWidthDip, maxHeight, includeEmptyParagraphs).HeightDip;
             top = Math.Max(0, HeaderDistanceDip(page) + height - marginTop);
         }
 
-        if (footer is { IsEmpty: false } && page.MarginBottomPt >= 0)
+        if (footer is { HasContent: true } && page.MarginBottomPt >= 0)
         {
             var height = Measure(model, footer, isHeader: false, contentWidthDip, maxHeight).HeightDip;
             bottom = Math.Max(0, FooterDistanceDip(page) + height - marginBottom);
@@ -145,7 +145,7 @@ internal static class HeaderFooterBandRenderer
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(slot);
         if (widthDip <= 0 || maxHeightDip <= 0
-            || (slot.IsEmpty && !(includeEmptyParagraphs && HasLayoutContent(slot))))
+            || (!slot.HasContent && !(includeEmptyParagraphs && HasLayoutContent(slot))))
             return new HeaderFooterBandMetrics(0, []);
 
         var context = new HeaderFooterBandContext(1, null, 1);
@@ -197,7 +197,7 @@ internal static class HeaderFooterBandRenderer
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(slot);
         ArgumentNullException.ThrowIfNull(metrics);
-        if (widthDip <= 0 || maxHeightDip <= 0 || slot.IsEmpty)
+        if (widthDip <= 0 || maxHeightDip <= 0 || !slot.HasContent)
             return null;
 
         var band = new BandVisual();
@@ -266,7 +266,7 @@ internal static class HeaderFooterBandRenderer
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(page);
-        if (slot is null || slot.IsEmpty || !HasAnchoredObjects(slot))
+        if (slot is null || !slot.HasContent || !HasAnchoredObjects(slot))
             return null;
 
         var (contentWidth, _) = PageLayout.ContentAreaDip(page);

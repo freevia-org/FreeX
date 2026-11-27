@@ -822,7 +822,7 @@ static void RenderDocumentComposite(
             {
                 // Recover the HeaderFooter slot from the box's owning section (handles per-section HF).
                 var hfSlot = ResolveHfSlotByName(ownerHf, hSlotName);
-                if (hfSlot is not null && !hfSlot.IsEmpty)
+                if (hfSlot is not null && hfSlot.HasContent)
                 {
                     var hfPage = RenderHfSlot(hfSlot, doc, printableWidthDip, headerH, i + 1, box.PageNumberText, actualPageCount, isHeader: true);
                     if (hfPage is not null)
@@ -848,7 +848,7 @@ static void RenderDocumentComposite(
             if (box.FooterSubEditor is not null && box.FooterSlotName is { } fSlotName)
             {
                 var fSlot = ResolveHfSlotByName(ownerHf, fSlotName);
-                if (fSlot is not null && !fSlot.IsEmpty)
+                if (fSlot is not null && fSlot.HasContent)
                 {
                     var hfPage = RenderHfSlot(fSlot, doc, printableWidthDip, footerH, i + 1, box.PageNumberText, actualPageCount, isHeader: false);
                     if (hfPage is not null)
@@ -935,7 +935,7 @@ static void RenderDocumentComposite(
                 : Math.Max(0, headerDistance - 1);
             var footerTop = FooterTopDip(thisPixH, footerDistance, footerH);
 
-            if (slots.Header is { IsEmpty: false } headerSlot)
+            if (slots.Header is { HasContent: true } headerSlot)
             {
                 var hfPage = RenderHfSlot(headerSlot, doc, printableWidthDip, headerH, i + 1, (i + 1).ToString(CultureInfo.InvariantCulture), actualPageCount, isHeader: true);
                 if (hfPage is not null)
@@ -957,7 +957,7 @@ static void RenderDocumentComposite(
                 }
             }
 
-            if (slots.Footer is { IsEmpty: false } footerSlot)
+            if (slots.Footer is { HasContent: true } footerSlot)
             {
                 var hfPage = RenderHfSlot(footerSlot, doc, printableWidthDip, footerH, i + 1, (i + 1).ToString(CultureInfo.InvariantCulture), actualPageCount, isHeader: false);
                 if (hfPage is not null)
@@ -1817,19 +1817,19 @@ static (string Name, HeaderFooter Value)? ResolveSoftwareHeaderFooterSlot(TextDo
     if (pageNumber == 1 && doc.Page.DifferentFirstPage)
     {
         var first = header ? hf.FirstHeader : hf.FirstFooter;
-        if (first is not null && !first.IsEmpty)
+        if (first is not null && first.HasContent)
             return (header ? "first-header" : "first-footer", first);
     }
 
     if (doc.Page.DifferentOddEvenPages && pageNumber % 2 == 0)
     {
         var even = header ? hf.EvenHeader : hf.EvenFooter;
-        if (even is not null && !even.IsEmpty)
+        if (even is not null && even.HasContent)
             return (header ? "even-header" : "even-footer", even);
     }
 
     var normal = header ? hf.Header : hf.Footer;
-    if (normal is not null && !normal.IsEmpty)
+    if (normal is not null && normal.HasContent)
         return (header ? "header" : "footer", normal);
 
     return null;
