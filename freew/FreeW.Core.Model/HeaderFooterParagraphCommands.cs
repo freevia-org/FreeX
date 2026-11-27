@@ -108,11 +108,13 @@ public sealed class EditHeaderFooterParagraphCommand(
         {
             if (story is null || !story.HasOrderedBlocks || !story.TryGetFlatIndex(_orderedAddress, out _))
                 throw new HeaderFooterIntegrityException("StaleAddress", "The original edit target no longer belongs to this slot.");
+            HeaderFooter.ValidateOrderedDocumentOwnership(context.Document);
             paragraph = _orderedAddress.Paragraph;
             return true;
         }
         if (story is { HasOrderedBlocks: true })
         {
+            HeaderFooter.ValidateOrderedDocumentOwnership(context.Document);
             _orderedAddress = story.ResolveParagraph(paragraphIndex);
             paragraph = _orderedAddress.Paragraph;
             return true;
