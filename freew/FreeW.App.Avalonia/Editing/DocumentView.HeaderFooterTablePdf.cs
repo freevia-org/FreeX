@@ -42,6 +42,11 @@ public sealed partial class DocumentView
             PdfDrawOp stroke = new PdfPath(contours, null, ParseColor(edge.ColorHex), width, dash);
             operations.Add(edge.StrokeOpacity < 1 ? new PdfOpacityGroup(edge.StrokeOpacity, [stroke]) : stroke);
         }
+        if (surface.Clip is { } clip)
+        {
+            var clipped = HeaderFooterPdfBounds(clip, surface.PageIndex, pageHeightPt);
+            return [new PdfClipGroup(clipped.X, clipped.Y, clipped.Width, clipped.Height, operations)];
+        }
         return operations;
     }
 

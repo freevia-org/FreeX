@@ -44,8 +44,13 @@ public sealed partial class DocumentView
             // Changed observers may initiate another gesture. The source scope closes
             // before it publishes, so reentrant edits must start their own scope too.
             _textGestureActive = false;
-            scope.Commit(label, command => StateRestoringDocumentCommand<TextCaretState>.FromApplied(
-                command, before, after, RestoreTextCaretState, estimatedStateBytes: 304));
+            scope.Commit(label, command =>
+            {
+                IDocumentCommand history = StateRestoringDocumentCommand<TextCaretState>.FromApplied(
+                    command, before, after, RestoreTextCaretState, estimatedStateBytes: 304);
+                return before.HeaderFooterCaret is { } headerFooter && headerFooter.Target.SourceAddress is not null
+                    ? new OrderedHeaderFooterHistoryGuard(history) : history;
+            });
             return result;
         }
         catch (Exception exception)

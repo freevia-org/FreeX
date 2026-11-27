@@ -12,7 +12,7 @@ namespace FreeW.App.Avalonia.Editing;
 public sealed partial class DocumentView
 {
     private sealed record HfTableSurface(Rect Bounds, DocumentTableCellEffectiveFillPlan Fill,
-        TableCellBorderVisualPlan Borders, int PageIndex);
+        TableCellBorderVisualPlan Borders, int PageIndex, Rect? Clip = null);
 
     private readonly List<HfTableSurface> _headerFooterTableSurfaces = [];
     private readonly Dictionary<HfRenderItem, Rect> _headerFooterTableClips = [];
@@ -90,7 +90,7 @@ public sealed partial class DocumentView
         public void Dispose() => Layout.Dispose();
     }
 
-    private HfTableParagraphLayout BuildHeaderFooterTableParagraphLayout(Paragraph paragraph, double width, bool wrap, bool tableBold)
+    private HfTableParagraphLayout BuildHeaderFooterTableParagraphLayout(Paragraph paragraph, double width, bool wrap, bool tableBold, RunFormatting? emptyFormatting = null)
     {
         var spans = new List<(int Start, int End, TextRunProperties Properties)>();
         var offset = 0;
@@ -100,7 +100,7 @@ public sealed partial class DocumentView
             offset += run.Text.Length;
         }
         var defaults = spans.Count > 0 ? spans[0].Properties
-            : HeaderFooterRunProperties(ResolveRunFmt(RunFormatting.Default, paragraph, null));
+            : HeaderFooterRunProperties(ResolveRunFmt(emptyFormatting ?? RunFormatting.Default, paragraph, null));
         var formatting = ResolveParagraphFmt(paragraph);
         var properties = new GenericTextParagraphProperties(defaults,
             textAlignment: formatting.Alignment switch
@@ -112,7 +112,7 @@ public sealed partial class DocumentView
         var layout = new TextLayout(new HeaderFooterTextSource(paragraph.PlainText, spans), properties,
             maxWidth: Math.Max(1, width));
         var fallback = paragraph.Runs.Count > 0 ? ResolveHeaderFooterTableRunFmt(paragraph.Runs[0], paragraph, tableBold)
-            : ResolveRunFmt(RunFormatting.Default, paragraph, null);
+            : ResolveRunFmt(emptyFormatting ?? RunFormatting.Default, paragraph, null);
         return PositionHeaderFooterTableLines(layout, paragraph, paragraph.PlainText, formatting, fallback,
             AlignmentOffset(formatting.Alignment, width, 0, isLast: true), tableBold);
     }
@@ -175,26 +175,41 @@ public sealed partial class DocumentView
         var savedLeft = _contentLeft;
         var preliminary = HeaderFooterTableLayoutPlanner.Build(table, totalWidth, _doc.UsesLegacyCompatibilityLayout);
         var measurements = new List<HeaderFooterTableCellMeasurement>();
-        var ranges = new Dictionary<(int Row, int Cell), (int First, int End)>();
+        var ranges = new Dictionary<(int Row, int Cell), (int First, int End, int SurfaceFirst, int SurfaceEnd)>();
+        var surfaceStart = _headerFooterTableSurfaces.Count;
         try
         {
             foreach (var cell in preliminary.Cells)
             {
                 _contentLeft = savedLeft + cell.ContentBounds.XDip;
                 var first = _headerFooterItems.Count;
+                var firstSurface = _headerFooterTableSurfaces.Count;
                 var y = 0d;
-                for (var paragraphIndex = 0; paragraphIndex < cell.SourceCell.Paragraphs.Count; paragraphIndex++)
+                var blocks = story.HasOrderedBlocks
+                    ? story.GetContainerBlocks(story.ResolveCellContainer(cell.SourceCell))
+                    : cell.SourceCell.Paragraphs.Cast<Block>().ToArray();
+                foreach (var block in blocks)
                 {
-                    var paragraph = cell.SourceCell.Paragraphs[paragraphIndex];
+                    if (block is Table nested)
+                    {
+                        y = EmitHfTable(story, nested, y, cell.ContentBounds.WidthDip, pageNumberText,
+                            pageCount, targetFactory, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount);
+                        continue;
+                    }
+                    var paragraph = (Paragraph)block;
+                    var paragraphIndex = cell.SourceCell.Paragraphs.IndexOf(paragraph);
                     var pf = ResolveParagraphFmt(paragraph);
                     y += Math.Max(0, pf.SpaceBeforePt) * PxPerPoint;
-                    var flatIndex = HeaderFooterTableParagraphMap.ResolveParagraphIndex(story,
-                        new HeaderFooterTableParagraphAddress(cell.RowIndex, cell.CellIndex, paragraphIndex));
+                    var flatIndex = story.HasOrderedBlocks ? story.Paragraphs.IndexOf(paragraph)
+                        : HeaderFooterTableParagraphMap.ResolveParagraphIndex(story,
+                            new HeaderFooterTableParagraphAddress(cell.RowIndex, cell.CellIndex, paragraphIndex));
                     var target = targetFactory is not null && flatIndex >= 0 ? targetFactory(flatIndex) : null;
                     var casePlan = paragraph.Runs.Any(run => run.Text.Contains('\t')) ? null
                         : BuildHeaderFooterCasePlan(paragraph, cell.Fill.EffectiveBold,
                             CaseFieldContext(pageNumberText, pageCount, sectionOrdinal, sectionPageCount));
-                    if (casePlan is not null)
+                    if (story.HasOrderedBlocks && paragraph.Runs.Count == 0)
+                        y = EmitOrderedHeaderFooterBlank(paragraph, y, cell.ContentBounds.WidthDip, target, slot, cell.Fill.EffectiveBold);
+                    else if (casePlan is not null)
                     {
                         var layout = CaseLayout(casePlan, 0, casePlan.Projection.VisualText.Length,
                             cell.ContentBounds.WidthDip, cell.SourceCell.WrapText, pf.Alignment, pf);
@@ -258,24 +273,40 @@ public sealed partial class DocumentView
                     }
                     y += Math.Max(0, pf.SpaceAfterPt) * PxPerPoint;
                 }
-                ranges.Add((cell.RowIndex, cell.CellIndex), (first, _headerFooterItems.Count));
+                ranges.Add((cell.RowIndex, cell.CellIndex), (first, _headerFooterItems.Count, firstSurface, _headerFooterTableSurfaces.Count));
                 measurements.Add(new(cell.RowIndex, cell.CellIndex, y));
             }
 
             var plan = HeaderFooterTableLayoutPlanner.Build(table, totalWidth, _doc.UsesLegacyCompatibilityLayout, measurements);
+            var surfaces = new List<HfTableSurface>();
             foreach (var cell in plan.Cells)
             {
                 var bounds = new Rect(savedLeft + cell.Bounds.XDip, startY + cell.Bounds.YDip,
                     cell.Bounds.WidthDip, cell.Bounds.HeightDip);
-                _headerFooterTableSurfaces.Add(new(bounds, cell.Fill, cell.Borders, pageNumber - 1));
+                surfaces.Add(new(bounds, cell.Fill, cell.Borders, pageNumber - 1));
                 var range = ranges[(cell.RowIndex, cell.CellIndex)];
                 for (var index = range.First; index < range.End; index++)
                 {
                     var item = _headerFooterItems[index];
-                    item.Y += startY + cell.ContentBounds.YDip + cell.ContentOffsetDip;
-                    _headerFooterTableClips.Add(item, bounds);
+                    var dy = startY + cell.ContentBounds.YDip + cell.ContentOffsetDip;
+                    item.Y += dy;
+                    _headerFooterTableClips[item] = _headerFooterTableClips.TryGetValue(item, out var clip)
+                        ? clip.Translate(new Vector(0, dy)).Intersect(bounds) : bounds;
+                }
+                for (var index = range.SurfaceFirst; index < range.SurfaceEnd; index++)
+                {
+                    var surface = _headerFooterTableSurfaces[index];
+                    _headerFooterTableSurfaces[index] = surface with
+                    {
+                        Bounds = surface.Bounds.Translate(new Vector(0, startY + cell.ContentBounds.YDip + cell.ContentOffsetDip)),
+                        Clip = surface.Clip is { } clip
+                            ? clip.Translate(new Vector(0, startY + cell.ContentBounds.YDip + cell.ContentOffsetDip)).Intersect(bounds)
+                            : bounds,
+                    };
                 }
             }
+            // Parent fills paint before the recursively emitted nested surfaces.
+            _headerFooterTableSurfaces.InsertRange(surfaceStart, surfaces);
             return startY + plan.HeightDip;
         }
         finally
@@ -289,7 +320,7 @@ public sealed partial class DocumentView
         for (var index = firstSurface; index < _headerFooterTableSurfaces.Count; index++)
         {
             var item = _headerFooterTableSurfaces[index];
-            _headerFooterTableSurfaces[index] = item with { Bounds = item.Bounds.Translate(new Vector(0, dy)) };
+            _headerFooterTableSurfaces[index] = item with { Bounds = item.Bounds.Translate(new Vector(0, dy)), Clip = item.Clip?.Translate(new Vector(0, dy)) };
         }
         foreach (var item in _headerFooterItems.Skip(firstItem))
             if (_headerFooterTableClips.TryGetValue(item, out var clip))
@@ -306,7 +337,7 @@ public sealed partial class DocumentView
         for (var index = 0; index < _headerFooterTableSurfaces.Count; index++)
         {
             var item = _headerFooterTableSurfaces[index];
-            _headerFooterTableSurfaces[index] = item with { Bounds = Move(item.Bounds) };
+            _headerFooterTableSurfaces[index] = item with { Bounds = Move(item.Bounds), Clip = item.Clip is { } clip ? Move(clip) : null };
         }
         foreach (var item in _headerFooterTableClips.Keys.ToArray())
             _headerFooterTableClips[item] = Move(_headerFooterTableClips[item]);
@@ -316,6 +347,7 @@ public sealed partial class DocumentView
     {
         foreach (var surface in _headerFooterTableSurfaces)
         {
+            using var clip = surface.Clip is { } bounds ? context.PushClip(bounds) : (IDisposable?)null;
             if (surface.Fill.EffectiveFillHex is { Length: > 0 } fill)
                 context.FillRectangle(BrushFor(fill), surface.Bounds);
             DrawCellBorderEdges(context, surface.Bounds, surface.Borders);

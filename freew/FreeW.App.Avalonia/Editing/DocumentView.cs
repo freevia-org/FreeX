@@ -1499,7 +1499,7 @@ public sealed partial class DocumentView : Control
         if (_hfCaret is not { } caret || ResolveHfStore(caret.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
             return;
-        var target = caret.Target with { ParaIdx = Math.Clamp(paraIdx, 0, story.Paragraphs.Count - 1) };
+        var target = HfTargetAt(caret.Target, Math.Clamp(paraIdx, 0, story.Paragraphs.Count - 1));
         PlaceCaretInHeaderFooter(target, offset);
         Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
         InvalidateVisual();
@@ -1511,6 +1511,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void PlaceCaretInHeaderFooter(HfTarget target, int offset, bool extendSelection = false)
     {
+        target = target.SourceAddress is null ? HfTargetAt(target, target.ParaIdx) : ResolveOrderedHfTarget(target);
         FinishShapeTextSelectionDrag(releasePointerCapture: true);
         _shapeCaret = null;
         _shapeSelectionAnchor = null;
@@ -1620,6 +1621,7 @@ public sealed partial class DocumentView : Control
 
     private HeaderFooterTextRange? NormalizedHfSelection()
     {
+        ResolveOrderedHfSelectionOwners();
         if (_hfCaret is not { } caret
             || _hfSelectionAnchor is not { } anchor
             || !SameHfStory(caret.Target, anchor.Target)
@@ -1840,7 +1842,7 @@ public sealed partial class DocumentView : Control
         if (GetHfParagraph(target) is not { } paragraph)
             return true;
 
-        if (ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
+        if (HfBlockOwnerIsLocked(target, paragraph))
             return false;
 
         if (StoryParagraphRunEditPlanner.TypingRun(paragraph, offset, string.Empty).Control is not { } control)
@@ -1862,7 +1864,7 @@ public sealed partial class DocumentView : Control
         if (GetHfParagraph(target) is not { } paragraph)
             return true;
 
-        if (ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
+        if (HfBlockOwnerIsLocked(target, paragraph))
             return false;
 
         var lo = Math.Min(from, to);
@@ -1968,7 +1970,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
-        var target = hc.Target;
+        var target = ResolveOrderedHfTarget(hc.Target);
         var offset = hc.Offset;
         if (offset <= 0)
         {
@@ -1977,17 +1979,15 @@ public sealed partial class DocumentView : Control
                 || HeaderFooterDialogPlanner.GetSlot(previousStore, target.Slot) is not { } previousStory)
                 return;
             var previousParagraphIndex = target.ParaIdx - 1;
-            if (previousStory.Table is not null
-                && !HeaderFooterTableParagraphMap.AreInSameCell(
-                    previousStory,
-                    previousParagraphIndex,
-                    target.ParaIdx))
+            if (previousStory.HasOrderedBlocks ? !previousStory.CanSpliceParagraphs(previousParagraphIndex, 2)
+                : previousStory.Table is not null && !HeaderFooterTableParagraphMap.AreInSameCell(
+                    previousStory, previousParagraphIndex, target.ParaIdx))
             {
                 return;
             }
             var previousAnchor = _hfSelectionAnchor;
             _hfSelectionAnchor = (
-                target with { ParaIdx = previousParagraphIndex },
+                HfTargetAt(target, previousParagraphIndex),
                 previousStory.Paragraphs[previousParagraphIndex].PlainText.Length);
             if (!TryDeleteHfSelection())
                 _hfSelectionAnchor = previousAnchor;
@@ -2006,7 +2006,7 @@ public sealed partial class DocumentView : Control
             TryDeleteHfSelection();
             return;
         }
-        var target = hc.Target;
+        var target = ResolveOrderedHfTarget(hc.Target);
         var offset = hc.Offset;
         HfDeleteAdjacentRunText(target, offset, backward: false);
     }
@@ -2033,32 +2033,55 @@ public sealed partial class DocumentView : Control
         }
         if (_hfCaret is not { } activeCaret)
             return;
-        var target = activeCaret.Target;
+        var target = ResolveOrderedHfTarget(activeCaret.Target);
         var offset = activeCaret.Offset;
         var store = ResolveHfStore(target);
         var hf = store is null ? null : HeaderFooterDialogPlanner.GetSlot(store, target.Slot);
         if (hf is null || target.ParaIdx < 0 || target.ParaIdx >= hf.Paragraphs.Count)
             return;
-        var para = hf.Paragraphs[target.ParaIdx];
-        var atoms = HfAtoms(para);
-        var (idx, _) = HfAtomIndexForOffset(atoms, offset);
-
-        MaterializeEmptyHeaderFooterStory(target);
-        _bus.Execute(new FreeW.Core.Model.SpliceHeaderFooterParagraphsCommand(
-            target.SectionIndex,
-            target.UseFinalSectionStore,
-            HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot),
-            target.ParaIdx,
-            () =>
+        if (!HfEditIsAllowed(target, offset, offset))
+        {
+            if (ownsUndoGroup) _bus.RollbackUndoGroup();
+            return;
+        }
+        if (hf.HasOrderedBlocks)
+        {
+            var split = StoryParagraphRunEditPlanner.PlanSplit(hf.Paragraphs[target.ParaIdx], offset);
+            if (split is null)
             {
-                var src = hf.Paragraphs[target.ParaIdx];
-                var srcAtoms = HfAtoms(src);
-                var first = new Paragraph { Formatting = src.Formatting, StyleId = src.StyleId };
-                HfSetAtoms(first, srcAtoms.Take(idx).ToList());
-                var second = new Paragraph { Formatting = src.Formatting };
-                HfSetAtoms(second, srcAtoms.Skip(idx).ToList());
-                return [first, second];
-            }));
+                if (ownsUndoGroup) _bus.RollbackUndoGroup();
+                return;
+            }
+            MaterializeEmptyHeaderFooterStory(target);
+            var actual = HeaderFooterDialogPlanner.GetSlot(ResolveHfStore(target)!, target.Slot)!;
+            var address = actual.ResolveParagraph(target.ParaIdx);
+            _bus.Execute(new FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand(
+                target.SectionIndex, target.UseFinalSectionStore, HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot),
+                target.ParaIdx, 1, () => split, address));
+        }
+        else
+        {
+            var para = hf.Paragraphs[target.ParaIdx];
+            var atoms = HfAtoms(para);
+            var (idx, _) = HfAtomIndexForOffset(atoms, offset);
+
+            MaterializeEmptyHeaderFooterStory(target);
+            _bus.Execute(new FreeW.Core.Model.SpliceHeaderFooterParagraphsCommand(
+                target.SectionIndex,
+                target.UseFinalSectionStore,
+                HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot),
+                target.ParaIdx,
+                () =>
+                {
+                    var src = hf.Paragraphs[target.ParaIdx];
+                    var srcAtoms = HfAtoms(src);
+                    var first = new Paragraph { Formatting = src.Formatting, StyleId = src.StyleId };
+                    HfSetAtoms(first, srcAtoms.Take(idx).ToList());
+                    var second = new Paragraph { Formatting = src.Formatting };
+                    HfSetAtoms(second, srcAtoms.Skip(idx).ToList());
+                    return [first, second];
+                }));
+        }
 
         _hfCaret = (target with { ParaIdx = target.ParaIdx + 1 }, 0);
         _hfSelectionAnchor = null;
@@ -2094,12 +2117,22 @@ public sealed partial class DocumentView : Control
             var to = index == selection.End.ParagraphIndex
                 ? selection.End.Offset
                 : story.Paragraphs[index].PlainText.Length;
-            if (!HfEditIsAllowed(caret.Target with { ParaIdx = index }, from, to))
+            if (!HfEditIsAllowed(HfTargetAt(caret.Target, index), from, to))
                 return false;
         }
 
         HeaderFooterTextPosition nextCaret;
-        if (story.Table is not null)
+        if (story.HasOrderedBlocks)
+        {
+            var plan = HeaderFooterTableTextPlanner.PlanDelete(story, selection);
+            if (plan is null) return false;
+            var command = FreeW.App.Presentation.DocumentView.SpliceHeaderFooterParagraphsCommand.ForOrderedDeletePlan(
+                caret.Target.SectionIndex, caret.Target.UseFinalSectionStore, caret.Target.Slot, plan);
+            _bus.Execute(command);
+            if (command.ResultCaret is not { } result) return false;
+            nextCaret = result;
+        }
+        else if (story.Table is not null)
         {
             var tablePlan = HeaderFooterTableTextPlanner.PlanDelete(story, selection);
             if (tablePlan is null)
@@ -2138,7 +2171,7 @@ public sealed partial class DocumentView : Control
         }
 
         _hfCaret = (
-            caret.Target with { ParaIdx = nextCaret.ParagraphIndex },
+            HfTargetAt(caret.Target, nextCaret.ParagraphIndex),
             nextCaret.Offset);
         _hfSelectionAnchor = null;
         var width = _laidOutWidth > 0 ? _laidOutWidth : FallbackWidth;
@@ -2174,7 +2207,7 @@ public sealed partial class DocumentView : Control
                 delta);
         }
 
-        _hfCaret = (hc.Target with { ParaIdx = position.ParagraphIndex }, position.Offset);
+        _hfCaret = (HfTargetAt(hc.Target, position.ParagraphIndex), position.Offset);
         if (!extendSelection)
             _hfSelectionAnchor = null;
         InvalidateVisual();
@@ -2196,7 +2229,7 @@ public sealed partial class DocumentView : Control
             story,
             new HeaderFooterTextPosition(hc.Target.ParaIdx, hc.Offset),
             toStart);
-        _hfCaret = (hc.Target with { ParaIdx = position.ParagraphIndex }, position.Offset);
+        _hfCaret = (HfTargetAt(hc.Target, position.ParagraphIndex), position.Offset);
         InvalidateVisual();
         CaretMoved?.Invoke();
     }
@@ -2216,7 +2249,7 @@ public sealed partial class DocumentView : Control
             story,
             new HeaderFooterTextPosition(hc.Target.ParaIdx, hc.Offset),
             paragraphDelta);
-        _hfCaret = (hc.Target with { ParaIdx = position.ParagraphIndex }, position.Offset);
+        _hfCaret = (HfTargetAt(hc.Target, position.ParagraphIndex), position.Offset);
         InvalidateVisual();
         CaretMoved?.Invoke();
     }
@@ -2229,9 +2262,9 @@ public sealed partial class DocumentView : Control
             return;
 
         var lastParagraphIndex = story.Paragraphs.Count - 1;
-        _hfSelectionAnchor = (hc.Target with { ParaIdx = 0 }, 0);
+        _hfSelectionAnchor = (HfTargetAt(hc.Target, 0), 0);
         _hfCaret = (
-            hc.Target with { ParaIdx = lastParagraphIndex },
+            HfTargetAt(hc.Target, lastParagraphIndex),
             story.Paragraphs[lastParagraphIndex].PlainText.Length);
         InvalidateVisual();
         CaretMoved?.Invoke();
@@ -7273,14 +7306,14 @@ public sealed partial class DocumentView : Control
         int paraIdx)
     {
         if (ReferenceEquals(sectionHf, _doc.FinalSectionHeadersFooters))
-            return new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true, slot, paraIdx, _doc.Sections.Count - 1);
+            return HfTargetAt(new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true, slot, paraIdx, _doc.Sections.Count - 1), paraIdx);
         for (var i = 0; i < _doc.Sections.Count; i++)
         {
             if (ReferenceEquals(_doc.Sections[i].HeadersFooters, sectionHf))
-                return new HfTarget(i, UseFinalSectionStore: false, slot, paraIdx, i);
+                return HfTargetAt(new HfTarget(i, UseFinalSectionStore: false, slot, paraIdx, i), paraIdx);
         }
         // Defensive fallback: treat as the final-section store.
-        return new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true, slot, paraIdx, _doc.Sections.Count - 1);
+        return HfTargetAt(new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true, slot, paraIdx, _doc.Sections.Count - 1), paraIdx);
     }
 
     /// <summary>
@@ -7427,6 +7460,9 @@ public sealed partial class DocumentView : Control
         int sectionPageCount = 1,
         bool tableStyleBold = false)
     {
+        if (hf.HasOrderedBlocks)
+            return EmitOrderedHeaderFooterBlocks(hf, hf.OrderedBlocks!, startY, availWidth, pageNumberText,
+                pageCount, targetFactory, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount);
         var slotName = HeaderFooterDialogPlanner.SlotNameFor(slot);
         // Preserved side-by-side layout table (e.g. Word's classic Left/Center/Right header/footer
         // building block — see HeaderFooter.Table / DocxReader.IsSingleTableHeaderFooterContent): lay the
@@ -17344,7 +17380,7 @@ public sealed partial class DocumentView : Control
     private bool ApplyHfContentControlInteraction(HfContentControlHit hit, Func<Run, Run?> planner)
     {
         if (GetHfParagraph(hit.Target) is not { } paragraph
-            || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl))
+            || HfBlockOwnerIsLocked(hit.Target, paragraph))
             return false;
         // A menu/calendar can outlive another edit. Resolve the original control identity again
         // rather than applying an old atom/run index to whatever now occupies that position.
@@ -25117,7 +25153,7 @@ public sealed partial class DocumentView : Control
                 offset = selection.Start.Offset;
             }
 
-            var target = headerFooterCaret.Target with { ParaIdx = paragraphIndex };
+            var target = HfTargetAt(headerFooterCaret.Target, paragraphIndex);
             return GetHfParagraph(target) is { } paragraph
                 ? (paragraph, offset)
                 : null;
@@ -27684,7 +27720,11 @@ public sealed partial class DocumentView : Control
         bool UseFinalSectionStore,
         HeaderFooterSlotKind Slot,
         int ParaIdx,
-        int DisplaySectionIndex = -1);
+        int DisplaySectionIndex = -1)
+    {
+        /// <summary>Canonical source owner stamp, independent of visual row/cell coordinates.</summary>
+        internal HeaderFooterParagraphAddress? SourceAddress { get; init; }
+    }
 
     /// <summary>
     /// Resolves an <see cref="HfTarget"/> to the live <see cref="SectionHeadersFooters"/> store it addresses,
@@ -27702,6 +27742,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Resolves a target's <see cref="Paragraph"/> model, or null when unavailable.</summary>
     private Paragraph? GetHfParagraph(HfTarget target)
     {
+        target = ResolveOrderedHfTarget(target);
         var store = ResolveHfStore(target);
         if (store is null)
             return null;

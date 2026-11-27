@@ -80,7 +80,9 @@ public sealed partial class DocumentView
         var target = MakeHfTarget(store, caret.Target.Slot, caret.Target.ParaIdx) with { DisplaySectionIndex = display };
         var story = HeaderFooterDialogPlanner.GetSlot(ResolveHfStore(target)!, caret.Target.Slot)!;
         var paragraph = Math.Clamp(caret.Target.ParaIdx, 0, story.Paragraphs.Count - 1);
-        target = target with { ParaIdx = paragraph };
+        if (caret.Target.SourceAddress is { } address && ReferenceEquals(address.Container.Story, story)
+            && story.TryGetFlatIndex(address, out var currentIndex)) paragraph = currentIndex;
+        target = HfTargetAt(target, paragraph);
         if (!SameHfStory(target, caret.Target))
             _hfSelectionAnchor = null;
         _hfCaret = (target, Math.Clamp(caret.Offset, 0, HfModelPlainText(story.Paragraphs[paragraph]).Length));
@@ -101,7 +103,9 @@ public sealed partial class DocumentView
             _emptyHeaderFooterStore = new SectionHeadersFooters();
             var placeholder = DocumentModelCloner.CloneHeaderFooter(
                 HeaderFooterDialogPlanner.GetSlot(actual, target.Slot), RevisionClonePolicy.Preserve) ?? new HeaderFooter();
-            placeholder.Paragraphs.Add(new Paragraph());
+            if (placeholder.HasOrderedBlocks)
+                placeholder.PrepareSplice(placeholder.RootRange(placeholder.OrderedBlocks!.Count, 0), new Block[] { new Paragraph() }).Apply();
+            else placeholder.Paragraphs.Add(new Paragraph());
             HeaderFooterDialogPlanner.SetSlot(_emptyHeaderFooterStore, target.Slot, placeholder);
         }
         return _emptyHeaderFooterStore;
@@ -177,7 +181,7 @@ public sealed partial class DocumentView
             && intent is DocumentTextNavigationIntent.PreviousCharacter or DocumentTextNavigationIntent.NextCharacter)
         {
             var edge = intent == DocumentTextNavigationIntent.PreviousCharacter ? selection.Start : selection.End;
-            PlaceCaretInHeaderFooter(caret.Target with { ParaIdx = edge.ParagraphIndex }, edge.Offset);
+            PlaceCaretInHeaderFooter(HfTargetAt(caret.Target, edge.ParagraphIndex), edge.Offset);
             return true;
         }
 
@@ -209,7 +213,7 @@ public sealed partial class DocumentView
             }
         }
 
-        PlaceCaretInHeaderFooter(caret.Target with { ParaIdx = next.ParagraphIndex }, next.Offset, extend);
+        PlaceCaretInHeaderFooter(HfTargetAt(caret.Target, next.ParagraphIndex), next.Offset, extend);
         return true;
     }
 }

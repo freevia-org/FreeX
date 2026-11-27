@@ -10,12 +10,14 @@ public sealed partial class DocumentView
     {
         if (plan is null)
             return false;
+        target = ResolveOrderedHfTarget(target);
         var ownsUndoGroup = IsEmptyHeaderFooterPlaceholder(target) && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
             _bus.BeginUndoGroup();
         try
         {
             MaterializeEmptyHeaderFooterStory(target);
+            target = HfTargetAt(target, target.ParaIdx);
             _bus.Execute(new FreeW.Core.Model.EditHeaderFooterParagraphCommand(
                 target.SectionIndex, target.UseFinalSectionStore,
                 HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx, plan.ApplyTo));
@@ -46,7 +48,7 @@ public sealed partial class DocumentView
         var start = selection?.Start.Offset ?? caret.Offset;
         var end = selection?.End.Offset ?? caret.Offset;
         var target = selection is { } selected
-            ? caret.Target with { ParaIdx = selected.Start.ParagraphIndex } : caret.Target;
+            ? HfTargetAt(caret.Target, selected.Start.ParagraphIndex) : caret.Target;
         paragraph = GetHfParagraph(target)!;
         if (!HfTypingIsAllowed(target, start))
             return false;
@@ -71,7 +73,7 @@ public sealed partial class DocumentView
         if (selection is { } range && range.Start.ParagraphIndex != range.End.ParagraphIndex)
             return false;
         var target = selection is { } selected
-            ? caret.Target with { ParaIdx = selected.Start.ParagraphIndex } : caret.Target;
+            ? HfTargetAt(caret.Target, selected.Start.ParagraphIndex) : caret.Target;
         if (GetHfParagraph(target) is not { } paragraph)
             return false;
         var plan = StoryParagraphRunEditPlanner.PlanReplace(paragraph,
@@ -85,7 +87,7 @@ public sealed partial class DocumentView
 
     private bool HfTryDeleteSameParagraphSelection(HfTarget target, HeaderFooterTextRange selection)
     {
-        target = target with { ParaIdx = selection.Start.ParagraphIndex };
+        target = HfTargetAt(target, selection.Start.ParagraphIndex);
         if (GetHfParagraph(target) is not { } paragraph)
             return false;
         var plan = StoryParagraphRunEditPlanner.PlanReplace(paragraph, selection.Start.Offset,
@@ -131,11 +133,12 @@ public sealed partial class DocumentView
         if (ResolveHfStore(target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, target.Slot) is not { } story
             || target.ParaIdx + 1 >= story.Paragraphs.Count
-            || story.Table is not null && !HeaderFooterTableParagraphMap.AreInSameCell(
-                story, target.ParaIdx, target.ParaIdx + 1))
+            || (story.HasOrderedBlocks ? !story.CanSpliceParagraphs(target.ParaIdx, 2)
+                : story.Table is not null && !HeaderFooterTableParagraphMap.AreInSameCell(
+                    story, target.ParaIdx, target.ParaIdx + 1)))
             return;
         var previousAnchor = _hfSelectionAnchor;
-        _hfSelectionAnchor = (target with { ParaIdx = target.ParaIdx + 1 }, 0);
+        _hfSelectionAnchor = (HfTargetAt(target, target.ParaIdx + 1), 0);
         if (!TryDeleteHfSelection())
             _hfSelectionAnchor = previousAnchor;
     }
@@ -145,6 +148,7 @@ public sealed partial class DocumentView
         if (_hfCaret is not { } caret || ResolveHfStore(caret.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
             return false;
+        if (story.HasOrderedBlocks) return true;
         var selection = NormalizedHfSelection();
         if (selection is null)
             return true;
@@ -162,6 +166,7 @@ public sealed partial class DocumentView
         if (_hfCaret is not { } caret || ResolveHfStore(caret.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
             return false;
+        if (story.HasOrderedBlocks) return true;
         var selection = NormalizedHfSelection();
         var first = selection?.Start.ParagraphIndex ?? caret.Target.ParaIdx;
         var last = selection?.End.ParagraphIndex ?? caret.Target.ParaIdx;
