@@ -132,12 +132,20 @@ public sealed partial class HeaderFooter
         }
     }
 
-    internal IReadOnlyList<Block> GetContainerBlocks(HeaderFooterContainerAddress address) =>
-        Array.AsReadOnly(OrderedStructure().Content(address).ToArray());
+    /// <summary>Returns a validated, read-only snapshot of this canonical container's block sequence.</summary>
+    public IReadOnlyList<Block> GetContainerBlocks(HeaderFooterContainerAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return Array.AsReadOnly(OrderedStructure().Content(address).ToArray());
+    }
 
-    internal HeaderFooterContainerAddress ResolveCellContainer(TableCell cell) =>
-        OrderedStructure().Containers.TryGetValue(cell, out var container) ? container
+    /// <summary>Resolves this story's canonical cell container, including its validated nested owner path.</summary>
+    public HeaderFooterContainerAddress ResolveCellContainer(TableCell cell)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        return OrderedStructure().Containers.TryGetValue(cell, out var container) ? container
             : throw HeaderFooterStoryStructure.Error("StaleAddress", "The cell no longer belongs to this story.");
+    }
 
     internal HeaderFooterStructureCheckpoint CaptureStructureCheckpoint() => new(this, OrderedStructure());
 
