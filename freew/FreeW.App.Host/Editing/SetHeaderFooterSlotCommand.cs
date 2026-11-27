@@ -25,12 +25,23 @@ internal sealed class SetHeaderFooterSlotCommand(
 
     public void Apply(IDocumentCommandContext context)
     {
+        ValidateOrderedOwnership(context);
         if (!_applied)
             _previous = HeaderFooterDialogPlanner.GetSlot(owner, slot);
         HeaderFooterDialogPlanner.SetSlot(owner, slot, value);
         _applied = true;
     }
 
-    public void Revert(IDocumentCommandContext context) =>
+    public void Revert(IDocumentCommandContext context)
+    {
+        ValidateOrderedOwnership(context);
         HeaderFooterDialogPlanner.SetSlot(owner, slot, _previous);
+    }
+
+    private void ValidateOrderedOwnership(IDocumentCommandContext context)
+    {
+        if (value?.HasOrderedBlocks == true || _previous?.HasOrderedBlocks == true
+            || HeaderFooterDialogPlanner.GetSlot(owner, slot)?.HasOrderedBlocks == true)
+            HeaderFooter.ValidateOrderedDocumentOwnership(context.Document);
+    }
 }

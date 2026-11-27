@@ -2,6 +2,7 @@ using System.Windows;
 using FreeW.App.Localization;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
+using FreeW.App.Host.Editing;
 
 namespace FreeW.App.Host;
 
@@ -16,6 +17,7 @@ public sealed partial class MainWindow
     private int _hfActiveSectionIndex;
     private bool _hfEditPending;
     private bool _hfEditorLoading;
+    private HeaderFooterEditDraft? _hfOrderedDraft;
 
     // Called once from BuildHeaderFooterPane: only content the user actually changed is written back, so
     // merely opening or walking through headers never rewrites (or re-owns) a section's header/footer.
@@ -24,7 +26,10 @@ public sealed partial class MainWindow
         _hfSubEditor.TextChanged += (_, _) =>
         {
             if (!_hfEditorLoading)
+            {
                 _hfEditPending = true;
+                if (_hfOrderedDraft is not null) _hfOrderedDraft.Changed = true;
+            }
         };
     }
 
@@ -48,7 +53,18 @@ public sealed partial class MainWindow
         wrapper.DefaultRun = _editor.Model.DefaultRun;
         wrapper.DefaultParagraph = _editor.Model.DefaultParagraph;
         wrapper.Blocks.Clear();
-        if (view.Content is not null)
+        _hfOrderedDraft = null;
+        if (view.Content?.HasOrderedBlocks == true)
+        {
+            foreach (var (id, style) in _editor.Model.Styles) wrapper.Styles[id] = style;
+            wrapper.Theme = _editor.Model.Theme;
+            wrapper.ThemeScriptFonts = _editor.Model.ThemeScriptFonts;
+            wrapper.Page.DefaultTabStopPt = _editor.Model.Page.DefaultTabStopPt;
+            wrapper.UseWordApplicationDefaultLineSpacing = _editor.Model.UseWordApplicationDefaultLineSpacing;
+            wrapper.UseWordApplicationDefaultRunFormatting = _editor.Model.UseWordApplicationDefaultRunFormatting;
+            _hfOrderedDraft = HeaderFooterEditDraft.Attach(wrapper, view.Content);
+        }
+        else if (view.Content is not null)
         {
             foreach (var paragraph in view.Content.Paragraphs)
                 wrapper.Blocks.Add(DocumentMerge.CloneBlock(paragraph));
@@ -83,11 +99,20 @@ public sealed partial class MainWindow
 
         _hfEditPending = false;
         _hfSubEditor.CommitToModel();
-        var content = new HeaderFooter();
-        foreach (var paragraph in _hfSubEditor.Model.Blocks.OfType<Paragraph>())
-            content.Paragraphs.Add((Paragraph)DocumentMerge.CloneBlock(paragraph));
+        var content = _hfOrderedDraft?.Export(_hfSubEditor.Model) ?? new HeaderFooter();
+        if (_hfOrderedDraft is null)
+        {
+            foreach (var paragraph in _hfSubEditor.Model.Blocks.OfType<Paragraph>())
+                content.Paragraphs.Add((Paragraph)DocumentMerge.CloneBlock(paragraph));
+        }
 
         _editor.CommitToModel();
+        if (_hfOrderedDraft is not null)
+        {
+            var owner = HeaderFooterPagePlanner.ResolveSlotOwner(_editor.Model.Sections, _hfActiveSectionIndex, slot);
+            _editor.Commands.Execute(new SetHeaderFooterSlotCommand(owner, slot, content));
+            return true;
+        }
         HeaderFooterSectionLinkPlanner.CommitSlotContent(
             _editor.Model.Sections,
             _hfActiveSectionIndex,
