@@ -30,6 +30,40 @@ public sealed record StoryParagraphRunEditPlan(
 /// </summary>
 public static class StoryParagraphRunEditPlanner
 {
+    /// <summary>
+    /// Plans a detached paragraph split with the existing run and bookmark ownership rules.
+    /// Invalid cuts or cuts inside an atomic field/object are refused without changing the source.
+    /// </summary>
+    public static IReadOnlyList<Paragraph>? PlanSplit(Paragraph source, int offset)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var length = source.PlainText.Length;
+        if (offset < 0 || offset > length || source.SpanningFieldStart is not null
+            || source.SpanningFieldOwner is not null || source.EndsSpanningField) return null;
+        var position = 0;
+        foreach (var run in source.Runs)
+        {
+            var end = position + run.Text.Length;
+            if (IsAtomic(run) && offset > position && offset < end) return null;
+            position = end;
+        }
+        var first = DocumentModelCloner.CloneParagraphTextRange(source, 0, offset, RevisionClonePolicy.Preserve);
+        var second = DocumentModelCloner.CloneParagraphTextRange(source, offset, length, RevisionClonePolicy.Preserve);
+        // RevisionEditPlanner.SplitParagraph moves zero-width runs at the cut to the tail.
+        // Range cloning includes EOF anchors in both ranges, so remove only that duplicate prefix.
+        var trailingEmpty = source.Runs.AsEnumerable().Reverse().TakeWhile(run => run.Text.Length == 0).Count();
+        if (offset == 0) first.Runs.Clear();
+        else if (offset == length && trailingEmpty > 0)
+            first.Runs.RemoveRange(first.Runs.Count - trailingEmpty, trailingEmpty);
+        if (offset == length && trailingEmpty == 0) second.Runs.Clear();
+        for (var index = 0; index < first.BookmarkBoundaries.Count; index++)
+            first.BookmarkBoundaries[index] = first.BookmarkBoundaries[index] with
+            { RunIndex = Math.Min(first.BookmarkBoundaries[index].RunIndex, first.Runs.Count) };
+        ParagraphBookmarkStructurePlanner.DistributeAfterSplit(source, first, second, offset);
+        first.SectionBreak = null; // The original paragraph mark remains with the tail.
+        return Array.AsReadOnly(new[] { first, second });
+    }
+
     public static StoryParagraphRunEditPlan? PlanReplace(
         Paragraph source,
         int startOffset,
