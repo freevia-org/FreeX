@@ -48,6 +48,8 @@ internal static class DocumentFontFallbackRegression
                 var bold = face is PdfFontFace.Bold or PdfFontFace.BoldItalic; var italic = face is PdfFontFace.Italic or PdfFontFace.BoldItalic;
                 var typeface = new Typeface(DocumentFontFamilyResolver.Resolve("Cambria"), italic ? FontStyle.Italic : FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal);
                 var glyph = typeface.GlyphTypeface;
+                var raw = new Typeface("Cambria", italic ? FontStyle.Italic : FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal).GlyphTypeface;
+                var useNative = raw.FamilyName.Equals("Cambria", StringComparison.OrdinalIgnoreCase);
                 var live = new FormattedText("HEADING", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 14 * Scale, Brushes.Black);
                 using var shaped = new TextLayout("HEADING", typeface, 14 * Scale, Brushes.Black);
                 if (Math.Abs(live.Width - shaped.Width) > .02) failures.Add($"{face}: scalar and shaped framework widths differ");
@@ -60,8 +62,12 @@ internal static class DocumentFontFallbackRegression
                 using (var image = new RenderTargetBitmap(new PixelSize(1000, 1400), new Vector(96, 96))) { image.Render(view); image.Save(Path.Combine(output, $"product-{face}.png")); }
                 using var roundtrip = new MemoryStream(); DocxWriter.Write(doc, roundtrip); roundtrip.Position = 0;
                 if (paragraph.Runs.Single().Formatting != format || DocxReader.Read(roundtrip).Paragraphs.First().Runs.First().Formatting.FontFamily != "Cambria") failures.Add($"{face}: authored font changed");
-                if (!glyph.FamilyName.Equals(installed ? "Cambria" : "Caladea", StringComparison.OrdinalIgnoreCase)) failures.Add($"{face}: selected {glyph.FamilyName}, expected {(installed ? "Cambria" : "Caladea")}");
-                if (glyph.Style != (italic ? FontStyle.Italic : FontStyle.Normal) || glyph.Weight != (bold ? FontWeight.Bold : FontWeight.Normal) || glyph.FontSimulations != FontSimulations.None) failures.Add($"{face}: simulated or incorrect face");
+                if (!glyph.FamilyName.Equals(useNative ? "Cambria" : "Caladea", StringComparison.OrdinalIgnoreCase)) failures.Add($"{face}: selected {glyph.FamilyName}, expected {(useNative ? "Cambria" : "Caladea")}");
+                if (useNative)
+                {
+                    if (glyph.Style != raw.Style || glyph.Weight != raw.Weight || glyph.FontSimulations != raw.FontSimulations) failures.Add($"{face}: native face behavior changed from raw installed Cambria");
+                }
+                else if (glyph.Style != (italic ? FontStyle.Italic : FontStyle.Normal) || glyph.Weight != (bold ? FontWeight.Bold : FontWeight.Normal) || glyph.FontSimulations != FontSimulations.None) failures.Add($"{face}: bundled face is simulated or incorrect");
                 object? measurement = null;
                 if (candidate is not null)
                 {
@@ -76,7 +82,7 @@ internal static class DocumentFontFallbackRegression
                     using (var saved = File.Create(Path.Combine(output, $"candidate-{face}.pdf"))) SkiaPdfWriter.Write(candidatePdf, saved, null, (_, requested) => File.OpenRead(Path.Combine(candidate, $"Caladea-{requested}.ttf")));
                     measurement = new { Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))), sk.FamilyName, sk.FontStyle.Weight, sk.FontStyle.Slant, Width14 = font.MeasureText("HEADING"), metrics.Ascent, metrics.Descent, metrics.Leading, SizeSamples = samples, Qualification = "Live Skia font from pinned bytes; candidate PDF is explicit-source evaluation, not product resolver selection." };
                 }
-                faces.Add(new { Face = face.ToString(), InstalledCambria = installed, ActualFamily = glyph.FamilyName, ActualStyle = glyph.Style.ToString(), ActualWeight = glyph.Weight.ToString(), Simulations = glyph.FontSimulations.ToString(), FrameworkWidthPt = live.Width / Scale, FrameworkHeightPt = live.Height / Scale, FrameworkBaselinePt = live.Baseline / Scale, FrameworkUnkernedWidthPt = unkerned.Width / Scale, Candidate = measurement });
+                faces.Add(new { Face = face.ToString(), InstalledCambria = installed, UsesNativeFace = useNative, RawFamily = raw.FamilyName, RawStyle = raw.Style.ToString(), RawWeight = raw.Weight.ToString(), RawSimulations = raw.FontSimulations.ToString(), ActualFamily = glyph.FamilyName, ActualStyle = glyph.Style.ToString(), ActualWeight = glyph.Weight.ToString(), Simulations = glyph.FontSimulations.ToString(), FrameworkWidthPt = live.Width / Scale, FrameworkHeightPt = live.Height / Scale, FrameworkBaselinePt = live.Baseline / Scale, FrameworkUnkernedWidthPt = unkerned.Width / Scale, Candidate = measurement });
             }
             foreach (var family in new[] { "Calibri", "Arial", "Cambria Math", "Cambria, Arial", "Example missing family", "Cambria" })
             foreach (var text in new[] { "AVATAR office 0123", "Latin αЖ 中 🙂 العربية e\u0301" })
@@ -104,6 +110,8 @@ internal static class DocumentFontFallbackRegression
                 if (paragraph.PlainText != text || paragraph.Runs.Single().Formatting != format) failures.Add($"{family}: source changed during fallback export");
                 controls.Add(new { Family = family, Source = text, WidthPt = layout.Width / Scale, HeightPt = layout.Height / Scale, Runs = runs, Pdf = file });
             }
+            var rawBold = new Typeface("Cambria", FontStyle.Normal, FontWeight.Bold).GlyphTypeface;
+            var nativeBold = rawBold.FamilyName.Equals("Cambria", StringComparison.OrdinalIgnoreCase);
             foreach (var (kind, source) in new[] { ("literal", "HEADING"), ("mixed", "HEADING αЖ 中 🙂") })
             {
             var spacedDocument = TextDocument.CreateEmpty(); spacedDocument.Blocks.Clear();
@@ -114,13 +122,14 @@ internal static class DocumentFontFallbackRegression
             File.WriteAllBytes(Path.Combine(output, $"character-spaced-Cambria-{kind}.pdf"), spacedPdf.ToArray());
             using (var image = new RenderTargetBitmap(new PixelSize(1000, 1400), new Vector(96, 96))) { image.Render(spacedView); image.Save(Path.Combine(output, $"character-spaced-Cambria-{kind}.png")); }
             var embedded = Regex.Matches(Encoding.Latin1.GetString(spacedPdf.ToArray()), @"/BaseFont\s*/([^\s/]+)").Select(m => m.Groups[1].Value).Distinct().ToArray();
-            if (!embedded.Any(name => name.EndsWith("Caladea-Bold", StringComparison.Ordinal))) failures.Add($"Cambria character spacing {kind}: actual PDF lost the selected Caladea-Bold face");
+            var expectedSpacingFamily = nativeBold ? "Cambria" : "Caladea-Bold";
+            if (!embedded.Any(name => nativeBold ? name.Split('+')[^1].StartsWith(expectedSpacingFamily, StringComparison.Ordinal) : name.EndsWith(expectedSpacingFamily, StringComparison.Ordinal))) failures.Add($"Cambria character spacing {kind}: actual PDF lost the selected {expectedSpacingFamily} face");
             if (spacedParagraph.PlainText != source || spacedParagraph.Runs.Single().Formatting != spacedFormat) failures.Add("Character spacing export changed source");
             spaced.Add(new { Kind = kind, Source = spacedParagraph.PlainText, SourceFamily = spacedFormat.FontFamily, spacedFormat.CharacterSpacingPt, PdfBaseFonts = embedded, PlannedFamilies = spacedView.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().Select(t => t.FontFamily).Distinct().ToArray() });
             }
         }, CancellationToken.None);
         object Identity(Type t) => new { Path = t.Assembly.Location, Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(t.Assembly.Location))), Mvid = t.Assembly.ManifestModule.ModuleVersionId, Version = t.Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion };
-        File.WriteAllText(Path.Combine(output, "document-font-regression.json"), JsonSerializer.Serialize(new { Result = failures.Count == 0 ? "passed" : "failed", Renderer = "production Avalonia.Skia / UseHeadlessDrawing=false", DefaultFamily = defaultFamily, Application = Identity(typeof(DocumentView)), Harness = Identity(typeof(DocumentFontFallbackRegression)), Faces = faces, Controls = controls, ProtectedFallbacks = protectedFallbacks, CharacterSpacing = spaced, Failures = failures }, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(Path.Combine(output, "document-font-regression.json"), JsonSerializer.Serialize(new { Result = failures.Count == 0 ? "passed" : "failed", Renderer = "production Avalonia.Skia / UseHeadlessDrawing=false", DefaultFamily = defaultFamily, Application = Identity(typeof(DocumentView)), Harness = Identity(typeof(DocumentFontFallbackRegression)), Services = Identity(typeof(Free.Shared.AppServices.IUserMessageService)), Faces = faces, Controls = controls, ProtectedFallbacks = protectedFallbacks, CharacterSpacing = spaced, Failures = failures }, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"Document font checks: {faces.Count} faces, {controls.Count} controls, {failures.Count} failures"); foreach (var failure in failures) Console.WriteLine(failure);
         return failures.Count == 0 ? 0 : 1;
     }
