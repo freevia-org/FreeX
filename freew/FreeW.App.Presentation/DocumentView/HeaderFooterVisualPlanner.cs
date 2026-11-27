@@ -249,6 +249,7 @@ public static class HeaderFooterVisualPlanner
         string lineSeparator = "  ")
     {
         ArgumentNullException.ThrowIfNull(content);
+        content.EnsureValidStructure();
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(lineSeparator);
 
