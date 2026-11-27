@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import signal
@@ -20,6 +21,10 @@ MANAGED_NATIVE_VERSION = "12.0.4+a8dd6417fd8918570edefdbecd92d16ac7620069"
 MANIFEST_NAME = "FreeW.NativeTextContext.json"
 METADATA_KEY = "FreeW.NativeTextContext.Sha256"
 LICENSE_NAME = "FreeW.NativeTextContext.LICENSE.txt"
+STARTUP_DIAGNOSTIC_ENVIRONMENT = {
+    "DOTNET_EnableDiagnostics_IPC": "0",
+    "DOTNET_EnableDiagnostics_Debugger": "0",
+}
 
 
 def digest(path):
@@ -118,7 +123,52 @@ def verify_native_artifact(directory, pins, runtime, sdk):
     return verification, manifest, signed_hash
 
 
-def main():
+def configure_startup_profile(app, enabled):
+    """Change only the copied preview's launch environment, before its outer signature."""
+    path = app / "Contents/Info.plist"
+    if path.is_symlink():
+        raise RuntimeError("Preview Info.plist must not be a symlink")
+    original = path.read_bytes()
+    info = plistlib.loads(original)
+    if not isinstance(info, dict):
+        raise RuntimeError("Preview Info.plist must contain a dictionary")
+    environment = info.get("LSEnvironment", {})
+    if enabled:
+        if not isinstance(environment, dict) or any(
+                not isinstance(key, str) or not isinstance(value, str)
+                for key, value in environment.items()):
+            raise RuntimeError("Preview LSEnvironment must contain only string keys and values")
+        for key, value in STARTUP_DIAGNOSTIC_ENVIRONMENT.items():
+            if key in environment and environment[key] != value:
+                raise RuntimeError("Conflicting preview startup environment entry: " + key)
+        environment = dict(environment)
+        environment.update(STARTUP_DIAGNOSTIC_ENVIRONMENT)
+        info["LSEnvironment"] = environment
+        encoding = plistlib.FMT_BINARY if original.startswith(b"bplist00") else plistlib.FMT_XML
+        updated = plistlib.dumps(info, fmt=encoding, sort_keys=False)
+        if updated != original:
+            path.write_bytes(updated)
+    # Off means no plist write or environment validation; stock packaging stays unchanged.
+    effective = {key: environment[key] for key in STARTUP_DIAGNOSTIC_ENVIRONMENT
+        if isinstance(environment, dict) and isinstance(environment.get(key), str)}
+    return {"optIn": enabled,
+        "profile": "disable-startup-diagnostic-transports" if enabled else "stock",
+        "effectiveEntries": effective,
+        "infoPlistBeforeSha256": hashlib.sha256(original).hexdigest(),
+        "infoPlistSha256": digest(path)}
+
+
+def verify_startup_profile(app, profile):
+    path = app / "Contents/Info.plist"
+    if path.is_symlink() or digest(path) != profile["infoPlistSha256"]:
+        raise RuntimeError("Preview startup plist changed after profile configuration")
+    if profile["optIn"]:
+        environment = plistlib.loads(path.read_bytes()).get("LSEnvironment", {})
+        if any(environment.get(key) != value for key, value in STARTUP_DIAGNOSTIC_ENVIRONMENT.items()):
+            raise RuntimeError("Preview startup diagnostic transport profile is incomplete")
+
+
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--expected-commit", required=True, help="Full immutable clean source commit SHA")
     parser.add_argument("--native-artifacts", required=True, help="Passing build_native.py output directory")
@@ -132,7 +182,13 @@ def main():
     parser.add_argument("--http-cache", required=True, help="External NuGet HTTP cache")
     parser.add_argument("--fallback-packages", action="append", default=[], help="Existing expanded read-only package cache; repeatable")
     parser.add_argument("--defer-build-server-shutdown", action="store_true", help="Coordinator completes SDK shutdown after concurrent work")
-    args = parser.parse_args()
+    parser.add_argument("--disable-startup-diagnostic-transports", action="store_true",
+        help="Local preview only: disable CoreCLR diagnostics IPC and debugger startup transports in its app plist")
+    return parser.parse_args(argv)
+
+
+def main():
+    args = parse_args()
     if sys.platform != "darwin":
         raise SystemExit("Local macOS packaging requires macOS")
     if not re.fullmatch(r"[0-9a-f]{40}", args.expected_commit):
@@ -242,6 +298,7 @@ def main():
         return stdout.read_text(errors="replace").strip()
 
     def verify_app_inputs(app):
+        verify_startup_profile(app, result["startupDiagnosticTransports"])
         contents = app / "Contents/MacOS"
         resources = app / "Contents/Resources"
         if any((contents / name).exists() or (contents / name).is_symlink()
@@ -269,7 +326,10 @@ def main():
         "upstreamSourceSha256": pins["SOURCE_SHA256"], "idlSha256": pins["IDL_SHA256"],
         "patchSha256": pins["PATCH_SHA256"],
         "managedNativeInformationalVersion": MANAGED_NATIVE_VERSION,
-        "publisherSourceSha256": digest(Path(__file__).resolve())}
+        "publisherSourceSha256": digest(Path(__file__).resolve()),
+        "startupDiagnosticTransports": {"optIn": args.disable_startup_diagnostic_transports,
+            "profile": "disable-startup-diagnostic-transports" if args.disable_startup_diagnostic_transports else "stock",
+            "effectiveEntries": None}}
     dotnet_build_started = False
     try:
         with tempfile.TemporaryDirectory(prefix="freew-local-publish-", dir=scratch_root) as task:
@@ -324,6 +384,8 @@ def main():
             resources.mkdir(parents=True, exist_ok=True)
             shutil.copy2(native / MANIFEST_NAME, resources / MANIFEST_NAME)
             shutil.copy2(native / "Avalonia-LICENSE.txt", resources / LICENSE_NAME)
+            result["startupDiagnosticTransports"] = configure_startup_profile(
+                app, args.disable_startup_diagnostic_transports)
             verify_app_inputs(app)
             run("outer-app-sign", ["codesign", "--force", "--sign", "-", app])
             run("app-deep-strict-verify", ["codesign", "--verify", "--deep", "--strict", app])

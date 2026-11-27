@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Ribbon;
 using FreeW.App.Avalonia;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.Model;
 
@@ -48,6 +49,43 @@ public sealed class HyperlinkShortcutTests
         window.Editor.SelectedText.Should().Be("selected text");
         window.Editor.CanUndo.Should().Be(canUndo);
         changes.Should().Be(0, "cancelling the existing dialog must not edit the document");
+    });
+
+    [Theory]
+    [InlineData(RawInputModifiers.Control, DocumentViewMode.PrintLayout)]
+    [InlineData(RawInputModifiers.Meta, DocumentViewMode.PrintLayout)]
+    [InlineData(RawInputModifiers.Control, DocumentViewMode.Draft)]
+    [InlineData(RawInputModifiers.Meta, DocumentViewMode.Draft)]
+    public Task PartialKeyboardSelectionIsTheHyperlinkSeedAndSurvivesCancel(
+        RawInputModifiers modifier, DocumentViewMode mode) => InWindow(window =>
+    {
+        var editor = window.Editor;
+        const string text = "This ordinary paragraph has more text beyond its four-character selection.";
+        editor.InsertText(text);
+        editor.ViewMode = mode;
+        editor.CreateAutomationPeerForTests();
+        editor.Focus().Should().BeTrue();
+        Press(window, Key.Home, PhysicalKey.Home, RawInputModifiers.None);
+        for (var index = 0; index < 4; index++)
+            Press(window, Key.Right, PhysicalKey.ArrowRight, RawInputModifiers.Shift);
+        editor.SelectedText.Should().Be("This");
+        var documentChanges = 0;
+        editor.DocumentChanged += () => documentChanges++;
+        var canUndo = editor.CanUndo;
+
+        Press(window, Key.K, PhysicalKey.K, modifier);
+
+        var dialog = window.OwnedWindows.OfType<HyperlinkDialog>().Should().ContainSingle().Which;
+        dialog.GetVisualDescendants().OfType<TextBox>()
+            .Single(box => box.Parent is Grid && Grid.GetRow(box) == 0 && Grid.GetColumn(box) == 1)
+            .Text.Should().Be("This", "the shortcut must preserve a partial selection rather than select the whole document");
+        editor.SelectedText.Should().Be("This");
+        dialog.Close();
+        Dispatcher.UIThread.RunJobs();
+        editor.SelectedText.Should().Be("This");
+        editor.Document.PlainText.Should().Be(text);
+        editor.CanUndo.Should().Be(canUndo);
+        documentChanges.Should().Be(0);
     });
 
     [Theory]
