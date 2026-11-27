@@ -7,6 +7,7 @@ using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.App.Presentation.Ribbon;
+using FreeW.App.Presentation.Dialogs;
 using FreeW.Core.Model;
 using DrawingGroup = Avalonia.Media.DrawingGroup;
 
@@ -207,6 +208,44 @@ public sealed class DocumentViewOrderedHeaderFooterTests
     {
         var outer = TableWithText("before", "#943634"); var nested = TableWithText("nested", "#3264AA"); var cell = outer.Rows[0].Cells[0]; cell.NestedTables.Add(nested); cell.NestedTableParagraphOffsets.Add(1); cell.Paragraphs.Add(Text("after")); (nestedOwner ? nested : outer).BlockContentControl = new(BlockContentControlKind.RichText, Tag: "Locked", LockMode: ContentControlLockMode.ControlLocked);
         var story = HeaderFooter.FromOrderedBlocks(new Block[] { outer }); var (view, _) = View(story, HeaderFooterSlotKind.Header); var index = nestedOwner ? 1 : 0; var paragraph = story.Paragraphs[index]; var text = paragraph.PlainText; view.PlaceCaretInHeaderFooter(false, index, 1); view.InsertText("X"); paragraph.PlainText.Should().Contain("X"); view.Undo(); paragraph.PlainText.Should().Be(text); story.EnsureValidStructure();
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OrderedFormattedFindRefusesLockedAncestorContent(bool nestedOwner) => OnUi(() =>
+    {
+        var outer = TableWithText("before", "#943634"); var nested = TableWithText("see cat here", "#3264AA"); var cell = outer.Rows[0].Cells[0]; cell.NestedTables.Add(nested); cell.NestedTableParagraphOffsets.Add(1); cell.Paragraphs.Add(Text("after")); (nestedOwner ? nested : outer).BlockContentControl = new(BlockContentControlKind.RichText, Tag: "Locked", LockMode: ContentControlLockMode.ContentLocked);
+        var story = HeaderFooter.FromOrderedBlocks(new Block[] { Text("lead"), outer, Text("tail") }); var aliases = story.Paragraphs.ToArray(); var (view, _) = View(story, HeaderFooterSlotKind.Header); view.FindNext("cat").Should().BeTrue(); view.ReplaceNext(new FindReplaceReplaceRequest("cat", "tiger", new FindReplaceSearchOptions(), ReplaceFormat: new FindFormat { Bold = true }));
+        story.Paragraphs.Should().Equal(aliases); aliases[2].PlainText.Should().Be("see cat here"); aliases[2].Runs.Should().OnlyContain(run => !run.Formatting.Bold); view.CanUndo.Should().BeFalse(); story.EnsureValidStructure();
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OrderedFormattedFindRefusesSharedTableBeforeWriting(bool body) => OnUi(() =>
+    {
+        var table = TableWithText("see cat here", "#943634"); var story = HeaderFooter.FromOrderedBlocks(new Block[] { table }); var p = story.Paragraphs[0]; var (view, doc) = View(story, HeaderFooterSlotKind.Header); view.FindNext("cat").Should().BeTrue(); var before = p.Runs.ToArray();
+        if (body) doc.Blocks.Add(table); else doc.Footer = HeaderFooter.FromOrderedBlocks(new Block[] { table });
+        var error = Record.Exception(() => view.ReplaceNext(new FindReplaceReplaceRequest("cat", "tiger", new FindReplaceSearchOptions(), ReplaceFormat: new FindFormat { Bold = true })));
+        p.Runs.Should().Equal(before); p.PlainText.Should().Be("see cat here"); view.CanUndo.Should().BeFalse(); error.Should().BeOfType<HeaderFooterIntegrityException>().Which.Reason.Should().Be("CrossStoryOwnership");
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OrderedFormattedFindKeepsEditableNestedSourceAliasesAndMetadata(bool footer) => OnUi(() =>
+    {
+        var outer = TableWithText("before", "#943634"); var nested = TableWithText("see cat here", "#3264AA"); var cell = outer.Rows[0].Cells[0]; cell.NestedTables.Add(nested); cell.NestedTableParagraphOffsets.Add(1); cell.Paragraphs.Add(Text("after")); outer.BlockContentControl = new(BlockContentControlKind.RichText, Tag: "Editable", LockMode: ContentControlLockMode.ControlLocked);
+        var p = nested.Rows[0].Cells[0].Paragraphs[0]; p.BookmarkNames.Add("Source"); p.Runs.Add(Run.ComplexFieldRun(" DATE ", string.Empty)); var story = HeaderFooter.FromOrderedBlocks(new Block[] { Text("lead"), outer, Text("tail") }); var roots = story.OrderedBlocks!.ToArray(); var aliases = story.Paragraphs.ToArray(); var (view, _) = View(story, footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header);
+        view.FindNext("cat").Should().BeTrue(); view.ReplaceNext(new FindReplaceReplaceRequest("cat", "tiger", new FindReplaceSearchOptions(), ReplaceFormat: new FindFormat { Bold = true })); p.PlainText.Should().Be("see tiger here"); p.Runs.Should().Contain(run => run.Text == "tiger" && run.Formatting.Bold); p.Runs.Should().ContainSingle(run => run.ComplexField != null); p.BookmarkNames.Should().Equal("Source"); story.OrderedBlocks.Should().Equal(roots); story.Paragraphs.Should().Equal(aliases); story.EnsureValidStructure(); view.Undo(); p.PlainText.Should().Be("see cat here"); story.Paragraphs.Should().Equal(aliases);
+    });
+
+    [Fact]
+    public Task OrderedFormatOnlyFindKeepsControlOnlyLockedInlineContentEditable() => OnUi(() =>
+    {
+        var p = new Paragraph(); var run = Run.PlainTextControl("cat", tag: "Source"); run.Control = run.Control! with { LockMode = ContentControlLockMode.ControlLocked }; p.Runs.Add(run); var story = HeaderFooter.FromOrderedBlocks(new Block[] { p }); var (view, _) = View(story, HeaderFooterSlotKind.Header);
+        view.FindNext("cat").Should().BeTrue(); view.ReplaceNext(new FindReplaceReplaceRequest("cat", string.Empty, new FindReplaceSearchOptions(), ReplaceFormat: new FindFormat { Bold = true })); p.PlainText.Should().Be("cat"); p.Runs.Should().Contain(r => r.Formatting.Bold && ReferenceEquals(r.Control, run.Control)); story.EnsureValidStructure();
     });
 
     private static HeaderFooter Mixed()

@@ -1178,6 +1178,18 @@ public sealed partial class DocumentView : Control
         if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph)
             return;
 
+        if (caret.Target.SourceAddress is not null)
+        {
+            var text = paragraph.PlainText;
+            if (match.Start < 0 || match.Length <= 0 || match.Start > text.Length - match.Length)
+                return;
+            var plan = FindReplaceDialogPlanner.PlanReplacement(request, text.Substring(match.Start, match.Length));
+            // Format-only Find keeps the control; its deletion lock does not forbid reformatting.
+            if (!HfEditIsAllowed(caret.Target, match.Start, match.Start + match.Length, plan.ReplacesText))
+                return;
+            HeaderFooter.ValidateOrderedDocumentOwnership(_doc);
+        }
+
         var tracked = TrackChangesEnabled
             ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
             : null;
@@ -1999,7 +2011,7 @@ public sealed partial class DocumentView : Control
     /// field refuses any edit touching its text, and a DELETE-locked field refuses one that would remove
     /// it entirely. A collapsed range (typing) counts as touching the field it sits inside.
     /// </summary>
-    private bool HfEditIsAllowed(HfTarget target, int from, int to)
+    private bool HfEditIsAllowed(HfTarget target, int from, int to, bool mayRemoveControls = true)
     {
         if (GetHfParagraph(target) is not { } paragraph)
             return true;
@@ -2020,7 +2032,7 @@ public sealed partial class DocumentView : Control
                     : Math.Min(hi, end) > Math.Max(lo, offset);
                 if (touched
                     && (!ContentControlInteractionPlanner.CanEditContentControlText(run, RestrictEditingPolicy)
-                        || (lo <= offset && hi >= end
+                        || (mayRemoveControls && lo <= offset && hi >= end
                             && !ContentControlInteractionPlanner.CanDeleteContentControl(control))))
                 {
                     return false;
