@@ -1,28 +1,55 @@
 namespace FreeW.Core.Model;
 
 /// <summary>An ordered-story integrity failure; the supplied graph is left untouched.</summary>
-public sealed class HeaderFooterIntegrityException(string reason, string message, string? path = null, object? expected = null, object? actual = null) : InvalidOperationException(message)
+public sealed class HeaderFooterIntegrityException(string reason, string message, string? path = null, object? expected = null, object? actual = null, object? owner = null) : InvalidOperationException(message)
 {
     public string Reason { get; } = reason;
     public string? Path { get; } = path;
     public object? Expected { get; } = expected;
     public object? Actual { get; } = actual;
+    public object? Owner { get; } = owner;
 }
 
+/// <summary>Integrity diagnostics use a logical model path and preserve the actual owning node reference.</summary>
 public sealed record HeaderFooterValidation(bool IsValid, string? Reason = null, string? Message = null,
-    string? Path = null, object? Expected = null, object? Actual = null);
+    string? Path = null, object? Expected = null, object? Actual = null, object? Owner = null);
+
+// Wrapper metadata is immutable, but a detached block can acquire a different wrapper instance.
+// Capture references now; rereading the same block later would erase its address's original owner.
+internal sealed class HeaderFooterWrapperOwnership
+{
+    private readonly BlockContentControl[] _controls;
+    private readonly BlockCustomXml? _customXml;
+    internal HeaderFooterWrapperOwnership(Block block)
+    {
+        var controls = new List<BlockContentControl>();
+        var seen = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
+        for (var control = block.BlockContentControl; control is not null; control = control.Parent)
+        {
+            if (!seen.Add(control))
+                throw new HeaderFooterIntegrityException("WrapperCycle", "Wrapper ownership contains a cycle.", "wrapper", owner: block);
+            controls.Add(control);
+        }
+        _controls = controls.ToArray(); _customXml = block.BlockCustomXml;
+    }
+    internal bool SameOwner(HeaderFooterWrapperOwnership other) => ReferenceEquals(_customXml, other._customXml)
+        && HeaderFooterStoryStructure.SameReferences(_controls, other._controls);
+}
 
 /// <summary>One identity-based step from an outer table into a cell, including nested tables.</summary>
 public sealed class HeaderFooterCellPathStep
 {
     internal HeaderFooterCellPathStep(Table table, TableRow row, TableCell cell)
-    { Table = table; Row = row; Cell = cell; }
+    { Table = table; Row = row; Cell = cell; _ownership = new(table); }
+    private readonly HeaderFooterWrapperOwnership _ownership;
+    internal bool SameOwner(HeaderFooterCellPathStep other) => ReferenceEquals(Table, other.Table)
+        && ReferenceEquals(Row, other.Row) && ReferenceEquals(Cell, other.Cell) && _ownership.SameOwner(other._ownership);
     public Table Table { get; }
     public TableRow Row { get; }
     public TableCell Cell { get; }
 }
 
-/// <summary>A story root or cell container. Indices are deliberately not its identity.</summary>
+/// <summary>A story root or cell container. Table-wrapper ownership is captured at every ancestor step; indices are not identity.</summary>
 public sealed class HeaderFooterContainerAddress
 {
     internal HeaderFooterContainerAddress(HeaderFooter story, IEnumerable<HeaderFooterCellPathStep> path)
@@ -32,24 +59,29 @@ public sealed class HeaderFooterContainerAddress
     public TableCell? Cell => Path.Count == 0 ? null : Path[^1].Cell;
 
     internal bool SameContainer(HeaderFooterContainerAddress other) => ReferenceEquals(Story, other.Story)
-        && Path.Count == other.Path.Count && Path.Zip(other.Path).All(pair =>
-            ReferenceEquals(pair.First.Table, pair.Second.Table)
-            && ReferenceEquals(pair.First.Row, pair.Second.Row)
-            && ReferenceEquals(pair.First.Cell, pair.Second.Cell));
+        && Path.Count == other.Path.Count && Path.Zip(other.Path).All(pair => pair.First.SameOwner(pair.Second));
 }
 
+/// <summary>A paragraph identity including its direct wrapper owner and containing table ownership chain.</summary>
 public sealed class HeaderFooterParagraphAddress
 {
     internal HeaderFooterParagraphAddress(HeaderFooterContainerAddress container, Paragraph paragraph)
-    { Container = container; Paragraph = paragraph; }
+    { Container = container; Paragraph = paragraph; _ownership = new(paragraph); }
+    private readonly HeaderFooterWrapperOwnership _ownership;
+    internal bool SameOwner(HeaderFooterParagraphAddress other) => ReferenceEquals(Paragraph, other.Paragraph)
+        && Container.SameContainer(other.Container) && _ownership.SameOwner(other._ownership);
     public HeaderFooterContainerAddress Container { get; }
     public Paragraph Paragraph { get; }
 }
 
+/// <summary>A table identity including its direct wrapper owner and containing table ownership chain.</summary>
 public sealed class HeaderFooterTableAddress
 {
     internal HeaderFooterTableAddress(HeaderFooterContainerAddress container, Table table)
-    { Container = container; Table = table; }
+    { Container = container; Table = table; _ownership = new(table); }
+    private readonly HeaderFooterWrapperOwnership _ownership;
+    internal bool SameOwner(HeaderFooterTableAddress other) => ReferenceEquals(Table, other.Table)
+        && Container.SameContainer(other.Container) && _ownership.SameOwner(other._ownership);
     public HeaderFooterContainerAddress Container { get; }
     public Table Table { get; }
 }
@@ -123,13 +155,13 @@ public sealed partial class HeaderFooter
             }
             return new(true);
         }
-        catch (HeaderFooterIntegrityException error) { return new(false, error.Reason, error.Message, error.Path, error.Expected, error.Actual); }
+        catch (HeaderFooterIntegrityException error) { return new(false, error.Reason, error.Message, error.Path, error.Expected, error.Actual, error.Owner); }
     }
 
     public void EnsureValidStructure()
     {
         var validation = ValidateStructure();
-        if (!validation.IsValid) throw new HeaderFooterIntegrityException(validation.Reason!, validation.Message!, validation.Path, validation.Expected, validation.Actual);
+        if (!validation.IsValid) throw new HeaderFooterIntegrityException(validation.Reason!, validation.Message!, validation.Path, validation.Expected, validation.Actual, validation.Owner);
     }
 
     private HeaderFooterStoryStructure OrderedStructure()
@@ -163,7 +195,7 @@ public sealed partial class HeaderFooter
         ArgumentNullException.ThrowIfNull(address);
         var structure = OrderedStructure(); index = -1;
         if (!structure.Paragraphs.TryGetValue(address.Paragraph, out var current)
-            || !current.Container.SameContainer(address.Container)) return false;
+            || !current.SameOwner(address)) return false;
         index = Array.FindIndex(structure.Flat, paragraph => ReferenceEquals(paragraph, address.Paragraph));
         return index >= 0;
     }
