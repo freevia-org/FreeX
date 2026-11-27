@@ -1,4 +1,5 @@
 using Free.Shared.Shell;
+using Free.Shared.Ribbon;
 
 namespace FreeW.App.Presentation.Shell;
 
@@ -25,7 +26,8 @@ public sealed record FreeWApplicationCommandActions(
     Action UnlinkCurrentField,
     Action ToggleCurrentFieldCode,
     Action ToggleFieldCodes,
-    Action UpdateCurrentField);
+    Action UpdateCurrentField,
+    Action InsertHyperlink);
 
 /// <summary>
 /// Owns the application decision that maps FreeW commands to host-provided actions.
@@ -47,6 +49,24 @@ public sealed class FreeWApplicationCommandRouter
         FreeWKeyboardKey key,
         FreeKeyModifiers modifiers) =>
         FreeWKeyboardShortcutCatalog.TryDispatch(key, modifiers, Execute);
+
+    /// <summary>Uses the same registered command and enabled state as Insert > Hyperlink.</summary>
+    public static void ExecuteInsertHyperlink(IRibbonCommandRegistry? registry)
+    {
+        const string commandId = "freew.hyperlink";
+        if (registry is null || !registry.TryGet(commandId, out var command) || command is null)
+            return;
+
+        try
+        {
+            if (command is not IRibbonStatefulCommand stateful || stateful.GetState().IsEnabled)
+                command.Execute(RibbonCommandContext.Empty);
+        }
+        catch (Exception ex)
+        {
+            RibbonCommandFaultReporter.Report(ex, commandId);
+        }
+    }
 
     public void Execute(FreeWKeyboardCommand command)
     {
@@ -75,6 +95,7 @@ public sealed class FreeWApplicationCommandRouter
             FreeWKeyboardCommand.ToggleCurrentFieldCode => _actions.ToggleCurrentFieldCode,
             FreeWKeyboardCommand.ToggleFieldCodes => _actions.ToggleFieldCodes,
             FreeWKeyboardCommand.UpdateCurrentField => _actions.UpdateCurrentField,
+            FreeWKeyboardCommand.InsertHyperlink => _actions.InsertHyperlink,
             _ => throw new ArgumentOutOfRangeException(nameof(command), command, null),
         };
 

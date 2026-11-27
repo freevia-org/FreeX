@@ -545,7 +545,8 @@ public sealed partial class MainWindow : Window
             ToggleFieldCodes: _editor.ToggleFieldCodes,
             UpdateCurrentField: () => ExecuteCurrentFieldCommand(
                 FreeWKeyboardCommand.UpdateCurrentField,
-                ResolveFieldCommandEditor())));
+                ResolveFieldCommandEditor()),
+            InsertHyperlink: () => FreeWApplicationCommandRouter.ExecuteInsertHyperlink(commands)));
         editor.TextChanged += (_, e) => OnDocumentEditorChanged(editor, e.UndoAction);
         editor.ZoomChanged += (_, factor) =>
         {
@@ -1061,6 +1062,7 @@ public sealed partial class MainWindow : Window
         FreeWKeyboardKey.C => Key.C,
         FreeWKeyboardKey.F => Key.F,
         FreeWKeyboardKey.H => Key.H,
+        FreeWKeyboardKey.K => Key.K,
         FreeWKeyboardKey.N => Key.N,
         FreeWKeyboardKey.O => Key.O,
         FreeWKeyboardKey.P => Key.P,

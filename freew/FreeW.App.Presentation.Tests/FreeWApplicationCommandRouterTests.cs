@@ -33,7 +33,8 @@ public sealed class FreeWApplicationCommandRouterTests
             Track(FreeWKeyboardCommand.UnlinkCurrentField),
             Track(FreeWKeyboardCommand.ToggleCurrentFieldCode),
             Track(FreeWKeyboardCommand.ToggleFieldCodes),
-            Track(FreeWKeyboardCommand.UpdateCurrentField)));
+            Track(FreeWKeyboardCommand.UpdateCurrentField),
+            Track(FreeWKeyboardCommand.InsertHyperlink)));
 
         foreach (var command in Enum.GetValues<FreeWKeyboardCommand>())
             router.Execute(command);
@@ -48,7 +49,7 @@ public sealed class FreeWApplicationCommandRouterTests
             NoAction, NoAction, NoAction, NoAction, NoAction, NoAction,
             NoAction, NoAction, NoAction, NoAction, NoAction, NoAction,
             NoAction, NoAction, NoAction, NoAction, NoAction, NoAction,
-            NoAction, NoAction, NoAction, NoAction, NoAction));
+            NoAction, NoAction, NoAction, NoAction, NoAction, NoAction));
 
         var act = () => router.Execute((FreeWKeyboardCommand)int.MaxValue);
 
@@ -83,7 +84,8 @@ public sealed class FreeWApplicationCommandRouterTests
             Track(FreeWKeyboardCommand.UnlinkCurrentField),
             Track(FreeWKeyboardCommand.ToggleCurrentFieldCode),
             Track(FreeWKeyboardCommand.ToggleFieldCodes),
-            Track(FreeWKeyboardCommand.UpdateCurrentField)));
+            Track(FreeWKeyboardCommand.UpdateCurrentField),
+            Track(FreeWKeyboardCommand.InsertHyperlink)));
 
         router.Shortcuts.Should().BeSameAs(FreeWKeyboardShortcutCatalog.All);
         router.TryExecute(FreeWKeyboardKey.S, FreeKeyModifiers.Control)
