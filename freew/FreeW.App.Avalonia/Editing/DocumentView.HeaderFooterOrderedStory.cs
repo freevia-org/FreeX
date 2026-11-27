@@ -6,21 +6,6 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    // A gesture composite historically swallows child Undo exceptions. This narrow guard runs
-    // outside it, so unsupported ordered-node sharing is refused before caret/history publication.
-    // It does not claim to make arbitrary composite undo failures atomic.
-    private sealed class OrderedHeaderFooterHistoryGuard(IDocumentCommand command) : IDocumentCommand
-    {
-        public string Label => command.Label;
-        public int EstimatedBytes => command.EstimatedBytes;
-        public DocumentCommandMutationKind MutationKind => command.MutationKind;
-        public bool HasEffect(IDocumentCommandContext context) => command.HasEffect(context);
-        public void Apply(IDocumentCommandContext context)
-        { HeaderFooter.ValidateOrderedDocumentOwnership(context.Document); command.Apply(context); }
-        public void Revert(IDocumentCommandContext context)
-        { HeaderFooter.ValidateOrderedDocumentOwnership(context.Document); command.Revert(context); }
-    }
-
     private static bool HfBlockOwnerIsLocked(HfTarget target, Paragraph paragraph) =>
         ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
         || target.SourceAddress?.Container.Path.Any(step =>
