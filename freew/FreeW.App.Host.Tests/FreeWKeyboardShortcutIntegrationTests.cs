@@ -44,6 +44,7 @@ public sealed class FreeWKeyboardShortcutIntegrationTests
         // Modal dialog and focus tests own a fresh, shown shell rather than a shared state-test shell.
         var window = new MainWindow(new FreeWOptions(), messageService: new NoUiMessageService())
         {
+            WindowState = WindowState.Normal,
             Left = -32000,
             Top = -32000,
             ShowInTaskbar = false,
