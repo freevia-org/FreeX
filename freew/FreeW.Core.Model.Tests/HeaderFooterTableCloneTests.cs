@@ -150,6 +150,60 @@ public sealed class HeaderFooterTableCloneTests
         }
     }
 
+    [Theory]
+    [InlineData("header-nested", null, true, "5 janvier 2026 | 1.50")]
+    [InlineData("body-nested", null, true, "5 janvier 2026 | 1.50")]
+    [InlineData("header-nested-deep", null, true, "5 janvier 2026 | 1.50")]
+    [InlineData("body-nested-deep", null, true, "5 janvier 2026 | 1.50")]
+    [InlineData("header-cell", null, true, "5 janvier 2026 | 1.50")]
+    [InlineData("body-cell", null, true, "5 janvier 2026 | 1.50")]
+    [InlineData("plain", null, true, "5 janvier 2026 | 1.50")]
+    [InlineData("header-nested", "de-DE", true, "5 Januar 2026 | 1.50")]
+    [InlineData("header-nested", null, false, "5 January 2026 | 15.00")]
+    public void Merge_NestedTableFieldKeepsOwningStyleLanguage(
+        string placement, string? directLanguage, bool styled, string expected)
+    {
+        var template = new TextDocument { DefaultRun = RunFormatting.Default with { LanguageTag = "en-US" } };
+        template.Styles["StoryLanguage"] = new DocumentStyle
+        {
+            Id = "StoryLanguage", Name = "Story language", Run = new RunFormatting { LanguageTag = "fr-FR" }
+        };
+        var source = Story();
+        var paragraph = placement == "plain" ? new Paragraph()
+            : placement.Contains("nested") ? source.Paragraphs[1] : source.Paragraphs[0];
+        if (placement.EndsWith("deep"))
+        {
+            var cell = source.Table!.Rows[0].Cells[0].NestedTables[0].Rows[0].Cells[0];
+            var nested = Table.Create(1, 1);
+            cell.NestedTables.Add(nested);
+            cell.NestedTableParagraphOffsets.Add(1);
+            paragraph = nested.Rows[0].Cells[0].Paragraphs[0];
+            source.Paragraphs.Clear();
+            source.Paragraphs.AddRange(TableParagraphs(source.Table));
+        }
+        paragraph.StyleId = styled ? "StoryLanguage" : null;
+        paragraph.Runs.Clear();
+        var formatting = RunFormatting.Default with { LanguageTag = directLanguage };
+        paragraph.Runs.Add(Run.ComplexFieldRun(" MERGEFIELD When \\@ \"d MMMM yyyy\" ", "cached", formatting: formatting));
+        paragraph.Runs.Add(new Run(" | "));
+        paragraph.Runs.Add(Run.ComplexFieldRun(" MERGEFIELD Price \\# \"0.00\" ", "cached", formatting: formatting));
+        var sourceIndex = TableParagraphs(source.Table!).ToList().IndexOf(paragraph);
+        if (placement == "plain") template.Blocks.Add(paragraph);
+        else if (placement.StartsWith("body")) template.Blocks.Add(source.Table!);
+        else template.FinalSectionHeadersFooters.Header = source;
+
+        var merged = MailMerge.MergeRecordWithRules(template,
+            new Dictionary<string, string> { ["When"] = "2026-01-05", ["Price"] = "1,5" }, new MergeState(), 1);
+
+        var result = placement == "plain" ? (Paragraph)merged.Blocks[0]
+            : TableParagraphs(placement.StartsWith("body") ? (Table)merged.Blocks[0]
+                : merged.FinalSectionHeadersFooters.Header!.Table!).ElementAt(sourceIndex);
+        result.PlainText.Should().Be(expected);
+        paragraph.Runs[0].Text.Should().Be("cached");
+        paragraph.Runs[0].ComplexField.Should().NotBeNull();
+        paragraph.Runs[2].ComplexField.Should().NotBeNull();
+    }
+
     [Fact]
     public void CloneAndMerge_PlainAndNullStoriesKeepExistingBehavior()
     {

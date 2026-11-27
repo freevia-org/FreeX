@@ -2681,21 +2681,26 @@ public static class MailMerge
         return CultureInfo.CurrentCulture;
     }
 
-    // Locates the Paragraph that owns <paramref name="run"/> within the top-level block currently being
-    // cloned. The block is either the paragraph itself or a Table containing it, mirroring what
-    // TransformBlockText walks; runs nested inside shapes/SmartArt/charts (which are not linked into any
-    // of the block's own paragraphs) resolve to null and fall back to the document default only.
+    // Follow exact run ownership through nested cells so inherited paragraph language is resolved
+    // identically for a table owner and for a directly cloned paragraph. Shape text remains outside
+    // the table's paragraph containers and keeps its existing document-default fallback.
     private static Paragraph? FindOwningParagraph(Block ownerBlock, Run run)
     {
-        return ownerBlock switch
+        if (ownerBlock is Paragraph paragraph)
+            return paragraph.Runs.Contains(run) ? paragraph : null;
+        if (ownerBlock is not Table table)
+            return null;
+
+        foreach (var cell in table.Rows.SelectMany(row => row.Cells))
         {
-            Paragraph paragraph when paragraph.Runs.Contains(run) => paragraph,
-            Table table => table.Rows
-                .SelectMany(row => row.Cells)
-                .SelectMany(cell => cell.Paragraphs)
-                .FirstOrDefault(paragraph => paragraph.Runs.Contains(run)),
-            _ => null
-        };
+            var direct = cell.Paragraphs.FirstOrDefault(candidate => candidate.Runs.Contains(run));
+            if (direct is not null)
+                return direct;
+            foreach (var nested in cell.NestedTables)
+                if (FindOwningParagraph(nested, run) is { } nestedParagraph)
+                    return nestedParagraph;
+        }
+        return null;
     }
 
     // Mirrors ComplexFieldEngine.ResolveStyleLanguageTag: walks the paragraph style's based-on chain
