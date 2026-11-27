@@ -49,6 +49,13 @@ hashes are recorded in `freew/FreeW.App.Avalonia/Assets/Fonts/Carlito/UPSTREAM.j
 The full copyright and license appear in the bundled third-party license text and
 [the Carlito license file](docs/legal/licenses/Carlito-OFL-1.1.txt).
 
+FreeW Avalonia also bundles the four unchanged legacy Crosextra Caladea 1.002 faces
+as a document-only fallback after installed Cambria. Copyright (c) 2012 Huerta
+Tipografia. These fonts identify the Apache License 2.0; they are not the separate
+OFL Caladea release. Archive/source pins and byte hashes are recorded in
+`freew/FreeW.App.Avalonia/Assets/Fonts/Caladea/UPSTREAM.json`. The official Apache
+license is bundled offline and in [the Caladea license file](docs/legal/licenses/Caladea-Apache-2.0.txt).
+
 ## Runtime Packages
 
 | Package | Version | License | Project |

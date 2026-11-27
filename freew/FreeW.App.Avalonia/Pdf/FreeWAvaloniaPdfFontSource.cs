@@ -14,7 +14,7 @@ internal static class FreeWAvaloniaPdfFontSource
     internal static Stream? OpenCore(string? authoredFamily, PdfFontFace face,
         Action acquireFontServices, Func<Typeface, string?> selectedFamily)
     {
-        if (!IsCalibri(authoredFamily))
+        if (!IsCalibri(authoredFamily) && !DocumentFontFamilyResolver.IsExactCambria(authoredFamily))
             return null;
         // Model-only exports can run without Avalonia's font services. Limit this fallback
         // to service acquisition: real face resolution and asset failures must remain visible.
@@ -30,7 +30,11 @@ internal static class FreeWAvaloniaPdfFontSource
 
     internal static Stream? OpenResolvedFamily(string? authoredFamily, PdfFontFace face, string? selectedFamily)
     {
-        if (!IsCalibri(authoredFamily) || !string.Equals(selectedFamily, "Carlito", StringComparison.OrdinalIgnoreCase))
+        var fallback = IsCalibri(authoredFamily)
+            && string.Equals(selectedFamily, "Carlito", StringComparison.OrdinalIgnoreCase) ? "Carlito"
+            : DocumentFontFamilyResolver.IsExactCambria(authoredFamily)
+            && string.Equals(selectedFamily, "Caladea", StringComparison.OrdinalIgnoreCase) ? "Caladea" : null;
+        if (fallback is null)
             return null;
         var variant = face switch
         {
@@ -39,7 +43,7 @@ internal static class FreeWAvaloniaPdfFontSource
             PdfFontFace.BoldItalic => "BoldItalic",
             _ => "Regular",
         };
-        return AssetLoader.Open(new Uri($"avares://FreeW/Assets/Fonts/Carlito/Carlito-{variant}.ttf"));
+        return AssetLoader.Open(new Uri($"avares://FreeW/Assets/Fonts/{fallback}/{fallback}-{variant}.ttf"));
     }
 
     private static bool IsCalibri(string? family) =>

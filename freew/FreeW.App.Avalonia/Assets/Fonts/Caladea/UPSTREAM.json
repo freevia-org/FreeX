@@ -1,0 +1,53 @@
+{
+  "distribution": "Original Crosextra Caladea20130214",
+  "sourceUrl": "https://dev-www.libreoffice.org/src/368f114c078f94214a308a74c7e991bc-crosextrafonts-20130214.tar.gz",
+  "archiveName": "368f114c078f94214a308a74c7e991bc-crosextrafonts-20130214.tar.gz",
+  "archiveSha256": "c48d1c2fd613c9c06c959c34da7b8388059e2408d2bb19845dc3ed35f76e4d09",
+  "LibreOfficeMetadata": {
+    "repository": "https://github.com/LibreOffice/core",
+    "commit": "964618f45443f87a6e68ea19c2a8869c3abe1778",
+    "metadata": "download.lst",
+    "relevantLines": [
+      "#  https://github.com/huertatipografica/Caladea/issues/4",
+      "# be careful on potential upgrades",
+      "FONT_CALADEA_SHA256SUM := c48d1c2fd613c9c06c959c34da7b8388059e2408d2bb19845dc3ed35f76e4d09",
+      "FONT_CALADEA_TARBALL := 368f114c078f94214a308a74c7e991bc-crosextrafonts-20130214.tar.gz",
+      "# three static lines",
+      "# so that git cherry-pick"
+    ]
+  },
+  "files": [
+    {
+      "archiveMember": "crosextrafonts-20130214/Caladea-Italic.ttf",
+      "localName": "Caladea-Italic.ttf",
+      "bytes": 61860,
+      "sha256": "9c968bf60ba1e851cdfea77c71e3540c57792f77482dd241acc29d1425569c4e"
+    },
+    {
+      "archiveMember": "crosextrafonts-20130214/Caladea-Regular.ttf",
+      "localName": "Caladea-Regular.ttf",
+      "bytes": 58964,
+      "sha256": "d2f6cad33f191e65b68bd74e6d4f7708080a41b32db635866109df3090265d91"
+    },
+    {
+      "archiveMember": "crosextrafonts-20130214/Caladea-BoldItalic.ttf",
+      "localName": "Caladea-BoldItalic.ttf",
+      "bytes": 61828,
+      "sha256": "f47a35ad6cd0efa9914d93f9d03c93e30c55da43674bccfabac73b3c0d522c01"
+    },
+    {
+      "archiveMember": "crosextrafonts-20130214/Caladea-Bold.ttf",
+      "localName": "Caladea-Bold.ttf",
+      "bytes": 58892,
+      "sha256": "74eda4fc5ffba0d8dc4aa76d41499f5ab76168d9ed6141c6417064c6244db9b6"
+    }
+  ],
+  "license": {
+    "name": "Apache License 2.0",
+    "copyright": "Copyright (c) 2012 Huerta Tipografia",
+    "authority": "All four unmodified fonts nameID13/14; official Apache text supplied because original archive has no standalone license/NOTICE.",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "bytes": 11358
+  }
+}

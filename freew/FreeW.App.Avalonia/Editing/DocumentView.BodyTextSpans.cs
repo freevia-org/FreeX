@@ -683,7 +683,12 @@ public sealed partial class DocumentView
                 foreach (var run in item.Line.TextRuns)
                 {
                     if (run is ShapedTextRun shaped && start >= source && start < source + run.Length)
-                    { family = shaped.ShapedBuffer.GlyphTypeface.FamilyName; break; }
+                    {
+                        family = DocumentFontFamilyResolver.PdfFamilyForSelectedGlyphs(
+                            BodyPieceAtOffset(item.Pieces, start).Formatting.FontFamily,
+                            shaped.ShapedBuffer.GlyphTypeface.FamilyName);
+                        break;
+                    }
                     source += run.Length;
                 }
                 yield return new(start, text, x, width, family);

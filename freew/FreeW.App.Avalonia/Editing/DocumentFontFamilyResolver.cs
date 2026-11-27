@@ -10,12 +10,26 @@ public static class DocumentFontFamilyResolver
     private static readonly FontFamily Calibri = new(
         "Calibri, avares://FreeW/Assets/Fonts/Carlito#Carlito");
 
+    // Preserve the original platform-default glyph fallback after the limited Latin font.
+    private static readonly FontFamily Cambria = new(
+        "Cambria, avares://FreeW/Assets/Fonts/Caladea#Caladea, " + FontFamily.DefaultFontFamilyName);
+
+    internal static bool IsExactCambria(string? family) =>
+        string.Equals(family?.Trim(), "Cambria", StringComparison.OrdinalIgnoreCase);
+
+    internal static string? PdfFamilyForSelectedGlyphs(string? authoredFamily, string? selectedFamily) =>
+        IsExactCambria(authoredFamily) && string.Equals(selectedFamily, "Caladea", StringComparison.OrdinalIgnoreCase)
+            ? authoredFamily : selectedFamily;
+
     public static FontFamily Resolve(string? authoredFamily)
     {
         if (string.IsNullOrWhiteSpace(authoredFamily))
             return FontFamily.Default;
-        return string.Equals(authoredFamily.Trim(), "Calibri", StringComparison.OrdinalIgnoreCase)
-            ? Calibri
-            : new FontFamily(authoredFamily);
+        var family = authoredFamily.Trim();
+        if (string.Equals(family, "Calibri", StringComparison.OrdinalIgnoreCase))
+            return Calibri;
+        if (IsExactCambria(authoredFamily))
+            return Cambria;
+        return new FontFamily(authoredFamily);
     }
 }
