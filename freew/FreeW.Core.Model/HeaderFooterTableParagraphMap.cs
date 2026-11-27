@@ -1,6 +1,9 @@
 namespace FreeW.Core.Model;
 
-/// <summary>Address of a paragraph inside a preserved header/footer layout table.</summary>
+/// <summary>
+/// Coordinate-only compatibility lookup inside a preserved layout table; not a stable ownership handle.
+/// Ordered mutation/undo callers use HeaderFooterParagraphAddress instead of caching these indices.
+/// </summary>
 public readonly record struct HeaderFooterTableParagraphAddress(
     int RowIndex,
     int CellIndex,

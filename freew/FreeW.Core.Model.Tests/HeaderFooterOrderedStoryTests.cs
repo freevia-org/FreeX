@@ -240,6 +240,159 @@ public sealed class HeaderFooterOrderedStoryTests
         Action stale = () => oldPlan.Apply(); stale.Should().Throw<HeaderFooterIntegrityException>().Which.Reason.Should().Be("StalePlan");
     }
 
+    [Theory]
+    [InlineData(false, "replace")]
+    [InlineData(true, "replace")]
+    [InlineData(false, "add")]
+    [InlineData(true, "add")]
+    [InlineData(false, "remove")]
+    [InlineData(true, "remove")]
+    public void DetachedParagraphCannotReuseAnAddressUnderAnotherWrapper(bool customXml, string change)
+    {
+        var paragraph = new Paragraph("text");
+        if (change != "add") SetWrapper(paragraph, customXml);
+        var story = Ordered(paragraph); var address = story.ResolveParagraph(0);
+        story.PrepareSplice(story.RootRange(0, 1), Array.Empty<Block>()).Apply();
+        if (change == "remove") { paragraph.BlockContentControl = null; paragraph.BlockCustomXml = null; }
+        else SetWrapper(paragraph, customXml); // new wrapper instance, deliberately value-equal
+        story.PrepareSplice(story.RootRange(0, 0), new Block[] { paragraph }).Apply();
+        story.ValidateStructure().IsValid.Should().BeTrue();
+        story.TryGetFlatIndex(address, out _).Should().BeFalse("the original wrapper owner no longer owns this paragraph");
+        Action edit = () => story.PrepareParagraphSplice(address, 1, new[] { new Paragraph("wrong owner") });
+        edit.Should().Throw<HeaderFooterIntegrityException>().Which.Reason.Should().Be("StaleAddress");
+        story.Paragraphs.Single().Should().BeSameAs(paragraph); paragraph.PlainText.Should().Be("text");
+    }
+
+    public static IEnumerable<object[]> WrapperAddressCases()
+    {
+        foreach (var custom in new[] { false, true })
+        foreach (var position in new[] { "direct", "outer", "inner" })
+        foreach (var kind in new[] { "paragraph", "container", "table", "row" }) yield return new object[] { custom, position, kind };
+    }
+
+    [Theory]
+    [MemberData(nameof(WrapperAddressCases))]
+    public void DetachedTableWrapperChangeInvalidatesDirectAndAncestorAddressKinds(bool customXml, string position, string kind)
+    {
+        var outer = Table.Create(1, 1); var nested = Table.Create(1, 1);
+        outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        var target = position == "direct" ? outer : nested;
+        SetWrapper(position == "inner" ? nested : outer, customXml);
+        var story = Ordered(outer); var paragraph = target.Rows[0].Cells[0].Paragraphs[0];
+        var paragraphAddress = story.ResolveParagraph(story.Paragraphs.IndexOf(paragraph));
+        var cellAddress = paragraphAddress.Container; var tableAddress = story.ResolveTable(target); var rowAddress = story.ResolveRow(target.Rows[0]);
+        story.PrepareSplice(story.RootRange(0, 1), Array.Empty<Block>()).Apply();
+        SetWrapper(position == "inner" ? nested : outer, customXml);
+        story.PrepareSplice(story.RootRange(0, 0), new Block[] { outer }).Apply();
+        story.EnsureValidStructure();
+        if (kind == "paragraph") story.TryGetFlatIndex(paragraphAddress, out _).Should().BeFalse();
+        else
+        {
+            Action use = kind switch
+            {
+                "container" => () => story.CellRange(cellAddress, 0, 1),
+                "table" => () => story.RowsRequest(tableAddress, 0, 0, Array.Empty<TableRow>()),
+                _ => () => story.CellsRequest(rowAddress, 0, 0, Array.Empty<TableCell>())
+            };
+            use.Should().Throw<HeaderFooterIntegrityException>().Which.Reason.Should().Be("StaleAddress");
+        }
+        story.OrderedBlocks.Should().Equal(outer); story.Paragraphs.Should().Contain(paragraph);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CoreParagraphUndoCannotEditAReinsertedParagraphOwnedByAnotherWrapper(bool customXml)
+    {
+        var paragraph = new Paragraph("original"); SetWrapper(paragraph, customXml);
+        var story = Ordered(paragraph); var document = TextDocument.CreateEmpty(); document.Header = story;
+        var bus = new DocumentCommandBus(new Context(document));
+        bus.Execute(new EditHeaderFooterParagraphCommand(0, true, 0, 0, p => { p.Runs.Clear(); p.Runs.Add(new Run("edited")); }));
+        story.PrepareSplice(story.RootRange(0, 1), Array.Empty<Block>()).Apply(); SetWrapper(paragraph, customXml);
+        story.PrepareSplice(story.RootRange(0, 0), new Block[] { paragraph }).Apply();
+        Action undo = () => bus.Undo();
+        undo.Should().Throw<HeaderFooterIntegrityException>().Which.Reason.Should().Be("StaleAddress");
+        paragraph.PlainText.Should().Be("edited"); story.EnsureValidStructure();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SameOwnerUndoAndSiblingReorderKeepAddressesLiveWithoutInvalidatingTextFormatting(bool customXml)
+    {
+        var table = Table.Create(1, 1); var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+        SetWrapper(table, customXml); SetWrapper(paragraph, customXml);
+        var story = Ordered(table); var p = story.ResolveParagraph(0); var t = story.ResolveTable(table); var row = story.ResolveRow(table.Rows[0]);
+        var removal = story.PrepareSplice(story.RootRange(0, 1), Array.Empty<Block>()).Apply();
+        paragraph.Runs.Add(new Run("text", RunFormatting.Default with { Bold = true })); paragraph.StyleId = "style";
+        removal.Undo();
+        story.PrepareSplice(story.RootRange(0, 0), new Block[] { new Paragraph("before") }).Apply();
+        story.PrepareBatch(new[] { HeaderFooterEditRequest.Splice(story.RootRange(0, 0), new Block[] { table }), HeaderFooterEditRequest.Splice(story.RootRange(1, 1), Array.Empty<Block>()) }).Apply();
+        story.TryGetFlatIndex(p, out var index).Should().BeTrue(); story.Paragraphs[index].Should().BeSameAs(paragraph);
+        story.CellRange(p.Container, 0, 1).Count.Should().Be(1);
+        story.RowsRequest(t, 0, 0, Array.Empty<TableRow>()).Should().NotBeNull();
+        story.CellsRequest(row, 0, 0, Array.Empty<TableCell>()).Should().NotBeNull();
+        paragraph.PlainText.Should().Be("text"); paragraph.Runs[0].Formatting.Bold.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("blocks")]
+    [InlineData("rows")]
+    [InlineData("cells")]
+    public void PreparedRequestsStayStaleAfterCentralDetachAndRewrap(string kind)
+    {
+        var table = Table.Create(1, 1); SetWrapper(table, false); var story = Ordered(table);
+        var request = kind switch
+        {
+            "blocks" => HeaderFooterEditRequest.Splice(story.CellRange(story.ResolveParagraph(0).Container, 0, 0), Array.Empty<Block>()),
+            "rows" => story.RowsRequest(story.ResolveTable(table), 0, 0, Array.Empty<TableRow>()),
+            _ => story.CellsRequest(story.ResolveRow(table.Rows[0]), 0, 0, Array.Empty<TableCell>())
+        };
+        story.PrepareSplice(story.RootRange(0, 1), Array.Empty<Block>()).Apply(); SetWrapper(table, false);
+        story.PrepareSplice(story.RootRange(0, 0), new Block[] { table }).Apply();
+        Action stale = () => story.PrepareBatch(new[] { request });
+        stale.Should().Throw<HeaderFooterIntegrityException>().Which.Reason.Should().Be("StalePlan");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void InvalidNestedCellCaptureKeepsItsLocationAndOwnerDiagnostic(bool badOffset, bool checkOwner)
+    {
+        var outer = Table.Create(1, 1); var nested = Table.Create(1, 1); outer.Rows[0].Cells[0].NestedTables.Add(nested);
+        var story = Ordered(outer); var broken = nested.Rows[0].Cells[0];
+        if (badOffset) { broken.NestedTables.Add(Table.Create(1, 1)); broken.NestedTableParagraphOffsets.Add(9); }
+        else broken.Paragraphs.Clear();
+        var diagnostic = story.ValidateStructure(); diagnostic.IsValid.Should().BeFalse();
+        if (checkOwner)
+            diagnostic.Owner.Should().BeSameAs(broken);
+        else
+            diagnostic.Path.Should().Be("roots/0/rows/0/cells/0/blocks/0/rows/0/cells/0/" + (badOffset ? "nestedTableOffsets/0" : "paragraphs"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvalidCellPayloadAndEnsureExceptionPreserveTheSameDiagnosticContext(bool badOffset)
+    {
+        var table = Table.Create(1, 1); var story = Ordered(table); var cell = table.Rows[0].Cells[0];
+        if (badOffset) { cell.NestedTables.Add(Table.Create(1, 1)); cell.NestedTableParagraphOffsets.Add(9); }
+        else cell.Paragraphs.Clear();
+        var validation = story.ValidateStructure(); validation.IsValid.Should().BeFalse(); validation.Owner.Should().BeSameAs(cell);
+        validation.Expected.Should().Be(badOffset ? "0..0" : "at least one paragraph"); validation.Actual.Should().Be(badOffset ? 9 : 0);
+        Action ensure = () => story.EnsureValidStructure(); var error = ensure.Should().Throw<HeaderFooterIntegrityException>().Which;
+        error.Path.Should().Be(validation.Path); error.Owner.Should().BeSameAs(cell);
+        error.Expected.Should().Be(validation.Expected); error.Actual.Should().Be(validation.Actual);
+    }
+
+    private static void SetWrapper(Block block, bool customXml)
+    {
+        block.BlockContentControl = customXml ? null : new BlockContentControl(BlockContentControlKind.RichText, Tag: "owner");
+        block.BlockCustomXml = customXml ? new BlockCustomXml("owner", "urn:test") : null;
+    }
+
     private sealed class Context(TextDocument document) : IDocumentCommandContext { public TextDocument Document => document; }
 
     [Fact]

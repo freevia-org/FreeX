@@ -10,14 +10,17 @@ internal sealed class HeaderFooterStoryStructure
         internal int[] Offsets { get; } = offsets;
         internal Block[] Blocks()
         {
-            if (Paragraphs.Length == 0 || Offsets.Length > Nested.Length)
-                throw Error("CellContent", "Every ordered cell requires a final paragraph and paired nested-table hints.");
+            if (Paragraphs.Length == 0)
+                throw Error("CellContent", "Every ordered cell requires a final paragraph.", "paragraphs", "at least one paragraph", 0);
+            if (Offsets.Length > Nested.Length)
+                throw Error("CellContent", "Nested-table hints must be paired with nested tables.", "nestedTableOffsets", Nested.Length, Offsets.Length);
             var result = new List<Block>(); var nestedIndex = 0; var previous = -1;
             for (var index = 0; index < Nested.Length; index++)
             {
                 var offset = index < Offsets.Length ? Offsets[index] : 0;
                 if (offset < previous || offset < 0 || offset >= Paragraphs.Length)
-                    throw Error("NestedOrder", "Nested-table offsets must be ordered and precede a final cell paragraph.");
+                    throw Error("NestedOrder", "Nested-table offsets must be ordered and precede a final cell paragraph.",
+                        $"nestedTableOffsets/{index}", $"{Math.Max(0, previous)}..{Paragraphs.Length - 1}", offset);
                 previous = offset;
             }
             for (var index = 0; index < Paragraphs.Length; index++)
@@ -28,16 +31,20 @@ internal sealed class HeaderFooterStoryStructure
             }
             return result.ToArray();
         }
-        internal static CellContent FromBlocks(IReadOnlyList<Block> blocks)
+        internal static CellContent FromBlocks(IReadOnlyList<Block> blocks, TableCell owner, string path)
         {
-            var paragraphs = new List<Paragraph>(); var nested = new List<Table>(); var offsets = new List<int>();
-            foreach (var block in blocks)
-                if (block is Paragraph paragraph) paragraphs.Add(paragraph);
-                else if (block is Table table) { offsets.Add(paragraphs.Count); nested.Add(table); }
-                else throw Error("BlockKind", "Ordered stories support only paragraphs and tables.");
-            var content = new CellContent(paragraphs.ToArray(), nested.ToArray(), offsets.ToArray());
-            _ = content.Blocks();
-            return content;
+            try
+            {
+                var paragraphs = new List<Paragraph>(); var nested = new List<Table>(); var offsets = new List<int>();
+                for (var index = 0; index < blocks.Count; index++)
+                    if (blocks[index] is Paragraph paragraph) paragraphs.Add(paragraph);
+                    else if (blocks[index] is Table table) { offsets.Add(paragraphs.Count); nested.Add(table); }
+                    else throw Error("BlockKind", "Ordered stories support only paragraphs and tables.", $"blocks/{index}", "Paragraph or Table", blocks[index]);
+                var content = new CellContent(paragraphs.ToArray(), nested.ToArray(), offsets.ToArray());
+                _ = content.Blocks();
+                return content;
+            }
+            catch (HeaderFooterIntegrityException error) { throw Locate(error, path, owner); }
         }
     }
 
@@ -49,11 +56,16 @@ internal sealed class HeaderFooterStoryStructure
     internal Dictionary<TableRow, TableCell[]> RowCells { get; } = new(ReferenceEqualityComparer.Instance);
     internal Dictionary<TableCell, CellContent> Cells { get; } = new(ReferenceEqualityComparer.Instance);
     internal Dictionary<TableCell, HeaderFooterContainerAddress> Containers { get; } = new(ReferenceEqualityComparer.Instance);
+    internal Dictionary<TableCell, string> CellPaths { get; } = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Block, (BlockContentControl? Control, BlockCustomXml? Custom)> _wrappers = new(ReferenceEqualityComparer.Instance);
     private readonly HeaderFooter _story;
     private HeaderFooterStoryStructure(HeaderFooter story) => _story = story;
 
-    internal static HeaderFooterIntegrityException Error(string reason, string message) => new(reason, message);
+    internal static HeaderFooterIntegrityException Error(string reason, string message, string? path = null,
+        object? expected = null, object? actual = null, object? owner = null) => new(reason, message, path, expected, actual, owner);
+
+    private static HeaderFooterIntegrityException Locate(HeaderFooterIntegrityException error, string path, object owner) =>
+        new(error.Reason, error.Message, error.Path is null ? path : $"{path}/{error.Path}", error.Expected, error.Actual, owner);
 
     internal static HeaderFooterStoryStructure Capture(HeaderFooter story, IReadOnlyList<Block> roots,
         IReadOnlyDictionary<Table, TableRow[]>? rowOverrides = null,
@@ -65,25 +77,29 @@ internal sealed class HeaderFooterStoryStructure
         var wrapperOwners = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
         var flat = new List<Paragraph>();
         var rootContainer = new HeaderFooterContainerAddress(story, []);
-        var work = new Stack<(Block? Block, TableCell? Cell, HeaderFooterContainerAddress Container)>();
-        ValidateWrappers(result.Roots, story, wrapperOwners);
-        PushBlocks(result.Roots, rootContainer);
+        var work = new Stack<(Block? Block, TableCell? Cell, HeaderFooterContainerAddress Container, string Path)>();
+        ValidateWrappers(result.Roots, story, wrapperOwners, "roots");
+        PushBlocks(result.Roots, rootContainer, "roots");
         while (work.TryPop(out var item))
         {
             if (item.Cell is { } cell)
             {
-                Own(cell);
+                Own(cell, item.Path, item.Container.Path[^1].Row);
                 var content = contentOverrides is not null && contentOverrides.TryGetValue(cell, out var replacement)
                     ? replacement : new CellContent(cell.Paragraphs.ToArray(), cell.NestedTables.ToArray(), cell.NestedTableParagraphOffsets.ToArray());
-                result.Cells.Add(cell, content); result.Containers.Add(cell, item.Container);
-                var blocks = content.Blocks();
-                ValidateWrappers(blocks, cell, wrapperOwners);
-                PushBlocks(blocks, item.Container);
+                result.Cells.Add(cell, content); result.Containers.Add(cell, item.Container); result.CellPaths.Add(cell, item.Path);
+                Block[] blocks;
+                try { blocks = content.Blocks(); }
+                catch (HeaderFooterIntegrityException error) { throw Locate(error, item.Path, cell); }
+                ValidateWrappers(blocks, cell, wrapperOwners, $"{item.Path}/blocks");
+                PushBlocks(blocks, item.Container, $"{item.Path}/blocks");
                 continue;
             }
             var block = item.Block!;
-            if (block is not Paragraph && block is not Table) throw Error("BlockKind", "Ordered stories support only paragraphs and tables.");
-            Own(block); result._wrappers.Add(block, (block.BlockContentControl, block.BlockCustomXml));
+            object blockOwner = (object?)item.Container.Cell ?? story;
+            if (block is not Paragraph && block is not Table)
+                throw Error("BlockKind", "Ordered stories support only paragraphs and tables.", item.Path, "Paragraph or Table", block, blockOwner);
+            Own(block, item.Path, blockOwner); result._wrappers.Add(block, (block.BlockContentControl, block.BlockCustomXml));
             if (block is Paragraph paragraph)
             {
                 flat.Add(paragraph); result.Paragraphs.Add(paragraph, new(item.Container, paragraph));
@@ -94,10 +110,11 @@ internal sealed class HeaderFooterStoryStructure
             var rows = rowOverrides is not null && rowOverrides.TryGetValue(table, out var replacementRows)
                 ? replacementRows : table.Rows.ToArray();
             result.Rows.Add(table, rows);
-            foreach (var row in rows)
+            for (var index = 0; index < rows.Length; index++)
             {
-                if (row is null) throw Error("NullNode", "An ordered table contains a null row.");
-                Own(row);
+                var row = rows[index]; var path = $"{item.Path}/rows/{index}";
+                if (row is null) throw Error("NullNode", "An ordered table contains a null row.", path, "TableRow", null, table);
+                Own(row, path, table);
                 var cells = cellOverrides is not null && cellOverrides.TryGetValue(row, out var replacementCells)
                     ? replacementCells : row.Cells.ToArray();
                 result.RowCells.Add(row, cells);
@@ -107,50 +124,52 @@ internal sealed class HeaderFooterStoryStructure
                 var row = rows[rowIndex]; var cells = result.RowCells[row];
                 for (var cellIndex = cells.Length - 1; cellIndex >= 0; cellIndex--)
                 {
-                    if (cells[cellIndex] is not { } target) throw Error("NullNode", "An ordered row contains a null cell.");
-                    var path = item.Container.Path.Append(new HeaderFooterCellPathStep(table, row, target));
-                    work.Push((null, target, new(story, path)));
+                    var path = $"{item.Path}/rows/{rowIndex}/cells/{cellIndex}";
+                    if (cells[cellIndex] is not { } target) throw Error("NullNode", "An ordered row contains a null cell.", path, "TableCell", null, row);
+                    var steps = item.Container.Path.Append(new HeaderFooterCellPathStep(table, row, target));
+                    work.Push((null, target, new(story, steps), path));
                 }
             }
         }
         result.Flat = flat.ToArray();
         return result;
 
-        void Own(object node)
+        void Own(object node, string path, object owner)
         {
-            if (!owned.Add(node)) throw Error("DuplicateOwnership", "A story node is owned twice or forms a cycle.");
+            if (!owned.Add(node)) throw Error("DuplicateOwnership", "A story node is owned twice or forms a cycle.", path, "unique ownership", node, owner);
         }
-        void PushBlocks(IReadOnlyList<Block> blocks, HeaderFooterContainerAddress owner)
+        void PushBlocks(IReadOnlyList<Block> blocks, HeaderFooterContainerAddress owner, string path)
         {
             for (var index = blocks.Count - 1; index >= 0; index--)
             {
-                if (blocks[index] is null) throw Error("NullNode", "An ordered container contains a null block.");
-                work.Push((blocks[index], null, owner));
+                if (blocks[index] is null) throw Error("NullNode", "An ordered container contains a null block.", $"{path}/{index}", "Paragraph or Table", null, (object?)owner.Cell ?? story);
+                work.Push((blocks[index], null, owner, $"{path}/{index}"));
             }
         }
     }
 
-    private static void ValidateWrappers(IReadOnlyList<Block> blocks, object owner, Dictionary<object, object> owners)
+    private static void ValidateWrappers(IReadOnlyList<Block> blocks, object owner, Dictionary<object, object> owners, string path)
     {
         object? previous = null;
         var completed = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach (var block in blocks)
+        for (var index = 0; index < blocks.Count; index++)
         {
-            if (block is null) throw Error("NullNode", "An ordered container contains a null block.");
+            var block = blocks[index]; var blockPath = $"{path}/{index}";
+            if (block is null) throw Error("NullNode", "An ordered container contains a null block.", blockPath, "Paragraph or Table", null, owner);
             if (block.BlockContentControl is { Parent: not null }
                 || block.BlockContentControl is not null && block.BlockCustomXml is not null)
-                throw Error("UnsupportedWrapper", "Only a single direct SDT or custom XML wrapper is supported.");
+                throw Error("UnsupportedWrapper", "Only a single direct SDT or custom XML wrapper is supported.", $"{blockPath}/wrapper", "single direct wrapper", block, owner);
             object? wrapper = (object?)block.BlockContentControl ?? block.BlockCustomXml;
             if (!ReferenceEquals(wrapper, previous))
             {
                 if (previous is not null) completed.Add(previous);
                 if (wrapper is not null && completed.Contains(wrapper))
-                    throw Error("WrapperBoundary", "A wrapper group must be contiguous inside one container.");
+                    throw Error("WrapperBoundary", "A wrapper group must be contiguous inside one container.", $"{blockPath}/wrapper", "contiguous group", wrapper, owner);
                 previous = wrapper;
             }
             if (wrapper is null) continue;
             if (owners.TryGetValue(wrapper, out var priorOwner) && !ReferenceEquals(priorOwner, owner))
-                throw Error("WrapperBoundary", "A wrapper cannot span distinct story containers.");
+                throw Error("WrapperBoundary", "A wrapper cannot span distinct story containers.", $"{blockPath}/wrapper", priorOwner, owner, block);
             owners[wrapper] = owner;
         }
     }

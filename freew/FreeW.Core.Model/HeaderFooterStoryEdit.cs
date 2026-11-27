@@ -110,7 +110,7 @@ public sealed partial class HeaderFooter
 
     private static void ValidateTableAddress(HeaderFooterStoryStructure structure, HeaderFooterTableAddress table)
     {
-        if (!structure.Tables.TryGetValue(table.Table, out var current) || !current.Container.SameContainer(table.Container))
+        if (!structure.Tables.TryGetValue(table.Table, out var current) || !current.SameOwner(table))
             throw HeaderFooterStoryStructure.Error("StaleAddress", "The table's parent path is stale or foreign.");
     }
 
@@ -165,7 +165,7 @@ public sealed partial class HeaderFooter
             { result.RemoveRange(request.Start, request.Count); result.InsertRange(request.Start, request.Replacement); }
             if (first.Kind == HeaderFooterEditRequest.TargetKind.Rows) rows[(Table)first.Owner] = result.Cast<TableRow>().ToArray();
             else if (first.Kind == HeaderFooterEditRequest.TargetKind.Cells) cells[(TableRow)first.Owner] = result.Cast<TableCell>().ToArray();
-            else if (first.Owner is TableCell cell) contents[cell] = HeaderFooterStoryStructure.CellContent.FromBlocks(result.Cast<Block>().ToArray());
+            else if (first.Owner is TableCell cell) contents[cell] = HeaderFooterStoryStructure.CellContent.FromBlocks(result.Cast<Block>().ToArray(), cell, before.CellPaths[cell]);
             else roots = result.Cast<Block>().ToArray();
         }
         var after = HeaderFooterStoryStructure.Capture(this, roots, rows, cells, contents);
