@@ -3201,10 +3201,8 @@ public static class MailMerge
     {
         if (source is null)
             return null;
-        var clone = new HeaderFooter();
-        foreach (var p in source.Paragraphs)
-            clone.Paragraphs.Add((Paragraph)CloneBlockWithRules(template, p, row, state, recordIndex));
-        return clone;
+        return HeaderFooterCloneGraph.Clone(source,
+            block => CloneBlockWithRules(template, block, row, state, recordIndex));
     }
 
     private static void CopyDocumentState(TextDocument source, TextDocument target, Func<Block, Block> cloneBlock)
