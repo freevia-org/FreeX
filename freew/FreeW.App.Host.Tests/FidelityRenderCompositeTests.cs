@@ -193,7 +193,7 @@ public sealed class FidelityRenderCompositeTests
             if (box.HeaderSubEditor is not null && box.HeaderSlotName is { } hSlotName)
             {
                 var hSlot = ResolveHfSlot(ownerHf, hSlotName);
-                if (hSlot is not null && !hSlot.IsEmpty)
+                if (hSlot is not null && hSlot.HasContent)
                 {
                     var hfPage = RenderHfSlot(hSlot, doc, pageWDip, hfH, 1, 1);
                     if (hfPage is not null)
@@ -215,7 +215,7 @@ public sealed class FidelityRenderCompositeTests
             if (box.FooterSubEditor is not null && box.FooterSlotName is { } fSlotName)
             {
                 var fSlot = ResolveHfSlot(ownerHf, fSlotName);
-                if (fSlot is not null && !fSlot.IsEmpty)
+                if (fSlot is not null && fSlot.HasContent)
                 {
                     var hfPage = RenderHfSlot(fSlot, doc, pageWDip, hfH, 1, 1);
                     if (hfPage is not null)

@@ -7351,8 +7351,8 @@ public sealed partial class DocumentView : Control
 
             // AV-HFEDIT: emit an empty (but editable) band when the H/F caret is active in this slot even if
             // the slot has no visible content yet — so a freshly-clicked/empty header still renders + edits.
-            var headerActive = header is not null && (!header.IsEmpty || IsActiveHeaderFooterSlot(pageSection.SectionIndex, headerSlot));
-            var footerActive = footer is not null && (!footer.IsEmpty || IsActiveHeaderFooterSlot(pageSection.SectionIndex, footerSlot));
+            var headerActive = header is not null && (header.HasContent || IsActiveHeaderFooterSlot(pageSection.SectionIndex, headerSlot));
+            var footerActive = footer is not null && (footer.HasContent || IsActiveHeaderFooterSlot(pageSection.SectionIndex, footerSlot));
 
             // Emit header.
             if (headerActive)

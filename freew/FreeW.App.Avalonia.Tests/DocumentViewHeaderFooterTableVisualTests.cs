@@ -3,6 +3,9 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
 using Free.Shared.Pdf;
+using Free.Shared.Pdf.Skia;
+using FreeW.App.Avalonia.Pdf;
+using FreeW.Core.IO;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 using DrawingGroup = Avalonia.Media.DrawingGroup;
@@ -183,6 +186,75 @@ public sealed class DocumentViewHeaderFooterTableVisualTests
         view.HeaderFooterCaretInfo!.Value.Offset.Should().Be(2);
         var text = Flatten(view.BuildPdfContent().Pages[0].Ops).OfType<PdfText>().Where(op => op.Text == "A" || op.Text == "B").ToArray();
         text.Should().HaveCount(2); (text[0].Y - text[1].Y).Should().BeApproximately(30, 0.01);
+    });
+
+    [Theory]
+    [InlineData(false, TableRowHeightRule.Exact)]
+    [InlineData(true, TableRowHeightRule.AtLeast)]
+    public Task InactiveRunlessTablePaintsAndExportsBeforeEditingOriginalCell(bool footer, TableRowHeightRule rule) => Run(() =>
+    {
+        var table = Table.Create(1, 2);
+        table.DefaultCellMargins = new(4, 6, 4, 6);
+        table.Rows[0].HeightPt = 60; table.Rows[0].HeightRule = rule;
+        table.Borders = new TableBorders { Top = new(BorderLineStyle.Single, "#123456", 2), Bottom = new(BorderLineStyle.Single, "#123456", 2) };
+        var colors = new[] { "#943634", "#26734D" };
+        for (var i = 0; i < 2; i++) { table.Rows[0].Cells[i].Paragraphs[0].Runs.Clear(); table.Rows[0].Cells[i].ShadingColorHex = colors[i]; }
+        var sources = table.Rows[0].Cells.Select(cell => cell.Paragraphs[0]).ToArray();
+        var (view, document) = View(table, footer);
+        view.HeaderFooterCaretInfo.Should().BeNull("painting must not depend on an active caret");
+        var fills = Paint(view).Where(item => item.Drawing is GeometryDrawing g && g.Brush is ISolidColorBrush b && colors.Any(color => b.Color == Color.Parse(color))).ToArray();
+        fills.Should().HaveCount(2);
+        view.HeaderFooterItemsFull.Should().BeEmpty("the text-only snapshot excludes empty editable cells");
+        var pdf = view.BuildPdfContent();
+        pdf.Pages.SelectMany(page => page.Ops).OfType<PdfFillRect>().Should().Contain(op => op.Color == new PdfColor(148, 54, 52) && op.Height >= 60);
+        using var saved = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, saved).Backend.Should().Be(PdfExportBackend.Skia);
+        saved.ToArray().Should().StartWith(System.Text.Encoding.ASCII.GetBytes("%PDF-"));
+        var evidence = Environment.GetEnvironmentVariable("FREEW_EMPTY_TABLE_EVIDENCE");
+        if (!string.IsNullOrEmpty(evidence))
+        {
+            Directory.CreateDirectory(evidence);
+            File.WriteAllBytes(Path.Combine(evidence, footer ? "empty-footer.pdf" : "empty-header.pdf"), saved.ToArray());
+        }
+        sources.Should().OnlyContain(p => p.Runs.Count == 0);
+        view.PlaceCaretInHeaderFooter(footer, 1, 0); view.InsertText("Cell");
+        table.Rows[0].Cells[1].Paragraphs[0].Should().BeSameAs(sources[1]);
+        sources[1].PlainText.Should().Be("Cell");
+        view.Undo(); sources.Should().OnlyContain(p => p.Runs.Count == 0);
+        (footer ? document.Footer : document.Header)!.Paragraphs.Should().Equal(sources);
+        using var docx = new MemoryStream(); DocxWriter.Write(document, docx); docx.Position = 0;
+        var reopened = DocxReader.Read(docx);
+        (footer ? reopened.Footer : reopened.Header)!.Table.Should().NotBeNull();
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task InactiveRunlessTablePdfContainsAuthoredDecoration(bool footer) => Run(() =>
+    {
+        var table = Table.Create(1, 2);
+        table.Rows[0].HeightPt = 60; table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+        foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs[0].Runs.Clear(); cell.ShadingColorHex = "#943634"; }
+        var (view, _) = View(table, footer);
+        view.HeaderFooterCaretInfo.Should().BeNull();
+        var pdf = view.BuildPdfContent();
+        pdf.Pages.SelectMany(page => page.Ops).OfType<PdfFillRect>()
+            .Where(op => op.Color == new PdfColor(148, 54, 52)).Should().HaveCount(2);
+        using var saved = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, saved).Backend.Should().Be(PdfExportBackend.Skia);
+        saved.Length.Should().BeGreaterThan(100);
+    });
+
+    [Fact]
+    public Task InactivePlainEmptyParagraphStillDoesNotBecomePaintedContent() => Run(() =>
+    {
+        var document = Document();
+        document.Header = new HeaderFooter(); document.Header.Paragraphs.Add(new Paragraph());
+        var view = Layout(document);
+        view.HeaderFooterCaretInfo.Should().BeNull();
+        view.HeaderFooterItemsFull.Should().BeEmpty();
+        document.Header.Table.Should().BeNull();
+        document.Header.Paragraphs.Single().Runs.Should().BeEmpty();
     });
 
     private static Paragraph SetText(TableCell cell, string text, RunFormatting format)

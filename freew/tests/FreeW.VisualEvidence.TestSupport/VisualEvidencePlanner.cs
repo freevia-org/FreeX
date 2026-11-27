@@ -2985,17 +2985,17 @@ public static class FreeWVisualEvidencePlanner
     private static IEnumerable<(string SlotName, HeaderFooter HeaderFooter)> EnumerateHeaderFooterSlots(
         SectionHeadersFooters headersFooters)
     {
-        if (headersFooters.Header is { IsEmpty: false } header)
+        if (headersFooters.Header is { HasContent: true } header)
             yield return ("header", header);
-        if (headersFooters.Footer is { IsEmpty: false } footer)
+        if (headersFooters.Footer is { HasContent: true } footer)
             yield return ("footer", footer);
-        if (headersFooters.FirstHeader is { IsEmpty: false } firstHeader)
+        if (headersFooters.FirstHeader is { HasContent: true } firstHeader)
             yield return ("first-header", firstHeader);
-        if (headersFooters.FirstFooter is { IsEmpty: false } firstFooter)
+        if (headersFooters.FirstFooter is { HasContent: true } firstFooter)
             yield return ("first-footer", firstFooter);
-        if (headersFooters.EvenHeader is { IsEmpty: false } evenHeader)
+        if (headersFooters.EvenHeader is { HasContent: true } evenHeader)
             yield return ("even-header", evenHeader);
-        if (headersFooters.EvenFooter is { IsEmpty: false } evenFooter)
+        if (headersFooters.EvenFooter is { HasContent: true } evenFooter)
             yield return ("even-footer", evenFooter);
     }
 

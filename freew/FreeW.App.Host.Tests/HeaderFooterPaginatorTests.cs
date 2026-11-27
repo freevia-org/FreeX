@@ -402,6 +402,37 @@ public sealed class HeaderFooterPaginatorTests
         Assert.Equal(2, RenderHeaderInkLines(model).Count);
     }
 
+    [StaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RunlessDecoratedTableMeasuresAndCompositesWithoutAnActiveEditor(bool footer)
+    {
+        var model = TextDocument.CreateEmpty();
+        var table = FreeW.Core.Model.Table.Create(1, 2);
+        table.Rows[0].HeightPt = 60;
+        table.Rows[0].HeightRule = TableRowHeightRule.Exact;
+        table.Borders = new TableBorders { Top = new(BorderLineStyle.Single, "#123456", 2) };
+        var story = new HeaderFooter { Table = table };
+        foreach (var cell in table.Rows[0].Cells)
+        {
+            cell.Paragraphs[0].Runs.Clear();
+            cell.ShadingColorHex = "#943634";
+            story.Paragraphs.Add(cell.Paragraphs[0]);
+        }
+        if (footer) model.Footer = story; else model.Header = story;
+        var (width, height) = PageLayout.PageSizeDip(model.Page);
+        var (contentWidth, _) = PageLayout.ContentAreaDip(model.Page);
+        var metrics = HeaderFooterBandRenderer.Measure(model, story, !footer, contentWidth, height / 2);
+        Assert.True(metrics.HeightDip >= 60 * 96d / 72);
+        var inner = new SinglePagePaginator(new Size(width, height));
+        var paginator = new HeaderFooterPaginator(inner, model, model.Page);
+        var page = paginator.GetPage(0);
+        var visual = Assert.IsType<ContainerVisual>(page.Visual);
+        Assert.True(visual.Children.Count >= 2, "the table band must composite over the body");
+        Assert.All(story.Paragraphs, paragraph => Assert.Empty(paragraph.Runs));
+        Assert.Same(story.Paragraphs[1], table.Rows[0].Cells[1].Paragraphs[0]);
+    }
+
     private readonly record struct InkLine(double Top, double Bottom, double Left, double Right);
 
     /// <summary>

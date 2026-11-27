@@ -195,6 +195,41 @@ public sealed class HeaderFooterSectionLinkPlannerTests
             .Should().Be("Default Footer");
     }
 
+    [Theory]
+    [InlineData(HeaderFooterSlotKind.Header)]
+    [InlineData(HeaderFooterSlotKind.Footer)]
+    public void RunlessTableCommitsAtLinkChainOwnerAndUnlinksAsIndependentAliasedGraph(HeaderFooterSlotKind slot)
+    {
+        var document = ThreeSections();
+        var table = Table.Create(1, 2);
+        table.Rows[0].HeightPt = 60;
+        table.Rows[0].Cells[0].ShadingColorHex = "#943634";
+        var story = new HeaderFooter { Table = table };
+        foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs[0].Runs.Clear(); story.Paragraphs.Add(cell.Paragraphs[0]); }
+        HeaderFooterSectionLinkPlanner.CommitSlotContent(document.Sections, 2, slot, story).Should().Be(0);
+        HeaderFooterSectionLinkPlanner.Describe(document.Sections, 2, slot).Content.Should().BeSameAs(story);
+        HeaderFooterSectionLinkPlanner.SetLinkedToPrevious(document.Sections, 1, slot, false).Should().BeTrue();
+        var copy = HeaderFooterSectionLinkPlanner.Describe(document.Sections, 1, slot).Content!;
+        copy.Table.Should().NotBeNull().And.NotBeSameAs(table);
+        copy.Paragraphs[1].Should().BeSameAs(copy.Table!.Rows[0].Cells[1].Paragraphs[0]);
+        copy.Paragraphs[1].Runs.Add(new Run("independent"));
+        story.Paragraphs.Should().OnlyContain(p => p.Runs.Count == 0);
+        HeaderFooterSectionLinkPlanner.Describe(document.Sections, 2, slot).Content.Should().BeSameAs(copy);
+    }
+
+    [Fact]
+    public void VisualExpectationIncludesRunlessTableButExcludesPlainEmptySlot()
+    {
+        var document = TextDocument.CreateEmpty();
+        var table = Table.Create(1, 2);
+        var story = new HeaderFooter { Table = table };
+        foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs[0].Runs.Clear(); story.Paragraphs.Add(cell.Paragraphs[0]); }
+        document.Header = story;
+        document.Footer = new HeaderFooter(); document.Footer.Paragraphs.Add(new Paragraph());
+        var expectation = FreeW.App.Presentation.DocumentView.HeaderFooterVisualPlanner.BuildExpectation(document, 1, 1);
+        expectation.Slots.Should().ContainSingle().Which.SlotName.Should().Be("header");
+    }
+
     private static TextDocument ThreeSections()
     {
         var document = TextDocument.CreateEmpty();
