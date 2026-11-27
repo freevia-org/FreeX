@@ -78,6 +78,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets/Fonts/Carlito/*.ttf" />
+    <AvaloniaResource Include="Assets/Fonts/Caladea/*.ttf" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(FreeWNativeTextContextSha256)' != ''">

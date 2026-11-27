@@ -36,7 +36,6 @@ public sealed class DocumentFontFamilyResolverTests
 
     [Theory]
     [InlineData("Arial")]
-    [InlineData("Cambria")]
     [InlineData("Aptos")]
     [InlineData("Example custom font")]
     [InlineData("Calibri, Arial")]
