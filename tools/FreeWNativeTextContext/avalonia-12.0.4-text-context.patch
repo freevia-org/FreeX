@@ -1,7 +1,12 @@
 diff --git a/native/Avalonia.Native/src/OSX/AvnView.mm b/native/Avalonia.Native/src/OSX/AvnView.mm
 --- a/native/Avalonia.Native/src/OSX/AvnView.mm
 +++ b/native/Avalonia.Native/src/OSX/AvnView.mm
-@@ -8,6 +8,12 @@
+@@ -4,10 +4,17 @@
+ //
+ 
+ #import <AppKit/AppKit.h>
++#import <Carbon/Carbon.h>
+ #include "AvnView.h"
  #include "automation.h"
  #import "WindowInterfaces.h"
  #import "WindowImpl.h"
@@ -14,7 +19,94 @@ diff --git a/native/Avalonia.Native/src/OSX/AvnView.mm b/native/Avalonia.Native/
  
  @implementation AvnView
  {
-@@ -804,13 +810,20 @@
+@@ -599,40 +606,52 @@
+     bool isShiftPressed = (newModifierState & Shift) == Shift;
+     bool isCommandPressed = (newModifierState & Windows) == Windows;
+ 
+-    if (isAltPressed && !isAltCurrentlyPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyDown];
+-    }
+-    else if (isAltCurrentlyPressed && !isAltPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyUp];
+-    }
+-
+-    if (isControlPressed && !isControlCurrentlyPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyDown];
+-    }
+-    else if (isControlCurrentlyPressed && !isControlPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyUp];
+-    }
+-
+-    if (isShiftPressed && !isShiftCurrentlyPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyDown];
+-    }
+-    else if(isShiftCurrentlyPressed && !isShiftPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyUp];
+-    }
+-
+-    if(isCommandPressed && !isCommandCurrentlyPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyDown];
+-    }
+-    else if(isCommandCurrentlyPressed && ! isCommandPressed)
+-    {
+-        [self keyboardEvent:event withType:KeyUp];
++    // A flagsChanged packet describes a modifier transition, not a character key. Some
++    // synthetic packets carry a default/nonmodifier keyCode (zero maps to A); forwarding
++    // that as KeyDown invents shortcuts such as Command+A before the intended key.
++    const unsigned short keyCode = [event keyCode];
++    const bool isModifierKeyCode = keyCode == kVK_Command || keyCode == kVK_RightCommand
++        || keyCode == kVK_Control || keyCode == kVK_RightControl
++        || keyCode == kVK_Option || keyCode == kVK_RightOption
++        || keyCode == kVK_Shift || keyCode == kVK_RightShift
++        || keyCode == kVK_CapsLock || keyCode == kVK_Function;
++    if (isModifierKeyCode)
++    {
++        if (isAltPressed && !isAltCurrentlyPressed)
++        {
++            [self keyboardEvent:event withType:KeyDown];
++        }
++        else if (isAltCurrentlyPressed && !isAltPressed)
++        {
++            [self keyboardEvent:event withType:KeyUp];
++        }
++
++        if (isControlPressed && !isControlCurrentlyPressed)
++        {
++            [self keyboardEvent:event withType:KeyDown];
++        }
++        else if (isControlCurrentlyPressed && !isControlPressed)
++        {
++            [self keyboardEvent:event withType:KeyUp];
++        }
++
++        if (isShiftPressed && !isShiftCurrentlyPressed)
++        {
++            [self keyboardEvent:event withType:KeyDown];
++        }
++        else if(isShiftCurrentlyPressed && !isShiftPressed)
++        {
++            [self keyboardEvent:event withType:KeyUp];
++        }
++
++        if(isCommandPressed && !isCommandCurrentlyPressed)
++        {
++            [self keyboardEvent:event withType:KeyDown];
++        }
++        else if(isCommandCurrentlyPressed && ! isCommandPressed)
++        {
++            [self keyboardEvent:event withType:KeyUp];
++        }
+     }
+ 
+     _modifierState = newModifierState;
+@@ -804,13 +823,20 @@
  
  - (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange
  {
@@ -42,7 +134,7 @@ diff --git a/native/Avalonia.Native/src/OSX/AvnView.mm b/native/Avalonia.Native/
  }
  
  - (void)insertText:(id)string replacementRange:(NSRange)replacementRange
-@@ -1007,7 +1020,10 @@
+@@ -1007,7 +1033,10 @@
  }
  
  - (void) setSelection:(int)start :(int)end{

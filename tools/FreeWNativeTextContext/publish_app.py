@@ -85,6 +85,33 @@ def read_current_pins(tool, repo):
     return pins
 
 
+def verify_modifier_evidence(directory, verification):
+    harness = Path(__file__).resolve().with_name("ModifierKeyNativeTests.mm")
+    if verification.get("modifierHarnessSha256") != digest(harness) \
+            or not (directory / "ModifierKeyNativeTests.mm").is_file() \
+            or digest(directory / "ModifierKeyNativeTests.mm") != digest(harness):
+        raise RuntimeError("Native modifier regression harness source is missing or differs")
+    for key, filename, hash_key, invalid in [
+            ("stockModifierRegression", "stock-modifier-regression.json", "stockLibrarySha256", 6),
+            ("patchedModifierRegression", "patched-modifier-regression.json", "signedLibrarySha256", 0)]:
+        report = verification.get(key, {})
+        expected_hash = verification.get(hash_key)
+        path = report.get("libraryPath")
+        if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash) \
+                or report.get("schemaVersion") != 1 or report.get("cases") != 20 \
+                or report.get("imagesMatchExplicitLibrary") is not True \
+                or report.get("librarySha256") != expected_hash or not isinstance(path, str) or not path \
+                or any(report.get(field) != path for field in
+                    ("classImage", "flagsChangedImage", "keyboardEventImage", "keyDownImage")) \
+                or any(report.get(field) != 0 for field in ("validModifierFailures", "stateContinuityFailures",
+                    "contextForwardingFailures", "capsFunctionFailures", "mixedModifierFailures")) \
+                or report.get("invalidDispatchFailures") != invalid \
+                or not isinstance(report.get("failures"), list) or len(report["failures"]) != invalid:
+            raise RuntimeError("Native modifier regression lacks matching image/hash and RED/GREEN controls")
+        if not (directory / filename).is_file() or json.loads((directory / filename).read_text()) != report:
+            raise RuntimeError("Native modifier report file differs from build verification")
+
+
 def verify_native_artifact(directory, pins, runtime, sdk):
     verification = json.loads((directory / "build-verification.json").read_text())
     manifest = json.loads((directory / MANIFEST_NAME).read_text())
@@ -109,6 +136,7 @@ def verify_native_artifact(directory, pins, runtime, sdk):
     if json.loads((directory / "patched-regression.json").read_text()) != green \
             or json.loads((directory / "stock-regression.json").read_text()) != red:
         raise RuntimeError("Native regression reports disagree with build verification")
+    verify_modifier_evidence(directory, verification)
     if digest(directory / "avalonia-12.0.4-text-context.patch") != pins["PATCH_SHA256"]:
         raise RuntimeError("Native artifact patch bytes do not match the tracked patch")
     signed_hash = manifest.get("librarySha256")
@@ -256,6 +284,7 @@ def main():
     evidence = output / "native-evidence"
     evidence.mkdir()
     for name in ["build-verification.json", "stock-regression.json", "patched-regression.json",
+            "stock-modifier-regression.json", "patched-modifier-regression.json", "ModifierKeyNativeTests.mm",
             "avalonia-12.0.4-text-context.patch", "Avalonia-LICENSE.txt", MANIFEST_NAME]:
         shutil.copy2(native / name, evidence / name)
     commands = []

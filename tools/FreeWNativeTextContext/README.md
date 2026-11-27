@@ -1,6 +1,6 @@
-# FreeW Cocoa text-context safety bridge
+# FreeW Cocoa text-context and modifier safety bridge
 
-The patch is pinned to Avalonia `a8dd6417fd8918570edefdbecd92d16ac7620069` (12.0.4). It changes only native substring bounds/output handling and Cocoa selection-range normalization, and adds the unique `FreeW_AvaloniaNative_TextContext_V1` export. The managed/native COM interfaces remain unchanged.
+The patch is pinned to Avalonia `a8dd6417fd8918570edefdbecd92d16ac7620069` (12.0.4). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds the unique `FreeW_AvaloniaNative_TextContext_V1` export. The managed/native COM interfaces remain unchanged.
 
 This is a text-context safety contract. Inline preedit, native replacement ranges and Cocoa reset behavior remain separate IME work.
 
@@ -69,5 +69,7 @@ The product gate applies only to actual Cocoa native handles. It validates the m
 ## Upstream contract
 
 The patched `attributedSubstringForProposedRange:actualRange:` treats `actualRange` as an output, intersects oversized requests with storage, returns `nil` for an outside location, and avoids unsigned addition before clipping. Empty ranges at storage end remain valid. `setSelection` clamps signed endpoints to storage bounds and converts either direction into a valid unsigned Cocoa range.
+
+The modifier regression harness runs stock and patched libraries in separate processes, verifies the actual class/method image paths and library hashes, and exercises the compiled `flagsChanged:` handler. Its 20 cases cover nonmodifier event codes, left/right Command/Control/Option/Shift, Fn/Caps Lock forwarding, mixed modifiers and state updates after invalid packets. Only managed key dispatch is guarded; modifier-state updates, input-context forwarding and the superclass call always remain. Genuine letter key-down/up paths are unchanged. The original 19 text-context cases remain required, and the publisher also requires the paired modifier reports and exact harness source. End-to-end CmdA/CmdK behavior still needs native application QA; the null-parent harness does not claim that coverage.
 
 The native harness uses the actual loaded `AvnView`, including null and non-null output pointers, out-of-bounds and overflowing requests, empty storage, UTF-16 surrogate/combining text, reversed selection and signed endpoint bounds. It catches the stock Objective-C range exceptions to retain a safe failing baseline.
