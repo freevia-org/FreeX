@@ -2332,6 +2332,9 @@ public sealed partial class MainWindow : Window
         // AV-MAIL: capture the Mailings engine so the shell can drive dialog-bound commands with async
         // Avalonia dialogs over the same session the ribbon commands share.
         var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge);
+        // Link commands follow the pane whose caret opened the ribbon action.
+        registry.Register(new RibbonCommandId("freew.remove-hyperlink"),
+            new ActionRibbonCommand(() => ResolveActiveDocumentEditor().RemoveHyperlink()));
         _ribbonRegistry = registry;
         _mailMerge = mailMerge;
         registry.Register(new RibbonCommandId("freew.start-mail-merge"),
@@ -4148,13 +4151,12 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenHyperlinkDialogAsync()
     {
-        var dialog = new HyperlinkDialog(initialDisplay: _editor.SelectedText);
+        var editor = ResolveActiveDocumentEditor();
+        var dialog = new HyperlinkDialog(initialDisplay: editor.SelectedText);
         await dialog.ShowDialog(this);
         if (dialog.Address is { } address)
-        {
-            _editor.InsertHyperlink(dialog.DisplayText ?? string.Empty, address);
-            _editor.Focus();
-        }
+            editor.InsertHyperlink(dialog.DisplayText ?? string.Empty, address);
+        editor.Focus();
     }
 
     /// <summary>
@@ -4162,17 +4164,18 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenEditHyperlinkDialogAsync()
     {
-        if (!_editor.IsCaretOnHyperlink())
+        var editor = ResolveActiveDocumentEditor();
+        if (!editor.IsCaretOnHyperlink())
             return;
 
         var dialog = new HyperlinkDialog(
-            initialDisplay: _editor.HyperlinkDisplayTextAtCaret(),
-            initialAddress: _editor.HyperlinkTargetAtCaret(),
+            initialDisplay: editor.HyperlinkDisplayTextAtCaret(),
+            initialAddress: editor.HyperlinkTargetAtCaret(),
             mode: HyperlinkDialogMode.Edit);
         await dialog.ShowDialog(this);
         if (dialog.Address is { } address)
-            _editor.EditHyperlink(address, dialog.DisplayText);
-        _editor.Focus();
+            editor.EditHyperlink(address, dialog.DisplayText);
+        editor.Focus();
     }
 
     /// <summary>
@@ -4180,14 +4183,15 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenHyperlinkTooltipDialogAsync()
     {
-        if (!_editor.IsCaretOnHyperlink())
+        var editor = ResolveActiveDocumentEditor();
+        if (!editor.IsCaretOnHyperlink())
             return;
 
-        var dialog = new ScreenTipDialog(_editor.HyperlinkTooltipAtCaret());
+        var dialog = new ScreenTipDialog(editor.HyperlinkTooltipAtCaret());
         await dialog.ShowDialog(this);
         if (dialog.ScreenTip is { } tip)
-            _editor.SetHyperlinkTooltip(tip);
-        _editor.Focus();
+            editor.SetHyperlinkTooltip(tip);
+        editor.Focus();
     }
 
     /// <summary>
@@ -4196,7 +4200,8 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenBookmarkDialogAsync()
     {
-        var names = Bookmarks.List(_editor.Document)
+        var editor = ResolveActiveDocumentEditor();
+        var names = Bookmarks.List(editor.Document)
             .Select(b => b.Name)
             .Distinct()
             .ToList();
@@ -4204,7 +4209,7 @@ public sealed partial class MainWindow : Window
         await dialog.ShowDialog(this);
         if (dialog.BookmarkName is { } add)
         {
-            if (_editor.InsertBookmark(add) == BookmarkInsertOutcome.DuplicateName)
+            if (editor.InsertBookmark(add) == BookmarkInsertOutcome.DuplicateName)
             {
                 await FreeWInfoDialog.ShowAsync(
                     this,
@@ -4213,14 +4218,15 @@ public sealed partial class MainWindow : Window
             }
         }
         else if (dialog.GoToName is { } go)
-            _editor.GoToBookmark(go);
-        _editor.Focus();
+            editor.GoToBookmark(go);
+        editor.Focus();
     }
 
     private async Task OpenBookmarkManagerDialogAsync()
     {
-        await BookmarkManagerDialog.ShowAsync(this, _editor);
-        _editor.Focus();
+        var editor = ResolveActiveDocumentEditor();
+        await BookmarkManagerDialog.ShowAsync(this, editor);
+        editor.Focus();
     }
 
     /// <summary>
@@ -4228,19 +4234,20 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenLinkBookmarkDialogAsync()
     {
-        var presentation = LinkBookmarkDialogPlanner.Build(_editor.BookmarkNames());
+        var editor = ResolveActiveDocumentEditor();
+        var presentation = LinkBookmarkDialogPlanner.Build(editor.BookmarkNames());
         if (presentation.IsEmpty)
         {
             await FreeWInfoDialog.ShowAsync(this, presentation.EmptyMessage, presentation.EmptyTitle);
-            _editor.Focus();
+            editor.Focus();
             return;
         }
 
         var dialog = new LinkBookmarkDialog(presentation);
         await dialog.ShowDialog(this);
         if (dialog.BookmarkName is { } bookmark)
-            _editor.ApplyInternalLink(bookmark);
-        _editor.Focus();
+            editor.ApplyInternalLink(bookmark);
+        editor.Focus();
     }
 
     /// <summary>

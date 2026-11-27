@@ -66,7 +66,8 @@ public sealed class LinkBookmarkDialogPlannerTests
             .And.Contain("LinkBookmarkDialogPlanner.PlanAcceptance(")
             .And.Contain("private readonly ListBox _existing")
             .And.NotContain("private readonly ComboBox _existing");
-        avaloniaHost.Should().Contain("LinkBookmarkDialogPlanner.Build(_editor.BookmarkNames())")
+        avaloniaHost.Should().Contain("var editor = ResolveActiveDocumentEditor();")
+            .And.Contain("LinkBookmarkDialogPlanner.Build(editor.BookmarkNames())")
             .And.Contain("FreeWInfoDialog.ShowAsync(this, presentation.EmptyMessage, presentation.EmptyTitle)");
         catalog.Should().Contain("Pair(\"link-bookmark\", \"LinkBookmarkDialog\")")
             .And.NotContain("AvaloniaOnly(\"link-bookmark\"");
