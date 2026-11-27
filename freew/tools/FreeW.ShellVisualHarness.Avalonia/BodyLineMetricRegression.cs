@@ -26,6 +26,8 @@ internal static class BodyLineMetricRegression
         var reservations = new List<object>();
         var softEmptyLines = new List<object>();
         var exclusions = new List<object>();
+        var decoratedLegacy = new List<object>();
+        var familyCadence = new List<object>();
         string? shaperBackend = null;
         var baselineBytes = baselinePath is null ? null : File.ReadAllBytes(baselinePath);
         using var baselineDocument = baselineBytes is null ? null : JsonDocument.Parse(baselineBytes);
@@ -80,6 +82,32 @@ internal static class BodyLineMetricRegression
                 ("glyph-fallback", "Calibri", "A😀g")
             })
                 framework.Add(new { Id = id, Metrics = Measure(text, RunFormatting.Default with { FontFamily = family, FontSizePt = 11 }) });
+
+            foreach (var (id, family, text, shaped) in new[]
+            {
+                ("Arial-scalar", "Arial", "Age", false),
+                ("Arial-shaped", "Arial", "Age\u0301", true),
+                ("missing-scalar", "Synthetic Missing Family", "Age", false),
+                ("missing-shaped", "Synthetic Missing Family", "Age\u0301", true),
+                ("emoji-shaped", "Calibri", "A😀g", true)
+            })
+            {
+                var format = RunFormatting.Default with { FontFamily = family, FontSizePt = 11 };
+                var reference = Measure(text, format);
+                var strut = Measure("Ag", format);
+                var paragraph = Paragraph(text + "\n" + text, format);
+                var view = View(Document(format, paragraph));
+                var actual = CaretY(view, 0, text.Length + 1) - CaretY(view, 0, 0);
+                var actualShaped = (bool)typeof(DocumentView).GetMethod("BodyUsesShapedLiteralText", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(view, [paragraph])!;
+                var expected = Math.Max(strut.FormattedHeight, reference.LineHeight) * paragraph.Formatting.LineSpacing;
+                Check(actualShaped == shaped, id + ": wrong production path admitted");
+                Check(Math.Abs(actual - expected) < 0.01, id + ": body cadence differs from live strut/fallback maximum");
+                if (id == "emoji-shaped")
+                    Check(reference.ActualFamilies.Count > 1, id + ": expected a real glyph fallback in this Mac control");
+                familyCadence.Add(new { Id = id, Shaped = actualShaped, Reference = reference, Strut = strut,
+                    ExpectedAdvance = expected, ActualAdvance = actual });
+            }
 
             foreach (var size in new[] { 11d, 12d })
             foreach (var shaped in new[] { false, true })
@@ -169,6 +197,19 @@ internal static class BodyLineMetricRegression
                 var legacy = baselineControls is not null ? baselineControls["empty"]
                     : JsonSerializer.SerializeToElement(characterizations).EnumerateArray()
                         .Single(item => item.GetProperty("Id").GetString() == "empty").GetProperty("FirstToNextParagraphAdvance").GetDouble();
+                foreach (var kind in new[] { "underline", "strike", "double-strike", "hyperlink" })
+                {
+                    var decorated = format with { Underline = kind == "underline", Strikethrough = kind == "strike",
+                        DoubleStrikethrough = kind == "double-strike" };
+                    var source = Paragraph(text + "\n" + text, decorated);
+                    if (kind == "hyperlink") source.Runs[0].HyperlinkUrl = "https://example.invalid/target";
+                    var decoratedView = View(Document(format, source));
+                    var actual = CaretY(decoratedView, 0, text.Length + 1) - CaretY(decoratedView, 0, 0);
+                    Check(Math.Abs(actual - legacy) < 0.01, $"decoration-{kind}-{shaped}: PDF-sensitive decoration changed legacy cadence");
+                    decoratedLegacy.Add(new { Kind = kind, TextRequiresShaping = shaped, ActualAdvance = actual,
+                        ExpectedAdvance = legacy, LegacyReference = baselineControls is null
+                            ? "same-process protected empty control" : "retained pre-fix protected control" });
+                }
                 foreach (var kind in new[] { "drawing", "table", "frame", "header-only" })
                 {
                     var source = Paragraph(text + "\n" + text, format);
@@ -205,13 +246,13 @@ internal static class BodyLineMetricRegression
             Application = Identity(application), Harness = Identity(harness), LoadedManagedIdentities = AppDomain.CurrentDomain.GetAssemblies()
                 .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location) && (assembly.GetName().Name?.StartsWith("FreeW", StringComparison.Ordinal) == true
                     || assembly.GetName().Name is "Free.Shared.Pdf.Skia" or "Avalonia.Base" or "Avalonia.Skia" or "SkiaSharp"))
-                .Select(Identity).ToArray(), ShaperFacade = shaperBackend, Framework = framework, Cadence = cadence, Reservations = reservations, SoftEmptyLines = softEmptyLines, SourceExclusions = exclusions,
+                .Select(Identity).ToArray(), ShaperFacade = shaperBackend, Framework = framework, Cadence = cadence, Reservations = reservations, SoftEmptyLines = softEmptyLines, SourceExclusions = exclusions, DecoratedLegacy = decoratedLegacy, FamilyCadence = familyCadence,
             ProtectedStrutCharacterizations = characterizations, ProtectedBaseline = protectedBaseline, Failures = failures,
             Qualification = "Live FormattedText/TextLayout natural metrics and production caret cadence. No PDF baseline/omitted-default/table/HF policy assertion or raster fidelity claim."
         };
         File.WriteAllText(Path.Combine(output, "body-line-metric-regression.json"), JsonSerializer.Serialize(receipt, new JsonSerializerOptions { WriteIndented = true }));
         foreach (var failure in failures) Console.Error.WriteLine(failure);
-        Console.WriteLine($"Real Skia body metric cases: {framework.Count} framework, {cadence.Count} cadence, {reservations.Count} reservation, {softEmptyLines.Count} soft-empty, {exclusions.Count} source-exclusion, {characterizations.Count} protected observations; failures: {failures.Count}");
+        Console.WriteLine($"Real Skia body metric cases: {framework.Count} framework, {cadence.Count} cadence, {reservations.Count} reservation, {softEmptyLines.Count} soft-empty, {exclusions.Count} source-exclusion, {decoratedLegacy.Count} decoration, {familyCadence.Count} family-cadence, {characterizations.Count} protected observations; failures: {failures.Count}");
         return failures.Count == 0 ? 0 : 1;
 
         void Check(bool value, string message) { if (!value) failures.Add(message); }

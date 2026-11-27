@@ -90,6 +90,10 @@ public sealed partial class DocumentView
             if (run.Text.Any(character => character == '\t' || char.IsControl(character) && !IsBodySoftLineBreak(character)))
                 return false;
             var resolved = ResolveRunFmt(run, paragraph);
+            // PDF decoration placement still depends on the legacy advance. Hyperlinks synthesize
+            // underline in BodyDisplayFormatting even when the authored run has no decoration.
+            if (resolved.Underline || resolved.Strikethrough || resolved.DoubleStrikethrough || BodyHyperlink(run) is not null)
+                return false;
             if (resolved.Hidden || resolved.WebHidden || resolved.Rtl || resolved.VerticalAlign != VerticalAlign.Baseline
                 || resolved.PositionPt != 0 || resolved.SmallCaps || resolved.AllCaps || resolved.SymbolFont is not null
                 || resolved.TextEffects is not null || resolved.CharacterSpacingPt != 0
