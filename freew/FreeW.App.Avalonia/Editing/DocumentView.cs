@@ -6121,6 +6121,7 @@ public sealed partial class DocumentView : Control
         _floatingSnapshots.Clear();
         _dropCapLayoutPlans.Clear();
         _wrapExclusions.Clear();
+        ResetBodyLineMetricContexts();
         _inlineShapes.Clear();
         _inlineCharts.Clear();
         _inlineWordArts.Clear();
@@ -8706,6 +8707,7 @@ public sealed partial class DocumentView : Control
             return 0.0;
 
         var nextPf = ResolveBodyParagraphLayoutFormatting(blockIndex + 1, nextParagraph);
+        var nextLineMetrics = BodyLineMetrics(nextParagraph, nextPf);
         var nextIndentFirst = nextPf.FirstLineIndentPt * PxPerPoint;
 
         var nextCells = DisplayCells(blockIndex + 1, nextParagraph, includeFlowBreaks: true);
@@ -8752,7 +8754,7 @@ public sealed partial class DocumentView : Control
 
             var nextLineHeights = MeasurePlainParagraphLineHeights(
                 nextCells, nextMeasured, nextHeights, nextAvailableWidth, nextPf, _doc.Page,
-                nextNaturalLineHeightScale, nextAutomaticHyphenationText, nextAutomaticHyphenWidths);
+                nextNaturalLineHeightScale, nextLineMetrics, nextAutomaticHyphenationText, nextAutomaticHyphenWidths);
             // Keep-lines needs the whole paragraph; widow control needs the lines the planner would keep
             // with the boundary: all of a paragraph of up to three lines, otherwise its first two lines.
             var reservedLines = nextKeepsTogether
@@ -8765,7 +8767,7 @@ public sealed partial class DocumentView : Control
 
         // The next paragraph is free to split (or has content this fast path does not model beyond
         // the basics already filtered above) -- only its first line needs to land with the heading.
-        var firstLineNaturalH = DefaultFontSizePt * PxPerPoint * 1.3;
+        var firstLineNaturalH = nextLineMetrics.MinimumNaturalHeight;
         var sawVisibleText = false;
         foreach (var cell in nextCells)
         {
@@ -8780,7 +8782,7 @@ public sealed partial class DocumentView : Control
         if (!sawVisibleText && nextCells.Count > 0)
             return 0.0; // fully hidden next paragraph carries no visible line to keep with
 
-        var firstLineHeight = ApplyLineSpacing(firstLineNaturalH, nextPf);
+        var firstLineHeight = nextLineMetrics.Measure(firstLineNaturalH, nextPf).AdvanceHeight;
         return nextPf.SpaceBeforePt * PxPerPoint + firstLineHeight;
     }
 
@@ -8792,11 +8794,12 @@ public sealed partial class DocumentView : Control
         ParagraphFormatting pf,
         PageSettings page,
         double naturalLineHeightScale,
+        BodyLineMetricContext lineMetrics,
         string automaticHyphenationText,
         IReadOnlyDictionary<int, double> automaticHyphenWidths) =>
         MeasurePlainParagraphLineHeights(
             cells, measured, heights, availableWidth, pf, page,
-            naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths).Sum();
+            naturalLineHeightScale, lineMetrics, automaticHyphenationText, automaticHyphenWidths).Sum();
 
     /// <summary>
     /// Returns the height of every wrapped line of an ordinary paragraph, in emission order, using the
@@ -8810,11 +8813,12 @@ public sealed partial class DocumentView : Control
         ParagraphFormatting pf,
         PageSettings page,
         double naturalLineHeightScale,
+        BodyLineMetricContext lineMetrics,
         string automaticHyphenationText,
         IReadOnlyDictionary<int, double> automaticHyphenWidths)
     {
         if (cells.Count == 0)
-            return [ApplyLineSpacing(DefaultFontSizePt * PxPerPoint * 1.3 * naturalLineHeightScale, pf)];
+            return [lineMetrics.Measure(0, pf, naturalLineHeightScale).AdvanceHeight];
 
         var lineHeights = new List<double>();
         var lineStart = 0;
@@ -8824,12 +8828,12 @@ public sealed partial class DocumentView : Control
 
         void AddLine(int from, int to)
         {
-            var naturalHeight = DefaultFontSizePt * PxPerPoint * 1.3;
+            var naturalHeight = lineMetrics.MinimumNaturalHeight;
             if (from == to && from > 0 && IsBodySoftLineBreak(cells[from - 1].Ch))
                 naturalHeight = Math.Max(naturalHeight, heights[from - 1]);
             for (var index = from; index < to; index++)
                 naturalHeight = Math.Max(naturalHeight, heights[index]);
-            lineHeights.Add(ApplyLineSpacing(naturalHeight * naturalLineHeightScale, pf));
+            lineHeights.Add(lineMetrics.Measure(naturalHeight, pf, naturalLineHeightScale).AdvanceHeight);
         }
 
         for (var index = 0; index < cells.Count; index++)
@@ -9056,6 +9060,7 @@ public sealed partial class DocumentView : Control
         var cells = rawCells;
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var pf = ResolveBodyParagraphLayoutFormatting(blockIndex, paragraph);
+        var bodyLineMetrics = BodyLineMetrics(paragraph, pf);
         var alignment = pf.Alignment;
         var spaceAfter = pf.SpaceAfterPt * PxPerPoint;
         var naturalLineHeightScale = ImportedWordLineSpacingPlanner
@@ -9090,7 +9095,7 @@ public sealed partial class DocumentView : Control
         // a 24pt word).  EmitLinePaged uses max(heights[from..to)) over the line's cells; mirroring
         // that over ALL cells (safe upper bound) ensures Peek breaks whenever the real first-line
         // ReserveContentY would.  Empty paragraphs (no cells) fall back to the default line height.
-        var firstLineNaturalH = DefaultFontSizePt * PxPerPoint * 1.3; // default / fallback
+        var firstLineNaturalH = bodyLineMetrics.MinimumNaturalHeight; // default / fallback
         foreach (var cell in cells)
         {
             if (cell.IsPageBreak || cell.IsColumnBreak || IsTextHiddenInCurrentView(cell.Fmt))
@@ -9101,7 +9106,7 @@ public sealed partial class DocumentView : Control
             firstLineNaturalH = Math.Max(firstLineNaturalH, height);
         }
 
-        var firstLineHeight = ApplyLineSpacing(firstLineNaturalH * naturalLineHeightScale, pf);
+        var firstLineHeight = bodyLineMetrics.Measure(firstLineNaturalH, pf, naturalLineHeightScale).AdvanceHeight;
         var anchorContentY = PeekFirstLineContentY(firstLineHeight);
         CollectFloatingObjects(blockIndex, paragraph, anchorContentY);
         var dropCapPlan = DocumentViewLayoutPlanner.BuildDropCapLayoutPlan(
@@ -9175,7 +9180,7 @@ public sealed partial class DocumentView : Control
                 // AV-TAB: tab width is determined lazily in the wrapping loop (depends on pen pos).
                 // Use 0 here; the wrapping loop fills in the real value via ComputeTabMeasuredWidth.
                 measured[c] = 0;
-                heights[c] = DefaultFontSizePt * PxPerPoint * 1.3; // fallback height
+                heights[c] = bodyLineMetrics.MinimumNaturalHeight; // fallback height
             }
             else
             {
@@ -9234,7 +9239,7 @@ public sealed partial class DocumentView : Control
         {
             var paragraphHeight = MeasurePlainParagraphHeight(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths);
+                naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths);
             if (keepWithNext)
             {
                 var followOnHeight = MeasureKeepWithNextFollowOnHeight(blockIndex, textWidth);
@@ -9247,7 +9252,7 @@ public sealed partial class DocumentView : Control
         {
             widowBreakBeforeLine = PlanWidowOrphanBreak(MeasurePlainParagraphLineHeights(
                 cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, automaticHyphenationText, automaticHyphenWidths));
+                naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths));
         }
 
         var lineIndex = 0;
@@ -9279,14 +9284,14 @@ public sealed partial class DocumentView : Control
                                               (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
                     breakLineExtraInset += DropCapLineInset(lineIndex);
                     var breakLineAlignWidth = Math.Max(20, availableWidth - breakLineExtraInset);
-                    var lineHeight = DefaultFontSizePt * PxPerPoint * 1.3;
+                    var lineHeight = bodyLineMetrics.MinimumNaturalHeight;
                     for (var c = lineStart; c < i; c++)
                         if (heights[c] > lineHeight) lineHeight = heights[c];
                     if (_wrapExclusions.Count > 0)
                         AdvancePastTopAndBottomExclusions(lineHeight, breakLineAlignWidth);
                     EmitLinePaged(blockIndex, cells, measured, heights, lineStart, i, alignment,
                         breakLineAlignWidth, paraLeftInset + breakLineExtraInset, pf,
-                        naturalLineHeightScale: naturalLineHeightScale,
+                        naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
                         inlineFlowPlan: flowBreakPlan);
                     lineIndex++;
                 }
@@ -9304,7 +9309,7 @@ public sealed partial class DocumentView : Control
                 // so its page/column is the same slot where following text would be laid out.
                 var boundaryContentY = _layoutContentY;
                 var boundaryPageSpaceY = ContentYToPageSpaceY(boundaryContentY);
-                var boundaryLineHeight = DefaultFontSizePt * PxPerPoint * 1.3;
+                var boundaryLineHeight = bodyLineMetrics.MinimumNaturalHeight;
                 _placed.Add(new PlacedChar(
                     blockIndex,
                     flowBreakPlan.Runs[i].SourceOffset,
@@ -9341,7 +9346,7 @@ public sealed partial class DocumentView : Control
             {
                 var breakEnd = BodySoftLineBreakEnd(cells, heights, i);
                 var breakLineAlignWidth = Math.Max(20, availableWidth - lineExtraInset);
-                var breakLineHeight = DefaultFontSizePt * PxPerPoint * 1.3;
+                var breakLineHeight = bodyLineMetrics.MinimumNaturalHeight;
                 for (var c = lineStart; c < breakEnd; c++)
                     breakLineHeight = Math.Max(breakLineHeight, heights[c]);
                 if (_wrapExclusions.Count > 0)
@@ -9349,7 +9354,7 @@ public sealed partial class DocumentView : Control
                 BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
                 EmitLinePaged(blockIndex, cells, measured, heights, lineStart, breakEnd, alignment,
                     breakLineAlignWidth, paraLeftInset + lineExtraInset, pf,
-                    naturalLineHeightScale: naturalLineHeightScale,
+                    naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
                     inlineFlowPlan: flowBreakPlan);
                 lineIndex++;
                 i = breakEnd;
@@ -9374,7 +9379,7 @@ public sealed partial class DocumentView : Control
             // the right margin regardless of indent variant.
             var lineAlignWidth = Math.Max(20, availableWidth - lineExtraInset);
             // AV-WRAP: reduce lineAvail further for any Square/Tight exclusion zones.
-            var lineH2 = DefaultFontSizePt * PxPerPoint * 1.3;
+            var lineH2 = bodyLineMetrics.MinimumNaturalHeight;
             for (var c2 = lineStart; c2 <= i && c2 < heights.Length; c2++)
                 if (heights[c2] > lineH2) lineH2 = heights[c2];
             var lineAvail = PeekLineAvail(lineH2, lineAlignWidth);
@@ -9402,7 +9407,7 @@ public sealed partial class DocumentView : Control
                 BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
                 EmitLinePaged(blockIndex, cells, measured, heights, lineStart, breakAt, alignment,
                     lineAlignWidth, paraLeftInset + lineExtraInset, pf,
-                    naturalLineHeightScale: naturalLineHeightScale,
+                    naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
                     automaticHyphenWidth: useAutomaticHyphen ? automaticBreak.HyphenWidth : 0,
                     automaticHyphenSourceCell: useAutomaticHyphen ? cells[breakAt - 1] : null,
                     automaticHyphenBreakOffset: useAutomaticHyphen
@@ -9445,7 +9450,7 @@ public sealed partial class DocumentView : Control
             // AV-WRAP: push past any TopAndBottom exclusion zones before emitting the last line.
             if (_wrapExclusions.Count > 0)
             {
-                var lineH = DefaultFontSizePt * PxPerPoint * 1.3;
+                var lineH = bodyLineMetrics.MinimumNaturalHeight;
                 for (var c2 = lineStart; c2 < cells.Count; c2++)
                     if (heights[c2] > lineH) lineH = heights[c2];
                 AdvancePastTopAndBottomExclusions(lineH, lineAlignWidth);
@@ -9453,7 +9458,7 @@ public sealed partial class DocumentView : Control
             BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
             EmitLinePaged(blockIndex, cells, measured, heights, lineStart, cells.Count, alignment,
                 lineAlignWidth, paraLeftInset + lineExtraInset, pf, isLast: true,
-                naturalLineHeightScale: naturalLineHeightScale,
+                naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
                 inlineFlowPlan: flowBreakPlan);
         }
         AdvanceAfterParagraphSpacing(spaceAfter);
@@ -9472,6 +9477,7 @@ public sealed partial class DocumentView : Control
         ParagraphFormatting pf,
         bool isLast = false,
         double naturalLineHeightScale = 1.0,
+        BodyLineMetricContext? lineMetrics = null,
         double automaticHyphenWidth = 0,
         Cell? automaticHyphenSourceCell = null,
         int automaticHyphenBreakOffset = -1,
@@ -9487,7 +9493,8 @@ public sealed partial class DocumentView : Control
 
         double lineWidth = automaticHyphenWidth;
         // Natural line height: use the tallest glyph but also respect line-spacing rule.
-        double naturalHeight = DefaultFontSizePt * PxPerPoint * 1.3;
+        var metrics = lineMetrics ?? BodyLineMetricContext.Legacy;
+        double naturalHeight = metrics.MinimumNaturalHeight;
         if (from == to && from > 0 && IsBodySoftLineBreak(cells[from - 1].Ch))
             naturalHeight = Math.Max(naturalHeight, heights[from - 1]);
         for (var c = from; c < to; c++)
@@ -9498,7 +9505,7 @@ public sealed partial class DocumentView : Control
         }
 
         // Apply line-spacing rule from paragraph formatting.
-        double lineHeight = ApplyLineSpacing(naturalHeight * naturalLineHeightScale, pf);
+        double lineHeight = metrics.Measure(naturalHeight, pf, naturalLineHeightScale).AdvanceHeight;
 
         // Ensure the whole line fits on one page (push to next page if it overflows).
         var contentY = ReserveContentY(lineHeight);

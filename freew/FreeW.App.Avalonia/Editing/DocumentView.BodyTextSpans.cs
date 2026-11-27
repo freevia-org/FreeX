@@ -204,7 +204,7 @@ public sealed partial class DocumentView
                 ModelAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
                 _ => global::Avalonia.Media.TextAlignment.Left,
             }, textWrapping: TextWrapping.Wrap);
-        return FormatBodyTextLines(text, stops, pieces, source, pf, available, formattingProperties);
+        return FormatBodyTextLines(paragraph, text, stops, pieces, source, pf, available, formattingProperties);
     }
 
     private (List<BodyTextPiece> Pieces, List<(int Start, int End, TextRunProperties Properties)> Spans) BuildBodyTextPieces(Paragraph paragraph)
@@ -280,10 +280,11 @@ public sealed partial class DocumentView
         return end > start;
     }
 
-    private BodyParagraphPlan FormatBodyTextLines(string text, int[] stops, List<BodyTextPiece> pieces,
+    private BodyParagraphPlan FormatBodyTextLines(Paragraph paragraph, string text, int[] stops, List<BodyTextPiece> pieces,
         ITextSource source, ParagraphFormatting pf, double available, TextParagraphProperties formattingProperties)
     {
         var prepared = new List<PreparedBodyLine>();
+        var lineMetrics = BodyLineMetrics(paragraph, pf);
         // The formatter cache retains its own references to the pre-wrap shaped runs. Keep it
         // beside the line graph until invalidation; subsequent ruler/field formatting must not
         // reuse buffers that the body still paints or queries for caret geometry.
@@ -306,7 +307,7 @@ public sealed partial class DocumentView
                     line.Dispose();
                     throw new InvalidOperationException("The body text formatter did not advance its UTF-16 source.");
                 }
-                var height = ApplyLineSpacing(Math.Max(DefaultFontSizePt * PxPerPoint * 1.3, line.Height) * scale, pf);
+                var height = lineMetrics.Measure(line.Height, pf, scale).AdvanceHeight;
                 prepared.Add(new(line, extra, width, height));
                 offset += line.Length;
                 previousLine = line;
