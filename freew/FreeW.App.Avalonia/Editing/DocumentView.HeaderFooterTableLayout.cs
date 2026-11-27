@@ -157,6 +157,10 @@ public sealed partial class DocumentView
 
     private void ClearHeaderFooterTableLayout()
     {
+        foreach (var layout in _headerFooterCaseLayouts) layout.Dispose();
+        _headerFooterCaseLayouts.Clear();
+        _headerFooterCaseFallbacks.Clear();
+        _headerFooterCaseFieldText.Clear();
         foreach (var paragraph in _headerFooterTableParagraphs.Values)
             paragraph.Dispose();
         _headerFooterTableParagraphs.Clear();
@@ -187,7 +191,24 @@ public sealed partial class DocumentView
                     var flatIndex = HeaderFooterTableParagraphMap.ResolveParagraphIndex(story,
                         new HeaderFooterTableParagraphAddress(cell.RowIndex, cell.CellIndex, paragraphIndex));
                     var target = targetFactory is not null && flatIndex >= 0 ? targetFactory(flatIndex) : null;
-                    if (HeaderFooterUsesSharedLiteralLayout(paragraph))
+                    var casePlan = paragraph.Runs.Any(run => run.Text.Contains('\t')) ? null
+                        : BuildHeaderFooterCasePlan(paragraph, cell.Fill.EffectiveBold,
+                            CaseFieldContext(pageNumberText, pageCount, sectionOrdinal, sectionPageCount));
+                    if (casePlan is not null)
+                    {
+                        var layout = CaseLayout(casePlan, 0, casePlan.Projection.VisualText.Length,
+                            cell.ContentBounds.WidthDip, cell.SourceCell.WrapText && HeaderFooterUsesSharedLiteralLayout(paragraph), pf.Alignment, pf);
+                        var item = new HfRenderItem
+                        {
+                            Text = casePlan.Projection.SemanticText, Fmt = casePlan.Fallback, Slot = slot,
+                            X = _contentLeft, Y = y, AvailableWidth = 0, Alignment = ModelAlignment.Left,
+                            Target = target, OwnerTarget = target, LineHeight = layout.Height, Height = layout.Height,
+                            Width = layout.Width, ModelStartOffset = layout.SourceStart, CaseLayout = layout,
+                        };
+                        _headerFooterItems.Add(item);
+                        y += layout.Height;
+                    }
+                    else if (HeaderFooterUsesSharedLiteralLayout(paragraph))
                     {
                         var layout = BuildHeaderFooterTableParagraphLayout(paragraph,
                             cell.ContentBounds.WidthDip, cell.SourceCell.WrapText, cell.Fill.EffectiveBold);

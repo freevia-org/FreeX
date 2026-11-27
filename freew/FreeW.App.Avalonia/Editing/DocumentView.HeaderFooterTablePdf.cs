@@ -61,7 +61,13 @@ public sealed partial class DocumentView
         var operations = new List<PdfDrawOp>();
         if (string.IsNullOrEmpty(item.Text))
             return operations;
-        if (_headerFooterTableParagraphs.TryGetValue(item, out var tableLayout))
+        if (item.CaseLayout is { } projected)
+        {
+            var origin = HeaderFooterCaseOrigin(item);
+            foreach (var span in projected.PdfSpans())
+                AddText(span.Text, span.Format, origin.X + span.X, origin.Y + span.Baseline);
+        }
+        else if (_headerFooterTableParagraphs.TryGetValue(item, out var tableLayout))
         {
             AppendLayout(tableLayout.Layout, new Point(item.X, item.Y + RunBaselinePositionPlanner.ResolveOffsetDip(item.Fmt, PxPerPoint)), tableLayout.LineTops,
                 tableLayout.Paragraph, tableLayout.TableBold);

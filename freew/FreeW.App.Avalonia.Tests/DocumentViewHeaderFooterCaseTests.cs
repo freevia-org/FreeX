@@ -1,0 +1,91 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Free.Shared.Pdf;
+using FreeW.App.Avalonia.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class DocumentViewHeaderFooterCaseTests
+{
+    private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+    private static readonly RunFormatting Format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 11, LanguageTag = "en-GB", ColorHex = "#7632A4" };
+    public static IEnumerable<object[]> Modes()
+    { foreach (var mode in new[] { "literal", "control", "table" }) foreach (var footer in new[] { false, true }) foreach (var small in new[] { false, true }) yield return [mode, footer, small]; }
+    [Theory, MemberData(nameof(Modes))]
+    public Task VisualCasePreservesSourceSelectionFormattingAndUndo(string mode, bool footer, bool small) => Session.Dispatch(() =>
+    {
+        var format = Format with { SmallCaps = small, AllCaps = !small, Bold = !small };
+        var run = new Run("aA 0()", format) { Control = mode == "control" ? new ContentControl(ContentControlKind.PlainText, Tag: "case") : null };
+        var paragraph = new Paragraph { Runs = { run } }; var document = Document(); var story = new HeaderFooter(); story.Paragraphs.Add(paragraph);
+        if (mode == "table") { var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph); story.Table = table; }
+        if (footer) document.Footer = story; else document.Header = story;
+        var view = View(document); var text = Text(view);
+        string.Concat(text.Select(t => t.Text)).Should().Be("AA 0()");
+        if (small) { text.Should().Contain(t => t.FontSize == 9); text.Should().Contain(t => t.FontSize == 11); text.Select(t => t.Y).Distinct().Should().ContainSingle(); }
+        view.PlaceCaretInHeaderFooter(footer, 0, 0);
+        view.RaiseKeyDownForContextMenuTests(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right, KeyModifiers = KeyModifiers.Shift });
+        view.SelectedText.Should().Be("a"); paragraph.Runs.Single().Should().BeSameAs(run); run.Formatting.Should().Be(format);
+        view.PlaceCaretInHeaderFooter(footer, 0, 6); view.InsertText("z"); paragraph.PlainText.Should().Be("aA 0()z");
+        paragraph.Runs.Should().OnlyContain(r => r.Formatting.FontSizePt == 11);
+        view.Undo(); paragraph.PlainText.Should().Be("aA 0()");
+        string.Concat(Text(view).Select(t => t.Text)).Should().Be("AA 0()");
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task AllSixSlotsUseTheSameProjectionAndKeepTheirOriginalParagraphs() => Session.Dispatch(() =>
+    {
+        var document = Document(); document.Page.DifferentFirstPage = true; document.Page.DifferentOddEvenPages = true;
+        document.Blocks.Clear(); document.Blocks.Add(new Paragraph("one"));
+        document.Blocks.Add(new Paragraph("two") { Formatting = ParagraphFormatting.Default with { PageBreakBefore = true } });
+        document.Blocks.Add(new Paragraph("three") { Formatting = ParagraphFormatting.Default with { PageBreakBefore = true } });
+        var stories = Enumerable.Range(0, 6).Select(i => new HeaderFooter { Paragraphs = { new Paragraph { Runs = { new Run("slot" + i, Format with { AllCaps = true }) } } } }).ToArray();
+        var hf = document.FinalSectionHeadersFooters;
+        hf.Header = stories[0]; hf.Footer = stories[1]; hf.FirstHeader = stories[2]; hf.FirstFooter = stories[3]; hf.EvenHeader = stories[4]; hf.EvenFooter = stories[5];
+        var view = View(document); var texts = Text(view).Select(t => t.Text).ToArray();
+        foreach (var i in Enumerable.Range(0, 6)) { texts.Should().Contain("SLOT" + i); stories[i].Paragraphs[0].PlainText.Should().Be("slot" + i); }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task DirectOffPreservesSourceUnderInheritedCaps() => Session.Dispatch(() =>
+    {
+        var d = Document(); d.DefaultRun = Format with { AllCaps = true };
+        var p = new Paragraph { Runs = { new Run("mixed", Format with { ExplicitlyOff = RunToggleOverrides.AllCaps }) } };
+        d.Header = new HeaderFooter(); d.Header.Paragraphs.Add(p);
+        string.Concat(Text(View(d)).Select(t => t.Text)).Should().Be("mixed"); p.PlainText.Should().Be("mixed");
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    public Task DistinctProjectedControlsRetainContainmentAndPickerMetadata(bool table, bool footer) => Session.Dispatch(() =>
+    {
+        var first = new ContentControl(ContentControlKind.PlainText, Tag: "first"); var second = new ContentControl(ContentControlKind.DatePicker, Tag: "second");
+        var format = Format with { AllCaps = true };
+        var paragraph = new Paragraph { Runs = { new Run("aa", format) { Control = first }, new Run(" ", format), new Run("bb", format) { Control = second } } };
+        var d = Document(); var story = new HeaderFooter(); story.Paragraphs.Add(paragraph);
+        if (table) { var t = Table.Create(1, 1); t.Rows[0].Cells[0].Paragraphs.Clear(); t.Rows[0].Cells[0].Paragraphs.Add(paragraph); story.Table = t; }
+        if (footer) d.Footer = story; else d.Header = story; var v = View(d);
+        var rects = new[] { 0, 2, 3, 5 }.Select(offset => { v.PlaceCaretInHeaderFooter(footer, 0, offset); return v.HfCaretRectForTest!.Value; }).ToArray();
+        object? At(double x) => typeof(DocumentView).GetMethod("ContentControlAtPoint", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(v, [new Point(x, rects[0].Y + rects[0].Height / 2)]);
+        At((rects[0].X + rects[1].X) / 2).Should().BeSameAs(first);
+        At((rects[2].X + rects[3].X) / 2).Should().BeSameAs(second);
+        At((rects[1].X + rects[2].X) / 2).Should().BeNull(); At(rects[3].X + 20).Should().BeNull();
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task EmptyFieldCacheDoesNotInventVisualSourceEndpoints() => Session.Dispatch(() =>
+    {
+        var format = Format with { AllCaps = true }; var field = Run.PageNumberField(format); field.Text = string.Empty;
+        var paragraph = new Paragraph { Runs = { new Run("left", format), field, new Run("right", format) } };
+        var d = Document(); d.Header = new HeaderFooter(); d.Header.Paragraphs.Add(paragraph);
+        string.Concat(Text(View(d)).Select(t => t.Text)).Should().Be("left1right");
+        paragraph.PlainText.Should().Be("leftright"); field.Text.Should().BeEmpty();
+    }, CancellationToken.None);
+
+    private static TextDocument Document() { var d = TextDocument.CreateEmpty(); d.DefaultRun = Format; d.Page.WidthPt = 360; d.Page.HeightPt = 480; d.Page.MarginTopPt = d.Page.MarginBottomPt = d.Page.MarginLeftPt = d.Page.MarginRightPt = 36; d.Page.HeaderDistancePt = d.Page.FooterDistancePt = 18; return d; }
+    private static DocumentView View(TextDocument d) { var v = new DocumentView(); v.LoadDocument(d); v.Measure(new Size(1000, 2000)); v.Arrange(new Rect(0, 0, 1000, 2000)); return v; }
+    private static PdfText[] Text(DocumentView v) => Flatten(v.BuildPdfContent().Pages.SelectMany(p => p.Ops)).OfType<PdfText>().Where(t => t.Color == new PdfColor(118, 50, 164)).ToArray();
+    private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> ops) { foreach (var op in ops) if (op is PdfClipGroup c) { foreach (var t in Flatten(c.Ops)) yield return t; } else if (op is PdfOpacityGroup o) { foreach (var t in Flatten(o.Ops)) yield return t; } else yield return op; }
+}
