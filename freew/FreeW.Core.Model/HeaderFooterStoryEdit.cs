@@ -66,6 +66,101 @@ public sealed class HeaderFooterEditReceipt
 
 public sealed partial class HeaderFooter
 {
+    /// <summary>
+    /// Ordered graphs may share a HeaderFooter slot object, but not its mutable nodes with another
+    /// story/body owner. Check locally before bulk mutation; legacy-only sharing remains unchanged.
+    /// </summary>
+    internal static void ValidateOrderedDocumentOwnership(TextDocument document)
+    {
+        var stories = document.Sections.SelectMany(section => new[]
+        {
+            section.HeadersFooters.Header, section.HeadersFooters.Footer,
+            section.HeadersFooters.EvenHeader, section.HeadersFooters.EvenFooter,
+            section.HeadersFooters.FirstHeader, section.HeadersFooters.FirstFooter
+        }).OfType<HeaderFooter>().Distinct(ReferenceEqualityComparer.Instance).Cast<HeaderFooter>().ToArray();
+        if (!stories.Any(story => story.HasOrderedBlocks)) return;
+        var orderedOwners = new Dictionary<object, HeaderFooter>(ReferenceEqualityComparer.Instance);
+        foreach (var story in stories.Where(story => story.HasOrderedBlocks))
+            foreach (var (node, path) in Walk(story.OrderedBlocks!, "ordered/roots"))
+            {
+                if (orderedOwners.TryGetValue(node, out var owner) && !ReferenceEquals(owner, story)) Reject(node, owner, story, path);
+                orderedOwners[node] = story;
+            }
+        Check(document.Blocks, document.Blocks, "body/blocks");
+        foreach (var story in stories.Where(story => !story.HasOrderedBlocks))
+        {
+            var nodes = story.Paragraphs.Cast<object>();
+            if (story.Table is { } table) nodes = nodes.Append(table);
+            Check(story, nodes, "legacy/story");
+        }
+        foreach (var note in document.Footnotes.Values) Check(note.Content, note.Content, "footnote/paragraphs");
+        foreach (var note in document.Endnotes.Values) Check(note.Content, note.Content, "endnote/paragraphs");
+
+        void Check(object owner, IEnumerable<object> roots, string path)
+        {
+            foreach (var (node, nodePath) in Walk(roots, path))
+                if (orderedOwners.TryGetValue(node, out var ordered)) Reject(node, ordered, owner, nodePath);
+        }
+        static void Reject(object node, HeaderFooter expectedOwner, object actualOwner, string path) =>
+            throw new HeaderFooterIntegrityException("CrossStoryOwnership", "An ordered story node is also attached to another story or body container.", path, expectedOwner, actualOwner, node);
+        static IEnumerable<(object Node, string Path)> Walk(IEnumerable<object> roots, string path)
+        {
+            var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var work = new Stack<(object Node, string Path)>(); Push(roots, path);
+            while (work.TryPop(out var item))
+            {
+                if (!visited.Add(item.Node)) continue;
+                yield return item;
+                switch (item.Node)
+                {
+                    case Table table: Push(table.Rows, $"{item.Path}/rows"); break;
+                    case TableRow row: Push(row.Cells, $"{item.Path}/cells"); break;
+                    case TableCell cell:
+                        Push(cell.NestedTables, $"{item.Path}/nestedTables"); Push(cell.Paragraphs, $"{item.Path}/paragraphs"); break;
+                    case Paragraph paragraph:
+                        Push(paragraph.Runs.Where(run => run.Shape is not null).SelectMany(run => run.Shape!.TextParagraphs), $"{item.Path}/shapeParagraphs"); break;
+                }
+            }
+            void Push(IEnumerable<object> nodes, string prefix)
+            {
+                var items = nodes.ToArray();
+                for (var index = items.Length - 1; index >= 0; index--) work.Push((items[index], $"{prefix}/{index}"));
+            }
+        }
+    }
+
+    internal IReadOnlyList<Block> GetContainerBlocks(HeaderFooterContainerAddress address) =>
+        Array.AsReadOnly(OrderedStructure().Content(address).ToArray());
+
+    internal HeaderFooterContainerAddress ResolveCellContainer(TableCell cell) =>
+        OrderedStructure().Containers.TryGetValue(cell, out var container) ? container
+            : throw HeaderFooterStoryStructure.Error("StaleAddress", "The cell no longer belongs to this story.");
+
+    internal HeaderFooterStructureCheckpoint CaptureStructureCheckpoint() => new(this, OrderedStructure());
+
+    // The checkpoint exposes no mutable topology. Seal only after successful resolution; restoring
+    // publishes the original memberships through the same validated, monotonic-generation contract.
+    internal sealed class HeaderFooterStructureCheckpoint(HeaderFooter story, HeaderFooterStoryStructure before)
+    {
+        private HeaderFooterStoryStructure? _after;
+        internal int EstimatedBytes => (int)Math.Min(int.MaxValue, 256L + Size(before) + (_after is null ? 0 : Size(_after)));
+        private static long Size(HeaderFooterStoryStructure structure) =>
+            80L * (structure.Rows.Count + structure.RowCells.Count + structure.Cells.Count + structure.Paragraphs.Count)
+            + 16L * (structure.Roots.Length + structure.Flat.Length + structure.Rows.Values.Sum(rows => rows.Length)
+                + structure.RowCells.Values.Sum(cells => cells.Length)
+                + structure.Cells.Values.Sum(cell => cell.Paragraphs.Length + cell.Nested.Length))
+            + 4L * structure.Cells.Values.Sum(cell => cell.Offsets.Length);
+        internal void SealAfterResolution() => _after = story.OrderedStructure();
+        internal void ValidateRestore()
+        {
+            var current = story.OrderedStructure();
+            if (_after is null || !current.SameStructure(_after))
+                throw HeaderFooterStoryStructure.Error("StaleReceipt", "Undo cannot retarget a changed ordered story.");
+            before.EnsureDetachedNodesUnchanged(current);
+        }
+        internal void Restore() => story.RestoreStructure(_after ?? throw new InvalidOperationException("The checkpoint was not sealed."), before);
+    }
+
     public HeaderFooterEdit PrepareSplice(HeaderFooterBlockRange range, IReadOnlyList<Block> replacement) =>
         PrepareBatch([HeaderFooterEditRequest.Splice(range, replacement)]);
 

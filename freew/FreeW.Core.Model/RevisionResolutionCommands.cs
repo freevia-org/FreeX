@@ -44,6 +44,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             ? ParagraphCommandSnapshot.Capture(paragraph)
             : DocumentSnapshot.Capture(context.Document);
         WasResolved = Resolve(context.Document);
+        if (WasResolved) snapshot.SealAfterResolution();
         _snapshot = WasResolved ? snapshot : null;
         _estimatedBytes = WasResolved ? snapshot.EstimatedBytes : 256;
     }
@@ -113,6 +114,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
     private interface IRevisionSnapshot
     {
         int EstimatedBytes { get; }
+        void SealAfterResolution() { }
         void Restore(TextDocument document);
     }
 
@@ -148,6 +150,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
         public static DocumentSnapshot Capture(TextDocument document)
         {
+            HeaderFooter.ValidateOrderedDocumentOwnership(document);
             var blocks = document.Blocks.ToList();
             var graph = new StorySnapshotGraph();
             foreach (var block in blocks)
@@ -177,6 +180,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             return new DocumentSnapshot(blocks, graph);
         }
 
+        public void SealAfterResolution() => _graph.SealAfterResolution();
+
         public void Restore(TextDocument document)
         {
             _graph.Restore();
@@ -198,14 +203,26 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<ParagraphSnapshot> _paragraphs = [];
         private readonly List<TableSnapshot> _tables = [];
         private readonly List<ParagraphContainerSnapshot> _containers = [];
+        private readonly HashSet<HeaderFooter> _seenOrderedStories = new(ReferenceEqualityComparer.Instance);
+        private readonly List<HeaderFooter.HeaderFooterStructureCheckpoint> _orderedStructures = [];
+        private readonly List<RowSnapshot> _orderedRows = [];
 
         public int EstimatedBytes => _paragraphs.Sum(item => item.EstimatedBytes)
-            + _tables.Sum(item => item.EstimatedBytes) + _containers.Sum(item => item.EstimatedBytes);
+            + _tables.Sum(item => item.EstimatedBytes) + _containers.Sum(item => item.EstimatedBytes)
+            + _orderedStructures.Sum(item => item.EstimatedBytes) + _orderedRows.Count * 128;
 
         public void CaptureHeaderFooter(HeaderFooter? story)
         {
             if (story is null)
                 return;
+            if (story.HasOrderedBlocks)
+            {
+                if (!_seenOrderedStories.Add(story)) return;
+                _orderedStructures.Add(story.CaptureStructureCheckpoint());
+                foreach (var paragraph in story.Paragraphs) CaptureParagraph(paragraph);
+                foreach (var block in story.OrderedBlocks!) if (block is Table orderedTable) CaptureOrderedTable(orderedTable);
+                return;
+            }
             CaptureContainer(story.Paragraphs);
             if (story.Table is { } table)
                 CaptureTable(table);
@@ -245,8 +262,26 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 }
         }
 
+        private void CaptureOrderedTable(Table table)
+        {
+            if (!_seenTables.Add(table)) return;
+            foreach (var row in table.Rows)
+            {
+                _orderedRows.Add(RowSnapshot.Capture(row));
+                foreach (var nested in row.Cells.SelectMany(cell => cell.NestedTables)) CaptureOrderedTable(nested);
+            }
+        }
+
+        public void SealAfterResolution()
+        {
+            foreach (var checkpoint in _orderedStructures) checkpoint.SealAfterResolution();
+        }
+
         public void Restore()
         {
+            foreach (var checkpoint in _orderedStructures) checkpoint.ValidateRestore();
+            foreach (var checkpoint in _orderedStructures) checkpoint.Restore();
+            foreach (var row in _orderedRows) row.Restore();
             foreach (var paragraph in _paragraphs)
                 paragraph.Restore();
             foreach (var table in _tables)

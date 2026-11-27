@@ -91,9 +91,12 @@ public static class TextDocumentStoryTraversal
             foreach (var section in document.Sections)
             {
                 foreach (var content in EnumerateHeadersFooters(section.HeadersFooters))
+                {
+                    content.EnsureValidStructure();
                     foreach (var paragraph in content.Paragraphs)
                         foreach (var item in ExpandParagraph(paragraph, options))
                             yield return item;
+                }
             }
         }
 
