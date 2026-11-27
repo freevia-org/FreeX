@@ -127,6 +127,7 @@ public sealed class HeaderFooterOrderedConsumerTests
         var table = Table("outer cell");
         table.Rows[0].Cells[0].NestedTables.Add(Table("read-only nested"));
         table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
+        table.Rows[0].Cells[0].Paragraphs.Add(new ModelParagraph("after nested"));
         var editor = Editor(HeaderFooter.FromOrderedBlocks([new ModelParagraph("stale outer caret"), table]));
         editor.MaxHeight = double.PositiveInfinity;
         editor.MinHeight = 0;
@@ -362,14 +363,16 @@ public sealed class HeaderFooterOrderedConsumerTests
         var table = Table("abcd");
         table.Rows[0].Cells[0].NestedTables.Add(Table("nested"));
         table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
+        table.Rows[0].Cells[0].Paragraphs.Add(new ModelParagraph("after nested"));
         var editor = Editor(HeaderFooter.FromOrderedBlocks([table]));
         var nativeCell = editor.Document.Blocks.OfType<WpfTable>().Single().RowGroups[0].Rows[0].Cells[0];
-        var native = nativeCell.Blocks.OfType<WpfParagraph>().Single();
+        var native = nativeCell.Blocks.OfType<WpfParagraph>().First();
+        Assert.Equal("abcd", new TextRange(native.ContentStart, native.ContentEnd).Text);
         editor.CaretPosition = native.Inlines.OfType<WpfRun>().Single().ContentStart.GetPositionAtOffset(2)!;
         Assert.True(editor.TrySplitOrderedHeaderFooterParagraph());
         var output = Export(editor);
         var cell = Assert.IsType<ModelTable>(Assert.Single(output.OrderedBlocks!)).Rows[0].Cells[0];
-        Assert.Equal(new[] { "ab", "cd" }, cell.Paragraphs.Select(p => p.PlainText));
+        Assert.Equal(new[] { "ab", "cd", "after nested" }, cell.Paragraphs.Select(p => p.PlainText));
         Assert.Equal(new[] { 2 }, cell.NestedTableParagraphOffsets);
         Assert.Equal(2, output.ResolveCellContainer(cell.NestedTables[0].Rows[0].Cells[0]).Path.Count);
         Assert.Same(cell.Paragraphs[1], output.Paragraphs[1]);
