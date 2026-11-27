@@ -2332,6 +2332,9 @@ public sealed partial class MainWindow : Window
         // AV-MAIL: capture the Mailings engine so the shell can drive dialog-bound commands with async
         // Avalonia dialogs over the same session the ribbon commands share.
         var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge);
+        // Link commands follow the pane whose caret opened the ribbon action.
+        registry.Register(new RibbonCommandId("freew.remove-hyperlink"),
+            new ActionRibbonCommand(() => ResolveActiveDocumentEditor().RemoveHyperlink()));
         _ribbonRegistry = registry;
         _mailMerge = mailMerge;
         registry.Register(new RibbonCommandId("freew.start-mail-merge"),
