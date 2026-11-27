@@ -84,6 +84,23 @@ public sealed class DocumentViewHeaderFooterCaseTests
         paragraph.PlainText.Should().Be("leftright"); field.Text.Should().BeEmpty();
     }, CancellationToken.None);
 
+    [Fact]
+    public Task NonFirstSectionUsesItsOwnCaseProjectionWithoutChangingStoryIdentity() => Session.Dispatch(() =>
+    {
+        var d = Document(); d.Blocks.Clear();
+        HeaderFooter Story(string text) => new() { Paragraphs = { new Paragraph { Runs = { new Run(text, Format with { AllCaps = true }) } } } };
+        var first = Story("first section"); var second = Story("second first header"); var final = Story("final section");
+        d.Blocks.Add(new Paragraph("section one") { SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage) { HeadersFooters = new SectionHeadersFooters { Header = first } } });
+        for (var i = 0; i < 40; i++) d.Blocks.Add(new Paragraph("body line " + i));
+        d.Blocks.Add(new Paragraph("section two") { SectionBreak = new Section(new PageSettings { DifferentFirstPage = true }, SectionBreakKind.NextPage) { HeadersFooters = new SectionHeadersFooters { FirstHeader = second, Header = Story("second default") } } });
+        for (var i = 0; i < 5; i++) d.Blocks.Add(new Paragraph("tail line " + i));
+        d.FinalSectionHeadersFooters.Header = final;
+        var source = second.Paragraphs[0]; var run = source.Runs[0];
+        var texts = Text(View(d)).Select(t => t.Text).ToArray(); texts.Should().Contain("SECOND FIRST HEADER");
+        second.Paragraphs[0].Should().BeSameAs(source); source.Runs[0].Should().BeSameAs(run); run.Text.Should().Be("second first header");
+        first.PlainText.Should().Be("first section"); final.PlainText.Should().Be("final section");
+    }, CancellationToken.None);
+
     private static TextDocument Document() { var d = TextDocument.CreateEmpty(); d.DefaultRun = Format; d.Page.WidthPt = 360; d.Page.HeightPt = 480; d.Page.MarginTopPt = d.Page.MarginBottomPt = d.Page.MarginLeftPt = d.Page.MarginRightPt = 36; d.Page.HeaderDistancePt = d.Page.FooterDistancePt = 18; return d; }
     private static DocumentView View(TextDocument d) { var v = new DocumentView(); v.LoadDocument(d); v.Measure(new Size(1000, 2000)); v.Arrange(new Rect(0, 0, 1000, 2000)); return v; }
     private static PdfText[] Text(DocumentView v) => Flatten(v.BuildPdfContent().Pages.SelectMany(p => p.Ops)).OfType<PdfText>().Where(t => t.Color == new PdfColor(118, 50, 164)).ToArray();
