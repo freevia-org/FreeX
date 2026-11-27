@@ -59,4 +59,13 @@ public sealed class StoryParagraphSplitPlannerTests
     public void NullSourceIsRejectedAtThePublicBoundary()
     { Action split = () => StoryParagraphRunEditPlanner.PlanSplit(null!, 0); split.Should().Throw<ArgumentNullException>(); }
 
+    [Fact]
+    public void EndCutKeepsZeroWidthBookmarkOrdinalsWithTheirSingleTailOwner()
+    {
+        var source = new Paragraph("A"); var control = Run.PlainTextControl(string.Empty, tag: "Source"); var field = Run.ComplexFieldRun(" DATE ", string.Empty); source.Runs.AddRange(new[] { control, field });
+        source.BookmarkBoundaries.AddRange(new[] { new BookmarkBoundary("cut", BookmarkBoundaryKind.Start, 2, "Cut", OwnerControl: control.Control), new BookmarkBoundary("cut", BookmarkBoundaryKind.End, 3, OwnerControl: control.Control) });
+        var original = source.BookmarkBoundaries.ToArray(); var split = StoryParagraphRunEditPlanner.PlanSplit(source, 1)!; split[0].BookmarkBoundaries.Should().BeEmpty(); split[1].Runs.Should().HaveCount(2);
+        split[1].BookmarkBoundaries.Select(b => b.RunIndex).Should().Equal(1, 2); split[1].BookmarkBoundaries.Should().AllSatisfy(b => b.OwnerControl.Should().BeSameAs(control.Control)); source.BookmarkBoundaries.Should().Equal(original);
+    }
+
 }
