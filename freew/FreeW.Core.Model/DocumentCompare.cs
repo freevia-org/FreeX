@@ -1217,6 +1217,9 @@ public static class DocumentCompare
     // cloned through unmarked.
     private static Table DiffTableIfMatched(Table? original, Table revised, string author, string? dateXml, CompareSettings settings)
     {
+        // Structural controls own whole rows/cells. Fine-grained diff cannot preserve their boundaries.
+        if (HasTableControls(revised) || original is not null && HasTableControls(original))
+            return (Table)CloneBlock(revised);
         if (original is null
             || original.Rows.Count != revised.Rows.Count
             || original.Rows.Zip(revised.Rows, (o, r) => o.Cells.Count == r.Cells.Count).Any(sameShape => !sameShape))
@@ -1262,6 +1265,9 @@ public static class DocumentCompare
         }
         return clone;
     }
+
+    private static bool HasTableControls(Table table) => table.Rows.Any(row => row.RowContentControl is not null
+        || row.Cells.Any(cell => cell.CellContentControl is not null || cell.NestedTables.Any(HasTableControls)));
 
     private static TableCell DiffTableCell(TableCell original, TableCell revised, string author, string? dateXml, CompareSettings settings)
     {

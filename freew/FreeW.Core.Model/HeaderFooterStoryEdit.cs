@@ -3,10 +3,10 @@ namespace FreeW.Core.Model;
 /// <summary>A copied, declarative structural splice. No user callback runs while the story is mutated.</summary>
 public sealed class HeaderFooterEditRequest
 {
-    internal enum TargetKind { Blocks, Rows, Cells }
+    internal enum TargetKind { Blocks, Rows, Cells, RowControls, CellControls }
     internal HeaderFooterEditRequest(HeaderFooter story, object owner, TargetKind kind, int start, int count,
-        long generation, object[] replacement, object address)
-    { Story = story; Owner = owner; Kind = kind; Start = start; Count = count; Generation = generation; Replacement = replacement; Address = address; }
+        long generation, object[] replacement, object address, TableContentControl? control = null)
+    { Story = story; Owner = owner; Kind = kind; Start = start; Count = count; Generation = generation; Replacement = replacement; Address = address; Control = control; }
     internal HeaderFooter Story { get; }
     internal object Owner { get; }
     internal TargetKind Kind { get; }
@@ -15,6 +15,7 @@ public sealed class HeaderFooterEditRequest
     internal long Generation { get; }
     internal object[] Replacement { get; }
     internal object Address { get; }
+    internal TableContentControl? Control { get; }
 
     public static HeaderFooterEditRequest Splice(HeaderFooterBlockRange range, IReadOnlyList<Block> replacement)
     {
@@ -69,7 +70,7 @@ public sealed partial class HeaderFooter
     /// <summary>
     /// Ordered graphs may share a HeaderFooter slot object, but not its mutable nodes with another
     /// story/body owner. Checks tables, rows, cells and paragraphs (including shape paragraphs).
-    /// Runs and wrapper objects shared across distinct paragraphs are outside this check.
+    /// Structural table-control identities are also checked. Runs and block/inline wrappers shared across distinct paragraphs are outside this check.
     /// Check locally before document mutation; legacy-only sharing remains unchanged.
     /// </summary>
     public static void ValidateOrderedDocumentOwnership(TextDocument document)
@@ -117,8 +118,11 @@ public sealed partial class HeaderFooter
                 switch (item.Node)
                 {
                     case Table table: Push(table.Rows, $"{item.Path}/rows"); break;
-                    case TableRow row: Push(row.Cells, $"{item.Path}/cells"); break;
+                    case TableRow row:
+                        if (row.RowContentControl is { } rowControl) yield return (rowControl, $"{item.Path}/rowContentControl");
+                        Push(row.Cells, $"{item.Path}/cells"); break;
                     case TableCell cell:
+                        if (cell.CellContentControl is { } cellControl) yield return (cellControl, $"{item.Path}/cellContentControl");
                         Push(cell.NestedTables, $"{item.Path}/nestedTables"); Push(cell.Paragraphs, $"{item.Path}/paragraphs"); break;
                     case Paragraph paragraph:
                         Push(paragraph.Runs.Where(run => run.Shape is not null).SelectMany(run => run.Shape!.TextParagraphs), $"{item.Path}/shapeParagraphs"); break;
@@ -206,11 +210,40 @@ public sealed partial class HeaderFooter
     {
         ArgumentNullException.ThrowIfNull(row); ArgumentNullException.ThrowIfNull(replacement);
         var structure = OrderedStructure(); ValidateTableAddress(structure, row.Table);
-        if (!structure.Rows[row.Table.Table].Any(candidate => ReferenceEquals(candidate, row.Row)))
+        if (!structure.Rows[row.Table.Table].Any(candidate => ReferenceEquals(candidate, row.Row))
+            || !row.HasOwner(structure.RowControls[row.Row]))
             throw HeaderFooterStoryStructure.Error("StaleAddress", "The row no longer belongs to this table.");
         ValidateRange(start, count, structure.RowCells[row.Row].Length);
         return new(this, row.Row, HeaderFooterEditRequest.TargetKind.Cells, start, count, _structureGeneration,
             replacement.Cast<object>().ToArray(), row);
+    }
+
+    /// <summary>Assigns or explicitly unwraps complete row control groups; no binding or displayed text is evaluated.</summary>
+    public HeaderFooterEditRequest SetRowContentControlRequest(HeaderFooterTableAddress table, int start, int count, TableContentControl? wrapper)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        var structure = OrderedStructure(); ValidateTableAddress(structure, table);
+        if (count <= 0) throw new ArgumentOutOfRangeException(nameof(count));
+        TableContentControlGroups.ValidateRange(structure.Rows[table.Table], row => structure.RowControls[row], start, count, table.Table);
+        return new(this, table.Table, HeaderFooterEditRequest.TargetKind.RowControls, start, count, _structureGeneration, [], table, wrapper);
+    }
+
+    /// <summary>Assigns or explicitly unwraps complete cell control groups; no binding or displayed text is evaluated.</summary>
+    public HeaderFooterEditRequest SetCellContentControlRequest(HeaderFooterRowAddress row, int start, int count, TableContentControl? wrapper)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var structure = OrderedStructure(); ValidateRowAddress(structure, row);
+        if (count <= 0) throw new ArgumentOutOfRangeException(nameof(count));
+        TableContentControlGroups.ValidateRange(structure.RowCells[row.Row], cell => structure.CellControls[cell], start, count, row.Row);
+        return new(this, row.Row, HeaderFooterEditRequest.TargetKind.CellControls, start, count, _structureGeneration, [], row, wrapper);
+    }
+
+    private static void ValidateRowAddress(HeaderFooterStoryStructure structure, HeaderFooterRowAddress row)
+    {
+        ValidateTableAddress(structure, row.Table);
+        if (!structure.Rows[row.Table.Table].Any(candidate => ReferenceEquals(candidate, row.Row))
+            || !row.HasOwner(structure.RowControls[row.Row]))
+            throw HeaderFooterStoryStructure.Error("StaleAddress", "The row's control owner or table path is stale.");
     }
 
     public HeaderFooterEdit PrepareRowsSplice(HeaderFooterTableAddress table, int start, int count, IReadOnlyList<TableRow> replacement) =>
@@ -241,13 +274,15 @@ public sealed partial class HeaderFooter
         var rows = new Dictionary<Table, TableRow[]>(ReferenceEqualityComparer.Instance);
         var cells = new Dictionary<TableRow, TableCell[]>(ReferenceEqualityComparer.Instance);
         var contents = new Dictionary<TableCell, HeaderFooterStoryStructure.CellContent>(ReferenceEqualityComparer.Instance);
+        var rowControls = new Dictionary<TableRow, TableContentControl?>(ReferenceEqualityComparer.Instance);
+        var cellControls = new Dictionary<TableCell, TableContentControl?>(ReferenceEqualityComparer.Instance);
         foreach (var group in groups)
         {
             var first = group[0];
             object[] original;
             if (first.Kind == HeaderFooterEditRequest.TargetKind.Blocks)
                 original = before.Content((HeaderFooterContainerAddress)first.Address).Cast<object>().ToArray();
-            else if (first.Kind == HeaderFooterEditRequest.TargetKind.Rows)
+            else if (first.Kind is HeaderFooterEditRequest.TargetKind.Rows or HeaderFooterEditRequest.TargetKind.RowControls)
             {
                 ValidateTableAddress(before, (HeaderFooterTableAddress)first.Address);
                 original = before.Rows[(Table)first.Owner].Cast<object>().ToArray();
@@ -255,9 +290,7 @@ public sealed partial class HeaderFooter
             else
             {
                 var address = (HeaderFooterRowAddress)first.Address;
-                ValidateTableAddress(before, address.Table);
-                if (!before.Rows[address.Table.Table].Any(row => ReferenceEquals(row, address.Row)))
-                    throw HeaderFooterStoryStructure.Error("StaleAddress", "The row no longer belongs to its table.");
+                ValidateRowAddress(before, address);
                 original = before.RowCells[address.Row].Cast<object>().ToArray();
             }
             var ordered = group.OrderBy(request => request.Start).ToArray();
@@ -266,9 +299,20 @@ public sealed partial class HeaderFooter
                 var request = ordered[index]; ValidateRange(request.Start, request.Count, original.Length);
                 if (request.Kind == HeaderFooterEditRequest.TargetKind.Blocks)
                     _ = before.Content((HeaderFooterContainerAddress)request.Address);
+                else if (request.Kind is HeaderFooterEditRequest.TargetKind.Rows or HeaderFooterEditRequest.TargetKind.RowControls)
+                    TableContentControlGroups.ValidateRange(before.Rows[(Table)request.Owner], row => before.RowControls[row], request.Start, request.Count, request.Owner);
+                else TableContentControlGroups.ValidateRange(before.RowCells[(TableRow)request.Owner], cell => before.CellControls[cell], request.Start, request.Count, request.Owner);
                 if (index > 0 && (request.Start == ordered[index - 1].Start
                     || request.Start < ordered[index - 1].Start + ordered[index - 1].Count))
                     throw HeaderFooterStoryStructure.Error("OverlappingEdits", "Batch ranges must not overlap or insert at the same boundary.");
+            }
+            if (first.Kind is HeaderFooterEditRequest.TargetKind.RowControls or HeaderFooterEditRequest.TargetKind.CellControls)
+            {
+                foreach (var request in ordered)
+                    for (var index = request.Start; index < request.Start + request.Count; index++)
+                        if (first.Kind == HeaderFooterEditRequest.TargetKind.RowControls) rowControls[(TableRow)original[index]] = request.Control;
+                        else cellControls[(TableCell)original[index]] = request.Control;
+                continue;
             }
             var result = original.ToList();
             foreach (var request in ordered.Reverse())
@@ -278,13 +322,15 @@ public sealed partial class HeaderFooter
             else if (first.Owner is TableCell cell) contents[cell] = HeaderFooterStoryStructure.CellContent.FromBlocks(result.Cast<Block>().ToArray(), cell, before.CellPaths[cell]);
             else roots = result.Cast<Block>().ToArray();
         }
-        var after = HeaderFooterStoryStructure.Capture(this, roots, rows, cells, contents);
+        var after = HeaderFooterStoryStructure.Capture(this, roots, rows, cells, contents, rowControls, cellControls);
+        if (rowControls.Keys.Any(row => !after.RowControls.ContainsKey(row)) || cellControls.Keys.Any(cell => !after.CellControls.ContainsKey(cell)))
+            throw HeaderFooterStoryStructure.Error("RemovedContainer", "A batch removes a control-assignment participant.");
         foreach (var request in changes)
         {
             var survives = request.Kind switch
             {
-                HeaderFooterEditRequest.TargetKind.Rows => after.Rows.ContainsKey((Table)request.Owner),
-                HeaderFooterEditRequest.TargetKind.Cells => after.RowCells.ContainsKey((TableRow)request.Owner),
+                HeaderFooterEditRequest.TargetKind.Rows or HeaderFooterEditRequest.TargetKind.RowControls => after.Rows.ContainsKey((Table)request.Owner),
+                HeaderFooterEditRequest.TargetKind.Cells or HeaderFooterEditRequest.TargetKind.CellControls => after.RowCells.ContainsKey((TableRow)request.Owner),
                 _ => request.Owner is not TableCell cell || after.Cells.ContainsKey(cell),
             };
             if (!survives) throw HeaderFooterStoryStructure.Error("RemovedContainer", "A batch removes another participant's container.");
@@ -321,6 +367,8 @@ public sealed partial class HeaderFooter
             pair.Key.NestedTables.EnsureCapacity(pair.Value.Nested.Length);
             pair.Key.NestedTableParagraphOffsets.EnsureCapacity(pair.Value.Offsets.Length);
         }
+        foreach (var pair in replacement.RowControls) pair.Key.RowContentControl = pair.Value;
+        foreach (var pair in replacement.CellControls) pair.Key.CellContentControl = pair.Value;
         foreach (var pair in replacement.Rows) { pair.Key.Rows.Clear(); pair.Key.Rows.AddRange(pair.Value); }
         foreach (var pair in replacement.RowCells) { pair.Key.Cells.Clear(); pair.Key.Cells.AddRange(pair.Value); }
         foreach (var pair in replacement.Cells)

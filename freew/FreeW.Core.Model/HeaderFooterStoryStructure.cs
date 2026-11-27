@@ -58,6 +58,9 @@ internal sealed class HeaderFooterStoryStructure
     internal Dictionary<TableCell, HeaderFooterContainerAddress> Containers { get; } = new(ReferenceEqualityComparer.Instance);
     internal Dictionary<TableCell, string> CellPaths { get; } = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Block, (BlockContentControl? Control, BlockCustomXml? Custom)> _wrappers = new(ReferenceEqualityComparer.Instance);
+    internal Dictionary<TableRow, TableContentControl?> RowControls { get; } = new(ReferenceEqualityComparer.Instance);
+    internal Dictionary<TableCell, TableContentControl?> CellControls { get; } = new(ReferenceEqualityComparer.Instance);
+    internal Dictionary<object, string> ControlPaths { get; } = new(ReferenceEqualityComparer.Instance);
     private readonly HeaderFooter _story;
     private HeaderFooterStoryStructure(HeaderFooter story) => _story = story;
 
@@ -70,7 +73,9 @@ internal sealed class HeaderFooterStoryStructure
     internal static HeaderFooterStoryStructure Capture(HeaderFooter story, IReadOnlyList<Block> roots,
         IReadOnlyDictionary<Table, TableRow[]>? rowOverrides = null,
         IReadOnlyDictionary<TableRow, TableCell[]>? cellOverrides = null,
-        IReadOnlyDictionary<TableCell, CellContent>? contentOverrides = null)
+        IReadOnlyDictionary<TableCell, CellContent>? contentOverrides = null,
+        IReadOnlyDictionary<TableRow, TableContentControl?>? rowControlOverrides = null,
+        IReadOnlyDictionary<TableCell, TableContentControl?>? cellControlOverrides = null)
     {
         var result = new HeaderFooterStoryStructure(story) { Roots = roots.ToArray() };
         var owned = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -110,6 +115,9 @@ internal sealed class HeaderFooterStoryStructure
             var rows = rowOverrides is not null && rowOverrides.TryGetValue(table, out var replacementRows)
                 ? replacementRows : table.Rows.ToArray();
             result.Rows.Add(table, rows);
+            foreach (var row in rows)
+                if (row is not null) result.RowControls[row] = rowControlOverrides is not null && rowControlOverrides.TryGetValue(row, out var control) ? control : row.RowContentControl;
+            TableContentControlGroups.Validate(rows, row => result.RowControls[row], table, wrapperOwners, $"{item.Path}/rows");
             for (var index = 0; index < rows.Length; index++)
             {
                 var row = rows[index]; var path = $"{item.Path}/rows/{index}";
@@ -118,6 +126,10 @@ internal sealed class HeaderFooterStoryStructure
                 var cells = cellOverrides is not null && cellOverrides.TryGetValue(row, out var replacementCells)
                     ? replacementCells : row.Cells.ToArray();
                 result.RowCells.Add(row, cells);
+                result.ControlPaths[row] = $"{path}/rowContentControl";
+                foreach (var member in cells)
+                    if (member is not null) result.CellControls[member] = cellControlOverrides is not null && cellControlOverrides.TryGetValue(member, out var control) ? control : member.CellContentControl;
+                TableContentControlGroups.Validate(cells, cell => result.CellControls[cell], row, wrapperOwners, $"{path}/cells");
             }
             for (var rowIndex = rows.Length - 1; rowIndex >= 0; rowIndex--)
             {
@@ -126,7 +138,8 @@ internal sealed class HeaderFooterStoryStructure
                 {
                     var path = $"{item.Path}/rows/{rowIndex}/cells/{cellIndex}";
                     if (cells[cellIndex] is not { } target) throw Error("NullNode", "An ordered row contains a null cell.", path, "TableCell", null, row);
-                    var steps = item.Container.Path.Append(new HeaderFooterCellPathStep(table, row, target));
+                    result.ControlPaths[target] = $"{path}/cellContentControl";
+                    var steps = item.Container.Path.Append(new HeaderFooterCellPathStep(table, row, target, result.RowControls[row], result.CellControls[target]));
                     work.Push((null, target, new(story, steps), path));
                 }
             }
@@ -201,6 +214,12 @@ internal sealed class HeaderFooterStoryStructure
             if (!active._wrappers.ContainsKey(pair.Key)
                 && (!ReferenceEquals(pair.Key.BlockContentControl, pair.Value.Control)
                     || !ReferenceEquals(pair.Key.BlockCustomXml, pair.Value.Custom))) Detached();
+        foreach (var pair in RowControls)
+            if (!active.RowControls.ContainsKey(pair.Key) && !ReferenceEquals(pair.Key.RowContentControl, pair.Value))
+                throw Error("StagedStructureChanged", "A detached row control changed after preparation.", ControlPaths[pair.Key], pair.Value, pair.Key.RowContentControl, pair.Key);
+        foreach (var pair in CellControls)
+            if (!active.CellControls.ContainsKey(pair.Key) && !ReferenceEquals(pair.Key.CellContentControl, pair.Value))
+                throw Error("StagedStructureChanged", "A detached cell control changed after preparation.", ControlPaths[pair.Key], pair.Value, pair.Key.CellContentControl, pair.Key);
         static void Detached() => throw Error("StagedStructureChanged", "A detached replacement/undo node changed after preparation.");
     }
 
@@ -233,6 +252,12 @@ internal sealed class HeaderFooterStoryStructure
             if (!other._wrappers.TryGetValue(pair.Key, out var wrapper)
                 || !ReferenceEquals(pair.Value.Control, wrapper.Control) || !ReferenceEquals(pair.Value.Custom, wrapper.Custom))
                 return Changed("block/wrapper", pair.Key, pair.Key);
+        foreach (var pair in RowControls)
+            if (!other.RowControls.TryGetValue(pair.Key, out var control) || !ReferenceEquals(pair.Value, control))
+                return new(false, "OutOfBandStructure", "Row control ownership changed outside its edit API.", ControlPaths[pair.Key], pair.Value, control, pair.Key);
+        foreach (var pair in CellControls)
+            if (!other.CellControls.TryGetValue(pair.Key, out var control) || !ReferenceEquals(pair.Value, control))
+                return new(false, "OutOfBandStructure", "Cell control ownership changed outside its edit API.", ControlPaths[pair.Key], pair.Value, control, pair.Key);
         return Changed("structure", _story, _story);
 
         static HeaderFooterValidation Changed(string path, object? expected, object? actual) =>
@@ -256,6 +281,8 @@ internal sealed class HeaderFooterStoryStructure
         && Cells.Count == other.Cells.Count && Cells.All(pair => other.Cells.TryGetValue(pair.Key, out var value)
             && SameReferences(pair.Value.Paragraphs, value.Paragraphs) && SameReferences(pair.Value.Nested, value.Nested)
             && pair.Value.Offsets.SequenceEqual(value.Offsets))
+        && RowControls.Count == other.RowControls.Count && RowControls.All(pair => other.RowControls.TryGetValue(pair.Key, out var value) && ReferenceEquals(pair.Value, value))
+        && CellControls.Count == other.CellControls.Count && CellControls.All(pair => other.CellControls.TryGetValue(pair.Key, out var value) && ReferenceEquals(pair.Value, value))
         && _wrappers.Count == other._wrappers.Count && _wrappers.All(pair => other._wrappers.TryGetValue(pair.Key, out var value)
             && ReferenceEquals(pair.Value.Control, value.Control) && ReferenceEquals(pair.Value.Custom, value.Custom));
 
