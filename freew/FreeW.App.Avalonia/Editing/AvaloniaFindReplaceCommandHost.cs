@@ -5,11 +5,11 @@ namespace FreeW.App.Avalonia.Editing;
 internal sealed class AvaloniaFindReplaceCommandHost(DocumentView editor) : IFindReplaceDialogCommandHost
 {
     public bool FindNext(FindReplaceSearchRequest request) =>
-        editor.FindNext(request.Term, request.Options);
+        editor.FindNext(request);
 
     public bool ReplaceNext(FindReplaceReplaceRequest request) =>
-        editor.ReplaceNext(request.Term, request.Replacement, request.Options);
+        editor.ReplaceNext(request);
 
     public FindReplaceAllExecutionResult ReplaceAll(FindReplaceReplaceRequest request) =>
-        new(editor.ReplaceAll(request.Term, request.Replacement, request.Options));
+        editor.ReplaceAll(request);
 }

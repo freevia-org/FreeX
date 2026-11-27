@@ -81,7 +81,8 @@ internal sealed class FileCommands
             onChanged,
             Save,
             loadRecentFilesStore,
-            messageService);
+            messageService,
+            getText: UiText.Get);
         var confirmCompatibility = confirmSaveCompatibility ??
             (plan => SaveCompatibilityWarningDialog.Show(_window, plan));
         _documentWorkflow = new FreeWDocumentFileWorkflow(
@@ -200,7 +201,7 @@ internal sealed class FileCommands
 
     public bool RecoverSnapshot(string snapshotPath, string? originalPath) =>
         _workflow.Open(
-            "recovering an unsaved document",
+            FreeWAutosaveProfile.Recovery.ResolveText(UiText.Get).DirtyGateAction,
             () => snapshotPath,
             path => OpenSnapshotCore(path, originalPath));
 

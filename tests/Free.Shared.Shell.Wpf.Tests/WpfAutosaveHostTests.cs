@@ -21,7 +21,8 @@ public sealed class WpfAutosaveHostTests : IDisposable
             "Recover",
             "Skip",
             "No unsaved widgets were found.",
-            "Could not recover the widget.\n\n{0}"));
+            "Could not recover the widget.\n\n{0}",
+            "recovering an unsaved widget"));
 
     private static readonly AutosaveApplicationProfile<TestDocument> Profile = new(
         Recovery,
@@ -231,6 +232,25 @@ public sealed class WpfAutosaveHostTests : IDisposable
         host.RecoverManually(owner: null);
 
         dialogs.Events.Should().Equal("none:L:Autosave_Recovery_None_Message|L:Autosave_Recovery_Title");
+    }
+
+    [Fact]
+    public void StartupOffer_PromptBodyIsResolvedThroughTheSuppliedLocalizer()
+    {
+        CreateCandidate("loc", "Alpha");
+        var dialogs = new RecordingDialogs { StartupAnswers = new Queue<bool>([false]) };
+
+        NewHost(
+                dialogs,
+                hasExplicitDocument: false,
+                restore: (_, _) => true,
+                getText: key => key.StartsWith("Autosave_Recovery_Prompt_", StringComparison.Ordinal)
+                    ? "T[" + key + "|{0}|{2}]"
+                    : null)
+            .OfferRecovery(owner: null);
+
+        dialogs.Events.Should().ContainSingle().Which.Should().StartWith(
+            "startup:T[Autosave_Recovery_Prompt_Startup|Alpha|");
     }
 
     [Fact]
