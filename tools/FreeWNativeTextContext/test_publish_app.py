@@ -130,5 +130,82 @@ class StartupProfileTests(unittest.TestCase):
                     publisher.verify_startup_profile(extracted, receipt)
 
 
+class ModifierEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="freew-modifier-evidence-tests-")
+        self.addCleanup(self.scratch.cleanup)
+        self.directory = Path(self.scratch.name)
+        harness = Path(publisher.__file__).with_name("ModifierKeyNativeTests.mm")
+        (self.directory / harness.name).write_bytes(harness.read_bytes())
+        self.verification = {"modifierHarnessSha256": publisher.digest(harness),
+            "stockLibrarySha256": "a" * 64, "signedLibrarySha256": "b" * 64}
+        for key, filename, sha, invalid in [
+                ("stockModifierRegression", "stock-modifier-regression.json", "a" * 64, 6),
+                ("patchedModifierRegression", "patched-modifier-regression.json", "b" * 64, 0)]:
+            path = "/sanitized/" + filename + "/native.dylib"
+            self.verification[key] = {"schemaVersion": 1, "cases": 20, "libraryPath": path,
+                "classImage": path, "flagsChangedImage": path, "keyboardEventImage": path,
+                "keyDownImage": path, "librarySha256": sha, "imagesMatchExplicitLibrary": True,
+                "invalidDispatchFailures": invalid, "validModifierFailures": 0,
+                "stateContinuityFailures": 0, "contextForwardingFailures": 0,
+                "capsFunctionFailures": 0, "mixedModifierFailures": 0,
+                "failures": ["invalid-flags-case-" + str(index) for index in range(invalid)]}
+        self.write_reports()
+
+    def write_reports(self):
+        for key, filename in [("stockModifierRegression", "stock-modifier-regression.json"),
+                ("patchedModifierRegression", "patched-modifier-regression.json")]:
+            (self.directory / filename).write_text(json.dumps(self.verification[key]))
+
+    def test_complete_paired_proof_is_accepted(self):
+        publisher.verify_modifier_evidence(self.directory, self.verification)
+
+    def test_legacy_artifact_without_new_modifier_proof_is_rejected(self):
+        del self.verification["patchedModifierRegression"]
+        with self.assertRaisesRegex(RuntimeError, "modifier regression"):
+            publisher.verify_modifier_evidence(self.directory, self.verification)
+
+    def test_report_substitution_is_rejected(self):
+        path = self.directory / "patched-modifier-regression.json"
+        altered = json.loads(path.read_text())
+        altered["cases"] = 19
+        path.write_text(json.dumps(altered))
+        with self.assertRaisesRegex(RuntimeError, "report file differs"):
+            publisher.verify_modifier_evidence(self.directory, self.verification)
+
+    def test_other_library_image_or_hash_is_rejected(self):
+        for field, value in [("classImage", "/sanitized/other.dylib"), ("librarySha256", "c" * 64)]:
+            with self.subTest(field=field):
+                previous = self.verification["patchedModifierRegression"][field]
+                self.verification["patchedModifierRegression"][field] = value
+                self.write_reports()
+                with self.assertRaisesRegex(RuntimeError, "matching image/hash"):
+                    publisher.verify_modifier_evidence(self.directory, self.verification)
+                self.verification["patchedModifierRegression"][field] = previous
+
+    def test_positive_control_regression_is_rejected(self):
+        for field in ["validModifierFailures", "stateContinuityFailures", "contextForwardingFailures",
+                "capsFunctionFailures", "mixedModifierFailures"]:
+            with self.subTest(field=field):
+                self.verification["patchedModifierRegression"][field] = 1
+                self.write_reports()
+                with self.assertRaisesRegex(RuntimeError, "matching image/hash"):
+                    publisher.verify_modifier_evidence(self.directory, self.verification)
+                self.verification["patchedModifierRegression"][field] = 0
+
+    def test_stock_must_reproduce_the_specific_dispatch_defect(self):
+        self.verification["stockModifierRegression"]["invalidDispatchFailures"] = 0
+        self.verification["stockModifierRegression"]["failures"] = []
+        self.write_reports()
+        with self.assertRaisesRegex(RuntimeError, "RED/GREEN"):
+            publisher.verify_modifier_evidence(self.directory, self.verification)
+
+    def test_changed_harness_source_is_rejected(self):
+        path = self.directory / "ModifierKeyNativeTests.mm"
+        path.write_bytes(path.read_bytes() + b"\n// changed evidence source\n")
+        with self.assertRaisesRegex(RuntimeError, "harness source"):
+            publisher.verify_modifier_evidence(self.directory, self.verification)
+
+
 if __name__ == "__main__":
     unittest.main()

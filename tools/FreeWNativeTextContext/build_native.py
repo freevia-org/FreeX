@@ -18,7 +18,7 @@ EXTERNAL = Path("/Volumes/MacMini Work")
 COMMIT = "a8dd6417fd8918570edefdbecd92d16ac7620069"
 SOURCE_SHA256 = "d435fc8c18e9f6259786a8c5c09bc5f528754a215c9ab97996505f1eb6aa4206"
 IDL_SHA256 = "e0c7b0e2b1155b38cb04306a91b992d7c89ccd78ef0905007bc1fd198fd76224"
-PATCH_SHA256 = "2f45f5945e3d2fbe64bdc02c6fd8f0c84146caa8a18f62c2a04c96ed1a7ab8c4"
+PATCH_SHA256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561"
 MARKER = "FreeW_AvaloniaNative_TextContext_V1"
 LIBRARY = "libAvaloniaNative.dylib"
 
@@ -36,6 +36,24 @@ def external_path(value):
     if not path.is_relative_to(EXTERNAL):
         raise ValueError("Task source, caches, outputs and scratch must be on the external drive: " + str(path))
     return path
+
+
+def validate_modifier_report(report, library, expected_hash, passing):
+    positive = ("validModifierFailures", "stateContinuityFailures", "contextForwardingFailures",
+        "capsFunctionFailures", "mixedModifierFailures")
+    resolved = str(library.resolve())
+    if report.get("schemaVersion") != 1 or report.get("cases") != 20 \
+            or report.get("imagesMatchExplicitLibrary") is not True \
+            or report.get("librarySha256") != expected_hash \
+            or any(report.get(key) != resolved for key in
+                ("libraryPath", "classImage", "flagsChangedImage", "keyboardEventImage", "keyDownImage")) \
+            or any(report.get(key) != 0 for key in positive):
+        raise RuntimeError("Modifier regression image/hash or positive controls are invalid")
+    invalid = report.get("invalidDispatchFailures")
+    if passing and (invalid != 0 or report.get("failures") != []) \
+            or not passing and (invalid != 6 or not isinstance(report.get("failures"), list)
+                or len(report["failures"]) != 6):
+        raise RuntimeError("Modifier regression did not establish the expected RED/GREEN result")
 
 
 def main():
@@ -125,7 +143,9 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     result = {"upstreamCommit": COMMIT, "patchSha256": PATCH_SHA256, "idlSha256": IDL_SHA256,
-        "generatorVersion": "0.11.4", "runtime": "osx-arm64", "commands": commands, "result": "failed"}
+        "generatorVersion": "0.11.4", "runtime": "osx-arm64", "commands": commands, "result": "failed",
+        "builderSourceSha256": digest(Path(__file__).resolve()),
+        "modifierHarnessSha256": digest(tool / "ModifierKeyNativeTests.mm")}
     dotnet_build_started = False
     try:
         sdk = run("sdk", [dotnet, "--version"]).strip()
@@ -224,6 +244,26 @@ def main():
             result["stockLibrarySha256"] = digest(stock)
             result["stockRegression"] = stock_report
             result["patchedRegression"] = patched_report
+            modifier_harness = scratch / "ModifierKeyNativeTests"
+            run("modifier-harness-build", ["xcrun", "clang++", "-std=c++17", "-fobjc-arc", "-arch", "arm64",
+                "-isysroot", sdk_path, "-mmacosx-version-min=12.0", "-framework", "AppKit", "-framework", "Foundation",
+                tool / "ModifierKeyNativeTests.mm", "-o", modifier_harness], kind="Build")
+            result["modifierHarnessBinarySha256"] = digest(modifier_harness)
+            stock_modifier_json = output / "stock-modifier-regression.json"
+            patched_modifier_json = output / "patched-modifier-regression.json"
+            # Each explicit leaf variant runs in a fresh process: Objective-C class registrations
+            # cannot safely coexist for stock and patched AvnView in one test host.
+            run("stock-modifier-regression", [modifier_harness, stock, stock_modifier_json], expected=1, kind="Test")
+            stock_modifier = json.loads(stock_modifier_json.read_text())
+            validate_modifier_report(stock_modifier, stock, result["stockLibrarySha256"], passing=False)
+            if digest(stock) != result["stockLibrarySha256"]:
+                raise RuntimeError("Stock modifier input bytes changed")
+            run("patched-modifier-regression", [modifier_harness, library, patched_modifier_json], kind="Test")
+            patched_modifier = json.loads(patched_modifier_json.read_text())
+            validate_modifier_report(patched_modifier, library, result["signedLibrarySha256"], passing=True)
+            result["stockModifierRegression"] = stock_modifier
+            result["patchedModifierRegression"] = patched_modifier
+            shutil.copy2(tool / "ModifierKeyNativeTests.mm", output / "ModifierKeyNativeTests.mm")
             if digest(library) != result["signedLibrarySha256"]:
                 raise RuntimeError("Verified native library bytes changed after signing.")
             manifest = {"schemaVersion": 1, "contractVersion": 1, "upstreamCommit": COMMIT,
