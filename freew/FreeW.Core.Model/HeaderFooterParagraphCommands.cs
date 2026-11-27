@@ -5,14 +5,28 @@ public sealed class EnsureHeaderFooterCommand(bool isFooter) : IDocumentCommand
 {
     private HeaderFooter? _previous;
     private bool _applied;
+    private HeaderFooterEditReceipt? _orderedReceipt;
 
     public string Label => isFooter ? "Insert Footer" : "Insert Header";
 
     public void Apply(IDocumentCommandContext context)
     {
         _previous = isFooter ? context.Document.Footer : context.Document.Header;
+        if (_orderedReceipt is not null)
+        {
+            if (!ReferenceEquals(_previous, _orderedReceipt.Story))
+                throw new HeaderFooterIntegrityException("StaleAddress", "The original ensured story no longer owns this slot.");
+            _orderedReceipt.Redo(); _applied = true;
+            return;
+        }
         if (_previous is { HasContent: true })
             return;
+        if (_previous is { HasOrderedBlocks: true })
+        {
+            _orderedReceipt = _previous.PrepareSplice(_previous.RootRange(0, 0), new Block[] { new Paragraph() }).Apply();
+            _applied = true;
+            return;
+        }
 
         var region = new HeaderFooter();
         region.Paragraphs.Add(new Paragraph());
@@ -27,6 +41,14 @@ public sealed class EnsureHeaderFooterCommand(bool isFooter) : IDocumentCommand
     {
         if (!_applied)
             return;
+        if (_orderedReceipt is not null)
+        {
+            var current = isFooter ? context.Document.Footer : context.Document.Header;
+            if (!ReferenceEquals(current, _orderedReceipt.Story))
+                throw new HeaderFooterIntegrityException("StaleAddress", "The original ensured story no longer owns this slot.");
+            _orderedReceipt.Undo(); _applied = false;
+            return;
+        }
 
         if (isFooter)
             context.Document.Footer = _previous;
@@ -46,18 +68,13 @@ public sealed class EditHeaderFooterParagraphCommand(
 {
     private List<Run>? _previous;
     private List<BookmarkBoundary>? _previousBookmarks;
+    private HeaderFooterParagraphAddress? _orderedAddress;
 
     public string Label => "Edit header/footer";
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!HeaderFooterCommandAddress.TryGetParagraph(
-                context.Document,
-                sectionIndex,
-                useFinalSectionStore,
-                slot,
-                paragraphIndex,
-                out var paragraph))
+        if (!TryGetTarget(context, out var paragraph))
         {
             return;
         }
@@ -70,13 +87,7 @@ public sealed class EditHeaderFooterParagraphCommand(
     public void Revert(IDocumentCommandContext context)
     {
         if (_previous is null
-            || !HeaderFooterCommandAddress.TryGetParagraph(
-                context.Document,
-                sectionIndex,
-                useFinalSectionStore,
-                slot,
-                paragraphIndex,
-                out var paragraph))
+            || !TryGetTarget(context, out var paragraph))
         {
             return;
         }
@@ -88,6 +99,25 @@ public sealed class EditHeaderFooterParagraphCommand(
             paragraph.BookmarkBoundaries.AddRange(_previousBookmarks);
         _previous = null;
         _previousBookmarks = null;
+    }
+
+    private bool TryGetTarget(IDocumentCommandContext context, out Paragraph paragraph)
+    {
+        var story = HeaderFooterCommandAddress.ResolveSlot(context.Document, sectionIndex, useFinalSectionStore, slot);
+        if (_orderedAddress is not null)
+        {
+            if (story is null || !story.HasOrderedBlocks || !story.TryGetFlatIndex(_orderedAddress, out _))
+                throw new HeaderFooterIntegrityException("StaleAddress", "The original edit target no longer belongs to this slot.");
+            paragraph = _orderedAddress.Paragraph;
+            return true;
+        }
+        if (story is { HasOrderedBlocks: true })
+        {
+            _orderedAddress = story.ResolveParagraph(paragraphIndex);
+            paragraph = _orderedAddress.Paragraph;
+            return true;
+        }
+        return HeaderFooterCommandAddress.TryGetParagraph(context.Document, sectionIndex, useFinalSectionStore, slot, paragraphIndex, out paragraph);
     }
 }
 
@@ -102,6 +132,7 @@ public sealed class SpliceHeaderFooterParagraphsCommand(
     private List<Paragraph>? _removed;
     private HeaderFooterTableParagraphAddress? _tableAddress;
     private int _insertedCount;
+    private HeaderFooterEditReceipt? _orderedReceipt;
 
     public string Label => "Edit header/footer";
 
@@ -115,8 +146,21 @@ public sealed class SpliceHeaderFooterParagraphsCommand(
             sectionIndex,
             useFinalSectionStore,
             slot);
+        if (_orderedReceipt is not null)
+        {
+            if (!ReferenceEquals(region, _orderedReceipt.Story))
+                throw new HeaderFooterIntegrityException("StaleAddress", "The original splice story no longer owns this slot.");
+            _orderedReceipt.Redo();
+            return;
+        }
         if (region is null || region.Paragraphs.Count == 0)
             return;
+        if (region.HasOrderedBlocks)
+        {
+            var orderedAddress = region.ResolveParagraph(firstParagraphIndex);
+            _orderedReceipt = region.PrepareParagraphSplice(orderedAddress, 1, buildReplacement()).Apply();
+            return;
+        }
 
         var at = Math.Clamp(firstParagraphIndex, 0, region.Paragraphs.Count - 1);
         if (!HeaderFooterTableParagraphMap.CanSplice(region, at, removeCount: 1))
@@ -144,6 +188,14 @@ public sealed class SpliceHeaderFooterParagraphsCommand(
 
     public void Revert(IDocumentCommandContext context)
     {
+        if (_orderedReceipt is not null)
+        {
+            var current = HeaderFooterCommandAddress.ResolveSlot(context.Document, sectionIndex, useFinalSectionStore, slot);
+            if (!ReferenceEquals(current, _orderedReceipt.Story))
+                throw new HeaderFooterIntegrityException("StaleAddress", "The original splice story no longer owns this slot.");
+            _orderedReceipt.Undo();
+            return;
+        }
         if (_removed is null)
             return;
 
@@ -207,7 +259,7 @@ internal static class HeaderFooterCommandAddress
                 ? document.FinalSectionHeadersFooters
                 : document.Sections[sectionIndex].HeadersFooters;
 
-        return slot switch
+        var story = slot switch
         {
             0 => store.Header,
             1 => store.Footer,
@@ -217,5 +269,7 @@ internal static class HeaderFooterCommandAddress
             5 => store.EvenFooter,
             _ => null,
         };
+        story?.EnsureValidStructure();
+        return story;
     }
 }

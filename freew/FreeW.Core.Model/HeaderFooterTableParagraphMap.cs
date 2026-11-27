@@ -19,6 +19,7 @@ public static class HeaderFooterTableParagraphMap
         out HeaderFooterTableParagraphAddress address)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         address = default;
         if (story.Table is null
             || paragraphIndex < 0
@@ -56,6 +57,7 @@ public static class HeaderFooterTableParagraphMap
         HeaderFooterTableParagraphAddress address)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
         if (story.Table is null
             || address.RowIndex < 0
             || address.RowIndex >= story.Table.Rows.Count)
@@ -88,6 +90,9 @@ public static class HeaderFooterTableParagraphMap
     public static bool CanSplice(HeaderFooter story, int firstParagraphIndex, int removeCount)
     {
         ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
+        if (story.HasOrderedBlocks)
+            return story.CanSpliceParagraphs(firstParagraphIndex, removeCount);
         if (story.Table is null)
             return true;
         if (removeCount <= 0
@@ -112,9 +117,20 @@ public static class HeaderFooterTableParagraphMap
         return true;
     }
 
-    public static bool AreInSameCell(HeaderFooter story, int firstParagraphIndex, int secondParagraphIndex) =>
-        TryResolveAddress(story, firstParagraphIndex, out var first)
-        && TryResolveAddress(story, secondParagraphIndex, out var second)
-        && first.RowIndex == second.RowIndex
-        && first.CellIndex == second.CellIndex;
+    public static bool AreInSameCell(HeaderFooter story, int firstParagraphIndex, int secondParagraphIndex)
+    {
+        ArgumentNullException.ThrowIfNull(story);
+        story.EnsureValidStructure();
+        if (story.HasOrderedBlocks)
+        {
+            if (firstParagraphIndex < 0 || secondParagraphIndex < 0
+                || firstParagraphIndex >= story.Paragraphs.Count || secondParagraphIndex >= story.Paragraphs.Count) return false;
+            var first = story.ResolveParagraph(firstParagraphIndex).Container;
+            var second = story.ResolveParagraph(secondParagraphIndex).Container;
+            return first.Cell is not null && first.SameContainer(second);
+        }
+        return TryResolveAddress(story, firstParagraphIndex, out var legacyFirst)
+            && TryResolveAddress(story, secondParagraphIndex, out var legacySecond)
+            && legacyFirst.RowIndex == legacySecond.RowIndex && legacyFirst.CellIndex == legacySecond.CellIndex;
+    }
 }
