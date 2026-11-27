@@ -1,0 +1,134 @@
+"""Pure-Python checks for the optional local-preview launch profile; no app is launched."""
+
+import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import plistlib
+import tempfile
+import unittest
+
+spec = importlib.util.spec_from_file_location("freew_publish_app", Path(__file__).with_name("publish_app.py"))
+publisher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publisher)
+
+
+class StartupProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="freew-publisher-tests-")
+        self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name)
+        self.app = self.root / "Preview.app"
+        (self.app / "Contents").mkdir(parents=True)
+        self.plist = self.app / "Contents/Info.plist"
+
+    def write_plist(self, info, encoding=plistlib.FMT_XML):
+        self.plist.write_bytes(plistlib.dumps(info, fmt=encoding, sort_keys=False))
+        return self.plist.read_bytes()
+
+    def test_cli_is_opt_in(self):
+        required = ["--expected-commit", "a" * 40, "--native-artifacts", "native",
+            "--source-git", "upstream", "--output", "artifacts/preview", "--dotnet", "sdk/dotnet",
+            "--sdk-version", "10.0.400", "--scratch-root", "scratch", "--packages", "packages",
+            "--http-cache", "http-cache"]
+        self.assertFalse(publisher.parse_args(required).disable_startup_diagnostic_transports)
+        self.assertTrue(publisher.parse_args(required + ["--disable-startup-diagnostic-transports"])
+            .disable_startup_diagnostic_transports)
+
+    def test_stock_profile_preserves_exact_plist_bytes_and_existing_environment(self):
+        for environment in [None, {"OTHER": "kept", "DOTNET_EnableDiagnostics_IPC": "1"}, "legacy"]:
+            with self.subTest(environment=environment):
+                info = {"CFBundleName": "Preview", "Custom": [1, True, b"data"]}
+                if environment is not None:
+                    info["LSEnvironment"] = environment
+                original = self.write_plist(info)
+                receipt = publisher.configure_startup_profile(self.app, False)
+                self.assertEqual(original, self.plist.read_bytes())
+                self.assertEqual("stock", receipt["profile"])
+                self.assertFalse(receipt["optIn"])
+                self.assertEqual(receipt["infoPlistBeforeSha256"], receipt["infoPlistSha256"])
+                publisher.verify_startup_profile(self.app, receipt)
+
+    def test_opt_in_preserves_other_metadata_environment_and_plist_encoding(self):
+        for encoding in [plistlib.FMT_XML, plistlib.FMT_BINARY]:
+            with self.subTest(encoding=encoding):
+                original = {"CFBundleName": "Preview", "Custom": [1, True, b"data"],
+                    "LSEnvironment": {"OTHER": "keep", "DOTNET_EnableDiagnostics": "1"}}
+                self.write_plist(original, encoding)
+                process_environment = dict(os.environ)
+                receipt = publisher.configure_startup_profile(self.app, True)
+                actual = plistlib.loads(self.plist.read_bytes())
+                expected = copy.deepcopy(original)
+                expected["LSEnvironment"].update(publisher.STARTUP_DIAGNOSTIC_ENVIRONMENT)
+                self.assertEqual(expected, actual)
+                self.assertEqual(encoding == plistlib.FMT_BINARY, self.plist.read_bytes().startswith(b"bplist00"))
+                self.assertEqual(process_environment, dict(os.environ))
+                # This is the exact JSON-compatible record embedded in publish-verification.json.
+                record = json.loads(json.dumps({"startupDiagnosticTransports": receipt}))
+                profile = record["startupDiagnosticTransports"]
+                self.assertTrue(profile["optIn"])
+                self.assertEqual("disable-startup-diagnostic-transports", profile["profile"])
+                self.assertEqual({"DOTNET_EnableDiagnostics_IPC": "0",
+                    "DOTNET_EnableDiagnostics_Debugger": "0"}, profile["effectiveEntries"])
+                publisher.verify_startup_profile(self.app, profile)
+
+    def test_opt_in_adds_missing_environment_and_accepts_existing_matching_entries(self):
+        for environment in [None, {"DOTNET_EnableDiagnostics_IPC": "0"},
+                dict(publisher.STARTUP_DIAGNOSTIC_ENVIRONMENT)]:
+            with self.subTest(environment=environment):
+                info = {"CFBundleName": "Preview"}
+                if environment is not None:
+                    info["LSEnvironment"] = environment
+                self.write_plist(info)
+                publisher.configure_startup_profile(self.app, True)
+                first = self.plist.read_bytes()
+                profile = publisher.configure_startup_profile(self.app, True)
+                self.assertEqual(first, self.plist.read_bytes())
+                self.assertEqual(publisher.STARTUP_DIAGNOSTIC_ENVIRONMENT,
+                    plistlib.loads(first)["LSEnvironment"])
+                publisher.verify_startup_profile(self.app, profile)
+
+    def test_incompatible_opt_in_fails_before_any_plist_mutation(self):
+        inputs = [["invalid root"], {"LSEnvironment": "invalid environment"},
+            {"LSEnvironment": {"OTHER": 7}},
+            {"LSEnvironment": {"DOTNET_EnableDiagnostics_IPC": "1"}},
+            {"LSEnvironment": {"DOTNET_EnableDiagnostics_Debugger": False}}]
+        for info in inputs:
+            with self.subTest(info=info):
+                before = self.write_plist(info)
+                with self.assertRaisesRegex(RuntimeError, "dictionary|string|Conflicting"):
+                    publisher.configure_startup_profile(self.app, True)
+                self.assertEqual(before, self.plist.read_bytes())
+
+    def test_symlink_is_rejected_without_changing_target(self):
+        target = self.root / "original.plist"
+        before = plistlib.dumps({"CFBundleName": "Original"})
+        target.write_bytes(before)
+        self.plist.symlink_to(target)
+        with self.assertRaisesRegex(RuntimeError, "symlink"):
+            publisher.configure_startup_profile(self.app, True)
+        self.assertEqual(before, target.read_bytes())
+
+    def test_roundtrip_verification_rejects_lost_profile_or_changed_metadata(self):
+        self.write_plist({"CFBundleName": "Preview"})
+        receipt = publisher.configure_startup_profile(self.app, True)
+        packed_bytes = self.plist.read_bytes()
+        # A byte-preserving archive extraction must pass the same check.
+        extracted = self.root / "Extracted.app"
+        (extracted / "Contents").mkdir(parents=True)
+        extracted_plist = extracted / "Contents/Info.plist"
+        extracted_plist.write_bytes(packed_bytes)
+        publisher.verify_startup_profile(extracted, receipt)
+        changed = plistlib.loads(packed_bytes)
+        for key in ["CFBundleName", "LSEnvironment"]:
+            with self.subTest(changed=key):
+                bad = copy.deepcopy(changed)
+                bad.pop(key)
+                extracted_plist.write_bytes(plistlib.dumps(bad))
+                with self.assertRaisesRegex(RuntimeError, "changed"):
+                    publisher.verify_startup_profile(extracted, receipt)
+
+
+if __name__ == "__main__":
+    unittest.main()
