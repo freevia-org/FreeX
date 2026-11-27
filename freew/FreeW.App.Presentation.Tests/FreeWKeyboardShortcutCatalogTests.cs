@@ -8,7 +8,7 @@ public sealed class FreeWKeyboardShortcutCatalogTests
     [Fact]
     public void CatalogDefinesEverySharedCommandExactlyOnce()
     {
-        FreeWKeyboardShortcutCatalog.All.Should().HaveCount(23);
+        FreeWKeyboardShortcutCatalog.All.Should().HaveCount(24);
         FreeWKeyboardShortcutCatalog.All
             .Select(shortcut => shortcut.Command)
             .Should().BeEquivalentTo(Enum.GetValues<FreeWKeyboardCommand>());
@@ -74,6 +74,26 @@ public sealed class FreeWKeyboardShortcutCatalogTests
             shortcut.Command == FreeWKeyboardCommand.PrintDocument &&
             shortcut.Key == FreeWKeyboardKey.P &&
             shortcut.Modifiers == FreeKeyModifiers.Control);
+    }
+
+    [Fact]
+    public void CtrlKIsTheInsertHyperlinkCommand()
+    {
+        FreeWKeyboardShortcutCatalog.Resolve(FreeWKeyboardKey.K, FreeKeyModifiers.Control)
+            .Should().Be(FreeWKeyboardCommand.InsertHyperlink);
+    }
+
+    [Theory]
+    [InlineData(FreeKeyModifiers.None)]
+    [InlineData(FreeKeyModifiers.Control | FreeKeyModifiers.Shift)]
+    [InlineData(FreeKeyModifiers.Control | FreeKeyModifiers.Alt)]
+    [InlineData(FreeKeyModifiers.Control | FreeKeyModifiers.Shift | FreeKeyModifiers.Alt)]
+    public void OtherKGesturesAreNotConsumed(FreeKeyModifiers modifiers)
+    {
+        var executions = 0;
+        FreeWKeyboardShortcutCatalog.TryDispatch(FreeWKeyboardKey.K, modifiers, _ => executions++)
+            .Should().BeFalse();
+        executions.Should().Be(0);
     }
 
     [Fact]

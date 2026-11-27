@@ -352,7 +352,8 @@ public sealed partial class MainWindow : Window
             UnlinkCurrentField: _editor.UnlinkFieldAtCaret,
             ToggleCurrentFieldCode: _editor.ToggleFieldCodeAtCaret,
             ToggleFieldCodes: _editor.ToggleFieldCodes,
-            UpdateCurrentField: _editor.UpdateFieldAtCaret));
+            UpdateCurrentField: _editor.UpdateFieldAtCaret,
+            InsertHyperlink: () => FreeWApplicationCommandRouter.ExecuteInsertHyperlink(_ribbonRegistry)));
         _autosave = new AutosaveAdapter(
             _editor,
             _fileWorkflow.Workflow,
@@ -3317,6 +3318,10 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        // Preserve the exact primary chord before Meta is folded into Control below.
+        if (e.Key == Key.K && e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta))
+            return;
+
         if (TryMapKeyboardKey(e.Key, out var key) &&
             _applicationCommands.TryExecute(
                 key,
@@ -3384,6 +3389,7 @@ public sealed partial class MainWindow : Window
             Key.C => FreeWKeyboardKey.C,
             Key.F => FreeWKeyboardKey.F,
             Key.H => FreeWKeyboardKey.H,
+            Key.K => FreeWKeyboardKey.K,
             Key.N => FreeWKeyboardKey.N,
             Key.O => FreeWKeyboardKey.O,
             Key.P => FreeWKeyboardKey.P,
@@ -3398,7 +3404,7 @@ public sealed partial class MainWindow : Window
             Key.F11 => FreeWKeyboardKey.F11,
             _ => default,
         };
-        return key is Key.A or Key.C or Key.F or Key.H or Key.N or Key.O or Key.P or Key.S
+        return key is Key.A or Key.C or Key.F or Key.H or Key.K or Key.N or Key.O or Key.P or Key.S
             or Key.V or Key.X or Key.Y or Key.Z or Key.F1 or Key.F7 or Key.F9 or Key.F11;
     }
 

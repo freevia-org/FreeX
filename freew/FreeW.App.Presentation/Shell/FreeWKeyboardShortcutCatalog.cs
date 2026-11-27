@@ -20,6 +20,7 @@ public enum FreeWKeyboardKey
     F7,
     F9,
     F11,
+    K,
 }
 
 public enum FreeWKeyboardCommand
@@ -47,6 +48,7 @@ public enum FreeWKeyboardCommand
     ToggleCurrentFieldCode,
     ToggleFieldCodes,
     UpdateCurrentField,
+    InsertHyperlink,
 }
 
 public readonly record struct FreeWKeyboardShortcut(
@@ -87,6 +89,7 @@ public static class FreeWKeyboardShortcutCatalog
         new(FreeWKeyboardCommand.ToggleCurrentFieldCode, FreeWKeyboardKey.F9, FreeKeyModifiers.Shift),
         new(FreeWKeyboardCommand.ToggleFieldCodes, FreeWKeyboardKey.F9, FreeKeyModifiers.Alt),
         new(FreeWKeyboardCommand.UpdateCurrentField, FreeWKeyboardKey.F9, FreeKeyModifiers.None),
+        new(FreeWKeyboardCommand.InsertHyperlink, FreeWKeyboardKey.K, FreeKeyModifiers.Control),
     ];
 
     private static readonly ApplicationKeyboardShortcutCatalog<

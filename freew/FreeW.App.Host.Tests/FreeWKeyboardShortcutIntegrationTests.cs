@@ -4,6 +4,8 @@ using Free.Shared.AppServices;
 using System.IO;
 using System.Windows.Input;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using FreeW.App.Host.Editing;
 using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.Options;
@@ -33,6 +35,53 @@ public sealed class FreeWKeyboardShortcutIntegrationTests
 
             actual.Should().HaveCount(expected.Length);
             actual.Should().BeEquivalentTo(expected);
+        });
+    }
+
+    [StaFact]
+    public void CtrlKBindingRoutesToExistingDialogAndCancellationPreservesSelection()
+    {
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            var editor = window.BodyEditorForTests;
+            var document = TextDocument.CreateEmpty();
+            ((Paragraph)document.Blocks[0]).Runs.Add(new Run("selected text"));
+            editor.LoadModel(document);
+            editor.Focus();
+            editor.SelectAll();
+            var selected = editor.Selection.Text;
+            var before = editor.Model.PlainText;
+            var binding = window.InputBindings.OfType<KeyBinding>()
+                .Single(item => item.Key == Key.K && item.Modifiers == ModifierKeys.Control);
+            var command = binding.Command.Should().BeOfType<RoutedUICommand>().Subject;
+            string? dialogSeed = null;
+            var inspect = window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<HyperlinkDialog>().SingleOrDefault();
+                if (dialog is null)
+                    return;
+                try
+                {
+                    var grid = ((StackPanel)dialog.Content).Children.OfType<Grid>().Single();
+                    dialogSeed = grid.Children.OfType<TextBox>().Single(box => Grid.GetRow(box) == 0).Text;
+                }
+                finally
+                {
+                    dialog.Close();
+                }
+            }));
+            try
+            {
+                command.CanExecute(null, editor).Should().BeTrue();
+                command.Execute(null, editor);
+                dialogSeed.Should().Be(selected);
+                editor.Model.PlainText.Should().Be(before);
+                editor.Selection.Text.Should().Be(selected);
+            }
+            finally
+            {
+                inspect.Abort();
+            }
         });
     }
 
