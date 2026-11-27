@@ -129,6 +129,10 @@ public sealed class HeaderFooterOrderedConsumerTests
         table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
         table.Rows[0].Cells[0].Paragraphs.Add(new ModelParagraph("after nested"));
         var editor = Editor(HeaderFooter.FromOrderedBlocks([new ModelParagraph("stale outer caret"), table]));
+        // Exercise the continuous HF input surface without its unrelated page-break overlay.
+        editor.SetViewMode(FreeW.App.Presentation.DocumentView.DocumentViewMode.Draft);
+        Assert.Equal(FreeW.App.Presentation.DocumentView.DocumentViewMode.Draft, editor.ViewMode);
+        Assert.False(editor.PrintLayoutEnabled);
         editor.MaxHeight = double.PositiveInfinity;
         editor.MinHeight = 0;
         var window = new Window
@@ -139,6 +143,8 @@ public sealed class HeaderFooterOrderedConsumerTests
         try
         {
             window.Show();
+            Assert.DoesNotContain(AdornerLayer.GetAdornerLayer(editor)?.GetAdorners(editor) ?? Array.Empty<Adorner>(),
+                adorner => adorner.GetType().Name == "PageBreakAdorner");
             window.Activate();
             window.UpdateLayout();
             window.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
