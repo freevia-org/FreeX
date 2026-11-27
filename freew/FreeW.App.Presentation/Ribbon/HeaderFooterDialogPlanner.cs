@@ -232,7 +232,7 @@ public static class HeaderFooterDialogPlanner
         };
         paragraph.Runs.Add(new Run(PageNumberPrefix));
         paragraph.Runs.Add(Run.PageNumberField());
-        result.Paragraphs.Add(paragraph);
+        AppendParagraph(result, paragraph);
         return result;
     }
 
@@ -321,12 +321,12 @@ public static class HeaderFooterDialogPlanner
         points.ToString("0.##", CultureInfo.InvariantCulture);
 
     public static bool HasPageNumber(HeaderFooter? headerFooter) =>
-        headerFooter?.Paragraphs.SelectMany(p => p.Runs)
-            .Any(r => r.FieldKind == RunFieldKind.PageNumber) ?? false;
+        EnumerateRuns(headerFooter)
+            .Any(r => r.FieldKind == RunFieldKind.PageNumber);
 
     public static bool HasComplexField(HeaderFooter? headerFooter) =>
-        headerFooter?.Paragraphs.SelectMany(p => p.Runs)
-            .Any(r => r.ComplexField is not null) ?? false;
+        EnumerateRuns(headerFooter)
+            .Any(r => r.ComplexField is not null);
 
     public static bool IsFooterSlot(HeaderFooterSlotKind slot) =>
         slot is HeaderFooterSlotKind.Footer
@@ -344,10 +344,25 @@ public static class HeaderFooterDialogPlanner
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null)
     };
 
+    private static IEnumerable<Run> EnumerateRuns(HeaderFooter? story)
+    {
+        if (story is null) return [];
+        story.EnsureValidStructure();
+        return story.Paragraphs.SelectMany(paragraph => paragraph.Runs);
+    }
+
+    private static void AppendParagraph(HeaderFooter story, Paragraph paragraph)
+    {
+        if (story.HasOrderedBlocks)
+            story.PrepareSplice(story.RootRange(story.OrderedBlocks!.Count, 0), [paragraph]).Apply();
+        else story.Paragraphs.Add(paragraph);
+    }
+
     private static Paragraph EnsureDefaultParagraph(HeaderFooter headerFooter)
     {
+        headerFooter.EnsureValidStructure();
         if (headerFooter.Paragraphs.Count == 0)
-            headerFooter.Paragraphs.Add(new Paragraph());
+            AppendParagraph(headerFooter, new Paragraph());
         return headerFooter.Paragraphs[^1];
     }
 

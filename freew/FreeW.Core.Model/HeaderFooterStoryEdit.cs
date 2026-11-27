@@ -68,10 +68,13 @@ public sealed partial class HeaderFooter
 {
     /// <summary>
     /// Ordered graphs may share a HeaderFooter slot object, but not its mutable nodes with another
-    /// story/body owner. Check locally before bulk mutation; legacy-only sharing remains unchanged.
+    /// story/body owner. Checks tables, rows, cells and paragraphs (including shape paragraphs).
+    /// Runs and wrapper objects shared across distinct paragraphs are outside this check.
+    /// Check locally before document mutation; legacy-only sharing remains unchanged.
     /// </summary>
-    internal static void ValidateOrderedDocumentOwnership(TextDocument document)
+    public static void ValidateOrderedDocumentOwnership(TextDocument document)
     {
+        ArgumentNullException.ThrowIfNull(document);
         var stories = document.Sections.SelectMany(section => new[]
         {
             section.HeadersFooters.Header, section.HeadersFooters.Footer,
@@ -165,6 +168,10 @@ public sealed partial class HeaderFooter
         PrepareBatch([HeaderFooterEditRequest.Splice(range, replacement)]);
 
     public HeaderFooterEdit PrepareParagraphSplice(HeaderFooterParagraphAddress start, int removeCount,
+        IReadOnlyList<Paragraph> replacement) => PrepareBatch([CreateParagraphSpliceRequest(start, removeCount, replacement)]);
+
+    /// <summary>Captures a validated paragraph-owner splice for one atomic structural batch.</summary>
+    public HeaderFooterEditRequest CreateParagraphSpliceRequest(HeaderFooterParagraphAddress start, int removeCount,
         IReadOnlyList<Paragraph> replacement)
     {
         ArgumentNullException.ThrowIfNull(start); ArgumentNullException.ThrowIfNull(replacement);
@@ -174,7 +181,7 @@ public sealed partial class HeaderFooter
         var index = HeaderFooterStoryStructure.IndexOfReference(blocks, (Block)start.Paragraph);
         if (!ParagraphSegment(blocks, index, removeCount))
             throw HeaderFooterStoryStructure.Error("ContainerBoundary", "Paragraph edits cannot cross a table, cell or wrapper boundary.");
-        return PrepareSplice(Range(start.Container, index, removeCount), replacement);
+        return HeaderFooterEditRequest.Splice(Range(start.Container, index, removeCount), replacement);
     }
 
     public HeaderFooterEditRequest RowsRequest(HeaderFooterTableAddress table, int start, int count, IReadOnlyList<TableRow> replacement)
