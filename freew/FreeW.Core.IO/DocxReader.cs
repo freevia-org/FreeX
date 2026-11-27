@@ -137,11 +137,14 @@ public static partial class DocxReader
     /// needs no stack-frame test to go with it. The original is kept as InnerException.
     /// </para>
     /// </summary>
-    public static TextDocument Read(Stream stream)
+    public static TextDocument Read(Stream stream) => Read(stream, DocxReadOptions.Legacy);
+
+    internal static TextDocument Read(Stream stream, DocxReadOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         try
         {
-            return ReadCore(stream);
+            return ReadCore(stream, options);
         }
         catch (System.Xml.XmlException ex)
         {
@@ -151,7 +154,7 @@ public static partial class DocxReader
         }
     }
 
-    private static TextDocument ReadCore(Stream stream)
+    private static TextDocument ReadCore(Stream stream, DocxReadOptions options)
     {
         using var archive = OpenZipArchive(stream);
         // Reject zip-bomb / oversized packages before any decompression-heavy reads (same guard xlsx uses).
@@ -165,7 +168,7 @@ public static partial class DocxReader
         if (documentXml.Root?.Name.NamespaceName == "http://purl.oclc.org/ooxml/wordprocessingml/main")
         {
             using var transitional = StrictOoxmlTransform.RewriteStrictToTransitional(archive);
-            return ReadCore(transitional);
+            return ReadCore(transitional, options);
         }
 
         var document = new TextDocument
@@ -180,6 +183,7 @@ public static partial class DocxReader
             // explicit package size read below still overrides this import fallback.
             DefaultRun = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 }
         };
+        using var readOptionsLease = new DocumentReadOptionsLease(document, options);
         var corePropertiesXml = LoadPart(archive, OpcPackageProperties.CorePropertiesZipEntry);
         if (corePropertiesXml?.Root is { } corePropertiesRoot
             && corePropertiesRoot.Elements().Any(element =>
@@ -1585,17 +1589,28 @@ public static partial class DocxReader
 
         var id = reference.Attribute(R + "id")?.Value;
         if (id is null || !partsById.TryGetValue(id, out var partPath))
+        {
+            if (OptionsFor(document).PreserveOrderedHeaderFooterStories)
+                throw Unsupported("word/document.xml", reference, "MissingStoryRelationship");
             return null;
+        }
 
         var partXml = LoadPart(archive, partPath);
         var root = partXml?.Root;
         if (root is null || root.Name != rootName)
+        {
+            if (OptionsFor(document).PreserveOrderedHeaderFooterStories)
+                throw new OrderedHeaderFooterUnsupportedException(partPath, "/", "MissingOrInvalidStoryRoot");
             return null;
+        }
 
         // Images inside a header/footer resolve their r:embed against the PART's own _rels (e.g.
         // word/_rels/header3.xml.rels), not document.xml.rels — so build a part-local image-relationship map.
         var partRelationships = ReadPartRelationships(archive, partPath);
         var partHyperlinks = ReadPartHyperlinkRelationships(archive, partPath);
+
+        if (OptionsFor(document).PreserveOrderedHeaderFooterStories)
+            return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
 
         var result = new HeaderFooter();
 
@@ -2898,7 +2913,7 @@ public static partial class DocxReader
                 _nestedWordPackageAltChunkDepth++;
                 try
                 {
-                    var nested = Read(nestedStream);
+                    var nested = Read(nestedStream, OptionsFor(target));
                     return TryMergeNestedWordPackage(target, nested, out blocks);
                 }
                 finally
@@ -2949,8 +2964,9 @@ public static partial class DocxReader
             blocks = HtmlFileAdapter.LoadHtml(html, ResolveImage).Blocks.ToList();
             return true;
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException
-            or FormatException or NotSupportedException or MimeKit.ParseException)
+        catch (Exception ex) when (ex is not OrderedHeaderFooterUnsupportedException
+            && ex is (IOException or InvalidDataException or ArgumentException
+            or FormatException or NotSupportedException or MimeKit.ParseException))
         {
             return false;
         }
@@ -5053,7 +5069,8 @@ public static partial class DocxReader
         TextDocument? preservedDrawingTarget = null,
         ContentControl? inheritedControl = null,
         IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
-        int tableDepth = 0)
+        int tableDepth = 0,
+        OrderedHeaderFooterReadContext? orderedHeaderFooter = null)
     {
         // w:tbl can nest arbitrarily through table-cell content. A crafted document can therefore
         // exhaust the process stack before the normal malformed-document handling runs.
@@ -5365,57 +5382,62 @@ public static partial class DocxReader
                     cell.WrapText = !ReadToggle(tcPr, "noWrap");
                     cell.FitText = ReadToggle(tcPr, "tcFitText");
                 }
-                foreach (var child in tc.Elements())
+                if (orderedHeaderFooter is not null)
+                    ReadOrderedHeaderFooterCell(tc, cell, orderedHeaderFooter, tableDepth);
+                else
                 {
-                    if (child.Name == W + "p")
+                    foreach (var child in tc.Elements())
                     {
-                        cell.Paragraphs.Add(ReadParagraph(
-                            child,
-                            archive,
-                            imageRelationships,
-                            hyperlinkRelationships,
-                            numbering,
-                            capturePreservedNumbering: true,
-                            preservedDrawingTarget: preservedDrawingTarget,
-                            inheritedControl: inheritedControl,
-                            startOverrides: startOverrides,
-                            subDocumentRelationships: subDocumentRelationships));
-                    }
-                    else if (child.Name == W + "sdt")
-                    {
-                        var control = ReadContentControl(child.Element(W + "sdtPr"));
-                        foreach (var sdtChild in child.Element(W + "sdtContent")?.Elements(W + "p") ?? [])
+                        if (child.Name == W + "p")
                         {
                             cell.Paragraphs.Add(ReadParagraph(
-                                sdtChild,
+                                child,
                                 archive,
                                 imageRelationships,
                                 hyperlinkRelationships,
                                 numbering,
                                 capturePreservedNumbering: true,
                                 preservedDrawingTarget: preservedDrawingTarget,
-                                inheritedControl: control,
+                                inheritedControl: inheritedControl,
                                 startOverrides: startOverrides,
                                 subDocumentRelationships: subDocumentRelationships));
                         }
-                    }
-                    else if (child.Name == W + "tbl")
-                    {
-                        // A table nested directly inside this cell (as opposed to one dropped on the floor):
-                        // recurse with the same relationship/numbering context so the nested table's own
-                        // cells, drawings and fields resolve exactly like a top-level table's would.
-                        cell.NestedTableParagraphOffsets.Add(cell.Paragraphs.Count);
-                        cell.NestedTables.Add(ReadTable(
-                            child,
-                            archive,
-                            imageRelationships,
-                            hyperlinkRelationships,
-                            numbering,
-                             startOverrides,
-                             preservedDrawingTarget: preservedDrawingTarget,
-                             inheritedControl: inheritedControl,
-                            subDocumentRelationships: subDocumentRelationships,
-                            tableDepth: tableDepth + 1));
+                        else if (child.Name == W + "sdt")
+                        {
+                            var control = ReadContentControl(child.Element(W + "sdtPr"));
+                            foreach (var sdtChild in child.Element(W + "sdtContent")?.Elements(W + "p") ?? [])
+                            {
+                                cell.Paragraphs.Add(ReadParagraph(
+                                    sdtChild,
+                                    archive,
+                                    imageRelationships,
+                                    hyperlinkRelationships,
+                                    numbering,
+                                    capturePreservedNumbering: true,
+                                    preservedDrawingTarget: preservedDrawingTarget,
+                                    inheritedControl: control,
+                                    startOverrides: startOverrides,
+                                    subDocumentRelationships: subDocumentRelationships));
+                            }
+                        }
+                        else if (child.Name == W + "tbl")
+                        {
+                            // A table nested directly inside this cell (as opposed to one dropped on the floor):
+                            // recurse with the same relationship/numbering context so the nested table's own
+                            // cells, drawings and fields resolve exactly like a top-level table's would.
+                            cell.NestedTableParagraphOffsets.Add(cell.Paragraphs.Count);
+                            cell.NestedTables.Add(ReadTable(
+                                child,
+                                archive,
+                                imageRelationships,
+                                hyperlinkRelationships,
+                                numbering,
+                                 startOverrides,
+                                 preservedDrawingTarget: preservedDrawingTarget,
+                                 inheritedControl: inheritedControl,
+                                subDocumentRelationships: subDocumentRelationships,
+                                tableDepth: tableDepth + 1));
+                        }
                     }
                 }
                 if (cell.Paragraphs.Count == 0)

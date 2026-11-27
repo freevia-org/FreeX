@@ -84,6 +84,7 @@ public static partial class DocxWriter
 
     public static void Write(TextDocument document, string path)
     {
+        ValidateOrderedHeaderFooterStories(document);
         using var stream = File.Create(path);
         Write(document, stream);
     }
@@ -93,6 +94,7 @@ public static partial class DocxWriter
 
     public static void Write(TextDocument document, Stream stream, DocxWriteOptions options)
     {
+        ValidateOrderedHeaderFooterStories(document);
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
         // w:commentRangeStart/End or w:commentReference for a comment id that isn't (or is no longer)
         // present in document.Comments, regardless of which paragraph store (body, any section's
@@ -817,7 +819,7 @@ public static partial class DocxWriter
                 // precisely to STOP inheriting an earlier section's content ("Link to Previous" off). Without
                 // its own reference Word (and our reader) would treat the section as linked again.
                 var keepsSectionUnlinked = content is not null && linkRequiredSlots.Contains(content);
-                if ((content is null || !content.HasContent) && !hasWatermark && !keepsSectionUnlinked)
+                if ((content is null || !content.HasContent && !content.HasOrderedBlocks) && !hasWatermark && !keepsSectionUnlinked)
                     return;
                 content ??= new HeaderFooter();
                 int index;
@@ -882,13 +884,13 @@ public static partial class DocxWriter
             // A section whose own flag is off normally drops its even/first header/footer, with one exception:
             // when a LATER section turns the flag on and is linked to previous it inherits exactly that part,
             // so dropping it would silently blank the later section after a save/reopen (linkRequiredSlots).
-            if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenHeader!))
+            if (page.DifferentOddEvenPages || hf.EvenHeader?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.EvenHeader!))
                 AddPart(isHeader: true, HeaderFooterType.Even, hf.EvenHeader);
-            if (page.DifferentOddEvenPages || linkRequiredSlots.Contains(hf.EvenFooter!))
+            if (page.DifferentOddEvenPages || hf.EvenFooter?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.EvenFooter!))
                 AddPart(isHeader: false, HeaderFooterType.Even, hf.EvenFooter);
-            if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstHeader!))
+            if (page.DifferentFirstPage || hf.FirstHeader?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.FirstHeader!))
                 AddPart(isHeader: true, HeaderFooterType.First, hf.FirstHeader);
-            if (page.DifferentFirstPage || linkRequiredSlots.Contains(hf.FirstFooter!))
+            if (page.DifferentFirstPage || hf.FirstFooter?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.FirstFooter!))
                 AddPart(isHeader: false, HeaderFooterType.First, hf.FirstFooter);
         }
 
@@ -2000,7 +2002,8 @@ public static partial class DocxWriter
         var imagesByRun = hasImages ? BuildHeaderFooterImagesByRun(part) : new Dictionary<Run, ImagePart>();
         var preservedDrawingRelIds = part.PreservedDrawings
             .ToDictionary(drawing => drawing.PartName, drawing => drawing.RelationshipId, StringComparer.Ordinal);
-        IEnumerable<Paragraph> revisionParagraphs = part.Content.Table is { } revisionTable
+        IEnumerable<Paragraph> revisionParagraphs = part.Content.HasOrderedBlocks ? part.Content.Paragraphs
+            : part.Content.Table is { } revisionTable
             ? TextDocumentStoryTraversal.EnumerateBlockParagraphs([revisionTable], TextDocumentStoryTraversalOptions.IncludeNestedTables)
             : part.Content.Paragraphs;
         var drawings = RunDrawings.Empty(validCommentIds, revisionParagraphs) with
@@ -2012,7 +2015,9 @@ public static partial class DocxWriter
         if (part.Watermark is not null)
             root.Add(BuildWatermarkParagraph(part.Watermark, part.WatermarkImage));
 
-        if (part.Content.Table is { } table)
+        if (part.Content.HasOrderedBlocks)
+            AppendOrderedHeaderFooterBlocks(root, part.Content.OrderedBlocks!, drawings, part.Hyperlinks, preservedNumbering, restartOverrides);
+        else if (part.Content.Table is { } table)
         {
             // A preserved side-by-side layout table (see HeaderFooter.Table): write it back as a real
             // w:tbl instead of the flattened paragraph list, so the Left/Center/Right layout Word itself
@@ -2623,7 +2628,7 @@ public static partial class DocxWriter
     private const string HeaderFill = "D9E2F3";
     private const string BandedFill = "F2F2F2";
 
-    private static XElement BuildTable(Table table, RunDrawings drawings, IReadOnlyDictionary<string, string> hyperlinks, PreservedNumberingPlan? preservedNumbering = null, RestartNumbering? restartOverrides = null)
+    private static XElement BuildTable(Table table, RunDrawings drawings, IReadOnlyDictionary<string, string> hyperlinks, PreservedNumberingPlan? preservedNumbering = null, RestartNumbering? restartOverrides = null, bool orderedHeaderFooter = false)
     {
         var tbl = new XElement(W + "tbl", BuildTableProperties(table));
 
@@ -2714,17 +2719,22 @@ public static partial class DocxWriter
                 var tcPr = BuildCellProperties(cell, effectiveShade);
                 if (tcPr is not null)
                     tc.Add(tcPr);
-                // Nested tables are written before the cell's own paragraphs: a table cell must always end
-                // with a paragraph (Word itself always inserts a trailing empty one after a nested table),
-                // and cell.Paragraphs already guarantees at least one entry below, so this ordering keeps
-                // every cell's content schema-valid regardless of whether it also has real text paragraphs.
-                foreach (var nestedTable in cell.NestedTables)
-                    tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
-                if (cell.Paragraphs.Count == 0)
-                    tc.Add(new XElement(W + "p"));
+                if (orderedHeaderFooter)
+                    AppendOrderedHeaderFooterBlocks(tc, OrderedHeaderFooterCellBlocks(cell), drawings, hyperlinks, preservedNumbering, restartOverrides);
                 else
-                    foreach (var paragraph in cell.Paragraphs)
-                        tc.Add(BuildParagraph(isHeaderRow ? BoldHeaderParagraph(paragraph) : paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+                {
+                    // Nested tables are written before the cell's own paragraphs: a table cell must always end
+                    // with a paragraph (Word itself always inserts a trailing empty one after a nested table),
+                    // and cell.Paragraphs already guarantees at least one entry below, so this ordering keeps
+                    // every cell's content schema-valid regardless of whether it also has real text paragraphs.
+                    foreach (var nestedTable in cell.NestedTables)
+                        tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
+                    if (cell.Paragraphs.Count == 0)
+                        tc.Add(new XElement(W + "p"));
+                    else
+                        foreach (var paragraph in cell.Paragraphs)
+                            tc.Add(BuildParagraph(isHeaderRow ? BoldHeaderParagraph(paragraph) : paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+                }
                 tr.Add(tc);
             }
             tbl.Add(tr);
