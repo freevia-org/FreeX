@@ -152,6 +152,7 @@ public sealed class SpliceHeaderFooterParagraphsCommand(
         {
             if (!ReferenceEquals(region, _orderedReceipt.Story))
                 throw new HeaderFooterIntegrityException("StaleAddress", "The original splice story no longer owns this slot.");
+            HeaderFooter.ValidateOrderedDocumentOwnership(context.Document);
             _orderedReceipt.Redo();
             return;
         }
@@ -159,6 +160,7 @@ public sealed class SpliceHeaderFooterParagraphsCommand(
             return;
         if (region.HasOrderedBlocks)
         {
+            HeaderFooter.ValidateOrderedDocumentOwnership(context.Document);
             var orderedAddress = region.ResolveParagraph(firstParagraphIndex);
             _orderedReceipt = region.PrepareParagraphSplice(orderedAddress, 1, buildReplacement()).Apply();
             return;
@@ -195,6 +197,7 @@ public sealed class SpliceHeaderFooterParagraphsCommand(
             var current = HeaderFooterCommandAddress.ResolveSlot(context.Document, sectionIndex, useFinalSectionStore, slot);
             if (!ReferenceEquals(current, _orderedReceipt.Story))
                 throw new HeaderFooterIntegrityException("StaleAddress", "The original splice story no longer owns this slot.");
+            HeaderFooter.ValidateOrderedDocumentOwnership(context.Document);
             _orderedReceipt.Undo();
             return;
         }
