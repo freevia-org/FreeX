@@ -27,38 +27,49 @@ public sealed class OutlineViewGlyphCoverageTests
     /// contains the code point. This is the assertion seam: it takes the glyph list so a test can prove it reports
     /// an uncoverable glyph without editing the production planner data.
     /// </summary>
-    private static string[] FindUncoveredGlyphs(IEnumerable<string> glyphs)
+    private static string[] FindUncoveredGlyphs(IEnumerable<string> glyphs, Func<int, bool> isCovered)
     {
         var uncovered = new List<string>();
         foreach (var glyph in glyphs)
         {
             var codePoint = char.ConvertToUtf32(glyph, 0);
-            using var matched = SKFontManager.Default.MatchCharacter(codePoint);
-            if (matched is null)
+            if (!isCovered(codePoint))
             {
                 uncovered.Add($"U+{codePoint:X4} ({glyph}) needs a platform fallback face or it renders as tofu");
-            }
-            else if (!matched.ContainsGlyph(codePoint))
-            {
-                uncovered.Add($"fallback face '{matched.FamilyName}' must contain U+{codePoint:X4} ({glyph})");
             }
         }
 
         return uncovered.ToArray();
     }
 
-    [Fact]
-    public void Planner_glyphs_resolve_to_a_real_face_through_the_platform_fallback_chain()
+    /// <summary>The real resolver: the platform fallback chain must yield a face that really contains the code point.</summary>
+    private static bool IsCoveredByPlatformFallback(int codePoint)
     {
-        FindUncoveredGlyphs(SharedGlyphs()).Should().BeEmpty();
+        using var matched = SKFontManager.Default.MatchCharacter(codePoint);
+        return matched is not null && matched.ContainsGlyph(codePoint);
     }
 
     [Fact]
-    public void Coverage_check_reports_a_code_point_no_installed_face_contains()
+    public void Planner_glyphs_resolve_to_a_real_face_through_the_platform_fallback_chain()
     {
-        // U+10FFFF is a Unicode noncharacter: no font covers it, so the check must flag it.
-        var uncovered = FindUncoveredGlyphs([char.ConvertFromUtf32(0x10FFFF)]);
+        FindUncoveredGlyphs(SharedGlyphs(), IsCoveredByPlatformFallback).Should().BeEmpty();
+    }
 
-        uncovered.Should().ContainSingle().Which.Should().Contain("U+10FFFF");
+    [Fact]
+    public void Coverage_check_reports_exactly_the_code_points_the_resolver_calls_uncovered()
+    {
+        // A fake resolver keeps this independent of installed fonts (macOS Last Resort covers even U+10FFFF).
+        var uncoveredCodePoint = 0x25B2;
+        var glyphs = new[] { "⟪", "▲", "▼" };
+
+        var uncovered = FindUncoveredGlyphs(glyphs, codePoint => codePoint != uncoveredCodePoint);
+
+        uncovered.Should().ContainSingle().Which.Should().Contain("U+25B2");
+    }
+
+    [Fact]
+    public void Coverage_check_reports_nothing_when_the_resolver_covers_every_code_point()
+    {
+        FindUncoveredGlyphs(["⟪", "▲", "▼"], _ => true).Should().BeEmpty();
     }
 }
