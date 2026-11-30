@@ -39,7 +39,9 @@ public sealed class HeaderFooterOrderedConsumerTests
         var roots = Mixed().OrderedBlocks!.ToArray();
         var wrapper = new BlockContentControl(BlockContentControlKind.RichText, Tag: "root-owner");
         var custom = new BlockCustomXml("root", "urn:generated");
-        foreach (var block in roots) { block.BlockContentControl = wrapper; block.BlockCustomXml = custom; }
+        // Each direct block has one supported envelope; independent groups may share an owner.
+        roots[0].BlockContentControl = roots[1].BlockContentControl = wrapper;
+        roots[2].BlockCustomXml = roots[3].BlockCustomXml = custom;
         // Wrapper ownership is sealed only after constructing the authored graph.
         var source = HeaderFooter.FromOrderedBlocks(roots);
         var editor = Editor(source);
@@ -50,9 +52,14 @@ public sealed class HeaderFooterOrderedConsumerTests
         Assert.Equal("before!", Assert.IsType<ModelParagraph>(output.OrderedBlocks![0]).PlainText);
         Assert.Equal("before", Assert.IsType<ModelParagraph>(source.OrderedBlocks![0]).PlainText);
         Assert.Equal(5, output.OrderedBlocks.Count);
-        Assert.All(output.OrderedBlocks, block => Assert.Same(output.OrderedBlocks[0].BlockContentControl, block.BlockContentControl));
-        Assert.All(output.OrderedBlocks, block => Assert.Same(output.OrderedBlocks[0].BlockCustomXml, block.BlockCustomXml));
+        Assert.Same(output.OrderedBlocks[0].BlockContentControl, output.OrderedBlocks[1].BlockContentControl);
+        Assert.Same(output.OrderedBlocks[2].BlockCustomXml, output.OrderedBlocks[3].BlockCustomXml);
+        Assert.Null(output.OrderedBlocks[0].BlockCustomXml);
+        Assert.Null(output.OrderedBlocks[2].BlockContentControl);
+        Assert.Null(output.OrderedBlocks[4].BlockContentControl);
+        Assert.Null(output.OrderedBlocks[4].BlockCustomXml);
         Assert.NotSame(wrapper, output.OrderedBlocks[0].BlockContentControl);
+        Assert.NotSame(custom, output.OrderedBlocks[2].BlockCustomXml);
         Assert.Equal(27, Assert.IsType<ModelParagraph>(output.OrderedBlocks[^1]).MarkFormatting!.FontSizePt);
         var outputCell = Assert.IsType<ModelTable>(output.OrderedBlocks[1]).Rows[0].Cells[0];
         Assert.Same(outputCell.Paragraphs[0], output.Paragraphs[1]);
@@ -241,7 +248,12 @@ public sealed class HeaderFooterOrderedConsumerTests
         {
             var before = CaptureOuterInput(editor);
             var paragraph = NestedLiteral(inner);
-            inner.CaretPosition = paragraph.Inlines.OfType<WpfRun>().Single().ContentStart;
+            // WPF disables caret-navigation commands on a read-only editor unless its caret is visible.
+            // Establish that native mode explicitly; a true CanExecute from an ancestor is not evidence.
+            inner.IsReadOnlyCaretVisible = true;
+            inner.CaretPosition = paragraph.ContentStart.GetInsertionPosition(LogicalDirection.Forward)!;
+            Assert.True(inner.Selection.IsEmpty);
+            Assert.Equal(string.Empty, new TextRange(paragraph.ContentStart, inner.CaretPosition).Text);
             var arrow = new KeyEventArgs(Keyboard.PrimaryDevice, presentation, Environment.TickCount, Key.Right)
             {
                 RoutedEvent = Keyboard.PreviewKeyDownEvent
@@ -261,8 +273,15 @@ public sealed class HeaderFooterOrderedConsumerTests
             inner.RaiseEvent(arrow);
             Assert.True(outerObserved);
             Assert.True(innerObserved);
+            var innerCommandObserved = false;
+            inner.AddHandler(CommandManager.ExecutedEvent, new ExecutedRoutedEventHandler((_, args) =>
+            {
+                if (ReferenceEquals(args.Command, EditingCommands.MoveRightByCharacter))
+                    innerCommandObserved = true;
+            }), handledEventsToo: true);
             Assert.True(EditingCommands.MoveRightByCharacter.CanExecute(null, inner));
             EditingCommands.MoveRightByCharacter.Execute(null, inner);
+            Assert.True(innerCommandObserved, "The native command must actually traverse the attached inner editor.");
             Assert.Equal("r", new TextRange(paragraph.ContentStart, inner.CaretPosition).Text);
             AssertOuterInputUnchanged(editor, before);
         });
@@ -275,8 +294,12 @@ public sealed class HeaderFooterOrderedConsumerTests
         {
             editor.InsertText("X"); // Real outer model edit makes an accidental outer Undo observable.
             Assert.True(editor.Commands.CanUndo);
-            var nativeCell = editor.Document.Blocks.OfType<WpfTable>().Single().RowGroups[0].Rows[0].Cells[0];
-            var inner = Assert.IsType<RichTextBox>(Assert.Single(nativeCell.Blocks.OfType<BlockUIContainer>()).Child);
+            // The edit replaces the FlowDocument. Complete its layout/loaded work before acquiring
+            // and focusing the current child, rather than focusing a not-yet-attached replacement.
+            var window = Assert.IsType<Window>(Window.GetWindow(editor));
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            var inner = AttachedNestedEditor(editor, window);
             inner.Focus();
             Keyboard.Focus(inner);
             inner.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
@@ -365,23 +388,29 @@ public sealed class HeaderFooterOrderedConsumerTests
     }
 
     [StaFact]
-    public void EditingAnotherRoot_DoesNotMaterializeEmptyCellChrome()
+    public void EditingAnotherRoot_PreservesRunlessTerminalCellParagraphWithoutExtraChrome()
     {
         var table = Table("unused");
-        table.Rows[0].Cells[0].Paragraphs.Clear();
+        var terminal = new ModelParagraph { MarkFormatting = RunFormatting.Default with { FontSizePt = 27 } };
+        table.Rows[0].Cells[0].Paragraphs[0] = terminal;
         var source = HeaderFooter.FromOrderedBlocks([new ModelParagraph("root"), table, new ModelTable()]);
         var editor = Editor(source);
         Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock).ContentEnd.InsertTextInRun("!");
         var output = Export(editor);
-        Assert.Empty(Assert.IsType<ModelTable>(output.OrderedBlocks![1]).Rows[0].Cells[0].Paragraphs);
+        var paragraph = Assert.Single(Assert.IsType<ModelTable>(output.OrderedBlocks![1]).Rows[0].Cells[0].Paragraphs);
+        Assert.Empty(paragraph.Runs);
+        Assert.Equal(27, paragraph.MarkFormatting!.FontSizePt);
+        Assert.Same(terminal, Assert.Single(table.Rows[0].Cells[0].Paragraphs));
+        Assert.Empty(terminal.Runs);
         Assert.Empty(Assert.IsType<ModelTable>(output.OrderedBlocks[2]).Rows);
     }
 
     [StaFact]
-    public void FormattingAnEmptyCellPlaceholder_IsAnAuthoredParagraphRatherThanDiscardedChrome()
+    public void FormattingRunlessTerminalCellParagraph_PreservesTheAuthoredParagraph()
     {
         var table = Table("unused");
-        table.Rows[0].Cells[0].Paragraphs.Clear();
+        var terminal = new ModelParagraph { MarkFormatting = RunFormatting.Default with { FontSizePt = 27 } };
+        table.Rows[0].Cells[0].Paragraphs[0] = terminal;
         var editor = Editor(HeaderFooter.FromOrderedBlocks([new ModelParagraph("root"), table]));
         var nativeCell = editor.Document.Blocks.OfType<WpfTable>().Single().RowGroups[0].Rows[0].Cells[0];
         nativeCell.Blocks.OfType<WpfParagraph>().Single().TextAlignment = System.Windows.TextAlignment.Right;
@@ -389,7 +418,11 @@ public sealed class HeaderFooterOrderedConsumerTests
         var output = Export(editor);
         var paragraph = Assert.Single(Assert.IsType<ModelTable>(output.OrderedBlocks![1]).Rows[0].Cells[0].Paragraphs);
         Assert.Equal(FreeW.Core.Model.TextAlignment.Right, paragraph.Formatting.Alignment);
-        Assert.Empty(table.Rows[0].Cells[0].Paragraphs);
+        Assert.Empty(paragraph.Runs);
+        Assert.Equal(27, paragraph.MarkFormatting!.FontSizePt);
+        Assert.Same(terminal, Assert.Single(table.Rows[0].Cells[0].Paragraphs));
+        Assert.Empty(terminal.Runs);
+        Assert.Equal(FreeW.Core.Model.TextAlignment.Left, terminal.Formatting.Alignment);
     }
 
     [StaFact]
@@ -522,10 +555,15 @@ public sealed class HeaderFooterOrderedConsumerTests
         Assert.True(editor.TrySplitOrderedHeaderFooterParagraph());
         var output = Export(editor);
         Assert.Equal(3, output.OrderedBlocks!.Count);
-        Assert.Equal("before23", output.Paragraphs[0].PlainText); // Existing native field-cache update policy.
+        Assert.Equal("beforecached-source", output.Paragraphs[0].PlainText);
         Assert.Equal("after", output.Paragraphs[1].PlainText);
-        Assert.Single(output.Paragraphs.SelectMany(p => p.Runs), run => run.FieldKind == field.FieldKind);
+        var outputField = Assert.Single(output.Paragraphs.SelectMany(p => p.Runs), run => run.FieldKind == field.FieldKind);
+        Assert.Equal("cached-source", outputField.Text);
         Assert.Equal("cached-source", field.Text);
+        editor.Undo();
+        Assert.Equal(new[] { "beforecached-sourceafter", "tail" }, Export(editor).Paragraphs.Select(p => p.PlainText));
+        editor.Redo();
+        Assert.Equal(new[] { "beforecached-source", "after", "tail" }, Export(editor).Paragraphs.Select(p => p.PlainText));
     }
 
     [StaFact]
@@ -677,6 +715,18 @@ public sealed class HeaderFooterOrderedConsumerTests
 
     private static WpfParagraph NestedLiteral(RichTextBox inner) => inner.Document.Blocks.OfType<WpfTable>().Single()
         .RowGroups[0].Rows[0].Cells[0].Blocks.OfType<WpfParagraph>().Single();
+
+    private static RichTextBox AttachedNestedEditor(FreeW.App.Host.Editing.DocumentView editor, Window window)
+    {
+        var nativeCell = editor.Document.Blocks.OfType<WpfTable>().Single().RowGroups[0].Rows[0].Cells[0];
+        var inner = Assert.IsType<RichTextBox>(Assert.Single(nativeCell.Blocks.OfType<BlockUIContainer>()).Child);
+        Assert.True(window.IsVisible);
+        Assert.Same(window, Window.GetWindow(inner));
+        Assert.True(inner.IsLoaded);
+        Assert.True(inner.IsVisible);
+        Assert.NotNull(PresentationSource.FromVisual(inner));
+        return inner;
+    }
 
     private static void WithFocusedNestedInput(Action<FreeW.App.Host.Editing.DocumentView, RichTextBox, PresentationSource> inspect)
     {
