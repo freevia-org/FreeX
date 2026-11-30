@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
@@ -63,6 +65,23 @@ public sealed class RibbonTableInsertionCellOwnerTests
                 Assert.Equal(cellCaret, window.Editor.CellCaretInfo);
                 Assert.Equal(selectedCells, window.Editor.SelectedCellRange);
                 Assert.False(window.Editor.CanUndo);
+
+                // Return through the real pointer route, which owns clearing alternate cell/range
+                // selection. A test-only caret setter would leave a rectangular owner behind.
+                var bodyGlyph = window.Editor.GetPlacedForBlock(0).First(glyph => glyph.Ch == 'b');
+                var bodyPoint = window.Editor.TranslatePoint(new Point(
+                    bodyGlyph.X + Math.Max(1, bodyGlyph.W) / 2,
+                    bodyGlyph.Y + bodyGlyph.LineHeight / 2), window)
+                    ?? throw new InvalidOperationException("Body glyph has no window transform.");
+                window.MouseDown(bodyPoint, MouseButton.Left);
+                window.MouseUp(bodyPoint, MouseButton.Left);
+                Pump();
+                Assert.Null(window.Editor.CellCaretInfo);
+                Assert.Null(window.Editor.SelectedCellRange);
+                Assert.Equal(0, window.Editor.CaretPositionForTest.Item1);
+                Assert.True(window.Editor.CanInsertTable);
+                Assert.True(button.IsEnabled);
+                Assert.All(commands, command => Assert.True(State(command).IsEnabled));
             }
             finally
             {
