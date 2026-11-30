@@ -162,7 +162,7 @@ public static class FindReplaceStoryPlanner
         var length = match.Length;
         var resumeOffset = start + (plan.ReplacesText ? plan.Text.Length : length);
         var command = new EditStoryParagraphCommand(
-            match.Address,
+            document, match.Address,
             target =>
             {
                 var formatStart = start;
@@ -218,8 +218,8 @@ public static class FindReplaceStoryPlanner
 
     // Structural row/cell locks belong to their containing story, not the run being replaced.
     // Check the current canonical owner before either text or haystack planning. Find still sees
-    // locked text. This planning gate does not revalidate delayed Apply/Undo ownership; the existing
-    // EditStoryParagraphCommand still uses its story ordinal. Text-box host ancestry is separate.
+    // locked text. The command also binds ordered header/footer ownership for delayed Apply/Undo.
+    // Text-box host ancestry is separate.
     private static bool CanReplaceInOrderedStructuralOwner(TextDocument document, StoryParagraph story)
     {
         if (story.Kind != DocumentStoryKind.HeaderFooter) return true;
@@ -269,7 +269,7 @@ public static class FindReplaceStoryPlanner
         FindReplaceBodyPlanner.MatchParagraph(document, probe, criteria, out var after);
         var resume = new FindReplaceStoryPosition(match.Address, match.Start + match.Length + after.Length - before.Length);
         var command = new EditStoryParagraphCommand(
-            match.Address,
+            document, match.Address,
             target => FindReplaceBodyPlanner.ReplaceInParagraph(
                 document, target, request, match.Start, match.Length, tracked));
         return new FindReplaceStoryReplacement(command, () => resume);
