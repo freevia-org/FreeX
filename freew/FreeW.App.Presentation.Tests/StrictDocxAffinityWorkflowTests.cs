@@ -101,7 +101,7 @@ public sealed class StrictDocxAffinityWorkflowTests : IDisposable
     {
         using var file = File.OpenRead(path);
         using var decrypted = password is { Length: > 0 } ? EncryptedDocumentPackage.Decrypt(file, password) : null;
-        using var zip = new ZipArchive(decrypted ?? file, ZipArchiveMode.Read);
+        using var zip = new ZipArchive((Stream?)decrypted ?? file, ZipArchiveMode.Read);
         using var xml = zip.GetEntry("word/document.xml")!.Open();
         return XDocument.Load(xml).Root!.Name.NamespaceName;
     }
