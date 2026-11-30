@@ -194,7 +194,7 @@ public sealed class FreeWDocumentFileCommandSessionTests : IDisposable
         var adapters = DocumentFileAdapterCatalog.CreateDefaultAdapters();
         var strictIndex = adapters.SelectMany(adapter => adapter.Formats).Where(format => format.CanSave)
             .Select((format, index) => (format, index)).Single(row => row.format.FormatName == "Strict Open XML Document").index + 1;
-        var workflow = CreateWorkflow(lifecycle, adapters, () => document, _ => { });
+        var workflow = CreateWorkflow(lifecycle, adapters, () => document, _ => { }, confirmCompatibility: true);
         var path = Path.Combine(_temporaryDirectory.Path, "Changed.rtf");
         var session = CreateSession(workflow, lifecycle,
             pickSaveTargetAsync: _ => Task.FromResult<FreeWDocumentSavePickerResult?>(new(path)));
@@ -203,6 +203,35 @@ public sealed class FreeWDocumentFileCommandSessionTests : IDisposable
 
         File.ReadAllText(path).Should().StartWith("{\\rtf");
         lifecycle.CurrentPath.Should().Be(path);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveAsync_KeepsExplicitStrictWriterAfterEditingAndOptionalSaveCopy(bool saveCopy)
+    {
+        var lifecycle = CreateLifecycle();
+        var document = Document("Initial payload");
+        IDocumentFileAdapter[] adapters = [DocxFileAdapter.Docx(), DocxFileAdapter.Strict()];
+        var workflow = CreateWorkflow(lifecycle, adapters, () => document, _ => { });
+        var path = Path.Combine(_temporaryDirectory.Path, "Current.docx");
+        var session = CreateSession(workflow, lifecycle,
+            pickSaveTargetAsync: _ => Task.FromResult<FreeWDocumentSavePickerResult?>(new(path)));
+        (await session.SaveAsFormatAsync(".docx", 2)).Should().BeTrue();
+        if (saveCopy)
+            (await workflow.SavePathAsync(Path.Combine(_temporaryDirectory.Path, "Copy.docx"),
+                kind: DocumentSaveExecutionKind.SaveCopy)).Succeeded.Should().BeTrue();
+        document.Blocks.Add(new Paragraph("Later edit"));
+        lifecycle.MarkDirty();
+
+        (await session.SaveAsync()).Should().BeTrue();
+
+        using var archive = System.IO.Compression.ZipFile.OpenRead(path);
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        var xml = System.Xml.Linq.XDocument.Load(stream);
+        xml.Root!.Name.NamespaceName.Should().Be("http://purl.oclc.org/ooxml/wordprocessingml/main");
+        xml.Descendants().Where(node => node.Name.LocalName == "t").Select(node => node.Value)
+            .Should().Contain("Later edit");
     }
 
     private FreeWDocumentFileCommandSession CreateSession(
@@ -231,7 +260,8 @@ public sealed class FreeWDocumentFileCommandSessionTests : IDisposable
         FileCommandWorkflow lifecycle,
         IReadOnlyList<IDocumentFileAdapter> adapters,
         Func<TextDocument> getDocument,
-        Action<TextDocument> loadDocument) =>
+        Action<TextDocument> loadDocument,
+        bool confirmCompatibility = false) =>
         new(
             lifecycle,
             new DocumentPersistenceWorkflow(adapters),
@@ -241,7 +271,10 @@ public sealed class FreeWDocumentFileCommandSessionTests : IDisposable
                 {
                     loadDocument(document);
                     return ValueTask.CompletedTask;
-                }));
+                },
+                ConfirmSaveCompatibilityAsync: confirmCompatibility
+                    ? (_, _) => ValueTask.FromResult(true)
+                    : null));
 
     private FileCommandWorkflow CreateLifecycle() =>
         new(
