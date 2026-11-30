@@ -74,7 +74,9 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(destinationBox, "InsertPivotTableDestinationRangeBox");
         AutomationProperties.SetName(destinationBox, UiText.Get("PivotTable_PivotTableLocation"));
 
-        var destinationPicker = new Button { Content = "...", IsEnabled = false };
+        // WPF PivotTableDialog only disables the Location text box; its "..." picker button stays
+        // enabled and keeps the normal button face (measured #DDDDDD face / #707070 border).
+        var destinationPicker = new Button { Content = "..." };
         AutomationProperties.SetAutomationId(destinationPicker, "InsertPivotTableDestinationRangePickerButton");
         AutomationProperties.SetName(destinationPicker, UiText.Get("PivotTable_SelectPivotTableLocation"));
 
@@ -107,7 +109,6 @@ public sealed partial class MainWindow
         {
             var useExistingWorksheet = existingSheetBox.IsChecked == true;
             destinationBox.IsEnabled = useExistingWorksheet;
-            destinationPicker.IsEnabled = useExistingWorksheet;
         }
         newSheetBox.IsCheckedChanged += (_, _) => UpdateDestinationState();
         existingSheetBox.IsCheckedChanged += (_, _) => UpdateDestinationState();
