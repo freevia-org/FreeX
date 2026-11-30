@@ -9,7 +9,8 @@ namespace FreeW.Core.Model;
 /// </summary>
 public sealed class StoryParagraphContentLockWitness
 {
-    private sealed class Identity { }
+    private sealed class Identity(Identity? parent = null)
+    { internal Identity? Parent { get; } = parent; }
     private static readonly ConditionalWeakTable<Run, Identity> Identities = new();
     private readonly HashSet<Identity> _targets;
     private StoryParagraphContentLockWitness(HashSet<Identity> targets) => _targets = targets;
@@ -38,26 +39,39 @@ public sealed class StoryParagraphContentLockWitness
     /// False for newly locked targets or absent/ambiguous exact-copy witnesses. An external run
     /// split/rebuild is deliberately not retargeted by ordinal or matched text.
     /// </summary>
-    public bool IsAvailable(Paragraph paragraph)
+    public bool IsAvailable(Paragraph paragraph) => IsAvailable(paragraph, prospective: false);
+
+    // A later transaction child may have been planned against a split produced by an earlier
+    // child. Before that child runs, only its unique ancestor source exists. Current descendants
+    // are never substitutes: an unrelated external split/rebuild must still refuse the edit.
+    internal bool IsProspectivelyAvailable(Paragraph paragraph) => IsAvailable(paragraph, prospective: true);
+
+    private bool IsAvailable(Paragraph paragraph, bool prospective)
     {
-        var found = new HashSet<Identity>();
-        foreach (var run in paragraph.Runs)
+        foreach (var target in _targets)
         {
-            if (!Identities.TryGetValue(run, out var identity) || !_targets.Contains(identity)) continue;
-            if (!found.Add(identity)
-                || run.Control?.LockMode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked)
-                return false;
+            var matches = 0;
+            foreach (var run in paragraph.Runs)
+            {
+                if (!Identities.TryGetValue(run, out var current)) continue;
+                var node = target;
+                while (!ReferenceEquals(node, current) && prospective && node.Parent is not null) node = node.Parent;
+                if (!ReferenceEquals(node, current)) continue;
+                if (++matches > 1
+                    || run.Control?.LockMode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked)
+                    return false;
+            }
+            if (matches != 1) return false;
         }
-        return _targets.Count > 0 && found.Count == _targets.Count;
+        return _targets.Count > 0;
     }
 
     internal static Run PreserveCopy(Run source, Run copy)
     {
-        // Only an exact full-text copy carries this witness. A new/split run is not implicitly the
-        // old target. Unregistered body/text runs allocate no identity during ordinary copying.
-        if (source.Text == copy.Text && ReferenceEquals(source.Control, copy.Control)
-            && Identities.TryGetValue(source, out var identity))
-            Identities.Add(copy, identity);
+        // Exact copies retain the identity; a changed-text copy gets only a prospective parent.
+        // Neither relation adds persistent Run data. Unregistered copies allocate no identity.
+        if (ReferenceEquals(source.Control, copy.Control) && Identities.TryGetValue(source, out var identity))
+            Identities.Add(copy, source.Text == copy.Text ? identity : new Identity(identity));
         return copy;
     }
 }

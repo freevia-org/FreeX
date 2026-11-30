@@ -45,6 +45,9 @@ internal interface IDocumentCommandOwnershipPreflight
 internal interface IDocumentCommandAvailabilityPreflight
 {
     void ValidateApplyAvailability(IDocumentCommandContext context);
+    // Called only by a composite after every child's availability has passed on the same
+    // pre-transaction graph. Each child must still honor its current range/lock checks.
+    void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context);
 }
 
 public enum DocumentCommandMutationKind
@@ -96,12 +99,23 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
     {
         ValidateApplyOwnership(context);
         ValidateApplyAvailability(context);
+        ApplyChildren(context);
+    }
+
+    void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) =>
+        ApplyChildren(context);
+
+    private void ApplyChildren(IDocumentCommandContext context)
+    {
         _applied.Clear();
         foreach (var cmd in _commands)
         {
             try
             {
-                cmd.Apply(context);
+                if (cmd is IDocumentCommandAvailabilityPreflight guarded)
+                    guarded.ApplyAfterAvailabilityPreflight(context);
+                else
+                    cmd.Apply(context);
             }
             catch
             {

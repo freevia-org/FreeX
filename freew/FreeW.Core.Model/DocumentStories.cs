@@ -299,7 +299,7 @@ public sealed class EditStoryParagraphCommand(
     void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context)
     {
         if (_sourceLockWitness is not null
-            && (ResolveStory(context.Document) is not { } story || !_sourceLockWitness.IsAvailable(story.Paragraph)))
+            && (ResolveStory(context.Document) is not { } story || !_sourceLockWitness.IsProspectivelyAvailable(story.Paragraph)))
             throw new InvalidOperationException("The story replacement source is now locked or no longer has an unambiguous edit witness.");
     }
 
@@ -326,11 +326,25 @@ public sealed class EditStoryParagraphCommand(
     public bool HasEffect(IDocumentCommandContext context) =>
         ResolveStory(context.Document) is { } story && CanApply(story);
 
-    public void Apply(IDocumentCommandContext context)
+    public void Apply(IDocumentCommandContext context) => Apply(context, availabilityPreflighted: false);
+
+    void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) =>
+        Apply(context, availabilityPreflighted: true);
+
+    private void Apply(IDocumentCommandContext context, bool availabilityPreflighted)
     {
         var story = ResolveStory(context.Document);
         _previousRuns = null;
-        if (story is null || !CanApply(story)) return;
+        if (story is null) return;
+        if (availabilityPreflighted)
+        {
+            // Earlier children may have generated the exact split runs this child planned against.
+            // The all-child source preflight already validated their unique prospective ancestor;
+            // current range locks are still mandatory and failure must roll back the transaction.
+            if (!(_applyAvailability?.Invoke(story) ?? true))
+                throw new InvalidOperationException("The current story replacement range is no longer editable.");
+        }
+        else if (!CanApply(story)) return;
 
         var paragraph = story.Paragraph;
         _previousRuns = paragraph.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)).ToList();
