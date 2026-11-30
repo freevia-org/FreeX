@@ -61,4 +61,59 @@ public sealed class FindReplaceOrderedTextBoxExecutionPolicyTests
         edit.Command.Revert(new OrderedTextBoxFixture.Context(f.Document)); f.Target.PlainText.Should().Be("locked cat");
         f.Target.Runs[0].Control.Should().BeSameAs(control); f.Story.EnsureValidStructure();
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectApplyAlsoSkipsANewlyLockedTargetAndLeavesNoUndoSnapshot(bool grouped)
+    {
+        var f = OrderedTextBoxFixture.Create(grouped);
+        var edit = FindReplaceStoryPlanner.PlanReplacement(f.Document, f.Match(), OrderedTextBoxFixture.Request(true));
+        var source = f.Target.Runs.Single();
+        source.Control = new(ContentControlKind.PlainText, LockMode: ContentControlLockMode.ContentLocked);
+        var context = new OrderedTextBoxFixture.Context(f.Document);
+        edit.Command!.Apply(context); edit.Command.Revert(context);
+        f.Target.Runs.Single().Should().BeSameAs(source);
+        source.Formatting.Bold.Should().BeFalse(); f.Target.PlainText.Should().Be("cat");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompositeSkipsOnlyTheNowLockedChildAndRevertsOnlyActualEdits(bool grouped)
+    {
+        var f = OrderedTextBoxFixture.Create(grouped);
+        var footer = new Paragraph("cat"); f.Document.Footer = HeaderFooter.FromOrderedBlocks([footer]);
+        var search = OrderedTextBoxFixture.Request().ToSearchRequest();
+        var commands = DocumentStories.Enumerate(f.Document).Where(s => s.Paragraph.PlainText == "cat")
+            .Select(s => FindReplaceStoryPlanner.FindNext(f.Document, search, new(s.Address, 0))!)
+            .Select(m => FindReplaceStoryPlanner.PlanReplacement(f.Document, m, OrderedTextBoxFixture.Request()).Command!).ToArray();
+        var source = f.Target.Runs.Single();
+        source.Control = new(ContentControlKind.PlainText, LockMode: ContentControlLockMode.ContentLocked);
+        var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(f.Document));
+        bus.Execute(new CompositeDocumentCommand("Replace All", commands));
+        footer.PlainText.Should().Be("dog"); f.Target.PlainText.Should().Be("cat");
+        f.Target.Runs.Single().Should().BeSameAs(source);
+        bus.Undo().Should().BeTrue(); footer.PlainText.Should().Be("cat");
+        f.Target.Runs.Single().Should().BeSameAs(source);
+        bus.Redo().Should().BeTrue(); footer.PlainText.Should().Be("dog");
+        f.Target.Runs.Single().Should().BeSameAs(source);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShrinkingReplaceAllAroundAnUnrelatedLockedControlKeepsUndoRedoRanges(bool grouped)
+    {
+        var f = OrderedTextBoxFixture.Create(grouped);
+        var control = new ContentControl(ContentControlKind.PlainText, LockMode: ContentControlLockMode.ContentLocked);
+        f.Target.Runs.Clear(); f.Target.Runs.Add(new Run("cat "));
+        f.Target.Runs.Add(new Run("locked ") { Control = control }); f.Target.Runs.Add(new Run("cat"));
+        var request = new FindReplaceReplaceRequest("cat", "x", new());
+        var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(f.Document));
+        bus.BeginUndoGroup(); FindReplaceStoryPlanner.ReplaceAll(f.Document, request, bus.Execute).Should().Be(2);
+        bus.CommitUndoGroup("Replace All"); f.Target.PlainText.Should().Be("x locked x");
+        bus.Undo().Should().BeTrue(); f.Target.PlainText.Should().Be("cat locked cat");
+        bus.Redo().Should().BeTrue(); f.Target.PlainText.Should().Be("x locked x");
+        f.Target.Runs.Single(r => ReferenceEquals(r.Control, control)).Text.Should().Be("locked ");
+    }
 }
