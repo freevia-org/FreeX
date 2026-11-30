@@ -18,7 +18,7 @@ public sealed class DocumentViewPdfRunPositionTests
         var document = Document();
         document.Page.ColumnCount = 2;
         document.Page.ColumnSpacingPt = 36;
-        document.Page.HeightPt = 240;
+        document.Page.HeightPt = 360;
         document.Page.MarginTopPt = document.Page.MarginBottomPt = 36;
         for (var index = 0; index < 40; index++)
             document.Blocks.Add(new Paragraph($"Anchor{index:D3}")

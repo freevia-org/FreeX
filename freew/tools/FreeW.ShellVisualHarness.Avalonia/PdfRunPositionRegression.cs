@@ -35,7 +35,7 @@ internal static class PdfRunPositionRegression
                 }
                 else
                 {
-                    document.Page.HeightPt = 240;
+                    document.Page.HeightPt = 360;
                     document.Page.MarginTopPt = document.Page.MarginBottomPt = 36;
                     document.Page.ColumnCount = 2;
                     document.Page.ColumnSpacingPt = 36;
@@ -69,6 +69,11 @@ internal static class PdfRunPositionRegression
                         (Text: tableCase ? "Right" : ((Paragraph)document.Blocks[right.Block]).PlainText, Glyph: right),
                     };
                     var pdf = view.BuildPdfContent();
+                    var allText = pdf.Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+                    var expectedText = tableCase ? new[] { "Left", "Right" }
+                        : document.Blocks.Cast<Paragraph>().Select(p => p.PlainText).ToArray();
+                    if (!allText.Select(t => t.Text).Order(StringComparer.Ordinal).SequenceEqual(expectedText.Order(StringComparer.Ordinal)))
+                        failures.Add(id + ": PDF operation text differs from complete source text");
                     var firstPage = pdf.Pages[0].Ops.OfType<PdfText>().ToArray();
                     var positions = new List<object>();
                     foreach (var item in expected)
