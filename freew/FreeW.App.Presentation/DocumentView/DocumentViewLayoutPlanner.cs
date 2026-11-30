@@ -527,7 +527,11 @@ public static class DocumentViewLayoutPlanner
     {
         ArgumentNullException.ThrowIfNull(page);
 
-        options ??= DocumentViewLayoutOptions.AvaloniaDefault;
+        // A valid authored paper height is physical pagination geometry, not a minimum editor
+        // canvas size. Keep explicit caller minima and the existing invalid-height fallback unchanged.
+        options ??= double.IsFinite(page.HeightPt) && page.HeightPt > 0
+            ? DocumentViewLayoutOptions.AvaloniaDefault with { MinPrintPageHeightDip = 0 }
+            : DocumentViewLayoutOptions.AvaloniaDefault;
         var width = double.IsFinite(availableWidthDip) && availableWidthDip > 0
             ? availableWidthDip
             : options.MinPrintPageWidthDip;
