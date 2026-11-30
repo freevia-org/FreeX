@@ -16,7 +16,9 @@ public sealed class FindReplaceOrderedStoryTransactionTests
     {
         var f = ReplaceBoth(); var unaffected = staleHeader ? f.Footer : f.Header;
         var run = unaffected.Runs.Single();
+        var originalStory = staleHeader ? f.Document.Header : f.Document.Footer;
         ReplaceSlot(f, staleHeader);
+        var notifications = 0; f.Bus.Changed += () => notifications++;
 
         var exception = Record.Exception(() => f.Bus.Undo());
 
@@ -25,6 +27,10 @@ public sealed class FindReplaceOrderedStoryTransactionTests
         exception.Should().BeOfType<HeaderFooterIntegrityException>();
         f.Bus.CanUndo.Should().BeTrue(); f.Bus.CanRedo.Should().BeFalse();
         f.Header.PlainText.Should().Be("dog"); f.Footer.PlainText.Should().Be("dog");
+        notifications.Should().Be(0);
+        RestoreSlot(f, staleHeader, originalStory!);
+        f.Bus.Undo().Should().BeTrue();
+        f.Header.PlainText.Should().Be("cat"); f.Footer.PlainText.Should().Be("cat");
     }
 
     [Theory]
@@ -35,7 +41,9 @@ public sealed class FindReplaceOrderedStoryTransactionTests
         var f = ReplaceBoth(); f.Bus.Undo().Should().BeTrue();
         f.Header.PlainText.Should().Be("cat"); f.Footer.PlainText.Should().Be("cat");
         var unaffected = staleHeader ? f.Footer : f.Header; var run = unaffected.Runs.Single();
+        var originalStory = staleHeader ? f.Document.Header : f.Document.Footer;
         ReplaceSlot(f, staleHeader);
+        var notifications = 0; f.Bus.Changed += () => notifications++;
 
         var exception = Record.Exception(() => f.Bus.Redo());
 
@@ -44,6 +52,10 @@ public sealed class FindReplaceOrderedStoryTransactionTests
         exception.Should().BeOfType<HeaderFooterIntegrityException>();
         f.Bus.CanUndo.Should().BeFalse(); f.Bus.CanRedo.Should().BeTrue();
         f.Header.PlainText.Should().Be("cat"); f.Footer.PlainText.Should().Be("cat");
+        notifications.Should().Be(0);
+        RestoreSlot(f, staleHeader, originalStory!);
+        f.Bus.Redo().Should().BeTrue();
+        f.Header.PlainText.Should().Be("dog"); f.Footer.PlainText.Should().Be("dog");
     }
 
     [Fact]
@@ -96,6 +108,10 @@ public sealed class FindReplaceOrderedStoryTransactionTests
     private static void ReplaceSlot(Fixture f, bool header)
     {
         var replacement = HeaderFooter.FromOrderedBlocks([new Paragraph("replacement")]);
-        if (header) f.Document.Header = replacement; else f.Document.Footer = replacement;
+        RestoreSlot(f, header, replacement);
+    }
+    private static void RestoreSlot(Fixture f, bool header, HeaderFooter story)
+    {
+        if (header) f.Document.Header = story; else f.Document.Footer = story;
     }
 }

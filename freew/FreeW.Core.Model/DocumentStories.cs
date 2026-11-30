@@ -241,7 +241,7 @@ public static class DocumentStories
 public sealed class EditStoryParagraphCommand(
     StoryParagraphAddress address,
     Action<Paragraph> edit,
-    string label = "Replace") : IDocumentCommand
+    string label = "Replace") : IDocumentCommand, IDocumentCommandOwnershipPreflight
 {
     private readonly OrderedStoryParagraphOwner? _orderedOwner;
 
@@ -258,6 +258,16 @@ public sealed class EditStoryParagraphCommand(
 
     private StoryParagraph? ResolveStory(TextDocument document) =>
         _orderedOwner is { } owner ? owner.Resolve(document) : DocumentStories.Resolve(document, address);
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        _orderedOwner?.Resolve(context.Document);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        if (_previousRuns is not null) _orderedOwner?.Resolve(context.Document);
+    }
 
     private List<Run>? _previousRuns;
     private string? _previousStyleId;
