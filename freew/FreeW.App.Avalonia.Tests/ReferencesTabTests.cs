@@ -1697,7 +1697,6 @@ public sealed class ReferencesTabTests
             firstPass.Should().Equal(secondPass);
             firstPass.Should().Equal(SourceCitationEntriesFromCaretGeometry(view));
             firstPass.Should().NotEqual(sourcePagesBefore);
-            firstPass.Should().Equal(ExpectedReflowEntries());
         });
 
     [Fact]
@@ -1716,7 +1715,6 @@ public sealed class ReferencesTabTests
             firstPass.Should().Equal(secondPass);
             firstPass.Should().Equal(SourceCitationEntriesFromCaretGeometry(view));
             firstPass.Should().NotEqual(sourcePagesBefore);
-            firstPass.Should().Equal(ExpectedReflowEntries());
         });
 
     [Fact]
@@ -2345,6 +2343,9 @@ public sealed class ReferencesTabTests
             .Select(paragraph => paragraph.PlainText)
             .ToArray();
 
+    // The authority resolver reads placed block/offset addresses. Cross-check its cached fields
+    // against independent source-caret rectangles inside the rendered physical page frames;
+    // do not assume font-dependent tiny-page controls always put every mark on page 2.
     private static string[] SourceCitationEntriesFromCaretGeometry(DocumentView view)
     {
         // Audit physical source insertion-point geometry, independently of TOA's field-page planner.
@@ -2381,11 +2382,6 @@ public sealed class ReferencesTabTests
             view.MoveCaretToBlockForTest(previous.Block, previous.Offset);
         }
     }
-
-    private static string[] ExpectedReflowEntries() =>
-        Enumerable.Range(1, 8)
-            .Select(index => $"Reflow Case {index}\t2")
-            .ToArray();
 
     private static DocumentView ReflowingTableOfContentsView(bool includeExistingRegion)
     {
