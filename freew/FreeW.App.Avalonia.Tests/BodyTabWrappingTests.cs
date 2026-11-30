@@ -25,7 +25,7 @@ public sealed class BodyTabWrappingTests
             }
             else paragraph.Runs.Add(new Run("Reflow Case 1\t" + tail, RunFormatting.Default));
             var view = Layout(paragraph);
-            var placed = view.GetPlacedForBlock(0).Where(glyph => !glyph.Sentinel).ToArray();
+            var placed = view.GetPlacedForBlock(0).ToArray();
             placed.Select(glyph => glyph.Y).Distinct().Should().ContainSingle(
                 "a fitting aligned tab segment must not wrap before the placement pass aligns it");
             var after = placed.SkipWhile(glyph => glyph.Ch != '\t').Skip(1).ToArray();
@@ -57,7 +57,7 @@ public sealed class BodyTabWrappingTests
             };
             paragraph.Runs.Add(new Run("label\tmiddle\t9\nfollowing line", RunFormatting.Default));
             var view = Layout(paragraph);
-            var placed = view.GetPlacedForBlock(0).Where(glyph => !glyph.Sentinel).ToArray();
+            var placed = view.GetPlacedForBlock(0).ToArray();
             var nine = placed.Single(glyph => glyph.Ch == '9');
             nine.Y.Should().Be(placed[0].Y);
             (nine.X + nine.W).Should().BeApproximately(placed[0].X + 264 * 4d / 3, 0.01);
@@ -73,7 +73,7 @@ public sealed class BodyTabWrappingTests
         {
             var paragraph = ParagraphWithStop(TabStopAlignment.Left, 264);
             paragraph.Runs.Add(new Run("label\t9", RunFormatting.Default));
-            var placed = Layout(paragraph).GetPlacedForBlock(0).Where(glyph => !glyph.Sentinel).ToArray();
+            var placed = Layout(paragraph).GetPlacedForBlock(0).ToArray();
             placed.Single(glyph => glyph.Ch == '9').Y.Should().BeGreaterThan(placed[0].Y);
         })).Should().BeTrue();
     }
