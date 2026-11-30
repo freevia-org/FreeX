@@ -126,11 +126,13 @@ internal static class HeaderBodyAreaRegression
                 var widthDip = (NativeWidth("Pages 9") + NativeWidth("Pages 10")) / 2;
                 TextDocument FieldDocument(bool header, int? literal = null)
                 {
-                    var document = LongDocument(-1, 181); document.Page.WidthPt = 144 + widthDip / Scale;
+                    var document = LongDocument(-1, 181);
                     for (var index = 0; index < document.Blocks.Count; index++) ((Paragraph)document.Blocks[index]).Runs[0].Text = $"B{index:000}";
                     if (!header) return document;
                     document.Page.HeaderDistancePt = 70;
                     var table = Table.Create(1, 1); table.DefaultCellMargins = new(0, 0, 0, 0);
+                    table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = widthDip / Scale;
+                    table.ColumnWidthsPt.Add(widthDip / Scale);
                     table.Formatting = table.Formatting with { Borders = false };
                     var paragraph = Text("Pages "); paragraph.Runs.Add(literal is { } value
                         ? new Run(value.ToString(System.Globalization.CultureInfo.InvariantCulture), Format)
@@ -148,7 +150,9 @@ internal static class HeaderBodyAreaRegression
                 File.WriteAllText(Path.Combine(output, "field-wrap-feedback.json"), JsonSerializer.Serialize(new
                 {
                     NativeNineWidthDip = NativeWidth("Pages 9"), NativeTenWidthDip = NativeWidth("Pages 10"),
-                    AuthoredContentWidthDip = widthDip, NineHeaderEndDip = nineEnd, TenHeaderEndDip = tenEnd,
+                    AuthoredHeaderCellWidthDip = widthDip,
+                    ActualTableWidthDip = ((Rect)Field(Collection(view, "_headerFooterTableSurfaces")[0], "Bounds")!).Width,
+                    NineHeaderEndDip = nineEnd, TenHeaderEndDip = tenEnd,
                     ActualHeaderEndDip = HeaderPaintEnd(view, 0, 0), NoHeaderPages = plain.PageCount, ActualPages = view.PageCount,
                     Passes = Passes(view), Status = Status(view),
                 }, new JsonSerializerOptions { WriteIndented = true }));
