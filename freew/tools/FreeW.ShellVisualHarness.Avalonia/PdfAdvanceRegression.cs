@@ -2,7 +2,9 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
+using FreeW.App.Avalonia.Pdf;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 
@@ -49,9 +51,13 @@ internal static class PdfAdvanceRegression
                         Character = g.Ch.ToString(),
                         X = document.Page.MarginLeftPt + (g.X - first.X) * 3 / 4,
                     }).ToArray();
-                    var pdf = view.BuildPdfContent();
-                    File.WriteAllBytes(Path.Combine(output, item.Id + ".pdf"), SkiaPdfWriter.WriteToBytes(pdf));
-                    results.Add(new { item.Id, item.Text, item.Spacing, Expected = expected, PdfPageCount = pdf.Pages.Count });
+                    using var stream = new MemoryStream();
+                    var saved = FreeWAvaloniaPdfExport.Save(view, stream);
+                    if (saved.Backend != PdfExportBackend.Skia || saved.ImageDiagnostics.Count != 0)
+                        throw new InvalidOperationException("Expected Skia production export without image warnings.");
+                    File.WriteAllBytes(Path.Combine(output, item.Id + ".pdf"), stream.ToArray());
+                    results.Add(new { item.Id, item.Text, item.Spacing, Expected = expected,
+                        PdfPageCount = saved.PageCount, Backend = saved.Backend.ToString() });
                 }
                 finally { window.Close(); }
             }

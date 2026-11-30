@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
+using FreeW.App.Avalonia.Pdf;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 
@@ -93,12 +94,15 @@ internal static class PdfRunPositionRegression
                             ExpectedSeparationPt = expectedSeparation, PdfX = matches.Select(t => t.X).ToArray(), Passed = okay });
                     }
 
-                    var bytes = SkiaPdfWriter.WriteToBytes(pdf);
-                    File.WriteAllBytes(Path.Combine(output, id + ".pdf"), bytes);
+                    using var stream = new MemoryStream();
+                    var saved = FreeWAvaloniaPdfExport.Save(view, stream);
+                    if (saved.Backend != PdfExportBackend.Skia || saved.ImageDiagnostics.Count != 0)
+                        failures.Add(id + ": expected Skia production export without image warnings");
+                    File.WriteAllBytes(Path.Combine(output, id + ".pdf"), stream.ToArray());
                     using var bitmap = new RenderTargetBitmap(new PixelSize(900, 1000));
                     bitmap.Render(view);
                     bitmap.Save(Path.Combine(output, id + ".png"));
-                    results.Add(new { Id = id, PageCount = pdf.Pages.Count, Positions = positions,
+                    results.Add(new { Id = id, PageCount = saved.PageCount, Backend = saved.Backend.ToString(), Positions = positions,
                         PdfText = pdf.Pages.Select((page, index) => new { Page = index, Text = page.Ops.OfType<PdfText>().ToArray() }).ToArray() });
                 }
                 finally { window.Close(); }
