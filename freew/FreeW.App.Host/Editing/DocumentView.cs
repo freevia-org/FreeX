@@ -1216,39 +1216,36 @@ public sealed partial class DocumentView : RichTextBox
             && !AllowsBlockContentControlInteraction(blockControl);
     }
 
+    private bool IsMutationFromNestedReadOnlyEditor(ICommand command, object? originalSource)
+        => (ReferenceEquals(command, ApplicationCommands.Cut)
+            || ReferenceEquals(command, ApplicationCommands.Paste)
+            || ReferenceEquals(command, EditingCommands.Delete)
+            || ReferenceEquals(command, ApplicationCommands.Undo)
+            || ReferenceEquals(command, ApplicationCommands.Redo))
+            && IsInputFromNestedReadOnlyEditor(originalSource);
+
     /// <summary>
-    /// freew-cc-5: Paste and Cut are <see cref="RoutedCommand"/>s with no CommandBinding of their own on
-    /// this control, so native RichTextBox handling (registered on the <see cref="System.Windows.Controls.Primitives.TextBoxBase"/>
-    /// base type) answers CanExecute/Executed directly -- the keyboard gesture (Ctrl+V/Ctrl+X), the ribbon
-    /// (<see cref="Free.Shared.Ribbon"/> commands route through an explicit CanExecute check before
-    /// Execute, see FreeWRibbonCommands.RoutedEditCommand), and any future context-menu item bound to the
-    /// command all bypass every other choke point in this file. Blocking CanExecute here (tunneling,
-    /// raised before the bubbling CanExecute that finds the native binding) makes <c>command.CanExecute</c>
-    /// report false to every one of those callers, so Execute is never reached through a standard
-    /// invocation path -- see <see cref="OnPreviewExecutedClipboardMutation"/> for the Execute-boundary
-    /// backstop.
+    /// Stop mutations owned by a nested read-only editor before the bubbling command route can
+    /// enable them against this view's stale selection or history. Copy and navigation retain
+    /// their native inner-editor routes. Locked content controls also reject outer Cut/Paste.
     /// </summary>
     private void OnPreviewCanExecuteClipboardMutation(object sender, CanExecuteRoutedEventArgs e)
     {
-        if ((ReferenceEquals(e.Command, ApplicationCommands.Paste) || ReferenceEquals(e.Command, ApplicationCommands.Cut))
-            && IsCaretOnLockedContentControl())
+        if (IsMutationFromNestedReadOnlyEditor(e.Command, e.OriginalSource)
+            || ((ReferenceEquals(e.Command, ApplicationCommands.Paste) || ReferenceEquals(e.Command, ApplicationCommands.Cut))
+                && IsCaretOnLockedContentControl()))
         {
             e.CanExecute = false;
             e.Handled = true;
         }
     }
 
-    /// <summary>
-    /// Execute-boundary backstop for <see cref="OnPreviewCanExecuteClipboardMutation"/>: blocks Paste/Cut
-    /// even if a caller invoked <c>RoutedCommand.Execute</c> directly without checking CanExecute first.
-    /// Marking the tunneling PreviewExecuted event handled here prevents the paired bubbling Executed event
-    /// from being raised at all, so the native RichTextBox paste/cut handler (found via the bubble phase)
-    /// never runs.
-    /// </summary>
+    /// <summary>Enforce the same ownership boundary when Execute is invoked without CanExecute.</summary>
     private void OnPreviewExecutedClipboardMutation(object sender, ExecutedRoutedEventArgs e)
     {
-        if ((ReferenceEquals(e.Command, ApplicationCommands.Paste) || ReferenceEquals(e.Command, ApplicationCommands.Cut))
-            && IsCaretOnLockedContentControl())
+        if (IsMutationFromNestedReadOnlyEditor(e.Command, e.OriginalSource)
+            || ((ReferenceEquals(e.Command, ApplicationCommands.Paste) || ReferenceEquals(e.Command, ApplicationCommands.Cut))
+                && IsCaretOnLockedContentControl()))
         {
             e.Handled = true;
         }

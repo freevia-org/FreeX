@@ -316,10 +316,18 @@ public sealed class HeaderFooterOrderedConsumerTests
             Assert.True(ApplicationCommands.Copy.CanExecute(null, inner));
             Assert.False(ApplicationCommands.Cut.CanExecute(null, inner));
             Assert.False(ApplicationCommands.Paste.CanExecute(null, inner));
+            Assert.False(EditingCommands.Delete.CanExecute(null, inner));
+            Assert.False(ApplicationCommands.Undo.CanExecute(null, inner));
+            Assert.False(ApplicationCommands.Redo.CanExecute(null, inner));
             EditingCommands.Delete.Execute(null, inner);
             ApplicationCommands.Undo.Execute(null, inner);
+            ApplicationCommands.Redo.Execute(null, inner);
             Assert.Equal(innerBefore, new TextRange(inner.Document.ContentStart, inner.Document.ContentEnd).Text);
             AssertOuterInputUnchanged(editor, before);
+            editor.Focus();
+            Keyboard.Focus(editor);
+            Assert.Same(editor, Keyboard.FocusedElement);
+            Assert.True(ApplicationCommands.Cut.CanExecute(null, editor));
         });
     }
 
