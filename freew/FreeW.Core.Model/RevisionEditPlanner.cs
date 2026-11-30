@@ -276,7 +276,7 @@ public static class RevisionEditPlanner
         return changed;
     }
 
-    public static Run CloneRunWithText(Run source, string text) => new(text, source.Formatting)
+    public static Run CloneRunWithText(Run source, string text) => DrawingRunSourceIdentity.PreserveCopy(source, new(text, source.Formatting)
     {
         Image = source.Image,
         Equation = source.Equation,
@@ -316,7 +316,7 @@ public static class RevisionEditPlanner
         FormatRevision = source.FormatRevision,
         MoveRevisionId = source.MoveRevisionId,
         Ruby = text == source.Text ? source.Ruby : null
-    };
+    });
 
     /// <summary>Locates the run whose text contains <paramref name="offset"/> (clamped to the paragraph's
     /// length), the same lookup <see cref="FormattingAtOffset"/> uses -- exposed publicly so callers that

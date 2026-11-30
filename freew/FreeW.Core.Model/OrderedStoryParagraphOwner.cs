@@ -13,6 +13,7 @@ public sealed class OrderedStoryParagraphOwner
     private readonly HeaderFooterParagraphAddress _source;
     private readonly Paragraph _target;
     private readonly TextBoxStorySource? _box;
+    private readonly object? _hostRunIdentity;
     private readonly ContentControl? _hostControl;
     private readonly BlockContentControl? _targetControl;
     private readonly BlockCustomXml? _targetCustomXml;
@@ -22,6 +23,7 @@ public sealed class OrderedStoryParagraphOwner
     {
         _document = document; _store = store; _slot = slot; _region = region; _source = source;
         _target = target.Paragraph; _box = DocumentStories.GetTextBoxSource(target);
+        _hostRunIdentity = _box is null ? null : DrawingRunSourceIdentity.Get(_box.HostRun);
         _hostControl = _box?.HostRun.Control;
         _targetControl = _target.BlockContentControl; _targetCustomXml = _target.BlockCustomXml;
     }
@@ -67,7 +69,8 @@ public sealed class OrderedStoryParagraphOwner
         {
             var box = DocumentStories.GetTextBoxSource(story);
             if (box is null || !ReferenceEquals(box.HostParagraph, _box.HostParagraph)
-                || !ReferenceEquals(box.HostRun, _box.HostRun) || !ReferenceEquals(box.Shape, _box.Shape)
+                || !ReferenceEquals(DrawingRunSourceIdentity.Get(box.HostRun), _hostRunIdentity)
+                || !ReferenceEquals(box.Shape, _box.Shape)
                 || !box.GroupPath.SequenceEqual(_box.GroupPath)
                 || !ReferenceEquals(box.HostRun.Control, _hostControl)
                 || !ReferenceEquals(_target.BlockContentControl, _targetControl)
