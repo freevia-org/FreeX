@@ -22866,15 +22866,28 @@ public sealed partial class DocumentView : Control
 
     public void InsertHeaderFooterDocumentInfo() => InsertActiveHeaderFooterField("FILENAME");
 
-    /// <summary>Insert a bordered table (with a header row) after the current block. Cells edit on double-click.</summary>
+    public bool CanInsertTable => !IsEditingLocked && _hfCaret is null && _shapeCaret is null;
+
+    /// <summary>Insert a bordered table after the current body block and enter its first cell.</summary>
     public void InsertTable(int rows, int columns)
     {
-        if (IsEditingLocked)
+        if (!CanInsertTable)
             return;
 
-        var table = Table.Create(Math.Max(1, rows), Math.Max(1, columns));
-        table.Formatting = TableFormatting.Default with { Borders = true, HeaderRow = true };
-        _editingSession.InsertBlockAfter(_caret.Block, table);
+        RunTextGesture("Insert Table", () =>
+        {
+            var table = Table.Create(Math.Max(1, rows), Math.Max(1, columns));
+            table.Formatting = TableFormatting.Default with { Borders = true, HeaderRow = true };
+            var insertedIndex = _editingSession.InsertBlockAfter(_caret.Block, table);
+            _bodyCaretAffinity = null;
+            _pendingBodyHitAffinity = null;
+            _cellBlockAnchor = null;
+            _cellBlockFocus = null;
+            _cellCaret = (insertedIndex, 0, 0, 0, 0);
+            _cellAnchor = _cellCaret;
+            _selectionAnchor = _caret = new DocPosition(insertedIndex, 0);
+            InvalidateLayoutAndVisual();
+        });
     }
 
     /// <summary>

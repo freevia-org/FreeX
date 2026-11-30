@@ -7,7 +7,10 @@ public sealed record TableInsertionChoice(
     int Rows,
     int Columns);
 
-public sealed record TableInsertionRibbonPorts(Action<int, int> InsertTable);
+public sealed record TableInsertionRibbonPorts(Action<int, int> InsertTable)
+{
+    public Func<bool>? IsEnabled { get; init; }
+}
 
 /// <summary>
 /// Owns Insert &gt; Table command identity and dimensions for both renderers. Hosts provide only
@@ -56,7 +59,7 @@ public static class TableInsertionRibbonWorkflow
             var dimensions = (choice.Rows, choice.Columns);
             if (!commands.TryGetValue(dimensions, out var command))
             {
-                command = CreateCommand(ports.InsertTable, choice.Rows, choice.Columns);
+                command = CreateCommand(ports, choice.Rows, choice.Columns);
                 commands.Add(dimensions, command);
             }
 
@@ -68,8 +71,10 @@ public static class TableInsertionRibbonWorkflow
     }
 
     private static IRibbonCommand CreateCommand(
-        Action<int, int> insertTable,
+        TableInsertionRibbonPorts ports,
         int rows,
         int columns) =>
-        new ActionRibbonCommand(() => insertTable(rows, columns));
+        new FreeWRibbonStatefulPortCommand(
+            _ => ports.InsertTable(rows, columns),
+            () => new RibbonCommandState(IsEnabled: ports.IsEnabled?.Invoke() ?? true));
 }
