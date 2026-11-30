@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Free.Shared.AppServices;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Filtering;
@@ -25,7 +26,9 @@ public partial class MainWindow
         ClearCommentPreview();
 
         var targetKind = GetWorksheetContextMenuTargetKind(actualAddr);
-        var state = GetWorksheetContextMenuState(actualAddr);
+        var state = GetWorksheetContextMenuState(
+            actualAddr,
+            includeClipboardTextAvailability: targetKind == WorksheetContextMenuTargetKind.RowSelection);
         var menu = new ContextMenu();
         // Planner commands → shared declarative RibbonMenu (same model as ribbon dropdowns) → WPF items.
         var commands = WorksheetContextMenuPlanner.BuildCommands(targetKind, state);
@@ -175,6 +178,12 @@ public partial class MainWindow
     {
         try
         {
+            if (action == WorksheetContextMenuAction.KeepTextOnly)
+            {
+                ExecutePaste(externalTextAsText: true);
+                return;
+            }
+
             if (TryExecuteTableStructureContextMenuAction(action, address))
                 return;
 
@@ -376,7 +385,9 @@ public partial class MainWindow
         };
     }
 
-    private WorksheetContextMenuState GetWorksheetContextMenuState(CellAddress address)
+    private WorksheetContextMenuState GetWorksheetContextMenuState(
+        CellAddress address,
+        bool includeClipboardTextAvailability = false)
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
         if (sheet is null)
@@ -389,6 +400,21 @@ public partial class MainWindow
                 : SheetGrid.ClipboardIsCut
                     ? WorksheetContextMenuClipboardState.Cut
                     : WorksheetContextMenuClipboardState.Copied,
+            HasUsableClipboardText = includeClipboardTextAvailability && HasUsableClipboardText(),
         };
+    }
+
+    private bool HasUsableClipboardText()
+    {
+        try
+        {
+            var result = _platformClipboard.ReadTextAsync().AsTask().GetAwaiter().GetResult();
+            return result.Status == PlatformClipboardReadStatus.Success
+                && result.Value is { Length: > 0 };
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

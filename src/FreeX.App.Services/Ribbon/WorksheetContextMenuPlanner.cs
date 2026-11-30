@@ -49,9 +49,6 @@ public static class WorksheetContextMenuPlanner
     private static readonly IReadOnlyList<WorksheetContextMenuCommand> ChartCommands =
         BuildChartCommands();
 
-    private static readonly IReadOnlyList<WorksheetContextMenuCommand> RowSelectionCommands =
-        BuildRowSelectionCommands();
-
     private static readonly IReadOnlyList<WorksheetContextMenuCommand> ColumnSelectionCommands =
         BuildColumnSelectionCommands();
 
@@ -70,7 +67,7 @@ public static class WorksheetContextMenuPlanner
             WorksheetContextMenuTargetKind.Shape => ShapeCommands,
             WorksheetContextMenuTargetKind.TextBox => TextBoxCommands,
             WorksheetContextMenuTargetKind.Chart => ChartCommands,
-            WorksheetContextMenuTargetKind.RowSelection => RowSelectionCommands,
+            WorksheetContextMenuTargetKind.RowSelection => BuildRowSelectionCommands(state),
             WorksheetContextMenuTargetKind.ColumnSelection => ColumnSelectionCommands,
             _ => GetWorksheetCommands(state)
         };
@@ -448,14 +445,29 @@ public static class WorksheetContextMenuPlanner
                 new("AutoFit Column Width", WorksheetContextMenuAction.AutoFitColumnWidth, AccessHeader: "AutoFit Column Wi_dth")
             ]);
 
-    private static IReadOnlyList<WorksheetContextMenuCommand> BuildRowSelectionCommands() =>
-        Freeze([
+    private static IReadOnlyList<WorksheetContextMenuCommand> BuildRowSelectionCommands(WorksheetContextMenuState state)
+    {
+        var pasteOptions = new List<WorksheetContextMenuCommand>();
+        if (state.HasUsableClipboardText)
+        {
+            pasteOptions.Add(new WorksheetContextMenuCommand(
+                "Keep Text Only",
+                WorksheetContextMenuAction.KeepTextOnly,
+                AccessHeader: "Keep _Text Only"));
+        }
+
+        pasteOptions.Add(new WorksheetContextMenuCommand(
+            "Paste Special",
+            WorksheetContextMenuAction.PasteSpecial,
+            AccessHeader: "Paste _Special"));
+
+        return Freeze([
         new("Cut", WorksheetContextMenuAction.Cut, AccessHeader: "Cu_t"),
         new("Copy", WorksheetContextMenuAction.Copy, AccessHeader: "_Copy"),
         Submenu(
             "Paste Options",
             "_Paste Options",
-            new WorksheetContextMenuCommand("Paste Special", WorksheetContextMenuAction.PasteSpecial, AccessHeader: "Paste _Special")),
+            pasteOptions.ToArray()),
         WorksheetContextMenuCommand.Separator,
         new("Insert", WorksheetContextMenuAction.InsertRowAbove, AccessHeader: "_Insert"),
         new("Delete", WorksheetContextMenuAction.DeleteRows, AccessHeader: "_Delete"),
@@ -466,7 +478,8 @@ public static class WorksheetContextMenuPlanner
         new("Row Height", WorksheetContextMenuAction.RowHeight, AccessHeader: "Row _Height"),
         new("Hide", WorksheetContextMenuAction.HideRows, AccessHeader: "_Hide"),
         new("Unhide", WorksheetContextMenuAction.UnhideRows, AccessHeader: "Un_hide")
-    ]);
+        ]);
+    }
 
     private static WorksheetContextMenuCommand BuildThreadedCommentResolveCommand(WorksheetContextMenuState state) =>
         state.IsThreadedCommentResolved
@@ -616,6 +629,9 @@ public sealed record WorksheetContextMenuState(
     /// <summary>Whether cells are currently outlined after Copy or Cut (marching ants).</summary>
     public WorksheetContextMenuClipboardState Clipboard { get; init; } = WorksheetContextMenuClipboardState.None;
 
+    /// <summary>Whether the operating-system clipboard currently has nonempty plain text.</summary>
+    public bool HasUsableClipboardText { get; init; }
+
     /// <summary>True when the clicked cell is inside a structured table.</summary>
     public bool HasTableTarget { get; init; }
 
@@ -640,6 +656,7 @@ public enum WorksheetContextMenuAction
     Copy,
     Paste,
     PasteSpecial,
+    KeepTextOnly,
     InsertCopiedCells,
     InsertCells,
     InsertRowAbove,
