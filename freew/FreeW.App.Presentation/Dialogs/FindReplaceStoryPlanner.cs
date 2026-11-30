@@ -1,3 +1,4 @@
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.Dialogs;
@@ -145,11 +146,11 @@ public static class FindReplaceStoryPlanner
         var skip = new FindReplaceStoryPosition(match.Address, match.Start + Math.Max(1, match.Length));
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, match.MatchedText);
         var story = DocumentStories.Resolve(document, match.Address);
-        var paragraph = story?.Paragraph;
-        if (paragraph is null || plan.InsertsParagraphMark || plan.InsertsBreak
-            || !CanReplaceInOrderedStructuralOwner(document, story!))
+        if (story is null || plan.InsertsParagraphMark || plan.InsertsBreak
+            || !CanReplaceInOrderedStructuralOwner(document, story))
             return new FindReplaceStoryReplacement(null, () => skip);
 
+        var paragraph = story.Paragraph;
         // The match's offsets index the projected haystack, not PlainText, in a paragraph with object marks.
         if (FindReplaceBodyPlanner.HasObjectMarks(paragraph, request.ToCriteria()))
             return PlanHaystackReplacement(document, paragraph, match, request, tracked, skip);
@@ -240,11 +241,9 @@ public static class FindReplaceStoryPlanner
         var flatIndex = region.Paragraphs.FindIndex(paragraph => ReferenceEquals(paragraph, story.Paragraph));
         if (flatIndex < 0) return false;
         var address = region.ResolveParagraph(flatIndex);
-        return !address.Container.Path.Any(step => ContentLocked(step.Row.RowContentControl)
-            || ContentLocked(step.Cell.CellContentControl));
-
-        static bool ContentLocked(TableContentControl? control) =>
-            control?.Properties.LockMode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
+        return !address.Container.Path.Any(step =>
+            ContentControlInteractionPlanner.IsContentControlLocked(step.Row.RowContentControl?.Properties)
+            || ContentControlInteractionPlanner.IsContentControlLocked(step.Cell.CellContentControl?.Properties));
     }
 
     /// <summary>
