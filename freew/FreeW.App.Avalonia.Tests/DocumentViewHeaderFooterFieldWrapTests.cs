@@ -26,7 +26,9 @@ public sealed class DocumentViewHeaderFooterFieldWrapTests
             System.Globalization.CultureInfo.InvariantCulture, global::Avalonia.Media.FlowDirection.LeftToRight,
             new global::Avalonia.Media.Typeface(DocumentFontFamilyResolver.Resolve("Calibri")),
             11 * 4d / 3, global::Avalonia.Media.Brushes.Black).WidthIncludingTrailingWhitespace;
-        var authoredWidthDip = (Width(prefix) + Width(prefix + "1")) / 2;
+        // The no-wrap atomic-hit control keeps its end caret inside the cell clip. Existing
+        // narrow no-wrap rendering controls cover clipping; the wrapped cases straddle the field.
+        var authoredWidthDip = wrap ? (Width(prefix) + Width(prefix + "1")) / 2 : Width(prefix + "1 ");
         var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = authoredWidthDip * 3 / 4;
         table.ColumnWidthsPt.Add(table.PreferredWidthPt.Value);
         table.DefaultCellMargins = new(0, 0, 0, 0); table.Formatting = table.Formatting with { Borders = false };
