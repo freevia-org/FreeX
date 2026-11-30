@@ -79,7 +79,7 @@ public sealed class FindReplaceOrderedTextBoxExecutionPolicyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void CompositeSkipsOnlyTheNowLockedChildAndRevertsOnlyActualEdits(bool grouped)
+    public void CompositeRefusesANewlyLockedChildBeforeAnySiblingMutation(bool grouped)
     {
         var f = OrderedTextBoxFixture.Create(grouped);
         var footer = new Paragraph("cat"); f.Document.Footer = HeaderFooter.FromOrderedBlocks([footer]);
@@ -87,16 +87,14 @@ public sealed class FindReplaceOrderedTextBoxExecutionPolicyTests
         var commands = DocumentStories.Enumerate(f.Document).Where(s => s.Paragraph.PlainText == "cat")
             .Select(s => FindReplaceStoryPlanner.FindNext(f.Document, search, new(s.Address, 0))!)
             .Select(m => FindReplaceStoryPlanner.PlanReplacement(f.Document, m, OrderedTextBoxFixture.Request()).Command!).ToArray();
-        var source = f.Target.Runs.Single();
+        var source = f.Target.Runs.Single(); var footerSource = footer.Runs.Single();
         source.Control = new(ContentControlKind.PlainText, LockMode: ContentControlLockMode.ContentLocked);
         var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(f.Document));
-        bus.Execute(new CompositeDocumentCommand("Replace All", commands));
-        footer.PlainText.Should().Be("dog"); f.Target.PlainText.Should().Be("cat");
-        f.Target.Runs.Single().Should().BeSameAs(source);
-        bus.Undo().Should().BeTrue(); footer.PlainText.Should().Be("cat");
-        f.Target.Runs.Single().Should().BeSameAs(source);
-        bus.Redo().Should().BeTrue(); footer.PlainText.Should().Be("dog");
-        f.Target.Runs.Single().Should().BeSameAs(source);
+        Action apply = () => bus.Execute(new CompositeDocumentCommand("Replace All", commands));
+        apply.Should().Throw<InvalidOperationException>();
+        footer.PlainText.Should().Be("cat"); f.Target.PlainText.Should().Be("cat");
+        footer.Runs.Single().Should().BeSameAs(footerSource); f.Target.Runs.Single().Should().BeSameAs(source);
+        bus.CanUndo.Should().BeFalse();
     }
 
     [Theory]
@@ -115,5 +113,29 @@ public sealed class FindReplaceOrderedTextBoxExecutionPolicyTests
         bus.Undo().Should().BeTrue(); f.Target.PlainText.Should().Be("cat locked cat");
         bus.Redo().Should().BeTrue(); f.Target.PlainText.Should().Be("x locked x");
         f.Target.Runs.Single(r => ReferenceEquals(r.Control, control)).Text.Should().Be("locked ");
+    }
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DependentShrinkingRedoRefusesANewLockBeforeAnyChildMutates(bool grouped, bool lockLater)
+    {
+        var f = OrderedTextBoxFixture.Create(grouped);
+        f.Target.Runs.Clear(); f.Target.Runs.Add(new Run("cat")); f.Target.Runs.Add(new Run(" "));
+        f.Target.Runs.Add(new Run("cat"));
+        var request = new FindReplaceReplaceRequest("cat", "x", new());
+        var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(f.Document));
+        bus.BeginUndoGroup(); FindReplaceStoryPlanner.ReplaceAll(f.Document, request, bus.Execute).Should().Be(2);
+        bus.CommitUndoGroup("Replace All"); bus.Undo().Should().BeTrue();
+        f.Target.Runs[lockLater ? 2 : 0].Control = new(ContentControlKind.PlainText, LockMode: ContentControlLockMode.ContentLocked);
+        var before = f.Target.Runs.ToArray(); var notifications = 0; bus.Changed += () => notifications++;
+        Action redo = () => bus.Redo(); redo.Should().Throw<InvalidOperationException>();
+        f.Target.PlainText.Should().Be("cat cat");
+        f.Target.Runs.Zip(before).Should().OnlyContain(pair => ReferenceEquals(pair.First, pair.Second));
+        notifications.Should().Be(0); bus.CanRedo.Should().BeTrue(); bus.CanUndo.Should().BeFalse();
+        f.Target.Runs[lockLater ? 2 : 0].Control = null;
+        bus.Redo().Should().BeTrue(); f.Target.PlainText.Should().Be("x x");
+        bus.Undo().Should().BeTrue(); f.Target.PlainText.Should().Be("cat cat");
     }
 }
