@@ -99,6 +99,18 @@ public static partial class DocxReader
                     && !(attribute.Name.Namespace == W && attribute.Name.LocalName.StartsWith("rsid", StringComparison.Ordinal))
                     && !rule.Attributes.Contains(attribute.Name)))
                 return "OutsideOrdinaryEditableSubset";
+            if (element.Name != W + "t" && element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+                return "UnrepresentedElementText";
+            if ((element.Name == W + "tblW" || element.Name == W + "tcW" || element.Name == W + "tblInd")
+                && (string?)element.Attribute(W + "type") != "dxa")
+                return "UnrepresentedWidthUnit";
+            if (element.Name == W + "br" && element.HasAttributes)
+                return "NonOrdinaryBreak";
+            if (element.Name == W + "u" && element.Attribute(W + "val") is { Value: not "single" })
+                return "NonOrdinaryUnderline";
+            if (element.Name == W + "color" && element.Attribute(W + "val") is { } color
+                && (color.Value.Length != 6 || !color.Value.All(Uri.IsHexDigit)))
+                return "NonOrdinaryColor";
             if (element.Name == W + "rFonts" && element.Attribute(W + "ascii") is { } ascii
                 && element.Attribute(W + "hAnsi") is { } hAnsi && ascii.Value != hAnsi.Value)
                 return "DistinctScriptFontFamilies";

@@ -186,6 +186,21 @@ public sealed partial class OrderedHeaderFooterDocxTests
         zip.GetEntry("word/header1.xml").Should().NotBeNull();
     }
 
+    [Fact]
+    public void PreservingProfile_PercentCellWidthsAreSourceOnlyRatherThanRewrittenAsDxa()
+    {
+        using var input = SourcePackage(T(P("cell")).Replace("<w:tc>",
+            "<w:tc><w:tcPr><w:tcW w:type=\"pct\" w:w=\"2500\"/></w:tcPr>", StringComparison.Ordinal));
+        var original = ReadEntry(input, "word/header1.xml");
+
+        var document = PreservingAdapter().Load(input);
+
+        document.Header!.IsReadOnly.Should().BeTrue();
+        using var output = new MemoryStream();
+        PreservingAdapter().Save(document, output);
+        ReadEntry(output, "word/header1.xml").Should().Equal(original);
+    }
+
     private static Dictionary<string, byte[]> SourceGraph() => new()
     {
         ["word/_rels/header1.xml.rels"] = Encoding.UTF8.GetBytes(
