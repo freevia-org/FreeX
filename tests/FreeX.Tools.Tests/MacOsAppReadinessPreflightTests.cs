@@ -20,6 +20,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("Avalonia app must include macOS share-sheet source in the shipping net10.0 build.");
         script.Should().Contain("Avalonia app RuntimeIdentifiers");
         script.Should().Contain("GetFileNameWithoutExtension($portableInclude)");
+        script.Should().Contain("Free.Shared.AppServices.Windows");
         script.Should().Contain("ApplicationTitle");
         script.Should().Contain("CFBundleName");
         script.Should().Contain("Name = ApplicationTitle;");
@@ -807,7 +808,9 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("RecordFileAccessEvent(`\"workbook_file_access_scope`\", status, grantKind)");
         script.Should().Contain("[\"payloadRedacted\"] = string.IsNullOrWhiteSpace(grantKind) ? null : \"true\"");
         script.Should().Contain("_closeWorkbookMenuItem.Click += (_, _) => RunGuarded(() => ExecuteBackstageCommandWorkflowAsync(FreeXBackstageCommandId.Close));");
-        script.Should().Contain("_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)");
+        script.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(");
+        script.Should().Contain("options: new WorkbookCreationOptions(DefaultPaperSizeCode:");
+        script.Should().Contain("WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode()");
         script.Should().Contain("RefreshViewportSizeForZoom();");
         script.Should().Contain("private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e)");
         script.Should().Contain("private async Task<bool> ConfirmBeforeDestructiveWorkbookActionAsync(string title, string discardButtonText)");
@@ -2957,7 +2960,12 @@ public sealed class MacOsAppReadinessPreflightTests
                     var fileMenu = CreateNativeFileMenu();
                     NativeFileMenuItemId.NewWorkbook => _newWorkbookMenuItem,
                     NativeFileMenuItemId.CloseWorkbook => _closeWorkbookMenuItem,
-                    _sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true);
+                    ReplaceSession(_sessionFactory.CreateNew(
+                        viewportHeight,
+                        viewportWidth,
+                        includeObjects: true,
+                        options: new WorkbookCreationOptions(DefaultPaperSizeCode:
+                            WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode())));
                     RefreshViewportSizeForZoom();
                     Closing += MainWindow_Closing;
                     UiText.Get("DirtyWorkbook_CloseWorkbookTitle"),

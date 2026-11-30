@@ -436,6 +436,9 @@ function Test-AvaloniaProject {
     $allowedProjectReferences = @(
         "Free.Shared.Drawing",
         "Free.Shared.Drawing.Avalonia",
+        # Multi-targeted adapter: the Avalonia net10.0/macOS targets resolve its portable net10.0 TFM;
+        # its printer P/Invoke path is guarded by OperatingSystem.IsWindows().
+        "Free.Shared.AppServices.Windows",
         "Free.Shared.Localization",
         "Free.Shared.Pdf",
         "Free.Shared.Pdf.Skia",
@@ -1980,7 +1983,9 @@ function Test-SourceWiring {
                 "var fileMenu = CreateNativeFileMenu();",
                 "NativeFileMenuItemId.NewWorkbook => _newWorkbookMenuItem,",
                 "NativeFileMenuItemId.CloseWorkbook => _closeWorkbookMenuItem,",
-                "_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)",
+                "ReplaceSession(_sessionFactory.CreateNew(",
+                "options: new WorkbookCreationOptions(DefaultPaperSizeCode:",
+                "WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode()",
                 "RefreshViewportSizeForZoom();",
                 "Closing += MainWindow_Closing;",
                 "private async Task CloseWorkbookAsync()",

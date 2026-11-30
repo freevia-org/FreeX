@@ -1113,9 +1113,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private async Task CreateNewWorkbookAsync()");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_NewWorkbookTitle\"),");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_DiscardAndCreate\"))");
-        source.Should().Contain("_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)");
-        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(_session.StartupStatus);");
-        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(status);");
+        source.Should().Contain("options: new WorkbookCreationOptions(DefaultPaperSizeCode:");
+        source.Should().Contain("WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode()");
+        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(\n            viewportHeight,\n            viewportWidth,\n            includeObjects: true,\n            options: new WorkbookCreationOptions(DefaultPaperSizeCode:");
         source.Should().Contain("RefreshShell(_session.StartupStatus);");
         source.Should().Contain("RecordStartupRecentWorkbook(source);");
         source.Should().Contain("private NativeMenu CreateNativeOpenRecentMenu(bool isIdle)");
