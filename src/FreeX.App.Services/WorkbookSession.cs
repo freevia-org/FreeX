@@ -300,7 +300,8 @@ public sealed partial class WorkbookSession : IDisposable
         bool includeObjects,
         WorkbookSession? sharedDocumentStateOwner = null,
         WorkbookDocumentState? documentState = null,
-        FindReplacePolicyTextSpec? findReplacePolicyText = null)
+        FindReplacePolicyTextSpec? findReplacePolicyText = null,
+        WorkbookClipboardSession? workbookClipboardSession = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(adapters);
@@ -321,7 +322,9 @@ public sealed partial class WorkbookSession : IDisposable
         _findReplacePolicyText = findReplacePolicyText;
         _sharedDocumentStateOwner = sharedDocumentStateOwner;
         _documentState = sharedDocumentStateOwner?._documentState ?? documentState ?? new WorkbookDocumentState();
-        _workbookClipboardSession = sharedDocumentStateOwner?._workbookClipboardSession ?? new WorkbookClipboardSession();
+        _workbookClipboardSession = sharedDocumentStateOwner?._workbookClipboardSession ??
+                                    workbookClipboardSession ??
+                                    new WorkbookClipboardSession();
 
         Workbook = source.Workbook;
         if (sharedDocumentStateOwner is null)
@@ -6649,7 +6652,11 @@ public sealed partial class WorkbookSession : IDisposable
                 clipboard.Cells,
                 sheetDestination,
                 mode,
-                options);
+                options,
+                sourceSheetOverride: clipboard.SourceSheet,
+                sourceWorkbookOverride: ReferenceEquals(clipboard.SourceWorkbook, Workbook)
+                    ? null
+                    : clipboard.SourceWorkbook);
             if (keepSourceColumnWidths)
             {
                 command = new CompositeWorkbookCommand(
@@ -7918,7 +7925,14 @@ public sealed partial class WorkbookSession : IDisposable
             }
         }
 
-        return new WorkbookClipboardSnapshot(range, cells, pictureCells, text, isCut);
+        return new WorkbookClipboardSnapshot(
+            range,
+            cells,
+            pictureCells,
+            text,
+            isCut,
+            SourceSheet: sheet is null ? null : ClipboardRichContentSnapshot.Capture(sheet, range),
+            SourceWorkbook: Workbook);
     }
 
     private List<(CellAddress Source, PictureCellSnapshot Snapshot)> CapturePictureCells(

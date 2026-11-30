@@ -86,6 +86,7 @@ namespace FreeX.App.Avalonia;
 public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 {
     private static readonly ProductThemeResourceProfile ThemeResources = ProductThemeResourceProfiles.FreeX;
+    private static readonly WorkbookClipboardSession SharedWorkbookClipboardSession = new();
 
     private const string ApplicationTitle = "FreeX";
     private const string GroupTitleSuffix = " [Group]";
@@ -431,7 +432,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     ];
 
     private readonly WorkbookSessionFactory _sessionFactory =
-        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
+        new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get), SharedWorkbookClipboardSession);
     private readonly WorkbookOpenService _openService = new();
     private readonly WorkbookSaveService _saveService = new();
     private readonly WorkbookFileWorkflow _fileWorkflow;

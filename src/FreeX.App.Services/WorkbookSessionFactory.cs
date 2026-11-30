@@ -1,3 +1,4 @@
+using FreeX.App.Presentation.Editing;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Formula;
@@ -9,10 +10,14 @@ namespace FreeX.App.Services;
 public sealed class WorkbookSessionFactory
 {
     private readonly FindReplacePolicyTextSpec? _findReplacePolicyText;
+    private readonly WorkbookClipboardSession? _workbookClipboardSession;
 
-    public WorkbookSessionFactory(FindReplacePolicyTextSpec? findReplacePolicyText = null)
+    public WorkbookSessionFactory(
+        FindReplacePolicyTextSpec? findReplacePolicyText = null,
+        WorkbookClipboardSession? workbookClipboardSession = null)
     {
         _findReplacePolicyText = findReplacePolicyText;
+        _workbookClipboardSession = workbookClipboardSession;
     }
 
     /// <summary>
@@ -48,7 +53,8 @@ public sealed class WorkbookSessionFactory
             viewportWidth,
             includeObjects,
             documentState: documentState,
-            findReplacePolicyText: _findReplacePolicyText);
+            findReplacePolicyText: _findReplacePolicyText,
+            workbookClipboardSession: _workbookClipboardSession);
     }
 
     public WorkbookSession Create(
