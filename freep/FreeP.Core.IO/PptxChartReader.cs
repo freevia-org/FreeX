@@ -1797,7 +1797,7 @@ internal static class PptxChartReader
 
     private static void ReadAxis(XElement axEl, ChartAxis axis, PresentationColorScheme scheme)
     {
-        axis.Delete = axEl.Element(C + "delete")?.Attribute("val")?.Value is "1" or "true";
+        axis.Delete = OoxmlBooleanLexical.IsTrue(axEl.Element(C + "delete")?.Attribute("val")?.Value);
         axis.HasMajorGridlines = axEl.Element(C + "majorGridlines") is not null;
         axis.HasMinorGridlines = axEl.Element(C + "minorGridlines") is not null;
         var majorTickMark = ParseTickMark(axEl.Element(C + "majorTickMark"));
@@ -2270,13 +2270,7 @@ internal static class PptxChartReader
     }
 
     private static bool? ParseNullableBoolAttr(string? value) =>
-        value switch
-        {
-            null => null,
-            "1" or "true" => true,
-            "0" or "false" => false,
-            _ => null
-        };
+        OoxmlBooleanLexical.TryParse(value);
 
     private static bool? ParseNullableBoolElement(XElement? el)
     {
@@ -2289,7 +2283,7 @@ internal static class PptxChartReader
         if (el is null) return false;
         var val = el.Attribute("val")?.Value;
         // No val attribute = true (OOXML boolean element default)
-        return val is null || val == "1" || val == "true";
+        return val is null || OoxmlBooleanLexical.IsTrue(val);
     }
 
     private static Chart3DView? ReadView3D(XElement? view3DEl)

@@ -69,7 +69,7 @@ internal static class XlsxChartTrendlineErrorBarReader
         var trendlineLabel = trendline.Element(ChartNs + "trendlineLbl");
         var trendlineLabelNumberFormat = trendlineLabel?.Element(ChartNs + "numFmt");
         chart.TrendlineLabelNumberFormatCode = trendlineLabelNumberFormat?.Attribute("formatCode")?.Value;
-        chart.TrendlineLabelNumberFormatSourceLinked = ReadNullableBool(trendlineLabelNumberFormat?.Attribute("sourceLinked")?.Value);
+        chart.TrendlineLabelNumberFormatSourceLinked = OoxmlBooleanLexical.TryParse(trendlineLabelNumberFormat?.Attribute("sourceLinked")?.Value);
         ApplyTrendlineLabelMetadata(trendlineLabel, chart);
         ApplyTrendlineShapeProperties(trendline.Element(ChartNs + "spPr"), chart);
     }
@@ -451,9 +451,6 @@ internal static class XlsxChartTrendlineErrorBarReader
 
     private static double? ReadOptionalDouble(string? value) =>
         XlsxChartScalarReader.ReadOptionalDouble(value);
-
-    private static bool? ReadNullableBool(string? value) =>
-        OoxmlBooleanLexical.TryParse(value);
 
     private static string? ReadErrorBarRangeFormula(XElement? element)
     {

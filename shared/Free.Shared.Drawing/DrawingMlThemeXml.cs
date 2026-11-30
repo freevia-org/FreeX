@@ -18,8 +18,10 @@ public static class DrawingMlThemeXml
     // latin/ea/cs a:fontScheme and the phClr placeholder a:fmtScheme entries. The pieces below are that
     // scaffold. What each app puts INTO it stays the caller's decision and is an explicit parameter, never
     // a silent default: which supplement elements follow a:themeElements, whether a generated a:ln carries
-    // cap/cmpd/algn (FreeX and FreeW emit them, FreeP does not), and whether a short native fmtScheme is
-    // padded (FreeP pads, FreeX keeps a native scheme verbatim; the padding stays in FreeP).
+    // cap/cmpd/algn (FreeX and FreeW emit them, FreeP does not), and which fmtScheme a writer starts from.
+    // A short native fmtScheme (fewer than three entries in a style list) is padded by the shared
+    // PadStyleListEntries / PadNativeFormatScheme, because Excel and PowerPoint both reject it: FreeP pads
+    // its modeled style lists and FreeX pads its verbatim native a:fmtScheme through the same logic.
 
     /// <summary>A generated <c>a:clrScheme</c>: one <c>a:{slot}/a:srgbClr</c> per (slot, hex) pair, in order.</summary>
     public static XElement CreateColorScheme(string name, IEnumerable<KeyValuePair<string, string>> slotColors)
@@ -97,6 +99,59 @@ public static class DrawingMlThemeXml
             new XElement(DrawingNamespace + "lnStyleLst", lineStyles),
             new XElement(DrawingNamespace + "effectStyleLst", effectStyles),
             new XElement(DrawingNamespace + "bgFillStyleLst", backgroundFillStyles));
+
+    /// <summary>The schema minimum (<c>minOccurs="3"</c>) for each <c>a:fmtScheme</c> style list.</summary>
+    public const int MinimumStyleListEntries = 3;
+
+    private static readonly string[] FormatSchemeStyleListNames =
+        ["fillStyleLst", "lnStyleLst", "effectStyleLst", "bgFillStyleLst"];
+
+    /// <summary>
+    /// Clones <paramref name="source"/> and pads it to <see cref="MinimumStyleListEntries"/> by repeating its
+    /// own LAST entry. A <c>fillRef</c>/<c>lnRef</c> <c>idx</c> is a 1-based index into the list, so entries
+    /// 1..N keep their positions, and a reference past N gets the theme's own final style rather than a stock
+    /// placeholder. An empty source stays empty (the caller supplies defaults).
+    /// </summary>
+    public static List<XElement> PadStyleListEntries(IReadOnlyList<XElement> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var entries = source.Select(element => new XElement(element)).ToList();
+        if (entries.Count == 0)
+            return entries;
+
+        while (entries.Count < MinimumStyleListEntries)
+            entries.Add(new XElement(entries[^1]));
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Pads, in place, every short <c>a:fmtScheme</c> style list of a native scheme to the schema minimum
+    /// (see <see cref="PadStyleListEntries"/>). Returns <see langword="false"/> when the scheme cannot be made
+    /// valid by padding (one of the four lists is missing or empty), so the caller can regenerate it.
+    /// </summary>
+    public static bool PadNativeFormatScheme(XElement formatScheme)
+    {
+        ArgumentNullException.ThrowIfNull(formatScheme);
+
+        foreach (var listName in FormatSchemeStyleListNames)
+        {
+            var list = formatScheme.Element(DrawingNamespace + listName);
+            if (list is null)
+                return false;
+
+            var entries = list.Elements().ToList();
+            if (entries.Count == 0)
+                return false;
+
+            var padded = PadStyleListEntries(entries);
+            for (var index = entries.Count; index < padded.Count; index++)
+                list.Add(padded[index]);
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// The <c>a:theme</c> document: <c>a:themeElements</c> (colour, font and format scheme) followed by
