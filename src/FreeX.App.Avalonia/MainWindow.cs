@@ -1546,15 +1546,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     [FreeXRibbonCommandIds.ViewFreezeFirstColumn] = FreezeFirstColumn,
                     [FreeXRibbonCommandIds.ViewUnfreezePanes] = UnfreezePanes,
 
-                    // View ▸ Zoom split-button preset menu items. The "100%" menu item keeps its handler
-                    // suffix in the canonical id.
-                    [FreeXRibbonCommandIds.ViewZoomPreset200] = () => ApplyZoomPercentPreset(200),
-                    [FreeXRibbonCommandIds.ViewZoomPreset100] = () => ApplyZoomPercentPreset(100),
-                    [FreeXRibbonCommandIds.ViewZoomPreset75] = () => ApplyZoomPercentPreset(75),
-                    [FreeXRibbonCommandIds.ViewZoomPreset50] = () => ApplyZoomPercentPreset(50),
-                    [FreeXRibbonCommandIds.ViewZoomPreset25] = () => ApplyZoomPercentPreset(25),
-                    [FreeXRibbonCommandIds.ViewZoomCustom] = () => RunGuarded(ShowZoomDialogAsync),
-
                     // ─────────────────────────────────────────────────────────────────────────────
                     // Re-keyed from allowlist: formerly served via native menus / parent buttons only.
                     // Adding the canonical ribbon id here so the parity matrix counts them.

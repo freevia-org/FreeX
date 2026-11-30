@@ -47,10 +47,6 @@ public sealed partial class MainWindow
         RefreshShell(showRulers ? UiText.Get("RibbonWire_RulerShown") : UiText.Get("RibbonWire_RulerHidden"));
     }
 
-    // ── View ▸ Zoom split-button presets ────────────────────────────────────────
-    private void ApplyZoomPercentPreset(int zoomPercent) =>
-        ApplyZoomPercent(zoomPercent, UiText.Get("InsertLoc_ZoomFailed"));
-
     // ── View ▸ Window ▸ Switch Windows ──────────────────────────────────────────
     // Builds a chooser of every visible top-level window and activates the picked one. Self-contained
     // (uses AllTopLevelWindows from MainWindow.WindowManagement.cs) — no shared multi-window service.
