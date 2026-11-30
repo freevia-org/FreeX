@@ -22,15 +22,11 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class R148_OfferRecoveryDoesNotDiscardOpenedDocumentTests : IDisposable
 {
-    private readonly string _tempDir =
-        Path.Combine(Path.GetTempPath(), "FreeW.R148OfferRecoveryTests", Guid.NewGuid().ToString("N"));
+    private readonly TestTemporaryDirectory _temporaryDirectory = new("FreeW.R148OfferRecoveryTests-");
 
-    public R148_OfferRecoveryDoesNotDiscardOpenedDocumentTests() => Directory.CreateDirectory(_tempDir);
+    private string _tempDir => _temporaryDirectory.Path;
 
-    public void Dispose()
-    {
-        try { Directory.Delete(_tempDir, recursive: true); } catch { /* best-effort */ }
-    }
+    public void Dispose() => _temporaryDirectory.Dispose();
 
     private (AutosaveCoordinator coordinator, FileCommands file) NewWindowHarness(
         AutosaveSnapshotStore store,

@@ -83,64 +83,57 @@ public sealed class R146_ManualRecoveryDirtyGateTests
     [Fact]
     public async Task RecoverUnsavedDocumentsAsync_consults_the_dirty_gate_and_preserves_the_current_document_when_declined()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        WriteCandidate(store, "snap-dirty-decline", "2026-06-20T07:00:00Z", "Recovered Doc",
+            DocumentWithText("RECOVERED SNAPSHOT TEXT"));
+
+        RecoveryPromptDialog.TestResponder = _ => true; // always accept the "recover this?" offer
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-            WriteCandidate(store, "snap-dirty-decline", "2026-06-20T07:00:00Z", "Recovered Doc",
-                DocumentWithText("RECOVERED SNAPSHOT TEXT"));
-
-            RecoveryPromptDialog.TestResponder = _ => true; // always accept the "recover this?" offer
-            try
+            var gateCalls = 0;
+            var ran = await OnUiThread(async () =>
             {
-                var gateCalls = 0;
-                var ran = await OnUiThread(async () =>
-                {
-                    var (editor, workflow) = NewWindowParts();
-                    var adapter = new AutosaveAdapter(
-                        editor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        confirmDiscardOrSaveAsync: () =>
-                        {
-                            gateCalls++;
-                            return Task.FromResult(false); // simulate the user cancelling the save/discard prompt
-                        });
+                var (editor, workflow) = NewWindowParts();
+                var adapter = new AutosaveAdapter(
+                    editor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    confirmDiscardOrSaveAsync: () =>
+                    {
+                        gateCalls++;
+                        return Task.FromResult(false); // simulate the user cancelling the save/discard prompt
+                    });
 
-                    var owner = new Window();
-                    await adapter.RecoverUnsavedDocumentsAsync(owner);
+                var owner = new Window();
+                await adapter.RecoverUnsavedDocumentsAsync(owner);
 
-                    gateCalls.Should().Be(1, "the dirty gate must be consulted before overwriting the current window");
-                    editor.PlainText.Should().NotContain("RECOVERED SNAPSHOT TEXT",
-                        "the current document must NOT be silently replaced when the user declines the dirty gate");
-                });
+                gateCalls.Should().Be(1, "the dirty gate must be consulted before overwriting the current window");
+                editor.PlainText.Should().NotContain("RECOVERED SNAPSHOT TEXT",
+                    "the current document must NOT be silently replaced when the user declines the dirty gate");
+            });
 
-                if (!ran)
-                    return; // no headless drawing backend in this environment
+            if (!ran)
+                return; // no headless drawing backend in this environment
 
-                // R151 remediation (finding shared-autosave-recovery F1): declining is NOT the same as
-                // a failed restore. There IS a separate disposition for it: AutosaveRecoveryPolicy
-                // .ResolveDisposition maps !accepted to Keep, which is what the WPF host does on this
-                // very branch and what FreeP's mirror of this method does. The user declined to
-                // discard the CURRENT document; they said nothing about the OLDER unsaved work they
-                // were trying to recover, so it has to stay on offer. Quarantining here moves it out
-                // of the directory EnumerateCandidates scans, and no normal recovery UI ever shows it
-                // again -- losing the very data the command exists to rescue.
-                store.EnumerateCandidates().Should().ContainSingle(
-                    "declining to discard the current document must leave the recovery candidate on offer")
-                    .Which.SnapshotPath.Should().Contain("snap-dirty-decline");
-                Directory.Exists(Path.Combine(dir, "Quarantine")).Should().BeFalse(
-                    "a declined candidate is kept in place, not moved aside");
-            }
-            finally
-            {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+            // R151 remediation (finding shared-autosave-recovery F1): declining is NOT the same as
+            // a failed restore. There IS a separate disposition for it: AutosaveRecoveryPolicy
+            // .ResolveDisposition maps !accepted to Keep, which is what the WPF host does on this
+            // very branch and what FreeP's mirror of this method does. The user declined to
+            // discard the CURRENT document; they said nothing about the OLDER unsaved work they
+            // were trying to recover, so it has to stay on offer. Quarantining here moves it out
+            // of the directory EnumerateCandidates scans, and no normal recovery UI ever shows it
+            // again -- losing the very data the command exists to rescue.
+            store.EnumerateCandidates().Should().ContainSingle(
+                "declining to discard the current document must leave the recovery candidate on offer")
+                .Which.SnapshotPath.Should().Contain("snap-dirty-decline");
+            Directory.Exists(Path.Combine(dir, "Quarantine")).Should().BeFalse(
+                "a declined candidate is kept in place, not moved aside");
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 
@@ -152,46 +145,39 @@ public sealed class R146_ManualRecoveryDirtyGateTests
     [Fact]
     public async Task RecoverUnsavedDocumentsAsync_recovers_into_the_current_window_when_the_dirty_gate_allows_it()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        WriteCandidate(store, "snap-clean-allow", "2026-06-20T07:00:00Z", "Recovered Doc",
+            DocumentWithText("RECOVERED SNAPSHOT TEXT"));
+
+        RecoveryPromptDialog.TestResponder = _ => true;
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-            WriteCandidate(store, "snap-clean-allow", "2026-06-20T07:00:00Z", "Recovered Doc",
-                DocumentWithText("RECOVERED SNAPSHOT TEXT"));
-
-            RecoveryPromptDialog.TestResponder = _ => true;
-            try
+            var ran = await OnUiThread(async () =>
             {
-                var ran = await OnUiThread(async () =>
-                {
-                    var (editor, workflow) = NewWindowParts();
-                    var adapter = new AutosaveAdapter(
-                        editor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        confirmDiscardOrSaveAsync: () => Task.FromResult(true)); // clean doc / user chose to proceed
+                var (editor, workflow) = NewWindowParts();
+                var adapter = new AutosaveAdapter(
+                    editor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    confirmDiscardOrSaveAsync: () => Task.FromResult(true)); // clean doc / user chose to proceed
 
-                    var owner = new Window();
-                    await adapter.RecoverUnsavedDocumentsAsync(owner);
+                var owner = new Window();
+                await adapter.RecoverUnsavedDocumentsAsync(owner);
 
-                    editor.PlainText.Should().Contain("RECOVERED SNAPSHOT TEXT",
-                        "when the dirty gate allows it, the manual recovery command must still restore into the current window");
-                });
+                editor.PlainText.Should().Contain("RECOVERED SNAPSHOT TEXT",
+                    "when the dirty gate allows it, the manual recovery command must still restore into the current window");
+            });
 
-                if (!ran)
-                    return;
+            if (!ran)
+                return;
 
-                store.EnumerateCandidates().Should().BeEmpty("an accepted, recovered candidate should be consumed, not left behind");
-            }
-            finally
-            {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+            store.EnumerateCandidates().Should().BeEmpty("an accepted, recovered candidate should be consumed, not left behind");
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 
@@ -205,53 +191,46 @@ public sealed class R146_ManualRecoveryDirtyGateTests
     [Fact]
     public async Task OfferRecoveryAsync_startup_path_remains_ungated_after_the_fix()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        WriteCandidate(store, "snap-startup", "2026-06-20T07:00:00Z", "Recovered Doc",
+            DocumentWithText("RECOVERED SNAPSHOT TEXT"));
+
+        RecoveryPromptDialog.TestResponder = _ => true;
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-            WriteCandidate(store, "snap-startup", "2026-06-20T07:00:00Z", "Recovered Doc",
-                DocumentWithText("RECOVERED SNAPSHOT TEXT"));
-
-            RecoveryPromptDialog.TestResponder = _ => true;
-            try
+            var gateCalls = 0;
+            var ran = await OnUiThread(async () =>
             {
-                var gateCalls = 0;
-                var ran = await OnUiThread(async () =>
-                {
-                    var (editor, workflow) = NewWindowParts();
-                    var adapter = new AutosaveAdapter(
-                        editor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        // A gate that would fail the test if it were ever consulted by the startup path.
-                        confirmDiscardOrSaveAsync: () =>
-                        {
-                            gateCalls++;
-                            return Task.FromResult(false);
-                        });
+                var (editor, workflow) = NewWindowParts();
+                var adapter = new AutosaveAdapter(
+                    editor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    // A gate that would fail the test if it were ever consulted by the startup path.
+                    confirmDiscardOrSaveAsync: () =>
+                    {
+                        gateCalls++;
+                        return Task.FromResult(false);
+                    });
 
-                    var owner = new Window();
-                    await adapter.OfferRecoveryAsync(owner);
+                var owner = new Window();
+                await adapter.OfferRecoveryAsync(owner);
 
-                    gateCalls.Should().Be(0, "the silent startup offer must never consult the manual command's dirty gate");
-                    editor.PlainText.Should().Contain("RECOVERED SNAPSHOT TEXT",
-                        "the startup offer must keep recovering unconditionally, exactly as before this fix");
-                });
+                gateCalls.Should().Be(0, "the silent startup offer must never consult the manual command's dirty gate");
+                editor.PlainText.Should().Contain("RECOVERED SNAPSHOT TEXT",
+                    "the startup offer must keep recovering unconditionally, exactly as before this fix");
+            });
 
-                if (!ran)
-                    return;
+            if (!ran)
+                return;
 
-                store.EnumerateCandidates().Should().BeEmpty();
-            }
-            finally
-            {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+            store.EnumerateCandidates().Should().BeEmpty();
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 }

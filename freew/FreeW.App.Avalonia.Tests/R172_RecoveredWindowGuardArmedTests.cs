@@ -30,44 +30,37 @@ public sealed class R172_RecoveredWindowGuardArmedTests
     [Fact]
     public async Task Recovered_new_window_arms_the_external_modification_guard_from_the_original_file()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
-        try
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var originalPath = Path.Combine(dir, "Report.docx");
+        DocxWriter.Write(TextDocument.CreateEmpty(), originalPath);
+        var originalWriteTimeUtc = DateTime.UtcNow.AddMinutes(-5);
+        File.SetLastWriteTimeUtc(originalPath, originalWriteTimeUtc);
+
+        var snapshotPath = Path.Combine(dir, "snapshot.docx");
+        DocxWriter.Write(TextDocument.CreateEmpty(), snapshotPath);
+
+        DateTime? baseline = null;
+        string? currentPath = null;
+
+        var ran = await HeadlessUiThread.RunAsync(async () =>
         {
-            var originalPath = Path.Combine(dir, "Report.docx");
-            DocxWriter.Write(TextDocument.CreateEmpty(), originalPath);
-            var originalWriteTimeUtc = DateTime.UtcNow.AddMinutes(-5);
-            File.SetLastWriteTimeUtc(originalPath, originalWriteTimeUtc);
+            var window = await MainWindow.CreateRecoveredSnapshotWindowAsync(snapshotPath, originalPath);
+            baseline = window.DocumentFileWorkflowForTests.CurrentFileSourceLastWriteTimeUtcForTests;
+            currentPath = window.DocumentFileWorkflowForTests.CurrentPathForTests;
+        });
 
-            var snapshotPath = Path.Combine(dir, "snapshot.docx");
-            DocxWriter.Write(TextDocument.CreateEmpty(), snapshotPath);
+        ran.Should().BeTrue("the headless drawing backend is required to construct a MainWindow");
 
-            DateTime? baseline = null;
-            string? currentPath = null;
-
-            var ran = await HeadlessUiThread.RunAsync(async () =>
-            {
-                var window = await MainWindow.CreateRecoveredSnapshotWindowAsync(snapshotPath, originalPath);
-                baseline = window.DocumentFileWorkflowForTests.CurrentFileSourceLastWriteTimeUtcForTests;
-                currentPath = window.DocumentFileWorkflowForTests.CurrentPathForTests;
-            });
-
-            ran.Should().BeTrue("the headless drawing backend is required to construct a MainWindow");
-
-            currentPath.Should().Be(
-                originalPath,
-                "recovery adopts the original file as the save target, which is exactly why the guard matters");
-            baseline.Should().NotBeNull(
-                "a null baseline is what made the first save after recovery skip the changed-on-disk check");
-            baseline!.Value.Should().BeCloseTo(
-                File.GetLastWriteTimeUtc(originalPath),
-                TimeSpan.FromSeconds(1),
-                "the baseline must come from the ORIGINAL file, not the snapshot -- comparing against the " +
-                "snapshot would make every ordinary recover-then-save look like an external modification");
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
+        currentPath.Should().Be(
+            originalPath,
+            "recovery adopts the original file as the save target, which is exactly why the guard matters");
+        baseline.Should().NotBeNull(
+            "a null baseline is what made the first save after recovery skip the changed-on-disk check");
+        baseline!.Value.Should().BeCloseTo(
+            File.GetLastWriteTimeUtc(originalPath),
+            TimeSpan.FromSeconds(1),
+            "the baseline must come from the ORIGINAL file, not the snapshot -- comparing against the " +
+            "snapshot would make every ordinary recover-then-save look like an external modification");
     }
 }

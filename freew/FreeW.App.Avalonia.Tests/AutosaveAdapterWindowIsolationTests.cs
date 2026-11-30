@@ -54,42 +54,35 @@ public sealed class AutosaveAdapterWindowIsolationTests
     [Fact]
     public async Task Two_windows_in_same_process_get_different_snapshot_ids()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
-        try
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        string? idA = null;
+        string? idB = null;
+
+        var ran = await OnUiThread(() =>
         {
-            var store = new AutosaveSnapshotStore(dir);
-            string? idA = null;
-            string? idB = null;
+            var (editorA, workflowA) = NewWindowParts();
+            var adapterA = new AutosaveAdapter(
+                editorA,
+                workflowA,
+                ports => new FreeWAutosaveSession(ports, store));
 
-            var ran = await OnUiThread(() =>
-            {
-                var (editorA, workflowA) = NewWindowParts();
-                var adapterA = new AutosaveAdapter(
-                    editorA,
-                    workflowA,
-                    ports => new FreeWAutosaveSession(ports, store));
+            var (editorB, workflowB) = NewWindowParts();
+            var adapterB = new AutosaveAdapter(
+                editorB,
+                workflowB,
+                ports => new FreeWAutosaveSession(ports, store));
 
-                var (editorB, workflowB) = NewWindowParts();
-                var adapterB = new AutosaveAdapter(
-                    editorB,
-                    workflowB,
-                    ports => new FreeWAutosaveSession(ports, store));
+            idA = adapterA.SnapshotIdForTests;
+            idB = adapterB.SnapshotIdForTests;
+        });
 
-                idA = adapterA.SnapshotIdForTests;
-                idB = adapterB.SnapshotIdForTests;
-            });
+        if (!ran)
+            return; // no headless drawing backend in this environment
 
-            if (!ran)
-                return; // no headless drawing backend in this environment
-
-            idA.Should().NotBeNull();
-            idA.Should().NotBe(idB);
-        }
-        finally
-        {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
-        }
+        idA.Should().NotBeNull();
+        idA.Should().NotBe(idB);
     }
 
     /// <summary>
@@ -114,62 +107,55 @@ public sealed class AutosaveAdapterWindowIsolationTests
     [Fact]
     public async Task Each_windows_snapshot_survives_the_others_write_and_cleanup()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
-        try
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        AutosaveAdapter? adapterA = null;
+        AutosaveAdapter? adapterB = null;
+
+        var ran = await OnUiThread(() =>
         {
-            var store = new AutosaveSnapshotStore(dir);
-            AutosaveAdapter? adapterA = null;
-            AutosaveAdapter? adapterB = null;
+            var (editorA, workflowA) = NewWindowParts();
+            adapterA = new AutosaveAdapter(
+                editorA,
+                workflowA,
+                ports => new FreeWAutosaveSession(ports, store));
 
-            var ran = await OnUiThread(() =>
-            {
-                var (editorA, workflowA) = NewWindowParts();
-                adapterA = new AutosaveAdapter(
-                    editorA,
-                    workflowA,
-                    ports => new FreeWAutosaveSession(ports, store));
+            var (editorB, workflowB) = NewWindowParts();
+            adapterB = new AutosaveAdapter(
+                editorB,
+                workflowB,
+                ports => new FreeWAutosaveSession(ports, store));
+        });
 
-                var (editorB, workflowB) = NewWindowParts();
-                adapterB = new AutosaveAdapter(
-                    editorB,
-                    workflowB,
-                    ports => new FreeWAutosaveSession(ports, store));
-            });
+        if (!ran || adapterA is null || adapterB is null)
+            return; // no headless drawing backend in this environment
 
-            if (!ran || adapterA is null || adapterB is null)
-                return; // no headless drawing backend in this environment
+        var snapshotPathA = store.GetSnapshotPath(adapterA.SnapshotIdForTests);
+        var snapshotPathB = store.GetSnapshotPath(adapterB.SnapshotIdForTests);
 
-            var snapshotPathA = store.GetSnapshotPath(adapterA.SnapshotIdForTests);
-            var snapshotPathB = store.GetSnapshotPath(adapterB.SnapshotIdForTests);
+        // Simulate each window's periodic autosave write landing on disk (the file content is
+        // irrelevant to this test — only the path/ID scoping is under test).
+        File.WriteAllBytes(snapshotPathA, [1]);
+        File.WriteAllBytes(snapshotPathB, [2]);
 
-            // Simulate each window's periodic autosave write landing on disk (the file content is
-            // irrelevant to this test — only the path/ID scoping is under test).
-            File.WriteAllBytes(snapshotPathA, [1]);
-            File.WriteAllBytes(snapshotPathB, [2]);
+        Assert.True(File.Exists(snapshotPathA));
+        Assert.True(File.Exists(snapshotPathB));
+        Assert.NotEqual(snapshotPathA, snapshotPathB);
 
-            Assert.True(File.Exists(snapshotPathA));
-            Assert.True(File.Exists(snapshotPathB));
-            Assert.NotEqual(snapshotPathA, snapshotPathB);
+        // Window B "closes" cleanly — the same store.DeleteSnapshot(snapshotId) call
+        // AutosaveAdapter.StopAsync makes via its coordinator, scoped to its OWN snapshot ID
+        // only, must not touch A's.
+        store.DeleteSnapshot(adapterB.SnapshotIdForTests);
+        adapterB.Dispose();
 
-            // Window B "closes" cleanly — the same store.DeleteSnapshot(snapshotId) call
-            // AutosaveAdapter.StopAsync makes via its coordinator, scoped to its OWN snapshot ID
-            // only, must not touch A's.
-            store.DeleteSnapshot(adapterB.SnapshotIdForTests);
-            adapterB.Dispose();
+        Assert.True(File.Exists(snapshotPathA), "window A's snapshot must survive window B's cleanup");
+        Assert.False(File.Exists(snapshotPathB), "window B's own snapshot should be gone after its clean close");
 
-            Assert.True(File.Exists(snapshotPathA), "window A's snapshot must survive window B's cleanup");
-            Assert.False(File.Exists(snapshotPathB), "window B's own snapshot should be gone after its clean close");
-
-            // Sibling no-regression: window A's own clean close still removes its own snapshot.
-            store.DeleteSnapshot(adapterA.SnapshotIdForTests);
-            adapterA.Dispose();
-            Assert.False(File.Exists(snapshotPathA));
-        }
-        finally
-        {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
-        }
+        // Sibling no-regression: window A's own clean close still removes its own snapshot.
+        store.DeleteSnapshot(adapterA.SnapshotIdForTests);
+        adapterA.Dispose();
+        Assert.False(File.Exists(snapshotPathA));
     }
 
     /// <summary>
@@ -195,71 +181,64 @@ public sealed class AutosaveAdapterWindowIsolationTests
     [Fact]
     public async Task OfferRecoveryAsync_recovers_every_pending_snapshot_not_just_one()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+
+        // Three crashed windows each left a pending snapshot behind.
+        WriteCandidate(store, "snap-a", "2026-06-20T07:00:00Z", "Doc A");
+        WriteCandidate(store, "snap-b", "2026-06-20T08:00:00Z", "Doc B");
+        WriteCandidate(store, "snap-c", "2026-06-20T09:00:00Z", "Doc C");
+
+        store.EnumerateCandidates().Should().HaveCount(3, "three crashed windows each left a snapshot");
+
+        var recoveredInNewWindow = new List<AutosaveRecoveryCandidate>();
+        FileCommandWorkflow? owningWorkflow = null;
+
+        RecoveryPromptDialog.TestResponder = _ => true; // always accept every prompt
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-
-            // Three crashed windows each left a pending snapshot behind.
-            WriteCandidate(store, "snap-a", "2026-06-20T07:00:00Z", "Doc A");
-            WriteCandidate(store, "snap-b", "2026-06-20T08:00:00Z", "Doc B");
-            WriteCandidate(store, "snap-c", "2026-06-20T09:00:00Z", "Doc C");
-
-            store.EnumerateCandidates().Should().HaveCount(3, "three crashed windows each left a snapshot");
-
-            var recoveredInNewWindow = new List<AutosaveRecoveryCandidate>();
-            FileCommandWorkflow? owningWorkflow = null;
-
-            RecoveryPromptDialog.TestResponder = _ => true; // always accept every prompt
-            try
+            var ran = await OnUiThread(() =>
             {
-                var ran = await OnUiThread(() =>
-                {
-                    var (owningEditor, workflow) = NewWindowParts();
-                    owningWorkflow = workflow;
+                var (owningEditor, workflow) = NewWindowParts();
+                owningWorkflow = workflow;
 
-                    // The window that is actually running the recovery UI on relaunch: its adapter
-                    // gets a recoverInNewWindowAsync callback (exactly as MainWindow wires it in
-                    // production via OpenNewWindowWithRecoveredSnapshotAsync) so accepted candidates
-                    // beyond the first are handed off to a new window instead of being dropped.
-                    var adapterUnderTest = new AutosaveAdapter(
-                        owningEditor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        recoverInNewWindowAsync: candidate =>
-                        {
-                            recoveredInNewWindow.Add(candidate);
-                            return Task.FromResult(true); // simulates a second/third window recovering
-                        });
+                // The window that is actually running the recovery UI on relaunch: its adapter
+                // gets a recoverInNewWindowAsync callback (exactly as MainWindow wires it in
+                // production via OpenNewWindowWithRecoveredSnapshotAsync) so accepted candidates
+                // beyond the first are handed off to a new window instead of being dropped.
+                var adapterUnderTest = new AutosaveAdapter(
+                    owningEditor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    recoverInNewWindowAsync: candidate =>
+                    {
+                        recoveredInNewWindow.Add(candidate);
+                        return Task.FromResult(true); // simulates a second/third window recovering
+                    });
 
-                    var owningWindow = new Window();
-                    adapterUnderTest.OfferRecoveryAsync(owningWindow).GetAwaiter().GetResult();
-                });
+                var owningWindow = new Window();
+                adapterUnderTest.OfferRecoveryAsync(owningWindow).GetAwaiter().GetResult();
+            });
 
-                if (!ran)
-                    return; // no headless drawing backend in this environment
+            if (!ran)
+                return; // no headless drawing backend in this environment
 
-                owningWorkflow.Should().NotBeNull();
-                owningWorkflow!.IsDirty.Should().BeTrue(
-                    "the first accepted snapshot should have loaded into the owning window");
-                // The other two must NOT be silently dropped -- they are handed off via the
-                // recoverInNewWindowAsync callback, exactly like production opening extra windows.
-                recoveredInNewWindow.Should().HaveCount(2,
-                    "OfferRecoveryAsync must offer every pending snapshot, not just the first/latest");
-                // Every offered-and-accepted candidate is fully recovered and removed from disk; none
-                // are left orphaned for the next launch to trip over.
-                store.EnumerateCandidates().Should().BeEmpty(
-                    "all three pending snapshots were accepted and recovered, none should remain orphaned");
-            }
-            finally
-            {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+            owningWorkflow.Should().NotBeNull();
+            owningWorkflow!.IsDirty.Should().BeTrue(
+                "the first accepted snapshot should have loaded into the owning window");
+            // The other two must NOT be silently dropped -- they are handed off via the
+            // recoverInNewWindowAsync callback, exactly like production opening extra windows.
+            recoveredInNewWindow.Should().HaveCount(2,
+                "OfferRecoveryAsync must offer every pending snapshot, not just the first/latest");
+            // Every offered-and-accepted candidate is fully recovered and removed from disk; none
+            // are left orphaned for the next launch to trip over.
+            store.EnumerateCandidates().Should().BeEmpty(
+                "all three pending snapshots were accepted and recovered, none should remain orphaned");
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 

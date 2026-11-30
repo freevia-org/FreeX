@@ -20,15 +20,11 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class R138_AutosaveCoordinatorEmergencySnapshotTests : IDisposable
 {
-    private readonly string _tempDir =
-        Path.Combine(Path.GetTempPath(), "FreeW.R138EmergencySnapshotTests", Guid.NewGuid().ToString("N"));
+    private readonly TestTemporaryDirectory _temporaryDirectory = new("FreeW.R138EmergencySnapshotTests-");
 
-    public R138_AutosaveCoordinatorEmergencySnapshotTests() => Directory.CreateDirectory(_tempDir);
+    private string _tempDir => _temporaryDirectory.Path;
 
-    public void Dispose()
-    {
-        try { Directory.Delete(_tempDir, recursive: true); } catch { /* best-effort */ }
-    }
+    public void Dispose() => _temporaryDirectory.Dispose();
 
     private (AutosaveCoordinator coordinator, FileCommands file) NewWindowHarness(AutosaveSnapshotStore store)
     {

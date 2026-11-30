@@ -114,15 +114,6 @@ public sealed class R160_LinkedImageDisclosureTests
 
     private static void RunInTempDirectory(Action<string> body)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "FreeW.R160." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            body(directory);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeW.R160.");
+        body(temporaryDirectory.Path);    }
 }
