@@ -9182,11 +9182,17 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        var posInPage = _layoutContentY % _layoutTextAreaHeight;
+        // Callers have just emitted the paragraph's last line. At an exact slot end the
+        // insertion point already names the next page/column origin; after-spacing still
+        // belongs to the completed slot and must not lead that next slot or create a page.
+        if (_layoutContentY > 0 && posInPage == 0)
+            return;
+
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         var effectiveHeight = Math.Max(1, AvailableBodyHeightForPage(pageIndex, bandReservation));
-        var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + spaceAfter > effectiveHeight)
         {
             _layoutContentY += _layoutTextAreaHeight - posInPage;
