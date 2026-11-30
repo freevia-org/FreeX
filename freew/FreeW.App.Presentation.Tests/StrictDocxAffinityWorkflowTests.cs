@@ -70,13 +70,116 @@ public sealed class StrictDocxAffinityWorkflowTests : IDisposable
         PackageNamespace(destination).Should().Be(TransitionalNamespace);
     }
 
+    [Theory]
+    [InlineData("snapshot-clone", false, false)]
+    [InlineData("new-window", false, false)]
+    [InlineData("recovery", false, false)]
+    [InlineData("snapshot-clone", true, false)]
+    [InlineData("snapshot-clone", false, true)]
+    public async Task FirstSaveWithoutCurrentPath_UsesRealNativePickerPlanAndHonorsExplicitChoice(
+        string route, bool chooseTransitional, bool typeRtfExtension)
+    {
+        var sourcePath = FilePath("picker-source.docx");
+        WritePackage(Document("source"), sourcePath, DocxFileAdapter.Strict());
+        var persistence = new DocumentPersistenceWorkflow();
+        var document = persistence.Open(sourcePath).Document;
+        if (route == "snapshot-clone") document = FreeWDocumentSnapshot.Clone(document);
+        else if (route == "new-window") document = new FreeWDocumentWindowPlanner().CreateNext(document, null, true).Document;
+        else
+        {
+            var snapshot = FilePath("picker.snapshot");
+            FreeWAutosaveProfile.Session.WriteSnapshot(document, snapshot);
+            document = persistence.OpenSnapshot(snapshot, null).Document;
+        }
+        var lifecycle = Lifecycle();
+        var workflow = new FreeWDocumentFileWorkflow(lifecycle, persistence,
+            new FreeWDocumentFilePorts(() => document, (_, _) => ValueTask.CompletedTask,
+                ConfirmSaveCompatibilityAsync: (_, _) => ValueTask.FromResult(true)));
+        var destination = FilePath(typeRtfExtension ? "picker.rtf" : "picker.docx");
+        var session = new FreeWDocumentFileCommandSession(workflow,
+            new FreeWFileCommandLifecyclePorts(() => lifecycle.CurrentPath, () => lifecycle.CurrentFileName,
+                (action, loadAsync) => lifecycle.NewAsync(action, loadAsync), lifecycle.OpenAsync, lifecycle.SaveAsync),
+            new FreeWDocumentFileCommandPorts(() => Task.CompletedTask, _ => Task.FromResult<string?>(null),
+                () => Task.FromResult<string?>(null), request =>
+                {
+                    request.CurrentPath.Should().BeNull();
+                    request.DefaultFilterIndex.Should().BeGreaterThan(0);
+                    request.PreferredFilterIndex.Should().Be(chooseTransitional ? 1 : 0);
+                    var plan = persistence.BuildSavePickerPlan(request.CurrentPath, request.CurrentFileName,
+                        "Document", request.PreferredExtension, request.PreferredFilterIndex, request.DefaultFilterIndex);
+                    plan.FileTypes.SelectMany(type => type.Patterns).Should().OnlyHaveUniqueItems();
+                    plan.FileTypes.Single(type => type.Patterns.Contains("*.docx")).DisplayName
+                        .Should().Be(chooseTransitional ? "Word Document" : "Strict Open XML Document");
+                    if (!chooseTransitional) plan.FileTypes.SelectMany(type => type.Patterns).Should().Contain("*.rtf");
+                    plan.DefaultExtensionWithDot.Should().Be(".docx");
+                    return Task.FromResult<FreeWDocumentSavePickerResult?>(new(destination));
+                }, _ => { }), new("Open", "Save", "Document", "New", "Open", "Open", "Save", "Insert", "Insert",
+                    new("{0}", "{0}", "{0} {1}", "{0}", "{0} {1}", "{0}", "{0}", "{0}", "{0}")));
+
+        (chooseTransitional ? await session.SaveAsFormatAsync(".docx", 1) : await session.SaveAsync()).Should().BeTrue();
+
+        if (typeRtfExtension)
+        {
+            File.ReadAllText(destination).Should().StartWith("{\\rtf");
+            document.Preserved.SourceDocxConformance.Should().BeNull();
+        }
+        else
+        {
+            PackageNamespace(destination).Should().Be(chooseTransitional ? TransitionalNamespace : StrictNamespace);
+            document.Blocks.Add(new Paragraph("later"));
+            lifecycle.MarkDirty();
+            (await session.SaveAsync()).Should().BeTrue();
+            PackageNamespace(destination).Should().Be(chooseTransitional ? TransitionalNamespace : StrictNamespace);
+        }
+    }
+
+    [Theory]
+    [InlineData("copy")]
+    [InlineData("cancel")]
+    [InlineData("failure")]
+    [InlineData("explicit-writer")]
+    public async Task NonIdentityOperations_DoNotChangeStrictSourceAffinity(string operation)
+    {
+        var sourcePath = FilePath("identity-source.docx");
+        WritePackage(Document("source"), sourcePath, DocxFileAdapter.Strict());
+        var document = new DocumentPersistenceWorkflow().Open(sourcePath).Document;
+        var workflow = Workflow(document);
+        var other = FilePath("other.docx");
+        if (operation == "copy")
+        {
+            (await workflow.SavePathAsync(other, 1, DocumentSaveExecutionKind.SaveCopy)).Succeeded.Should().BeTrue();
+            PackageNamespace(other).Should().Be(TransitionalNamespace);
+        }
+        else if (operation == "cancel")
+        {
+            using var cancel = new CancellationTokenSource();
+            cancel.Cancel();
+            (await workflow.SavePathAsync(other, 1, cancellationToken: cancel.Token)).Succeeded.Should().BeFalse();
+            File.Exists(other).Should().BeFalse();
+        }
+        else if (operation == "failure")
+        {
+            Directory.CreateDirectory(other);
+            (await workflow.SavePathAsync(other, 1)).Succeeded.Should().BeFalse();
+        }
+        else
+        {
+            WritePackage(document, other, new DocxFileAdapter());
+            PackageNamespace(other).Should().Be(TransitionalNamespace, "generic explicit writers keep their explicit semantics");
+        }
+        document.Preserved.SourceDocxConformance.Should().Be(OoxmlDocumentConformance.Strict);
+        var normal = FilePath("normal.docx");
+        (await workflow.SaveCurrentPathAsync(normal)).Succeeded.Should().BeTrue();
+        PackageNamespace(normal).Should().Be(StrictNamespace);
+    }
+
+    private FileCommandWorkflow Lifecycle() => new(
+        maxRecentEntries: () => 10, onChanged: () => { },
+        promptSaveChanges: _ => SaveChangesPrompt.DontSave, save: () => true,
+        loadRecentFilesStore: () => RecentFilesStore.Load(FilePath("recent.json")));
+
     private FreeWDocumentFileWorkflow Workflow(TextDocument document, DocumentPersistenceWorkflow? persistence = null) =>
-        new(new FileCommandWorkflow(
-                maxRecentEntries: () => 10,
-                onChanged: () => { },
-                promptSaveChanges: _ => SaveChangesPrompt.DontSave,
-                save: () => true,
-                loadRecentFilesStore: () => RecentFilesStore.Load(FilePath("recent.json"))),
+        new(Lifecycle(),
             persistence ?? new DocumentPersistenceWorkflow(),
             new FreeWDocumentFilePorts(() => document, (_, _) => ValueTask.CompletedTask,
                 ConfirmSaveCompatibilityAsync: (_, _) => ValueTask.FromResult(true)));

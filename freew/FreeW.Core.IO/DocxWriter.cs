@@ -84,6 +84,7 @@ public static partial class DocxWriter
 
     public static void Write(TextDocument document, string path)
     {
+        DocxSnapshotCodec.RefuseSnapshotMetadata(document);
         ValidateOrderedHeaderFooterStories(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
         if (PreservedHeaderFooterSources(document).Any())
@@ -113,6 +114,7 @@ public static partial class DocxWriter
     private static void WriteCore(TextDocument document, Stream stream, DocxWriteOptions options,
         Action<string, HeaderFooter>? captureStory)
     {
+        DocxSnapshotCodec.RefuseSnapshotMetadata(document);
         ValidateOrderedHeaderFooterStories(document, options);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
         // Belt-and-braces guard against dangling comment markup: the writer never emits a

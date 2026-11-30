@@ -156,7 +156,7 @@ public static class DocxSnapshotCodec
         var types = OpcXml.LoadXmlOrNull(zip, "[Content_Types].xml");
         var declarations = types?.Root?.Elements(ContentTypes + "Override").Where(element =>
             string.Equals((string?)element.Attribute("PartName"), "/" + MarkerPart, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (declarations is not { Length: 1 } || (string?)declarations[0].Attribute("ContentType") != MarkerContentType)
+        if (types?.Root?.Name != ContentTypes + "Types" || declarations is not { Length: 1 } || (string?)declarations[0].Attribute("ContentType") != MarkerContentType)
             throw Invalid("Invalid snapshot metadata content type.");
         if (!string.Equals((string?)root.Attribute("packageDigest"), PackageDigest(zip, profiles), StringComparison.Ordinal))
             throw Invalid("Snapshot metadata does not match this package.");
@@ -164,6 +164,28 @@ public static class DocxSnapshotCodec
         using var clean = CopyPackage(zip, removeMarker: true);
         return DocxReader.Read(clean, DocxReadOptions.Legacy with { SnapshotStories = profiles });
     }
+
+    internal static void RefuseSnapshotMetadata(ZipArchive zip)
+    {
+        if (zip.Entries.Any(entry => IsReservedPart(entry.FullName)))
+            throw Invalid("This is a recovery snapshot. Open it through Recover Documents.");
+        var types = OpcXml.LoadXmlOrNull(zip, "[Content_Types].xml");
+        if (types?.Root?.Elements().Any(element =>
+                IsReservedPart((string?)element.Attribute("PartName"))
+                || (string?)element.Attribute("ContentType") == MarkerContentType) == true)
+            throw Invalid("This is a recovery snapshot. Open it through Recover Documents.");
+    }
+
+    internal static void RefuseSnapshotMetadata(TextDocument document)
+    {
+        if (document.Preserved.Parts.Any(part => IsReservedPart(part.PartName)
+                || part.ContentTypeOverride == MarkerContentType)
+            || document.Preserved.ContentTypeDefaults.Values.Contains(MarkerContentType))
+            throw Invalid("Recovery snapshot metadata cannot be saved as document content. Open it through Recover Documents first.");
+    }
+
+    private static bool IsReservedPart(string? name) => string.Equals(name?.TrimStart('/'), MarkerPart,
+        StringComparison.OrdinalIgnoreCase);
 
     private static void ValidateEntryNames(ZipArchive zip)
     {
