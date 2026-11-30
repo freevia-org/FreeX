@@ -22,6 +22,8 @@ using FreeW.Core.Model;
 var output = Required(args, "--output");
 if (args.Contains("--verify-text-spans", StringComparer.OrdinalIgnoreCase))
     return await BodyTextSpanRegression.RunAsync(output);
+if (args.Contains("--verify-pdf-run-positions", StringComparer.OrdinalIgnoreCase))
+    return await PdfRunPositionRegression.RunAsync(output);
 if (args.Contains("--verify-body-line-metrics", StringComparer.OrdinalIgnoreCase))
     return await BodyLineMetricRegression.RunAsync(output, Optional(args, "--body-metric-baseline"));
 if (args.Contains("--verify-hf-case", StringComparer.OrdinalIgnoreCase))

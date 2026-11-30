@@ -3513,6 +3513,7 @@ public sealed partial class DocumentView : Control
 
         var runStartX = 0.0;
         var runEndX = 0.0;
+        var runNextX = 0.0;
         var runY = 0.0;
         var runLineHeight = 0.0;
         var runText = new StringBuilder();
@@ -3728,7 +3729,10 @@ public sealed partial class DocumentView : Control
                 && Math.Abs(g.Y - runY) < 0.5
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
                 && Nullable.Equals(g.Link, runLink)
-                && g.X >= runStartX; // left-to-right on the line
+                && g.X >= runStartX
+                // A shared baseline does not imply a shared text region. Columns, cells and
+                // justified gaps must retain their own origin instead of being concatenated.
+                && Math.Abs(g.X - runNextX) < 0.000001;
 
             if (!sameRun)
             {
@@ -3744,6 +3748,7 @@ public sealed partial class DocumentView : Control
 
             runText.Append(g.Ch);
             runEndX = Math.Max(runEndX, g.X + Math.Max(1, g.W));
+            runNextX = g.X + g.W;
             runLineHeight = Math.Max(runLineHeight, g.LineHeight);
         }
 
