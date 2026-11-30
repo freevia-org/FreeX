@@ -144,8 +144,10 @@ public static class FindReplaceStoryPlanner
 
         var skip = new FindReplaceStoryPosition(match.Address, match.Start + Math.Max(1, match.Length));
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, match.MatchedText);
-        var paragraph = DocumentStories.Resolve(document, match.Address)?.Paragraph;
-        if (paragraph is null || plan.InsertsParagraphMark || plan.InsertsBreak)
+        var story = DocumentStories.Resolve(document, match.Address);
+        var paragraph = story?.Paragraph;
+        if (paragraph is null || plan.InsertsParagraphMark || plan.InsertsBreak
+            || !CanReplaceInOrderedStructuralOwner(document, story!))
             return new FindReplaceStoryReplacement(null, () => skip);
 
         // The match's offsets index the projected haystack, not PlainText, in a paragraph with object marks.
@@ -211,6 +213,38 @@ public static class FindReplaceStoryPlanner
         return new FindReplaceStoryReplacement(
             command,
             () => new FindReplaceStoryPosition(match.Address, resumeOffset));
+    }
+
+    // Structural row/cell locks belong to their containing story, not the run being replaced.
+    // Check the current canonical owner before either text or haystack planning. Find still sees
+    // locked text. This planning gate does not revalidate delayed Apply/Undo ownership; the existing
+    // EditStoryParagraphCommand still uses its story ordinal. Text-box host ancestry is separate.
+    private static bool CanReplaceInOrderedStructuralOwner(TextDocument document, StoryParagraph story)
+    {
+        if (story.Kind != DocumentStoryKind.HeaderFooter) return true;
+        var sections = document.Sections;
+        if (story.StoryNumber <= 0 || story.StoryNumber > sections.Count) return false;
+        var slots = sections[story.StoryNumber - 1].HeadersFooters;
+        var region = story.Slot switch
+        {
+            StoryHeaderFooterSlot.Header => slots.Header,
+            StoryHeaderFooterSlot.Footer => slots.Footer,
+            StoryHeaderFooterSlot.FirstHeader => slots.FirstHeader,
+            StoryHeaderFooterSlot.FirstFooter => slots.FirstFooter,
+            StoryHeaderFooterSlot.EvenHeader => slots.EvenHeader,
+            StoryHeaderFooterSlot.EvenFooter => slots.EvenFooter,
+            _ => null,
+        };
+        if (region is null) return false;
+        if (!region.HasOrderedBlocks) return true;
+        var flatIndex = region.Paragraphs.FindIndex(paragraph => ReferenceEquals(paragraph, story.Paragraph));
+        if (flatIndex < 0) return false;
+        var address = region.ResolveParagraph(flatIndex);
+        return !address.Container.Path.Any(step => ContentLocked(step.Row.RowContentControl)
+            || ContentLocked(step.Cell.CellContentControl));
+
+        static bool ContentLocked(TableContentControl? control) =>
+            control?.Properties.LockMode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
     }
 
     /// <summary>
