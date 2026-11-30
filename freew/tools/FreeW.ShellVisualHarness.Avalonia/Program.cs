@@ -38,6 +38,10 @@ if (args.Contains("--verify-header-body-area", StringComparer.OrdinalIgnoreCase)
     return await HeaderBodyAreaRegression.RunAsync(output, Optional(args, "--canonical-reference-docx"));
 if (args.Contains("--verify-document-fonts", StringComparer.OrdinalIgnoreCase))
     return await DocumentFontFallbackRegression.RunAsync(output, Optional(args, "--font-candidate"));
+if (args.Contains("--verify-footer-positioning", StringComparer.OrdinalIgnoreCase))
+    return args.Contains("--footer-floating", StringComparer.OrdinalIgnoreCase)
+        ? await FooterPositioningRegression.RunFloatingAsync(output, Required(args, "--canonical-reference-docx"), Required(args, "--word-footer-reference"), Required(args, "--footer-legacy-baseline"))
+        : await FooterPositioningRegression.RunAsync(output, Required(args, "--canonical-reference-docx"), Required(args, "--word-footer-reference"), Required(args, "--footer-legacy-baseline"));
 var includeContextual = args.Contains("--include-contextual", StringComparer.OrdinalIgnoreCase);
 var includeSplit = args.Contains("--include-split", StringComparer.OrdinalIgnoreCase);
 var widths = Optional(args, "--widths")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

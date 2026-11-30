@@ -44,10 +44,13 @@ public sealed partial class DocumentView
         HeaderFooterSlotKind slot, int pageNumber, int sectionOrdinal, int sectionRelativePageNumber, int sectionPageCount)
     {
         story.EnsureValidStructure();
+        var floating = ReferenceEquals(blocks, story.OrderedBlocks) ? PlanFooterFloatingFlow(blocks, slot, pageNumber) : null;
+        var anchorY = y;
         foreach (var block in blocks)
         {
             if (block is Table table)
             {
+                if (ReferenceEquals(table, floating?.Table)) continue;
                 y = EmitHfTable(story, table, y, width, pageNumberText, pageCount, targetFactory,
                     slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount);
                 continue;
@@ -57,6 +60,7 @@ public sealed partial class DocumentView
             var target = targetFactory?.Invoke(index);
             var formatting = ResolveParagraphFmt(paragraph);
             y += Math.Max(0, formatting.SpaceBeforePt) * PxPerPoint;
+            if (ReferenceEquals(paragraph, floating?.Anchor)) anchorY = y;
             if (paragraph.Runs.Count == 0)
                 y = EmitOrderedHeaderFooterBlank(paragraph, y, width, target, slot, false);
             else
@@ -67,6 +71,11 @@ public sealed partial class DocumentView
             }
             y += Math.Max(0, formatting.SpaceAfterPt) * PxPerPoint;
         }
+        if (floating is not null)
+            // Native table text, cell surfaces, clips and source targets share the anchor position.
+            // Floating paint does not extend the inline footer story's bottom-anchored flow.
+            _ = EmitHfTable(story, floating.Table, anchorY + floating.OffsetDip, width, pageNumberText,
+                pageCount, targetFactory, slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount);
         return y;
     }
 

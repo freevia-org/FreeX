@@ -157,6 +157,7 @@ public sealed partial class DocumentView
 
     private void ClearHeaderFooterTableLayout()
     {
+        _footerFloatingFlowStatus.Clear();
         foreach (var layout in _headerFooterCaseLayouts) layout.Dispose();
         _headerFooterCaseLayouts.Clear();
         _headerFooterCaseFallbacks.Clear();
