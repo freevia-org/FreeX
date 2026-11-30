@@ -51,6 +51,9 @@ public sealed record StoryParagraph(
     public DocumentStoryKind Kind => Address.Kind;
 }
 
+internal sealed record TextBoxStorySource(StoryParagraph HeaderFooterHost, Paragraph HostParagraph,
+    Run HostRun, Shape Shape, IReadOnlyList<DrawingGroup> GroupPath);
+
 /// <summary>
 /// Canonical walk of every paragraph outside <see cref="TextDocument.Blocks"/> that carries user
 /// text: all sections' header/footer slots, footnotes, endnotes, comments (with replies) and text
@@ -58,12 +61,18 @@ public sealed record StoryParagraph(
 /// </summary>
 public static class DocumentStories
 {
+    // Descriptor-only runtime provenance: no persistent graph fields, record-equality changes or
+    // public diagnostic properties. Unrelated body/legacy descriptors require no entry.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StoryParagraph, TextBoxStorySource>
+        TextBoxSources = new();
+
     public static IEnumerable<StoryParagraph> Enumerate(TextDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
         var seen = new HashSet<Paragraph>(ReferenceEqualityComparer.Instance);
         var textBoxHosts = new List<Paragraph>();
+        var headerHosts = new Dictionary<Paragraph, StoryParagraph>(ReferenceEqualityComparer.Instance);
         CollectBlockParagraphs(document.Blocks, textBoxHosts);
 
         var ordinal = 0;
@@ -77,11 +86,11 @@ public static class DocumentStories
                     if (!seen.Add(paragraph))
                         continue;
                     textBoxHosts.Add(paragraph);
-                    yield return new StoryParagraph(
+                    var story = new StoryParagraph(
                         new StoryParagraphAddress(DocumentStoryKind.HeaderFooter, ordinal++),
-                        paragraph,
-                        sectionIndex + 1,
-                        slot);
+                        paragraph, sectionIndex + 1, slot);
+                    if (region.HasOrderedBlocks) headerHosts[paragraph] = story;
+                    yield return story;
                 }
             }
         }
@@ -133,7 +142,7 @@ public static class DocumentStories
         {
             foreach (var run in host.Runs)
             {
-                foreach (var shape in TextShapes(run))
+                foreach (var (shape, groupPath) in TextShapes(run))
                 {
                     if (!seenShapes.Add(shape) || shape.TextParagraphs.Count == 0)
                         continue;
@@ -143,16 +152,31 @@ public static class DocumentStories
                     {
                         if (!seen.Add(paragraph))
                             continue;
-                        yield return new StoryParagraph(
+                        var story = new StoryParagraph(
                             new StoryParagraphAddress(DocumentStoryKind.TextBox, ordinal++),
-                            paragraph,
-                            boxNumber,
+                            paragraph, boxNumber,
                             TextBoxHostRun: ReferenceEquals(run.Shape, shape) ? run : null);
+                        if (headerHosts.TryGetValue(host, out var headerHost))
+                            TextBoxSources.Add(story, new(headerHost, host, run, shape, groupPath));
+                        yield return story;
                     }
                 }
             }
         }
     }
+
+    /// <summary>
+    /// Explicit runtime provenance for a text box anchored in a canonical header/footer. Null for
+    /// body, legacy and other hosts. This accessor adds no persistent document or diagnostic property.
+    /// </summary>
+    public static (StoryParagraph Story, Run AnchorRun)? GetOrderedHeaderFooterTextBoxHost(StoryParagraph story)
+    {
+        ArgumentNullException.ThrowIfNull(story);
+        return GetTextBoxSource(story) is { } box ? (box.HeaderFooterHost, box.HostRun) : null;
+    }
+
+    internal static TextBoxStorySource? GetTextBoxSource(StoryParagraph story) =>
+        TextBoxSources.TryGetValue(story, out var source) ? source : null;
 
     /// <summary>Finds the paragraph an address names, or null when the story no longer has it.</summary>
     public static StoryParagraph? Resolve(TextDocument document, StoryParagraphAddress address) =>
@@ -203,32 +227,29 @@ public static class DocumentStories
         }
     }
 
-    private static IEnumerable<Shape> TextShapes(Run run)
+    internal static IEnumerable<(Shape Shape, IReadOnlyList<DrawingGroup> Groups)> TextShapes(Run run)
     {
-        if (run.Shape is { } shape)
-            yield return shape;
+        if (run.Shape is { } shape) yield return (shape, Array.Empty<DrawingGroup>());
         if (run.DrawingGroup is { } group)
-        {
-            foreach (var child in GroupShapes(group))
+            foreach (var child in GroupShapes(group, [], new HashSet<DrawingGroup>(ReferenceEqualityComparer.Instance)))
                 yield return child;
-        }
     }
 
-    private static IEnumerable<Shape> GroupShapes(DrawingGroup group)
+    private static IEnumerable<(Shape Shape, IReadOnlyList<DrawingGroup> Groups)> GroupShapes(
+        DrawingGroup group, IReadOnlyList<DrawingGroup> parents, HashSet<DrawingGroup> active)
     {
-        foreach (var child in group.Children)
+        if (!active.Add(group)) yield break;
+        var path = Array.AsReadOnly(parents.Append(group).ToArray());
+        try
         {
-            switch (child)
+            foreach (var child in group.Children)
             {
-                case Shape shape:
-                    yield return shape;
-                    break;
-                case DrawingGroup nested:
-                    foreach (var inner in GroupShapes(nested))
-                        yield return inner;
-                    break;
+                if (child is Shape shape) yield return (shape, path);
+                else if (child is DrawingGroup nested)
+                    foreach (var shapeChild in GroupShapes(nested, path, active)) yield return shapeChild;
             }
         }
+        finally { active.Remove(group); }
     }
 }
 
