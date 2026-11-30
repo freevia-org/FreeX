@@ -60,8 +60,8 @@ public readonly record struct TimelineHitResult(TimelineHitKind Kind, DateOnly? 
 /// header: "MONTHS ▾" (or YEARS/QUARTERS/DAYS) label + chevron. <see cref="ClearFilterIconRect"/>
 /// is the clear-filter (×) slot immediately to the right of the dropdown, only present when
 /// <see cref="HasActiveFilter"/> is true. Both rects are in the same pixel space as
-/// <see cref="HeaderRect"/>. The actual granularity-change popup is not yet interactive —
-/// renderers should draw the affordances but interactivity is deferred.
+/// <see cref="HeaderRect"/>. The desktop hosts expose the granularity choices as an interactive
+/// dropdown and apply the selected level as an undoable workbook command.
 /// </para>
 /// </summary>
 public sealed record TimelineLayoutModel(

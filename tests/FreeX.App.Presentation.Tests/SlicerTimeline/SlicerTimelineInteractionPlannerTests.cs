@@ -529,9 +529,9 @@ public sealed class SlicerTimelineInteractionPlannerTests
     // ── Granularity dropdown ─────────────────────────────────────────────────────
 
     [Fact]
-    public void BuildTimelineGranularityCommand_HitsDropdownRect_ReturnsCycledLevel()
+    public void BuildGranularityOptions_ExposesEveryLevelAndMarksCurrentSelection()
     {
-        // Level=2 (Months) → cycling should yield 3 (Days).
+        // The menu keeps every level available and marks the active one.
         var timeline = new TimelineModel
         {
             Name = "OrderDate",
@@ -540,19 +540,22 @@ public sealed class SlicerTimelineInteractionPlannerTests
             EndDate = "2024-12-31",
             Level = 2, // Months
         };
-        var bounds = new LayoutRect(0, 0, 300, 100);
-        var layout = TimelineLayoutBuilder.Build(timeline, bounds, TimelineGranularity.Month);
+        var options = SlicerTimelineInteractionPlanner.BuildGranularityOptions(timeline);
 
-        layout.GranularityDropdownRect.Width.Should().BeGreaterThan(0);
-
-        var command = SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(
-            timeline, layout, layout.GranularityDropdownRect.Center);
-
-        command.Should().NotBeNull().And.BeOfType<SetTimelineGranularityCommand>();
+        options.Select(option => option.Granularity).Should().Equal(
+            TimelineGranularity.Year,
+            TimelineGranularity.Quarter,
+            TimelineGranularity.Month,
+            TimelineGranularity.Day);
+        options.Single(option => option.IsSelected).Granularity.Should().Be(TimelineGranularity.Month);
+        SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(timeline, TimelineGranularity.Day)
+            .Should().BeOfType<SetTimelineGranularityCommand>();
+        SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(timeline, TimelineGranularity.Month)
+            .Should().BeNull();
     }
 
     [Fact]
-    public void BuildTimelineGranularityCommand_PointMissesDropdownRect_ReturnsNull()
+    public void BuildGranularityOptions_NullLevelUsesResolvedMonthDefault()
     {
         var timeline = new TimelineModel
         {
@@ -560,14 +563,9 @@ public sealed class SlicerTimelineInteractionPlannerTests
             SourceFieldName = "OrderDate",
             StartDate = "2024-01-01",
             EndDate = "2024-12-31",
-            Level = 2,
         };
-        var bounds = new LayoutRect(0, 0, 300, 100);
-        var layout = TimelineLayoutBuilder.Build(timeline, bounds, TimelineGranularity.Month);
-
-        SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(
-                timeline, layout, layout.TrackRect.Center)
-            .Should().BeNull();
+        var options = SlicerTimelineInteractionPlanner.BuildGranularityOptions(timeline);
+        options.Single(option => option.IsSelected).Granularity.Should().Be(TimelineGranularity.Month);
     }
 
     // ── SetTimelineGranularityCommand.CycleLevel ──────────────────────────────

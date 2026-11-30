@@ -488,7 +488,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         SheetGrid.NativeSlicerClearFilterRequested += OnNativeSlicerClearFilterRequested;
         SheetGrid.NativeSlicerTileToggleRequested += OnNativeSlicerTileToggleRequested;
         SheetGrid.NativeTimelineClearFilterRequested += OnNativeTimelineClearFilterRequested;
-        SheetGrid.NativeTimelineGranularityToggleRequested += OnNativeTimelineGranularityToggleRequested;
+        SheetGrid.NativeTimelineGranularityDropdownRequested += OnNativeTimelineGranularityDropdownRequested;
         SheetGrid.NativeTimelineRangeRequested += OnNativeTimelineRangeRequested;
         WireFormControlEvents();
         DependencyPropertyDescriptor.FromProperty(

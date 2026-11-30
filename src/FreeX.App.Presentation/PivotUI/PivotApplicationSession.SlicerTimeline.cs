@@ -107,18 +107,14 @@ public sealed partial class PivotApplicationSession
     public PivotApplicationPlan? PlanClearTimeline(string timelineName) =>
         PlanTimelineRange(timelineName, null, null);
 
-    public PivotApplicationPlan? PlanCycleTimelineGranularity(string timelineName)
+    public PivotApplicationPlan? PlanSetTimelineGranularity(string timelineName, TimelineGranularity granularity)
     {
         var timeline = FindTimeline(timelineName);
         if (timeline is null)
             return null;
 
-        return PlanMutation(
-            target: null,
-            new SetTimelineGranularityCommand(
-                timeline.Name,
-                SetTimelineGranularityCommand.CycleLevel(timeline.Level)),
-            timeline.Name);
+        var command = SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(timeline, granularity);
+        return command is null ? null : PlanMutation(target: null, command, timeline.Name);
     }
 
     public PivotApplicationPlan? PlanSlicerPointer(
@@ -152,7 +148,6 @@ public sealed partial class PivotApplicationSession
         ArgumentNullException.ThrowIfNull(layout);
         var command = (IWorkbookCommand?)
             SlicerTimelineInteractionPlanner.BuildTimelineClearFilterCommand(timeline, layout, point) ??
-            (IWorkbookCommand?)SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(timeline, layout, point) ??
             SlicerTimelineInteractionPlanner.BuildTimelineRangeCommand(timeline, layout, point);
         return command is null
             ? null

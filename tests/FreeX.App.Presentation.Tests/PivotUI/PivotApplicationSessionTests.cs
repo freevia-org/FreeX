@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FreeX.App.Presentation.PivotUI;
+using FreeX.App.Presentation.SlicerTimeline;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -353,7 +354,7 @@ public sealed class PivotApplicationSessionTests
             timeline,
             " 2026-01-01 ",
             " ");
-        var granularityPlan = fixture.Session.PlanCycleTimelineGranularity("date timeline");
+        var granularityPlan = fixture.Session.PlanSetTimelineGranularity("date timeline", TimelineGranularity.Day);
 
         var rangeCommand = rangePlan.Command.Should().BeOfType<SetTimelineRangeCommand>().Which;
         rangeCommand.SelectedStartDate.Should().Be("2026-01-01");

@@ -374,8 +374,8 @@ public sealed class SetTimelineRangeCommand : IWorkbookCommand
 }
 
 /// <summary>
-/// Cycles the timeline's display granularity level (Years → Quarters → Months → Days → Years) by
-/// updating the OOXML <c>level</c> attribute on the <see cref="TimelineModel"/>. The pivot table
+/// Sets the timeline's display granularity level by updating the OOXML <c>level</c> attribute on
+/// the <see cref="TimelineModel"/>. The pivot table
 /// filter is NOT changed — only the display bucket changes (matching Excel's behaviour when you
 /// click the granularity dropdown and pick a level). Undoable via <see cref="Revert"/>.
 /// </summary>
@@ -398,7 +398,7 @@ public sealed class SetTimelineGranularityCommand : IWorkbookCommand
 
     public string Label => "Set Timeline Granularity";
 
-    /// <summary>Cycles a current OOXML level (0–3, or null→2 for Month) to the next level in the ring.</summary>
+    /// <summary>Returns the next OOXML level (0–3), retaining the older cycle helper for callers that need it.</summary>
     public static int CycleLevel(int? currentLevel)
     {
         var current = Math.Clamp(currentLevel ?? 2, 0, MaxLevel);

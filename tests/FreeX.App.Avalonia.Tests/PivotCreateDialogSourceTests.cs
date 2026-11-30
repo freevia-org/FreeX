@@ -5,6 +5,17 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class PivotCreateDialogSourceTests
 {
     [Fact]
+    public void TimelineGranularityDropdown_OpensExplicitOptionsAndUsesSharedCommands()
+    {
+        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.SlicerTimeline.cs"));
+
+        source.Should().Contain("BuildGranularityOptions(timeline)");
+        source.Should().Contain("granularityMenu.Open(granularityButton)");
+        source.Should().Contain("PlanSetTimelineGranularity(timeline.Name, granularity)");
+        source.Should().NotContain("PlanCycleTimelineGranularity");
+    }
+
+    [Fact]
     public void InsertPivotTableDialog_UsesPresentationPlanner()
     {
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.PivotCreate.cs"));

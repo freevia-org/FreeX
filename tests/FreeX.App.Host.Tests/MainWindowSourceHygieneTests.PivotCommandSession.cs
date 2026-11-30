@@ -5,6 +5,17 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class MainWindowSourceHygieneTests
 {
     [Fact]
+    public void NativeTimelineGranularityDropdown_OffersExplicitUndoableChoices()
+    {
+        var source = DialogSourceTestSupport.ReadHostSources("MainWindow.PivotSlicerTimeline.cs");
+
+        source.Should().Contain("BuildGranularityOptions(timeline)");
+        source.Should().Contain("PlanSetTimelineGranularity(timelineName, granularity)");
+        source.Should().Contain("menu.IsOpen = true");
+        source.Should().NotContain("PlanCycleTimelineGranularity");
+    }
+
+    [Fact]
     public void PivotEditorsAndSlicerTimelineAdapters_DoNotConstructPortableCommands()
     {
         var source = DialogSourceTestSupport.ReadHostSources(

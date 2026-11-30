@@ -2119,7 +2119,7 @@ public partial class GridView
                 if (layout.GranularityDropdownRect.Width > 0 &&
                     ContainsLayoutPoint(layout.GranularityDropdownRect, hitPoint))
                 {
-                    NativeTimelineGranularityToggleRequested?.Invoke(timeline.Name);
+                    NativeTimelineGranularityDropdownRequested?.Invoke(timeline.Name);
                     return true;
                 }
 

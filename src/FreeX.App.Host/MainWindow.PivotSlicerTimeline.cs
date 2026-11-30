@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using FreeX.App.Presentation.SlicerTimeline;
 using FreeX.Core.Model;
@@ -119,11 +120,39 @@ public partial class MainWindow
         ApplySlicerTimelinePlan(PivotApplication.PlanClearTimeline(timelineName), "Timeline");
     }
 
-    private void OnNativeTimelineGranularityToggleRequested(string timelineName)
+    private void OnNativeTimelineGranularityDropdownRequested(string timelineName)
     {
-        ApplySlicerTimelinePlan(
-            PivotApplication.PlanCycleTimelineGranularity(timelineName),
-            "Timeline");
+        var timeline = _workbook.Timelines.FirstOrDefault(item =>
+            string.Equals(item.Name, timelineName, StringComparison.OrdinalIgnoreCase));
+        if (timeline is null)
+            return;
+
+        var menu = new ContextMenu
+        {
+            PlacementTarget = SheetGrid,
+            Placement = PlacementMode.RelativePoint,
+        };
+        foreach (var option in SlicerTimelineInteractionPlanner.BuildGranularityOptions(timeline))
+        {
+            var item = new MenuItem
+            {
+                Header = option.Label,
+                IsCheckable = true,
+                IsChecked = option.IsSelected,
+                IsEnabled = !option.IsSelected,
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(item, $"TimelineGranularity_{option.Level}");
+            var granularity = option.Granularity;
+            item.Click += (_, _) => ApplySlicerTimelinePlan(
+                PivotApplication.PlanSetTimelineGranularity(timelineName, granularity),
+                "Timeline");
+            menu.Items.Add(item);
+        }
+
+        var position = Mouse.GetPosition(SheetGrid);
+        menu.HorizontalOffset = position.X;
+        menu.VerticalOffset = position.Y;
+        menu.IsOpen = true;
     }
 
     private void OnNativeTimelineRangeRequested(string timelineName, string? startDate, string? endDate)

@@ -6,6 +6,12 @@ using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.SlicerTimeline;
 
+public readonly record struct TimelineGranularityOption(
+    TimelineGranularity Granularity,
+    int Level,
+    string Label,
+    bool IsSelected);
+
 /// <summary>
 /// Pure, UI-free glue that turns a pointer hit on a laid-out slicer or timeline into the matching
 /// Core.Commands mutation. No renderer types: the shell supplies the portable layout model plus the
@@ -131,25 +137,39 @@ public static class SlicerTimelineInteractionPlanner
 
     // ── Granularity dropdown ─────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Builds a <see cref="SetTimelineGranularityCommand"/> that cycles the timeline's display
-    /// granularity one step (Years → Quarters → Months → Days → Years), or <c>null</c> when the
-    /// point does not hit <see cref="TimelineLayoutModel.GranularityDropdownRect"/>.
-    /// A simple cycle-on-click is used: no popup is opened.
-    /// </summary>
-    public static SetTimelineGranularityCommand? BuildTimelineGranularityCommand(
-        TimelineModel timeline,
-        TimelineLayoutModel layout,
-        LayoutPoint point)
+    /// <summary>Returns the four explicit granularity choices shown by the timeline dropdown.</summary>
+    public static IReadOnlyList<TimelineGranularityOption> BuildGranularityOptions(TimelineModel timeline)
     {
         ArgumentNullException.ThrowIfNull(timeline);
-        ArgumentNullException.ThrowIfNull(layout);
 
-        if (!Contains(layout.GranularityDropdownRect, point))
+        var current = SlicerTimelineGranularity.Resolve(timeline);
+        return
+        [
+            new(TimelineGranularity.Year, 0, "Years", current == TimelineGranularity.Year),
+            new(TimelineGranularity.Quarter, 1, "Quarters", current == TimelineGranularity.Quarter),
+            new(TimelineGranularity.Month, 2, "Months", current == TimelineGranularity.Month),
+            new(TimelineGranularity.Day, 3, "Days", current == TimelineGranularity.Day),
+        ];
+    }
+
+    /// <summary>Builds a command for the exact granularity selected in the dropdown.</summary>
+    public static SetTimelineGranularityCommand? BuildTimelineGranularityCommand(
+        TimelineModel timeline,
+        TimelineGranularity granularity)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+        if (SlicerTimelineGranularity.Resolve(timeline) == granularity)
             return null;
 
-        var nextLevel = SetTimelineGranularityCommand.CycleLevel(timeline.Level);
-        return new SetTimelineGranularityCommand(timeline.Name, nextLevel);
+        var level = granularity switch
+        {
+            TimelineGranularity.Year => 0,
+            TimelineGranularity.Quarter => 1,
+            TimelineGranularity.Month => 2,
+            TimelineGranularity.Day => 3,
+            _ => throw new ArgumentOutOfRangeException(nameof(granularity), granularity, null),
+        };
+        return new SetTimelineGranularityCommand(timeline.Name, level);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────────

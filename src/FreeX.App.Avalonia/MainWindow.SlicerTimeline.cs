@@ -11,6 +11,7 @@ using FreeX.App.Presentation.Rendering;
 using FreeX.App.Presentation.SlicerTimeline;
 using FreeX.Core.Model;
 
+using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
 
 namespace FreeX.App.Avalonia;
@@ -223,23 +224,52 @@ public sealed partial class MainWindow
             Margin = new Thickness(layout.DateLabelRect.Left * zoomFactor, layout.DateLabelRect.Top * zoomFactor, 0, 0),
         });
 
-        // Granularity dropdown label ("MONTHS ▾" etc.) — the pointer route below cycles the
-        // shared timeline granularity command, matching the WPF/native timeline behavior.
+        // Make the level indicator an actual dropdown, so a user can choose a granularity directly
+        // instead of having to cycle through the other three levels.
         if (layout.GranularityDropdownRect.Width > 0)
         {
-            canvas.Children.Add(new TextBlock
+            var granularityMenu = new ContextMenu();
+            foreach (var option in SlicerTimelineInteractionPlanner.BuildGranularityOptions(timeline))
             {
-                Text = layout.GranularityLabel,
-                FontSize = Math.Max(1, 7.5 * zoomFactor),
-                Foreground = Brushes.White,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                var menuItem = new MenuItem { Header = option.Label, IsEnabled = !option.IsSelected };
+                if (option.IsSelected)
+                    menuItem.Icon = new TextBlock { Text = "✓" };
+
+                var granularity = option.Granularity;
+                menuItem.Click += (_, _) =>
+                {
+                    if (PivotApplication.PlanSetTimelineGranularity(timeline.Name, granularity) is { } plan)
+                        CommitFilterPlan(plan, $"Timeline: {layout.Caption}");
+                };
+                granularityMenu.Items.Add(menuItem);
+            }
+            AvaloniaContextMenuChrome.Apply(granularityMenu);
+
+            var granularityButton = new Button
+            {
+                Content = new TextBlock
+                {
+                    Text = layout.GranularityLabel,
+                    FontSize = Math.Max(1, 7.5 * zoomFactor),
+                    Foreground = Brushes.White,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextAlignment = TextAlignment.Right,
+                },
                 Width = Math.Max(1, layout.GranularityDropdownRect.Width * zoomFactor),
                 Height = Math.Max(1, layout.GranularityDropdownRect.Height * zoomFactor),
-                Margin = new Thickness(layout.GranularityDropdownRect.Left * zoomFactor, layout.GranularityDropdownRect.Top * zoomFactor, 0, 0),
-                VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                TextAlignment = TextAlignment.Right,
-                IsHitTestVisible = false,
-            });
+                Padding = new Thickness(0),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = AvaloniaHorizontalAlignment.Right,
+                VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
+                ContextMenu = granularityMenu,
+            };
+            AutomationProperties.SetName(granularityButton, layout.GranularityLabel);
+            AutomationProperties.SetAutomationId(granularityButton, $"TimelineGranularityDropdown_{timeline.Name}");
+            granularityButton.Click += (_, _) => granularityMenu.Open(granularityButton);
+            Canvas.SetLeft(granularityButton, layout.GranularityDropdownRect.Left * zoomFactor);
+            Canvas.SetTop(granularityButton, layout.GranularityDropdownRect.Top * zoomFactor);
+            canvas.Children.Add(granularityButton);
         }
 
         // Clear-filter (×) icon — shown when a date range filter is active.
@@ -268,7 +298,13 @@ public sealed partial class MainWindow
         canvas.PointerPressed += (_, args) =>
         {
             var point = args.GetCurrentPoint(canvas).Position;
-            HandleTimelinePointer(timeline, layout, new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor));
+            var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
+            var dropdown = layout.GranularityDropdownRect;
+            if (layoutPoint.X >= dropdown.Left && layoutPoint.X <= dropdown.Right &&
+                layoutPoint.Y >= dropdown.Top && layoutPoint.Y <= dropdown.Bottom)
+                return;
+
+            HandleTimelinePointer(timeline, layout, layoutPoint);
             args.Handled = true;
         };
 

@@ -219,9 +219,9 @@ public partial class GridView
 
     /// <summary>
     /// Fired when the user clicks the granularity dropdown on a native timeline header — carry the
-    /// timeline name. The host cycles the granularity level and commits the command.
+    /// timeline name. The host opens the explicit granularity choices.
     /// </summary>
-    public event Action<string>? NativeTimelineGranularityToggleRequested;
+    public event Action<string>? NativeTimelineGranularityDropdownRequested;
 
     /// <summary>
     /// Fired when the user clicks the track or a drag handle on a native timeline — carry the
