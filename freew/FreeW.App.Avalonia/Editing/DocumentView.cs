@@ -3578,14 +3578,16 @@ public sealed partial class DocumentView : Control
                     ParseColor(decorationPlan.BackgroundColorHex)));
             }
 
-            pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfText(
-                Math.Max(0, xPt),
-                yPt,
-                fontSizePt,
-                face,
-                color,
-                runText.ToString(),
-                runFmt.FontFamily));
+            // A tab owns an advance/decorated span, not a printable font glyph.
+            if (runText.Length != 1 || runText[0] != '\t')
+                pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfText(
+                    Math.Max(0, xPt),
+                    yPt,
+                    fontSizePt,
+                    face,
+                    color,
+                    runText.ToString(),
+                    runFmt.FontFamily));
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -3729,6 +3731,10 @@ public sealed partial class DocumentView : Control
                 && Math.Abs(g.Y - runY) < 0.5
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
                 && Nullable.Equals(g.Link, runLink)
+                // PdfText has no authored-advance payload. Tracked characters therefore retain
+                // individual origins; tabs retain their nonprinting span and the following stop.
+                && pdfFmt.CharacterSpacingPt == 0
+                && g.Ch != '\t' && runText[^1] != '\t'
                 && g.X >= runStartX
                 // A shared baseline does not imply a shared text region. Columns, cells and
                 // justified gaps must retain their own origin instead of being concatenated.
