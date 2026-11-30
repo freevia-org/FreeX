@@ -283,15 +283,19 @@ public static class DocxSnapshotCodec
                 foreach (var entry in source.Entries)
                 {
                     if (removeMarker && entry.FullName == MarkerPart) continue;
-                    using var target = destination.CreateEntry(entry.FullName).Open();
                     if (removeMarker && entry.FullName == "[Content_Types].xml")
                     {
                         var xml = OpcXml.LoadXmlOrNull(source, entry.FullName)!;
                         xml.Root!.Elements(ContentTypes + "Override").Where(element =>
                             string.Equals((string?)element.Attribute("PartName"), "/" + MarkerPart, StringComparison.OrdinalIgnoreCase)).Remove();
-                        xml.Save(target, SaveOptions.DisableFormatting);
+                        OpcXml.WriteXmlEntry(destination, entry.FullName, xml);
                     }
-                    else { using var input = entry.Open(); input.CopyTo(target); }
+                    else
+                    {
+                        using var target = destination.CreateEntry(entry.FullName).Open();
+                        using var input = entry.Open();
+                        input.CopyTo(target);
+                    }
                 }
             output.Position = 0;
             return output;
@@ -300,11 +304,7 @@ public static class DocxSnapshotCodec
     }
 
     private static void ReplaceXml(ZipArchive zip, string name, XDocument xml)
-    {
-        zip.GetEntry(name)?.Delete();
-        using var stream = zip.CreateEntry(name).Open();
-        xml.Save(stream, SaveOptions.DisableFormatting);
-    }
+        => OpcXml.ReplaceXmlEntry(zip, name, xml);
 
     private static InvalidDataException Invalid(string message) => new(message);
 
