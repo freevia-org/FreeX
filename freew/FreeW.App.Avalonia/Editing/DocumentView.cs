@@ -632,6 +632,7 @@ public sealed partial class DocumentView : Control
         _bodyCaretAffinity = null;
         _pendingBodyHitAffinity = null;
         _clipboardModelGeneration++;
+        _pendingRunFmt = null;
         _editingSession.LoadDocument(document);
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
