@@ -13,6 +13,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "ToolScriptSupport.ps1")
+. (Join-Path $PSScriptRoot "PhysicalValidationScriptSupport.ps1")
 $resolvedOutput = [IO.Path]::GetFullPath((Join-Path $repoRoot $OutputDir))
 $sessionMetadata = Join-Path $resolvedOutput "session.json"
 $fixturePath = Join-Path $resolvedOutput "freex-wave93-textbox-fixture.xlsx"
@@ -23,19 +25,12 @@ $runnerPath = Join-Path $repoRoot "tools/Run-LinuxInteractiveDocker.ps1"
 New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
 & (Join-Path $repoRoot "tools/LinuxInteractiveDocker/New-FreeXWave93TextBoxFixture.ps1") -OutputPath $fixturePath
 
-$startArguments = @{
-    Action = "Start"; App = "FreeX"; Host = "Validation"; Port = $Port; Width = $Width; Height = $Height; Dpi = $Dpi
-    MemoryLimit = $MemoryLimit; OutputDir = $resolvedOutput; SessionMetadataPath = $sessionMetadata
-    DocumentPath = $fixturePath
-    AppEnvironment = @("FREEX_TEXTBOX_INLINE_PHYSICAL_RESULT=/work/freex-textbox-inline-physical.json")
-}
-if ($SkipPublish) { $startArguments.SkipPublish = $true }
-if ($SkipImageBuild) { $startArguments.SkipImageBuild = $true }
-if ($Replace) { $startArguments.Replace = $true }
-
-$container = $null
+$started = $false
 try {
-    & $runnerPath @startArguments
+    $started = $true
+    Start-PhysicalValidationRunnerSession -RunnerPath $runnerPath -RepoRoot $repoRoot -App FreeX -Port $Port -Width $Width -Height $Height -Dpi $Dpi -MemoryLimit $MemoryLimit -OutputDir $resolvedOutput -DocumentPath $fixturePath `
+        -ExtraArguments @("-Host", "Validation", "-SessionMetadataPath", $sessionMetadata, "-AppEnvironment", "FREEX_TEXTBOX_INLINE_PHYSICAL_RESULT=/work/freex-textbox-inline-physical.json") `
+        -SkipPublish:$SkipPublish -SkipImageBuild:$SkipImageBuild -Replace:$Replace -OutputToHost
     $session = Get-Content -LiteralPath $sessionMetadata -Raw | ConvertFrom-Json
     $container = [string]$session.containerName
     & docker cp $probePath "${container}:/work/freex-textbox-inline-edit-physical.sh"
@@ -70,7 +65,6 @@ try {
     Write-Host "Artifacts: $resolvedOutput"
 }
 finally {
-    if ($null -ne $container) {
-        & $runnerPath -Action Stop -App FreeX -Host Validation -Port $Port -OutputDir $resolvedOutput
-    }
+    Stop-PhysicalValidationRunnerSessionSafely -RunnerPath $runnerPath -RepoRoot $repoRoot -App FreeX -Port $Port -OutputDir $resolvedOutput -Started $started `
+        -WarningPrefix "Could not stop the harness-owned FreeX container"
 }

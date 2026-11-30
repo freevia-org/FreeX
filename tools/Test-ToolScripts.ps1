@@ -518,9 +518,7 @@ function Assert-ToolSourceCentralization {
     }
 
     # Source-centralization guard: these runners own no inline Start/Stop skeleton; they must go through the
-    # shared runner-session helpers. Run-FreeWReadAloudPauseValidation.ps1 is the only validation runner
-    # that keeps its own lifecycle (no -ExecutionPolicy Bypass, no publish/replace switches, and
-    # -FailureMessage text on both calls).
+    # shared runner-session helpers.
     $runnerLifecycleScripts = [ordered]@{
         "Run-FamilyLinuxInteractionValidation.ps1" = "VisualEvidenceScriptSupport.ps1"
         "Run-FreePAccessibilityValidation.ps1" = "VisualEvidenceScriptSupport.ps1"
@@ -537,6 +535,9 @@ function Assert-ToolSourceCentralization {
         "Run-FreeWFieldShortcutValidation.ps1" = "ToolScriptSupport.ps1"
         "Run-FreeWForegroundPrintValidation.ps1" = "VisualEvidenceScriptSupport.ps1"
         "Run-FreeWTablePaginationValidation.ps1" = "ToolScriptSupport.ps1"
+        "Run-FreeWTablePropertiesX11Validation.ps1" = "ToolScriptSupport.ps1"
+        "Run-FreeWReadAloudPauseValidation.ps1" = "ToolScriptSupport.ps1"
+        "Run-FreeXTextBoxInlineEditPhysicalLinuxValidation.ps1" = "ToolScriptSupport.ps1"
     }
     foreach ($lifecycleEntry in $runnerLifecycleScripts.GetEnumerator()) {
         $runner = Get-Content -LiteralPath (Join-Path $ToolRoot $lifecycleEntry.Key) -Raw
@@ -552,7 +553,7 @@ function Assert-ToolSourceCentralization {
         }
     }
     foreach ($validationRunner in Get-ChildItem -LiteralPath $ToolRoot -Filter "Run-*Validation.ps1" -File) {
-        if ($validationRunner.Name -eq "Run-FreeWReadAloudPauseValidation.ps1" -or $runnerLifecycleScripts.Contains($validationRunner.Name)) {
+        if ($runnerLifecycleScripts.Contains($validationRunner.Name)) {
             continue
         }
         if ((Get-Content -LiteralPath $validationRunner.FullName -Raw) -match '"-Action",\s*"(Start|Stop)"') {
