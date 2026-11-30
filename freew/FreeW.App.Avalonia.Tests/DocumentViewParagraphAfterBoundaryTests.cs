@@ -36,7 +36,7 @@ public sealed class DocumentViewParagraphAfterBoundaryTests
         next.Y.Should().BeApproximately(columns == 1
             ? view.RenderedPageOriginForTest(1).Y + 36 * Scale : first.Y, .001,
             "paragraph-after belongs to the completed slot, rather than leading the following slot");
-        if (columns == 2) next.X.Should().BeApproximately(view.LayoutColumnBand(1).X, .001);
+        if (columns == 2) next.X.Should().BeApproximately(view.LayoutColumnBand(1).Left, .001);
     });
 
     [Theory]
