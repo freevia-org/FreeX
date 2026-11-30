@@ -65,6 +65,8 @@ public static class DocxSnapshotCodec
                     ? new SnapshotStoryProfile(SnapshotStoryContract.SourceOnlyOpaque, source.Constraints)
                     : new SnapshotStoryProfile(story.HasOrderedBlocks ? SnapshotStoryContract.Ordered : SnapshotStoryContract.Legacy,
                         HeaderFooterSourceConstraints.None);
+                if ((profile.Constraints & ~KnownConstraints) != 0)
+                    throw Invalid("Unsupported snapshot story constraints.");
                 if (profiles.TryGetValue(part, out var existing) && existing != profile)
                     throw Invalid("Conflicting story contracts reference the same part.");
                 profiles[part] = profile;
@@ -227,6 +229,7 @@ public static class DocxSnapshotCodec
 
     private static string PackageDigest(ZipArchive zip, IReadOnlyDictionary<string, SnapshotStoryProfile> profiles)
     {
+        // Bind metadata to the package and contracts for consistency, not authenticity.
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[81920];
         hash.AppendData(Encoding.UTF8.GetBytes("FreeW snapshot v1\0"));

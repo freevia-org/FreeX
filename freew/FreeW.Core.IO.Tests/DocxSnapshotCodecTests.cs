@@ -205,6 +205,20 @@ public sealed class DocxSnapshotCodecTests
     }
 
     [Fact]
+    public void UnsupportedSourceConstraintFlagsCannotProduceAnUnreadableSnapshot()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Header = Opaque(document, "unsupported-constraint", true, (HeaderFooterSourceConstraints)8);
+        using var target = new MemoryStream();
+        target.Write([1, 2, 3]);
+
+        var save = () => DocxSnapshotCodec.FileAdapter.Save(document, target);
+
+        save.Should().Throw<InvalidDataException>();
+        target.ToArray().Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
     public void SourceConformanceCopiesWithoutBecomingUnsupportedContentOrChangingExplicitWriters()
     {
         var source = TextDocument.CreateEmpty();
@@ -225,14 +239,15 @@ public sealed class DocxSnapshotCodecTests
     }
 
     private static HeaderFooter Ordered(string text) => HeaderFooter.FromOrderedBlocks([new Paragraph(text)]);
-    private static HeaderFooter Opaque(TextDocument document, string name, bool isHeader)
+    private static HeaderFooter Opaque(TextDocument document, string name, bool isHeader,
+        HeaderFooterSourceConstraints constraints = HeaderFooterSourceConstraints.None)
     {
         var part = new PreservedPart("/word/stories/" + name + ".xml",
             Encoding.UTF8.GetBytes(new XElement(W + (isHeader ? "hdr" : "ftr"),
                 new XElement(W + "p", new XElement(W + "r", new XElement(W + "t", "supported source-only")))).ToString()),
             "application/vnd.openxmlformats-officedocument.wordprocessingml." + (isHeader ? "header" : "footer") + "+xml");
         document.Preserved.Parts.Add(part);
-        return HeaderFooter.FromPreservedSource(new HeaderFooterOriginalSource(part.PartName, "CallerOwnedSource", [part], isHeader: isHeader));
+        return HeaderFooter.FromPreservedSource(new HeaderFooterOriginalSource(part.PartName, "CallerOwnedSource", [part], constraints, isHeader: isHeader));
     }
     private static void AssertLegacy(HeaderFooter? story, string text)
     {
