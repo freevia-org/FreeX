@@ -105,24 +105,17 @@ public sealed class AtomicLineSetStoreTests
     [Fact]
     public void PhysicalFileSystem_RoundTripsUtf8WithoutBomAndLeavesNoTemporaryFile()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"FreeX.AtomicLineSetStore.{Guid.NewGuid():N}");
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeX.AtomicLineSetStore.");
+        var root = temporaryDirectory.Path;
         var path = Path.Combine(root, "nested", "customdictionary.lex");
-        try
-        {
-            var first = new AtomicLineSetStore(path);
-            first.TrySave(["caf\u00E9", "na\u00EFve"]).Should().BeTrue();
+        var first = new AtomicLineSetStore(path);
+        first.TrySave(["caf\u00E9", "na\u00EFve"]).Should().BeTrue();
 
-            new AtomicLineSetStore(path).Load().Should().Equal("caf\u00E9", "na\u00EFve");
-            var bytes = File.ReadAllBytes(path);
-            (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-                .Should().BeFalse();
-            Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Should().BeEmpty();
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
+        new AtomicLineSetStore(path).Load().Should().Equal("caf\u00E9", "na\u00EFve");
+        var bytes = File.ReadAllBytes(path);
+        (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            .Should().BeFalse();
+        Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Should().BeEmpty();
     }
 
     private static IEnumerable<string> FailingLines()

@@ -71,31 +71,25 @@ public sealed class R120_RecoveryStaleOriginalSkipTests
     [Fact]
     public void Filter_DropsCandidateWhoseOriginalWasSavedAfterTheSnapshot()
     {
-        var tempDir = CreateTempRecoveryDirectory();
-        try
-        {
-            var store = new AutosaveSnapshotStore(tempDir);
-            var originalPath = Path.Combine(tempDir, "Book1.fxl");
-            File.WriteAllText(originalPath, "newer-manual-save");
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeX.R120.Recovery.");
+        var tempDir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(tempDir);
+        var originalPath = Path.Combine(tempDir, "Book1.fxl");
+        File.WriteAllText(originalPath, "newer-manual-save");
 
-            var snapshotTimeUtc = DateTimeOffset.UtcNow.AddMinutes(-10);
-            // The on-disk original was saved AFTER the crash snapshot was taken.
-            File.SetLastWriteTimeUtc(originalPath, snapshotTimeUtc.AddMinutes(5).UtcDateTime);
+        var snapshotTimeUtc = DateTimeOffset.UtcNow.AddMinutes(-10);
+        // The on-disk original was saved AFTER the crash snapshot was taken.
+        File.SetLastWriteTimeUtc(originalPath, snapshotTimeUtc.AddMinutes(5).UtcDateTime);
 
-            var stale = WriteCandidate(store, "recovery-120-1-w0", originalPath, "Book1", snapshotTimeUtc);
+        var stale = WriteCandidate(store, "recovery-120-1-w0", originalPath, "Book1", snapshotTimeUtc);
 
-            var filtered = InvokeFilter([stale]);
+        var filtered = InvokeFilter([stale]);
 
-            filtered.Should().BeEmpty(
-                "the on-disk original is newer than the crash snapshot, so recovering it would clobber the newer manual save");
-            File.Exists(stale.SnapshotPath).Should().BeFalse(
-                "a superseded candidate is deleted, not left to be silently re-checked (and re-skipped) forever");
-            File.Exists(stale.SidecarPath).Should().BeFalse();
-        }
-        finally
-        {
-            TryDeleteDirectory(tempDir);
-        }
+        filtered.Should().BeEmpty(
+            "the on-disk original is newer than the crash snapshot, so recovering it would clobber the newer manual save");
+        File.Exists(stale.SnapshotPath).Should().BeFalse(
+            "a superseded candidate is deleted, not left to be silently re-checked (and re-skipped) forever");
+        File.Exists(stale.SidecarPath).Should().BeFalse();
     }
 
     /// <summary>
@@ -106,31 +100,25 @@ public sealed class R120_RecoveryStaleOriginalSkipTests
     [Fact]
     public void Filter_KeepsCandidatesThatAreNotSupersededByANewerOriginal()
     {
-        var tempDir = CreateTempRecoveryDirectory();
-        try
-        {
-            var store = new AutosaveSnapshotStore(tempDir);
-            var now = DateTimeOffset.UtcNow;
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeX.R120.Recovery.");
+        var tempDir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(tempDir);
+        var now = DateTimeOffset.UtcNow;
 
-            var olderOriginalPath = Path.Combine(tempDir, "Book2.fxl");
-            File.WriteAllText(olderOriginalPath, "stale-on-disk-copy");
-            File.SetLastWriteTimeUtc(olderOriginalPath, now.AddMinutes(-30).UtcDateTime);
-            var okCandidate = WriteCandidate(store, "recovery-120-2-w0", olderOriginalPath, "Book2", now);
+        var olderOriginalPath = Path.Combine(tempDir, "Book2.fxl");
+        File.WriteAllText(olderOriginalPath, "stale-on-disk-copy");
+        File.SetLastWriteTimeUtc(olderOriginalPath, now.AddMinutes(-30).UtcDateTime);
+        var okCandidate = WriteCandidate(store, "recovery-120-2-w0", olderOriginalPath, "Book2", now);
 
-            var missingOriginalPath = Path.Combine(tempDir, "DoesNotExist.fxl");
-            var missingOriginalCandidate = WriteCandidate(store, "recovery-120-2-w1", missingOriginalPath, "Book3", now);
+        var missingOriginalPath = Path.Combine(tempDir, "DoesNotExist.fxl");
+        var missingOriginalCandidate = WriteCandidate(store, "recovery-120-2-w1", missingOriginalPath, "Book3", now);
 
-            var filtered = InvokeFilter([okCandidate, missingOriginalCandidate]);
+        var filtered = InvokeFilter([okCandidate, missingOriginalCandidate]);
 
-            filtered.Should().HaveCount(2,
-                "neither a snapshot newer than its on-disk original nor a candidate with no original on disk is superseded");
-            File.Exists(okCandidate.SnapshotPath).Should().BeTrue();
-            File.Exists(missingOriginalCandidate.SnapshotPath).Should().BeTrue();
-        }
-        finally
-        {
-            TryDeleteDirectory(tempDir);
-        }
+        filtered.Should().HaveCount(2,
+            "neither a snapshot newer than its on-disk original nor a candidate with no original on disk is superseded");
+        File.Exists(okCandidate.SnapshotPath).Should().BeTrue();
+        File.Exists(missingOriginalCandidate.SnapshotPath).Should().BeTrue();
     }
 
     /// <summary>
@@ -143,7 +131,8 @@ public sealed class R120_RecoveryStaleOriginalSkipTests
     {
         await Session.Dispatch(async () =>
         {
-            var tempDir = CreateTempRecoveryDirectory();
+            using var temporaryDirectory = new TestTemporaryDirectory("FreeX.R120.Recovery.");
+            var tempDir = temporaryDirectory.Path;
             var mainWindow = new MainWindow([]);
             try
             {
@@ -185,8 +174,7 @@ public sealed class R120_RecoveryStaleOriginalSkipTests
             {
                 mainWindow.AllowCloseWithoutDirtyPromptForParityCapture();
                 mainWindow.Close();
-                TryDeleteDirectory(tempDir);
-            }
+                }
 
             return true;
         }, CancellationToken.None);
@@ -201,17 +189,5 @@ public sealed class R120_RecoveryStaleOriginalSkipTests
     {
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-    }
-
-    private static string CreateTempRecoveryDirectory()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "FreeX.R120.Recovery." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
-    private static void TryDeleteDirectory(string dir)
-    {
-        try { Directory.Delete(dir, recursive: true); } catch { /* best-effort cleanup */ }
     }
 }

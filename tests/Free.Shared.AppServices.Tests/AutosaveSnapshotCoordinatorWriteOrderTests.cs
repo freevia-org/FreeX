@@ -40,55 +40,49 @@ public sealed class AutosaveSnapshotCoordinatorWriteOrderTests
     [Fact]
     public void TryWriteSnapshot_WhenContentWriteThrows_SidecarStaysMatchedToOldContent()
     {
-        var root = CreateTemporaryDirectory();
-        try
-        {
-            var store = new AutosaveSnapshotStore(root);
-            using var coordinator = new AutosaveSnapshotCoordinator(store, "w0");
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeXAutosaveCoordinatorTests_");
+        var root = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(root);
+        using var coordinator = new AutosaveSnapshotCoordinator(store, "w0");
 
-            // Tick 1: succeeds, produces a matched (snapshot, sidecar) pair.
-            var source = new ThrowsOnDemandSource("{\"gen\":5}") { DirtyGeneration = 5 };
-            coordinator.Snapshot(source);
+        // Tick 1: succeeds, produces a matched (snapshot, sidecar) pair.
+        var source = new ThrowsOnDemandSource("{\"gen\":5}") { DirtyGeneration = 5 };
+        coordinator.Snapshot(source);
 
-            var snapshotPath = store.GetSnapshotPath("w0");
-            var sidecarPath = store.GetSidecarPath("w0");
-            File.Exists(snapshotPath).Should().BeTrue();
-            File.Exists(sidecarPath).Should().BeTrue();
+        var snapshotPath = store.GetSnapshotPath("w0");
+        var sidecarPath = store.GetSidecarPath("w0");
+        File.Exists(snapshotPath).Should().BeTrue();
+        File.Exists(sidecarPath).Should().BeTrue();
 
-            var contentAfterFirstTick = File.ReadAllText(snapshotPath);
-            var sidecarAfterFirstTick = File.ReadAllText(sidecarPath);
+        var contentAfterFirstTick = File.ReadAllText(snapshotPath);
+        var sidecarAfterFirstTick = File.ReadAllText(sidecarPath);
 
-            // Tick 2: generation advances (new edits happened) but the content write fails.
-            source.DirtyGeneration = 7;
-            source.ShouldThrow = true;
-            coordinator.Snapshot(source);
+        // Tick 2: generation advances (new edits happened) but the content write fails.
+        source.DirtyGeneration = 7;
+        source.ShouldThrow = true;
+        coordinator.Snapshot(source);
 
-            // The snapshot content must be unchanged -- the failed write never touched it.
-            File.ReadAllText(snapshotPath).Should().Be(contentAfterFirstTick,
-                "a failed WriteSnapshot must not corrupt or blank the previously committed content");
+        // The snapshot content must be unchanged -- the failed write never touched it.
+        File.ReadAllText(snapshotPath).Should().Be(contentAfterFirstTick,
+            "a failed WriteSnapshot must not corrupt or blank the previously committed content");
 
-            // BEFORE the fix, the sidecar was overwritten with a fresh timestamp even though the
-            // write failed, producing a fresh-metadata/stale-payload mismatch. After the fix, the
-            // sidecar must be byte-for-byte unchanged, because execution never reaches the sidecar
-            // write when WriteSnapshot throws.
-            File.ReadAllText(sidecarPath).Should().Be(sidecarAfterFirstTick,
-                "the sidecar must not advance its timestamp for content that was never written");
+        // BEFORE the fix, the sidecar was overwritten with a fresh timestamp even though the
+        // write failed, producing a fresh-metadata/stale-payload mismatch. After the fix, the
+        // sidecar must be byte-for-byte unchanged, because execution never reaches the sidecar
+        // write when WriteSnapshot throws.
+        File.ReadAllText(sidecarPath).Should().Be(sidecarAfterFirstTick,
+            "the sidecar must not advance its timestamp for content that was never written");
 
-            // A subsequent successful tick must still work normally and bring both files forward
-            // together.
-            source.ShouldThrow = false;
-            var secondPayload = "{\"gen\":7}";
-            var successSource = new ThrowsOnDemandSourceWrapper(source, secondPayload);
-            coordinator.Snapshot(successSource);
+        // A subsequent successful tick must still work normally and bring both files forward
+        // together.
+        source.ShouldThrow = false;
+        var secondPayload = "{\"gen\":7}";
+        var successSource = new ThrowsOnDemandSourceWrapper(source, secondPayload);
+        coordinator.Snapshot(successSource);
 
-            File.ReadAllText(snapshotPath).Should().Be(secondPayload);
-            File.ReadAllText(sidecarPath).Should().NotBe(sidecarAfterFirstTick,
-                "a successful tick must advance the sidecar to match the new content");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+        File.ReadAllText(snapshotPath).Should().Be(secondPayload);
+        File.ReadAllText(sidecarPath).Should().NotBe(sidecarAfterFirstTick,
+            "a successful tick must advance the sidecar to match the new content");
     }
 
     // Wraps a ThrowsOnDemandSource so the successful "tick 3" can write different payload text
@@ -120,36 +114,23 @@ public sealed class AutosaveSnapshotCoordinatorWriteOrderTests
     [Fact]
     public void TryWriteSnapshot_OnSuccess_AdvancesBothSnapshotAndSidecarTogether()
     {
-        var root = CreateTemporaryDirectory();
-        try
-        {
-            var store = new AutosaveSnapshotStore(root);
-            using var coordinator = new AutosaveSnapshotCoordinator(store, "w0");
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeXAutosaveCoordinatorTests_");
+        var root = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(root);
+        using var coordinator = new AutosaveSnapshotCoordinator(store, "w0");
 
-            var source = new ThrowsOnDemandSource("{\"gen\":1}") { DirtyGeneration = 1 };
-            coordinator.Snapshot(source);
+        var source = new ThrowsOnDemandSource("{\"gen\":1}") { DirtyGeneration = 1 };
+        coordinator.Snapshot(source);
 
-            var snapshotPath = store.GetSnapshotPath("w0");
-            var sidecarPath = store.GetSidecarPath("w0");
+        var snapshotPath = store.GetSnapshotPath("w0");
+        var sidecarPath = store.GetSidecarPath("w0");
 
-            File.Exists(snapshotPath).Should().BeTrue();
-            File.Exists(sidecarPath).Should().BeTrue();
-            File.ReadAllText(snapshotPath).Should().Be("{\"gen\":1}");
+        File.Exists(snapshotPath).Should().BeTrue();
+        File.Exists(sidecarPath).Should().BeTrue();
+        File.ReadAllText(snapshotPath).Should().Be("{\"gen\":1}");
 
-            var candidates = store.EnumerateCandidates();
-            candidates.Should().ContainSingle(c => c.SnapshotPath == snapshotPath,
-                "a successful tick must leave a matched pair that EnumerateCandidates recognizes");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    private static string CreateTemporaryDirectory()
-    {
-        var path = Path.Combine(Path.GetTempPath(), "FreeXAutosaveCoordinatorTests_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(path);
-        return path;
+        var candidates = store.EnumerateCandidates();
+        candidates.Should().ContainSingle(c => c.SnapshotPath == snapshotPath,
+            "a successful tick must leave a matched pair that EnumerateCandidates recognizes");
     }
 }
