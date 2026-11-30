@@ -109,7 +109,7 @@ internal static class PdfRunPositionRegression
         return failures.Count == 0 ? 0 : 1;
     }
 
-    private static List<Glyph> Glyphs(DocumentView view)
+    internal static List<Glyph> Glyphs(DocumentView view)
     {
         var placed = (IEnumerable)typeof(DocumentView).GetField("_placed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
         return placed.Cast<object>().Where(g => !Value<bool>(g, "Sentinel"))
@@ -117,5 +117,5 @@ internal static class PdfRunPositionRegression
     }
 
     private static T Value<T>(object glyph, string name) => (T)glyph.GetType().GetProperty(name)!.GetValue(glyph)!;
-    private sealed record Glyph(int Block, char Ch, double X, double Y);
+    internal sealed record Glyph(int Block, char Ch, double X, double Y);
 }
