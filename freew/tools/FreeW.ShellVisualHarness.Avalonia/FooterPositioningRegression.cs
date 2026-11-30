@@ -50,7 +50,7 @@ internal static class FooterPositioningRegression
                         Check(Math.Abs(item.ActualBaselinePt - item.WordBaselinePt) <= reference.BaselineTolerancePt,
                             $"ordinary Word footer {item.Page}/{item.Marker}: actual {item.ActualBaselinePt}, Word {item.WordBaselinePt}");
                     if (!canonical)
-                        Check(JsonSerializer.Serialize(Capture(view), Json) == legacyCases["actual-source-default"].GetProperty("Paint").GetRawText(),
+                        Check(JsonSerializer.Serialize(Capture(view), Json) == JsonSerializer.Serialize(legacyCases["actual-source-default"].GetProperty("Paint"), Json),
                             "shipping default footer layout must match its actual pre-change baseline");
                     Check(roots.SequenceEqual(RootSnapshot(document)), "render must retain original source roots/paragraph identities");
                     return new { CanonicalRead = canonical, PageCount = view.PageCount, Observations = observations,
@@ -83,7 +83,7 @@ internal static class FooterPositioningRegression
                         var before = Baseline(view, 0, "Footer Left");
                         var baselinePaint = Capture(view);
                         if (canonical) CheckFlowBottom(view, story, 0);
-                        else Check(JsonSerializer.Serialize(baselinePaint, Json) == legacyCases[id].GetProperty("BaselinePaint").GetRawText(),
+                        else Check(JsonSerializer.Serialize(baselinePaint, Json) == JsonSerializer.Serialize(legacyCases[id].GetProperty("BaselinePaint"), Json),
                             "legacy control must retain the shipped spacing/placement without source-role guesses");
                         Save(view, id, output);
                         document.Page.FooterDistancePt += 12;
@@ -92,7 +92,7 @@ internal static class FooterPositioningRegression
                         Check(Math.Abs(shifted - before + 12) < .001, "authored footer-distance delta must move baseline exactly, without a fitted offset");
                         Check(stable == BodyAndHeaderSnapshot(view), "footer-only distance must leave body/header/page-count geometry unchanged");
                         if (canonical) CheckFlowBottom(view, story, 0);
-                        else Check(JsonSerializer.Serialize(Capture(view), Json) == legacyCases[id].GetProperty("ShiftedPaint").GetRawText(),
+                        else Check(JsonSerializer.Serialize(Capture(view), Json) == JsonSerializer.Serialize(legacyCases[id].GetProperty("ShiftedPaint"), Json),
                             "legacy distance control must retain its previous actual layout");
                         Save(view, id + "-distance", output);
                         var after = JsonSerializer.Serialize(Capture(view), Json);
