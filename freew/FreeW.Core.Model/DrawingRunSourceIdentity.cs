@@ -8,7 +8,7 @@ namespace FreeW.Core.Model;
 /// </summary>
 internal static class DrawingRunSourceIdentity
 {
-    private sealed class Identity;
+    private sealed class Identity { }
     private static readonly ConditionalWeakTable<Run, Identity> Identities = new();
     internal static object Get(Run run) => Identities.GetValue(run, static _ => new Identity());
 
