@@ -56,7 +56,7 @@ public sealed class ImportedBodyLineSpacingPolicyTests
             if (kind == "underline")
                 foreach (var run in paragraph.Runs) run.Formatting = run.Formatting with { Underline = true };
             else if (kind == "mixed-font")
-                paragraph.Runs.Add(new Run("tail", RunFormatting.Default with { FontSizePt = 16, FontSizeIsSet = true }));
+                paragraph.Runs.Add(new Run("tail", RunFormatting.Default with { FontSizePt = 16 }));
             else paragraph.Formatting = paragraph.Formatting with { Rtl = true };
             var automatic = new DocumentView(); automatic.LoadDocument(document); Layout(automatic);
             var existing = new DocumentView { BodyLineSpacingProfile = BodyApplicationLineSpacingProfile.ExistingBehavior };
