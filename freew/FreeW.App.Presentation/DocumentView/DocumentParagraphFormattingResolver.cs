@@ -102,9 +102,7 @@ public static class DocumentParagraphFormattingResolver
             LineSpacing = lineFrom.LineSpacing,
             LineRule = lineFrom.LineRule,
             LineHeightPt = lineFrom.LineHeightPt,
-            LineSpacingIsSet = direct.LineSpacingIsSet
-                || style.LineSpacingIsSet
-                || document.DefaultParagraph.LineSpacingIsSet,
+            LineSpacingIsSet = lineFrom.LineSpacingIsSet,
             IndentLeftPt = direct.IndentLeftIsSet || direct.IndentLeftPt != defaults.IndentLeftPt
                 ? direct.IndentLeftPt
                 : style.IndentLeftPt,
@@ -136,21 +134,31 @@ public static class DocumentParagraphFormattingResolver
         ParagraphFormatting direct,
         ParagraphFormatting documentDefaults)
     {
-        if (direct.LineSpacingIsSet || !documentDefaults.LineSpacingIsSet)
-        {
-            return direct with
-            {
-                ContextualSpacing = direct.ContextualSpacing ?? documentDefaults.ContextualSpacing,
-            };
-        }
-
+        // Seed only authored default axes. An omitted 1.15 model placeholder must not become an
+        // explicit 276 rule, while an authored 276 remains significant even though its value matches.
+        // Legacy programmatic line values remain usable when no authored default overrides them.
+        var lineFrom = direct.LineSpacingIsSet || !documentDefaults.LineSpacingIsSet
+            ? direct
+            : documentDefaults;
+        var beforeFrom = direct.SpaceBeforeIsSet || !documentDefaults.SpaceBeforeIsSet
+            ? direct
+            : documentDefaults;
+        var afterFrom = direct.SpaceAfterIsSet || !documentDefaults.SpaceAfterIsSet
+            ? direct
+            : documentDefaults;
         return direct with
         {
             ContextualSpacing = direct.ContextualSpacing ?? documentDefaults.ContextualSpacing,
-            LineSpacing = documentDefaults.LineSpacing,
-            LineRule = documentDefaults.LineRule,
-            LineHeightPt = documentDefaults.LineHeightPt,
-            LineSpacingIsSet = true,
+            SpaceBeforePt = beforeFrom.SpaceBeforePt,
+            SpaceBeforeIsSet = beforeFrom.SpaceBeforeIsSet,
+            BeforeAutoSpacing = beforeFrom.BeforeAutoSpacing,
+            SpaceAfterPt = afterFrom.SpaceAfterPt,
+            SpaceAfterIsSet = afterFrom.SpaceAfterIsSet,
+            AfterAutoSpacing = afterFrom.AfterAutoSpacing,
+            LineSpacing = lineFrom.LineSpacing,
+            LineRule = lineFrom.LineRule,
+            LineHeightPt = lineFrom.LineHeightPt,
+            LineSpacingIsSet = lineFrom.LineSpacingIsSet,
         };
     }
 
@@ -174,7 +182,7 @@ public static class DocumentParagraphFormattingResolver
         for (var index = chain.Count - 1; index >= 0; index--)
         {
             resolved = resolved is null
-                ? chain[index].Paragraph
+                ? ApplyDocumentDefaults(chain[index].Paragraph, document.DefaultParagraph)
                 : OverlayStyle(resolved, chain[index].Paragraph);
         }
         return resolved;
@@ -207,7 +215,7 @@ public static class DocumentParagraphFormattingResolver
             LineSpacing = lineFrom.LineSpacing,
             LineRule = lineFrom.LineRule,
             LineHeightPt = lineFrom.LineHeightPt,
-            LineSpacingIsSet = inherited.LineSpacingIsSet || over.LineSpacingIsSet,
+            LineSpacingIsSet = lineFrom.LineSpacingIsSet,
             IndentLeftPt = over.IndentLeftIsSet || over.IndentLeftPt != defaults.IndentLeftPt
                 ? over.IndentLeftPt
                 : inherited.IndentLeftPt,
