@@ -906,6 +906,11 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     protected override void OnPreviewTextInput(TextCompositionEventArgs e)
     {
+        if (IsInputFromNestedReadOnlyEditor(e.OriginalSource))
+        {
+            base.OnPreviewTextInput(e);
+            return;
+        }
         // Legacy form fields fill in through the model (max length, placeholder, toggle) before anything else.
         if (TryHandleLegacyFormFieldTextInput(e.Text))
         {
@@ -975,6 +980,11 @@ public sealed partial class DocumentView : RichTextBox
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (IsInputFromNestedReadOnlyEditor(e.OriginalSource))
+        {
+            base.OnPreviewKeyDown(e);
+            return;
+        }
         if (TryHandleEquationShortcut(e))
         {
             e.Handled = true;
@@ -1018,7 +1028,7 @@ public sealed partial class DocumentView : RichTextBox
         if (Keyboard.Modifiers == ModifierKeys.None
             && input.Intent == DocumentEditorInputIntent.InsertParagraphBreak)
         {
-            if (TryApplyBodyParagraphBreak())
+            if (TrySplitOrderedHeaderFooterParagraph() || TryApplyBodyParagraphBreak())
             {
                 e.Handled = true;
                 return;
@@ -6046,6 +6056,7 @@ public sealed partial class DocumentView : RichTextBox
 
     private void Render()
     {
+        HeaderFooterEditDraft.For(_model)?.PrepareRender(_model);
         BeginRenderPass();
         var flow = new FlowDocument { PagePadding = new Thickness(0) };
         // Word's default is no pair kerning (see RunKerningPlanner); runs that request it opt back in.
@@ -9935,6 +9946,10 @@ public sealed partial class DocumentView : RichTextBox
 
         /// <summary>The paragraph's text-frame properties (w:framePr), carried so they survive an edit/commit cycle.</summary>
         public ParagraphFrame? Frame { get; init; }
+        public FreeW.Core.Model.BlockCustomXml? BlockCustomXml { get; init; }
+        public RunFormatting? MarkFormatting { get; init; }
+        public ParagraphFormatRevision? ParagraphFormatRevision { get; init; }
+        public ModelParagraph? SourceParagraph { get; init; }
 
         /// <summary>
         /// The one-line height (DIP) BuildParagraph scaled by the Multiple line rule, from the paragraph's
@@ -10221,6 +10236,9 @@ public sealed partial class DocumentView : RichTextBox
             BlockContentControl = tag?.BlockContentControl,
             DropCap = tag?.DropCap,
             Frame = tag?.Frame,
+            BlockCustomXml = tag?.BlockCustomXml,
+            MarkFormatting = tag?.MarkFormatting,
+            ParagraphFormatRevision = tag?.ParagraphFormatRevision,
             SpanningFieldStart = tag?.SpanningFieldStart,
             SpanningFieldOwner = tag?.SpanningFieldOwner,
             EndsSpanningField = tag?.EndsSpanningField ?? false,
@@ -10234,6 +10252,7 @@ public sealed partial class DocumentView : RichTextBox
         foreach (var inline in wpfParagraph.Inlines)
             ReadInline(modelParagraph, inline, hyperlinkUrl: null, hyperlinkAnchor: null);
         RebindBookmarkBoundaryControls(modelParagraph);
+        HeaderFooterEditDraft.For(document)?.Remember(modelParagraph, tag?.SourceParagraph);
         return modelParagraph;
     }
 
@@ -10796,15 +10815,46 @@ public sealed partial class DocumentView : RichTextBox
                         TextDirection = cellTag?.TextDirection ?? CellTextDirection.Horizontal,
                         VerticalAlignment = cellTag?.VerticalAlignment ?? TableCellVerticalAlignment.Top
                     };
-                    if (cellTag?.NestedTables is { Count: > 0 } nestedTables)
+                    if (cellTag?.StoryContainer is { } storyContainer)
                     {
-                        cell.NestedTables.AddRange(nestedTables);
-                        if (cellTag.NestedTableParagraphOffsets is { } nestedOffsets)
-                            cell.NestedTableParagraphOffsets.AddRange(nestedOffsets);
+                        // Validate the full captured table/cell owner path before using read-only hosts.
+                        _ = storyContainer.Story.GetContainerBlocks(storyContainer);
+                        foreach (var cellBlock in wpfCell.Blocks)
+                        {
+                            if (cellBlock.Tag is HeaderFooterNestedTableHost nested)
+                            {
+                                _ = nested.Address.Container.Story.GetContainerBlocks(nested.Address.Container);
+                                cell.NestedTables.Add(nested.Address.Table);
+                                cell.NestedTableParagraphOffsets.Add(cell.Paragraphs.Count);
+                            }
+                            else
+                                AddCellBlockParagraphs(cell, cellBlock, document);
+                        }
+                        // At the rendering depth limit the nested graph stays model-only and immutable.
+                        if (cell.NestedTables.Count == 0 && cellTag.NestedTables is { Count: > 0 } hiddenNested)
+                        {
+                            cell.NestedTables.AddRange(hiddenNested);
+                            cell.NestedTableParagraphOffsets.AddRange(cellTag.NestedTableParagraphOffsets ?? []);
+                        }
                     }
-                    foreach (var cellBlock in wpfCell.Blocks)
-                        AddCellBlockParagraphs(cell, cellBlock, document);
-                    if (cell.Paragraphs.Count == 0)
+                    else
+                    {
+                        if (cellTag?.NestedTables is { Count: > 0 } nestedTables)
+                        {
+                            cell.NestedTables.AddRange(nestedTables);
+                            if (cellTag.NestedTableParagraphOffsets is { } nestedOffsets)
+                                cell.NestedTableParagraphOffsets.AddRange(nestedOffsets);
+                        }
+                        foreach (var cellBlock in wpfCell.Blocks)
+                            AddCellBlockParagraphs(cell, cellBlock, document);
+                    }
+                    if (cellTag?.StoryContainer is not null && cellTag.HadNoParagraphs
+                        && cell.Paragraphs.Count == 1 && cell.Paragraphs[0].Runs.Count == 0
+                        && cell.Paragraphs[0].BookmarkNames.Count == 0 && cell.Paragraphs[0].BookmarkBoundaries.Count == 0
+                        && wpfCell.Blocks.OfType<WpfParagraph>().SingleOrDefault() is { } placeholder
+                        && cellTag.EmptyPlaceholder?.IsUnchanged(placeholder) == true)
+                        cell.Paragraphs.Clear(); // Native empty-cell chrome is not an authored paragraph.
+                    if (cell.Paragraphs.Count == 0 && cellTag?.StoryContainer is null)
                         cell.Paragraphs.Add(new ModelParagraph());
 
                     if (wpfCell.RowSpan > 1)
@@ -10858,6 +10908,8 @@ public sealed partial class DocumentView : RichTextBox
         // BuildTable since a WPF FlowDocument Table has no native slot for it; without this, committing
         // the view back to the model (every save routes through CommitToModel) silently drops the wrapper.
         table.BlockContentControl = blockContentControl;
+        table.BlockCustomXml = stashedTag?.BlockCustomXml;
+        HeaderFooterEditDraft.For(document)?.Remember(table, stashedTag?.SourceTable);
         return table;
     }
 
@@ -11162,7 +11214,10 @@ public sealed partial class DocumentView : RichTextBox
         TableCellVerticalAlignment VerticalAlignment = TableCellVerticalAlignment.Top,
         VerticalMergeState VerticalMerge = VerticalMergeState.None,
         IReadOnlyList<ModelTable>? NestedTables = null,
-        IReadOnlyList<int>? NestedTableParagraphOffsets = null);
+        IReadOnlyList<int>? NestedTableParagraphOffsets = null,
+        HeaderFooterContainerAddress? StoryContainer = null,
+        bool HadNoParagraphs = false,
+        HeaderFooterEmptyCellPlaceholder? EmptyPlaceholder = null);
 
     /// <summary>
     /// Carried on a rendered <see cref="WpfTable"/>'s Tag so <see cref="ReadTable"/> can recover values
@@ -11187,7 +11242,9 @@ public sealed partial class DocumentView : RichTextBox
         int PageNumber = 1,
         bool IsPaginationSegment = false,
         FreeW.Core.Model.BlockContentControl? BlockContentControl = null,
-        bool RightToLeft = false);
+        bool RightToLeft = false,
+        FreeW.Core.Model.BlockCustomXml? BlockCustomXml = null,
+        ModelTable? SourceTable = null);
 
     private sealed record WpfTableRowTag(
         int SourceRowIndex,
@@ -11427,7 +11484,9 @@ public sealed partial class DocumentView : RichTextBox
                 paginationPage?.PageNumber ?? 1,
                 isPaginationSegment,
                 table.BlockContentControl,
-                table.RightToLeft)
+                table.RightToLeft,
+                table.BlockCustomXml,
+                HeaderFooterEditDraft.For(document) is not null ? table : null)
         };
         // w:bidiVisual mirrors the column order (first grid column at the right edge). Paragraphs
         // stamp their own FlowDirection, so only the cell arrangement follows the table.
@@ -11688,10 +11747,12 @@ public sealed partial class DocumentView : RichTextBox
                 // only through the stashed Tag.
                 wpfCell.Tag = new TableCellTag(modelCell.ShadingColorHex, modelCell.Borders,
                     modelCell.TextDirection, modelCell.VerticalAlignment, modelCell.VerticalMerge,
-                    modelCell.NestedTables
-                        .Select(nested => (ModelTable)DocumentMerge.CloneBlock(nested))
-                        .ToArray(),
-                    modelCell.NestedTableParagraphOffsets.ToArray());
+                    HeaderFooterEditDraft.For(document) is not null
+                        ? modelCell.NestedTables.ToArray()
+                        : modelCell.NestedTables.Select(nested => (ModelTable)DocumentMerge.CloneBlock(nested)).ToArray(),
+                    modelCell.NestedTableParagraphOffsets.ToArray(),
+                    HeaderFooterEditDraft.For(document)?.Story.ResolveCellContainer(modelCell),
+                    modelCell.Paragraphs.Count == 0);
 
                 // Tab stops inside this cell clamp to its text width (see AppendRunsWithTabPlans).
                 double? cellTextWidthDip = 0;
@@ -11976,6 +12037,9 @@ public sealed partial class DocumentView : RichTextBox
                 // a row pitch of line + space-after, identical to the same paragraph outside a table). Do NOT
                 // also reserve it as cell padding -- that counted the space twice and made every cell row with a
                 // space-after one space-after too tall (a 17pt-exact / 6pt-after table row rendered 29pt).
+                if (wpfCell.Tag is TableCellTag { StoryContainer: not null, HadNoParagraphs: true } emptyCellTag
+                    && wpfCell.Blocks.OfType<WpfParagraph>().SingleOrDefault() is { } emptyPlaceholder)
+                    wpfCell.Tag = emptyCellTag with { EmptyPlaceholder = new HeaderFooterEmptyCellPlaceholder(emptyPlaceholder) };
                 wpfRow.Cells.Add(wpfCell);
             }
             group.Rows.Add(wpfRow);
@@ -12032,6 +12096,8 @@ public sealed partial class DocumentView : RichTextBox
         }
     }
 
+    private sealed record HeaderFooterNestedTableHost(HeaderFooterTableAddress Address);
+
     private const int MaxNestedTableRenderDepth = 6;
 
     [ThreadStatic]
@@ -12059,6 +12125,8 @@ public sealed partial class DocumentView : RichTextBox
                 Padding = new Thickness(0),
                 Background = System.Windows.Media.Brushes.Transparent
             });
+            if (HeaderFooterEditDraft.For(document) is { } draft)
+                host.Tag = new HeaderFooterNestedTableHost(draft.Story.ResolveTable(modelCell.NestedTables[index]));
             var offset = index < modelCell.NestedTableParagraphOffsets.Count
                 ? Math.Clamp(modelCell.NestedTableParagraphOffsets[index], 0, paragraphBlocks.Count)
                 : 0;
@@ -12976,6 +13044,10 @@ public sealed partial class DocumentView : RichTextBox
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
             Frame = paragraph.Frame,
+            BlockCustomXml = paragraph.BlockCustomXml,
+            MarkFormatting = paragraph.MarkFormatting,
+            ParagraphFormatRevision = paragraph.ParagraphFormatRevision,
+            SourceParagraph = HeaderFooterEditDraft.For(document) is not null ? paragraph : null,
             MultipleLineBasisPx = multipleLineBasisPx
         };
 

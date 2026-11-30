@@ -736,7 +736,7 @@ internal sealed class PageBox : Border
         // package-authored header/footer wider than the body that shares its styles.
         wrapper.UseWordApplicationDefaultLineSpacing = sourceModel.UseWordApplicationDefaultLineSpacing;
         wrapper.UseWordApplicationDefaultRunFormatting = sourceModel.UseWordApplicationDefaultRunFormatting;
-        if (inheritSourceStyles)
+        if (inheritSourceStyles || slot?.HasOrderedBlocks == true)
         {
             // Print composition resolves the slot's paragraphs against the real style catalog, so the
             // Header/Footer styles' centre and right tab stops, fonts and spacing apply as in Word.
@@ -748,7 +748,12 @@ internal sealed class PageBox : Border
         }
         wrapper.Blocks.Clear();
 
-        if (blocksOverride is not null)
+        HeaderFooterEditDraft? orderedDraft = null;
+        if (blocksOverride is null && slot?.HasOrderedBlocks == true)
+        {
+            orderedDraft = HeaderFooterEditDraft.Attach(wrapper, slot);
+        }
+        else if (blocksOverride is not null)
         {
             // Print composition supplies the exact block sequence (see HeaderFooterBandRenderer).
             foreach (var block in blocksOverride)
@@ -822,6 +827,9 @@ internal sealed class PageBox : Border
             DocumentView._renderHfSectionPageCount = 0;
         }
 
+        if (orderedDraft is not null)
+            sub.TextChanged += (_, _) => orderedDraft.Changed = true;
+
         // Dim/undim on focus changes (Word-style activation).
         sub.GotFocus  += (_, _) => sub.Opacity = 1.0;
         sub.LostFocus += (_, _) => sub.Opacity = 0.45;
@@ -876,7 +884,11 @@ internal sealed class PageBox : Border
         // Build a new HeaderFooter from the wrapper's blocks (same pattern as
         // MainWindow.CloseHeaderFooterPane).
         var hfOut = new HeaderFooter();
-        if (subEditor.Model.Blocks.OfType<FreeW.Core.Model.Table>().FirstOrDefault() is { } editedTable)
+        if (HeaderFooterEditDraft.For(subEditor.Model) is { } orderedDraft)
+        {
+            hfOut = orderedDraft.Export(subEditor.Model);
+        }
+        else if (subEditor.Model.Blocks.OfType<FreeW.Core.Model.Table>().FirstOrDefault() is { } editedTable)
         {
             // The wrapper held a preserved layout table (see BuildHfSubEditor): keep editing it as a
             // table instead of silently dropping it back to flattened paragraphs. Also rebuild the

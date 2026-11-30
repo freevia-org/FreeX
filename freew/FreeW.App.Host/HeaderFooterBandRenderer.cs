@@ -131,7 +131,8 @@ internal static class HeaderFooterBandRenderer
     /// empty header paragraph out at its own line height, so a first-page header made of blank paragraphs
     /// still pushes the body down.
     /// </summary>
-    internal static bool HasLayoutContent(HeaderFooter slot) => slot.Paragraphs.Count > 0 || slot.Table is not null;
+    internal static bool HasLayoutContent(HeaderFooter slot) => slot.HasOrderedBlocks
+        ? slot.OrderedBlocks!.Count > 0 : slot.Paragraphs.Count > 0 || slot.Table is not null;
 
     /// <summary>Measures <paramref name="slot"/> at <paramref name="widthDip"/>, capped at <paramref name="maxHeightDip"/>.</summary>
     internal static HeaderFooterBandMetrics Measure(
@@ -150,11 +151,12 @@ internal static class HeaderFooterBandRenderer
 
         var context = new HeaderFooterBandContext(1, null, 1);
         var (inFlow, framed) = Partition(slot);
-        var flowHeight = inFlow.Count == 0 && slot.Table is null
+        var layoutTable = slot.HasOrderedBlocks ? null : slot.Table;
+        var flowHeight = inFlow.Count == 0 && layoutTable is null
             ? 0
             : MeasureFlowHeight(
-                BuildFlow(model, inFlow, slot.Table, isHeader, context, widthDip + TableOverflowDip(slot.Table, widthDip), null),
-                widthDip + TableOverflowDip(slot.Table, widthDip),
+                BuildFlow(model, inFlow, layoutTable, isHeader, context, widthDip + TableOverflowDip(layoutTable, widthDip), null),
+                widthDip + TableOverflowDip(layoutTable, widthDip),
                 maxHeightDip);
 
         var frameTops = new List<double>(framed.Count);
@@ -202,19 +204,20 @@ internal static class HeaderFooterBandRenderer
 
         var band = new BandVisual();
         var (inFlow, framed) = Partition(slot);
-        if (inFlow.Count > 0 || slot.Table is not null)
+        var layoutTable = slot.HasOrderedBlocks ? null : slot.Table;
+        if (inFlow.Count > 0 || layoutTable is not null)
         {
             // A table wider than the band (Word lets it hang into the margin) must not be clipped at the
             // band edge: a right-to-left table anchors at the right margin and so overflows to the left.
-            var overflowDip = TableOverflowDip(slot.Table, widthDip);
+            var overflowDip = TableOverflowDip(layoutTable, widthDip);
             AddFlowPage(
                 band,
                 band,
-                BuildFlow(model, inFlow, slot.Table, isHeader, context, widthDip + overflowDip, null),
+                BuildFlow(model, inFlow, layoutTable, isHeader, context, widthDip + overflowDip, null),
                 widthDip + overflowDip,
                 maxHeightDip,
                 0,
-                slot.Table is { RightToLeft: true } ? -overflowDip : 0);
+                layoutTable is { RightToLeft: true } ? -overflowDip : 0);
         }
 
         for (var index = 0; index < framed.Count; index++)
@@ -245,9 +248,15 @@ internal static class HeaderFooterBandRenderer
 
     /// <summary>True when the slot holds anything <see cref="BuildFloatingLayers"/> draws.</summary>
     internal static bool HasAnchoredObjects(HeaderFooter? slot) =>
-        slot is { Table: null }
-        && slot.Paragraphs.Any(paragraph =>
-            paragraph.LegacyTextBoxFrame is not null || paragraph.Runs.Any(IsFloatingRun));
+        slot is not null && (slot.HasOrderedBlocks || slot.Table is null)
+        && RootParagraphs(slot).Any(entry =>
+            entry.Paragraph.LegacyTextBoxFrame is not null || entry.Paragraph.Runs.Any(IsFloatingRun));
+
+    private static IEnumerable<(ModelParagraph Paragraph, int Index)> RootParagraphs(HeaderFooter slot) =>
+        (slot.HasOrderedBlocks ? slot.OrderedBlocks! : slot.Paragraphs)
+            .Select((block, index) => (Block: block, Index: index))
+            .Where(entry => entry.Block is ModelParagraph)
+            .Select(entry => ((ModelParagraph)entry.Block, entry.Index));
 
     /// <summary>
     /// The slot's anchored drawings (positioned legacy VML text boxes and DrawingML floating objects),
@@ -312,7 +321,7 @@ internal static class HeaderFooterBandRenderer
         BandVisual band,
         TextDocument model,
         HeaderFooter slot,
-        IReadOnlyList<ModelParagraph> inFlow,
+        IReadOnlyList<FreeW.Core.Model.Block> inFlow,
         bool isHeader,
         HeaderFooterBandContext context,
         PageSettings page,
@@ -349,9 +358,8 @@ internal static class HeaderFooterBandRenderer
         var surface = FreeW.App.Presentation.DocumentView.DocumentViewLayoutPlanner.BuildFloatingOverlaySurfacePlan(
             page, printLayout: true, plainInsetDip: 0);
         var snapshots = new List<(DocumentFloatingObjectSnapshot Snapshot, FreeW.Core.Model.Run Run)>();
-        for (var paragraphIndex = 0; paragraphIndex < slot.Paragraphs.Count; paragraphIndex++)
+        foreach (var (paragraph, paragraphIndex) in RootParagraphs(slot))
         {
-            var paragraph = slot.Paragraphs[paragraphIndex];
             if (paragraph.LegacyTextBoxFrame is not null || !paragraph.Runs.Any(IsFloatingRun))
                 continue;
 
@@ -389,7 +397,7 @@ internal static class HeaderFooterBandRenderer
 
         // Positioned legacy VML text boxes: consecutive paragraphs share one frame instance.
         var groups = new List<(LegacyTextBoxFrame Frame, List<ModelParagraph> Paragraphs)>();
-        foreach (var paragraph in slot.Paragraphs)
+        foreach (var (paragraph, _) in RootParagraphs(slot))
         {
             if (paragraph.LegacyTextBoxFrame is not { } frame)
                 continue;
@@ -566,16 +574,21 @@ internal static class HeaderFooterBandRenderer
         return brush;
     }
 
-    private static (List<ModelParagraph> InFlow, List<(ModelParagraph Paragraph, int PrecedingInFlowCount)> Framed) Partition(
+    private static (List<FreeW.Core.Model.Block> InFlow, List<(ModelParagraph Paragraph, int PrecedingInFlowCount)> Framed) Partition(
         HeaderFooter slot)
     {
-        var inFlow = new List<ModelParagraph>();
+        var inFlow = new List<FreeW.Core.Model.Block>();
         var framed = new List<(ModelParagraph, int)>();
-        if (slot.Table is not null)
+        if (!slot.HasOrderedBlocks && slot.Table is not null)
             return (inFlow, framed);
 
-        foreach (var paragraph in slot.Paragraphs)
+        foreach (var block in slot.HasOrderedBlocks ? slot.OrderedBlocks! : slot.Paragraphs)
         {
+            if (block is not ModelParagraph paragraph)
+            {
+                inFlow.Add(block);
+                continue;
+            }
             // A positioned legacy text box's paragraphs are drawn inside its shape (see
             // AddFloatingObjects), not in the band's flow.
             if (paragraph.LegacyTextBoxFrame is not null)
@@ -591,7 +604,7 @@ internal static class HeaderFooterBandRenderer
 
     private static FlowDocument BuildFlow(
         TextDocument model,
-        IReadOnlyList<ModelParagraph> paragraphs,
+        IReadOnlyList<FreeW.Core.Model.Block> paragraphs,
         FreeW.Core.Model.Table? table,
         bool isHeader,
         HeaderFooterBandContext context,
