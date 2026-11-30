@@ -23,6 +23,9 @@ public sealed class FreeXBackstageFlowPlannerTests
         FreeXBackstageFlowPlanner.BuildPaneFlow(FreeXBackstagePaneId.Info)
             .RefreshInfo.Should().BeTrue();
 
+        FreeXBackstageFlowPlanner.BuildPaneFlow(FreeXBackstagePaneId.SaveAs)
+            .RefreshRecentFiles.Should().BeTrue();
+
         var print = FreeXBackstageFlowPlanner.BuildPaneFlow(FreeXBackstagePaneId.Print);
         print.ResetPrintPreviewSettings.Should().BeTrue();
         print.RefreshPrintOptions.Should().BeTrue();

@@ -31,7 +31,8 @@ public sealed record AvaloniaFilePickerSaveRequest(
     string? SuggestedFileName = null,
     string? DefaultExtensionWithoutDot = null,
     bool ShowOverwritePrompt = false,
-    bool SuggestFirstFileType = false)
+    bool SuggestFirstFileType = false,
+    IStorageFolder? SuggestedStartLocation = null)
 {
     public static AvaloniaFilePickerSaveRequest FromDescriptors(
         string title,
@@ -193,6 +194,7 @@ public static class AvaloniaFilePickerService
             FileTypeChoices = fileTypes,
             SuggestedFileType = request.SuggestFirstFileType ? fileTypes.FirstOrDefault() : null,
             ShowOverwritePrompt = request.ShowOverwritePrompt,
+            SuggestedStartLocation = request.SuggestedStartLocation,
         };
     }
 

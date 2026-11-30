@@ -13,6 +13,7 @@ public enum FreeXBackstagePaneId
 {
     Home,
     Open,
+    SaveAs,
     Info,
     Print
 }
@@ -54,6 +55,7 @@ public static class FreeXBackstageNavigationPlanner
 {
     public const string HomePaneAutomationId = "BackstageHomeButton";
     public const string OpenPaneAutomationId = "BackstageOpenButton";
+    public const string SaveAsPaneAutomationId = "BackstageSaveAsButton";
     public const string InfoPaneAutomationId = "BackstageInfoButton";
     public const string PrintPaneAutomationId = "BackstagePrintButton";
 
@@ -116,13 +118,13 @@ public static class FreeXBackstageNavigationPlanner
             "MainWindow_TooltipDescription_SaveTheWorkbook",
             "MainWindow_TooltipTitle_Save"),
 
-        Command(
-            FreeXBackstageCommandId.SaveAs,
+        Pane(
+            FreeXBackstagePaneId.SaveAs,
             "MainWindow_Text_SaveAs",
             BackstageIconKind.Save,
             "Save As",
             "A",
-            "BackstageSaveAsButton",
+            SaveAsPaneAutomationId,
             "MainWindow_TooltipTitle_SaveAs",
             "MainWindow_TooltipDescription_SaveTheWorkbookWithANewNameOrFormat",
             "MainWindow_TooltipTitle_SaveAs"),

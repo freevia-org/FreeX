@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -210,10 +211,101 @@ public partial class MainWindow
         {
             FreeXBackstagePaneId.Home => SsHomeView,
             FreeXBackstagePaneId.Open => BuildBackstageOpenPane(),
+            FreeXBackstagePaneId.SaveAs => BuildBackstageSaveAsPane(),
             FreeXBackstagePaneId.Info => SsInfoView,
             FreeXBackstagePaneId.Print => SsPrintView,
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{pane}'.")
         };
+
+    private FrameworkElement BuildBackstageSaveAsPane()
+    {
+        var plan = FreeXBackstageSaveAsPanePlanner.Build(
+            _currentFilePath,
+            ReloadRecentFilesStore().Snapshot());
+        var content = new StackPanel { Margin = new Thickness(40, 30, 40, 24) };
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get(plan.TitleKey),
+            FontSize = 28,
+            FontWeight = FontWeights.Light,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F)),
+            Margin = new Thickness(0, 0, 0, 18),
+        });
+
+        var browse = new Button
+        {
+            Content = UiText.Get(plan.BrowseLabelKey),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(18, 9, 18, 9),
+            Margin = new Thickness(0, 0, 0, 22),
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(
+            browse,
+            FreeXBackstageSaveAsPanePlanner.BrowseAutomationId);
+        browse.Click += (_, _) => RunGuardedUiCommand("Save Workbook As", SaveAsFromBackstageAsync);
+        content.Children.Add(browse);
+
+        if (plan.CurrentFileName is { Length: > 0 } fileName)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = fileName,
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F)),
+                Margin = new Thickness(0, 0, 0, 20),
+            });
+        }
+
+        var section = new TextBlock
+        {
+            Text = UiText.Get(plan.RecentLocationsLabelKey),
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F)),
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(
+            section,
+            FreeXBackstageSaveAsPanePlanner.RecentLocationsAutomationId);
+        content.Children.Add(section);
+
+        var recentFolders = plan.RecentFolders.Where(Directory.Exists).ToArray();
+        if (recentFolders.Length == 0)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = UiText.Get("Backstage_Home_NoRecentWorkbooks"),
+                FontSize = 13,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
+            });
+        }
+        else
+        {
+            var index = 0;
+            foreach (var folder in recentFolders)
+            {
+                var folderButton = new Button
+                {
+                    Content = folder,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    BorderThickness = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    Padding = new Thickness(8, 10, 8, 10),
+                };
+                System.Windows.Automation.AutomationProperties.SetAutomationId(
+                    folderButton,
+                    FreeXBackstageSaveAsPanePlanner.RecentFolderAutomationId(index++));
+                folderButton.Click += (_, _) => RunGuardedUiCommand(
+                    "Save Workbook As",
+                    () => SaveAsFromBackstageAsync(folder));
+                content.Children.Add(folderButton);
+            }
+        }
+
+        return content;
+    }
 
     private FrameworkElement BuildBackstageOpenPane()
     {

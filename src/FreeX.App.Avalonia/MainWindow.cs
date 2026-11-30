@@ -30252,7 +30252,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         ShowShareStatus($"{plan.EffectiveSurface.OpenContainingFolderLabel} opened for {workbookName}.", isWarning: false);
     }
 
-    private async Task<bool> SaveWorkbookAsAsync()
+    private Task<bool> SaveWorkbookAsAsync() => SaveWorkbookAsAtAsync(initialDirectory: null);
+
+    private async Task<bool> SaveWorkbookAsAtAsync(string? initialDirectory)
     {
         if (!TryBeginFileOperation())
             return false;
@@ -30286,13 +30288,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
             else
             {
+                var startLocation = !string.IsNullOrWhiteSpace(initialDirectory) && Directory.Exists(initialDirectory)
+                    ? await StorageProvider.TryGetFolderFromPathAsync(initialDirectory)
+                    : null;
                 var pickedFile = await AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(
                     StorageProvider,
                     AvaloniaFilePickerSaveRequest.FromSavePlan(
                         "Save Workbook",
                         savePlan.Picker,
                         showOverwritePrompt: true,
-                        suggestFirstFileType: true));
+                        suggestFirstFileType: true) with
+                    {
+                        SuggestedStartLocation = startLocation,
+                    });
                 pickedStorageFile = pickedFile is null
                     ? null
                     : WorkbookSaveAsPickerSelection.FromPickedStorageFile(pickedFile);

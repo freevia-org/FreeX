@@ -1335,13 +1335,17 @@ public partial class MainWindow
     private void SaveAsButton_Click(object sender, RoutedEventArgs e) =>
         RunGuardedUiCommand("Save Workbook As", SaveAsFromBackstageAsync);
 
-    private async Task SaveAsFromBackstageAsync()
+    private Task SaveAsFromBackstageAsync() => SaveAsFromBackstageAsync(initialDirectory: null);
+
+    private async Task SaveAsFromBackstageAsync(string? initialDirectory)
     {
-        if (await SaveWorkbookWithDialogAsync())
+        if (await SaveWorkbookWithDialogAsync(initialDirectory))
             HideStartScreen();
     }
 
-    private async Task<bool> SaveWorkbookWithDialogAsync()
+    private Task<bool> SaveWorkbookWithDialogAsync() => SaveWorkbookWithDialogAsync(initialDirectory: null);
+
+    private async Task<bool> SaveWorkbookWithDialogAsync(string? initialDirectory)
     {
         var plan = WorkbookFilePickerPlanner.BuildSaveDialogPlan(
             _fileAdapters,
@@ -1352,7 +1356,8 @@ public partial class MainWindow
             plan.Filter,
             plan.SuggestedFileName,
             plan.DefaultExtensionWithDot,
-            plan.FilterIndex);
+            plan.FilterIndex,
+            initialDirectory: initialDirectory);
 
         if (result.Chosen)
         {

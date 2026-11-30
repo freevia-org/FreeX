@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -250,10 +251,103 @@ public sealed partial class MainWindow
         {
             FreeXBackstagePaneId.Home => BuildLiveBackstageHomePane(),
             FreeXBackstagePaneId.Open => BuildLiveBackstageOpenPane(),
+            FreeXBackstagePaneId.SaveAs => BuildLiveBackstageSaveAsPane(),
             FreeXBackstagePaneId.Info => BuildLiveBackstageInfoPane(),
             FreeXBackstagePaneId.Print => BuildLiveBackstagePrintPane(),
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{flow.Pane}'."),
         };
+
+    private Control BuildLiveBackstageSaveAsPane()
+    {
+        var plan = FreeXBackstageSaveAsPanePlanner.Build(
+            _session.CurrentFilePath,
+            ReloadRecentFilesStore().Snapshot());
+        var content = CreateLiveBackstagePaneStack(LiveBackstagePaneTopInset);
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get(plan.TitleKey),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 28,
+            FontWeight = FontWeight.Light,
+            Foreground = LiveBackstageInk,
+            Margin = new Thickness(0, 0, 0, 18),
+        });
+
+        var browse = new Button
+        {
+            Content = UiText.Get(plan.BrowseLabelKey),
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            Padding = new Thickness(18, 9),
+            Margin = new Thickness(0, 0, 0, 22),
+        };
+        AutomationProperties.SetAutomationId(browse, FreeXBackstageSaveAsPanePlanner.BrowseAutomationId);
+        browse.Click += (_, _) => RunGuarded(() => ExecuteBackstageCommandWorkflowAsync(FreeXBackstageCommandId.SaveAs));
+        content.Children.Add(browse);
+
+        if (plan.CurrentFileName is { Length: > 0 } fileName)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = fileName,
+                FontFamily = FormulaBarFontFamily,
+                FontSize = 16,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = LiveBackstageInk,
+                Margin = new Thickness(0, 0, 0, 20),
+            });
+        }
+
+        var recentLocations = new TextBlock
+        {
+            Text = UiText.Get(plan.RecentLocationsLabelKey),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 16,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = LiveBackstageInk,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        AutomationProperties.SetAutomationId(
+            recentLocations,
+            FreeXBackstageSaveAsPanePlanner.RecentLocationsAutomationId);
+        content.Children.Add(recentLocations);
+
+        var recentFolders = plan.RecentFolders.Where(Directory.Exists).ToArray();
+        if (recentFolders.Length == 0)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = UiText.Get("Backstage_Home_NoRecentWorkbooks"),
+                FontFamily = FormulaBarFontFamily,
+                FontSize = 13,
+                Foreground = LiveBackstageMutedInk,
+            });
+        }
+        else
+        {
+            var index = 0;
+            foreach (var folder in recentFolders)
+            {
+                var folderButton = new Button
+                {
+                    Content = folder,
+                    FontFamily = FormulaBarFontFamily,
+                    FontSize = 13,
+                    HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = AvaloniaHorizontalAlignment.Left,
+                    Padding = new Thickness(8, 10),
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                };
+                AutomationProperties.SetAutomationId(
+                    folderButton,
+                    FreeXBackstageSaveAsPanePlanner.RecentFolderAutomationId(index++));
+                folderButton.Click += (_, _) => RunGuarded(() => SaveWorkbookAsAtAsync(folder));
+                content.Children.Add(folderButton);
+            }
+        }
+
+        return content;
+    }
 
     private void ShowBackstageOverlay()
     {
