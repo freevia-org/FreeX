@@ -154,4 +154,40 @@ public sealed class FindReplaceOrderedTextBoxExecutionPolicyTests
         f.Target.Runs.Where(r => r.Text.Contains("cat")).Should().OnlyContain(r => r.Formatting.Bold);
         f.Target.PlainText.Should().Be("cat cat");
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExternalChangedTextCopyCannotStandInForThePlannedSourceDuringPreflight(bool grouped)
+    {
+        var f = OrderedTextBoxFixture.Create(grouped); var footer = new Paragraph("cat");
+        f.Document.Footer = HeaderFooter.FromOrderedBlocks([footer]);
+        var frameCommand = FindReplaceStoryPlanner.PlanReplacement(f.Document, f.Match(), OrderedTextBoxFixture.Request()).Command!;
+        var footerMatch = FindReplaceStoryPlanner.FindNext(f.Document, OrderedTextBoxFixture.Request().ToSearchRequest())!;
+        var footerCommand = FindReplaceStoryPlanner.PlanReplacement(f.Document, footerMatch, OrderedTextBoxFixture.Request()).Command!;
+        f.Target.Runs[0] = RevisionEditPlanner.CloneRunWithText(f.Target.Runs[0], "cat suffix");
+        var source = f.Target.Runs[0]; var footerSource = footer.Runs[0];
+        var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(f.Document));
+        Action apply = () => bus.Execute(new CompositeDocumentCommand("Replace", [footerCommand, frameCommand]));
+        apply.Should().Throw<InvalidOperationException>();
+        f.Target.PlainText.Should().Be("cat suffix"); footer.PlainText.Should().Be("cat");
+        f.Target.Runs[0].Should().BeSameAs(source); footer.Runs[0].Should().BeSameAs(footerSource);
+        bus.CanUndo.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChildMustRecheckItsCurrentRangeEvenAfterTransactionPreflight(bool grouped)
+    {
+        var f = OrderedTextBoxFixture.Create(grouped);
+        var replacement = FindReplaceStoryPlanner.PlanReplacement(f.Document, f.Match(), OrderedTextBoxFixture.Request(true)).Command!;
+        var story = DocumentStories.Enumerate(f.Document).Single(s => ReferenceEquals(s.Paragraph, f.Target));
+        var lockChild = new EditStoryParagraphCommand(f.Document, story.Address,
+            paragraph => paragraph.Runs[0].Control = new(ContentControlKind.PlainText, LockMode: ContentControlLockMode.ContentLocked));
+        var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(f.Document));
+        Action apply = () => bus.Execute(new CompositeDocumentCommand("Lock then format", [lockChild, replacement]));
+        apply.Should().Throw<InvalidOperationException>();
+        f.Target.PlainText.Should().Be("cat"); f.Target.Runs.Should().OnlyContain(r => !r.Formatting.Bold && r.Control == null);
+        bus.CanUndo.Should().BeFalse();
+    }
 }
