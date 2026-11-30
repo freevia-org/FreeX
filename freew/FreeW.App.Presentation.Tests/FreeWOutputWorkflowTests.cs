@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Free.Shared.AppServices.Printing;
 using FreeW.App.Presentation.Backstage;
 using FreeW.App.Presentation.Shell;
@@ -106,77 +108,144 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
     }
 
     /// <summary>
-    /// r139 sweep78-1: FreeW.App.Host invokes this whole chain with
-    /// `FreeWExportWorkflow.ExecuteAsync(...).GetAwaiter().GetResult()` on the UI thread (see
-    /// ExportToPdf/ExportToXps in freew/FreeW.App.Host/MainWindow.cs). AtomicExportExecutor opens
-    /// the temporary export file with real async I/O (FileOptions.Asynchronous); if that write
-    /// genuinely completes on a thread-pool/IOCP thread rather than synchronously, an
-    /// un-configured await in ExecuteAsync's own chain would try to resume by posting its
-    /// continuation back to the SynchronizationContext captured on the (now permanently blocked)
-    /// UI thread -- which never happens, hanging the app forever. This test reproduces exactly
-    /// that shape: a dedicated thread installs a SynchronizationContext that queues posted
-    /// continuations but never pumps them (standing in for a WPF Dispatcher thread parked in
-    /// GetResult()), then blocks on ExecuteAsync the same way MainWindow.cs does. The render
-    /// callback forces a genuine thread-pool hop via a properly-ConfigureAwait(false)'d Task.Run
-    /// before writing, so the only await left that could need the blocked context is
-    /// FreeWOutputWorkflow.ExecuteAsync's own. Before the sweep78-1 fix (missing
-    /// .ConfigureAwait(false) on the await of AtomicExportExecutor.ExecuteAsync), this test times
-    /// out (thread.Join returns false). After the fix, the export completes promptly even though
-    /// the pump context is never serviced.
+    /// The WPF host blocks on ExecuteAsync. Force an incomplete render/write before its await
+    /// chain is registered, then complete it on a dedicated thread with no synchronization context.
+    /// Unlike Task.Run(empty), the handshake cannot complete early or wait for thread-pool startup.
     /// </summary>
     [Fact]
-    public void ExportExecution_DoesNotDeadlockUiThreadWhenTemporaryFileWriteCompletesOnThreadPool()
-    {
-        var target = Path.Combine(TempDirectory, "deadlock-repro.pdf");
-        var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, "Document");
+    public void ExportExecution_DoesNotDeadlockUiThreadWhenTemporaryFileWriteCompletesOnThreadPool() =>
+        VerifyBlockedUiExport(captureOuterAwait: false);
 
+    [Fact]
+    public void ExportExecution_ProbeDetectsCapturedContextAndReapsTheBlockedWorker() =>
+        VerifyBlockedUiExport(captureOuterAwait: true);
+
+    private static readonly TimeSpan WorkerBound = TimeSpan.FromSeconds(10);
+
+    private void VerifyBlockedUiExport(bool captureOuterAwait)
+    {
+        var target = Path.Combine(TempDirectory, captureOuterAwait ? "captured-await.pdf" : "controlled-write.pdf");
+        File.WriteAllText(target, "old");
+        var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, "Document");
+        // Inline continuation completion on our dedicated writer is intentional: the test must not
+        // depend on a shared thread-pool work item being scheduled within its deadlock bound.
+        var writeCompletion = new TaskCompletionSource<FreeWExportArtifact>();
+        using var executionReturned = new ManualResetEventSlim();
+        using var releaseWrite = new ManualResetEventSlim();
+        using var uiCompleted = new ManualResetEventSlim();
+        using var context = new QueuedSynchronizationContext();
+        Stream? renderStream = null;
+        Task<FreeWExportExecutionResult>? exportTask = null;
+        Task<FreeWExportExecutionResult>? observedTask = null;
         FreeWExportExecutionResult? result = null;
-        Exception? threadException = null;
+        Exception? uiException = null;
+        Exception? writerException = null;
+        var writerThreadId = 0;
         var uiThread = new Thread(() =>
         {
-            // Stands in for the WPF Dispatcher: continuations posted here are queued, never run --
-            // exactly like a real Dispatcher thread that is itself parked in GetResult() and so
-            // never pumps its own message queue.
-            SynchronizationContext.SetSynchronizationContext(new NeverPumpedSynchronizationContext());
+            SynchronizationContext.SetSynchronizationContext(context);
             try
             {
-                // Mirrors ExportToPdf/ExportToXps: `FreeWExportWorkflow.ExecuteAsync(...)
-                // .GetAwaiter().GetResult()`.
-                result = FreeWExportWorkflow.ExecuteAsync(
-                    plan,
-                    target,
-                    async (stream, token) =>
-                    {
-                        // Genuine, properly-configured asynchrony: forces the write below onto a
-                        // thread-pool thread (never via SynchronizationContext), exactly like a
-                        // real overlapped write's IOCP completion callback.
-                        await Task.Run(() => { }, token).ConfigureAwait(false);
-                        await stream.WriteAsync(
-                            System.Text.Encoding.UTF8.GetBytes("payload"),
-                            token).ConfigureAwait(false);
-                        return new FreeWExportArtifact(1, "Test");
-                    }).GetAwaiter().GetResult();
+                exportTask = FreeWExportWorkflow.ExecuteAsync(plan, target, (stream, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    renderStream = stream;
+                    return new ValueTask<FreeWExportArtifact>(writeCompletion.Task);
+                });
+                observedTask = captureOuterAwait ? CaptureContextForNegativeControl(exportTask) : exportTask;
+                executionReturned.Set();
+                result = observedTask.GetAwaiter().GetResult();
+            }
+            catch (Exception ex) { uiException = ex; }
+            finally
+            {
+                executionReturned.Set();
+                SynchronizationContext.SetSynchronizationContext(null);
+                uiCompleted.Set();
+            }
+        }) { IsBackground = true, Name = "FreeW export blocked UI" };
+        var writerThread = new Thread(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
+            try
+            {
+                releaseWrite.Wait();
+                writerThreadId = Environment.CurrentManagedThreadId;
+                if (renderStream is null) throw new InvalidOperationException("The render port was not entered.");
+                renderStream.Write(System.Text.Encoding.UTF8.GetBytes("payload"));
+                // Flush the tiny payload here so file buffering cannot hide a second scheduler
+                // dependency. The production executor still owns its flush/dispose/atomic replace.
+                renderStream.Flush();
+                writeCompletion.TrySetResult(new FreeWExportArtifact(1, "Test"));
             }
             catch (Exception ex)
             {
-                threadException = ex;
+                writerException = ex;
+                writeCompletion.TrySetException(ex);
             }
-        })
+        }) { IsBackground = true, Name = "FreeW export controlled write" };
+        var uiStarted = false;
+        var writerStarted = false;
+        try
         {
-            IsBackground = true,
-        };
-        uiThread.Start();
-        var completedWithoutDeadlock = uiThread.Join(TimeSpan.FromSeconds(10));
+            uiThread.Start(); uiStarted = true;
+            writerThread.Start(); writerStarted = true;
+            executionReturned.Wait(WorkerBound).Should().BeTrue("the export must reach its controlled incomplete render");
+            uiException.Should().BeNull();
+            renderStream.Should().NotBeNull();
+            exportTask.Should().NotBeNull(); exportTask!.IsCompleted.Should().BeFalse();
+            observedTask.Should().NotBeNull(); observedTask!.IsCompleted.Should().BeFalse();
+            context.PostCount.Should().Be(0);
+            File.ReadAllText(target).Should().Be("old", "the controlled render has not completed yet");
 
-        completedWithoutDeadlock.Should().BeTrue(
-            "FreeWExportWorkflow.ExecuteAsync must not require the blocked UI thread's " +
-            "SynchronizationContext to resume once the temporary file write completes " +
-            "off-thread -- see sweep78-1");
-        threadException.Should().BeNull();
-        result.Should().NotBeNull();
-        result!.Succeeded.Should().BeTrue();
-        File.Exists(target).Should().BeTrue();
+            releaseWrite.Set();
+            var signal = WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], WorkerBound);
+            signal.Should().Be(captureOuterAwait ? 1 : 0,
+                "completion and context capture must be distinguished, rather than inferred from a thread join timeout");
+            if (captureOuterAwait)
+            {
+                // This deliberately broken outer await proves the probe detects a captured context.
+                // The real export has completed, but the blocked UI worker cannot receive its result.
+                exportTask.IsCompletedSuccessfully.Should().BeTrue();
+                observedTask.IsCompleted.Should().BeFalse();
+                uiCompleted.IsSet.Should().BeFalse();
+                context.PostCount.Should().Be(1);
+            }
+            else
+            {
+                context.PostCount.Should().Be(0, "the production export must not need a blocked UI context");
+                result.Should().NotBeNull(); result!.Succeeded.Should().BeTrue();
+            }
+        }
+        finally
+        {
+            // Run even after a failed assertion or a detected capture. Unlike the old dropped-post
+            // context, this queue can release the UI worker before the temporary directory is removed.
+            releaseWrite.Set();
+            if (!writerStarted) writeCompletion.TrySetCanceled();
+            if (writerStarted) writerThread.Join(WorkerBound).Should().BeTrue("the owned write worker must be reaped");
+            var cleanup = Stopwatch.StartNew();
+            while (uiStarted && !uiCompleted.IsSet && cleanup.Elapsed < WorkerBound)
+            {
+                context.DrainForCleanup();
+                var remaining = WorkerBound - cleanup.Elapsed;
+                if (uiCompleted.IsSet || remaining <= TimeSpan.Zero) break;
+                WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], remaining);
+            }
+            if (uiStarted) uiThread.Join(WorkerBound).Should().BeTrue("the owned UI worker must be reaped after draining captured posts");
+        }
+
+        uiException.Should().BeNull(); writerException.Should().BeNull();
+        writerThreadId.Should().NotBe(uiThread.ManagedThreadId);
+        result.Should().NotBeNull(); result!.Succeeded.Should().BeTrue();
+        File.ReadAllText(target).Should().Be("payload");
+        renderStream!.CanWrite.Should().BeFalse();
+        Directory.GetFiles(TempDirectory).Should().Equal(target);
     }
+
+    // Intentionally missing ConfigureAwait(false): this is the negative control, not product code.
+    private static async Task<FreeWExportExecutionResult> CaptureContextForNegativeControl(
+        Task<FreeWExportExecutionResult> export) => await export;
 
     /// <summary>
     /// Sibling of <see cref="ExportExecution_DoesNotDeadlockUiThreadWhenTemporaryFileWriteCompletesOnThreadPool"/>:
@@ -203,19 +272,32 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
         File.Exists(target).Should().BeTrue();
     }
 
-    /// <summary>
-    /// Stands in for the WPF Dispatcher's SynchronizationContext for the sweep78-1 deadlock
-    /// repro: continuations posted to it are counted and dropped, never executed -- modeling a UI
-    /// thread that is itself synchronously blocked in GetAwaiter().GetResult() and therefore never
-    /// pumps its own message queue.
-    /// </summary>
-    private sealed class NeverPumpedSynchronizationContext : SynchronizationContext
+    private sealed class QueuedSynchronizationContext : SynchronizationContext, IDisposable
     {
-        public int PostCount { get; private set; }
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
+        private int _postCount;
+        public AutoResetEvent Posted { get; } = new(false);
+        public int PostCount => Volatile.Read(ref _postCount);
 
-        public override void Post(SendOrPostCallback d, object? state) => PostCount++;
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            _queue.Enqueue((callback, state));
+            Interlocked.Increment(ref _postCount);
+            Posted.Set();
+        }
 
-        public override void Send(SendOrPostCallback d, object? state) => d(state);
+        public void DrainForCleanup()
+        {
+            var previous = Current;
+            SetSynchronizationContext(null);
+            try
+            {
+                while (_queue.TryDequeue(out var item)) item.Callback(item.State);
+            }
+            finally { SetSynchronizationContext(previous); }
+        }
+
+        public void Dispose() => Posted.Dispose();
     }
 
     [Fact]
