@@ -243,17 +243,17 @@ public sealed class EditStoryParagraphCommand(
     Action<Paragraph> edit,
     string label = "Replace") : IDocumentCommand
 {
-    private readonly OrderedStoryParagraphCommandOwner? _orderedOwner;
+    private readonly OrderedStoryParagraphOwner? _orderedOwner;
 
     /// <summary>
     /// Binds an ordered header/footer edit to its current source owner. Legacy stories and notes
     /// retain their established ordinal behavior; a canonical owner cannot be silently replaced.
     /// </summary>
     public EditStoryParagraphCommand(TextDocument document, StoryParagraphAddress address,
-        Action<Paragraph> edit, string label = "Replace") : this(address, edit, label)
+        Action<Paragraph> edit, string label = "Replace", OrderedStoryParagraphOwner? sourceOwner = null) : this(address, edit, label)
     {
         ArgumentNullException.ThrowIfNull(document);
-        _orderedOwner = OrderedStoryParagraphCommandOwner.Capture(document, address);
+        _orderedOwner = sourceOwner ?? OrderedStoryParagraphOwner.Capture(document, address);
     }
 
     private StoryParagraph? ResolveStory(TextDocument document) =>
