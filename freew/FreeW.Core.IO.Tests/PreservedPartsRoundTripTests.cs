@@ -899,9 +899,9 @@ public class PreservedPartsRoundTripTests
     // --- Regression: authored-from-scratch emits none of these --------------------------------------
 
     [Fact]
-    public void AuthoredFromScratch_EmitsNoSettingsCustomXmlOrWebSettings()
+    public void Legacy12Source_EmitsNoSettingsCustomXmlOrWebSettings()
     {
-        var doc = new TextDocument();
+        var doc = new TextDocument { CompatibilityMode = 12 };
         doc.Blocks.Add(new Paragraph("Plain body"));
 
         var bytes = WriteBytes(doc);
@@ -919,8 +919,8 @@ public class PreservedPartsRoundTripTests
     [Fact]
     public void AuthoredFromScratch_WithModelledFeature_EmitsFreshMinimalSettingsOnly()
     {
-        // A FreeW feature (auto-hyphenation) forces a settings part, but with NO preserved parts it must be the
-        // fresh minimal part — no customXml/webSettings, and only FreeW's modelled child.
+        // Fresh current-mode settings contain the modelled feature and the honest mode15 declaration,
+        // with no customXml/webSettings or unmodelled source payload.
         var doc = new TextDocument();
         doc.Blocks.Add(new Paragraph("Body"));
         doc.Page.AutoHyphenation = true;
@@ -928,10 +928,26 @@ public class PreservedPartsRoundTripTests
         var bytes = WriteBytes(doc);
         var settings = EntryXml(bytes, "word/settings.xml").Root!;
 
-        settings.Elements().Select(e => e.Name.LocalName).Should().Equal("autoHyphenation");
+        settings.Elements().Select(e => e.Name.LocalName).Should().Equal("autoHyphenation", "compat");
+        CurrentCompatibilitySettingsContract.AssertCurrentMode(settings);
         HasEntry(bytes, "word/webSettings.xml").Should().BeFalse();
         HasEntry(bytes, "customXml/item1.xml").Should().BeFalse();
 
         ReadDoc(bytes).Page.AutoHyphenation.Should().BeTrue();
     }
+    [Fact]
+    public void Current15Source_EmitsOnlyHonestCompatibilitySettingsWithoutUnmodelledParts()
+    {
+        var document = new TextDocument(); document.Blocks.Add(new Paragraph("Plain body"));
+        var bytes = WriteBytes(document);
+        CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(bytes);
+        HasEntry(bytes, "word/webSettings.xml").Should().BeFalse();
+        HasEntry(bytes, "customXml/item1.xml").Should().BeFalse();
+        var read = ReadDoc(bytes);
+        read.Preserved.Parts.Should().BeEmpty();
+        read.Preserved.OriginalNumbering.Should().BeNull();
+        read.PlainText.Should().Be("Plain body");
+        WriteBytes(read).Should().Equal(bytes);
+    }
+
 }

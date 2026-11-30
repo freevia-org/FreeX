@@ -146,15 +146,19 @@ public class OddEvenAndBackgroundRoundTripTests
 
     // --- Regression: neither feature set ------------------------------------------------------------
 
-    [Fact]
-    public void NeitherFeature_EmitsNoSettingsPartNoBackgroundAndRoundTripsUnchanged()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void NeitherFeature_AddsNoFeatureSettingsOrBackgroundAndRoundTripsUnchanged(int mode)
     {
         var doc = DocumentWith("Plain body");
+        doc.CompatibilityMode = mode;
 
         var (document, settings, _, hasHeader2, hasFooter2) = WriteParts(doc);
 
-        // No settings part, no even parts, no background element.
-        settings.Should().BeNull();
+        // No feature settings, even parts or background; mode15 still authors its required compatibility setting.
+        if (mode == 12) settings.Should().BeNull();
+        else CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(settings!);
         hasHeader2.Should().BeFalse();
         hasFooter2.Should().BeFalse();
         document.Root!.Element(W + "background").Should().BeNull();

@@ -167,18 +167,21 @@ public class EmbeddedFontRoundTripTests
         font.BoldItalic.Should().BeNull();
     }
 
-    [Fact]
-    public void NoEmbeddedFonts_EmitsNoFontTable_AndRoundTripsUnchanged()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void NoEmbeddedFonts_EmitsNoFontTableAndOnlyRequiredCompatibilitySettings(int mode)
     {
-        var doc = new TextDocument();
+        var doc = new TextDocument { CompatibilityMode = mode };
         doc.Blocks.Add(new Paragraph("Body"));
 
         var docx = WriteBytes(doc);
 
         HasEntry(docx, "word/fontTable.xml").Should().BeFalse();
         HasEntry(docx, "word/_rels/fontTable.xml.rels").Should().BeFalse();
-        // No settings part is forced for a plain document.
-        HasEntry(docx, "word/settings.xml").Should().BeFalse();
+        // Font absence adds no settings; current mode15 independently requires its compatibility declaration.
+        HasEntry(docx, "word/settings.xml").Should().Be(mode != 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(docx);
         // No odttf Default content type leaks into a font-less document.
         EntryXml(docx, "[Content_Types].xml").Root!.Elements(Ct + "Default")
             .Should().NotContain(d => d.Attribute("Extension")!.Value == "odttf");

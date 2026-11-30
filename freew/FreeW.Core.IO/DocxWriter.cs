@@ -9580,8 +9580,8 @@ public static partial class DocxWriter
             ? new XElement(W + "doNotHyphenateCaps")
             : null;
 
-        // Authored-from-scratch (no preserved settings): emit a fresh minimal part with exactly FreeW's modelled
-        // children in the historical emission order, byte-for-byte as before — no overlay machinery involved.
+        // Authored-from-scratch (no preserved settings): emit a fresh part containing modelled features
+        // and the authored compatibility profile in schema order, without source-overlay machinery.
         if (original is null)
         {
             var fresh = new XElement(W + "settings",
@@ -9643,8 +9643,8 @@ public static partial class DocxWriter
                 fresh.Add(freshFootnotePr);
             if (BuildNotePr(endnoteNumbering, "endnotePr") is { } freshEndnotePr)
                 fresh.Add(freshEndnotePr);
-            // Layout compatibility (w:compat) follows endnotePr in CT_Settings order; only a non-default mode or
-            // explicit legacy flags are written, so a plain authored document stays minimal.
+            // Layout compatibility (w:compat) follows endnotePr in CT_Settings order. Omitted mode means12;
+            // every other authored mode, including current15, therefore requires an explicit declaration.
             if (BuildCompat(compatibilityMode, compatibilityFlags) is { } freshCompat)
                 fresh.Add(freshCompat);
             if (doNotAutoCompressPictures)

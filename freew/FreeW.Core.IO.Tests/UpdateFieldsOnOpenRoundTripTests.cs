@@ -18,7 +18,8 @@ public sealed class UpdateFieldsOnOpenRoundTripTests
         var first = Write(document);
         var firstSettings = ReadXml(first, "word/settings.xml");
 
-        firstSettings.Root!.Elements().Should().ContainSingle();
+        firstSettings.Root!.Elements().Select(element => element.Name).Should().Equal(W + "updateFields", W + "compat");
+        CurrentCompatibilitySettingsContract.AssertCurrentMode(firstSettings.Root);
         firstSettings.Root.Element(W + "updateFields")!.Attribute(W + "val")!.Value.Should().Be("true");
         ReadXml(first, "[Content_Types].xml").Root!.Elements(Ct + "Override")
             .Should().ContainSingle(element =>
@@ -37,12 +38,15 @@ public sealed class UpdateFieldsOnOpenRoundTripTests
         Read(second).UpdateFieldsOnOpen.Should().BeTrue();
     }
 
-    [Fact]
-    public void DefaultOff_OmitsSettingsPartAndReopensOff()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultOff_WritesRequiredCompatibilityOnlyAndReopensOff(int mode)
     {
-        var bytes = Write(new TextDocument());
+        var bytes = Write(new TextDocument { CompatibilityMode = mode });
 
-        HasEntry(bytes, "word/settings.xml").Should().BeFalse();
+        HasEntry(bytes, "word/settings.xml").Should().Be(mode != 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(bytes);
         Read(bytes).UpdateFieldsOnOpen.Should().BeFalse();
     }
 

@@ -21,9 +21,9 @@ public sealed class PageBorderSurroundSettingsRoundTripTests
             PageBordersDoNotSurroundHeader = excludeHeader,
             PageBordersDoNotSurroundFooter = excludeFooter
         };
-        var expected = SettingsDocument(
+        var expected = CurrentCompatibilitySettingsContract.WithCurrentMode(SettingsDocument(
             excludeHeader ? new XElement(W + "bordersDoNotSurroundHeader") : null,
-            excludeFooter ? new XElement(W + "bordersDoNotSurroundFooter") : null);
+            excludeFooter ? new XElement(W + "bordersDoNotSurroundFooter") : null));
 
         var firstSave = Write(document);
         var firstSettings = ReadXml(firstSave, "word/settings.xml");
@@ -39,12 +39,15 @@ public sealed class PageBorderSurroundSettingsRoundTripTests
         AssertValues(Read(secondSave), excludeHeader, excludeFooter);
     }
 
-    [Fact]
-    public void DefaultsOff_OmitSettingsPartAndReopenOff()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultsOff_WriteRequiredCompatibilityOnlyAndReopenOff(int mode)
     {
-        var bytes = Write(new TextDocument());
+        var bytes = Write(new TextDocument { CompatibilityMode = mode });
 
-        HasEntry(bytes, "word/settings.xml").Should().BeFalse();
+        HasEntry(bytes, "word/settings.xml").Should().Be(mode != 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(bytes);
         AssertValues(Read(bytes), expectedHeader: false, expectedFooter: false);
     }
 

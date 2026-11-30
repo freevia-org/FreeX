@@ -14,7 +14,7 @@ public sealed class SaveSubsetFontsRoundTripTests
     public void EnabledSetting_EmitsCanonicalXmlAndSavesStably()
     {
         var document = new TextDocument { SaveSubsetFonts = true };
-        var expectedSettings = SettingsDocument(new XElement(W + "saveSubsetFonts"));
+        var expectedSettings = CurrentCompatibilitySettingsContract.WithCurrentMode(SettingsDocument(new XElement(W + "saveSubsetFonts")));
 
         var firstSave = Write(document);
         var firstSettings = ReadXml(firstSave, "word/settings.xml");
@@ -30,12 +30,15 @@ public sealed class SaveSubsetFontsRoundTripTests
         Read(secondSave).SaveSubsetFonts.Should().BeTrue();
     }
 
-    [Fact]
-    public void DefaultOff_OmitsSettingsPartAndReopensOff()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultOff_WritesRequiredCompatibilityOnlyAndReopensOff(int mode)
     {
-        var bytes = Write(new TextDocument());
+        var bytes = Write(new TextDocument { CompatibilityMode = mode });
 
-        HasEntry(bytes, "word/settings.xml").Should().BeFalse();
+        HasEntry(bytes, "word/settings.xml").Should().Be(mode != 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(bytes);
         Read(bytes).SaveSubsetFonts.Should().BeFalse();
     }
 
@@ -124,10 +127,10 @@ public sealed class SaveSubsetFontsRoundTripTests
         var document = new TextDocument { SaveSubsetFonts = true };
         document.Page.BackgroundColorHex = "#FFFFFF";
         document.EmbeddedFonts.Add(new EmbeddedFont("Subset Policy Sans", Regular: fontBytes));
-        var expectedSettings = SettingsDocument(
+        var expectedSettings = CurrentCompatibilitySettingsContract.WithCurrentMode(SettingsDocument(
             new XElement(W + "displayBackgroundShape"),
             new XElement(W + "embedTrueTypeFonts"),
-            new XElement(W + "saveSubsetFonts"));
+            new XElement(W + "saveSubsetFonts")));
 
         var firstSave = Write(document);
         XNode.DeepEquals(expectedSettings, ReadXml(firstSave, "word/settings.xml")).Should().BeTrue();
