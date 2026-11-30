@@ -94,7 +94,7 @@ internal static class XlsxChartDataLabelReader
             // <none> to "General" on round-trip.
             chart.DataLabelNumberFormatCode =
                 string.Equals(numberFormatCode, "General", StringComparison.Ordinal) ? null : numberFormatCode;
-            chart.DataLabelNumberFormatSourceLinked = ReadNullableBool(numberFormatElement?.Attribute("sourceLinked")?.Value);
+            chart.DataLabelNumberFormatSourceLinked = OoxmlBooleanLexical.TryParse(numberFormatElement?.Attribute("sourceLinked")?.Value);
             chart.ShowDataLabelValue = XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showVal")?.Attribute("val")?.Value);
             chart.ShowDataLabelLegendKey = XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showLegendKey")?.Attribute("val")?.Value);
             chart.ShowDataLabelBubbleSize = XlsxChartScalarReader.IsTrue(dataLabels.Element(ChartNs + "showBubbleSize")?.Attribute("val")?.Value);
@@ -354,18 +354,18 @@ internal static class XlsxChartDataLabelReader
             // R62-io-chart-legend-datalabels-6-1: a series-level <c:delete val="1"/> means "no
             // labels for this series", overriding the chart-wide default -- must be read like the
             // per-point delete (ReadPointDataLabelFormat) or the override is silently lost.
-            ReadNullableBool(dataLabels.Element(ChartNs + "delete")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(dataLabels.Element(ChartNs + "delete")?.Attribute("val")?.Value),
             dataLabels.Element(ChartNs + "dLblPos") is { } position
                 ? FromXlsxDataLabelPosition(position.Attribute("val")?.Value)
                 : null,
-            ReadNullableBool(dataLabels.Element(ChartNs + "showVal")?.Attribute("val")?.Value),
-            ReadNullableBool(dataLabels.Element(ChartNs + "showCatName")?.Attribute("val")?.Value),
-            ReadNullableBool(dataLabels.Element(ChartNs + "showSerName")?.Attribute("val")?.Value),
-            ReadNullableBool(dataLabels.Element(ChartNs + "showLegendKey")?.Attribute("val")?.Value),
-            ReadNullableBool(dataLabels.Element(ChartNs + "showPercent")?.Attribute("val")?.Value),
-            ReadNullableBool(dataLabels.Element(ChartNs + "showBubbleSize")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(dataLabels.Element(ChartNs + "showVal")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(dataLabels.Element(ChartNs + "showCatName")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(dataLabels.Element(ChartNs + "showSerName")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(dataLabels.Element(ChartNs + "showLegendKey")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(dataLabels.Element(ChartNs + "showPercent")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(dataLabels.Element(ChartNs + "showBubbleSize")?.Attribute("val")?.Value),
             numberFormat?.Attribute("formatCode")?.Value,
-            ReadNullableBool(numberFormat?.Attribute("sourceLinked")?.Value),
+            OoxmlBooleanLexical.TryParse(numberFormat?.Attribute("sourceLinked")?.Value),
             separator?.Attribute("val")?.Value ?? separator?.Value);
     }
 
@@ -419,18 +419,18 @@ internal static class XlsxChartDataLabelReader
             style.FillThemeColor,
             style.BorderThemeColor,
             style.TextThemeColor,
-            ReadNullableBool(label.Element(ChartNs + "delete")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(label.Element(ChartNs + "delete")?.Attribute("val")?.Value),
             label.Element(ChartNs + "dLblPos") is { } position
                 ? FromXlsxDataLabelPosition(position.Attribute("val")?.Value)
                 : null,
-            ReadNullableBool(label.Element(ChartNs + "showVal")?.Attribute("val")?.Value),
-            ReadNullableBool(label.Element(ChartNs + "showCatName")?.Attribute("val")?.Value),
-            ReadNullableBool(label.Element(ChartNs + "showSerName")?.Attribute("val")?.Value),
-            ReadNullableBool(label.Element(ChartNs + "showLegendKey")?.Attribute("val")?.Value),
-            ReadNullableBool(label.Element(ChartNs + "showPercent")?.Attribute("val")?.Value),
-            ReadNullableBool(label.Element(ChartNs + "showBubbleSize")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(label.Element(ChartNs + "showVal")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(label.Element(ChartNs + "showCatName")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(label.Element(ChartNs + "showSerName")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(label.Element(ChartNs + "showLegendKey")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(label.Element(ChartNs + "showPercent")?.Attribute("val")?.Value),
+            OoxmlBooleanLexical.TryParse(label.Element(ChartNs + "showBubbleSize")?.Attribute("val")?.Value),
             numberFormat?.Attribute("formatCode")?.Value,
-            ReadNullableBool(numberFormat?.Attribute("sourceLinked")?.Value),
+            OoxmlBooleanLexical.TryParse(numberFormat?.Attribute("sourceLinked")?.Value),
             separator?.Attribute("val")?.Value ?? separator?.Value,
             layout,
             customText?.ToString(SaveOptions.DisableFormatting));
@@ -571,9 +571,6 @@ internal static class XlsxChartDataLabelReader
             "b" => ChartDataLabelPosition.Bottom,
             _ => ChartDataLabelPosition.BestFit
         };
-
-    private static bool? ReadNullableBool(string? value) =>
-        OoxmlBooleanLexical.TryParse(value);
 
     private static ChartDataLabelSeparator FromXlsxDataLabelSeparator(string? value) =>
         value is null
