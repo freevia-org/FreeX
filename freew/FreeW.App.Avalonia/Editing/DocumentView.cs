@@ -118,7 +118,10 @@ public sealed partial class DocumentView : Control
     private readonly Dictionary<string, IBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PlacedChar> _placed = new();
     private readonly OutlineCollapseState _outlineCollapse = new();
-    private readonly List<(double X, double Y, string Text, RunFormatting Fmt)> _markers = new();
+    private enum ListMarkerOwnerKind { ScalarBody, ShapedBody, BodyTableCell }
+    private readonly record struct ListMarkerPlacement(double X, double Y, string Text, RunFormatting Fmt,
+        Paragraph Owner, ListMarkerOwnerKind OwnerKind);
+    private readonly List<ListMarkerPlacement> _markers = new();
     // AV-TAB: leader spans emitted during body tab layout; drawn in Render before glyph text.
     // Each entry: (X1=tab start, X2=segment start, Y=page-space top, LineHeight, Leader kind, RunFmt for color/size).
     private readonly List<(double X1, double X2, double Y, double LineHeight, TabLeader Leader, RunFormatting Fmt)> _tabLeaderSpans = new();
@@ -3729,14 +3732,13 @@ public sealed partial class DocumentView : Control
                     Strikethrough = pdfFmt.Strikethrough || revisionDecision.IsDeletionDecorationApplied,
                 };
             }
-            // Keep list text paired with its separate marker emitter, and leave table/shaped text
-            // on their existing convention. This measured mapping covers top-level non-list body
-            // paragraphs only; the ordinary painter draws each displayed character independently.
+            // Scalar top-level body paragraphs and their owned list markers use measured baselines.
+            // Table/shaped text retain their separate conventions. The ordinary painter draws
+            // each displayed character independently, including fallback glyphs.
             var metricFormat = LayoutMetricFormatting(pdfFmt);
             var glyphBaselineDip = FontSizePx(metricFormat);
             if (g.EquationElement is null && g.Block >= 0 && g.Block < _doc.Blocks.Count
-                && _doc.Blocks[g.Block] is Paragraph paragraph
-                && paragraph.PreservedNumbering is null && ResolveParagraphFmt(paragraph).ListKind == ListKind.None)
+                && _doc.Blocks[g.Block] is Paragraph)
             {
                 // A fallback glyph can change the baseline inside one authored font/format run.
                 // A whole-string baseline would raise all characters to its tallest fallback face.
@@ -7083,7 +7085,7 @@ public sealed partial class DocumentView : Control
         {
             var item = _markers[i];
             var point = Move(item.X, item.Y);
-            _markers[i] = (point.X, point.Y, item.Text, item.Fmt);
+            _markers[i] = item with { X = point.X, Y = point.Y };
         }
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
@@ -7287,7 +7289,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _markers.Count; i++)
         {
             var marker = _markers[i];
-            _markers[i] = (marker.X, marker.Y + offsetFor(marker.X, marker.Y), marker.Text, marker.Fmt);
+            _markers[i] = marker with { Y = marker.Y + offsetFor(marker.X, marker.Y) };
         }
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
@@ -9702,7 +9704,8 @@ public sealed partial class DocumentView : Control
             var markerColLeft  = _contentLeft + markerColIndex * (_colWidth + _colGap);
             var markerOffset = DocumentBodyParagraphLayoutPlanner.MarkerOffsetFromTextPt(
                 ResolveParagraphFmt(paragraph), markerWidth / PxPerPoint, 6 / PxPerPoint) * PxPerPoint;
-            _markers.Add((markerColLeft + paraLeftInset + markerOffset, markerY, marker, markerFmt));
+            _markers.Add(new(markerColLeft + paraLeftInset + markerOffset, markerY, marker, markerFmt,
+                paragraph, ListMarkerOwnerKind.ScalarBody));
         }
 
         // Break the cell stream into wrapped lines.
@@ -10905,8 +10908,9 @@ public sealed partial class DocumentView : Control
                     {
                         // Markers are visual chrome, so they reserve the first-line leading space but
                         // are not added to editable table-cell character offsets.
-                        _markers.Add((rect.Left + leftPad, ty, preservedMarker.Text,
-                            ResolveListMarkerFormatting(cellModel.Paragraphs[pIdx], EffectiveFillFor(r, cellIndex).EffectiveBold)));
+                        _markers.Add(new(rect.Left + leftPad, ty, preservedMarker.Text,
+                            ResolveListMarkerFormatting(cellModel.Paragraphs[pIdx], EffectiveFillFor(r, cellIndex).EffectiveBold),
+                            cellModel.Paragraphs[pIdx], ListMarkerOwnerKind.BodyTableCell));
                     }
 
                     foreach (var line in paraLines)
@@ -12924,8 +12928,8 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        foreach (var (mx, my, text, fmt) in _markers)
-            context.DrawText(Build(text, fmt), new Point(mx, my));
+        foreach (var marker in _markers)
+            context.DrawText(Build(marker.Text, marker.Fmt), new Point(marker.X, marker.Y));
 
         // AV-COMMENT: draw the comment-anchor decorations on top of the text — an amber underline under
         // every commented glyph (the in-text anchor mark) plus, for each anchor line, a minimal marker in

@@ -33,6 +33,14 @@ public sealed class ListMarkerPaintOriginTests(ITestOutputHelper output)
         // The marker is painted as its own FormattedText. Its origin must not be inferred from
         // the adjacent body's face, size, fallback or baseline, even if they happen to agree.
         pdf.Y.Should().BeApproximately(expectedY, 0.001);
+        var textOps = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
+        foreach (var glyph in Paint(view).Where(run => run.Text != "1."))
+        {
+            var bodyOp = textOps.Should().ContainSingle(op => op.Text.Contains(glyph.Text, StringComparison.Ordinal)).Which;
+            bodyOp.Y.Should().BeApproximately(document.Page.HeightPt
+                - (glyph.Origin.Y - plan.RenderedPageTopDip(0)) / DipPerPoint, 0.001,
+                "each body glyph has its own live origin, independently of its marker");
+        }
     }, CancellationToken.None);
 
     [Fact]
