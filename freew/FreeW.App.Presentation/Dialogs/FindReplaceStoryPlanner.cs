@@ -231,7 +231,7 @@ public static class FindReplaceStoryPlanner
             () => ResumeAt(document, match, resumeOffset));
     }
 
-    // Structural row/cell locks belong to their containing story, not the run being replaced.
+    // Ordered paragraph/table/row/cell locks belong to their source owners, not the run being replaced.
     // Check the current canonical owner before either text or haystack planning. Find still sees
     // locked text. The command also binds ordered header/footer ownership for delayed Apply/Undo.
     // Text-box host ancestry is separate.
@@ -256,9 +256,11 @@ public static class FindReplaceStoryPlanner
         var flatIndex = region.Paragraphs.FindIndex(paragraph => ReferenceEquals(paragraph, story.Paragraph));
         if (flatIndex < 0) return false;
         var address = region.ResolveParagraph(flatIndex);
-        return !address.Container.Path.Any(step =>
-            ContentControlInteractionPlanner.IsContentControlLocked(step.Row.RowContentControl?.Properties)
-            || ContentControlInteractionPlanner.IsContentControlLocked(step.Cell.CellContentControl?.Properties));
+        return !ContentControlInteractionPlanner.IsBlockContentControlLocked(story.Paragraph.BlockContentControl)
+            && !address.Container.Path.Any(step =>
+                ContentControlInteractionPlanner.IsBlockContentControlLocked(step.Table.BlockContentControl)
+                || ContentControlInteractionPlanner.IsContentControlLocked(step.Row.RowContentControl?.Properties)
+                || ContentControlInteractionPlanner.IsContentControlLocked(step.Cell.CellContentControl?.Properties));
     }
 
     /// <summary>
