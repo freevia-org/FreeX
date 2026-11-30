@@ -3776,13 +3776,10 @@ public static class PptxPackageWriter
         if (source.Count == 0)
             return defaults;
 
-        // Cloned: the same theme instance can back several masters/theme parts in one save, and an
-        // XElement can only be parented once.
-        var entries = source.Select(element => new XElement(element)).ToList();
-        while (entries.Count < defaults.Count)
-            entries.Add(new XElement(entries[^1]));
-
-        return entries;
+        // Cloned and padded by the shared logic (FreeX pads its native fmtScheme through it too): the same
+        // theme instance can back several masters/theme parts in one save, and an XElement can only be
+        // parented once.
+        return DrawingMlThemeXml.PadStyleListEntries(source);
     }
 
     private static XElement SolidPhClr() => DrawingMlThemeXml.CreateSolidPhClrFill();
