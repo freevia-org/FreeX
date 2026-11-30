@@ -21,6 +21,7 @@ public sealed record FreeWDocumentSavePickerRequest(
 {
     // Native pickers that return only a path cannot recover a duplicate-extension format choice.
     public int PreferredFilterIndex { get; init; }
+    // A source-derived default preserves affinity without expressing an explicit conversion.
     public int DefaultFilterIndex { get; init; }
 }
 

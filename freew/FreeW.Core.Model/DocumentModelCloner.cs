@@ -21,7 +21,6 @@ public static class DocumentModelCloner
 
         target.DefaultRun = source.DefaultRun;
         target.DefaultParagraph = source.DefaultParagraph;
-        target.Preserved.SourceDocxConformance = source.Preserved.SourceDocxConformance;
         target.Preserved.DocumentDefaults = source.Preserved.DocumentDefaults?.Duplicate();
         target.Preserved.SourceDocxConformance = source.Preserved.SourceDocxConformance;
         target.UseWordApplicationDefaultLineSpacing = source.UseWordApplicationDefaultLineSpacing;

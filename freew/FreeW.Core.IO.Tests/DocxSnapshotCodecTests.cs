@@ -104,6 +104,27 @@ public sealed class DocxSnapshotCodecTests
         zip.GetEntry(Marker).Should().BeNull();
     }
 
+    [Fact]
+    public void OrdinaryReaderRefusesPrivateContentTypeEvenUnderAForeignPartName()
+    {
+        using var package = new MemoryStream();
+        DocxWriter.Write(TextDocument.CreateEmpty(), package);
+        package.Position = 0;
+        using (var zip = new ZipArchive(package, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var types = ReadXml(zip, "[Content_Types].xml");
+            types.Root!.Add(new XElement(Ct + "Override", new XAttribute("PartName", "/customXml/foreign.xml"),
+                new XAttribute("ContentType", MarkerType)));
+            Replace(zip, "[Content_Types].xml", types.ToString());
+            Replace(zip, "customXml/foreign.xml", "<foreign/>");
+        }
+        package.Position = 0;
+
+        var read = () => DocxReader.Read(package);
+
+        read.Should().Throw<InvalidDataException>().WithMessage("*Recover Documents*");
+    }
+
     [Theory]
     [InlineData("version")]
     [InlineData("namespace")]

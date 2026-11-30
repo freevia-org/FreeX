@@ -33,7 +33,7 @@ public sealed class FreeWAutosaveSessionTests : IDisposable
     }
 
     [Fact]
-    public void Snapshot_WritesAReadableDocxThroughThePortableSourcePorts()
+    public void Snapshot_WritesAReadableRecoveryPackageThroughThePortableSourcePorts()
     {
         var generation = 4;
         var writes = 0;
