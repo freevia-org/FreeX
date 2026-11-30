@@ -21,6 +21,7 @@ public sealed class HeaderFooterOriginalSource
     private sealed record PartFingerprint(string Name, string Hash, string? ContentType,
         string? RelationshipType, string? PackageRelationshipType);
     private readonly PartFingerprint[] _parts;
+    private readonly KeyValuePair<string, string>[] _defaults;
     public string PartName { get; }
     public string UnsupportedReason { get; }
     public bool IsHeader { get; }
@@ -28,7 +29,8 @@ public sealed class HeaderFooterOriginalSource
     public IReadOnlyList<string> PartNames => Array.AsReadOnly(_parts.Select(part => part.Name).ToArray());
 
     public HeaderFooterOriginalSource(string partName, string unsupportedReason,
-        IEnumerable<PreservedPart> parts, HeaderFooterSourceConstraints constraints = HeaderFooterSourceConstraints.None, bool isHeader = true)
+        IEnumerable<PreservedPart> parts, HeaderFooterSourceConstraints constraints = HeaderFooterSourceConstraints.None, bool isHeader = true,
+        IReadOnlyDictionary<string, string>? requiredContentTypeDefaults = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(partName);
         ArgumentException.ThrowIfNullOrWhiteSpace(unsupportedReason);
@@ -38,6 +40,7 @@ public sealed class HeaderFooterOriginalSource
         Constraints = constraints;
         IsHeader = isHeader;
         _parts = parts.Select(Fingerprint).ToArray();
+        _defaults = requiredContentTypeDefaults?.ToArray() ?? [];
         if (!_parts.Any(part => part.Name == partName) || _parts.Select(part => part.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != _parts.Length)
             throw new ArgumentException("A source graph requires its root and unique OPC part names.", nameof(parts));
     }
@@ -46,16 +49,21 @@ public sealed class HeaderFooterOriginalSource
     {
         PartName = source.PartName; UnsupportedReason = source.UnsupportedReason; Constraints = source.Constraints; IsHeader = source.IsHeader;
         _parts = source._parts.ToArray();
+        _defaults = source._defaults.ToArray();
     }
 
     public HeaderFooterOriginalSource Duplicate() => new(this);
 
-    public bool MatchesParts(IEnumerable<PreservedPart> parts)
+    public bool MatchesParts(IEnumerable<PreservedPart> parts, IReadOnlyDictionary<string, string>? contentTypeDefaults = null)
     {
         var byName = new Dictionary<string, PreservedPart>(StringComparer.OrdinalIgnoreCase);
         foreach (var part in parts)
             if (!byName.TryAdd(part.PartName, part)) return false;
-        return _parts.All(part => byName.TryGetValue(part.Name, out var value) && Fingerprint(value) == part);
+        return _parts.All(part => byName.TryGetValue(part.Name, out var value) && Fingerprint(value) == part)
+            && _parts.Where(part => part.ContentType is null).All(part =>
+                _defaults.Any(item => string.Equals(item.Key, Path.GetExtension(part.Name).TrimStart('.'), StringComparison.OrdinalIgnoreCase)))
+            && _defaults.All(item => contentTypeDefaults is not null
+                && contentTypeDefaults.TryGetValue(item.Key, out var value) && value == item.Value);
     }
 
     private static PartFingerprint Fingerprint(PreservedPart part) => new(part.PartName,

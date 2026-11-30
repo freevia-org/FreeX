@@ -53,9 +53,19 @@ public static partial class DocxReader
         if (root.Descendants().Any(element => element.Name == W + "commentReference"
             || element.Name == W + "commentRangeStart" || element.Name == W + "commentRangeEnd"))
             constraints |= HeaderFooterSourceConstraints.CommentReferences;
-        if (names.Any(name => IsGeneratedGlobalPart(name) || DocxWriteOptions.IsMacroPart(name))) constraints |= HeaderFooterSourceConstraints.WriterOwnedDependencies;
+        if (names.Any(name => IsGeneratedGlobalPart(name) || DocxWriteOptions.IsMacroPart(name))
+            || root.Descendants().Any(element => element.Name == W + "dataBinding"
+                || element.Name == W + "bookmarkStart" || element.Name == W + "bookmarkEnd"
+                || element.Name == W + "footnoteReference" || element.Name == W + "endnoteReference"
+                || element.Name == Wp + "docPr"))
+            constraints |= HeaderFooterSourceConstraints.WriterOwnedDependencies;
+        var graph = document.Preserved.Parts.Where(part => names.Contains(part.PartName)).ToArray();
+        var requiredDefaults = graph.Where(part => part.ContentTypeOverride is null)
+            .Select(part => Path.GetExtension(part.PartName).TrimStart('.'))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Where(defaults.ContainsKey)
+            .ToDictionary(extension => extension, extension => defaults[extension], StringComparer.OrdinalIgnoreCase);
         return HeaderFooter.FromPreservedSource(new HeaderFooterOriginalSource(rootName, reason,
-            document.Preserved.Parts.Where(part => names.Contains(part.PartName)), constraints, isHeader: root.Name == W + "hdr"));
+            graph, constraints, isHeader: root.Name == W + "hdr", requiredContentTypeDefaults: requiredDefaults));
     }
 
     private static bool IsGeneratedGlobalPart(string name) => name.ToLowerInvariant() is

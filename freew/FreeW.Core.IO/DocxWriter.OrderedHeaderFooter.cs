@@ -31,14 +31,14 @@ public static partial class DocxWriter
                     if (source.IsHeader != (index % 2 == 0))
                         throw new NotSupportedException("A preserved header/footer cannot be assigned to the opposite story kind.");
                     if (source.Constraints != HeaderFooterSourceConstraints.None)
-                        throw new NotSupportedException("This preserved header/footer requires an unsupported numbering, comment, or generated-part transformation.");
+                        throw new NotSupportedException("This preserved header/footer requires an unsupported reference or package-policy transformation.");
                     if (document.RemovePersonalInformation)
                         throw new NotSupportedException("Personal-information removal for preserved-only header/footer XML is not implemented.");
                     if (source.IsHeader && ResolveWordVisibleWatermark(page) is not null)
                         throw new NotSupportedException("A watermark cannot be overlaid onto a preserved-only header.");
                     if (!(options ?? DocxWriteOptions.Docx).IncludeMacroParts && source.PartNames.Any(DocxWriteOptions.IsMacroPart))
                         throw new NotSupportedException("The target would remove a macro part referenced by a preserved-only header/footer.");
-                    if (!source.MatchesParts(document.Preserved.Parts))
+                    if (!source.MatchesParts(document.Preserved.Parts, document.Preserved.ContentTypeDefaults))
                         throw new HeaderFooterIntegrityException("PreservedSourceGraphChanged", "The original header/footer package graph was changed or removed.");
                 }
                 if (story is { HasOrderedBlocks: true } && visited.Add(story))

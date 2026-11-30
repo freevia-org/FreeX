@@ -21,10 +21,11 @@ Native save retains the original root, local relationship IDs and reachable payl
 allocator reserves preserved names and keeps inactive first/even slots. Clone operations copy the
 source snapshot and the document's existing preserved-part copy mechanism separates mutable bytes.
 Adding content to the empty accepted projection, replacing a source graph payload, or dropping a
-required source part fails before the writer accesses a supplied stream or truncates a file.
+required source part or content-type default fails before the writer accesses a supplied stream or truncates a file.
 
 The first foundation refuses transformations it cannot apply safely: source numbering/comment
-references, dependencies on generated global parts or VBA policy parts, privacy removal, and a
+references, unvalidated global bindings/bookmarks/note/drawing identities, dependencies on generated
+global parts or VBA policy parts, privacy removal, and a
 watermark overlay onto an opaque header. Macro classification uses the existing target policy;
 unrelated VBA parts still follow that policy. These refusals may prevent a body-only save of such a
 document, rather than silently changing or restoring protected source data. Strict save uses the
