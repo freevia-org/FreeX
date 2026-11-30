@@ -66,6 +66,7 @@ public sealed class MacOsNativeMenuTests
                 foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
                 window.Close();
             }
+            return true; // Select the session's awaited Func<Task<T>> overload.
         }, CancellationToken.None);
     }
 
@@ -141,6 +142,7 @@ public sealed class MacOsNativeMenuTests
                 windows.Clear();
                 application.ApplicationLifetime = null;
             }
+            return true; // Select the session's awaited Func<Task<T>> overload.
         }, CancellationToken.None);
     }
 
