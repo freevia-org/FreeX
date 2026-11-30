@@ -5,6 +5,7 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Ribbon;
 using FreeW.App.Presentation.Options;
+using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
@@ -13,6 +14,22 @@ public sealed class RibbonTableInsertionAvailabilityTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+
+    [Fact]
+    public void ExistingTablePortConstructorAndDeconstructionKeepDefaultAvailability()
+    {
+        var inserted = new List<(int, int)>();
+        Action<int, int> insert = (rows, columns) => inserted.Add((rows, columns));
+        var ports = new TableInsertionRibbonPorts(insert);
+        ports.Deconstruct(out var originalDelegate);
+        Assert.Same(insert, originalDelegate);
+        var registry = new RibbonCommandRegistry();
+        TableInsertionRibbonWorkflow.Register(registry, ports);
+        Assert.True(registry.TryGet("freew.table", out var command));
+        Assert.True(State(command!).IsEnabled);
+        command!.Execute(RibbonCommandContext.Empty);
+        Assert.Equal((2, 2), Assert.Single(inserted));
+    }
 
     [Theory]
     [InlineData("header")]
