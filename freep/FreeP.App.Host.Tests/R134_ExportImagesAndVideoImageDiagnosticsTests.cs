@@ -57,24 +57,17 @@ public class R134_ExportImagesAndVideoImageDiagnosticsTests
     public void ExportImages_SurfacesImageDiagnostics_WhenSlidePictureBytesAreUndecodable()
     {
         var deck = DeckWithPicture([0x00, 0x01, 0x02, 0x03, 0x04]);
-        var outputDirectory = Path.Combine(Path.GetTempPath(), "FreeP-R134-Images-" + Guid.NewGuid().ToString("N"));
+        using var temporaryOutput = new TestTemporaryDirectory("FreeP-R134-Images-");
+        var outputDirectory = temporaryOutput.Path;
 
-        try
-        {
-            var artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                deck,
-                new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
-                WpfPresentationSlideImageRenderer.RenderSlideToPng);
+        var artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+            deck,
+            new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
+            WpfPresentationSlideImageRenderer.RenderSlideToPng);
 
-            artifact.Result.ExportedSlides.Should().HaveCount(1);
-            artifact.ImageDiagnostics.Should().NotBeEmpty(
-                "the undecodable slide picture must be surfaced through the image export path (File > Export > Images), not silently dropped");
-        }
-        finally
-        {
-            if (Directory.Exists(outputDirectory))
-                Directory.Delete(outputDirectory, recursive: true);
-        }
+        artifact.Result.ExportedSlides.Should().HaveCount(1);
+        artifact.ImageDiagnostics.Should().NotBeEmpty(
+            "the undecodable slide picture must be surfaced through the image export path (File > Export > Images), not silently dropped");
     }
 
     [StaFact]
@@ -82,22 +75,15 @@ public class R134_ExportImagesAndVideoImageDiagnosticsTests
     {
         // Sibling no-regression: a valid embedded picture must not spuriously report an image warning.
         var deck = DeckWithPicture(MinimalPngBytes());
-        var outputDirectory = Path.Combine(Path.GetTempPath(), "FreeP-R134-Images-" + Guid.NewGuid().ToString("N"));
+        using var temporaryOutput = new TestTemporaryDirectory("FreeP-R134-Images-");
+        var outputDirectory = temporaryOutput.Path;
 
-        try
-        {
-            var artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                deck,
-                new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
-                WpfPresentationSlideImageRenderer.RenderSlideToPng);
+        var artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+            deck,
+            new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
+            WpfPresentationSlideImageRenderer.RenderSlideToPng);
 
-            artifact.ImageDiagnostics.Should().BeEmpty();
-        }
-        finally
-        {
-            if (Directory.Exists(outputDirectory))
-                Directory.Delete(outputDirectory, recursive: true);
-        }
+        artifact.ImageDiagnostics.Should().BeEmpty();
     }
 
     // ---- Export > Video ----------------------------------------------------
@@ -143,39 +129,31 @@ public class R134_ExportImagesAndVideoImageDiagnosticsTests
         // stale reference another export could accidentally append to.
         var badDeck = DeckWithPicture([0x00, 0x01, 0x02, 0x03, 0x04]);
         var goodDeck = DeckWithPicture(MinimalPngBytes());
-        var badDir = Path.Combine(Path.GetTempPath(), "FreeP-R134-Leak-Bad-" + Guid.NewGuid().ToString("N"));
-        var goodDir = Path.Combine(Path.GetTempPath(), "FreeP-R134-Leak-Good-" + Guid.NewGuid().ToString("N"));
+        using var temporaryBad = new TestTemporaryDirectory("FreeP-R134-Leak-Bad-");
+        using var temporaryGood = new TestTemporaryDirectory("FreeP-R134-Leak-Good-");
+        var badDir = temporaryBad.Path;
+        var goodDir = temporaryGood.Path;
 
-        try
-        {
-            var firstArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                badDeck,
-                new PresentationImageExportRequest(badDir, BaseFileName: "Bad"),
-                WpfPresentationSlideImageRenderer.RenderSlideToPng);
-            firstArtifact.ImageDiagnostics.Should().NotBeEmpty();
+        var firstArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+            badDeck,
+            new PresentationImageExportRequest(badDir, BaseFileName: "Bad"),
+            WpfPresentationSlideImageRenderer.RenderSlideToPng);
+        firstArtifact.ImageDiagnostics.Should().NotBeEmpty();
 
-            // A later, unrelated export against a clean deck must get a clean diagnostics list --
-            // reusing a fresh List<string> (as every real call site does), so this catches the sink
-            // itself leaking (e.g. via a static list, or Capture failing to restore the ambient value).
-            var secondArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                goodDeck,
-                new PresentationImageExportRequest(goodDir, BaseFileName: "Good"),
-                WpfPresentationSlideImageRenderer.RenderSlideToPng);
+        // A later, unrelated export against a clean deck must get a clean diagnostics list --
+        // reusing a fresh List<string> (as every real call site does), so this catches the sink
+        // itself leaking (e.g. via a static list, or Capture failing to restore the ambient value).
+        var secondArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+            goodDeck,
+            new PresentationImageExportRequest(goodDir, BaseFileName: "Good"),
+            WpfPresentationSlideImageRenderer.RenderSlideToPng);
 
-            secondArtifact.ImageDiagnostics.Should().BeEmpty(
-                "diagnostics from an earlier, already-completed export must not leak into a later export's own list");
+        secondArtifact.ImageDiagnostics.Should().BeEmpty(
+            "diagnostics from an earlier, already-completed export must not leak into a later export's own list");
 
-            // Reporting outside of any installed Capture scope (post-dispose) must be a no-op, not a
-            // write into whichever list happened to be installed most recently.
-            SlideImageRenderDiagnostics.ReportUndecodableImage(1, "post-scope report");
-            secondArtifact.ImageDiagnostics.Should().BeEmpty();
-        }
-        finally
-        {
-            if (Directory.Exists(badDir))
-                Directory.Delete(badDir, recursive: true);
-            if (Directory.Exists(goodDir))
-                Directory.Delete(goodDir, recursive: true);
-        }
+        // Reporting outside of any installed Capture scope (post-dispose) must be a no-op, not a
+        // write into whichever list happened to be installed most recently.
+        SlideImageRenderDiagnostics.ReportUndecodableImage(1, "post-scope report");
+        secondArtifact.ImageDiagnostics.Should().BeEmpty();
     }
 }

@@ -89,29 +89,22 @@ public sealed class R134_ExportImagesAndVideoImageDiagnosticsTests
     public async Task ExportImages_SurfacesImageDiagnostics_WhenSlidePictureBytesAreUndecodable()
     {
         var deck = DeckWithPicture([0x00, 0x01, 0x02, 0x03, 0x04]);
-        var outputDirectory = Path.Combine(Path.GetTempPath(), "FreeP-R134-Avalonia-Images-" + Guid.NewGuid().ToString("N"));
+        using var temporaryOutput = new TestTemporaryDirectory("FreeP-R134-Avalonia-Images-");
+        var outputDirectory = temporaryOutput.Path;
         PresentationImageExportArtifact? artifact = null;
 
-        try
+        await Run(() =>
         {
-            await Run(() =>
-            {
-                artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                    deck,
-                    new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
-                    SlideRenderer.RenderToBytes);
-            });
+            artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+                deck,
+                new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
+                SlideRenderer.RenderToBytes);
+        });
 
-            artifact.Should().NotBeNull();
-            artifact!.Result.ExportedSlides.Should().HaveCount(1);
-            artifact.ImageDiagnostics.Should().NotBeEmpty(
-                "the undecodable slide picture must be surfaced through the image export path (File > Export > Images), not silently dropped");
-        }
-        finally
-        {
-            if (Directory.Exists(outputDirectory))
-                Directory.Delete(outputDirectory, recursive: true);
-        }
+        artifact.Should().NotBeNull();
+        artifact!.Result.ExportedSlides.Should().HaveCount(1);
+        artifact.ImageDiagnostics.Should().NotBeEmpty(
+            "the undecodable slide picture must be surfaced through the image export path (File > Export > Images), not silently dropped");
     }
 
     [Fact]
@@ -119,27 +112,20 @@ public sealed class R134_ExportImagesAndVideoImageDiagnosticsTests
     {
         // Sibling no-regression: a valid embedded picture must not spuriously report an image warning.
         var deck = DeckWithPicture(MinimalPngBytes());
-        var outputDirectory = Path.Combine(Path.GetTempPath(), "FreeP-R134-Avalonia-Images-" + Guid.NewGuid().ToString("N"));
+        using var temporaryOutput = new TestTemporaryDirectory("FreeP-R134-Avalonia-Images-");
+        var outputDirectory = temporaryOutput.Path;
         PresentationImageExportArtifact? artifact = null;
 
-        try
+        await Run(() =>
         {
-            await Run(() =>
-            {
-                artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                    deck,
-                    new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
-                    SlideRenderer.RenderToBytes);
-            });
+            artifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+                deck,
+                new PresentationImageExportRequest(outputDirectory, BaseFileName: "Deck"),
+                SlideRenderer.RenderToBytes);
+        });
 
-            artifact.Should().NotBeNull();
-            artifact!.ImageDiagnostics.Should().BeEmpty();
-        }
-        finally
-        {
-            if (Directory.Exists(outputDirectory))
-                Directory.Delete(outputDirectory, recursive: true);
-        }
+        artifact.Should().NotBeNull();
+        artifact!.ImageDiagnostics.Should().BeEmpty();
     }
 
     // ---- Export > Video ----------------------------------------------------
@@ -197,44 +183,36 @@ public sealed class R134_ExportImagesAndVideoImageDiagnosticsTests
         // stale reference another export could accidentally append to.
         var badDeck = DeckWithPicture([0x00, 0x01, 0x02, 0x03, 0x04]);
         var goodDeck = DeckWithPicture(MinimalPngBytes());
-        var badDir = Path.Combine(Path.GetTempPath(), "FreeP-R134-Avalonia-Leak-Bad-" + Guid.NewGuid().ToString("N"));
-        var goodDir = Path.Combine(Path.GetTempPath(), "FreeP-R134-Avalonia-Leak-Good-" + Guid.NewGuid().ToString("N"));
+        using var temporaryBad = new TestTemporaryDirectory("FreeP-R134-Avalonia-Leak-Bad-");
+        using var temporaryGood = new TestTemporaryDirectory("FreeP-R134-Avalonia-Leak-Good-");
+        var badDir = temporaryBad.Path;
+        var goodDir = temporaryGood.Path;
 
-        try
+        PresentationImageExportArtifact? firstArtifact = null;
+        PresentationImageExportArtifact? secondArtifact = null;
+
+        await Run(() =>
         {
-            PresentationImageExportArtifact? firstArtifact = null;
-            PresentationImageExportArtifact? secondArtifact = null;
+            firstArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+                badDeck,
+                new PresentationImageExportRequest(badDir, BaseFileName: "Bad"),
+                SlideRenderer.RenderToBytes);
 
-            await Run(() =>
-            {
-                firstArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                    badDeck,
-                    new PresentationImageExportRequest(badDir, BaseFileName: "Bad"),
-                    SlideRenderer.RenderToBytes);
+            secondArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
+                goodDeck,
+                new PresentationImageExportRequest(goodDir, BaseFileName: "Good"),
+                SlideRenderer.RenderToBytes);
 
-                secondArtifact = PresentationImageExportExecutor.ExportWithDiagnostics(
-                    goodDeck,
-                    new PresentationImageExportRequest(goodDir, BaseFileName: "Good"),
-                    SlideRenderer.RenderToBytes);
+            // Reporting outside of any installed Capture scope (post-dispose) must be a no-op, not a
+            // write into whichever list happened to be installed most recently.
+            SlideImageRenderDiagnostics.ReportUndecodableImage(1, "post-scope report");
+        });
 
-                // Reporting outside of any installed Capture scope (post-dispose) must be a no-op, not a
-                // write into whichever list happened to be installed most recently.
-                SlideImageRenderDiagnostics.ReportUndecodableImage(1, "post-scope report");
-            });
-
-            firstArtifact.Should().NotBeNull();
-            secondArtifact.Should().NotBeNull();
-            firstArtifact!.ImageDiagnostics.Should().NotBeEmpty();
-            secondArtifact!.ImageDiagnostics.Should().BeEmpty(
-                "diagnostics from an earlier, already-completed export must not leak into a later export's own list, " +
-                "and reporting outside any Capture scope must be a no-op");
-        }
-        finally
-        {
-            if (Directory.Exists(badDir))
-                Directory.Delete(badDir, recursive: true);
-            if (Directory.Exists(goodDir))
-                Directory.Delete(goodDir, recursive: true);
-        }
+        firstArtifact.Should().NotBeNull();
+        secondArtifact.Should().NotBeNull();
+        firstArtifact!.ImageDiagnostics.Should().NotBeEmpty();
+        secondArtifact!.ImageDiagnostics.Should().BeEmpty(
+            "diagnostics from an earlier, already-completed export must not leak into a later export's own list, " +
+            "and reporting outside any Capture scope must be a no-op");
     }
 }
