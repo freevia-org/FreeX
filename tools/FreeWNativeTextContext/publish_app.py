@@ -181,6 +181,15 @@ def verify_native_artifact(directory, pins, runtime, sdk):
     return verification, manifest, signed_hash
 
 
+def validate_native_architectures(architectures, runtime):
+    """Keep the verified library intact when its universal binary includes this app's slice."""
+    slices = architectures.split()
+    if runtime != "osx-arm64" or len(slices) != len(set(slices)) \
+            or set(slices) not in ({"arm64"}, {"arm64", "x86_64"}):
+        raise RuntimeError("Native artifact does not contain the supported ARM64 architecture")
+    return sorted(slices)
+
+
 def configure_startup_profile(app, enabled):
     """Change only the copied preview's launch environment, before its outer signature."""
     path = app / "Contents/Info.plist"
@@ -401,8 +410,8 @@ def main():
                 raise RuntimeError("Selected dotnet does not provide the exact requested SDK")
             result["sdk"] = sdk
             run("native-leaf-signature", ["codesign", "--verify", "--strict", native / pins["LIBRARY"]])
-            if run("native-leaf-architecture", ["lipo", "-archs", native / pins["LIBRARY"]]) != "arm64":
-                raise RuntimeError("Native artifact is not the requested ARM64 library")
+            result["nativeArchitectures"] = validate_native_architectures(
+                run("native-leaf-architecture", ["lipo", "-archs", native / pins["LIBRARY"]]), args.runtime)
             project = "freew/FreeW.App.Avalonia/FreeW.App.Avalonia.csproj"
             metadata_property = "-p:FreeWNativeTextContextSha256=" + signed_hash
             dotnet_build_started = True

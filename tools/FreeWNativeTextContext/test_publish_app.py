@@ -14,6 +14,23 @@ publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 
 
+class NativeArchitectureTests(unittest.TestCase):
+    def test_arm64_and_verified_universal_slices_support_the_arm64_app(self):
+        for output, expected in [("arm64", ["arm64"]),
+                ("x86_64 arm64", ["arm64", "x86_64"]),
+                ("arm64  x86_64\n", ["arm64", "x86_64"])]:
+            with self.subTest(output=output):
+                self.assertEqual(expected, publisher.validate_native_architectures(output, "osx-arm64"))
+
+    def test_missing_unsupported_or_duplicate_slices_are_rejected(self):
+        for output in ["", "x86_64", "arm64e", "arm64 arm64e", "arm64 unknown", "arm64 arm64"]:
+            with self.subTest(output=output):
+                with self.assertRaisesRegex(RuntimeError, "ARM64 architecture"):
+                    publisher.validate_native_architectures(output, "osx-arm64")
+        with self.assertRaisesRegex(RuntimeError, "ARM64 architecture"):
+            publisher.validate_native_architectures("arm64 x86_64", "osx-x64")
+
+
 class StartupProfileTests(unittest.TestCase):
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory(prefix="freew-publisher-tests-")
