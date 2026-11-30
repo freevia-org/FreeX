@@ -50,7 +50,11 @@ public static partial class DocxWriter
         foreach (var pair in new[] { ("ascii", "asciiTheme"), ("hAnsi", "hAnsiTheme"),
                      ("eastAsia", "eastAsiaTheme"), ("cs", "cstheme") })
             if (canonicalFonts?.Attribute(W + pair.Item1) is not null) fonts?.Attribute(W + pair.Item2)?.Remove();
-        var normalized = MergeDefaultProperty(literalReady, null, known)!;
+        // Compound properties retain their source payload during normalization (for example
+        // text-effect gradient stops and multi-set typography). Actual edits still use the overlay.
+        var scalarProjection = new XElement(known);
+        scalarProjection.Elements().Where(element => element.HasElements).Remove();
+        var normalized = MergeDefaultProperty(literalReady, null, scalarProjection)!;
         var order = known.Elements().Select((element, index) => (element.Name, index))
             .ToDictionary(item => item.Name, item => item.index);
         var slots = normalized.Elements().Where(element => order.ContainsKey(element.Name)).ToArray();

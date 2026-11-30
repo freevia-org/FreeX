@@ -15,6 +15,8 @@ public sealed class PreservedDocumentDefaults
         RunProjection = runProjection is null ? null : new XElement(runProjection);
         ParagraphProjection = paragraphProjection is null ? null : new XElement(paragraphProjection);
     }
+    /// <summary>Whether the imported package authored a defaults root, including an empty one.</summary>
+    public bool HasSourceRoot => Original is not null;
     public XElement? Original { get; }
     public XElement? RunProjection { get; }
     public XElement? ParagraphProjection { get; }

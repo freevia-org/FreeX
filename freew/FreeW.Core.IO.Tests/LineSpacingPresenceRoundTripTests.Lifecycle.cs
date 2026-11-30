@@ -7,6 +7,21 @@ public sealed partial class LineSpacingPresenceRoundTripTests
 {
     private static readonly XNamespace Extension = "urn:freew:spacing-source-test";
 
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("<w:docDefaults/>", true)]
+    [InlineData("<w:docDefaults><w:rPrDefault/></w:docDefaults>", true)]
+    [InlineData("<w:docDefaults><w:pPrDefault/></w:docDefaults>", true)]
+    public void ImportedSourceOriginCanBeQueriedWithoutParsingXml(string defaults, bool hasRoot)
+    {
+        new TextDocument().Preserved.DocumentDefaults.Should().BeNull("a native document has no imported-source snapshot");
+        var document = Read(Package("<w:p>" + Body + "</w:p>", defaults));
+        document.Preserved.DocumentDefaults.Should().NotBeNull();
+        document.Preserved.DocumentDefaults!.HasSourceRoot.Should().Be(hasRoot);
+        var clone = new TextDocument(); DocumentModelCloner.CopyShellBase(document, clone);
+        clone.Preserved.DocumentDefaults!.HasSourceRoot.Should().Be(hasRoot);
+    }
+
     [Fact]
     public void BareShellClonePreservesImportedAbsentDefaultRoot()
     {
