@@ -4,8 +4,18 @@ namespace FreeW.Core.IO;
 /// Internal migration route only. Public production readers always use legacy mode until every
 /// ordered-story consumer has migrated; this is not a UI setting or ambient process switch.
 /// </summary>
-internal sealed record DocxReadOptions(bool PreserveOrderedHeaderFooterStories = false)
+public enum HeaderFooterImportMode
 {
+    Legacy,
+    StrictOrdered,
+    SupportedOrderedOrPreserveSource,
+}
+
+internal sealed record DocxReadOptions(HeaderFooterImportMode HeaderFooterMode)
+{
+    internal DocxReadOptions(bool PreserveOrderedHeaderFooterStories = false)
+        : this(PreserveOrderedHeaderFooterStories ? HeaderFooterImportMode.StrictOrdered : HeaderFooterImportMode.Legacy) { }
+    internal bool PreserveOrderedHeaderFooterStories => HeaderFooterMode != HeaderFooterImportMode.Legacy;
     internal static DocxReadOptions Legacy { get; } = new();
 }
 
