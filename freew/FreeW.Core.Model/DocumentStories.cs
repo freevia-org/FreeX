@@ -49,13 +49,10 @@ public sealed record StoryParagraph(
     Run? TextBoxHostRun = null)
 {
     public DocumentStoryKind Kind => Address.Kind;
-    // Runtime-only provenance. Keep it outside the public serializable record properties.
-    internal StoryParagraph? OrderedHeaderFooterHost { get; init; }
-    internal TextBoxStorySource? TextBoxSource { get; init; }
 }
 
-internal sealed record TextBoxStorySource(Paragraph HostParagraph, Run HostRun, Shape Shape,
-    IReadOnlyList<DrawingGroup> GroupPath);
+internal sealed record TextBoxStorySource(StoryParagraph HeaderFooterHost, Paragraph HostParagraph,
+    Run HostRun, Shape Shape, IReadOnlyList<DrawingGroup> GroupPath);
 
 /// <summary>
 /// Canonical walk of every paragraph outside <see cref="TextDocument.Blocks"/> that carries user
@@ -64,6 +61,11 @@ internal sealed record TextBoxStorySource(Paragraph HostParagraph, Run HostRun, 
 /// </summary>
 public static class DocumentStories
 {
+    // Descriptor-only runtime provenance: no persistent graph fields, record-equality changes or
+    // public diagnostic properties. Unrelated body/legacy descriptors require no entry.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StoryParagraph, TextBoxStorySource>
+        TextBoxSources = new();
+
     public static IEnumerable<StoryParagraph> Enumerate(TextDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -150,15 +152,13 @@ public static class DocumentStories
                     {
                         if (!seen.Add(paragraph))
                             continue;
-                        yield return new StoryParagraph(
+                        var story = new StoryParagraph(
                             new StoryParagraphAddress(DocumentStoryKind.TextBox, ordinal++),
-                            paragraph,
-                            boxNumber,
-                            TextBoxHostRun: ReferenceEquals(run.Shape, shape) ? run : null)
-                        {
-                            OrderedHeaderFooterHost = headerHosts.GetValueOrDefault(host),
-                            TextBoxSource = new(host, run, shape, groupPath),
-                        };
+                            paragraph, boxNumber,
+                            TextBoxHostRun: ReferenceEquals(run.Shape, shape) ? run : null);
+                        if (headerHosts.TryGetValue(host, out var headerHost))
+                            TextBoxSources.Add(story, new(headerHost, host, run, shape, groupPath));
+                        yield return story;
                     }
                 }
             }
@@ -172,9 +172,11 @@ public static class DocumentStories
     public static (StoryParagraph Story, Run AnchorRun)? GetOrderedHeaderFooterTextBoxHost(StoryParagraph story)
     {
         ArgumentNullException.ThrowIfNull(story);
-        return story.OrderedHeaderFooterHost is { } host && story.TextBoxSource is { } box
-            ? (host, box.HostRun) : null;
+        return GetTextBoxSource(story) is { } box ? (box.HeaderFooterHost, box.HostRun) : null;
     }
+
+    internal static TextBoxStorySource? GetTextBoxSource(StoryParagraph story) =>
+        TextBoxSources.TryGetValue(story, out var source) ? source : null;
 
     /// <summary>Finds the paragraph an address names, or null when the story no longer has it.</summary>
     public static StoryParagraph? Resolve(TextDocument document, StoryParagraphAddress address) =>

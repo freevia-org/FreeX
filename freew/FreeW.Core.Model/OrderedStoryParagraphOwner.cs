@@ -21,7 +21,7 @@ public sealed class OrderedStoryParagraphOwner
         StoryHeaderFooterSlot slot, HeaderFooter region, HeaderFooterParagraphAddress source, StoryParagraph target)
     {
         _document = document; _store = store; _slot = slot; _region = region; _source = source;
-        _target = target.Paragraph; _box = target.TextBoxSource;
+        _target = target.Paragraph; _box = DocumentStories.GetTextBoxSource(target);
         _hostControl = _box?.HostRun.Control;
         _targetControl = _target.BlockContentControl; _targetCustomXml = _target.BlockCustomXml;
     }
@@ -65,7 +65,7 @@ public sealed class OrderedStoryParagraphOwner
             candidate.Kind == kind && ReferenceEquals(candidate.Paragraph, _target)) ?? throw Stale();
         if (_box is not null)
         {
-            var box = story.TextBoxSource;
+            var box = DocumentStories.GetTextBoxSource(story);
             if (box is null || !ReferenceEquals(box.HostParagraph, _box.HostParagraph)
                 || !ReferenceEquals(box.HostRun, _box.HostRun) || !ReferenceEquals(box.Shape, _box.Shape)
                 || !box.GroupPath.SequenceEqual(_box.GroupPath)
