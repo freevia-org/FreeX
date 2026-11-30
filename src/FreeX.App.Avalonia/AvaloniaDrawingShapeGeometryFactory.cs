@@ -34,6 +34,8 @@ internal static class AvaloniaDrawingShapeGeometryFactory
         }
 
         var shape = ShapeGeometryBuilder.Build(kind, new LayoutRect(0, 0, width, height));
-        return AvaloniaShapeGeometryAdapter.ToGeometry(shape);
+        // WPF (ShapeGeometryWpfAdapter) forces Nonzero: preset callouts and compound shapes use
+        // overlapping contours that DrawingML paints as a filled union, not an even-odd cutout.
+        return AvaloniaShapeGeometryAdapter.ToGeometry(shape, FillRule.NonZero);
     }
 }

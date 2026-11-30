@@ -6,7 +6,12 @@ namespace Free.Shared.Drawing.Avalonia;
 /// <summary>Converts portable shape contours into Avalonia stream geometry.</summary>
 public static class AvaloniaShapeGeometryAdapter
 {
-    public static StreamGeometry? ToGeometry(ShapeGeometry shape)
+    /// <summary>
+    /// The fill rule for overlapping contours. <see cref="FillRule.NonZero"/> paints overlapping
+    /// contours (callout tails, compound presets) as a filled union; <see cref="FillRule.EvenOdd"/>
+    /// cuts the overlap out. Defaults to even-odd so existing callers are unchanged.
+    /// </summary>
+    public static StreamGeometry? ToGeometry(ShapeGeometry shape, FillRule fillRule = FillRule.EvenOdd)
     {
         ArgumentNullException.ThrowIfNull(shape);
 
@@ -15,6 +20,7 @@ public static class AvaloniaShapeGeometryAdapter
 
         var geometry = new StreamGeometry();
         using var context = geometry.Open();
+        context.SetFillRule(fillRule);
 
         foreach (var contour in shape.Contours)
         {
