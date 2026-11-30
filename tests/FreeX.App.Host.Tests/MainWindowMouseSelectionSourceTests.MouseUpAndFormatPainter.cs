@@ -10,7 +10,7 @@ public sealed partial class MainWindowMouseSelectionSourceTests
         var contextMenuSource = DialogSourceTestSupport.ReadHostSources("MainWindow.WorksheetContextMenu.cs");
 
         var contextMenuHandler = contextMenuSource[
-            contextMenuSource.IndexOf("internal void OnGridContextMenuRequested", StringComparison.Ordinal)..
+            contextMenuSource.IndexOf("internal async void OnGridContextMenuRequested", StringComparison.Ordinal)..
             contextMenuSource.IndexOf("internal void OnGridHeaderContextMenuRequested", StringComparison.Ordinal)];
 
         contextMenuHandler.Should().Contain("SetActiveCell(actualAddr);");

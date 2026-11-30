@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using FluentAssertions;
+using Free.Shared.AppServices;
 using FreeX.App.Presentation.Filtering;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
@@ -53,6 +54,20 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 "New Co_mment",
                 "Clear C_ontents"
             ]);
+        });
+    }
+
+    [Fact]
+    public void RowHeaderContextMenu_OffersKeepTextOnlyForNonemptyClipboardText()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SetClipboardText("plain text");
+
+            harness.OpenMouseHeaderContextMenu(FreeX.App.UI.GridHeaderContextMenuTarget.Row, 3);
+
+            harness.OpenMenuHeadersRecursive.Should().Contain("Keep _Text Only");
         });
     }
 
@@ -466,12 +481,17 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
     {
         private readonly MainWindow _window;
         private readonly RecordingUserMessageService _messageService;
+        private readonly InMemoryPlatformClipboard _clipboard;
         private readonly FieldInfo _currentSheetIdField;
 
-        private MainWindowHarness(MainWindow window, RecordingUserMessageService messageService)
+        private MainWindowHarness(
+            MainWindow window,
+            RecordingUserMessageService messageService,
+            InMemoryPlatformClipboard clipboard)
         {
             _window = window;
             _messageService = messageService;
+            _clipboard = clipboard;
             _currentSheetIdField = typeof(MainWindow)
                 .GetField("_currentSheetId", BindingFlags.Instance | BindingFlags.NonPublic)
                 ?? throw new MissingFieldException(nameof(MainWindow), "_currentSheetId");
@@ -619,6 +639,9 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
 
         public void ClearMessages() => _messageService.Clear();
 
+        public void SetClipboardText(string text) =>
+            _clipboard.WriteAsync(new PlatformClipboardContent(Text: text)).GetAwaiter().GetResult();
+
         public void ApplyAllowedValuesFilter(params string[] allowedValues)
         {
             var range = SheetGrid.SelectedRange ?? throw new InvalidOperationException("Select a filter range first.");
@@ -697,6 +720,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
             var graph = new DependencyGraph();
             var evaluator = new FormulaEvaluator();
             var messageService = new RecordingUserMessageService();
+            var clipboard = new InMemoryPlatformClipboard();
             var window = new MainWindow(
                 NullLogger<MainWindow>.Instance,
                 new ViewportService(),
@@ -706,7 +730,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 workbookRef,
                 workbook,
                 messageService,
-                platformClipboard: new InMemoryPlatformClipboard())
+                platformClipboard: clipboard)
             {
                 WindowState = WindowState.Normal,
                 Width = 1280,
@@ -716,7 +740,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
             window.Show();
             window.UpdateLayout();
             PumpDispatcher();
-            return new MainWindowHarness(window, messageService);
+            return new MainWindowHarness(window, messageService, clipboard);
         }
 
         private FreeX.App.UI.GridView SheetGrid =>

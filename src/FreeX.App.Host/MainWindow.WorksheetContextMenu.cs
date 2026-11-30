@@ -16,7 +16,7 @@ public partial class MainWindow
 {
     // ── Context menu + Insert/Delete ─────────────────────────────────────────
 
-    internal void OnGridContextMenuRequested(CellAddress clickedCell, System.Windows.Point gridPos)
+    internal async void OnGridContextMenuRequested(CellAddress clickedCell, System.Windows.Point gridPos)
     {
         var actualAddr = new CellAddress(_currentSheetId, clickedCell.Row, clickedCell.Col);
         if (SheetGrid.SelectedRange is not { } selectedRange || !selectedRange.Contains(actualAddr))
@@ -26,9 +26,14 @@ public partial class MainWindow
         ClearCommentPreview();
 
         var targetKind = GetWorksheetContextMenuTargetKind(actualAddr);
-        var state = GetWorksheetContextMenuState(
-            actualAddr,
-            includeClipboardTextAvailability: targetKind == WorksheetContextMenuTargetKind.RowSelection);
+        var suppressMiniToolbar = _suppressWorksheetContextMiniToolbar;
+        var selectionAtRequest = SheetGrid.SelectedRange;
+        var hasUsableClipboardText = targetKind == WorksheetContextMenuTargetKind.RowSelection
+            && await HasUsableClipboardTextAsync();
+        if (_currentSheetId != actualAddr.Sheet || SheetGrid.SelectedRange != selectionAtRequest)
+            return;
+
+        var state = GetWorksheetContextMenuState(actualAddr, hasUsableClipboardText);
         var menu = new ContextMenu();
         // Planner commands → shared declarative RibbonMenu (same model as ribbon dropdowns) → WPF items.
         var commands = WorksheetContextMenuPlanner.BuildCommands(targetKind, state);
@@ -52,7 +57,7 @@ public partial class MainWindow
         };
         SheetGrid.ContextMenu = menu;
         PositionWorksheetContextMenu(menu, gridPos);
-        if (!_suppressWorksheetContextMiniToolbar)
+        if (!suppressMiniToolbar)
             ShowWorksheetContextMiniToolbar(targetKind, gridPos);
         menu.IsOpen = true;
     }
@@ -387,7 +392,7 @@ public partial class MainWindow
 
     private WorksheetContextMenuState GetWorksheetContextMenuState(
         CellAddress address,
-        bool includeClipboardTextAvailability = false)
+        bool hasUsableClipboardText = false)
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
         if (sheet is null)
@@ -400,15 +405,15 @@ public partial class MainWindow
                 : SheetGrid.ClipboardIsCut
                     ? WorksheetContextMenuClipboardState.Cut
                     : WorksheetContextMenuClipboardState.Copied,
-            HasUsableClipboardText = includeClipboardTextAvailability && HasUsableClipboardText(),
+            HasUsableClipboardText = hasUsableClipboardText,
         };
     }
 
-    private bool HasUsableClipboardText()
+    private async Task<bool> HasUsableClipboardTextAsync()
     {
         try
         {
-            var result = _platformClipboard.ReadTextAsync().AsTask().GetAwaiter().GetResult();
+            var result = await _platformClipboard.ReadTextAsync();
             return result.Status == PlatformClipboardReadStatus.Success
                 && result.Value is { Length: > 0 };
         }
