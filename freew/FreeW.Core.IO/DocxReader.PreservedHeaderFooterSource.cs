@@ -78,17 +78,24 @@ public static partial class DocxReader
         Add("p", children: "pPr r"); Add("r", children: "rPr t tab br cr noBreakHyphen softHyphen");
         Add("pPr", children: "pStyle jc spacing ind keepNext keepLines pageBreakBefore widowControl contextualSpacing rPr");
         Add("rPr", children: "rStyle rFonts b i bCs iCs u strike dstrike caps smallCaps sz szCs color highlight lang rtl vanish webHidden");
-        Add("tbl", children: "tblPr tblGrid tr"); Add("tblPr", children: "tblStyle tblW tblLayout tblInd jc");
+        Add("tbl", children: "tblPr tblGrid tr"); Add("tblPr", children: "tblStyle tblW tblLayout tblInd jc tblBorders tblCellMar tblLook");
         Add("tblGrid", children: "gridCol"); Add("gridCol", "w");
         Add("tr", children: "trPr tc"); Add("trPr", children: "trHeight tblHeader cantSplit");
-        Add("tc", children: "tcPr p tbl"); Add("tcPr", children: "tcW gridSpan vMerge vAlign");
+        Add("tc", children: "tcPr p tbl"); Add("tcPr", children: "tcW gridSpan vMerge vAlign tcMar tcBorders");
         Add("spacing", "before after beforeAutospacing afterAutospacing line lineRule");
         Add("ind", "left right hanging firstLine"); Add("rFonts", "ascii hAnsi"); Add("lang", "val");
         Add("tblW", "w type"); Add("tcW", "w type"); Add("tblInd", "w type"); Add("trHeight", "val hRule");
+        Add("tblLayout", "type");
+        Add("tblBorders", children: "top left bottom right insideH insideV");
+        Add("tcBorders", children: "top left bottom right insideH insideV");
+        Add("tblCellMar", children: "top left bottom right"); Add("tcMar", children: "top left bottom right");
+        foreach (var edge in new[] { "top", "left", "bottom", "right", "insideH", "insideV" })
+            Add(edge, "val sz space color w type");
+        Add("tblLook", "val firstRow lastRow firstColumn lastColumn noHBand noVBand");
         Add("t"); Add("tab"); Add("br", "type clear"); Add("cr"); Add("noBreakHyphen"); Add("softHyphen");
         foreach (var name in new[] { "pStyle", "rStyle", "jc", "keepNext", "keepLines", "pageBreakBefore", "widowControl",
             "contextualSpacing", "b", "i", "bCs", "iCs", "u", "strike", "dstrike", "caps", "smallCaps", "sz", "szCs",
-            "color", "highlight", "rtl", "vanish", "webHidden", "tblStyle", "tblLayout", "tblHeader", "cantSplit", "gridSpan", "vMerge", "vAlign" })
+            "color", "highlight", "rtl", "vanish", "webHidden", "tblStyle", "tblHeader", "cantSplit", "gridSpan", "vMerge", "vAlign" })
             Add(name, "val");
         foreach (var element in root.DescendantsAndSelf())
         {
