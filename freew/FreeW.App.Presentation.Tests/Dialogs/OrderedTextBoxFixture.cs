@@ -32,7 +32,7 @@ internal sealed record OrderedTextBoxFixture(TextDocument Document, HeaderFooter
         return group;
     }
     internal static TableContentControl DateControl(ContentControlLockMode mode) => new(new ContentControl(
-        ContentControlKind.Date, Tag: "source-date", DateFormat: "yyyy-MM-dd", LockMode: mode,
+        ContentControlKind.DatePicker, Tag: "source-date", DateFormat: "yyyy-MM-dd", LockMode: mode,
         DateMetadata: new("2026-01-02T00:00:00Z", "gregorian", "en-US", "dateTime")));
     internal object Assign(string owner, ContentControlLockMode mode)
     {
