@@ -138,6 +138,9 @@ public static class FindReplaceStoryPlanner
     private static StoryParagraph? ResolveMatchSource(TextDocument document, FindReplaceStoryMatch match) =>
         match.SourceOwner is { } owner ? owner.Resolve(document) : DocumentStories.Resolve(document, match.Address);
 
+    private static FindReplaceStoryPosition ResumeAt(TextDocument document, FindReplaceStoryMatch match, int offset) =>
+        new(match.SourceOwner is { } owner ? owner.Resolve(document).Address : match.Address, offset);
+
     /// <summary>
     /// Plans the replacement of one story match. The command is null when the match overlaps a field
     /// or an inline object (rewriting a PAGE field's cached text as if it had been typed would freeze
@@ -160,7 +163,7 @@ public static class FindReplaceStoryPlanner
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, match.MatchedText);
         if (story is null || plan.InsertsParagraphMark || plan.InsertsBreak
             || !CanReplaceInOrderedStructuralOwner(document, story))
-            return new FindReplaceStoryReplacement(null, () => skip);
+            return new FindReplaceStoryReplacement(null, () => ResumeAt(document, match, skip.Offset));
 
         var paragraph = story.Paragraph;
         // The match's offsets index the projected haystack, not PlainText, in a paragraph with object marks.
@@ -168,7 +171,7 @@ public static class FindReplaceStoryPlanner
             return PlanHaystackReplacement(document, paragraph, match, request, tracked, skip);
 
         if (plan.ReplacesText && !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, match.Start, match.Length))
-            return new FindReplaceStoryReplacement(null, () => skip);
+            return new FindReplaceStoryReplacement(null, () => ResumeAt(document, match, skip.Offset));
 
         var start = match.Start;
         var length = match.Length;
@@ -225,10 +228,10 @@ public static class FindReplaceStoryPlanner
 
         return new FindReplaceStoryReplacement(
             command,
-            () => new FindReplaceStoryPosition(match.Address, resumeOffset));
+            () => ResumeAt(document, match, resumeOffset));
     }
 
-    // Structural row/cell locks belong to their containing story, not the run being replaced.
+    // Ordered paragraph/table/row/cell locks belong to their source owners, not the run being replaced.
     // Check the current canonical owner before either text or haystack planning. Find still sees
     // locked text. The command also binds ordered header/footer ownership for delayed Apply/Undo.
     // Text-box host ancestry is separate.
@@ -253,9 +256,11 @@ public static class FindReplaceStoryPlanner
         var flatIndex = region.Paragraphs.FindIndex(paragraph => ReferenceEquals(paragraph, story.Paragraph));
         if (flatIndex < 0) return false;
         var address = region.ResolveParagraph(flatIndex);
-        return !address.Container.Path.Any(step =>
-            ContentControlInteractionPlanner.IsContentControlLocked(step.Row.RowContentControl?.Properties)
-            || ContentControlInteractionPlanner.IsContentControlLocked(step.Cell.CellContentControl?.Properties));
+        return !ContentControlInteractionPlanner.IsBlockContentControlLocked(story.Paragraph.BlockContentControl)
+            && !address.Container.Path.Any(step =>
+                ContentControlInteractionPlanner.IsBlockContentControlLocked(step.Table.BlockContentControl)
+                || ContentControlInteractionPlanner.IsContentControlLocked(step.Row.RowContentControl?.Properties)
+                || ContentControlInteractionPlanner.IsContentControlLocked(step.Cell.CellContentControl?.Properties));
     }
 
     /// <summary>
@@ -276,7 +281,7 @@ public static class FindReplaceStoryPlanner
         FindReplaceBodyPlanner.MatchParagraph(document, paragraph, criteria, out var before);
         var probe = DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve);
         if (!FindReplaceBodyPlanner.ReplaceInParagraph(document, probe, request, match.Start, match.Length, tracked))
-            return new FindReplaceStoryReplacement(null, () => skip);
+            return new FindReplaceStoryReplacement(null, () => ResumeAt(document, match, skip.Offset));
 
         FindReplaceBodyPlanner.MatchParagraph(document, probe, criteria, out var after);
         var resume = new FindReplaceStoryPosition(match.Address, match.Start + match.Length + after.Length - before.Length);
@@ -284,7 +289,7 @@ public static class FindReplaceStoryPlanner
             document, match.Address,
             target => FindReplaceBodyPlanner.ReplaceInParagraph(
                 document, target, request, match.Start, match.Length, tracked), sourceOwner: match.SourceOwner);
-        return new FindReplaceStoryReplacement(command, () => resume);
+        return new FindReplaceStoryReplacement(command, () => ResumeAt(document, match, resume.Offset));
     }
 
     /// <summary>
