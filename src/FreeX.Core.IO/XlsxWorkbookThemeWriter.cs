@@ -77,8 +77,14 @@ internal static class XlsxWorkbookThemeWriter
 
     private static XElement CreateFormatSchemeElement(WorkbookTheme theme, XNamespace drawingNs)
     {
-        if (TryCreateNativeThemeElement(theme.NativeFormatSchemeXml, drawingNs + "fmtScheme") is { } formatScheme)
+        // A native fmtScheme is kept (real effect/line styles survive the round trip), but a short one is
+        // padded to the schema minimum of three entries per list, as FreeP does: Excel rejects fewer. One
+        // that padding cannot repair (a missing or empty list) falls through to the generated scheme.
+        if (TryCreateNativeThemeElement(theme.NativeFormatSchemeXml, drawingNs + "fmtScheme") is { } formatScheme
+            && DrawingMlThemeXml.PadNativeFormatScheme(formatScheme))
+        {
             return formatScheme;
+        }
 
         // CT_StyleMatrix (fmtScheme) requires fillStyleLst, lnStyleLst, effectStyleLst and
         // bgFillStyleLst, each with at least three entries. An empty fmtScheme is schema-invalid and

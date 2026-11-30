@@ -118,12 +118,8 @@ internal static class XlsxNamedCellStyleCodec
     private static bool ReadApply(XElement xf, string attribute, bool defaultValue) =>
         xf.Attribute(attribute) is { } attr ? ReadBool(attr.Value, defaultValue) : defaultValue;
 
-    private static bool ReadBool(string? value, bool defaultValue) => value switch
-    {
-        "1" or "true" => true,
-        "0" or "false" => false,
-        _ => defaultValue,
-    };
+    private static bool ReadBool(string? value, bool defaultValue) =>
+        OoxmlBooleanLexical.TryParse(value) ?? defaultValue;
 
     private static XElement? ElementAt(XElement root, string collection, string item, string? idText)
     {
