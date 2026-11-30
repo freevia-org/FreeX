@@ -20,6 +20,11 @@ public sealed class FreeXBackstageFramePlannerTests
         home.PaneFlow.ResetRecentTab.Should().BeTrue();
         home.CommandWorkflow.Should().BeNull();
 
+        var newPane = plan.Entries.Single(entry => entry.PaneFlow?.Pane == FreeXBackstagePaneId.New);
+        newPane.StableId.Should().Be("freex.backstage.pane.new");
+        newPane.Navigation.AutomationId.Should().Be(FreeXBackstageNavigationPlanner.NewPaneAutomationId);
+        newPane.CommandWorkflow.Should().BeNull();
+
         var open = plan.Entries.Single(entry => entry.PaneFlow?.Pane == FreeXBackstagePaneId.Open);
         open.StableId.Should().Be("freex.backstage.pane.open");
         open.Navigation.AutomationId.Should().Be(FreeXBackstageNavigationPlanner.OpenPaneAutomationId);
@@ -50,6 +55,7 @@ public sealed class FreeXBackstageFramePlannerTests
         selection.DefaultPane.Should().Be(FreeXBackstagePaneId.Home);
         selection.DefaultPaneAutomationId.Should().Be(FreeXBackstageNavigationPlanner.HomePaneAutomationId);
         selection.For(FreeXBackstagePaneId.Home).Should().Be(FreeXBackstageNavigationPlanner.HomePaneAutomationId);
+        selection.For(FreeXBackstagePaneId.New).Should().Be(FreeXBackstageNavigationPlanner.NewPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Open).Should().Be(FreeXBackstageNavigationPlanner.OpenPaneAutomationId);
         selection.For(FreeXBackstagePaneId.SaveAs).Should().Be(FreeXBackstageNavigationPlanner.SaveAsPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Info).Should().Be(FreeXBackstageNavigationPlanner.InfoPaneAutomationId);

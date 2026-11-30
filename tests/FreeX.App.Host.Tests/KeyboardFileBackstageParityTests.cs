@@ -121,8 +121,8 @@ public sealed class KeyboardFileBackstageParityTests
         });
 
         var keyTips = DialogSourceTestSupport.ReadHostSources("MainWindow.KeyTips.cs", "MainWindow.BackstageFrame.cs");
-        keyTips.Should().Contain("TryFocusBackstageSaveAsKeyTip(button)")
-            .And.Contain("BackstageSaveAsButton")
+        keyTips.Should().Contain("StableId = entry.StableId")
+            .And.Contain("FreeXBackstagePaneId.SaveAs")
             .And.Contain("SaveWorkbookAsAsync: () => RunBackstageCommand(() => SaveAsButton_Click(this, new RoutedEventArgs()))");
     }
 }

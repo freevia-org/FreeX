@@ -377,6 +377,34 @@ public sealed partial class MainWindowSourceHygieneTests
     }
 
     [Fact]
+    public void BackstageNew_NavigatesWithoutCreatingUntilBlankWorkbookIsChosen()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = BackstageRailHarness.Create();
+            harness.OpenBackstage();
+            var originalWorkbook = harness.Workbook;
+
+            var newEntry = harness.RailButton(FreeXBackstageNavigationPlanner.NewPaneAutomationId);
+            newEntry.Should().NotBeNull();
+            harness.Click(newEntry!);
+
+            harness.HasAutomationId("BackstageBlankWorkbookButton")
+                .Should().BeTrue("the New rail entry presents the workbook choice without creating it");
+            harness.Workbook.Should().BeSameAs(originalWorkbook);
+            harness.Workbook.Name.Should().Be(originalWorkbook.Name);
+
+            var blankWorkbook = harness.ContentButton("BackstageBlankWorkbookButton");
+            blankWorkbook.Should().NotBeNull();
+            harness.Click(blankWorkbook!);
+
+            harness.Workbook.Should().NotBeSameAs(originalWorkbook);
+            harness.Workbook.Name.Should().Be("Book2");
+            harness.IsBackstageVisible.Should().BeFalse();
+        });
+    }
+
+    [Fact]
     public void BackstageSidebar_UpDownKeysMoveThroughNavigation()
     {
         // The shared frame owns rail arrow navigation now: Down moves to the next entry, Up to the

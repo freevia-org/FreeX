@@ -12,6 +12,7 @@ public enum FreeXBackstageNavigationEntryKind
 public enum FreeXBackstagePaneId
 {
     Home,
+    New,
     Open,
     SaveAs,
     Info,
@@ -54,6 +55,7 @@ public sealed record FreeXBackstageNavigationEntry(
 public static class FreeXBackstageNavigationPlanner
 {
     public const string HomePaneAutomationId = "BackstageHomeButton";
+    public const string NewPaneAutomationId = "BackstageNewButton";
     public const string OpenPaneAutomationId = "BackstageOpenButton";
     public const string SaveAsPaneAutomationId = "BackstageSaveAsButton";
     public const string InfoPaneAutomationId = "BackstageInfoButton";
@@ -72,13 +74,13 @@ public static class FreeXBackstageNavigationPlanner
             "MainWindow_TooltipTitle_Home",
             "MainWindow_TooltipTitle_Home"),
 
-        Command(
-            FreeXBackstageCommandId.New,
+        Pane(
+            FreeXBackstagePaneId.New,
             "Common_New",
             BackstageIconKind.Insert,
             "New",
             "N",
-            "BackstageNewButton",
+            NewPaneAutomationId,
             "Common_New",
             "MainWindow_TooltipDescription_CreateANewWorkbook",
             "MainWindow_TooltipTitle_New"),

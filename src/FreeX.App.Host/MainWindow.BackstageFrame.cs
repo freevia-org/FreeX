@@ -211,12 +211,118 @@ public partial class MainWindow
         pane switch
         {
             FreeXBackstagePaneId.Home => SsHomeView,
+            FreeXBackstagePaneId.New => BuildBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildBackstageOpenPane(),
             FreeXBackstagePaneId.SaveAs => BuildBackstageSaveAsPane(),
             FreeXBackstagePaneId.Info => SsInfoView,
             FreeXBackstagePaneId.Print => SsPrintView,
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{pane}'.")
         };
+
+    private FrameworkElement BuildBackstageNewPane()
+    {
+        var content = new StackPanel { Margin = new Thickness(40, 30, 40, 24) };
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("Common_New"),
+            FontSize = 28,
+            FontWeight = FontWeights.Light,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F)),
+            Margin = new Thickness(0, 0, 0, 18),
+        });
+
+        var blankCard = new Button
+        {
+            Padding = new Thickness(4),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            ToolTip = UiText.Get("MainWindow_TooltipTitle_BlankWorkbook"),
+            Content = new StackPanel
+            {
+                Width = 152,
+                Children =
+                {
+                    BuildBackstageBlankWorkbookThumbnail(),
+                    new TextBlock
+                    {
+                        Text = UiText.Get("MainWindow_Text_BlankWorkbook"),
+                        FontSize = 12,
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x24, 0x2A, 0x31)),
+                        TextAlignment = TextAlignment.Center,
+                        Margin = new Thickness(0, 7, 0, 2),
+                    },
+                },
+            },
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(blankCard, "BackstageBlankWorkbookButton");
+        System.Windows.Automation.AutomationProperties.SetName(
+            blankCard,
+            UiText.Get("MainWindow_Text_BlankWorkbook"));
+        blankCard.Click += (_, _) => RunGuardedUiCommand("New Workbook", RequestNewWorkbookAsync);
+        content.Children.Add(blankCard);
+
+        var unavailable = new Button
+        {
+            Content = UiText.Get("MainWindow_AutomationName_MoreTemplatesUnavailable"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(4, 16, 4, 0),
+            Padding = new Thickness(12, 8, 12, 8),
+            ToolTip = UiText.Get("MainWindow_TooltipTitle_MoreTemplatesExcluded"),
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(unavailable, "MoreTemplatesExcludedButton");
+        System.Windows.Automation.AutomationProperties.SetName(
+            unavailable,
+            UiText.Get("MainWindow_AutomationName_MoreTemplatesUnavailable"));
+        System.Windows.Automation.AutomationProperties.SetHelpText(
+            unavailable,
+            UiText.Get("MainWindow_AutomationHelpText_OnlineTemplateDiscoveryDependsOnAnExternalMicrosoftTemplateServiceAndIsE_D9AF02A3"));
+        unavailable.Click += SsMoreTemplatesBtn_Click;
+        content.Children.Add(unavailable);
+        return content;
+    }
+
+    private static Border BuildBackstageBlankWorkbookThumbnail()
+    {
+        var canvas = new Canvas { Width = 144, Height = 108, Background = Brushes.White };
+        var header = new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0));
+        var line = new SolidColorBrush(Color.FromRgb(0xED, 0xED, 0xED));
+        canvas.Children.Add(new Border { Width = 22, Height = 108, Background = header });
+        canvas.Children.Add(new Border { Width = 144, Height = 17, Background = header });
+        foreach (var y in new[] { 35d, 53d, 71d, 89d })
+        {
+            var row = new Border { Width = 144, Height = 1, Background = line };
+            Canvas.SetTop(row, y);
+            canvas.Children.Add(row);
+        }
+        foreach (var x in new[] { 54d, 84d, 114d })
+        {
+            var column = new Border { Width = 1, Height = 91, Background = line };
+            Canvas.SetLeft(column, x);
+            Canvas.SetTop(column, 17);
+            canvas.Children.Add(column);
+        }
+        var selected = new Border
+        {
+            Width = 32,
+            Height = 18,
+            Background = new SolidColorBrush(Color.FromRgb(0xE6, 0xF6, 0xFA)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x18, 0xA0, 0xB8)),
+            BorderThickness = new Thickness(1.5),
+        };
+        Canvas.SetLeft(selected, 22);
+        Canvas.SetTop(selected, 17);
+        canvas.Children.Add(selected);
+        return new Border
+        {
+            Width = 144,
+            Height = 108,
+            Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xC8, 0xC8, 0xC8)),
+            BorderThickness = new Thickness(1),
+            ClipToBounds = true,
+            Child = canvas,
+        };
+    }
 
     private FrameworkElement BuildBackstageSaveAsPane()
     {

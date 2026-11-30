@@ -156,9 +156,9 @@ internal sealed class BackstageRailHarness : IDisposable
 
     public bool FocusSaveAsFromKeyTip()
     {
-        var button = RailButton("BackstageSaveAsButton")
-            ?? throw new InvalidOperationException("Backstage Save As button was not found.");
-        var focused = _window.TryFocusBackstageSaveAsKeyTip(button);
+        var focused = (bool)_frame.GetType()
+            .GetMethod("FocusEntry", [typeof(string)])!
+            .Invoke(_frame, ["BackstageSaveAsButton"])!;
         PumpDispatcher();
         return focused;
     }
@@ -245,6 +245,11 @@ internal sealed class BackstageRailHarness : IDisposable
         Descendants(_frame as DependencyObject)
             .OfType<FrameworkElement>()
             .Any(element => AutomationProperties.GetAutomationId(element) == automationId);
+
+    public Button? ContentButton(string automationId) =>
+        Descendants(_frame as DependencyObject)
+            .OfType<Button>()
+            .FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == automationId);
 
     public bool IsRailButtonFocused(string automationId) =>
         RailButton(automationId) is { } button &&

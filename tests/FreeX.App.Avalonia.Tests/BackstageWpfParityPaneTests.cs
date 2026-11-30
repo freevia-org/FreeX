@@ -82,6 +82,21 @@ public sealed class BackstageWpfParityPaneTests
         }), CancellationToken.None);
 
     [Fact]
+    public Task NewPane_OffersBlankWorkbookAndKeepsOnlineTemplatesExplicitlyUnavailable() =>
+        Session.Dispatch(() => WithBackstagePane(FreeXBackstagePaneId.New, (window, content) =>
+        {
+            var overlay = (AvaloniaBackstageFrame)typeof(MainWindow)
+                .GetField("_backstageOverlay", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            overlay.CurrentEntryId.Should().Be("freex.backstage.pane.new");
+            var blank = FindById<Button>(content, "BackstageBlankWorkbookButton");
+            AutomationProperties.GetName(blank).Should().Be(UiText.Get("MainWindow_Text_BlankWorkbook"));
+            var more = FindById<Button>(content, "MoreTemplatesExcludedButton");
+            AutomationProperties.GetHelpText(more).Should().Be(
+                UiText.Get("MainWindow_AutomationHelpText_OnlineTemplateDiscoveryDependsOnAnExternalMicrosoftTemplateServiceAndIsE_D9AF02A3"));
+        }), CancellationToken.None);
+
+    [Fact]
     public Task OpenPane_ExposesRecentAndBrowseWithoutOpeningPicker() =>
         Session.Dispatch(() => WithBackstagePane(FreeXBackstagePaneId.Open, (window, content) =>
         {

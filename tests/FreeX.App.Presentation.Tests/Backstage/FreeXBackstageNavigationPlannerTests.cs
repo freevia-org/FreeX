@@ -30,12 +30,11 @@ public sealed class FreeXBackstageNavigationPlannerTests
 
         entries.Where(entry => entry.Kind == FreeXBackstageNavigationEntryKind.Pane)
             .Select(entry => entry.Pane)
-            .Should().Equal(FreeXBackstagePaneId.Home, FreeXBackstagePaneId.Open, FreeXBackstagePaneId.SaveAs, FreeXBackstagePaneId.Info, FreeXBackstagePaneId.Print);
+            .Should().Equal(FreeXBackstagePaneId.Home, FreeXBackstagePaneId.New, FreeXBackstagePaneId.Open, FreeXBackstagePaneId.Info, FreeXBackstagePaneId.SaveAs, FreeXBackstagePaneId.Print);
 
         entries.Where(entry => entry.Kind == FreeXBackstageNavigationEntryKind.Command)
             .Select(entry => entry.Command)
             .Should().Equal(
-                FreeXBackstageCommandId.New,
                 FreeXBackstageCommandId.Save,
                 FreeXBackstageCommandId.Share,
                 FreeXBackstageCommandId.Export,
@@ -104,6 +103,8 @@ public sealed class FreeXBackstageNavigationPlannerTests
 
         entries.Single(entry => entry.Pane == FreeXBackstagePaneId.Home)
             .AutomationId.Should().Be(FreeXBackstageNavigationPlanner.HomePaneAutomationId);
+        entries.Single(entry => entry.Pane == FreeXBackstagePaneId.New)
+            .AutomationId.Should().Be(FreeXBackstageNavigationPlanner.NewPaneAutomationId);
         entries.Single(entry => entry.Pane == FreeXBackstagePaneId.Open)
             .AutomationId.Should().Be(FreeXBackstageNavigationPlanner.OpenPaneAutomationId);
         entries.Single(entry => entry.Pane == FreeXBackstagePaneId.SaveAs)

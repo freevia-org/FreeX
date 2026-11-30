@@ -251,12 +251,45 @@ public sealed partial class MainWindow
         flow.Pane switch
         {
             FreeXBackstagePaneId.Home => BuildLiveBackstageHomePane(),
+            FreeXBackstagePaneId.New => BuildLiveBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildLiveBackstageOpenPane(),
             FreeXBackstagePaneId.SaveAs => BuildLiveBackstageSaveAsPane(),
             FreeXBackstagePaneId.Info => BuildLiveBackstageInfoPane(),
             FreeXBackstagePaneId.Print => BuildLiveBackstagePrintPane(),
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{flow.Pane}'."),
         };
+
+    private Control BuildLiveBackstageNewPane()
+    {
+        var content = CreateLiveBackstagePaneStack(LiveBackstageHomeTopInset);
+        content.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("Common_New"),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 28,
+            FontWeight = FontWeight.Light,
+            Foreground = LiveBackstageInk,
+        });
+
+        var row = new AvaloniaGrid
+        {
+            Margin = new Thickness(0, 18, 0, 0),
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(16) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+            },
+        };
+        var blankCard = BuildLiveBackstageBlankWorkbookCard();
+        var moreTemplatesCard = BuildLiveBackstageMoreTemplatesCard();
+        AvaloniaGrid.SetColumn(blankCard, 0);
+        AvaloniaGrid.SetColumn(moreTemplatesCard, 2);
+        row.Children.Add(blankCard);
+        row.Children.Add(moreTemplatesCard);
+        content.Children.Add(row);
+        return content;
+    }
 
     private Control BuildLiveBackstageSaveAsPane()
     {

@@ -23,6 +23,18 @@ public sealed class FreeXBackstageFlowPlannerTests
         FreeXBackstageFlowPlanner.BuildPaneFlow(FreeXBackstagePaneId.Info)
             .RefreshInfo.Should().BeTrue();
 
+        FreeXBackstageFlowPlanner.BuildPaneFlow(FreeXBackstagePaneId.New)
+            .Should().Be(new FreeXBackstagePaneFlowPlan(
+                FreeXBackstagePaneId.New,
+                RefreshGreeting: false,
+                ResetRecentTab: false,
+                RefreshRecentFiles: false,
+                RefreshInfo: false,
+                ResetPrintPreviewSettings: false,
+                RefreshPrintOptions: false,
+                RefreshPrintPreview: false,
+                FocusTarget: FreeXBackstagePaneFocusTarget.None));
+
         FreeXBackstageFlowPlanner.BuildPaneFlow(FreeXBackstagePaneId.SaveAs)
             .RefreshRecentFiles.Should().BeTrue();
 
