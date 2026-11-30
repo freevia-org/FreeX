@@ -222,6 +222,8 @@ public static class DocumentModelCloner
     {
         internal bool PreserveRevisions { get; } = ShouldPreserveRevisions(policy);
         internal Dictionary<HeaderFooter, HeaderFooter> OrderedStories { get; } = new(ReferenceEqualityComparer.Instance);
+        internal Dictionary<object, object> TableControlOwners { get; } = new(ReferenceEqualityComparer.Instance);
+        internal Dictionary<TableContentControl, (object SourceOwner, object CloneOwner, TableContentControl Clone)> TableControls { get; } = new(ReferenceEqualityComparer.Instance);
     }
 
     internal static Block CloneBlock(Block source, CloneContext context) => CloneBlockCore(source, context);
@@ -448,6 +450,9 @@ public static class DocumentModelCloner
 
     private static Table CloneTable(Table source, CloneContext context)
     {
+        TableContentControlGroups.Validate(source.Rows, row => row.RowContentControl, source, context.TableControlOwners, "table/rows");
+        foreach (var row in source.Rows)
+            TableContentControlGroups.Validate(row.Cells, cell => cell.CellContentControl, row, context.TableControlOwners, "table/row/cells");
         var clone = new Table
         {
             BlockContentControl = source.BlockContentControl,
@@ -471,6 +476,7 @@ public static class DocumentModelCloner
         {
             var rowClone = new TableRow
             {
+                RowContentControl = CloneTableControl(row.RowContentControl, source, clone, context),
                 GridBefore = row.GridBefore,
                 GridAfter = row.GridAfter,
                 HeightPt = row.HeightPt,
@@ -482,16 +488,17 @@ public static class DocumentModelCloner
                 RowRevisionDateXml = context.PreserveRevisions ? row.RowRevisionDateXml : null
             };
             foreach (var cell in row.Cells)
-                rowClone.Cells.Add(CloneCell(cell, context));
+                rowClone.Cells.Add(CloneCell(cell, row, rowClone, context));
             clone.Rows.Add(rowClone);
         }
         return clone;
     }
 
-    private static TableCell CloneCell(TableCell source, CloneContext context)
+    private static TableCell CloneCell(TableCell source, TableRow sourceOwner, TableRow cloneOwner, CloneContext context)
     {
         var clone = new TableCell
         {
+            CellContentControl = CloneTableControl(source.CellContentControl, sourceOwner, cloneOwner, context),
             ShadingColorHex = source.ShadingColorHex,
             WidthPt = source.WidthPt,
             GridSpan = source.GridSpan,
@@ -508,6 +515,22 @@ public static class DocumentModelCloner
         foreach (var nestedTable in source.NestedTables)
             clone.NestedTables.Add(CloneTable(nestedTable, context));
         clone.NestedTableParagraphOffsets.AddRange(source.NestedTableParagraphOffsets);
+        return clone;
+    }
+
+    private static TableContentControl? CloneTableControl(TableContentControl? source, object sourceOwner,
+        object cloneOwner, CloneContext context)
+    {
+        if (source is null) return null;
+        if (context.TableControls.TryGetValue(source, out var existing))
+        {
+            if (!ReferenceEquals(existing.SourceOwner, sourceOwner) || !ReferenceEquals(existing.CloneOwner, cloneOwner))
+                throw new HeaderFooterIntegrityException("ControlOwnership", "A structural table control cannot own unrelated containers.",
+                    "tableContentControl", existing.SourceOwner, sourceOwner, source);
+            return existing.Clone;
+        }
+        var clone = new TableContentControl(source.Properties with { });
+        context.TableControls.Add(source, (sourceOwner, cloneOwner, clone));
         return clone;
     }
 

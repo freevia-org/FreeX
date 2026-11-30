@@ -206,10 +206,12 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly HashSet<HeaderFooter> _seenOrderedStories = new(ReferenceEqualityComparer.Instance);
         private readonly List<HeaderFooter.HeaderFooterStructureCheckpoint> _orderedStructures = [];
         private readonly List<RowSnapshot> _orderedRows = [];
+        private readonly List<TableControlSnapshot> _tableControls = [];
 
         public int EstimatedBytes => _paragraphs.Sum(item => item.EstimatedBytes)
             + _tables.Sum(item => item.EstimatedBytes) + _containers.Sum(item => item.EstimatedBytes)
-            + _orderedStructures.Sum(item => item.EstimatedBytes) + _orderedRows.Count * 128;
+            + _orderedStructures.Sum(item => item.EstimatedBytes) + _orderedRows.Count * 128
+            + _tableControls.Sum(item => item.EstimatedBytes);
 
         public void CaptureHeaderFooter(HeaderFooter? story)
         {
@@ -253,6 +255,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             if (!_seenTables.Add(table))
                 return;
             _tables.Add(TableSnapshot.Capture(table));
+            if (table.Rows.Any(row => row.RowContentControl is not null || row.Cells.Any(cell => cell.CellContentControl is not null)))
+                _tableControls.Add(new TableControlSnapshot(table));
             foreach (var row in table.Rows)
                 foreach (var cell in row.Cells)
                 {
@@ -280,6 +284,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         public void Restore()
         {
             foreach (var checkpoint in _orderedStructures) checkpoint.ValidateRestore();
+            foreach (var controls in _tableControls) controls.ValidateRestore();
             foreach (var checkpoint in _orderedStructures) checkpoint.Restore();
             foreach (var row in _orderedRows) row.Restore();
             foreach (var paragraph in _paragraphs)
@@ -288,6 +293,24 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 table.Restore();
             foreach (var container in _containers)
                 container.Restore();
+        }
+    }
+
+    // Resolution never changes structural control ownership. For newly supported controlled legacy/body
+    // tables, reject detached rewraps before restoring any earlier run/container; null-only legacy stays as before.
+    private sealed class TableControlSnapshot(Table table)
+    {
+        private readonly (TableRow Row, TableContentControl? Control)[] _rows = table.Rows.Select(row => (row, row.RowContentControl)).ToArray();
+        private readonly (TableCell Cell, TableContentControl? Control)[] _cells = table.Rows.SelectMany(row => row.Cells).Select(cell => (cell, cell.CellContentControl)).ToArray();
+        internal int EstimatedBytes => 64 + 32 * (_rows.Length + _cells.Length);
+        internal void ValidateRestore()
+        {
+            foreach (var (row, control) in _rows)
+                if (!ReferenceEquals(row.RowContentControl, control))
+                    throw new HeaderFooterIntegrityException("StaleReceipt", "A captured structural row control changed before Undo.", "table/rowContentControl", control, row.RowContentControl, row);
+            foreach (var (cell, control) in _cells)
+                if (!ReferenceEquals(cell.CellContentControl, control))
+                    throw new HeaderFooterIntegrityException("StaleReceipt", "A captured structural cell control changed before Undo.", "table/cellContentControl", control, cell.CellContentControl, cell);
         }
     }
 

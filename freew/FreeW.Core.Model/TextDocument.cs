@@ -2720,6 +2720,9 @@ public sealed class Paragraph : Block
 /// <summary>A single table cell: a list of paragraphs (matching w:tc, which holds block content).</summary>
 public sealed class TableCell
 {
+    /// <summary>One structural envelope shared by contiguous cells in this row; null for ordinary cells.</summary>
+    public TableContentControl? CellContentControl { get; set; }
+
     public List<Paragraph> Paragraphs { get; } = [];
 
     /// <summary>
@@ -2947,6 +2950,9 @@ public sealed record TableCellMargins(
 /// <summary>A table row: an ordered sequence of cells (w:tr).</summary>
 public sealed class TableRow
 {
+    /// <summary>One structural envelope shared by contiguous rows in this table; null for ordinary rows.</summary>
+    public TableContentControl? RowContentControl { get; set; }
+
     public List<TableCell> Cells { get; } = [];
 
     /// <summary>
