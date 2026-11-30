@@ -23,11 +23,12 @@ public sealed class StartupWorkbookLoader
     public static StartupWorkbookLoadResult CreateBlankWorkbook(
         string status,
         bool isFallback,
-        AppOptions? options = null)
+        AppOptions? options = null,
+        int? defaultPaperSizeCode = null)
     {
         var workbook = options is null
-            ? WorkbookFactory.Create()
-            : WorkbookFactory.CreateFromAppOptions(options);
+            ? WorkbookFactory.Create(new WorkbookCreationOptions(DefaultPaperSizeCode: defaultPaperSizeCode))
+            : WorkbookFactory.CreateFromAppOptions(options, defaultPaperSizeCode: defaultPaperSizeCode);
         return new StartupWorkbookLoadResult(workbook, workbook.Name, status, isFallback);
     }
 

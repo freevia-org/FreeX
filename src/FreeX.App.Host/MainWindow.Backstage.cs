@@ -578,7 +578,10 @@ public partial class MainWindow
     private void InitializeNewWorkbook(string? workbookName)
     {
         CloseFindReplaceDialogIfOpen();
-        AdoptWorkbookAsInitial(WorkbookFactory.CreateFromAppOptions(_options, workbookName));
+        AdoptWorkbookAsInitial(WorkbookFactory.CreateFromAppOptions(
+            _options,
+            workbookName,
+            Free.Shared.AppServices.Windows.WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode()));
     }
 
     private void AdoptWorkbookAsInitial(Workbook wb)

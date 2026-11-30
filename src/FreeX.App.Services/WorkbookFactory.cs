@@ -27,7 +27,15 @@ public static class WorkbookFactory
         var workbook = new Workbook(NormalizeWorkbookName(options.Name), defaultStyle);
         var sheetCount = NormalizeDefaultSheetCount(options.DefaultSheetCount);
         for (var sheetIndex = 1; sheetIndex <= sheetCount; sheetIndex++)
-            workbook.AddSheet($"Sheet{sheetIndex}");
+        {
+            var sheet = workbook.AddSheet($"Sheet{sheetIndex}");
+            if (options.DefaultPaperSizeCode is int paperSizeCode &&
+                PaperSizeCodes.TryGetEnum(paperSizeCode, out var paperSize))
+            {
+                sheet.PaperSize = paperSize;
+                sheet.PaperSizeCode = paperSizeCode;
+            }
+        }
 
         if (options.UserName is not null)
         {
@@ -40,7 +48,10 @@ public static class WorkbookFactory
         return workbook;
     }
 
-    public static Workbook CreateFromAppOptions(AppOptions options, string? name = null)
+    public static Workbook CreateFromAppOptions(
+        AppOptions options,
+        string? name = null,
+        int? defaultPaperSizeCode = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -49,7 +60,8 @@ public static class WorkbookFactory
             DefaultSheetCount: options.DefaultSheetCount,
             DefaultFontName: options.DefaultFontName,
             DefaultFontSize: options.DefaultFontSize,
-            UserName: options.UserName));
+            UserName: options.UserName,
+            DefaultPaperSizeCode: defaultPaperSizeCode));
     }
 
     public static string NormalizeDefaultFontName(string? fontName) =>

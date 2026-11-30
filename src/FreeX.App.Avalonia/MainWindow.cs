@@ -1054,13 +1054,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             try
             {
                 source = new StartupWorkbookLoader(fallbackFactory: (status, isFallback) =>
-                    StartupWorkbookLoader.CreateBlankWorkbook(status, isFallback, _optionsRuntimeSession.LiveOptions)).Load(
+                    StartupWorkbookLoader.CreateBlankWorkbook(
+                        status,
+                        isFallback,
+                        _optionsRuntimeSession.LiveOptions,
+                        Free.Shared.AppServices.Windows.WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode())).Load(
                     deferStartupFileOpen ? [] : startupArguments);
             }
             catch (Exception ex)
             {
                 source = StartupWorkbookLoader.CreateBlankWorkbook(
-                    $"Open failed: {ex.Message}", true, _optionsRuntimeSession.LiveOptions);
+                    $"Open failed: {ex.Message}",
+                    true,
+                    _optionsRuntimeSession.LiveOptions,
+                    Free.Shared.AppServices.Windows.WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode());
             }
 
             _session = _sessionFactory.Create(source, InitialViewportHeight, InitialViewportWidth, includeObjects: true);
@@ -13485,7 +13492,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
+        ReplaceSession(_sessionFactory.CreateNew(
+            viewportHeight,
+            viewportWidth,
+            includeObjects: true,
+            options: new WorkbookCreationOptions(DefaultPaperSizeCode:
+                Free.Shared.AppServices.Windows.WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode())));
         RefreshViewportSizeForZoom();
         ClearSelectedDrawingObject();
         RefreshShell(_session.StartupStatus);
@@ -13512,7 +13524,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ResetToNewWorkbook(string status)
     {
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
+        ReplaceSession(_sessionFactory.CreateNew(
+            viewportHeight,
+            viewportWidth,
+            includeObjects: true,
+            options: new WorkbookCreationOptions(DefaultPaperSizeCode:
+                Free.Shared.AppServices.Windows.WindowsDefaultPrinterPaperSize.TryGetOoxmlPaperSizeCode())));
         RefreshViewportSizeForZoom();
         ClearSelectedDrawingObject();
         RefreshShell(status);

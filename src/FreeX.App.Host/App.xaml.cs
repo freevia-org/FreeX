@@ -367,7 +367,10 @@ public partial class App : Application
         // the secondary window over the originating window's context (see ViewNewWindowBtn_Click).
         services.AddTransient(sp =>
         {
-            var workbook = WorkbookFactory.CreateFromAppOptions(sp.GetRequiredService<AppOptions>());
+            var workbook = WorkbookFactory.CreateFromAppOptions(
+                sp.GetRequiredService<AppOptions>(),
+                defaultPaperSizeCode: Free.Shared.AppServices.Windows.WindowsDefaultPrinterPaperSize
+                    .TryGetOoxmlPaperSizeCode());
             var documentContext = WorkbookDocumentContext.Create(workbook);
             return ActivatorUtilities.CreateInstance<MainWindow>(
                 sp,
