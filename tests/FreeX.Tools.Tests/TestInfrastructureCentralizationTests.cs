@@ -90,6 +90,9 @@ public sealed class TestInfrastructureCentralizationTests
                 "names the call as text in this guard",
         };
 
+    /// <summary>Matches a call to <c>Directory.Delete</c> however the call is spaced.</summary>
+    private static readonly Regex DirectoryDeleteCall = new(@"Directory\.Delete\s*\(", RegexOptions.Compiled);
+
     [Fact]
     public void TestSources_DoNotHandRollTemporaryDirectoryCleanup()
     {
@@ -98,9 +101,11 @@ public sealed class TestInfrastructureCentralizationTests
         var stale = new List<string>();
         var allowedSeen = new HashSet<string>(StringComparer.Ordinal);
 
+        var scanned = 0;
         foreach (var file in EnumerateTestSources(root))
         {
-            if (!File.ReadAllText(file).Contains("Directory.Delete(", StringComparison.Ordinal))
+            scanned++;
+            if (!DirectoryDeleteCall.IsMatch(File.ReadAllText(file)))
             {
                 continue;
             }
@@ -124,6 +129,7 @@ public sealed class TestInfrastructureCentralizationTests
             }
         }
 
+        scanned.Should().BeGreaterThan(500, "the scan must actually reach the test sources, otherwise it passes vacuously");
         offenders.Should().BeEmpty(
             "temporary test directories are created and removed through TestTemporaryDirectory "
             + "(tests/SharedTestInfrastructure); add a genuine non-temp deletion to DirectoryDeleteAllowList with a reason instead");
@@ -147,7 +153,9 @@ public sealed class TestInfrastructureCentralizationTests
                 if (relative.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                     || relative.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                     || relative.Contains("SharedTestInfrastructure", StringComparison.Ordinal)
-                    || !relative.Contains("Tests", StringComparison.Ordinal))
+                    || !(relative.Contains("Tests", StringComparison.Ordinal)
+                        || relative.Contains("TestSupport", StringComparison.Ordinal)
+                        || relative.Contains("Fixtures", StringComparison.Ordinal)))
                 {
                     continue;
                 }
