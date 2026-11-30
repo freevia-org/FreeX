@@ -234,6 +234,32 @@ public sealed class FreeWDocumentFileCommandSessionTests : IDisposable
             .Should().Contain("Later edit");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveAsync_DoesNotReuseStrictWriterAfterNewDocumentOrExplicitFormatChange(bool newDocument)
+    {
+        var lifecycle = CreateLifecycle();
+        var document = Document("Initial payload");
+        IDocumentFileAdapter[] adapters = [DocxFileAdapter.Docx(), DocxFileAdapter.Strict()];
+        var workflow = CreateWorkflow(lifecycle, adapters, () => document, _ => { });
+        var path = Path.Combine(_temporaryDirectory.Path, "Reused.docx");
+        (await workflow.SavePathAsync(path, filterIndex: 2)).Succeeded.Should().BeTrue();
+        if (newDocument)
+            document = Document("Replacement document");
+        else
+            (await workflow.SavePathAsync(path, filterIndex: 1)).Succeeded.Should().BeTrue();
+        lifecycle.MarkDirtyWithPath(path);
+        var session = CreateSession(workflow, lifecycle);
+
+        (await session.SaveAsync()).Should().BeTrue();
+
+        using var archive = System.IO.Compression.ZipFile.OpenRead(path);
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        System.Xml.Linq.XDocument.Load(stream).Root!.Name.NamespaceName
+            .Should().Be("http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+    }
+
     private FreeWDocumentFileCommandSession CreateSession(
         FreeWDocumentFileWorkflow workflow,
         FileCommandWorkflow lifecycle,

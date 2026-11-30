@@ -82,6 +82,10 @@ public sealed class FreeWDocumentFileWorkflow
     // every lifecycle path that could clear it.
     private string? _readOnlySourcePath;
 
+    // Preserve a duplicate-extension writer selected by Save As for later saves of this document.
+    // A weak document identity prevents a new document reusing the path from inheriting the choice.
+    private (DocumentSaveTarget Target, WeakReference<TextDocument> Document)? _currentSaveTarget;
+
     /// <summary>
     /// Whether the document currently loaded came from a file that cannot be written back to.
     /// Hosts surface this the way FreeX does (a <c>[Read-Only]</c> title suffix), and
@@ -271,6 +275,14 @@ public sealed class FreeWDocumentFileWorkflow
         if (IsCurrentFileReadOnly)
             return Task.FromResult(new DocumentSaveWorkflowResult(DocumentFileExecutionOutcome.SaveAsRequired));
 
+        if (_currentSaveTarget is { } current
+            && current.Document.TryGetTarget(out var savedDocument)
+            && ReferenceEquals(savedDocument, _ports.GetDocument())
+            && PlatformPathIdentityComparer.Current.Equals(current.Target.Path, path))
+        {
+            return SaveTargetAsync(current.Target, DocumentSaveExecutionKind.Save, cancellationToken);
+        }
+
         return _persistence.TryResolveCurrentSaveTarget(path, out var target)
             ? SaveTargetAsync(target, DocumentSaveExecutionKind.Save, cancellationToken)
             : Task.FromResult(new DocumentSaveWorkflowResult(DocumentFileExecutionOutcome.SaveAsRequired));
@@ -306,8 +318,9 @@ public sealed class FreeWDocumentFileWorkflow
                 ? _currentFileSourceLastWriteTimeUtc
                 : null;
 
+        var document = _ports.GetDocument();
         var result = await _execution.SaveAsync(new DocumentSaveExecutionRequest(
-            _ports.GetDocument(),
+            document,
             target,
             kind,
             PrepareDocumentAsync: _ports.PrepareDocumentAsync,
@@ -317,6 +330,7 @@ public sealed class FreeWDocumentFileWorkflow
             CompleteSaveAsync: (savedTarget, _) =>
             {
                 PublishSavedDocument(savedTarget.Path);
+                _currentSaveTarget = (savedTarget, new WeakReference<TextDocument>(document));
                 return ValueTask.CompletedTask;
             }), cancellationToken);
 
@@ -337,6 +351,7 @@ public sealed class FreeWDocumentFileWorkflow
     /// </summary>
     public void ApplyWindowState(string? path)
     {
+        _currentSaveTarget = null;
         _currentFileSourceLastWriteTimeUtc =
             path is not null && File.Exists(path)
                 ? File.GetLastWriteTimeUtc(path)
@@ -349,6 +364,7 @@ public sealed class FreeWDocumentFileWorkflow
 
     private void PublishOpenedDocument(DocumentOpenResult result, bool suppressRecentFiles)
     {
+        _currentSaveTarget = null;
         _currentFileSourceLastWriteTimeUtc = result.SourceLastWriteTimeUtc;
         _readOnlySourcePath = result.IsFileSystemReadOnly ? result.SavedPath : null;
 
