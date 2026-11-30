@@ -173,6 +173,34 @@ public sealed class StrictDocxAffinityWorkflowTests : IDisposable
         PackageNamespace(normal).Should().Be(StrictNamespace);
     }
 
+    [Fact]
+    public async Task CorruptRecoveryRefusesBeforeReplacingTheLiveDocument()
+    {
+        var snapshot = FilePath("invalid.snapshot");
+        FreeWAutosaveProfile.Session.WriteSnapshot(Document("recovery"), snapshot);
+        using (var zip = ZipFile.Open(snapshot, ZipArchiveMode.Update))
+        {
+            var entry = zip.GetEntry("freew/snapshot.xml")!;
+            XDocument marker;
+            using (var input = entry.Open()) marker = XDocument.Load(input);
+            marker.Root!.SetAttributeValue("version", "999");
+            entry.Delete();
+            using var output = zip.CreateEntry("freew/snapshot.xml").Open();
+            marker.Save(output);
+        }
+        var live = Document("live unsaved work");
+        var loads = 0;
+        var workflow = new FreeWDocumentFileWorkflow(Lifecycle(), new DocumentPersistenceWorkflow(),
+            new FreeWDocumentFilePorts(() => live, (_, _) => { loads++; return ValueTask.CompletedTask; }));
+
+        var result = await workflow.OpenSnapshotAsync(snapshot, null);
+
+        result.Succeeded.Should().BeFalse();
+        loads.Should().Be(0);
+        live.PlainText.Should().Contain("live unsaved work");
+        live.Preserved.SourceDocxConformance.Should().BeNull();
+    }
+
     private FileCommandWorkflow Lifecycle() => new(
         maxRecentEntries: () => 10, onChanged: () => { },
         promptSaveChanges: _ => SaveChangesPrompt.DontSave, save: () => true,

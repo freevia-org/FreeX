@@ -129,7 +129,10 @@ public sealed class DocxSnapshotCodecTests
             switch (change)
             {
                 case "version": marker.Root.SetAttributeValue("version", "2"); break;
-                case "namespace": marker.Root.Name = XName.Get("snapshot", "urn:foreign"); break;
+                case "namespace":
+                    marker.Root.Attributes().Where(attribute => attribute.IsNamespaceDeclaration).Remove();
+                    marker.Root.Name = XName.Get("snapshot", "urn:foreign");
+                    break;
                 case "unknown-attribute": marker.Root.SetAttributeValue("unknown", "1"); break;
                 case "contract": story.SetAttributeValue("contract", "Legacy"); break;
                 case "constraints": story.SetAttributeValue("constraints", "256"); break;
@@ -153,7 +156,10 @@ public sealed class DocxSnapshotCodecTests
 
         var read = () => DocxSnapshotCodec.FileAdapter.Load(snapshot);
 
-        read.Should().Throw<InvalidDataException>();
+        if (change is "duplicate-entry" or "case-alias")
+            read.Should().Throw<Free.Shared.Opc.WorkbookInvalidException>();
+        else
+            read.Should().Throw<InvalidDataException>();
         snapshot.ToArray().Should().Equal(before);
         source.Header!.PlainText.Should().Be("source");
     }
