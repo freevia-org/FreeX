@@ -5,7 +5,7 @@
         xmlns:services="clr-namespace:FreeX.App.Services;assembly=FreeX.App.Services"
         Width="{x:Static services:FindReplaceDialogPlanner.WpfCompactWidth}"
         MaxHeight="{x:Static services:FindReplaceDialogPlanner.WpfCompactMaximumHeight}"
-        MinWidth="{x:Static services:FindReplaceDialogPlanner.MinWidth}"
+        MinWidth="{x:Static services:FindReplaceDialogPlanner.WpfCompactMinimumWidth}"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
