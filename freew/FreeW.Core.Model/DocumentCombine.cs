@@ -25,7 +25,8 @@ public static class DocumentCombine
     /// carrying both authors' tracked changes. <paramref name="revisedA"/>/<paramref name="authorA"/> and
     /// <paramref name="revisedB"/>/<paramref name="authorB"/> are the two reviewed copies and their authors.
     /// <paramref name="dateXml"/> is the W3CDTF timestamp stamped on every produced revision (null to leave
-    /// the date unset). The result renders like <paramref name="revisedA"/>'s shell (defaults/styles/page).
+    /// the date unset). The result retains <paramref name="revisedB"/>'s shell (defaults/styles/page),
+    /// matching the final blackline whose surviving body and story content it uses.
     /// </summary>
     public static TextDocument Combine(
         TextDocument original,

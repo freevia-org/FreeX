@@ -24,7 +24,7 @@ public sealed class ApplicationDefaultCloneTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void CombineRetainsTheFirstReviewersShellPolicy(bool lineDefaults, bool runDefaults)
+    public void CombineRetainsTheSecondReviewersShellPolicy(bool lineDefaults, bool runDefaults)
     {
         var original = Document(!lineDefaults, !runDefaults);
         var first = Document(lineDefaults, runDefaults);
@@ -32,7 +32,7 @@ public sealed class ApplicationDefaultCloneTests
 
         var result = DocumentCombine.Combine(original, first, "Reviewer A", second, "Reviewer B", "2026-01-01T00:00:00Z");
 
-        AssertDefaults(result, lineDefaults, runDefaults);
+        AssertDefaults(result, !lineDefaults, !runDefaults);
         AssertDefaults(first, lineDefaults, runDefaults);
         AssertDefaults(second, !lineDefaults, !runDefaults);
     }
