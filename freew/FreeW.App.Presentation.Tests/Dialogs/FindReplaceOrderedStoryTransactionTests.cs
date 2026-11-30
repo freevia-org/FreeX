@@ -7,9 +7,74 @@ public sealed class FindReplaceOrderedStoryTransactionTests
 {
     private sealed class Context(TextDocument document) : IDocumentCommandContext
     { public TextDocument Document { get; } = document; }
+    private sealed record Fixture(TextDocument Document, Paragraph Header, Paragraph Footer, DocumentCommandBus Bus);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StaleUndoOwnerRefusesBeforeAnyOtherOwnerIsRevertedAndKeepsTheStack(bool staleHeader)
+    {
+        var f = ReplaceBoth(); var unaffected = staleHeader ? f.Footer : f.Header;
+        var run = unaffected.Runs.Single();
+        ReplaceSlot(f, staleHeader);
+
+        var exception = Record.Exception(() => f.Bus.Undo());
+
+        unaffected.PlainText.Should().Be("dog", "all owners must be checked before the first revert");
+        unaffected.Runs.Single().Should().BeSameAs(run);
+        exception.Should().BeOfType<HeaderFooterIntegrityException>();
+        f.Bus.CanUndo.Should().BeTrue(); f.Bus.CanRedo.Should().BeFalse();
+        f.Header.PlainText.Should().Be("dog"); f.Footer.PlainText.Should().Be("dog");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StaleRedoOwnerRefusesBeforeAnyOtherOwnerIsAppliedAndKeepsTheStack(bool staleHeader)
+    {
+        var f = ReplaceBoth(); f.Bus.Undo().Should().BeTrue();
+        f.Header.PlainText.Should().Be("cat"); f.Footer.PlainText.Should().Be("cat");
+        var unaffected = staleHeader ? f.Footer : f.Header; var run = unaffected.Runs.Single();
+        ReplaceSlot(f, staleHeader);
+
+        var exception = Record.Exception(() => f.Bus.Redo());
+
+        unaffected.Runs.Single().Should().BeSameAs(run, "rollback after an apply is too late to preserve source references");
+        unaffected.PlainText.Should().Be("cat");
+        exception.Should().BeOfType<HeaderFooterIntegrityException>();
+        f.Bus.CanUndo.Should().BeFalse(); f.Bus.CanRedo.Should().BeTrue();
+        f.Header.PlainText.Should().Be("cat"); f.Footer.PlainText.Should().Be("cat");
+    }
 
     [Fact]
-    public void StaleLastUndoOwnerMustRefuseBeforeAnyEarlierOwnerIsReverted()
+    public void UnchangedReplaceAllGroupKeepsNormalUndoAndRedo()
+    {
+        var f = ReplaceBoth();
+        f.Bus.Undo().Should().BeTrue();
+        f.Header.PlainText.Should().Be("cat"); f.Footer.PlainText.Should().Be("cat");
+        f.Bus.CanUndo.Should().BeFalse(); f.Bus.CanRedo.Should().BeTrue();
+        f.Bus.Redo().Should().BeTrue();
+        f.Header.PlainText.Should().Be("dog"); f.Footer.PlainText.Should().Be("dog");
+        f.Bus.CanUndo.Should().BeTrue(); f.Bus.CanRedo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void NestedCompositePreflightsItsBoundOwnersBeforeItsOuterSiblingIsReverted()
+    {
+        var f = Create(); var request = new FindReplaceReplaceRequest("cat", "dog", new());
+        var header = FindReplaceStoryPlanner.PlanReplacementAt(f.Document, f.Header, 0, 3, request)!.Value.Command!;
+        var footer = FindReplaceStoryPlanner.PlanReplacementAt(f.Document, f.Footer, 0, 3, request)!.Value.Command!;
+        f.Bus.Execute(new CompositeDocumentCommand("outer", [header, new CompositeDocumentCommand("inner", [footer])]));
+        ReplaceSlot(f, false); var run = f.Header.Runs.Single();
+
+        var exception = Record.Exception(() => f.Bus.Undo());
+
+        f.Header.PlainText.Should().Be("dog"); f.Header.Runs.Single().Should().BeSameAs(run);
+        exception.Should().BeOfType<HeaderFooterIntegrityException>();
+        f.Bus.CanUndo.Should().BeTrue(); f.Bus.CanRedo.Should().BeFalse();
+    }
+
+    private static Fixture Create()
     {
         var header = new Paragraph("cat"); var footer = new Paragraph("cat");
         var document = new TextDocument
@@ -17,19 +82,20 @@ public sealed class FindReplaceOrderedStoryTransactionTests
             Header = HeaderFooter.FromOrderedBlocks([header]),
             Footer = HeaderFooter.FromOrderedBlocks([footer]),
         };
-        var bus = new DocumentCommandBus(new Context(document));
-        bus.BeginUndoGroup();
-        FindReplaceStoryPlanner.ReplaceAll(document,
-            new FindReplaceReplaceRequest("cat", "dog", new()), bus.Execute).Should().Be(2);
-        bus.CommitUndoGroup("Replace All");
-        header.PlainText.Should().Be("dog"); footer.PlainText.Should().Be("dog");
-        document.Header = HeaderFooter.FromOrderedBlocks([new Paragraph("replacement")]);
-
-        var exception = Record.Exception(() => bus.Undo());
-
-        footer.PlainText.Should().Be("dog", "a later stale owner must be found before reverting any member");
-        exception.Should().BeOfType<HeaderFooterIntegrityException>();
-        bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
-        header.PlainText.Should().Be("dog"); document.Header.PlainText.Should().Be("replacement");
+        return new(document, header, footer, new DocumentCommandBus(new Context(document)));
+    }
+    private static Fixture ReplaceBoth()
+    {
+        var f = Create(); f.Bus.BeginUndoGroup();
+        FindReplaceStoryPlanner.ReplaceAll(f.Document,
+            new FindReplaceReplaceRequest("cat", "dog", new()), f.Bus.Execute).Should().Be(2);
+        f.Bus.CommitUndoGroup("Replace All");
+        f.Header.PlainText.Should().Be("dog"); f.Footer.PlainText.Should().Be("dog");
+        return f;
+    }
+    private static void ReplaceSlot(Fixture f, bool header)
+    {
+        var replacement = HeaderFooter.FromOrderedBlocks([new Paragraph("replacement")]);
+        if (header) f.Document.Header = replacement; else f.Document.Footer = replacement;
     }
 }
