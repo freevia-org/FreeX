@@ -16,15 +16,17 @@ public sealed class DocumentViewPdfBodyBaselineTests(ITestOutputHelper output)
     private const double DipPerPoint = 4d / 3;
 
     [Theory]
-    [InlineData(12, false, false)]
-    [InlineData(24, true, false)]
-    [InlineData(12, false, true)]
+    [InlineData("Calibri", 12, false, false)]
+    [InlineData("Calibri", 24, true, false)]
+    [InlineData("Calibri", 12, false, true)]
+    [InlineData("Arial", 11, false, false)]
+    [InlineData("Georgia", 18, false, true)]
     public Task PdfBodyOriginMatchesTheGlyphOriginSubmittedByTheLivePainter(
-        double size, bool bold, bool italic) => Session.Dispatch(() =>
+        string family, double size, bool bold, bool italic) => Session.Dispatch(() =>
     {
         var format = RunFormatting.Default with
         {
-            FontFamily = "Calibri", FontSizePt = size, Bold = bold, Italic = italic,
+            FontFamily = family, FontSizePt = size, Bold = bold, Italic = italic,
         };
         var (view, document) = View(format);
         var painted = PaintedGlyphs(view).Should().ContainSingle(g => g.Text == "A").Which;
@@ -42,6 +44,73 @@ public sealed class DocumentViewPdfBodyBaselineTests(ITestOutputHelper output)
             $"line-top={placed.Y}; pdf-y={text.Y:R}; expected-pdf-y={expectedPdfY:R}");
         text.Y.Should().BeApproximately(expectedPdfY, 0.001,
             "the PDF must use the live renderer's actual glyph baseline, including its font metrics");
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task PdfFallbackGlyphsKeepTheirIndividualLiveOrigins() => Session.Dispatch(() =>
+    {
+        var format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 };
+        var (view, document) = View(format, "A漢B");
+        view.BodyUsesShapedLiteralText((Paragraph)document.Blocks[0]).Should().BeFalse();
+        var painted = PaintedGlyphs(view).Where(g => "A漢B".Contains(g.Text, StringComparison.Ordinal)).ToArray();
+        painted.Should().HaveCount(3);
+        var placed = view.GetPlacedForBlock(0).First(g => g.Ch == 'A');
+        var pageTop = placed.Y - document.Page.MarginTopPt * DipPerPoint;
+        var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
+        var wholeBaseline = view.Build("A漢B", format).Baseline;
+        foreach (var glyph in painted)
+            output.WriteLine($"fallback glyph={glyph.Text}; actual-family={glyph.Family}; " +
+                $"individual-baseline={glyph.Origin.Y - placed.Y:R}; whole-baseline={wholeBaseline:R}");
+        using var assertions = new FluentAssertions.Execution.AssertionScope();
+        foreach (var glyph in painted)
+        {
+            var op = text.Should().ContainSingle(t => t.Text.Contains(glyph.Text, StringComparison.Ordinal)).Which;
+            var expected = document.Page.HeightPt - (glyph.Origin.Y - pageTop) / DipPerPoint;
+            op.Y.Should().BeApproximately(expected, 0.001,
+                "fallback glyphs must not inherit another face's measured baseline");
+        }
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(FreeW.Core.Model.VerticalAlign.Superscript, 0)]
+    [InlineData(FreeW.Core.Model.VerticalAlign.Subscript, 0)]
+    [InlineData(FreeW.Core.Model.VerticalAlign.Baseline, 3)]
+    [InlineData(FreeW.Core.Model.VerticalAlign.Baseline, -3)]
+    public Task PdfPreservesTheLiveOriginWithExistingRunPositioning(
+        FreeW.Core.Model.VerticalAlign verticalAlign, double position) => Session.Dispatch(() =>
+    {
+        var format = RunFormatting.Default with
+        { FontFamily = "Calibri", FontSizePt = 12, VerticalAlign = verticalAlign, PositionPt = position };
+        var (view, document) = View(format);
+        var placed = view.GetPlacedForBlock(0).Single(g => g.Ch == 'A');
+        var glyph = PaintedGlyphs(view).Should().ContainSingle(g => g.Text == "A").Which;
+        var pdf = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().Should().ContainSingle().Which;
+        var pageTop = placed.Y - document.Page.MarginTopPt * DipPerPoint;
+        pdf.Y.Should().BeApproximately(document.Page.HeightPt - (glyph.Origin.Y - pageTop) / DipPerPoint, 0.001);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task UniformLatinWholeRunBaselineMatchesEachPaintedCharacter() => Session.Dispatch(() =>
+    {
+        var format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 };
+        var (view, _) = View(format, "AvWi");
+        var lineTop = view.GetPlacedForBlock(0).First(g => g.Ch == 'A').Y;
+        var baseline = view.Build("AvWi", format).Baseline;
+        var glyphs = PaintedGlyphs(view).Where(g => "AvWi".Contains(g.Text, StringComparison.Ordinal)).ToArray();
+        glyphs.Should().HaveCount(4);
+        foreach (var glyph in glyphs)
+            glyph.Origin.Y.Should().BeApproximately(lineTop + baseline, 0.001);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ShapedUnicodeTextRetainsItsSeparateEmissionPath() => Session.Dispatch(() =>
+    {
+        var format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 };
+        var (view, document) = View(format, "A\u0301B");
+        view.BodyUsesShapedLiteralText((Paragraph)document.Blocks[0]).Should().BeTrue();
+        var text = string.Concat(view.BuildPdfContent().Pages.SelectMany(p => p.Ops).OfType<PdfText>().Select(t => t.Text));
+        text.Should().Be("A\u0301B");
+        string.Concat(PaintedGlyphs(view).Select(g => g.Text)).Should().Contain("A\u0301B");
     }, CancellationToken.None);
 
     [Theory]
@@ -65,7 +134,7 @@ public sealed class DocumentViewPdfBodyBaselineTests(ITestOutputHelper output)
             metrics.Baseline.Should().BeGreaterThan(0);
         }, CancellationToken.None);
 
-    private static (DocumentView View, TextDocument Document) View(RunFormatting format)
+    private static (DocumentView View, TextDocument Document) View(RunFormatting format, string text = "A")
     {
         var document = TextDocument.CreateEmpty();
         document.Blocks.Clear();
@@ -79,7 +148,7 @@ public sealed class DocumentViewPdfBodyBaselineTests(ITestOutputHelper output)
                 SpaceAfterPt = 0, SpaceAfterIsSet = true,
             },
         };
-        paragraph.Runs.Add(new Run("A", format));
+        paragraph.Runs.Add(new Run(text, format));
         document.Blocks.Add(paragraph);
         var view = new DocumentView();
         view.LoadDocument(document);
