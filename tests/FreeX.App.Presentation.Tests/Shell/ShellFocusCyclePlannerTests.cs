@@ -7,14 +7,12 @@ public sealed class ShellFocusCyclePlannerTests
 {
     [Theory]
     [InlineData(ShellFocusTarget.Worksheet, false, ShellFocusTarget.Ribbon)]
-    [InlineData(ShellFocusTarget.Ribbon, false, ShellFocusTarget.FormulaBar)]
-    [InlineData(ShellFocusTarget.FormulaBar, false, ShellFocusTarget.SheetTabs)]
-    [InlineData(ShellFocusTarget.SheetTabs, false, ShellFocusTarget.TaskPane)]
+    [InlineData(ShellFocusTarget.Ribbon, false, ShellFocusTarget.TaskPane)]
     [InlineData(ShellFocusTarget.TaskPane, false, ShellFocusTarget.StatusBar)]
     [InlineData(ShellFocusTarget.StatusBar, false, ShellFocusTarget.Worksheet)]
     [InlineData(ShellFocusTarget.Worksheet, true, ShellFocusTarget.StatusBar)]
     [InlineData(ShellFocusTarget.StatusBar, true, ShellFocusTarget.TaskPane)]
-    [InlineData(ShellFocusTarget.TaskPane, true, ShellFocusTarget.SheetTabs)]
+    [InlineData(ShellFocusTarget.TaskPane, true, ShellFocusTarget.Ribbon)]
     [InlineData(ShellFocusTarget.Ribbon, true, ShellFocusTarget.Worksheet)]
     public void GetNext_CyclesThroughExcelShellRegions(
         ShellFocusTarget current,
@@ -27,8 +25,21 @@ public sealed class ShellFocusCyclePlannerTests
     }
 
     [Theory]
-    [InlineData(ShellFocusTarget.SheetTabs, false, ShellFocusTarget.StatusBar)]
-    [InlineData(ShellFocusTarget.StatusBar, true, ShellFocusTarget.SheetTabs)]
+    [InlineData(ShellFocusTarget.FormulaBar, false, ShellFocusTarget.Ribbon)]
+    [InlineData(ShellFocusTarget.SheetTabs, false, ShellFocusTarget.Ribbon)]
+    [InlineData(ShellFocusTarget.FormulaBar, true, ShellFocusTarget.StatusBar)]
+    [InlineData(ShellFocusTarget.SheetTabs, true, ShellFocusTarget.StatusBar)]
+    public void GetNext_DoesNotAddFormulaBarOrSheetTabsAsExcelF6Stops(
+        ShellFocusTarget current,
+        bool reverse,
+        ShellFocusTarget expected)
+    {
+        ShellFocusCyclePlanner.GetNext(current, reverse).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(ShellFocusTarget.Ribbon, false, ShellFocusTarget.StatusBar)]
+    [InlineData(ShellFocusTarget.StatusBar, true, ShellFocusTarget.Ribbon)]
     public void GetNextAvailable_SkipsUnavailableTaskPane(
         ShellFocusTarget current,
         bool reverse,
@@ -43,7 +54,7 @@ public sealed class ShellFocusCyclePlannerTests
     }
 
     [Theory]
-    [InlineData(ShellFocusTarget.SheetTabs, false, ShellFocusTarget.TaskPane)]
+    [InlineData(ShellFocusTarget.Ribbon, false, ShellFocusTarget.TaskPane)]
     [InlineData(ShellFocusTarget.StatusBar, true, ShellFocusTarget.TaskPane)]
     public void GetNextAvailable_IncludesVisibleContextualTaskPane(
         ShellFocusTarget current,
@@ -68,7 +79,7 @@ public sealed class ShellFocusCyclePlannerTests
         bool slicerTimelineVisible)
     {
         var next = ShellFocusCyclePlanner.GetNextAvailable(
-            ShellFocusTarget.SheetTabs,
+            ShellFocusTarget.Ribbon,
             reverse: false,
             target => target is not ShellFocusTarget.TaskPane ||
                       IsContextualTaskPaneVisible(pivotFieldListVisible, slicerTimelineVisible));
@@ -80,7 +91,7 @@ public sealed class ShellFocusCyclePlannerTests
     public void GetNextAvailable_SkipsUnavailableIntermediateShellRegions()
     {
         var next = ShellFocusCyclePlanner.GetNextAvailable(
-            ShellFocusTarget.FormulaBar,
+            ShellFocusTarget.Worksheet,
             reverse: false,
             target => target is ShellFocusTarget.Worksheet or ShellFocusTarget.StatusBar);
 
@@ -120,8 +131,6 @@ public sealed class ShellFocusCyclePlannerTests
         focused.Should().BeTrue();
         attempts.Should().Equal(
             ShellFocusTarget.Ribbon,
-            ShellFocusTarget.FormulaBar,
-            ShellFocusTarget.SheetTabs,
             ShellFocusTarget.StatusBar);
     }
 
@@ -143,8 +152,6 @@ public sealed class ShellFocusCyclePlannerTests
         focused.Should().BeFalse();
         attempts.Should().Equal(
             ShellFocusTarget.Ribbon,
-            ShellFocusTarget.FormulaBar,
-            ShellFocusTarget.SheetTabs,
             ShellFocusTarget.TaskPane,
             ShellFocusTarget.StatusBar,
             ShellFocusTarget.Worksheet);

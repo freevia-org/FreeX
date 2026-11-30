@@ -2,12 +2,12 @@ namespace FreeX.App.Presentation.Shell;
 
 public static class ShellFocusCyclePlanner
 {
+    // Excel's documented F6 regions are worksheet, ribbon, task pane, and Zoom controls. Formula Bar
+    // and sheet tabs remain independently keyboard accessible, but are not separate F6 cycle stops.
     private static readonly ShellFocusTarget[] Cycle =
     [
         ShellFocusTarget.Worksheet,
         ShellFocusTarget.Ribbon,
-        ShellFocusTarget.FormulaBar,
-        ShellFocusTarget.SheetTabs,
         ShellFocusTarget.TaskPane,
         ShellFocusTarget.StatusBar
     ];

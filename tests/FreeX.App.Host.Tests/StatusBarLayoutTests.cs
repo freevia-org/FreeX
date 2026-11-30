@@ -415,14 +415,6 @@ public sealed class StatusBarLayoutTests
             harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.Ribbon);
 
             harness.CycleShellFocus(reverse: false);
-            harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.FormulaBar);
-            harness.FocusedElementName.Should().Be("FormulaBar");
-
-            harness.CycleShellFocus(reverse: false);
-            harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.SheetTabs);
-            harness.FocusedSheetTabName.Should().Be("Sheet1");
-
-            harness.CycleShellFocus(reverse: false);
             harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.StatusBar);
             harness.FocusedElementName.Should().Be("StatusZoomOutButton");
 
@@ -441,13 +433,8 @@ public sealed class StatusBarLayoutTests
 
             harness.CycleShellFocus(reverse: false);
             harness.CycleShellFocus(reverse: false);
-            harness.CycleShellFocus(reverse: false);
-            harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.SheetTabs);
-
-            harness.CycleShellFocus(reverse: false);
-
-            harness.CurrentShellFocusTarget.Should().BeOneOf(ShellFocusTarget.TaskPane, ShellFocusTarget.StatusBar, ShellFocusTarget.Worksheet);
-            harness.FocusedElementName.Should().BeOneOf("PivotFieldListSearchBox", "StatusNormalViewButton", "StatusZoomOutButton", "SheetGrid");
+            harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.TaskPane);
+            harness.FocusedElementName.Should().Be("PivotFieldListSearchBox");
         });
     }
 
@@ -461,13 +448,8 @@ public sealed class StatusBarLayoutTests
 
             harness.CycleShellFocus(reverse: false);
             harness.CycleShellFocus(reverse: false);
-            harness.CycleShellFocus(reverse: false);
-            harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.SheetTabs);
-
-            harness.CycleShellFocus(reverse: false);
-
-            harness.CurrentShellFocusTarget.Should().BeOneOf(ShellFocusTarget.TaskPane, ShellFocusTarget.StatusBar, ShellFocusTarget.Worksheet);
-            harness.FocusedElementName.Should().BeOneOf("SlicerTimelinePaneCloseBtn", "SlicerTimelinePane", "StatusNormalViewButton", "StatusZoomOutButton", "SheetGrid");
+            harness.CurrentShellFocusTarget.Should().Be(ShellFocusTarget.TaskPane);
+            harness.FocusedElementName.Should().Be("SlicerTimelinePaneCloseBtn");
         });
     }
 
