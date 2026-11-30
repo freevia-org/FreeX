@@ -8,6 +8,26 @@ public sealed partial class LineSpacingPresenceRoundTripTests
     private static readonly XNamespace Extension = "urn:freew:spacing-source-test";
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SourceDefaultQNameBindingsStayInScopeAndLocalShadowingWins(bool localShadow)
+    {
+        var local = localShadow ? "xmlns:ext=\"urn:freew:local-binding\"" : "";
+        var expected = localShadow ? "urn:freew:local-binding" : "urn:freew:ancestor-binding";
+        var defaults = "<w:docDefaults mc:Ignorable=\"ext\" " + local + "/>";
+        var input = Package("<w:p>" + Body + "</w:p>", defaults,
+            "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:ext=\"urn:freew:ancestor-binding\"");
+        var document = Read(input);
+        document.Preserved.DocumentDefaults!.Original!.GetNamespaceOfPrefix("ext").Should().Be((XNamespace)expected);
+        var saved = Write(document);
+        var actual = Xml(saved, "word/styles.xml").Root!.Element(W + "docDefaults")!;
+        actual.GetNamespaceOfPrefix("ext").Should().Be((XNamespace)expected);
+        document = Read(saved);
+        var clone = new PreservedParts(); clone.CopyFrom(document.Preserved);
+        clone.DocumentDefaults!.Original!.GetNamespaceOfPrefix("ext").Should().Be((XNamespace)expected);
+    }
+
+    [Theory]
     [InlineData("", false)]
     [InlineData("<w:docDefaults/>", true)]
     [InlineData("<w:docDefaults><w:rPrDefault/></w:docDefaults>", true)]

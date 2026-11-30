@@ -157,7 +157,7 @@ public sealed partial class LineSpacingPresenceRoundTripTests
     private static string Defaults(int line) => "<w:docDefaults><w:pPrDefault><w:pPr>" + Spacing(line) + "</w:pPr></w:pPrDefault></w:docDefaults>";
     private static string Style(string id, int line, string? basedOn = null) => $"<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{id}\"/>" +
         (basedOn is null ? "" : $"<w:basedOn w:val=\"{basedOn}\"/>") + "<w:pPr>" + Spacing(line) + "</w:pPr></w:style>";
-    private static byte[] Package(string body, string styles)
+    private static byte[] Package(string body, string styles, string styleRootAttributes = "")
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, true))
@@ -167,7 +167,7 @@ public sealed partial class LineSpacingPresenceRoundTripTests
                 using var writer = new StreamWriter(archive.CreateEntry(path).Open(), new UTF8Encoding(false)); writer.Write(xml);
             }
             Add("word/document.xml", $"<w:document xmlns:w=\"{W}\"><w:body>{body}</w:body></w:document>");
-            Add("word/styles.xml", $"<w:styles xmlns:w=\"{W}\">{styles}</w:styles>");
+            Add("word/styles.xml", $"<w:styles xmlns:w=\"{W}\" {styleRootAttributes}>{styles}</w:styles>");
         }
         return stream.ToArray();
     }
