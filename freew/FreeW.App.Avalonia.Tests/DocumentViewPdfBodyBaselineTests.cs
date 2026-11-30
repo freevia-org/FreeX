@@ -103,6 +103,52 @@ public sealed class DocumentViewPdfBodyBaselineTests(ITestOutputHelper output)
     }, CancellationToken.None);
 
     [Fact]
+    public Task MixedSizesAndPageTransformsKeepEachPaintedBodyOrigin() => Session.Dispatch(() =>
+    {
+        var format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 };
+        var (view, document) = View(format);
+        ((Paragraph)document.Blocks[0]).Runs.Add(new Run("B", format with { FontSizePt = 28, Bold = true }));
+        var second = new Paragraph
+        {
+            Formatting = ((Paragraph)document.Blocks[0]).Formatting with { PageBreakBefore = true },
+        };
+        second.Runs.Add(new Run("C", format with { Italic = true }));
+        document.Blocks.Add(second);
+        view.LoadDocument(document);
+        view.Measure(new Size(816, 2400));
+        view.Arrange(new Rect(0, 0, 816, 2400));
+        var plan = DocumentViewLayoutPlanner.BuildSurfacePlan(document.Page, DocumentViewLayoutKind.PrintLayout, 816);
+        var painted = PaintedGlyphs(view).Where(g => "ABC".Contains(g.Text, StringComparison.Ordinal)).ToArray();
+        painted.Should().HaveCount(3);
+        var pdf = view.BuildPdfContent();
+        pdf.Pages.Should().HaveCount(2);
+        foreach (var glyph in painted)
+        {
+            var page = glyph.Text == "C" ? 1 : 0;
+            var op = pdf.Pages[page].Ops.OfType<PdfText>().Should().ContainSingle(t => t.Text == glyph.Text).Which;
+            op.Y.Should().BeApproximately(document.Page.HeightPt
+                - (glyph.Origin.Y - plan.RenderedPageTopDip(page)) / DipPerPoint, 0.001);
+        }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task DecoratedBodyTextKeepsTheLiveBaselineWithoutMovingItsBackground() => Session.Dispatch(() =>
+    {
+        var format = RunFormatting.Default with
+        { FontFamily = "Calibri", FontSizePt = 12, Underline = true, HighlightColorHex = "#FFFF00" };
+        var (view, document) = View(format);
+        var painted = PaintedGlyphs(view).Should().ContainSingle(g => g.Text == "A").Which;
+        var placed = view.GetPlacedForBlock(0).Single(g => g.Ch == 'A');
+        var pageTop = placed.Y - document.Page.MarginTopPt * DipPerPoint;
+        var page = view.BuildPdfContent().Pages[0];
+        page.Ops.OfType<PdfText>().Should().ContainSingle().Which.Y.Should().BeApproximately(
+            document.Page.HeightPt - (painted.Origin.Y - pageTop) / DipPerPoint, 0.001);
+        var fill = page.Ops.OfType<PdfFillRect>().Should().ContainSingle(f => f.Color == new PdfColor(255, 255, 0)).Which;
+        (document.Page.HeightPt - fill.Y - fill.Height).Should().BeApproximately(document.Page.MarginTopPt, 0.001);
+        page.Ops.OfType<PdfLine>().Should().NotBeEmpty();
+    }, CancellationToken.None);
+
+    [Fact]
     public Task ShapedUnicodeTextRetainsItsSeparateEmissionPath() => Session.Dispatch(() =>
     {
         var format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 };
