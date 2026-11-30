@@ -31,22 +31,10 @@ internal static class AppProductTestDefaults
     // session factory gets a private, initially empty recovery folder, removed when the run ends.
     private static void IsolateAutosaveRecovery()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "FreeW.Host.Tests", "recovery-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
+        var temporaryDirectory = new TestTemporaryDirectory("FreeW.Host.Tests-recovery-");
+        var directory = temporaryDirectory.Path;
         AutosaveCoordinator.DefaultSessionFactory = ports =>
             new FreeWAutosaveSession(ports, new AutosaveSnapshotStore(directory));
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            try
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => temporaryDirectory.Dispose();
     }
 }

@@ -6,9 +6,13 @@ namespace Free.Shared.AppServices.Tests;
 
 public sealed class PortablePrintSubmissionWorkflowTests : IDisposable
 {
-    private readonly string _temporaryRoot = Path.Combine(
-        Path.GetTempPath(),
-        "portable-print-tests-" + Guid.NewGuid().ToString("N"));
+    // The workflow under test creates the stale-PDF root itself (one test asserts it is never
+    // created), so the shared helper owns a parent directory and the root is a not-yet-created child.
+    private readonly TestTemporaryDirectory _temporaryParent = new("portable-print-tests-");
+    private readonly string _temporaryRoot;
+
+    public PortablePrintSubmissionWorkflowTests() =>
+        _temporaryRoot = Path.Combine(_temporaryParent.Path, "stale-pdf-root");
 
     [Fact]
     public async Task ExecuteAsync_OwnsDiscoverySelectionRenderingSubmissionAndCleanup()
@@ -419,11 +423,7 @@ public sealed class PortablePrintSubmissionWorkflowTests : IDisposable
         action.Should().Throw<ArgumentOutOfRangeException>();
     }
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_temporaryRoot))
-            Directory.Delete(_temporaryRoot, recursive: true);
-    }
+    public void Dispose() => _temporaryParent.Dispose();
 
     private PortablePrintSubmissionWorkflow CreateWorkflow(
         IPlatformPrintService service,

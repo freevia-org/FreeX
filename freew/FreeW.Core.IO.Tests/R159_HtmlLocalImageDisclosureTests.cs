@@ -42,27 +42,20 @@ public sealed class R159_HtmlLocalImageDisclosureTests
     [Fact]
     public void A_non_image_file_referenced_by_untrusted_html_is_not_embedded()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "FreeW.R159." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var secret = Path.Combine(directory, "private-notes.txt");
-            File.WriteAllText(secret, "PATIENT RECORD 12345 -- not an image, must never be embedded");
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeW.R159.");
+        var directory = temporaryDirectory.Path;
+        var secret = Path.Combine(directory, "private-notes.txt");
+        File.WriteAllText(secret, "PATIENT RECORD 12345 -- not an image, must never be embedded");
 
-            var document = LoadHtmlReferencing(secret);
+        var document = LoadHtmlReferencing(secret);
 
-            AllImageBytes(document).Should().BeEmpty(
-                "the reader must not pull an arbitrary local file into the document just because "
-                + "untrusted HTML named it -- the user would then save or send it unknowingly");
+        AllImageBytes(document).Should().BeEmpty(
+            "the reader must not pull an arbitrary local file into the document just because "
+            + "untrusted HTML named it -- the user would then save or send it unknowingly");
 
-            document.PlainText.Should().NotContain(
-                "PATIENT RECORD",
-                "and the contents must not reach the document by any other route either");
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        document.PlainText.Should().NotContain(
+            "PATIENT RECORD",
+            "and the contents must not reach the document by any other route either");
     }
 
     [Fact]
@@ -70,44 +63,30 @@ public sealed class R159_HtmlLocalImageDisclosureTests
     {
         // The sibling half: the feature this resolver exists for must keep working, or the fix is
         // just a removal. A genuine PNG on disk is exactly what Word's clipboard HTML points at.
-        var directory = Path.Combine(Path.GetTempPath(), "FreeW.R159." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var image = Path.Combine(directory, "clip_image001.png");
-            File.WriteAllBytes(image, RealPng);
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeW.R159.");
+        var directory = temporaryDirectory.Path;
+        var image = Path.Combine(directory, "clip_image001.png");
+        File.WriteAllBytes(image, RealPng);
 
-            var document = LoadHtmlReferencing(image);
+        var document = LoadHtmlReferencing(image);
 
-            AllImageBytes(document).Should().ContainSingle()
-                .Which.Should().Equal(RealPng, "a real image must still be embedded");
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        AllImageBytes(document).Should().ContainSingle()
+            .Which.Should().Equal(RealPng, "a real image must still be embedded");
     }
 
     [Fact]
     public void A_file_whose_extension_claims_png_but_whose_bytes_do_not_is_rejected()
     {
         // The extension is attacker-chosen too, so it cannot be what decides this.
-        var directory = Path.Combine(Path.GetTempPath(), "FreeW.R159." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var disguised = Path.Combine(directory, "not-really.png");
-            File.WriteAllText(disguised, "CONFIDENTIAL -- plain text wearing a png extension");
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeW.R159.");
+        var directory = temporaryDirectory.Path;
+        var disguised = Path.Combine(directory, "not-really.png");
+        File.WriteAllText(disguised, "CONFIDENTIAL -- plain text wearing a png extension");
 
-            var document = LoadHtmlReferencing(disguised);
+        var document = LoadHtmlReferencing(disguised);
 
-            AllImageBytes(document).Should().BeEmpty(
-                "the bytes decide whether something is an image, not the name the HTML gave it");
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        AllImageBytes(document).Should().BeEmpty(
+            "the bytes decide whether something is an image, not the name the HTML gave it");
     }
 
     private static TextDocument LoadHtmlReferencing(string path)

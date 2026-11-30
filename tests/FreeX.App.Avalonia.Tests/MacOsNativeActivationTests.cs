@@ -116,8 +116,8 @@ public sealed class MacOsNativeActivationTests
     private static Task Run(Func<string, Task> action) => Session.Dispatch(async () =>
     {
         CloseWindows();
-        var root = Path.Combine(Path.GetTempPath(), $"freex-native-activation-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        using var temporaryDirectory = new TestTemporaryDirectory("freex-native-activation-");
+        var root = temporaryDirectory.Path;
         try
         {
             await action(root);
@@ -125,7 +125,6 @@ public sealed class MacOsNativeActivationTests
         finally
         {
             CloseWindows();
-            Directory.Delete(root, recursive: true);
         }
         return true;
     }, CancellationToken.None);

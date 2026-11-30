@@ -70,67 +70,60 @@ public sealed class R148_OfferRecoveryDoesNotDiscardOpenedDocumentTests
     [Fact]
     public async Task OfferRecoveryAsync_routes_to_a_new_window_when_the_current_window_already_has_an_opened_document()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        WriteCandidate(store, "snap-unrelated", "2026-06-20T07:00:00Z", "Unrelated Document");
+
+        RecoveryPromptDialog.TestResponder = _ => true; // always accept the "recover this?" offer
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-            WriteCandidate(store, "snap-unrelated", "2026-06-20T07:00:00Z", "Unrelated Document");
-
-            RecoveryPromptDialog.TestResponder = _ => true; // always accept the "recover this?" offer
-            try
+            string? openedPath = null;
+            string? currentPathAfter = null;
+            var isDirtyAfter = false;
+            var recoveredInNewWindow = false;
+            var ran = await OnUiThread(async () =>
             {
-                string? openedPath = null;
-                string? currentPathAfter = null;
-                var isDirtyAfter = false;
-                var recoveredInNewWindow = false;
-                var ran = await OnUiThread(async () =>
-                {
-                    var editor = new DocumentView();
-                    editor.LoadDocument(TextDocument.CreateEmpty());
-                    var workflow = NewWorkflow(dir);
-                    // Mirrors what MainWindow's constructor does after successfully opening a
-                    // command-line/file-association startup file: MarkSavedWithPath, not dirty.
-                    openedPath = Path.Combine(dir, "B.docx");
-                    workflow.MarkSavedWithPath(openedPath, suppressRecentFiles: true);
+                var editor = new DocumentView();
+                editor.LoadDocument(TextDocument.CreateEmpty());
+                var workflow = NewWorkflow(dir);
+                // Mirrors what MainWindow's constructor does after successfully opening a
+                // command-line/file-association startup file: MarkSavedWithPath, not dirty.
+                openedPath = Path.Combine(dir, "B.docx");
+                workflow.MarkSavedWithPath(openedPath, suppressRecentFiles: true);
 
-                    var adapter = new AutosaveAdapter(
-                        editor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        recoverInNewWindowAsync: _ =>
-                        {
-                            recoveredInNewWindow = true;
-                            return Task.FromResult(true);
-                        },
-                        // A gate that would fail the test if the startup path ever consulted it --
-                        // the fix does not use the dirty gate at all for this decision.
-                        confirmDiscardOrSaveAsync: () => Task.FromResult(false));
+                var adapter = new AutosaveAdapter(
+                    editor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    recoverInNewWindowAsync: _ =>
+                    {
+                        recoveredInNewWindow = true;
+                        return Task.FromResult(true);
+                    },
+                    // A gate that would fail the test if the startup path ever consulted it --
+                    // the fix does not use the dirty gate at all for this decision.
+                    confirmDiscardOrSaveAsync: () => Task.FromResult(false));
 
-                    var owner = new Window();
-                    await adapter.OfferRecoveryAsync(owner);
-                    currentPathAfter = workflow.CurrentPath;
-                    isDirtyAfter = workflow.IsDirty;
-                });
+                var owner = new Window();
+                await adapter.OfferRecoveryAsync(owner);
+                currentPathAfter = workflow.CurrentPath;
+                isDirtyAfter = workflow.IsDirty;
+            });
 
-                if (!ran)
-                    return; // no headless drawing backend in this environment
+            if (!ran)
+                return; // no headless drawing backend in this environment
 
-                currentPathAfter.Should().Be(openedPath,
-                    "the just-opened document in the current window must never be silently replaced by an unrelated recovered snapshot");
-                isDirtyAfter.Should().BeFalse(
-                    "the current window's clean, just-opened document must be untouched by the recovery");
-                recoveredInNewWindow.Should().BeTrue(
-                    "the recovered snapshot must still be offered, just routed into its own new window instead of overwriting B");
-            }
-            finally
-            {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+            currentPathAfter.Should().Be(openedPath,
+                "the just-opened document in the current window must never be silently replaced by an unrelated recovered snapshot");
+            isDirtyAfter.Should().BeFalse(
+                "the current window's clean, just-opened document must be untouched by the recovery");
+            recoveredInNewWindow.Should().BeTrue(
+                "the recovered snapshot must still be offered, just routed into its own new window instead of overwriting B");
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 
@@ -142,56 +135,49 @@ public sealed class R148_OfferRecoveryDoesNotDiscardOpenedDocumentTests
     [Fact]
     public async Task OfferRecoveryAsync_still_recovers_into_the_current_window_when_it_has_no_opened_document()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        WriteCandidate(store, "snap-fresh-window", "2026-06-20T07:00:00Z", "Recovered Document");
+
+        RecoveryPromptDialog.TestResponder = _ => true;
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-            WriteCandidate(store, "snap-fresh-window", "2026-06-20T07:00:00Z", "Recovered Document");
-
-            RecoveryPromptDialog.TestResponder = _ => true;
-            try
+            var recoveredInNewWindow = false;
+            var isDirtyAfter = false;
+            var ran = await OnUiThread(async () =>
             {
-                var recoveredInNewWindow = false;
-                var isDirtyAfter = false;
-                var ran = await OnUiThread(async () =>
-                {
-                    var editor = new DocumentView();
-                    editor.LoadDocument(TextDocument.CreateEmpty());
-                    var workflow = NewWorkflow(dir); // never opened -- CurrentPath stays null
+                var editor = new DocumentView();
+                editor.LoadDocument(TextDocument.CreateEmpty());
+                var workflow = NewWorkflow(dir); // never opened -- CurrentPath stays null
 
-                    var adapter = new AutosaveAdapter(
-                        editor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        recoverInNewWindowAsync: _ =>
-                        {
-                            recoveredInNewWindow = true;
-                            return Task.FromResult(true);
-                        });
+                var adapter = new AutosaveAdapter(
+                    editor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    recoverInNewWindowAsync: _ =>
+                    {
+                        recoveredInNewWindow = true;
+                        return Task.FromResult(true);
+                    });
 
-                    var owner = new Window();
-                    await adapter.OfferRecoveryAsync(owner);
-                    isDirtyAfter = workflow.IsDirty;
-                });
+                var owner = new Window();
+                await adapter.OfferRecoveryAsync(owner);
+                isDirtyAfter = workflow.IsDirty;
+            });
 
-                if (!ran)
-                    return;
+            if (!ran)
+                return;
 
-                recoveredInNewWindow.Should().BeFalse(
-                    "the fresh-window path must not be redirected to a new window");
-                isDirtyAfter.Should().BeTrue(
-                    "a genuinely fresh window with nothing opened must keep recovering straight into itself, exactly as before this fix");
-                store.EnumerateCandidates().Should().BeEmpty();
-            }
-            finally
-            {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+            recoveredInNewWindow.Should().BeFalse(
+                "the fresh-window path must not be redirected to a new window");
+            isDirtyAfter.Should().BeTrue(
+                "a genuinely fresh window with nothing opened must keep recovering straight into itself, exactly as before this fix");
+            store.EnumerateCandidates().Should().BeEmpty();
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 }

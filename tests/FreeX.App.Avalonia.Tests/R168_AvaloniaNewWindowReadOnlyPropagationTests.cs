@@ -104,8 +104,8 @@ public sealed class R168_AvaloniaNewWindowReadOnlyPropagationTests
     {
         await Session.Dispatch(() =>
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            Directory.CreateDirectory(tempDir);
+            using var temporaryDirectory = new TestTemporaryDirectory();
+            var tempDir = temporaryDirectory.Path;
             var protectedPath = Path.Combine(tempDir, "Protected.fxl");
             var originalBytes = "ORIGINAL-PROTECTED-CONTENT"u8.ToArray();
             File.WriteAllBytes(protectedPath, originalBytes);
@@ -148,7 +148,6 @@ public sealed class R168_AvaloniaNewWindowReadOnlyPropagationTests
                 if (sibling is not null)
                     CloseWindow(sibling);
                 CloseWindow(first);
-                TryDeleteDirectory(tempDir);
             }
         }, CancellationToken.None);
     }
@@ -164,8 +163,8 @@ public sealed class R168_AvaloniaNewWindowReadOnlyPropagationTests
     {
         await Session.Dispatch(() =>
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            Directory.CreateDirectory(tempDir);
+            using var temporaryDirectory = new TestTemporaryDirectory();
+            var tempDir = temporaryDirectory.Path;
             var editablePath = Path.Combine(tempDir, "Editable.fxl");
             File.WriteAllBytes(editablePath, "ORIGINAL-EDITABLE-CONTENT"u8.ToArray());
 
@@ -193,24 +192,7 @@ public sealed class R168_AvaloniaNewWindowReadOnlyPropagationTests
                 if (sibling is not null)
                     CloseWindow(sibling);
                 CloseWindow(first);
-                TryDeleteDirectory(tempDir);
             }
         }, CancellationToken.None);
-    }
-
-    private static void TryDeleteDirectory(string path)
-    {
-        const int attempts = 50;
-        for (var attempt = 1; Directory.Exists(path); attempt++)
-        {
-            try
-            {
-                Directory.Delete(path, recursive: true);
-            }
-            catch (IOException) when (attempt < attempts)
-            {
-                Thread.Sleep(100);
-            }
-        }
     }
 }
