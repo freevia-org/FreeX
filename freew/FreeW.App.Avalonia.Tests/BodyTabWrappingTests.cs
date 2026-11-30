@@ -11,7 +11,7 @@ public sealed class BodyTabWrappingTests
     [InlineData(TabStopAlignment.Right, 264, "23", true)]
     [InlineData(TabStopAlignment.Center, 260, "3", false)]
     [InlineData(TabStopAlignment.Decimal, 252, "3.5", true)]
-    [InlineData(TabStopAlignment.Left, 60, "23", true)]
+    [InlineData(TabStopAlignment.Left, 120, "23", true)]
     public async Task FittingAlignedSegmentUsesItsActualAdvanceForWrapping(
         TabStopAlignment alignment, double stopPt, string tail, bool separateRuns)
     {
