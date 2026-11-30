@@ -14,7 +14,7 @@ using FreeW.Core.Model;
 
 // Real source/font/line metrics and saved product PDFs. Reference positions come from a
 // separately extracted Word PDF manifest; no fitted translation is an expected-value oracle.
-internal static class FooterPositioningRegression
+internal static partial class FooterPositioningRegression
 {
     private const double Scale = 4d / 3;
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
