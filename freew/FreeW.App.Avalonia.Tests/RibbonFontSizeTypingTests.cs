@@ -47,12 +47,14 @@ public sealed class RibbonFontSizeTypingTests(ITestOutputHelper output)
                 input.Focus().Should().BeTrue();
                 input.SelectAll();
 
+                var initialSize = editor.GetCaretFormatting().Run.FontSizePt;
                 foreach (var character in value)
                 {
                     window.KeyTextInput(character.ToString());
                     output.WriteLine($"After {character}: combo {combo.Text}; model {editor.Document.PlainText}; size {editor.GetCaretFormatting().Run.FontSizePt}; focused {window.FocusManager?.GetFocusedElement()?.GetType().FullName}");
                     editor.Document.PlainText.Should().Be("Sample");
-                    editor.GetCaretFormatting().Run.FontSizePt.GetValueOrDefault(11).Should().Be(11);
+                    editor.GetCaretFormatting().Run.FontSizePt.Should().Be(initialSize,
+                        "ribbon digits must not apply a new size before Enter");
                     input.IsFocused.Should().BeTrue("all font-size digits belong to the ribbon field");
                 }
 

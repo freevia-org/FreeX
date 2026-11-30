@@ -65,7 +65,8 @@ public sealed class HyperlinkShortcutTests
         editor.ViewMode = mode;
         editor.CreateAutomationPeerForTests();
         editor.Focus().Should().BeTrue();
-        Press(window, Key.Home, PhysicalKey.Home, RawInputModifiers.None);
+        // Start at the document edge even when the current font wraps this paragraph.
+        Press(window, Key.Home, PhysicalKey.Home, modifier);
         for (var index = 0; index < 4; index++)
             Press(window, Key.Right, PhysicalKey.ArrowRight, RawInputModifiers.Shift);
         editor.SelectedText.Should().Be("This");
