@@ -289,8 +289,7 @@ public sealed partial class DocumentView
         // beside the line graph until invalidation; subsequent ruler/field formatting must not
         // reuse buffers that the body still paints or queries for caret geometry.
         var shapeCache = new TextRunCache();
-        var scale = ImportedWordLineSpacingPlanner.UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
-            ? ImportedWordApplicationLineHeightScale : 1;
+        var scale = BodyNaturalLineHeightScale(pf);
         try
         {
             var offset = 0;

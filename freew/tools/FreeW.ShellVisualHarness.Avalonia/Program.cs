@@ -35,7 +35,9 @@ if (args.Contains("--verify-hf-case", StringComparer.OrdinalIgnoreCase))
 if (args.Contains("--verify-hf-ordered", StringComparer.OrdinalIgnoreCase))
     return await HeaderFooterOrderedRegression.RunAsync(output);
 if (args.Contains("--verify-header-body-area", StringComparer.OrdinalIgnoreCase))
-    return await HeaderBodyAreaRegression.RunAsync(output, Optional(args, "--canonical-reference-docx"));
+    return await HeaderBodyAreaRegression.RunAsync(output, Optional(args, "--canonical-reference-docx"),
+        Enum.Parse<FreeW.App.Presentation.DocumentView.BodyApplicationLineSpacingProfile>(
+            Optional(args, "--body-line-spacing-profile") ?? "ExistingBehavior", ignoreCase: false));
 if (args.Contains("--verify-document-fonts", StringComparer.OrdinalIgnoreCase))
     return await DocumentFontFallbackRegression.RunAsync(output, Optional(args, "--font-candidate"));
 if (args.Contains("--verify-footer-positioning", StringComparer.OrdinalIgnoreCase))

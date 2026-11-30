@@ -77,8 +77,8 @@ public sealed partial class DocumentView : Control
     // Superscript / subscript rendering approximation (matches Word's ~58% size + ~33% raise/lower).
     // SuperSubScale: font shrinks to ~58% of the run's size (Word uses 58.3%).
     private const double SuperSubScale = 0.583;
-    // Avalonia's application-default Word line box is about 6% taller than Word's natural
-    // single-line box. Shared provenance policy decides when this native font-metric calibration applies.
+    // Preserve the existing native metric heuristic on the unconfigured body path. The explicitly
+    // configured reference application-spacing policy does not use this font-height calibration.
     private const double ImportedWordApplicationLineHeightScale = 0.94;
     // SuperYRaiseFraction: superscript baseline sits at ~33% from the top of the line box.
     private const double SuperYRaiseFraction = 0.15;
@@ -9273,10 +9273,7 @@ public sealed partial class DocumentView : Control
             var nextIndentLeft  = nextPf.IndentLeftPt  * PxPerPoint;
             var nextIndentRight = nextPf.IndentRightPt * PxPerPoint;
             var nextAvailableWidth = Math.Max(60, textWidth - nextIndentLeft - nextIndentRight);
-            var nextNaturalLineHeightScale = ImportedWordLineSpacingPlanner
-                .UsesApplicationDefaultRunLineHeightCalibration(_doc, nextPf)
-                ? ImportedWordApplicationLineHeightScale
-                : 1.0;
+            var nextNaturalLineHeightScale = BodyNaturalLineHeightScale(nextPf);
 
             var reviewPolicy = CurrentReviewDisplayPolicy;
             var nextMeasured = new double[nextCells.Count];
@@ -9615,10 +9612,7 @@ public sealed partial class DocumentView : Control
         var bodyLineMetrics = BodyLineMetrics(paragraph, pf);
         var alignment = pf.Alignment;
         var spaceAfter = pf.SpaceAfterPt * PxPerPoint;
-        var naturalLineHeightScale = ImportedWordLineSpacingPlanner
-            .UsesApplicationDefaultRunLineHeightCalibration(_doc, pf)
-            ? ImportedWordApplicationLineHeightScale
-            : 1.0;
+        var naturalLineHeightScale = BodyNaturalLineHeightScale(pf);
 
         // Paragraph indents: left/right reduce available width; first-line applies only to line 0.
         var indentLeft  = pf.IndentLeftPt  * PxPerPoint;
@@ -10346,6 +10340,12 @@ public sealed partial class DocumentView : Control
 
         _layoutContentY = contentY + lineHeight;
     }
+
+    private double BodyNaturalLineHeightScale(ParagraphFormatting formatting) =>
+        BodyLineSpacingProfile == BodyApplicationLineSpacingProfile.ExistingBehavior &&
+        ImportedWordLineSpacingPlanner.UsesApplicationDefaultRunLineHeightCalibration(_doc, formatting)
+            ? ImportedWordApplicationLineHeightScale
+            : 1;
 
     /// <summary>
     /// Applies the paragraph line-spacing rule to the natural line height and returns the final
