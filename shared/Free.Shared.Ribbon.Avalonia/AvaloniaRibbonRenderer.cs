@@ -3636,8 +3636,19 @@ public static partial class AvaloniaRibbonRenderer
         };
         flyout.Closed += (_, _) =>
         {
-            if (contract.RestoreFocusToAnchorOnClose)
-                anchor.Focus(NavigationMethod.Tab);
+            if (!contract.RestoreFocusToAnchorOnClose)
+                return;
+
+            // Menu activation executes the command before closing. Respect focus deliberately
+            // moved by the command/host (for example to the editor or a dialog); dismissal and
+            // commands that leave focus in this popup still return to their ribbon anchor.
+            var focused = TopLevel.GetTopLevel(anchor)?.FocusManager?.GetFocusedElement();
+            var focusStillInPopup = focused is ILogical logical && topLevelItems.Any(item =>
+                ReferenceEquals(item, focused) || item.IsLogicalAncestorOf(logical));
+            if (focused is not null && !ReferenceEquals(focused, anchor) && !focusStillInPopup)
+                return;
+
+            anchor.Focus(NavigationMethod.Tab);
         };
 
     }
