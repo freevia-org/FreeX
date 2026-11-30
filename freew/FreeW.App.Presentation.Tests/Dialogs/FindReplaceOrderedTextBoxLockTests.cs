@@ -57,4 +57,34 @@ public sealed class FindReplaceOrderedTextBoxLockTests
         body.PlainText.Should().Be("dog"); f.Target.PlainText.Should().Be("fixed");
         commands.Single().Revert(new OrderedTextBoxFixture.Context(f.Document)); body.PlainText.Should().Be("cat");
     }
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void TextBoxReplacementKeepsSharedAndEqualValuedDistinctStructuralDateOwners(bool rows, bool shared)
+    {
+        var table = Table.Create(rows ? 2 : 1, rows ? 1 : 2);
+        var a = OrderedTextBoxFixture.DateControl(ContentControlLockMode.Unlocked);
+        var b = shared ? a : OrderedTextBoxFixture.DateControl(ContentControlLockMode.Unlocked);
+        var targets = new List<Paragraph>();
+        for (var i = 0; i < 2; i++)
+        {
+            var row = table.Rows[rows ? i : 0]; var cell = row.Cells[rows ? 0 : i];
+            var shape = Shape.TextBoxWith("cat", 80, 40); targets.Add(shape.TextParagraphs[0]);
+            cell.Paragraphs[0] = new Paragraph { Runs = { Run.FromShape(shape) } };
+            if (rows) row.RowContentControl = i == 0 ? a : b; else cell.CellContentControl = i == 0 ? a : b;
+        }
+        var story = HeaderFooter.FromOrderedBlocks([table]); var document = new TextDocument { Header = story };
+        var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(document)); bus.BeginUndoGroup();
+        FindReplaceStoryPlanner.ReplaceAll(document, OrderedTextBoxFixture.Request(), bus.Execute).Should().Be(2);
+        bus.CommitUndoGroup("Replace All"); targets.Select(p => p.PlainText).Should().Equal("dog", "dog");
+        bus.Undo().Should().BeTrue(); targets.Select(p => p.PlainText).Should().Equal("cat", "cat");
+        bus.Redo().Should().BeTrue(); targets.Select(p => p.PlainText).Should().Equal("dog", "dog");
+        (rows ? table.Rows[0].RowContentControl : table.Rows[0].Cells[0].CellContentControl).Should().BeSameAs(a);
+        (rows ? table.Rows[1].RowContentControl : table.Rows[0].Cells[1].CellContentControl).Should().BeSameAs(b);
+        ReferenceEquals(a, b).Should().Be(shared); a.Properties.DateMetadata.Should().Be(b.Properties.DateMetadata);
+        a.Properties.DateFormat.Should().Be("yyyy-MM-dd"); story.EnsureValidStructure();
+    }
+
 }
