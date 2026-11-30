@@ -58,3 +58,10 @@ floating-footer placement, native adapter activation, or full Word fidelity.
 The original one/two-blank controls leave `LineSpacingIsSet` false; separate explicit
 line-spacing controls preserve that source distinction. No captured results or
 machine-specific reference files belong in the repository.
+
+For the bounded line-spacing reference comparison, pass
+`--body-line-spacing-profile WordReferenceApplicationDefault` with
+`--verify-header-body-area --canonical-reference-docx <path>`. This explicitly
+selects the Word reference application fallback for ordinary body flow only.
+The default remains `ExistingBehavior`; this input does not configure header,
+footer, or table-cell line spacing and is not a product UI option.

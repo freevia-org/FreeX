@@ -19,7 +19,8 @@ internal static class HeaderBodyAreaRegression
     private const double Scale = 4d / 3;
     private static readonly RunFormatting Format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 11 };
 
-    internal static async Task<int> RunAsync(string output, string? canonicalReferenceDocx = null)
+    internal static async Task<int> RunAsync(string output, string? canonicalReferenceDocx = null,
+        BodyApplicationLineSpacingProfile bodyProfile = BodyApplicationLineSpacingProfile.ExistingBehavior)
     {
         Directory.CreateDirectory(output);
         var failures = new List<string>(); var cases = new List<object>();
@@ -351,13 +352,13 @@ internal static class HeaderBodyAreaRegression
                         .Distinct<HeaderFooter>(ReferenceEqualityComparer.Instance).ToArray();
                     Check(stories.All(story => story.HasOrderedBlocks), "explicit canonical capture must retain actual root stories");
                     var roots = stories.Select(story => story.OrderedBlocks!.ToArray()).ToArray();
-                    var view = View(document); Save(view, "canonical-source-reference", output);
+                    var view = View(document, bodyProfile); Save(view, "canonical-source-reference", output);
                     var pdf = view.BuildPdfContent();
                     for (var index = 0; index < stories.Length; index++)
                         Check(stories[index].OrderedBlocks!.SequenceEqual(roots[index]), "reference source root identity must survive layout");
                     var receipt = new
                     {
-                        SourceSha256 = sourceHash, ReadMode = "explicit harness-only canonical option; public production reader unchanged",
+                        SourceSha256 = sourceHash, BodyLineSpacingProfile = bodyProfile.ToString(), ReadMode = "explicit harness-only canonical option; public production reader unchanged",
                         PageCount = view.PageCount, Status = Status(view), Passes = Passes(view), BodyAreas = Areas(view),
                         RootKinds = roots.Select(blocks => blocks.Select(block => block.GetType().Name).ToArray()).ToArray(),
                         BodyParagraphDiagnostics = BodyParagraphDiagnostics(view),
@@ -410,10 +411,12 @@ internal static class HeaderBodyAreaRegression
     }
 
     private static Paragraph Text(string text) => new() { Formatting = ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceAfterPt = 0 }, Runs = { new Run(text, Format) } };
-    private static DocumentView View(TextDocument document)
+    private static DocumentView View(TextDocument document,
+        BodyApplicationLineSpacingProfile profile = BodyApplicationLineSpacingProfile.ExistingBehavior)
     {
         var constructor = typeof(DocumentView).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(CustomDictionaryStore)], null)!;
         var view = (DocumentView)constructor.Invoke([new CustomDictionaryStore(null)]);
+        typeof(DocumentView).GetProperty("BodyLineSpacingProfile", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(view, profile);
         view.LoadDocument(document); view.Measure(new Size(1000, 1400)); view.Arrange(new Rect(0, 0, 1000, 1400)); return view;
     }
     private static double FirstBodyBaseline(DocumentView view, int page = 0) => view.Document.Page.HeightPt - Flatten(view.BuildPdfContent().Pages[page].Ops).OfType<PdfText>().First(t => t.Text.StartsWith("Body anchor", StringComparison.Ordinal)).Y;

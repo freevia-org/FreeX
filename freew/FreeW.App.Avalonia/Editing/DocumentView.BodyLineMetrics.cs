@@ -4,19 +4,35 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    // Explicit staged reference policy; production keeps its existing behavior until activation.
+    private BodyApplicationLineSpacingProfile _bodyLineSpacingProfile;
+    internal BodyApplicationLineSpacingProfile BodyLineSpacingProfile
+    {
+        get => _bodyLineSpacingProfile;
+        set
+        {
+            if (_bodyLineSpacingProfile == value) return;
+            _bodyLineSpacingProfile = value;
+            InvalidateLayoutAndVisual();
+        }
+    }
+
     private readonly Dictionary<Paragraph, BodyLineMetricContext> _bodyLineMetricContexts = new(ReferenceEqualityComparer.Instance);
     private bool _bodyLineMetricsHaveExclusionSources;
 
     private readonly record struct BodyLineMetricResult(double NaturalHeight, double AdvanceHeight);
 
-    private readonly record struct BodyLineMetricContext(double MinimumNaturalHeight)
+    private readonly record struct BodyLineMetricContext(double MinimumNaturalHeight,
+        BodyParagraphLineSpacingPlan? SpacingPlan = null)
     {
         internal static BodyLineMetricContext Legacy => new(DefaultFontSizePt * PxPerPoint * 1.3);
 
         internal BodyLineMetricResult Measure(double measuredHeight, ParagraphFormatting formatting, double scale = 1)
         {
             var natural = Math.Max(MinimumNaturalHeight, measuredHeight);
-            return new(natural, ApplyLineSpacing(natural * scale, formatting));
+            return new(natural, SpacingPlan is { } plan
+                ? plan.Advance(natural, PxPerPoint)
+                : ApplyLineSpacing(natural * scale, formatting));
         }
     }
 
@@ -58,6 +74,8 @@ public sealed partial class DocumentView
         var result = BodyLineMetricContext.Legacy;
         if (TryGetNaturalBodyStrutFormatting(paragraph, formatting, out var runFormatting))
             result = new BodyLineMetricContext(BuildForLayout("Ag", runFormatting).Height);
+        if (BodyLineSpacingProfile != BodyApplicationLineSpacingProfile.ExistingBehavior)
+            result = result with { SpacingPlan = BodyParagraphLineSpacingPlanner.Resolve(_doc, formatting, BodyLineSpacingProfile) };
         _bodyLineMetricContexts.Add(paragraph, result);
         return result;
     }
@@ -68,7 +86,9 @@ public sealed partial class DocumentView
         var explicitMultiple = formatting.LineRule == LineSpacingRule.Multiple && formatting.LineSpacing > 0
             && (formatting.LineSpacingIsSet
                 || Math.Abs(formatting.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001);
-        if (!explicitMultiple || _bodyLineMetricsHaveExclusionSources
+        var referenceApplicationMultiple = BodyLineSpacingProfile == BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault
+            && BodyParagraphLineSpacingPlanner.Resolve(_doc, formatting, BodyLineSpacingProfile).Intent == BodyLineSpacingIntent.ApplicationDefault;
+        if (!(explicitMultiple || referenceApplicationMultiple) || _bodyLineMetricsHaveExclusionSources
             || paragraph.DropCap is not null || formatting.Rtl || ContainsUnsupportedBodyDirection(paragraph.PlainText))
             return false;
 
