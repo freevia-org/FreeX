@@ -1,8 +1,6 @@
-using System.Globalization;
 using System.IO.Compression;
 using System.Xml.Linq;
 using Avalonia;
-using Avalonia.Media;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.IO;
@@ -13,12 +11,12 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class ImportedBodyLineSpacingPolicyTests
 {
     [Theory]
-    [InlineData("absent", 278d / 240)]
-    [InlineData("empty", 1)]
-    [InlineData("240", 1)]
-    [InlineData("276", 1.15)]
-    [InlineData("278", 278d / 240)]
-    public async Task ImportedOrdinaryParagraphUsesResolvedSourceSpacingAndTheNativeStrut(string defaults, double multiple)
+    [InlineData("absent", 16.92)]
+    [InlineData("empty", 14.64)]
+    [InlineData("240", 14.64)]
+    [InlineData("276", 16.80)]
+    [InlineData("278", 16.92)]
+    public async Task ImportedOrdinaryParagraphUsesResolvedSourceSpacingAndTheNativeStrut(string defaults, double wordPitchPt)
     {
         (await HeadlessUiThread.Run(() =>
         {
@@ -31,10 +29,10 @@ public sealed class ImportedBodyLineSpacingPolicyTests
             view.LoadDocument(document); Layout(view);
             var ys = view.GetPlacedForBlock(2).Select(glyph => glyph.Y).Distinct().Order().Take(3).ToArray();
             ys.Should().HaveCount(3);
-            var natural = new FormattedText("Ag", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface("Calibri"), 12 * 4d / 3, Brushes.Black).Height;
-            foreach (var pitch in ys.Zip(ys.Skip(1), (first, next) => next - first))
-                pitch.Should().BeApproximately(natural * multiple, 0.01);
+            // Actual Word16 PDFs for this sanitized Calibri12 fixture: single14.64pt,
+            // auto27616.80pt, auto27816.92pt. Allow the measured native font residual.
+            foreach (var pitch in ys.Zip(ys.Skip(1), (first, next) => (next - first) * 3d / 4))
+                pitch.Should().BeApproximately(wordPitchPt, 0.1);
             paragraph.Formatting.Should().BeSameAs(originalFormatting);
             paragraph.Runs.Should().Equal(originalRuns);
             paragraph.PlainText.Should().Be(originalText);
@@ -79,9 +77,7 @@ public sealed class ImportedBodyLineSpacingPolicyTests
             view.GetPlacedForBlock(0).Should().Equal(baseline);
             view.LoadDocument(Read("absent")); Layout(view);
             var ys = view.GetPlacedForBlock(2).Select(glyph => glyph.Y).Distinct().Order().Take(2).ToArray();
-            var natural = new FormattedText("Ag", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface("Calibri"), 12 * 4d / 3, Brushes.Black).Height;
-            (ys[1] - ys[0]).Should().BeApproximately(natural * 278d / 240, 0.01);
+            ((ys[1] - ys[0]) * 3d / 4).Should().BeApproximately(16.92, 0.1);
             view.LoadDocument(native); Layout(view);
             view.GetPlacedForBlock(0).Should().Equal(baseline);
         })).Should().BeTrue();

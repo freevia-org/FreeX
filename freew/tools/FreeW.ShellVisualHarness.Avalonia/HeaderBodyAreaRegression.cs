@@ -20,7 +20,7 @@ internal static class HeaderBodyAreaRegression
     private static readonly RunFormatting Format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 11 };
 
     internal static async Task<int> RunAsync(string output, string? canonicalReferenceDocx = null,
-        BodyApplicationLineSpacingProfile bodyProfile = BodyApplicationLineSpacingProfile.ExistingBehavior)
+        BodyApplicationLineSpacingProfile? bodyProfile = null)
     {
         Directory.CreateDirectory(output);
         var failures = new List<string>(); var cases = new List<object>();
@@ -358,7 +358,7 @@ internal static class HeaderBodyAreaRegression
                         Check(stories[index].OrderedBlocks!.SequenceEqual(roots[index]), "reference source root identity must survive layout");
                     var receipt = new
                     {
-                        SourceSha256 = sourceHash, BodyLineSpacingProfile = bodyProfile.ToString(), ReadMode = "explicit harness-only canonical option; public production reader unchanged",
+                        SourceSha256 = sourceHash, BodyLineSpacingProfile = typeof(DocumentView).GetProperty("BodyLineSpacingProfile", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!.ToString(), BodyProfileRequest = bodyProfile?.ToString() ?? "automatic", ReadMode = "explicit harness-only canonical option; public production reader unchanged",
                         PageCount = view.PageCount, Status = Status(view), Passes = Passes(view), BodyAreas = Areas(view),
                         RootKinds = roots.Select(blocks => blocks.Select(block => block.GetType().Name).ToArray()).ToArray(),
                         BodyParagraphDiagnostics = BodyParagraphDiagnostics(view),
@@ -412,11 +412,12 @@ internal static class HeaderBodyAreaRegression
 
     private static Paragraph Text(string text) => new() { Formatting = ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceAfterPt = 0 }, Runs = { new Run(text, Format) } };
     private static DocumentView View(TextDocument document,
-        BodyApplicationLineSpacingProfile profile = BodyApplicationLineSpacingProfile.ExistingBehavior)
+        BodyApplicationLineSpacingProfile? profile = null)
     {
         var constructor = typeof(DocumentView).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(CustomDictionaryStore)], null)!;
         var view = (DocumentView)constructor.Invoke([new CustomDictionaryStore(null)]);
-        typeof(DocumentView).GetProperty("BodyLineSpacingProfile", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(view, profile);
+        if (profile is not null)
+            typeof(DocumentView).GetProperty("BodyLineSpacingProfile", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(view, profile.Value);
         view.LoadDocument(document); view.Measure(new Size(1000, 1400)); view.Arrange(new Rect(0, 0, 1000, 1400)); return view;
     }
     private static double FirstBodyBaseline(DocumentView view, int page = 0) => view.Document.Page.HeightPt - Flatten(view.BuildPdfContent().Pages[page].Ops).OfType<PdfText>().First(t => t.Text.StartsWith("Body anchor", StringComparison.Ordinal)).Y;
@@ -494,7 +495,7 @@ internal static class HeaderBodyAreaRegression
                 var effective = (ParagraphFormatting)resolveParagraph.Invoke(view, [item.index, paragraph])!;
                 var metricContext = metricsFor.Invoke(view, [paragraph, effective])!;
                 var minimum = (double)Field(metricContext, "MinimumNaturalHeight")!;
-                var scale = (double)spacingScaleFor.Invoke(view, [effective])!;
+                var scale = (double)spacingScaleFor.Invoke(view, [paragraph, effective])!;
                 var spacingPlan = Field(metricContext, "SpacingPlan") is BodyParagraphLineSpacingPlan plan
                     ? plan : (BodyParagraphLineSpacingPlan?)null;
                 var runs = paragraph.Runs.Select(run =>

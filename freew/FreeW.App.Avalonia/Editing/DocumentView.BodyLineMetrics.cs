@@ -4,11 +4,14 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    // Explicit staged reference policy; production keeps its existing behavior until activation.
-    private BodyApplicationLineSpacingProfile _bodyLineSpacingProfile;
+    // Imported origin comes from the typed reader snapshot, never a font name or placeholder
+    // spacing value. Explicit harness overrides remain separate from automatic eligibility.
+    private BodyApplicationLineSpacingProfile? _bodyLineSpacingProfile;
     internal BodyApplicationLineSpacingProfile BodyLineSpacingProfile
     {
-        get => _bodyLineSpacingProfile;
+        get => _bodyLineSpacingProfile ?? (_doc.Preserved.DocumentDefaults is not null
+            ? BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault
+            : BodyApplicationLineSpacingProfile.ExistingBehavior);
         set
         {
             if (_bodyLineSpacingProfile == value) return;
@@ -72,9 +75,11 @@ public sealed partial class DocumentView
         if (_bodyLineMetricContexts.TryGetValue(paragraph, out var cached))
             return cached;
         var result = BodyLineMetricContext.Legacy;
-        if (TryGetNaturalBodyStrutFormatting(paragraph, formatting, out var runFormatting))
+        var hasNaturalStrut = TryGetNaturalBodyStrutFormatting(paragraph, formatting, out var runFormatting);
+        if (hasNaturalStrut)
             result = new BodyLineMetricContext(BuildForLayout("Ag", runFormatting).Height);
-        if (BodyLineSpacingProfile != BodyApplicationLineSpacingProfile.ExistingBehavior)
+        if (BodyLineSpacingProfile != BodyApplicationLineSpacingProfile.ExistingBehavior
+            && (_bodyLineSpacingProfile is not null || hasNaturalStrut))
             result = result with { SpacingPlan = BodyParagraphLineSpacingPlanner.Resolve(_doc, formatting, BodyLineSpacingProfile) };
         _bodyLineMetricContexts.Add(paragraph, result);
         return result;
@@ -88,7 +93,9 @@ public sealed partial class DocumentView
                 || Math.Abs(formatting.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001);
         var referenceApplicationMultiple = BodyLineSpacingProfile == BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault
             && BodyParagraphLineSpacingPlanner.Resolve(_doc, formatting, BodyLineSpacingProfile).Intent == BodyLineSpacingIntent.ApplicationDefault;
-        if (!(explicitMultiple || referenceApplicationMultiple) || _bodyLineMetricsHaveExclusionSources
+        var importedReference = _doc.Preserved.DocumentDefaults is not null
+            && BodyLineSpacingProfile == BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault;
+        if (!(explicitMultiple || referenceApplicationMultiple || importedReference) || _bodyLineMetricsHaveExclusionSources
             || paragraph.DropCap is not null || formatting.Rtl || ContainsUnsupportedBodyDirection(paragraph.PlainText))
             return false;
 

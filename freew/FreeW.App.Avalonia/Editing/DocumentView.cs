@@ -9273,7 +9273,7 @@ public sealed partial class DocumentView : Control
             var nextIndentLeft  = nextPf.IndentLeftPt  * PxPerPoint;
             var nextIndentRight = nextPf.IndentRightPt * PxPerPoint;
             var nextAvailableWidth = Math.Max(60, textWidth - nextIndentLeft - nextIndentRight);
-            var nextNaturalLineHeightScale = BodyNaturalLineHeightScale(nextPf);
+            var nextNaturalLineHeightScale = BodyNaturalLineHeightScale(nextParagraph, nextPf);
 
             var reviewPolicy = CurrentReviewDisplayPolicy;
             var nextMeasured = new double[nextCells.Count];
@@ -9612,7 +9612,7 @@ public sealed partial class DocumentView : Control
         var bodyLineMetrics = BodyLineMetrics(paragraph, pf);
         var alignment = pf.Alignment;
         var spaceAfter = pf.SpaceAfterPt * PxPerPoint;
-        var naturalLineHeightScale = BodyNaturalLineHeightScale(pf);
+        var naturalLineHeightScale = BodyNaturalLineHeightScale(paragraph, pf);
 
         // Paragraph indents: left/right reduce available width; first-line applies only to line 0.
         var indentLeft  = pf.IndentLeftPt  * PxPerPoint;
@@ -10330,8 +10330,8 @@ public sealed partial class DocumentView : Control
         _layoutContentY = contentY + lineHeight;
     }
 
-    private double BodyNaturalLineHeightScale(ParagraphFormatting formatting) =>
-        BodyLineSpacingProfile == BodyApplicationLineSpacingProfile.ExistingBehavior &&
+    private double BodyNaturalLineHeightScale(Paragraph paragraph, ParagraphFormatting formatting) =>
+        BodyLineMetrics(paragraph, formatting).SpacingPlan is null &&
         ImportedWordLineSpacingPlanner.UsesApplicationDefaultRunLineHeightCalibration(_doc, formatting)
             ? ImportedWordApplicationLineHeightScale
             : 1;

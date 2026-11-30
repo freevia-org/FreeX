@@ -63,5 +63,8 @@ For the bounded line-spacing reference comparison, pass
 `--body-line-spacing-profile WordReferenceApplicationDefault` with
 `--verify-header-body-area --canonical-reference-docx <path>`. This explicitly
 selects the Word reference application fallback for ordinary body flow only.
-The default remains `ExistingBehavior`; this input does not configure header,
-footer, or table-cell line spacing and is not a product UI option.
+Without this argument, the harness uses the product's automatic policy: eligible
+ordinary imported paragraphs use the typed reader source snapshot; native documents
+and unsupported paragraph shapes retain their existing behavior. Pass `ExistingBehavior`
+for an explicit legacy comparison. This input does not configure header, footer, or
+table-cell line spacing and is not a product UI option.
