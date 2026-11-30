@@ -44,7 +44,7 @@ public sealed class ImportedBodyLineSpacingPolicyTests
     [InlineData("underline")]
     [InlineData("mixed-font")]
     [InlineData("rtl")]
-    public async Task UnsupportedOrdinaryStrutCasesRetainTheirExistingLayout(string kind)
+    public async Task UnsupportedParagraphsRetainExistingGlyphWidthsAndLineAdvances(string kind)
     {
         (await HeadlessUiThread.Run(() =>
         {
@@ -58,7 +58,18 @@ public sealed class ImportedBodyLineSpacingPolicyTests
             var automatic = new DocumentView(); automatic.LoadDocument(document); Layout(automatic);
             var existing = new DocumentView { BodyLineSpacingProfile = BodyApplicationLineSpacingProfile.ExistingBehavior };
             existing.LoadDocument(document); Layout(existing);
-            automatic.GetPlacedForBlock(2).Should().Equal(existing.GetPlacedForBlock(2));
+            var actual = automatic.GetPlacedForBlock(2).ToArray();
+            var baseline = existing.GetPlacedForBlock(2).ToArray();
+            // Earlier eligible paragraphs can grow and move this paragraph. Its own glyph widths
+            // and line advances must retain the fallback policy, independent of that translation.
+            actual.Select(glyph => (glyph.Ch, glyph.X, glyph.W, glyph.LineHeight, glyph.Item6))
+                .Should().Equal(baseline.Select(glyph => (glyph.Ch, glyph.X, glyph.W, glyph.LineHeight, glyph.Item6)));
+            var actualY = actual.Select(glyph => glyph.Y).Distinct().Order().Take(3).ToArray();
+            var baselineY = baseline.Select(glyph => glyph.Y).Distinct().Order().Take(3).ToArray();
+            actualY.Should().HaveCount(3); baselineY.Should().HaveCount(3);
+            for (var index = 1; index < 3; index++)
+                (actualY[index] - actualY[index - 1]).Should()
+                    .BeApproximately(baselineY[index] - baselineY[index - 1], 0.000001);
         })).Should().BeTrue();
     }
 
