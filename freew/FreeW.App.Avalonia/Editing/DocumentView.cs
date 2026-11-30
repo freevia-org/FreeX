@@ -10519,6 +10519,7 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
+        var importedTableCellSpacing = UsesImportedOrdinaryTableCellSpacing(table);
         var cols = Math.Max(1, table.ColumnCount);
         var colWidths = ComputeColumnWidths(blockIndex, table, cols, textWidth);
         // AV-COL-NONTXT AG1: build columnLeft[] as offsets from _contentLeft (column-0 base).
@@ -10677,7 +10678,7 @@ public sealed partial class DocumentView : Control
                 var prCellHeight = prParagraphs.Sum(paragraph =>
                 {
                     var spacing = CellParagraphSpacing(paragraph);
-                    return WrapCellLines(blockIndex, table, cell, paragraph, prFmt, prInnerW, forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
+                    return WrapCellLines(blockIndex, importedTableCellSpacing, cell, paragraph, prFmt, prInnerW, forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
                         + spacing.Before + spacing.After;
                 }) + prVerticalPad;
                 if (prCellHeight > prRowHeight)
@@ -10770,7 +10771,7 @@ public sealed partial class DocumentView : Control
                         : 0d).ToList();
                 var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
                 var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
-                    WrapCellLines(blockIndex, table, cell, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
+                    WrapCellLines(blockIndex, importedTableCellSpacing, cell, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
                         forceBold: cellAppearance.EffectiveBold, captureDiagnostics: true)).ToList();
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = lines.Sum(l => l.Height)
@@ -11782,7 +11783,7 @@ public sealed partial class DocumentView : Control
 
     private List<CellWrappedLine> WrapCellLines(
         int blockIndex,
-        Table table,
+        bool eligibleImportedTable,
         TableCell cell,
         Paragraph paragraph,
         RunFormatting fmt,
@@ -11793,7 +11794,7 @@ public sealed partial class DocumentView : Control
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
         var paragraphFormatting = ResolveParagraphFmt(paragraph);
-        var importedSpacing = ImportedCellLineSpacing(table, cell, paragraph, paragraphFormatting);
+        var importedSpacing = ImportedCellLineSpacing(eligibleImportedTable, cell, paragraph, paragraphFormatting);
         double LineAdvance(double naturalHeight) => importedSpacing is { } plan
             ? plan.Advance(naturalHeight, PxPerPoint)
             : ApplyLineSpacing(naturalHeight, paragraphFormatting);

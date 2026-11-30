@@ -4,6 +4,15 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    // Evaluate owner-wide exclusions once for this table layout, not once per cell paragraph.
+    private bool UsesImportedOrdinaryTableCellSpacing(Table table) =>
+        _doc.Preserved.DocumentDefaults is not null && _doc.UseWordApplicationDefaultLineSpacing
+        && table.FloatingPosition is null && table.CellSpacingPt is not > 0
+        && table.BlockContentControl is null && table.BlockCustomXml is null
+        && !table.Rows.Any(row => row.RowContentControl is not null || row.RowRevision != RevisionKind.None
+            || row.GridBefore != 0 || row.GridAfter != 0
+            || row.Cells.Any(candidate => candidate.NestedTables.Count != 0));
+
     /// <summary>
     /// Applies the established Word application default only to imported ordinary body cells.
     /// Authored rules, native model documents and unsupported structures retain the existing cell
@@ -11,19 +20,13 @@ public sealed partial class DocumentView
     /// body-paragraph profile override.
     /// </summary>
     private BodyParagraphLineSpacingPlan? ImportedCellLineSpacing(
-        Table table, TableCell cell, Paragraph paragraph, ParagraphFormatting formatting)
+        bool eligibleTable, TableCell cell, Paragraph paragraph, ParagraphFormatting formatting)
     {
-        if (_doc.Preserved.DocumentDefaults is null || !_doc.UseWordApplicationDefaultLineSpacing
+        if (!eligibleTable
             || formatting.LineRule != LineSpacingRule.Multiple || formatting.LineSpacingIsSet
             || Math.Abs(formatting.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001)
             return null;
 
-        if (table.FloatingPosition is not null || table.CellSpacingPt is > 0
-            || table.BlockContentControl is not null || table.BlockCustomXml is not null
-            || table.Rows.Any(row => row.RowContentControl is not null || row.RowRevision != RevisionKind.None
-                || row.GridBefore != 0 || row.GridAfter != 0
-                || row.Cells.Any(candidate => candidate.NestedTables.Count != 0)))
-            return null;
         if (cell.TextDirection != CellTextDirection.Horizontal || cell.FitText || !cell.WrapText
             || cell.Paragraphs.Count != 1 || cell.CellContentControl is not null || cell.VerticalMerge == VerticalMergeState.Continue)
             return null;
