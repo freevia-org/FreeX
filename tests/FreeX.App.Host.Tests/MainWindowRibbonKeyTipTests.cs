@@ -1044,6 +1044,27 @@ public sealed partial class MainWindowRibbonKeyTipTests
             PumpDispatcher();
         }
 
+        public bool ZoomDialogWasOpenedByViewKeyTip { get; private set; }
+
+        public void OpenZoomDialogFromViewKeyTipAndCancel()
+        {
+            ZoomDialogWasOpenedByViewKeyTip = false;
+            EnterKeyTipScope("TopLevel");
+            HandleKeyTip(Key.W);
+
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Background,
+                new Action(() =>
+                {
+                    var zoomDialog = _window.OwnedWindows.OfType<ZoomDialog>().Single();
+                    ZoomDialogWasOpenedByViewKeyTip = true;
+                    zoomDialog.Close();
+                }));
+
+            HandleKeyTip(Key.Q);
+            PumpDispatcher();
+        }
+
         private void ResetUiState()
         {
             _window.Activate();
