@@ -1,3 +1,4 @@
+using Avalonia;
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -36,7 +37,10 @@ public sealed class MacOsNativeMenuTests
     [Fact]
     public async Task ApplicationAboutCommandUsesTheExistingOwnedProductDialogWithoutEditingTheDocument()
     {
-        await Session.Dispatch(async () =>
+        // Showing the real wrapped About text requires a real text renderer, rather than the
+        // assembly's BareMinimum headless glyph stub. Keep that default fixture unchanged.
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(FreeWNativeMenuHeadlessApp));
+        await session.Dispatch(async () =>
         {
             var application = new global::FreeW.App.Avalonia.App();
             var window = CreateWindow();
@@ -73,7 +77,10 @@ public sealed class MacOsNativeMenuTests
     [Fact]
     public async Task ApplicationAboutDisplayedAvailabilityFollowsNativeUpdatesAndTheCurrentLiveOwner()
     {
-        await Session.Dispatch(async () =>
+        // Showing the real wrapped About text requires a real text renderer, rather than the
+        // assembly's BareMinimum headless glyph stub. Keep that default fixture unchanged.
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(FreeWNativeMenuHeadlessApp));
+        await session.Dispatch(async () =>
         {
             // Construct the real app/menu before any window or desktop lifetime exists, as native
             // export does at startup. Populate the pinned lifetime's window collection explicitly;
@@ -281,4 +288,13 @@ public sealed class MacOsNativeMenuTests
             .SelectMany(item => item.Menu!.Items.OfType<NativeMenuItem>())
             .Single(item => item.Gesture is { } gesture && gesture.Key == key
                 && gesture.KeyModifiers == modifiers);
+}
+
+// This session is scoped and disposed by the two real-dialog cases above; it never creates
+// a desktop windowing backend or replaces the assembly's existing headless application.
+public sealed class FreeWNativeMenuHeadlessApp : HeadlessFluentApplication
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<FreeWNativeMenuHeadlessApp>()
+        .UseSkia()
+        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
