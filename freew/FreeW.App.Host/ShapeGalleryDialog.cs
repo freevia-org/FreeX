@@ -120,7 +120,11 @@ internal sealed class ShapeGalleryDialog : Free.Shared.Ribbon.Wpf.DialogWindow
             SnapsToDevicePixels = true,
         };
         if (PresetShapeCatalog.BuildThumbnail(item) is { } outline)
-            path.Data = CustomShapePathWpfAdapter.Build(outline, 0, 0, width, height);
+            path.Data = global::Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(
+                global::FreeW.App.Presentation.DocumentView.CustomShapePathPlanner.BuildShapeGeometry(
+                    outline,
+                    new global::FreeW.App.Presentation.DocumentView.CustomShapePathBounds(0, 0, width, height)),
+                FillRule.EvenOdd);
         path.SetBinding(
             System.Windows.Shapes.Shape.StrokeProperty,
             new Binding(nameof(Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1) });

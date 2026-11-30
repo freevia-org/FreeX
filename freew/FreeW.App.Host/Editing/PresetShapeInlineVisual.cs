@@ -24,7 +24,11 @@ internal static class PresetShapeInlineVisual
         {
             Width = widthPx,
             Height = heightPx,
-            Data = CustomShapePathWpfAdapter.Build(outline, 0, 0, widthPx, heightPx),
+            Data = global::Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(
+                global::FreeW.App.Presentation.DocumentView.CustomShapePathPlanner.BuildShapeGeometry(
+                    outline,
+                    new global::FreeW.App.Presentation.DocumentView.CustomShapePathBounds(0, 0, widthPx, heightPx)),
+                FillRule.EvenOdd),
             Fill = fill,
             Stroke = stroke,
             StrokeThickness = strokeThickness,
