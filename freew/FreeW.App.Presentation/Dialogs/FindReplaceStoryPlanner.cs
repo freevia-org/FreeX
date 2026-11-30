@@ -17,6 +17,8 @@ public sealed record FindReplaceStoryMatch(
     string MatchedText,
     string Context)
 {
+    internal OrderedStoryParagraphOwner? SourceOwner { get; init; }
+
     public DocumentStoryKind Kind => Address.Kind;
 
     public FindReplaceStoryPosition End => new(Address, Start + Length);
@@ -88,7 +90,8 @@ public static class FindReplaceStoryPlanner
                     story.StoryNumber,
                     story.Slot,
                     text.Substring(start, length),
-                    Excerpt(text, start, length));
+                    Excerpt(text, start, length))
+                { SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address) };
             }
         }
 
@@ -122,11 +125,18 @@ public static class FindReplaceStoryPlanner
     }
 
     /// <summary>Whether <paramref name="match"/> is still exactly a match (the story may have changed).</summary>
-    public static bool IsCurrent(TextDocument document, FindReplaceSearchRequest request, FindReplaceStoryMatch match) =>
-        FindNext(document, request, new FindReplaceStoryPosition(match.Address, match.Start)) is { } current
-        && current.Address == match.Address
-        && current.Start == match.Start
-        && current.Length == match.Length;
+    public static bool IsCurrent(TextDocument document, FindReplaceSearchRequest request, FindReplaceStoryMatch match)
+    {
+        StoryParagraph? story;
+        try { story = ResolveMatchSource(document, match); }
+        catch (HeaderFooterIntegrityException) { return false; }
+        return story is not null
+            && FindNext(document, request, new FindReplaceStoryPosition(story.Address, match.Start)) is { } current
+            && current.Address == story.Address && current.Start == match.Start && current.Length == match.Length;
+    }
+
+    private static StoryParagraph? ResolveMatchSource(TextDocument document, FindReplaceStoryMatch match) =>
+        match.SourceOwner is { } owner ? owner.Resolve(document) : DocumentStories.Resolve(document, match.Address);
 
     /// <summary>
     /// Plans the replacement of one story match. The command is null when the match overlaps a field
@@ -143,9 +153,11 @@ public static class FindReplaceStoryPlanner
         ArgumentNullException.ThrowIfNull(match);
         ArgumentNullException.ThrowIfNull(request);
 
+        var story = ResolveMatchSource(document, match);
+        if (story is not null && match.SourceOwner is not null)
+            match = match with { Address = story.Address, StoryNumber = story.StoryNumber, Slot = story.Slot };
         var skip = new FindReplaceStoryPosition(match.Address, match.Start + Math.Max(1, match.Length));
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, match.MatchedText);
-        var story = DocumentStories.Resolve(document, match.Address);
         if (story is null || plan.InsertsParagraphMark || plan.InsertsBreak
             || !CanReplaceInOrderedStructuralOwner(document, story))
             return new FindReplaceStoryReplacement(null, () => skip);
@@ -162,7 +174,7 @@ public static class FindReplaceStoryPlanner
         var length = match.Length;
         var resumeOffset = start + (plan.ReplacesText ? plan.Text.Length : length);
         var command = new EditStoryParagraphCommand(
-            match.Address,
+            document, match.Address,
             target =>
             {
                 var formatStart = start;
@@ -209,7 +221,7 @@ public static class FindReplaceStoryPlanner
                     if (format.ParagraphStyleId is { } styleId)
                         target.StyleId = styleId;
                 }
-            });
+            }, sourceOwner: match.SourceOwner);
 
         return new FindReplaceStoryReplacement(
             command,
@@ -218,8 +230,8 @@ public static class FindReplaceStoryPlanner
 
     // Structural row/cell locks belong to their containing story, not the run being replaced.
     // Check the current canonical owner before either text or haystack planning. Find still sees
-    // locked text. This planning gate does not revalidate delayed Apply/Undo ownership; the existing
-    // EditStoryParagraphCommand still uses its story ordinal. Text-box host ancestry is separate.
+    // locked text. The command also binds ordered header/footer ownership for delayed Apply/Undo.
+    // Text-box host ancestry is separate.
     private static bool CanReplaceInOrderedStructuralOwner(TextDocument document, StoryParagraph story)
     {
         if (story.Kind != DocumentStoryKind.HeaderFooter) return true;
@@ -269,9 +281,9 @@ public static class FindReplaceStoryPlanner
         FindReplaceBodyPlanner.MatchParagraph(document, probe, criteria, out var after);
         var resume = new FindReplaceStoryPosition(match.Address, match.Start + match.Length + after.Length - before.Length);
         var command = new EditStoryParagraphCommand(
-            match.Address,
+            document, match.Address,
             target => FindReplaceBodyPlanner.ReplaceInParagraph(
-                document, target, request, match.Start, match.Length, tracked));
+                document, target, request, match.Start, match.Length, tracked), sourceOwner: match.SourceOwner);
         return new FindReplaceStoryReplacement(command, () => resume);
     }
 
@@ -328,7 +340,8 @@ public static class FindReplaceStoryPlanner
                     story.StoryNumber,
                     story.Slot,
                     haystack.Substring(located.HayStart, located.HayLength),
-                    Excerpt(haystack, located.HayStart, located.HayLength)),
+                    Excerpt(haystack, located.HayStart, located.HayLength))
+                    { SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address) },
                 request,
                 tracked);
         }
@@ -343,7 +356,8 @@ public static class FindReplaceStoryPlanner
             story.StoryNumber,
             story.Slot,
             text.Substring(start, length),
-            Excerpt(text, start, length));
+            Excerpt(text, start, length))
+                { SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address) };
         return IsCurrent(document, request.ToSearchRequest(), match)
             ? PlanReplacement(document, match, request, tracked)
             : null;

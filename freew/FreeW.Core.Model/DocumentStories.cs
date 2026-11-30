@@ -241,8 +241,34 @@ public static class DocumentStories
 public sealed class EditStoryParagraphCommand(
     StoryParagraphAddress address,
     Action<Paragraph> edit,
-    string label = "Replace") : IDocumentCommand
+    string label = "Replace") : IDocumentCommand, IDocumentCommandOwnershipPreflight
 {
+    private readonly OrderedStoryParagraphOwner? _orderedOwner;
+
+    /// <summary>
+    /// Binds an ordered header/footer edit to its current source owner. Legacy stories and notes
+    /// retain their established ordinal behavior; a canonical owner cannot be silently replaced.
+    /// </summary>
+    public EditStoryParagraphCommand(TextDocument document, StoryParagraphAddress address,
+        Action<Paragraph> edit, string label = "Replace", OrderedStoryParagraphOwner? sourceOwner = null) : this(address, edit, label)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        _orderedOwner = sourceOwner ?? OrderedStoryParagraphOwner.Capture(document, address);
+    }
+
+    private StoryParagraph? ResolveStory(TextDocument document) =>
+        _orderedOwner is { } owner ? owner.Resolve(document) : DocumentStories.Resolve(document, address);
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        _orderedOwner?.Resolve(context.Document);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        if (_previousRuns is not null) _orderedOwner?.Resolve(context.Document);
+    }
+
     private List<Run>? _previousRuns;
     private string? _previousStyleId;
     private ParagraphFormatting? _previousFormatting;
@@ -261,13 +287,13 @@ public sealed class EditStoryParagraphCommand(
     /// entry -- and clear redo -- for it.
     /// </summary>
     public bool HasEffect(IDocumentCommandContext context) =>
-        DocumentStories.Resolve(context.Document, address) is not null;
+        ResolveStory(context.Document) is not null;
 
     public void Apply(IDocumentCommandContext context)
     {
+        var story = ResolveStory(context.Document);
         _previousRuns = null;
-        if (DocumentStories.Resolve(context.Document, address) is not { } story)
-            return;
+        if (story is null) return;
 
         var paragraph = story.Paragraph;
         _previousRuns = paragraph.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)).ToList();
@@ -282,7 +308,7 @@ public sealed class EditStoryParagraphCommand(
     public void Revert(IDocumentCommandContext context)
     {
         if (_previousRuns is null
-            || DocumentStories.Resolve(context.Document, address) is not { } story)
+            || ResolveStory(context.Document) is not { } story)
         {
             return;
         }

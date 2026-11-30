@@ -30,6 +30,17 @@ public interface IDocumentCommand
     bool HasEffect(IDocumentCommandContext context) => true;
 }
 
+/// <summary>
+/// Optional source-owner checks for commands whose targets can be replaced between planning and
+/// execution. Composite commands run these checks before touching any guarded transaction member.
+/// This does not make arbitrary command failures or rollback failures atomic.
+/// </summary>
+internal interface IDocumentCommandOwnershipPreflight
+{
+    void ValidateApplyOwnership(IDocumentCommandContext context);
+    void ValidateRevertOwnership(IDocumentCommandContext context);
+}
+
 public enum DocumentCommandMutationKind
 {
     BodyText,
@@ -45,7 +56,7 @@ public enum DocumentCommandMutationKind
 /// This makes multi-property dialog applications (e.g. the Font dialog setting family +
 /// size + bold in one OK) appear as a single undo step.
 /// </summary>
-public sealed class CompositeDocumentCommand : IDocumentCommand
+public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight
 {
     private readonly string _label;
     private readonly IReadOnlyList<IDocumentCommand> _commands;
@@ -77,6 +88,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand
 
     public void Apply(IDocumentCommandContext context)
     {
+        ValidateApplyOwnership(context);
         _applied.Clear();
         foreach (var cmd in _commands)
         {
@@ -121,7 +133,29 @@ public sealed class CompositeDocumentCommand : IDocumentCommand
         }
     }
 
-    public void Revert(IDocumentCommandContext context) => RevertApplied(context);
+    public void Revert(IDocumentCommandContext context)
+    {
+        ValidateRevertOwnership(context);
+        RevertApplied(context);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) =>
+        ValidateApplyOwnership(context);
+
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) =>
+        ValidateRevertOwnership(context);
+
+    private void ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        foreach (var command in _commands.OfType<IDocumentCommandOwnershipPreflight>())
+            command.ValidateApplyOwnership(context);
+    }
+
+    private void ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        foreach (var command in _applied.OfType<IDocumentCommandOwnershipPreflight>())
+            command.ValidateRevertOwnership(context);
+    }
 
     private void RevertApplied(IDocumentCommandContext context)
     {
