@@ -134,6 +134,42 @@ public sealed class DocumentParagraphDocumentDefaultsCascadeTests
         resolved.SpaceAfterIsSet.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(240)]
+    [InlineData(276)]
+    public void Inherited_numeric_paragraph_line_does_not_override_an_authored_style(int line)
+    {
+        var document = WithDefaults(278);
+        document.Styles["Explicit"] = new DocumentStyle
+        {
+            Id = "Explicit", Name = "Explicit",
+            Paragraph = ParagraphFormatting.Default with { LineSpacing = line / 240d, LineSpacingIsSet = true },
+        };
+        var paragraph = new Paragraph
+        {
+            StyleId = "Explicit",
+            Formatting = document.DefaultParagraph with { LineSpacingIsSet = false },
+        };
+
+        var resolved = DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+
+        resolved.LineSpacing.Should().Be(line / 240d);
+        resolved.LineSpacingIsSet.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Inherited_numeric_paragraph_line_retains_document_default_presence()
+    {
+        var document = WithDefaults(278);
+        document.Styles["Normal"] = new DocumentStyle { Id = "Normal", Name = "Normal", IsDefault = true };
+        var paragraph = new Paragraph { Formatting = document.DefaultParagraph with { LineSpacingIsSet = false } };
+
+        var resolved = DocumentParagraphFormattingResolver.Resolve(document, paragraph);
+
+        resolved.LineSpacing.Should().Be(278 / 240d);
+        resolved.LineSpacingIsSet.Should().BeTrue();
+    }
+
     [Fact]
     public void Generic_native_model_defaults_and_run_formatting_remain_unchanged()
     {
