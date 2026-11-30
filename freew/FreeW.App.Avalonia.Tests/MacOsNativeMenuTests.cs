@@ -1,5 +1,7 @@
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.Threading;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Free.Shared.AppServices;
@@ -23,10 +25,88 @@ public sealed class MacOsNativeMenuTests
             application.Name.Should().Be("FreeW");
             var menu = NativeMenu.GetMenu(application);
             menu.Should().NotBeNull("the macOS exporter otherwise installs its framework About dialog");
-            var about = menu!.Items.Should().ContainSingle().Subject.Should().BeOfType<NativeMenuItem>().Subject;
+            var about = menu!.Items.Should().ContainSingle().Which.Should().BeOfType<NativeMenuItem>().Subject;
             about.Header.Should().Be("About FreeW");
             about.Command.Should().NotBeNull();
             about.Menu.Should().BeNull();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApplicationAboutCommandUsesTheExistingOwnedProductDialogWithoutEditingTheDocument()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var application = new global::FreeW.App.Avalonia.App();
+            var window = CreateWindow();
+            try
+            {
+                window.Show();
+                window.Editor.InsertText("unsaved document");
+                var document = window.Editor.Document;
+                var before = document.PlainText;
+                application.InstallMacOsApplicationMenu(() => window);
+                var about = NativeMenu.GetMenu(application)!.Items.OfType<NativeMenuItem>().Single();
+                about.Command!.CanExecute(null).Should().BeTrue();
+                about.Command.Execute(null);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+                var dialog = window.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which;
+                dialog.Title.Should().Be("About FreeW");
+                AutomationProperties.GetAutomationId(dialog).Should().Be("AboutFreeWDialog");
+                dialog.Owner.Should().BeSameAs(window);
+                window.Editor.Document.Should().BeSameAs(document);
+                document.PlainText.Should().Be(before);
+                window.Editor.CanUndo.Should().BeTrue();
+                dialog.Close();
+            }
+            finally
+            {
+                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApplicationAboutResolvesItsLiveOwnerAtExecutionAndDoesNothingWithoutOne()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var application = new global::FreeW.App.Avalonia.App();
+            var first = CreateWindow();
+            var second = CreateWindow();
+            MainWindow? owner = null;
+            try
+            {
+                application.InstallMacOsApplicationMenu(() => owner);
+                var about = NativeMenu.GetMenu(application)!.Items.OfType<NativeMenuItem>().Single();
+                about.Command!.CanExecute(null).Should().BeFalse();
+                about.Command.Execute(null);
+                first.OwnedWindows.Should().BeEmpty(); second.OwnedWindows.Should().BeEmpty();
+
+                first.Show(); owner = first;
+                about.Command.CanExecute(null).Should().BeTrue();
+                about.Command.Execute(null);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                first.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which.Close();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                first.Close();
+                about.Command.CanExecute(null).Should().BeFalse("a closed owner must not be retained by the app menu");
+                about.Command.Execute(null);
+
+                second.Show(); owner = second;
+                about.Command.CanExecute(null).Should().BeTrue();
+                about.Command.Execute(null);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                second.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which.Owner.Should().BeSameAs(second);
+                first.OwnedWindows.Should().BeEmpty();
+            }
+            finally
+            {
+                foreach (var dialog in first.OwnedWindows.Concat(second.OwnedWindows).ToArray()) dialog.Close();
+                first.Close(); second.Close();
+            }
         }, CancellationToken.None);
     }
 
