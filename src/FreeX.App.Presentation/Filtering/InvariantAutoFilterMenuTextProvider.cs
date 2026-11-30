@@ -21,6 +21,7 @@ public sealed class InvariantAutoFilterMenuTextProvider : IAutoFilterMenuTextPro
         "AutoFilter_SortOldestToNewest" => "Sort Oldest to Newest",
         "AutoFilter_SortNewestToOldest" => "Sort Newest to Oldest",
         "AutoFilter_FilterByColor" => "Filter by Color",
+        "AutoFilter_FilterByIcon" => "Filter by Icon",
         "AutoFilter_SortByColor" => "Sort by Color",
         "AutoFilter_Search" => "Search",
         "AutoFilter_SelectAll" => "(Select All)",
@@ -62,6 +63,7 @@ public sealed class InvariantAutoFilterMenuTextProvider : IAutoFilterMenuTextPro
     {
         "AutoFilter_ClearFilterFrom" => $"Clear Filter From \"{value}\"",
         "AutoFilter_ColumnHeader" => $"Column {value}",
+        "AutoFilter_FilterByIconChoice" => $"Icon {value}",
         _ => $"{resourceKey}: {value}"
     };
 }

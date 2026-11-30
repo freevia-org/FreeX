@@ -292,6 +292,7 @@ internal static class XlsxStructuredTableModelMapper
             if (filterColumn.CustomFilters.Count > 0 ||
                 filterColumn.CustomFiltersAndRaw is not null ||
                 filterColumn.NativeCustomFiltersAttributes?.Count > 0 ||
+                filterColumn.IconFilter is not null ||
                 filterColumn.NativeFilterXmls.Count > 0)
             {
                 unsupportedColumnsSeen.Add(column);

@@ -86,6 +86,9 @@ public sealed partial class AutoFilterDialog : Window
     private readonly GroupBox _filterByColorGroup = new() { Header = UiText.Get("AutoFilter_FilterByColor2"), Visibility = Visibility.Collapsed };
     private readonly StackPanel _filterByColorPanel = new();
     private readonly List<Button> _colorChoiceButtons = [];
+    private readonly GroupBox _filterByIconGroup = new() { Header = UiText.Get("AutoFilter_FilterByIcon"), Visibility = Visibility.Collapsed };
+    private readonly WrapPanel _filterByIconPanel = new();
+    private readonly List<Button> _iconChoiceButtons = [];
     private readonly GroupBox _sortByColorGroup = new() { Header = UiText.Get("AutoFilter_SortByColor"), Visibility = Visibility.Collapsed };
     private readonly StackPanel _sortByColorPanel = new();
     private readonly List<Button> _sortByColorButtons = [];
@@ -173,6 +176,10 @@ public sealed partial class AutoFilterDialog : Window
         var sortColorOptions = colorOptions.Where(option => option.Color is not null).ToList();
         if (sortColorOptions.Count > 0 && AutoFilterDialogCriteriaPlanner.HasSortByColorEntry(menuPlan))
             PopulateSortByColorChoices(sortColorOptions);
+
+        var iconOptions = menuPlan.IconOptions ?? [];
+        if (iconOptions.Count > 0 && menuPlan.Entries.Any(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByIcon))
+            PopulateIconChoices(iconOptions);
     }
 
     private static AutoFilterMenuEntry? FindClearFilterEntry(AutoFilterMenuPlan menuPlan)
@@ -263,6 +270,9 @@ public sealed partial class AutoFilterDialog : Window
         _filterByColorGroup.Content = _filterByColorPanel;
         _filterByColorGroup.Margin = new Thickness(0, 4, 0, 0);
         stack.Children.Add(_filterByColorGroup);
+        _filterByIconGroup.Content = _filterByIconPanel;
+        _filterByIconGroup.Margin = new Thickness(0, 4, 0, 0);
+        stack.Children.Add(_filterByIconGroup);
         foreach (var filterButton in new[] { _textFiltersButton, _numberFiltersButton, _dateFiltersButton })
         {
             filterButton.Margin = new Thickness(0, 4, 0, 0);

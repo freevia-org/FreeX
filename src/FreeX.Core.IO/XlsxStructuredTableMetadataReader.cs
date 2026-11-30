@@ -267,6 +267,7 @@ internal static class XlsxStructuredTableMetadataReader
                 var filters = column.Element(workbookNs + "filters");
                 var customFilters = column.Element(workbookNs + "customFilters");
                 var colorFilterElement = column.Element(workbookNs + "colorFilter");
+                var iconFilterElement = column.Element(workbookNs + "iconFilter");
                 var nativeFilters = XlsxStructuredTableNativeMetadataReader.ReadFilterXmls(column, workbookNs);
                 var nativeCustomFiltersAttributes = customFilters?
                     .Attributes()
@@ -329,6 +330,7 @@ internal static class XlsxStructuredTableMetadataReader
                         .Elements(workbookNs + "dateGroupItem")
                         .Select(XlsxAutoFilterXmlCodec.ReadDateGroupItem)
                         .ToList() ?? [],
+                    IconFilter = XlsxAutoFilterXmlCodec.ReadIconFilter(iconFilterElement),
                 };
             })
             .Where(column => column.ColumnId >= 0 &&
@@ -339,6 +341,7 @@ internal static class XlsxStructuredTableMetadataReader
                  column.CustomFiltersAndRaw is not null ||
                  column.NativeCustomFiltersAttributes?.Count > 0 ||
                  column.ColorFilter is not null ||
+                 column.IconFilter is not null ||
                  column.NativeFilterXmls.Count > 0 ||
                  column.NativeAttributes?.Count > 0))
             .ToList();

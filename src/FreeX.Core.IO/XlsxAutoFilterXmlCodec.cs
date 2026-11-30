@@ -59,6 +59,35 @@ internal static class XlsxAutoFilterXmlCodec
             Color: resolvedColor);
     }
 
+    public static XElement WriteIconFilter(WorksheetAutoFilterIconFilterModel iconFilter, XNamespace spreadsheetNs)
+    {
+        var element = new XElement(spreadsheetNs + "iconFilter");
+        if (!string.IsNullOrWhiteSpace(iconFilter.IconSet))
+            element.SetAttributeValue("iconSet", iconFilter.IconSet);
+        if (iconFilter.IconIdRaw is not null)
+            element.SetAttributeValue("iconId", iconFilter.IconIdRaw);
+        else if (iconFilter.IconId is not null)
+            element.SetAttributeValue("iconId", iconFilter.IconId.Value.ToString(CultureInfo.InvariantCulture));
+
+        XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributesIfMissing(element, iconFilter.NativeAttributes);
+        return element;
+    }
+
+    public static WorksheetAutoFilterIconFilterModel? ReadIconFilter(XElement? iconFilter)
+    {
+        if (iconFilter is null)
+            return null;
+
+        var nativeAttributes = iconFilter.Attributes()
+            .Where(attribute => !IsModeledAttribute(attribute, "iconSet") && !IsModeledAttribute(attribute, "iconId"))
+            .ToDictionary(attribute => attribute.Name.ToString(), attribute => attribute.Value, StringComparer.Ordinal);
+        return new WorksheetAutoFilterIconFilterModel(
+            IconSet: iconFilter.Attribute("iconSet")?.Value,
+            IconId: XlsxXmlAttributeReader.ReadIntAttribute(iconFilter, "iconId"),
+            IconIdRaw: iconFilter.Attribute("iconId")?.Value,
+            NativeAttributes: nativeAttributes.Count == 0 ? null : nativeAttributes);
+    }
+
     public static XElement WriteDateGroupItem(
         WorksheetAutoFilterDateGroupItemModel dateGroup,
         XNamespace spreadsheetNs)

@@ -162,7 +162,13 @@ public sealed class StructuredTableModel
             DateGroups = column.DateGroups.Select(dateGroup => dateGroup with
             {
                 NativeAttributes = CloneDictionary(dateGroup.NativeAttributes)
-            }).ToArray()
+            }).ToArray(),
+            IconFilter = column.IconFilter is null
+                ? null
+                : column.IconFilter with
+                {
+                    NativeAttributes = CloneDictionary(column.IconFilter.NativeAttributes)
+                }
         };
 
     private static IReadOnlyDictionary<string, string>? CloneDictionary(
@@ -254,6 +260,9 @@ public sealed record StructuredTableFilterColumnModel
     // even run. This is the single typed home for those dateGroupItem children, exactly like
     // WorksheetAutoFilterColumnModel.DateGroups holds them for the sheet-level AutoFilter path.
     public IReadOnlyList<WorksheetAutoFilterDateGroupItemModel> DateGroups { get; init; } = [];
+
+    /// <summary>Typed icon-set criterion for a table AutoFilter column.</summary>
+    public WorksheetAutoFilterIconFilterModel? IconFilter { get; init; }
 
     public StructuredTableFilterColumnModel(
         int ColumnId,

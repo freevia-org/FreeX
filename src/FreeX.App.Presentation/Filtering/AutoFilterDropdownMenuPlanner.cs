@@ -64,6 +64,7 @@ public static class AutoFilterDropdownMenuPlanner
         var sortLabels = GetSortLabels(filterKind, textProvider);
         var filterEntry = AutoFilterMenuCatalog.CreateFilterFamilyEntry(filterKind, textProvider);
         var colorOptions = CollectColorOptions(workbook, sheet, plan, textProvider);
+        var iconOptions = CollectIconOptions(workbook, sheet, plan, textProvider);
 
         // R87-commands-autofilter-sort-5-2: "Clear Filter From <Column>" must reflect whether THIS
         // column carries an active filter criterion, not whether ANY column in the AutoFilter range
@@ -86,6 +87,8 @@ public static class AutoFilterDropdownMenuPlanner
         entries.Add(new(textProvider.Format("AutoFilter_ClearFilterFrom", headerText), AutoFilterMenuEntryKind.ClearFilter, isEnabled: hasActiveFilter));
         if (colorOptions.Count > 0)
             entries.Add(new AutoFilterMenuEntry(textProvider.Get("AutoFilter_FilterByColor"), AutoFilterMenuEntryKind.FilterByColor));
+        if (iconOptions.Count > 0)
+            entries.Add(new AutoFilterMenuEntry(textProvider.Get("AutoFilter_FilterByIcon"), AutoFilterMenuEntryKind.FilterByIcon));
         entries.Add(filterEntry);
         entries.Add(CreateSeparator());
         entries.Add(new AutoFilterMenuEntry(textProvider.Get("AutoFilter_Search"), AutoFilterMenuEntryKind.Search));
@@ -103,7 +106,48 @@ public static class AutoFilterDropdownMenuPlanner
             filterKind,
             entries,
             colorOptions,
-            AutoFilterMenuCatalog.CreateSections(entries, textProvider));
+            AutoFilterMenuCatalog.CreateSections(entries, textProvider),
+            iconOptions);
+    }
+
+    private static IReadOnlyList<AutoFilterIconOption> CollectIconOptions(
+        Workbook? workbook,
+        Sheet sheet,
+        AutoFilterDropdownPlan plan,
+        IAutoFilterMenuTextProvider textProvider)
+    {
+        if (workbook is null)
+            return [];
+
+        var filterColumn = plan.Range.Start.Col + plan.FilterColumnOffset;
+        var seen = new HashSet<(string IconSet, int IconId)>();
+        var options = new List<AutoFilterIconOption>();
+        var firstRow = AutoFilterRangeResolver.GetFilterableFirstRow(sheet, plan.Range);
+        var lastRow = AutoFilterRangeResolver.GetFilterableLastRow(sheet, plan.Range);
+        for (var row = firstRow; row <= lastRow; row++)
+        {
+            var address = new CellAddress(sheet.Id, row, filterColumn);
+            var icon = SortCommand.GetEffectiveIcon(
+                workbook,
+                sheet,
+                address,
+                sheet.GetCell(row, filterColumn),
+                // Preserve array-spill values: their members have no backing Cell object, but the
+                // viewport conditional-format evaluator still resolves their displayed icons.
+                sheet.GetValue(address));
+            if (icon is null || string.Equals(icon.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase) ||
+                !seen.Add((icon.IconSet, icon.IconId)))
+            {
+                continue;
+            }
+
+            options.Add(new AutoFilterIconOption(
+                textProvider.Format("AutoFilter_FilterByIconChoice", $"{icon.IconSet} {icon.IconId + 1}"),
+                icon.IconSet,
+                icon.IconId));
+        }
+
+        return options;
     }
 
     private static AutoFilterMenuEntry CreateSeparator() =>

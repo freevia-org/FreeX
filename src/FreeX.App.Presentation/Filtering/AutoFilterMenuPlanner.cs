@@ -9,6 +9,7 @@ public enum AutoFilterMenuItemKind
     Separator,
     ClearFilter,
     FilterByColor,
+    FilterByIcon,
     SortByColor,
     FilterFamily,
     FilterFamilyCommand,
@@ -34,7 +35,8 @@ public sealed record AutoFilterMenuModel(
     IReadOnlyList<AutoFilterMenuItem> Items,
     IReadOnlyList<AutoFilterCriteriaOption> CriteriaOptions,
     IReadOnlyList<string> CriteriaSuggestions,
-    IReadOnlyList<AutoFilterColorOption> ColorOptions);
+    IReadOnlyList<AutoFilterColorOption> ColorOptions,
+    IReadOnlyList<AutoFilterIconOption>? IconOptions = null);
 
 public sealed record AutoFilterChecklistState(
     IReadOnlyList<AutoFilterDialogItem> VisibleItems,
@@ -66,7 +68,8 @@ public static class AutoFilterMenuPlanner
             plan.Entries.Select(ToMenuItem).ToList(),
             CreateCriteriaOptions(plan.FilterKind, textProvider),
             AutoFilterDialogCriteriaPlanner.GetCriteriaSuggestions(plan),
-            plan.ColorOptions ?? []);
+            plan.ColorOptions ?? [],
+            plan.IconOptions ?? []);
     }
 
     public static IReadOnlyList<AutoFilterDialogItem> CreateDialogItems(AutoFilterMenuPlan plan)
@@ -206,6 +209,7 @@ public static class AutoFilterMenuPlanner
                 AutoFilterMenuEntryKind.SortDescending => AutoFilterMenuItemKind.SortDescending,
                 AutoFilterMenuEntryKind.ClearFilter => AutoFilterMenuItemKind.ClearFilter,
                 AutoFilterMenuEntryKind.FilterByColor => AutoFilterMenuItemKind.FilterByColor,
+                AutoFilterMenuEntryKind.FilterByIcon => AutoFilterMenuItemKind.FilterByIcon,
                 AutoFilterMenuEntryKind.SortByColor => AutoFilterMenuItemKind.SortByColor,
                 AutoFilterMenuEntryKind.FilterFamily => AutoFilterMenuItemKind.FilterFamily,
                 AutoFilterMenuEntryKind.FilterFamilyCommand => AutoFilterMenuItemKind.FilterFamilyCommand,

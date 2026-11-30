@@ -12,6 +12,7 @@ using Free.Shared.Ribbon;
 using Free.Shared.Shell.Avalonia;
 using Free.Shared.Ribbon.Avalonia;
 using FreeX.App.Presentation;
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Filtering;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -380,6 +381,21 @@ public sealed partial class MainWindow
                                 criteriaBox.Text,
                                 new AutoFilterColorFilter(option.Kind, option.Color),
                                 addSelectionBox.IsChecked == true));
+                    }));
+                    break;
+                case AutoFilterMenuItemKind.FilterByIcon when model.IconOptions is { Count: > 0 } iconOptions:
+                    panel.Children.Add(CreateAutoFilterIconPanel(iconOptions, option =>
+                    {
+                        flyout.Hide();
+                        RunAutoFilterResult(
+                            range,
+                            columnOffset,
+                            new AutoFilterDialogResult(
+                                AutoFilterSortDirection.None,
+                                [],
+                                string.Empty,
+                                string.Empty,
+                                IconFilter: new AutoFilterIconFilter(option.IconSet, option.IconId)));
                     }));
                     break;
                 // R76-render-autofilter-dropdown-4-2: "No Fill" has no single color to sort toward
@@ -952,6 +968,68 @@ public sealed partial class MainWindow
             root.Children.Add(swatches);
         }
         return root;
+    }
+
+    private Control CreateAutoFilterIconPanel(
+        IReadOnlyList<AutoFilterIconOption> options,
+        Action<AutoFilterIconOption> apply)
+    {
+        var root = new StackPanel { Spacing = 4 };
+        root.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("AutoFilter_FilterByIcon"),
+            FontSize = 12,
+            FontFamily = FormulaBarFontFamily,
+            Foreground = HeaderForeground,
+        });
+
+        var choices = new WrapPanel();
+        foreach (var option in options)
+        {
+            var button = new Button
+            {
+                MinWidth = 116,
+                Height = 30,
+                Padding = new Thickness(6, 2),
+                Margin = new Thickness(0, 0, 6, 6),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        CreateAutoFilterIcon(option),
+                        new TextBlock
+                        {
+                            Text = option.Label,
+                            FontSize = 11,
+                            FontFamily = FormulaBarFontFamily,
+                            VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                        },
+                    },
+                },
+            };
+            AutomationProperties.SetName(button, UiText.CreateAutomationName(option.Label));
+            ToolTip.SetTip(button, option.Label);
+            button.Click += (_, _) => apply(option);
+            choices.Children.Add(button);
+        }
+
+        root.Children.Add(choices);
+        return root;
+    }
+
+    private static Control CreateAutoFilterIcon(AutoFilterIconOption option)
+    {
+        var modelIcon = new ConditionalFormatIcon(
+            option.IconSet,
+            option.IconId,
+            ConditionalFormatIconSetCatalog.GetIconCount(option.IconSet),
+            ShowValue: false);
+        var instruction = ConditionalFormatCellRenderPlanner.PlanIcon(modelIcon);
+        return instruction is { } icon
+            ? ConditionalFormatIconGlyphFactory.Create(icon, 18)
+            : new Border { Width = 18, Height = 18 };
     }
 
     /// <summary>

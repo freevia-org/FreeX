@@ -241,28 +241,13 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
         else if (!hasCustomFilters && filterColumn.ColorFilter is { } colorFilter)
             element.Add(XlsxAutoFilterXmlCodec.WriteColorFilter(colorFilter, worksheetNs, allocatedColorFilterDxfId));
         else if (!hasCustomFilters && filterColumn.IconFilter is { } iconFilter)
-            element.Add(ToIconFilterXml(iconFilter, worksheetNs));
+            element.Add(XlsxAutoFilterXmlCodec.WriteIconFilter(iconFilter, worksheetNs));
 
         foreach (var nativeFilterXml in filterColumn.NativeFilterXmls)
         {
             if (TryParseNativeWorksheetChild(nativeFilterXml, worksheetNs, "filters", "customFilters", "top10", "dynamicFilter", "colorFilter", "iconFilter") is { } nativeFilter)
                 element.Add(nativeFilter);
         }
-
-        return element;
-    }
-
-    private static XElement ToIconFilterXml(WorksheetAutoFilterIconFilterModel iconFilter, XNamespace worksheetNs)
-    {
-        var element = new XElement(worksheetNs + "iconFilter");
-        if (!string.IsNullOrWhiteSpace(iconFilter.IconSet))
-            element.SetAttributeValue("iconSet", iconFilter.IconSet);
-        if (iconFilter.IconIdRaw is not null)
-            element.SetAttributeValue("iconId", iconFilter.IconIdRaw);
-        else if (iconFilter.IconId is not null)
-            element.SetAttributeValue("iconId", iconFilter.IconId.Value.ToString(CultureInfo.InvariantCulture));
-
-        XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributesIfMissing(element, iconFilter.NativeAttributes);
 
         return element;
     }
@@ -410,7 +395,7 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
                 ReadTop10(top10),
                 ReadDynamicFilter(dynamicFilter),
                 XlsxAutoFilterXmlCodec.ReadColorFilter(colorFilter, differentialStyles),
-                ReadIconFilter(iconFilter),
+                XlsxAutoFilterXmlCodec.ReadIconFilter(iconFilter),
                 filters?
                     .Elements(worksheetNs + "dateGroupItem")
                     .Select(XlsxAutoFilterXmlCodec.ReadDateGroupItem)
@@ -436,23 +421,6 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
                 yield return filterColumn;
             }
         }
-    }
-
-    private static WorksheetAutoFilterIconFilterModel? ReadIconFilter(XElement? iconFilter)
-    {
-        if (iconFilter is null)
-            return null;
-
-        var nativeAttributes = iconFilter.Attributes()
-            .Where(attribute =>
-                !IsWorksheetAutoFilterModeledAttribute(attribute, "iconSet") &&
-                !IsWorksheetAutoFilterModeledAttribute(attribute, "iconId"))
-            .ToDictionary(attribute => attribute.Name.ToString(), attribute => attribute.Value, StringComparer.Ordinal);
-        return new WorksheetAutoFilterIconFilterModel(
-            IconSet: iconFilter.Attribute("iconSet")?.Value,
-            IconId: XlsxXmlAttributeReader.ReadIntAttribute(iconFilter, "iconId"),
-            IconIdRaw: iconFilter.Attribute("iconId")?.Value,
-            NativeAttributes: nativeAttributes.Count == 0 ? null : nativeAttributes);
     }
 
     private static WorksheetAutoFilterDynamicFilterModel? ReadDynamicFilter(XElement? dynamicFilter)

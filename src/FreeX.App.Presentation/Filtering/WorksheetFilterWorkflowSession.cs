@@ -17,7 +17,8 @@ public enum WorksheetFilterMutationError
     None,
     InvalidCriteria,
     SelectionRequired,
-    UnsupportedColor
+    UnsupportedColor,
+    UnsupportedIcon
 }
 
 public sealed class WorksheetFilterMutationPlan
@@ -194,6 +195,25 @@ public sealed class WorksheetFilterWorkflowSession
                 WorksheetFilterMutationKind.ApplyFilter,
                 label,
                 factory);
+        }
+
+        if (result.IconFilter is { } iconFilter)
+        {
+            if (string.IsNullOrWhiteSpace(iconFilter.IconSet) || iconFilter.IconId < 0)
+                return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.UnsupportedIcon);
+
+            return CreatePlan(
+                sheetId,
+                range,
+                columnOffset,
+                WorksheetFilterMutationKind.ApplyFilter,
+                "Filter by Icon",
+                currentRange => new CellIconFilterCommand(
+                    sheetId,
+                    currentRange,
+                    columnOffset,
+                    iconFilter.IconSet,
+                    iconFilter.IconId));
         }
 
         if (!string.IsNullOrWhiteSpace(result.CriteriaText))
@@ -500,6 +520,9 @@ public sealed class WorksheetFilterWorkflowSession
         if (column.ColorFilter is { } colorFilter)
             return TryCreatePersistedColorCommand(sheetId, range, columnOffset, colorFilter);
 
+        if (column.IconFilter is { IconSet: { Length: > 0 }, IconId: { } iconId } iconFilter && iconId >= 0)
+            return new CellIconFilterCommand(sheetId, range, columnOffset, iconFilter.IconSet, iconId);
+
         if (CustomFilterModelReconstructor.Reconstruct(column.CustomFilters, column.CustomFiltersAnd) is { } criterion)
             return new FilterConditionCommand(sheetId, range, columnOffset, criterion);
 
@@ -520,6 +543,9 @@ public sealed class WorksheetFilterWorkflowSession
 
         if (column.ColorFilter is { } colorFilter)
             return TryCreatePersistedColorCommand(sheetId, range, columnOffset, colorFilter);
+
+        if (column.IconFilter is { IconSet: { Length: > 0 }, IconId: { } iconId } iconFilter && iconId >= 0)
+            return new CellIconFilterCommand(sheetId, range, columnOffset, iconFilter.IconSet, iconId);
 
         var worksheetFilters = column.CustomFilters
             .Select(filter => new WorksheetAutoFilterCustomFilterModel(

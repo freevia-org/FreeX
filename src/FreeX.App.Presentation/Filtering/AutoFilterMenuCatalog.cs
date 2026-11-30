@@ -110,6 +110,7 @@ public static class AutoFilterMenuCatalog
                     break;
                 case AutoFilterMenuEntryKind.ClearFilter:
                 case AutoFilterMenuEntryKind.FilterByColor:
+                case AutoFilterMenuEntryKind.FilterByIcon:
                 case AutoFilterMenuEntryKind.FilterFamily:
                     filterEntries.Add(entry);
                     break;

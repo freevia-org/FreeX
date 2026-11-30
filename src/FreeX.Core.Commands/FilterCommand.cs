@@ -221,7 +221,7 @@ public sealed class FilterCommand : IWorkbookCommand
         return ([.. allowedValues.Where(value => value.Length != 0)], true);
     }
 
-    private static void RecomputeHiddenRows(Sheet sheet, GridRange range)
+    internal static void RecomputeHiddenRows(Sheet sheet, GridRange range)
     {
         // table-semantics-F1: mirrors GetFilterableLastRow's header/totals-aware end bound below --
         // when range is a structured table's own Range loaded with headerRowCount="0" (a genuine,
@@ -783,6 +783,113 @@ public sealed class CellFontColorFilterCommand : IWorkbookCommand
         && WorksheetAutoFilterColumnSync.Unchanged(sheet, _range, _previousAutoFilterColumns)
         && StructuredTableFilterColumnSync.Unchanged(sheet, _tableFilterSnapshot)
         && (!_undoSnapshot.HasSnapshot || _undoSnapshot.Matches(sheet));
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (!_undoSnapshot.HasSnapshot)
+            return;
+
+        var sheet = ctx.GetSheet(_sheetId);
+        WorksheetAutoFilterColumnSync.Restore(sheet, _range, _previousAutoFilterColumns);
+        StructuredTableFilterColumnSync.Restore(sheet, _tableFilterSnapshot);
+        _undoSnapshot.Restore(sheet);
+    }
+}
+
+/// <summary>Filters a worksheet AutoFilter column to cells displaying one conditional-format icon.</summary>
+public sealed class CellIconFilterCommand : IWorkbookCommand
+{
+    private readonly SheetId _sheetId;
+    private readonly GridRange _range;
+    private readonly uint _filterColOffset;
+    private readonly string _iconSet;
+    private readonly int _iconId;
+    private FilterUndoSnapshot _undoSnapshot;
+    private List<WorksheetAutoFilterColumnModel>? _previousAutoFilterColumns;
+    private StructuredTableFilterColumnSnapshot? _tableFilterSnapshot;
+
+    public string Label => "Filter by Icon";
+
+    public CellIconFilterCommand(SheetId sheetId, GridRange range, uint filterColOffset, string iconSet, int iconId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(iconSet);
+        if (iconId < 0)
+            throw new ArgumentOutOfRangeException(nameof(iconId));
+
+        _sheetId = sheetId;
+        _range = range;
+        _filterColOffset = filterColOffset;
+        _iconSet = iconSet;
+        _iconId = iconId;
+    }
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        var sheet = ctx.GetSheet(_sheetId);
+        if (CommandGuards.RejectInvalidFilterRange(_sheetId, _range, _filterColOffset) is { } invalidRange)
+            return invalidRange;
+        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is { } protectedOutcome)
+            return protectedOutcome;
+
+        _undoSnapshot.Capture(sheet);
+        var filterCol = _range.Start.Col + _filterColOffset;
+        // AutoFilter permits one criterion per column. A checklist filter uses a separate
+        // value-list ownership set, so relinquish this column's old value criterion before the
+        // icon decisions are applied; criteria on sibling columns continue to participate.
+        sheet.ActiveValueFilterColumns.Remove(filterCol);
+        FilterCommand.RecomputeHiddenRows(sheet, _range);
+
+        var firstDataRow = FilterHiddenRowUpdater.GetFilterableFirstRow(sheet, _range);
+        var lastDataRow = StructuredTableEditEffects.GetFilterableLastRow(sheet, _range);
+        for (var row = firstDataRow; row <= lastDataRow; row++)
+        {
+            var address = new CellAddress(_sheetId, row, filterCol);
+            var cell = sheet.GetCell(row, filterCol);
+            var icon = SortCommand.GetEffectiveIcon(ctx.Workbook, sheet, address, cell, sheet.GetValue(address));
+            var matches = icon is { } value &&
+                string.Equals(value.IconSet, _iconSet, StringComparison.OrdinalIgnoreCase) &&
+                value.IconId == _iconId;
+            FilterHiddenRowUpdater.ApplyColumnOwnedVisibility(sheet, filterCol, row, matches);
+        }
+
+        var iconFilter = new WorksheetAutoFilterIconFilterModel(_iconSet, _iconId);
+        _previousAutoFilterColumns = WorksheetAutoFilterColumnSync.Apply(
+            sheet,
+            _range,
+            (int)_filterColOffset,
+            new WorksheetAutoFilterColumnModel(
+                ColumnId: (int)_filterColOffset,
+                Values: [],
+                IncludeBlank: false,
+                CustomFilters: [],
+                CustomFiltersAnd: false,
+                CustomFiltersAndRaw: null,
+                NativeCustomFiltersAttributes: null,
+                Top10: null,
+                DynamicFilter: null,
+                ColorFilter: null,
+                IconFilter: iconFilter,
+                DateGroups: [],
+                NativeFiltersAttributes: null,
+                NativeFilterXmls: []));
+
+        _tableFilterSnapshot = StructuredTableFilterColumnSync.Apply(
+            sheet,
+            _range,
+            (int)_filterColOffset,
+            new StructuredTableFilterColumnModel((int)_filterColOffset, Values: [])
+            {
+                IconFilter = iconFilter
+            });
+
+        return new CommandOutcome(true, IsNoOp: NothingChanged(sheet));
+    }
+
+    private bool NothingChanged(Sheet? sheet) =>
+        sheet is not null &&
+        WorksheetAutoFilterColumnSync.Unchanged(sheet, _range, _previousAutoFilterColumns) &&
+        StructuredTableFilterColumnSync.Unchanged(sheet, _tableFilterSnapshot) &&
+        (!_undoSnapshot.HasSnapshot || _undoSnapshot.Matches(sheet));
 
     public void Revert(ICommandContext ctx)
     {

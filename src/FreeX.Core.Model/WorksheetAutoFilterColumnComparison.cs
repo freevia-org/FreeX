@@ -185,6 +185,7 @@ public static class WorksheetAutoFilterColumnComparison
             && SameStrings(left.NativeFilterXmls, right.NativeFilterXmls)
             && SameMap(left.NativeAttributes, right.NativeAttributes)
             && SameColorFilter(left.ColorFilter, right.ColorFilter)
+            && SameIconFilter(left.IconFilter, right.IconFilter)
             && SameDateGroups(left.DateGroups, right.DateGroups);
     }
 
@@ -196,6 +197,7 @@ public static class WorksheetAutoFilterColumnComparison
         NativeFilterXmls = NoStrings,
         NativeAttributes = null,
         ColorFilter = null,
+        IconFilter = null,
         DateGroups = NoDateGroups,
     };
 

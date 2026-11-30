@@ -6,7 +6,9 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Free.Shared.Ribbon;
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Filtering;
+using FreeX.App.UI;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Host;
@@ -427,6 +429,97 @@ public sealed partial class AutoFilterDialog
         button.Click += (_, _) => ApplyColorChoice(colorFilter);
         return button;
     }
+
+    private void PopulateIconChoices(IReadOnlyList<AutoFilterIconOption> iconOptions)
+    {
+        _filterByIconPanel.Children.Clear();
+        _iconChoiceButtons.Clear();
+        KeyboardNavigation.SetDirectionalNavigation(_filterByIconPanel, KeyboardNavigationMode.Contained);
+        foreach (var option in iconOptions)
+        {
+            var button = new Button
+            {
+                MinWidth = 116,
+                Height = 28,
+                Margin = new Thickness(0, 0, 6, 6),
+                ToolTip = option.Label,
+                Padding = new Thickness(6, 2, 6, 2)
+            };
+            AutomationProperties.SetName(button, option.Label);
+            AutomationProperties.SetHelpText(button, UiText.Get("AutoFilter_FilterByIcon"));
+            button.PreviewKeyDown += IconChoiceButton_PreviewKeyDown;
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(CreateIconChoiceImage(option));
+            content.Children.Add(new TextBlock
+            {
+                Text = option.Label,
+                Margin = new Thickness(5, 0, 0, 0),
+                VerticalAlignment = System.Windows.VerticalAlignment.Center
+            });
+            button.Content = content;
+            button.Click += (_, _) => ApplyIconChoice(option);
+            _iconChoiceButtons.Add(button);
+            _filterByIconPanel.Children.Add(button);
+        }
+
+        _filterByIconGroup.Visibility = Visibility.Visible;
+    }
+
+    private static Image CreateIconChoiceImage(AutoFilterIconOption option)
+    {
+        var icon = new ConditionalFormatIcon(
+            option.IconSet,
+            option.IconId,
+            ConditionalFormatIconSetCatalog.GetIconCount(option.IconSet),
+            ShowValue: false);
+        var drawing = new DrawingGroup();
+        using (var context = drawing.Open())
+            FreeX.App.UI.GridView.DrawConditionalIcon(context, icon, new Rect(0, 0, 18, 18));
+
+        return new Image
+        {
+            Source = new DrawingImage(drawing),
+            Width = 18,
+            Height = 18,
+            IsHitTestVisible = false,
+            VerticalAlignment = System.Windows.VerticalAlignment.Center
+        };
+    }
+
+    private void IconChoiceButton_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not Button button)
+            return;
+
+        var currentIndex = _iconChoiceButtons.IndexOf(button);
+        if (currentIndex < 0)
+            return;
+
+        var targetIndex = e.Key switch
+        {
+            Key.Left or Key.Up => currentIndex - 1,
+            Key.Right or Key.Down => currentIndex + 1,
+            Key.Home => 0,
+            Key.End => _iconChoiceButtons.Count - 1,
+            _ => currentIndex
+        };
+
+        if (targetIndex == currentIndex)
+            return;
+
+        var target = _iconChoiceButtons[Math.Clamp(targetIndex, 0, _iconChoiceButtons.Count - 1)];
+        target.Focus();
+        Keyboard.Focus(target);
+        e.Handled = true;
+    }
+
+    private void ApplyIconChoice(AutoFilterIconOption option) =>
+        CommitResult(new AutoFilterDialogResult(
+            AutoFilterSortDirection.None,
+            [],
+            string.Empty,
+            string.Empty,
+            IconFilter: new AutoFilterIconFilter(option.IconSet, option.IconId)));
 
     private static string CreateColorChoiceAutomationName(AutoFilterColorOption option) =>
         option.Kind switch
