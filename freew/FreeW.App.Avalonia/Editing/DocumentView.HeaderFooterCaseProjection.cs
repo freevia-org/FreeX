@@ -33,7 +33,7 @@ public sealed partial class DocumentView
     private bool TryGetHeaderFooterCaseFieldText(Run run, HeaderFooterFieldResolutionContext context, out string? text) =>
         _headerFooterCaseFieldText.TryGetValue(CaseFieldKey(run, context), out text);
 
-    // A case result never replaces semantic run/keyboard/native text. Only this layout owns visual
+    // A display projection never replaces semantic run/keyboard/native text. Only this layout owns visual
     // strings and synthetic point sizes, with source-size font metrics retained independently.
     private sealed class HfCaseLayout : IDisposable
     {
@@ -196,10 +196,16 @@ public sealed partial class DocumentView
         public void Dispose() => Layout.Dispose();
     }
 
-    private HfCasePlan? BuildHeaderFooterCasePlan(Paragraph paragraph, bool tableBold, HeaderFooterFieldResolutionContext fieldContext)
+    private HfCasePlan? BuildHeaderFooterCasePlan(Paragraph paragraph, bool tableBold,
+        HeaderFooterFieldResolutionContext fieldContext, bool allowOrdinaryFields = false)
     {
         var formats = paragraph.Runs.Select(r => ResolveHeaderFooterTableRunFmt(r, paragraph, tableBold)).ToArray();
-        if (!formats.Any(f => f.AllCaps || f.SmallCaps) || !HeaderFooterTextServicesAvailable()) return null;
+        var hasVisualCase = formats.Any(f => f.AllCaps || f.SmallCaps);
+        // Table fields use an identity display projection through the same wrapping/source-map
+        // adapter. Evaluated text never replaces the authored cache, including an empty cache.
+        var ordinaryFields = allowOrdinaryFields && !hasVisualCase
+            && paragraph.Runs.Any(run => run.FieldKind != RunFieldKind.None || run.ComplexField is not null);
+        if ((!hasVisualCase && !ordinaryFields) || !HeaderFooterTextServicesAvailable()) return null;
         HfCasePlan? Reject(string reason) { _headerFooterCaseFallbacks[paragraph] = reason; return null; }
         var pf = ResolveParagraphFmt(paragraph);
         if (pf.Rtl || pf.Alignment == ModelAlignment.Justify || paragraph.Frame is not null || paragraph.DropCap is not null) return Reject("unsupported-paragraph-context");
@@ -228,9 +234,10 @@ public sealed partial class DocumentView
             var fieldText = ResolveCaseFieldText(run, fieldContext); var text = fieldText ?? run.Text;
             if (text.Any(c => c > 127 && !IsBodySoftLineBreak(c))) return Reject("unsupported-unicode");
             if (run.Control?.Kind == ContentControlKind.CheckBox) return Reject("structural-checkbox");
-            // A visible field with no authored cache has only one source boundary. Preserve the
-            // existing atomic fallback instead of inventing distinct before/after source stops.
-            if (fieldText is { Length: > 0 } && run.Text.Length == 0) return Reject("zero-length-atomic-source");
+            // The ordinary field adapter can map both visual ends to the same existing anchor
+            // when the cache is empty. It invents no source endpoint. Keep the case-only fallback.
+            if (!ordinaryFields && fieldText is { Length: > 0 } && run.Text.Length == 0)
+                return Reject("zero-length-atomic-source");
             if (fieldText is not null && text.Any(c => c == '\t' || IsBodySoftLineBreak(c))) return Reject("structural-atomic-field");
             if (text.Length > 0)
             {
