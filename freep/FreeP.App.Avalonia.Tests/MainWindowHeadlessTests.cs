@@ -514,8 +514,9 @@ public sealed class MainWindowHeadlessTests : IDisposable
 
         if (!ran) return;
         automationIds.Should().Equal("Save", "Undo", "Redo");
-        automationNames.Should().Equal(
-            "Save (Ctrl+S)", "Undo (Ctrl+Z)", "Redo (Ctrl+Y)");
+        automationNames.Should().Equal(OperatingSystem.IsMacOS()
+            ? new[] { "Save (Cmd+S)", "Undo (Cmd+Z)", "Redo (Shift+Cmd+Z)" }
+            : new[] { "Save (Ctrl+S)", "Undo (Ctrl+Z)", "Redo (Ctrl+Y)" });
         titleBarHeight.Should().Be(34);
         title.Should().EndWith("FreeP");
         hasIcon.Should().BeTrue("Avalonia and WPF must load the same owned FreeP icon asset");

@@ -54,6 +54,8 @@ public sealed class MainWindowShellFrameTests
         bool hasIcon = false;
         string title = string.Empty;
         string[] qatIds = [];
+        string[] qatNames = [];
+        object?[] qatTips = [];
 
         await OnUiThread(() =>
         {
@@ -63,11 +65,20 @@ public sealed class MainWindowShellFrameTests
             qatIds = window.QuickAccessButtonsForTests
                 .Select(button => global::Avalonia.Automation.AutomationProperties.GetAutomationId(button) ?? string.Empty)
                 .ToArray();
+            qatNames = window.QuickAccessButtonsForTests
+                .Select(button => AutomationProperties.GetName(button) ?? string.Empty).ToArray();
+            qatTips = window.QuickAccessButtonsForTests.Select(ToolTip.GetTip).ToArray();
+            window.Close();
         });
 
         hasIcon.Should().BeTrue();
         title.Should().Be("Untitled \u2014 FreeW");
         qatIds.Should().Equal("Save", "Undo", "Redo");
+        var expectedNames = OperatingSystem.IsMacOS()
+            ? new[] { "Save (Cmd+S)", "Undo (Cmd+Z)", "Redo (Shift+Cmd+Z)" }
+            : new[] { "Save (Ctrl+S)", "Undo (Ctrl+Z)", "Redo (Ctrl+Y)" };
+        qatNames.Should().Equal(expectedNames);
+        qatTips.Should().Equal(expectedNames.Cast<object?>());
     }
 
     [Fact]

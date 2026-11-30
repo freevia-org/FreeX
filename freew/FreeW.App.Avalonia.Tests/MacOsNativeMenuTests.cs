@@ -14,6 +14,22 @@ public sealed class MacOsNativeMenuTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
+    [Fact]
+    public async Task ApplicationConstructionAttachesTheProductAboutMenuBeforeDesktopStartup()
+    {
+        await Session.Dispatch(() =>
+        {
+            var application = new global::FreeW.App.Avalonia.App();
+            application.Name.Should().Be("FreeW");
+            var menu = NativeMenu.GetMenu(application);
+            menu.Should().NotBeNull("the macOS exporter otherwise installs its framework About dialog");
+            var about = menu!.Items.Should().ContainSingle().Subject.Should().BeOfType<NativeMenuItem>().Subject;
+            about.Header.Should().Be("About FreeW");
+            about.Command.Should().NotBeNull();
+            about.Menu.Should().BeNull();
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(Key.N, KeyModifiers.Meta, FreeWKeyboardCommand.NewDocument)]
     [InlineData(Key.O, KeyModifiers.Meta, FreeWKeyboardCommand.OpenDocument)]
