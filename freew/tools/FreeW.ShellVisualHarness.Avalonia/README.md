@@ -2,6 +2,19 @@
 
 Capture the shell with `--output <directory>` and optional `--widths` / `--height`.
 
+`--verify-table-cell-line-spacing --table-spacing-source01 <docx>
+--table-spacing-source06 <docx>` records imported body-table spacing through the
+actual Skia painter and public PDF exporter. It compares omitted spacing with
+same-source explicit auto-278 controls, retains authored-rule and unsupported
+structure controls, and checks that rendering/save does not invent source spacing.
+Pass `--table-spacing-baseline <table-cell-line-spacing.json>` to compare those
+retained controls against an earlier immutable run. The output contains PNGs, PDF
+bytes, source and binary hashes, actual selected font families, cell/row/caret
+geometry and PDF operations. Independently decode the saved PDFs before treating
+the operation records as serialized geometry proof. This lane does not establish
+general table width or Word fidelity, and Word's COM line-spacing scalar is not a
+physical glyph pitch.
+
 The durable Unicode body-text regression lane uses real Avalonia.Skia drawing in
 its own process (`UseHeadlessDrawing=false`):
 

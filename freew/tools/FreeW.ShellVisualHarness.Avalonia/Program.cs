@@ -20,6 +20,9 @@ using FreeW.Core.Model;
 [assembly: AvaloniaTestApplication(typeof(ShellCaptureApp))]
 
 var output = Required(args, "--output");
+if (args.Contains("--verify-table-cell-line-spacing", StringComparer.OrdinalIgnoreCase))
+    return await TableCellLineSpacingRegression.RunAsync(output, Required(args, "--table-spacing-source01"),
+        Required(args, "--table-spacing-source06"), Optional(args, "--table-spacing-baseline"));
 if (args.Contains("--verify-text-spans", StringComparer.OrdinalIgnoreCase))
     return await BodyTextSpanRegression.RunAsync(output);
 if (args.Contains("--verify-pdf-run-positions", StringComparer.OrdinalIgnoreCase))
