@@ -200,7 +200,7 @@ public static partial class DocxWriter
         var headerFooterParts = CollectHeaderFooterParts(document, usedPartNames);
         if (captureStory is not null)
             foreach (var part in headerFooterParts)
-                captureStory(part.Content.OriginalSource?.PartName ?? NormalizePartName("word/" + part.FileName), part.Content);
+                captureStory("/" + NormalizePartName(part.Content.OriginalSource?.PartName ?? "word/" + part.FileName), part.Content);
 
         // A footnotes part is emitted only when the document actually carries footnotes.
         var hasFootnotes = document.Footnotes.Count > 0;
