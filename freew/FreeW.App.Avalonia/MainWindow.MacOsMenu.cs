@@ -7,6 +7,8 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    internal void OpenAboutFromMacOsMenu() => RunUiTask(OpenAboutAsync);
+
     private void InstallMacOsMenu()
     {
         if (OperatingSystem.IsMacOS())
@@ -142,7 +144,7 @@ public sealed partial class MainWindow
         return menu;
     }
 
-    private sealed class MacOsMenuCommand(Action execute, Func<bool> canExecute) : ICommand
+    internal sealed class MacOsMenuCommand(Action execute, Func<bool> canExecute) : ICommand
     {
         public event EventHandler? CanExecuteChanged;
 

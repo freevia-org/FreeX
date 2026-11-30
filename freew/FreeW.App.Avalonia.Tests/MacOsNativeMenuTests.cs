@@ -1,5 +1,8 @@
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Automation;
+using Avalonia.Threading;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Free.Shared.AppServices;
@@ -13,6 +16,136 @@ public sealed class MacOsNativeMenuTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task ApplicationConstructionAttachesTheProductAboutMenuBeforeDesktopStartup()
+    {
+        await Session.Dispatch(() =>
+        {
+            var application = new global::FreeW.App.Avalonia.App();
+            application.Name.Should().Be("FreeW");
+            var menu = NativeMenu.GetMenu(application);
+            menu.Should().NotBeNull("the macOS exporter otherwise installs its framework About dialog");
+            var about = menu!.Items.Should().ContainSingle().Which.Should().BeOfType<NativeMenuItem>().Subject;
+            about.Header.Should().Be("About FreeW");
+            about.Command.Should().NotBeNull();
+            about.Menu.Should().BeNull();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApplicationMenuNativeClickDispatchesTheLiveOwnerToItsAboutAction()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var application = new global::FreeW.App.Avalonia.App();
+            using var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            application.ApplicationLifetime = lifetime;
+            var windows = Assert.IsAssignableFrom<IList<Window>>(lifetime.Windows);
+            var window = CreateWindow();
+            var dispatched = new List<MainWindow>();
+            // This callback verifies command ownership, not dialog realization. The production
+            // installer binds the existing About flow; that real dialog is checked by native QA.
+            var menu = application.CreateMacOsApplicationMenu(dispatched.Add);
+            NativeMenu.SetMenu(application, menu);
+            try
+            {
+                window.Show(); windows.Add(window);
+                var about = menu.Items.OfType<NativeMenuItem>().Single();
+                ((INativeMenuItemExporterEventsImplBridge)about).RaiseClicked();
+                dispatched.Should().Equal(window);
+            }
+            finally
+            {
+                await CloseWindowAsync(window);
+                windows.Clear();
+                application.ApplicationLifetime = null;
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ApplicationAboutDisplayedAvailabilityFollowsNativeUpdatesAndTheCurrentLiveOwner()
+    {
+        await Session.Dispatch(async () =>
+        {
+            // Construct before a desktop lifetime or window exists, matching native export.
+            var application = new global::FreeW.App.Avalonia.App();
+            var dispatched = new List<MainWindow>();
+            var menu = application.CreateMacOsApplicationMenu(dispatched.Add);
+            NativeMenu.SetMenu(application, menu);
+            var about = menu.Items.OfType<NativeMenuItem>().Single();
+            about.IsEnabled.Should().BeFalse();
+            using var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            application.ApplicationLifetime = lifetime;
+            var windows = Assert.IsAssignableFrom<IList<Window>>(lifetime.Windows);
+            var first = CreateWindow();
+            var second = CreateWindow();
+            // Invoke the same private-platform implementation as IAvnMenu. The pinned reference
+            // API hides this callback; querying Command.CanExecute alone misses cached IsEnabled.
+            void UpdateNativeMenu()
+            {
+                var bridge = typeof(NativeMenu).GetInterfaceMap(typeof(INativeMenuExporterEventsImplBridge));
+                var callback = Array.FindIndex(bridge.InterfaceMethods, method => method.Name == "RaiseNeedsUpdate");
+                Assert.True(callback >= 0);
+                bridge.TargetMethods[callback].Invoke(menu, null);
+            }
+            void ClickNativeAbout() => ((INativeMenuItemExporterEventsImplBridge)about).RaiseClicked();
+            try
+            {
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeFalse();
+                ClickNativeAbout();
+                dispatched.Should().BeEmpty();
+
+                first.Show(); windows.Add(first);
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeTrue("a late first window must enable the already-exported About item");
+                ClickNativeAbout();
+                dispatched.Should().Equal(first);
+                await CloseWindowAsync(first);
+                first.IsVisible.Should().BeFalse();
+                windows.Remove(first);
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeFalse("closing the last live owner must disable the displayed item");
+                ClickNativeAbout();
+                dispatched.Should().Equal(first);
+
+                second.Show(); windows.Add(second);
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeTrue();
+                ClickNativeAbout();
+                dispatched.Should().Equal(first, second);
+                second.Hide();
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeFalse("a retained but hidden owner is not a live native menu target");
+                ClickNativeAbout();
+                dispatched.Should().Equal(first, second);
+            }
+            finally
+            {
+                if (windows.Contains(first)) await CloseWindowAsync(first);
+                await CloseWindowAsync(second);
+                windows.Clear();
+                application.ApplicationLifetime = null;
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static async Task CloseWindowAsync(Window window)
+    {
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();
+        window.Closed += OnClosed;
+        try
+        {
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { window.Closed -= OnClosed; }
+    }
 
     [Theory]
     [InlineData(Key.N, KeyModifiers.Meta, FreeWKeyboardCommand.NewDocument)]

@@ -84,11 +84,9 @@ public static class SisterQuickAccessToolbarBuilder
             });
 
             AutomationProperties.SetAutomationId(button, command.CommandId);
-            // The automation name stays the authored (Windows) text so automation and tests are
-            // platform-stable; only the visible tooltip follows the platform shortcut.
-            AutomationProperties.SetName(
-                button,
-                SisterQuickAccessToolbarCatalog.DefaultCommands.First(item => item.CommandId == command.CommandId).Tooltip);
+            // IDs identify commands across platforms; accessible names must describe the same
+            // shortcut the user sees in the tooltip.
+            AutomationProperties.SetName(button, command.Tooltip);
             ToolTip.SetTip(button, command.Tooltip);
             button.Click += (_, _) =>
             {

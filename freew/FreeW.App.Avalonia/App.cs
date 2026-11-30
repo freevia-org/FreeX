@@ -12,7 +12,13 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class App : Application
 {
-    public App() => Name = FreeWApplicationStartup.ProductIdentity.ProductName;
+    public App()
+    {
+        Name = FreeWApplicationStartup.ProductIdentity.ProductName;
+        // The macOS native exporter reads the application menu after setup. Install our product
+        // entry first; other backends ignore this application-level native menu.
+        InstallMacOsApplicationMenu();
+    }
 
     internal static Theme ActiveTheme { get; private set; } = FreeWApplicationStartup.Theme.DefaultTheme;
 
