@@ -86,7 +86,16 @@ public sealed class MacOsNativeMenuTests
             var windows = Assert.IsAssignableFrom<IList<Window>>(lifetime.Windows);
             var first = CreateWindow();
             var second = CreateWindow();
-            void UpdateNativeMenu() => ((INativeMenuExporterEventsImplBridge)menu).RaiseNeedsUpdate();
+            // The pinned reference assembly does not expose this private-platform callback to
+            // clients. Invoke its real implementation, as IAvnMenu does, rather than calling the
+            // command directly or mutating the item's cached IsEnabled value in the test.
+            void UpdateNativeMenu()
+            {
+                var bridge = typeof(NativeMenu).GetInterfaceMap(typeof(INativeMenuExporterEventsImplBridge));
+                var callback = Array.FindIndex(bridge.InterfaceMethods, method => method.Name == "RaiseNeedsUpdate");
+                Assert.True(callback >= 0);
+                bridge.TargetMethods[callback].Invoke(menu, null);
+            }
             void ClickNativeAbout() => ((INativeMenuItemExporterEventsImplBridge)about).RaiseClicked();
             try
             {
