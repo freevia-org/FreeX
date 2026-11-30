@@ -84,7 +84,7 @@ public sealed class RibbonTableInsertionAvailabilityTests
                 var originalFooter = document.Footer;
                 foreach (var command in commands)
                     command.Execute(RibbonCommandContext.Empty);
-                Assert.Equal(1, document.Blocks.Count);
+                Assert.Single(document.Blocks);
                 Assert.Same(body, document.Blocks[0]);
                 Assert.Equal(originalText, document.PlainText);
                 Assert.Same(originalHeader, document.Header);
