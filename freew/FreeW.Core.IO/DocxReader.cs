@@ -5261,9 +5261,12 @@ public static partial class DocxReader
         }
 
         var rowIndex = 0;
-        foreach (var tr in tbl.Elements(W + "tr"))
+        foreach (var tr in orderedHeaderFooter is null ? tbl.Elements(W + "tr") : orderedHeaderFooter.Source.TableRows[tbl])
         {
-            var row = new TableRow();
+            var row = new TableRow
+            {
+                RowContentControl = orderedHeaderFooter?.Source.StructuralControls.GetValueOrDefault(tr),
+            };
 
             // Row properties (w:trPr): explicit height + rule (w:trHeight) and the cant-split on/off toggle.
             var trPr = tr.Element(W + "trPr");
@@ -5319,9 +5322,13 @@ public static partial class DocxReader
             var isStyleBanded = bandedRows
                 && !isStyleHeader
                 && TableBanding.IsBandedBodyRow(rowIndex, headerRow);
-            foreach (var tc in EnumerateRowCells(tr))
+            foreach (var tc in orderedHeaderFooter is null ? EnumerateRowCells(tr) : orderedHeaderFooter.Source.RowCells[tr])
             {
-                var cell = new TableCell { Margins = rowMargins };
+                var cell = new TableCell
+                {
+                    Margins = rowMargins,
+                    CellContentControl = orderedHeaderFooter?.Source.StructuralControls.GetValueOrDefault(tc),
+                };
                 var tcPr = tc.Element(W + "tcPr");
                 if (tcPr is not null)
                 {

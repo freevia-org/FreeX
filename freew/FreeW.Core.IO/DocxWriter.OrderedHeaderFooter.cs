@@ -17,6 +17,7 @@ public static partial class DocxWriter
         ValidateSlots(document.FinalSectionHeadersFooters);
         foreach (var block in document.Blocks)
             if (block is Paragraph { SectionBreak: { } section }) ValidateSlots(section.HeadersFooters);
+        ValidateStructuralTableControlContexts(document);
 
         void ValidateSlots(SectionHeadersFooters slots)
         {
@@ -28,6 +29,100 @@ public static partial class DocxWriter
                     ValidateOrderedHeaderFooterSerialization(story);
                 }
         }
+    }
+
+    private static void ValidateStructuralTableControlContexts(TextDocument document)
+    {
+        // Body/legacy import and native editing have not migrated. A new model mark must not be
+        // silently stripped by the public save path; reject those contexts before any destination use.
+        var pending = new Stack<(Table Table, bool Ordered, string Path)>();
+        for (var index = 0; index < document.Blocks.Count; index++)
+            if (document.Blocks[index] is Table table) pending.Push((table, false, $"body/{index}"));
+        AddSlots(document.FinalSectionHeadersFooters, "final");
+        for (var index = 0; index < document.Blocks.Count; index++)
+            if (document.Blocks[index] is Paragraph { SectionBreak: { } section }) AddSlots(section.HeadersFooters, $"section/{index}");
+        var orderedTables = new HashSet<Table>(ReferenceEqualityComparer.Instance);
+        var legacyTables = new HashSet<Table>(ReferenceEqualityComparer.Instance);
+        var controlOwners = new Dictionary<TableContentControl, object>(ReferenceEqualityComparer.Instance);
+        while (pending.TryPop(out var entry))
+        {
+            if (!(entry.Ordered ? orderedTables : legacyTables).Add(entry.Table)) continue;
+            for (var rowIndex = 0; rowIndex < entry.Table.Rows.Count; rowIndex++)
+            {
+                var row = entry.Table.Rows[rowIndex];
+                Check(row.RowContentControl, entry.Table, $"{entry.Path}/rows/{rowIndex}/control");
+                for (var cellIndex = 0; cellIndex < row.Cells.Count; cellIndex++)
+                {
+                    var cell = row.Cells[cellIndex];
+                    var path = $"{entry.Path}/rows/{rowIndex}/cells/{cellIndex}";
+                    Check(cell.CellContentControl, row, path + "/control");
+                    for (var nested = 0; nested < cell.NestedTables.Count; nested++)
+                        pending.Push((cell.NestedTables[nested], entry.Ordered, $"{path}/nested/{nested}"));
+                }
+            }
+            void Check(TableContentControl? wrapper, object owner, string path)
+            {
+                if (wrapper is null) return;
+                if (!entry.Ordered) throw new NotSupportedException($"Structural table controls are not supported outside ordered header/footer export at {path}.");
+                if (controlOwners.TryGetValue(wrapper, out var previousOwner))
+                {
+                    if (!ReferenceEquals(previousOwner, owner))
+                        throw new HeaderFooterIntegrityException("ControlOwnership", "A structural table control cannot own distinct table/row containers.",
+                            path, previousOwner, owner, wrapper);
+                    return;
+                }
+                controlOwners.Add(wrapper, owner);
+                ValidateStructuralTableControlPayload(wrapper.Properties, path);
+            }
+        }
+        void AddSlots(SectionHeadersFooters slots, string path)
+        {
+            HeaderFooter?[] stories = [slots.Header, slots.Footer, slots.EvenHeader, slots.EvenFooter, slots.FirstHeader, slots.FirstFooter];
+            for (var slot = 0; slot < stories.Length; slot++)
+            {
+                if (stories[slot] is not { } story) continue;
+                if (story.HasOrderedBlocks)
+                {
+                    for (var index = 0; index < story.OrderedBlocks!.Count; index++)
+                        if (story.OrderedBlocks[index] is Table table) pending.Push((table, true, $"{path}/slots/{slot}/{index}"));
+                }
+                else if (story.Table is { } table) pending.Push((table, false, $"{path}/slots/{slot}/table"));
+            }
+        }
+    }
+
+    private static void ValidateStructuralTableControlPayload(ContentControl control, string path)
+    {
+        if (control.Kind is not (ContentControlKind.DatePicker or ContentControlKind.PlainText or ContentControlKind.RichText or ContentControlKind.Group)
+            || !Enum.IsDefined(control.LockMode) || control.Checked || control.Items.Count != 0 || control.CheckBoxMetadata is not null
+            || control.DocPartGallery is not null || control.DocPartCategory is not null || control.DocPartUnique || control.ListLastValue is not null
+            || control.Kind != ContentControlKind.DatePicker && (control.DateFormat is not null || control.DateMetadata is not null)
+            || control.Kind != ContentControlKind.PlainText && control.PlainTextMultiLine is not null)
+            throw new NotSupportedException($"Structural table control payload cannot be preserved for its kind at {path}.");
+        // Build/serialize the new payload now, not after File.Create or a stream Position/Write call.
+        // The typed metadata preserves semantic values; it does not retain namespace-prefix or
+        // attribute-order spelling. Empty strings that the shared codec would elide are unsupported.
+        string?[] tokens = [control.Alias, control.Tag, control.DateFormat, control.DateMetadata?.FullDate,
+            control.DateMetadata?.Calendar, control.DateMetadata?.LanguageId, control.DateMetadata?.StoreMappedDataAs,
+            control.WordMetadata?.Id, control.WordMetadata?.PlaceholderDocPart, control.WordMetadata?.Appearance,
+            control.WordMetadata?.Color, control.WordMetadata?.TabIndex, control.WordMetadata?.DataBinding?.StoreItemId,
+            control.WordMetadata?.DataBinding?.XPath, control.WordMetadata?.DataBinding?.PrefixMappings];
+        if (tokens.Any(token => token is { Length: 0 }))
+            throw new NotSupportedException($"Structural table control has an unrepresentable empty metadata token at {path}.");
+        _ = BuildSdtProperties(control).ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static XElement StructuralTableMemberParent(XElement parent, TableContentControl? control,
+        ref TableContentControl? activeControl, ref XElement? activeContent)
+    {
+        if (control is null) { activeControl = null; activeContent = null; return parent; }
+        if (!ReferenceEquals(activeControl, control))
+        {
+            activeControl = control;
+            activeContent = new XElement(W + "sdtContent");
+            parent.Add(new XElement(W + "sdt", BuildSdtProperties(control.Properties), activeContent));
+        }
+        return activeContent!;
     }
 
     private static void ValidateOrderedHeaderFooterSerialization(HeaderFooter story)
