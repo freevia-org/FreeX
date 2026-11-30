@@ -12,7 +12,7 @@ public sealed class DialogVisualParitySourceTests
         source.Should().Contain("AvaloniaCompactDialogChrome.ApplyWindow(dialog);");
         source.Should().Contain("var findBox = new TextBox { Text = string.Empty, MinWidth = FindReplaceDialogPlanner.FieldMinWidth };");
         source.Should().Contain("findFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.FormatButtonMargin, 0, 0, 0);");
-        source.Should().Contain("findChooseFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);");
+        source.Should().Contain("findFormatMenuButton.Margin = new Thickness(1, 0, 0, 0);");
         // The compact WPF host (3d5eb06c4a) auto-sizes its tab host: no fixed per-tab height remains,
         // the surface is non-resizable, sized to content and capped at the WPF compact maximum height.
         source.Should().Contain("Width = FindReplaceDialogPlanner.WpfCompactWidth - WpfResizableFrameWidth,");
@@ -20,7 +20,7 @@ public sealed class DialogVisualParitySourceTests
         source.Should().Contain("Children = { replaceAllButton, replaceButton, findAllButton, findNextButton, closeButton },");
         source.Should().Contain("FindReplaceDialogPlanner.WpfCompactActionButtonSpacing");
         source.Should().NotContain("tabs.Height = tabHeight;");
-        source.Should().Contain("ColumnDefinitions = new ColumnDefinitions($\"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto,Auto,Auto\")");
+        source.Should().Contain("ColumnDefinitions = new ColumnDefinitions($\"{FindReplaceDialogPlanner.FieldLabelColumnWidth},*,Auto,Auto\")");
         source.Should().Contain("new Thickness(6, 1)");
         source.Should().Contain("BorderBrush = Brush(68, 114, 196)");
         source.Should().Contain("Background = Brush(242, 242, 242)");

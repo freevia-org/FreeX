@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using FreeX.App.Presentation.Dialogs;
 using FreeX.App.Services;
@@ -29,6 +30,9 @@ public sealed partial class FindReplaceDialog : Window
     private int _currentIndex = -1;
     private StyleDiff? _findFormatDiff;
     private StyleDiff? _replaceFormatDiff;
+    private MenuItem _findClearFormatMenuItem = null!;
+    private MenuItem _replaceFindClearFormatMenuItem = null!;
+    private MenuItem _replaceWithClearFormatMenuItem = null!;
     private bool _syncingSearchText;
     private IReadOnlyList<GridRange>? _selectionScopeAtOpen;
 
@@ -67,6 +71,7 @@ public sealed partial class FindReplaceDialog : Window
             FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
         InitializeComponent();
         ApplySharedDialogSchema();
+        InitializeFormatMenus();
         if (FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode))
         {
             FindReplaceTabs.SelectedItem = ReplaceTab;
@@ -181,6 +186,70 @@ public sealed partial class FindReplaceDialog : Window
     {
         _replaceFormatDiff = null;
         UpdateFormatStateButtons();
+    }
+
+    private void FindFormatMenuButton_Click(object sender, RoutedEventArgs e) => OpenFormatMenu(FindFormatMenuButton);
+    private void ReplaceFindFormatMenuButton_Click(object sender, RoutedEventArgs e) => OpenFormatMenu(ReplaceFindFormatMenuButton);
+    private void ReplaceWithFormatMenuButton_Click(object sender, RoutedEventArgs e) => OpenFormatMenu(ReplaceWithFormatMenuButton);
+
+    private void InitializeFormatMenus()
+    {
+        _findClearFormatMenuItem = CreateFormatMenu(
+            FindFormatMenuButton,
+            FindReplaceDialogText.ChooseFromCell,
+            FindReplaceDialogText.Clear,
+            "FindChooseFormatFromCellButton",
+            "FindClearFormatButton",
+            ChooseFindFormatFromCellButton_Click,
+            FindClearFormatButton_Click);
+        _replaceFindClearFormatMenuItem = CreateFormatMenu(
+            ReplaceFindFormatMenuButton,
+            FindReplaceDialogText.ChooseFromCell,
+            FindReplaceDialogText.Clear,
+            "ReplaceFindChooseFormatFromCellButton",
+            "ReplaceFindClearFormatButton",
+            ChooseFindFormatFromCellButton_Click,
+            FindClearFormatButton_Click);
+        _replaceWithClearFormatMenuItem = CreateFormatMenu(
+            ReplaceWithFormatMenuButton,
+            FindReplaceDialogText.ChooseFromCell,
+            FindReplaceDialogText.Clear,
+            "ReplaceWithChooseFormatFromCellButton",
+            "ReplaceWithClearFormatButton",
+            ChooseReplaceWithFormatFromCellButton_Click,
+            ReplaceWithClearFormatButton_Click);
+    }
+
+    private MenuItem CreateFormatMenu(
+        Button anchor,
+        FindReplaceDialogText chooseText,
+        FindReplaceDialogText clearText,
+        string chooseAutomationId,
+        string clearAutomationId,
+        RoutedEventHandler choose,
+        RoutedEventHandler clear)
+    {
+        var chooseItem = new MenuItem { Header = DialogText(chooseText) };
+        AutomationProperties.SetAutomationId(chooseItem, chooseAutomationId);
+        chooseItem.Click += choose;
+        var clearItem = new MenuItem { Header = DialogText(clearText), Visibility = Visibility.Collapsed };
+        AutomationProperties.SetAutomationId(clearItem, clearAutomationId);
+        clearItem.Click += clear;
+        anchor.ContextMenu = new ContextMenu
+        {
+            Placement = PlacementMode.Bottom,
+            PlacementTarget = anchor,
+            Items = { chooseItem, clearItem },
+        };
+        return clearItem;
+    }
+
+    private static void OpenFormatMenu(Button anchor)
+    {
+        if (anchor.ContextMenu is not { } menu)
+            return;
+        menu.PlacementTarget = anchor;
+        menu.IsOpen = true;
     }
 
     private void FindBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -391,9 +460,9 @@ public sealed partial class FindReplaceDialog : Window
 
     private void UpdateFormatStateButtons()
     {
-        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), FindFormatButton, FindClearFormatButton);
-        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), ReplaceFindFormatButton, ReplaceFindClearFormatButton);
-        SetFormatState(_replaceFormatDiff is not null, DialogText(FindReplaceDialogText.ReplaceFormatSetToolTip), ReplaceWithFormatButton, ReplaceWithClearFormatButton);
+        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), FindFormatButton, _findClearFormatMenuItem);
+        SetFormatState(_findFormatDiff is not null, DialogText(FindReplaceDialogText.FindFormatSetToolTip), ReplaceFindFormatButton, _replaceFindClearFormatMenuItem);
+        SetFormatState(_replaceFormatDiff is not null, DialogText(FindReplaceDialogText.ReplaceFormatSetToolTip), ReplaceWithFormatButton, _replaceWithClearFormatMenuItem);
     }
 
     private void UpdateFormatSurfaceVisibility()
@@ -402,7 +471,7 @@ public sealed partial class FindReplaceDialog : Window
         foreach (var button in new[]
                  {
                      FindFormatButton, ReplaceFindFormatButton, ReplaceWithFormatButton,
-                     FindChooseFormatFromCellButton, ReplaceFindChooseFormatFromCellButton, ReplaceWithChooseFormatFromCellButton
+                     FindFormatMenuButton, ReplaceFindFormatMenuButton, ReplaceWithFormatMenuButton
                  })
         {
             button.Visibility = visibility;
@@ -411,13 +480,13 @@ public sealed partial class FindReplaceDialog : Window
         UpdateFormatStateButtons();
     }
 
-    private void SetFormatState(bool isSet, string toolTip, Button formatButton, Button clearButton)
+    private void SetFormatState(bool isSet, string toolTip, Button formatButton, MenuItem clearItem)
     {
         formatButton.Content = isSet
             ? DialogText(FindReplaceDialogText.FormatSetButton)
             : DialogText(FindReplaceDialogText.Format);
         formatButton.ToolTip = isSet ? toolTip : null;
-        clearButton.Visibility = isSet && OptionsExpander.IsExpanded ? Visibility.Visible : Visibility.Collapsed;
+        clearItem.Visibility = isSet ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateResultsGrid()
@@ -477,13 +546,11 @@ public sealed partial class FindReplaceDialog : Window
         FindWhatLabel.Content = DialogText(FindReplaceDialogText.FindWhat);
         ReplaceFindWhatLabel.Content = DialogText(FindReplaceDialogText.FindWhat);
         ReplaceWithLabel.Content = DialogText(FindReplaceDialogText.ReplaceWith);
+        foreach (var button in new[] { FindFormatMenuButton, ReplaceFindFormatMenuButton, ReplaceWithFormatMenuButton })
+            AutomationProperties.SetName(button, DialogText(FindReplaceDialogText.Format));
 
         foreach (var button in new[] { FindFormatButton, ReplaceFindFormatButton, ReplaceWithFormatButton })
             button.Content = DialogText(FindReplaceDialogText.Format);
-        foreach (var button in new[] { FindClearFormatButton, ReplaceFindClearFormatButton, ReplaceWithClearFormatButton })
-            button.Content = DialogText(FindReplaceDialogText.Clear);
-        foreach (var button in new[] { FindChooseFormatFromCellButton, ReplaceFindChooseFormatFromCellButton, ReplaceWithChooseFormatFromCellButton })
-            button.Content = DialogText(FindReplaceDialogText.ChooseFromCell);
 
         OptionsExpander.Header = DialogText(FindReplaceDialogText.Options);
         WithinLabel.Content = DialogText(FindReplaceDialogText.Within);

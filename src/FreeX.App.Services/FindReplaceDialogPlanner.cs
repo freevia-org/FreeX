@@ -26,6 +26,7 @@ public static class FindReplaceDialogPlanner
     public const double FieldLabelColumnWidth = 88;
     public const double FieldMinWidth = 260;
     public const double FormatButtonWidth = 84;
+    public const double FormatDropdownButtonWidth = 22;
     public const double ClearFormatButtonWidth = 52;
     public const double ChooseFormatButtonWidth = 136;
     public const double FormatButtonMargin = 8;

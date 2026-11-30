@@ -27,6 +27,7 @@ public sealed class GoToDialogPlannerTests
         FindReplaceDialogPlanner.FieldLabelColumnWidth.Should().Be(88);
         FindReplaceDialogPlanner.FieldMinWidth.Should().Be(260);
         FindReplaceDialogPlanner.FormatButtonWidth.Should().Be(84);
+        FindReplaceDialogPlanner.FormatDropdownButtonWidth.Should().Be(22);
         FindReplaceDialogPlanner.ClearFormatButtonWidth.Should().Be(52);
         FindReplaceDialogPlanner.ChooseFormatButtonWidth.Should().Be(136);
         FindReplaceDialogPlanner.ResultsMinimumHeight.Should().Be(120);

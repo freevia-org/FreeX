@@ -17,11 +17,13 @@ public sealed class AvaloniaFindReplaceSurfaceTests
         source.Should().Contain("var optionsControls = CreateFindOptionsControls(\"FindReplace\", defaultLookInIndex: 0);");
 
         source.Should().Contain("var findFormatButton = CreateFindReplaceFormatButton(\"FindReplaceFindFormatButton\"");
-        source.Should().Contain("var findChooseFormatButton = CreateFindReplaceFormatButton(\"FindReplaceFindChooseFormatFromCellButton\"");
+        source.Should().Contain("var findFormatMenuButton = CreateFindReplaceFormatMenuButton(\"FindReplaceFindFormatMenuButton\")");
         source.Should().Contain("var replaceFindFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceFindFormatButton\"");
-        source.Should().Contain("var replaceFindChooseFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceFindChooseFormatFromCellButton\"");
+        source.Should().Contain("var replaceFindFormatMenuButton = CreateFindReplaceFormatMenuButton(\"FindReplaceReplaceFindFormatMenuButton\")");
         source.Should().Contain("var replaceWithFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceWithFormatButton\"");
-        source.Should().Contain("var replaceWithChooseFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceWithChooseFormatFromCellButton\"");
+        source.Should().Contain("var replaceWithFormatMenuButton = CreateFindReplaceFormatMenuButton(\"FindReplaceReplaceWithFormatMenuButton\")");
+        source.Should().Contain("findFormatMenuButton.Click += (_, _) => findFormatMenu.Open(findFormatMenuButton);");
+        source.Should().Contain("findChooseFormatItem.Click += (_, _) => ChooseFindFormat();");
         source.Should().Contain("var optionsHeader = new Button");
         source.Should().Contain("AutomationProperties.SetAutomationId(optionsHeader, \"FindReplaceOptionsExpander\")");
         source.Should().Contain("optionsHeader.Click += (_, _) => SetOptionsExpanded(!optionsContent.IsVisible);");

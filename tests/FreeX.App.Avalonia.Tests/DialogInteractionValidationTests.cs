@@ -136,11 +136,13 @@ public sealed class DialogInteractionValidationTests
                 await owner.ShowReplaceDialogForTestAsync();
                 FindOwnedWindow(owner, "FindReplaceDialog").Should().BeSameAs(findReplace);
                 findReplace.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex.Should().Be(1);
-                findReplace.GetVisualDescendants().OfType<Button>().Single(button =>
-                        // The dialog exposes FindReplaceReplaceWithChooseFormatFromCellButton; there is
-                        // no "...Replacement..." id, so this lookup could never match.
-                        AutomationProperties.GetAutomationId(button) == "FindReplaceReplaceWithChooseFormatFromCellButton")
+                var formatMenuButton = findReplace.GetVisualDescendants().OfType<Button>().Single(button =>
+                        AutomationProperties.GetAutomationId(button) == "FindReplaceReplaceFindFormatMenuButton");
+                formatMenuButton
                     .IsVisible.Should().BeTrue("switching to Replace mode expands Options in both WPF and Avalonia");
+                formatMenuButton.ContextMenu!.Items.OfType<MenuItem>()
+                    .Should().ContainSingle(item =>
+                        AutomationProperties.GetAutomationId(item) == "FindReplaceReplaceFindChooseFormatFromCellButton");
                 findReplace.Close();
 
                 await owner.ShowWatchWindowDialogForTestAsync();

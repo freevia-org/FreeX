@@ -471,14 +471,11 @@ internal static class DialogWindowDefaults
     private static readonly Dictionary<string, double> RowStretchedWpfButtonHeights = new(StringComparer.Ordinal)
     {
         ["FindReplaceFindFormatButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
-        ["FindReplaceFindClearFormatButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
-        ["FindReplaceFindChooseFormatFromCellButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
+        ["FindReplaceFindFormatMenuButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
         ["FindReplaceReplaceFindFormatButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
-        ["FindReplaceReplaceFindClearFormatButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
-        ["FindReplaceReplaceFindChooseFormatFromCellButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
+        ["FindReplaceReplaceFindFormatMenuButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
         ["FindReplaceReplaceWithFormatButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
-        ["FindReplaceReplaceWithClearFormatButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
-        ["FindReplaceReplaceWithChooseFormatFromCellButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
+        ["FindReplaceReplaceWithFormatMenuButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
         ["SortOptionsButton"] = global::Free.Shared.Shell.CompactDialogVisualTokens.ButtonHeight,
         ["SparklineSelectDataRangeButton"] = 24,
         ["SparklineSelectLocationRangeButton"] = 24,
