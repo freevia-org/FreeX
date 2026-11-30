@@ -138,4 +138,20 @@ public sealed class FindReplaceOrderedTextBoxExecutionPolicyTests
         bus.Redo().Should().BeTrue(); f.Target.PlainText.Should().Be("x x");
         bus.Undo().Should().BeTrue(); f.Target.PlainText.Should().Be("cat cat");
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepeatedFormatReplaceAllKeepsItsOwnSplitRunTargetsThroughUndoRedo(bool grouped)
+    {
+        var f = OrderedTextBoxFixture.Create(grouped, "cat cat");
+        var bus = new DocumentCommandBus(new OrderedTextBoxFixture.Context(f.Document));
+        bus.BeginUndoGroup();
+        FindReplaceStoryPlanner.ReplaceAll(f.Document, OrderedTextBoxFixture.Request(true), bus.Execute).Should().Be(2);
+        bus.CommitUndoGroup("Replace All");
+        f.Target.Runs.Where(r => r.Text.Contains("cat")).Should().OnlyContain(r => r.Formatting.Bold);
+        bus.Undo().Should().BeTrue(); f.Target.Runs.Should().OnlyContain(r => !r.Formatting.Bold);
+        bus.Redo().Should().BeTrue();
+        f.Target.Runs.Where(r => r.Text.Contains("cat")).Should().OnlyContain(r => r.Formatting.Bold);
+        f.Target.PlainText.Should().Be("cat cat");
+    }
 }
