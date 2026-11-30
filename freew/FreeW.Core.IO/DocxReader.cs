@@ -2193,6 +2193,9 @@ public static partial class DocxReader
             {
                 LineSpacingIsSet = false,
                 InheritedLineSpacing = InheritedLineSpacingSource.Capture(docDefaults),
+                SpaceBeforeIsSet = false,
+                SpaceAfterIsSet = false,
+                InheritedParagraphSpacing = InheritedParagraphSpacingSource.Capture(docDefaults),
             };
         }
 
@@ -7930,10 +7933,12 @@ public static partial class DocxReader
                 default: rule = LineSpacingRule.Multiple; ls = lineRaw / 240.0; break;
             }
         }
-        return ParagraphFormatting.Default with
+        var formatting = ParagraphFormatting.Default with
         {
             SpaceBeforePt = before,
             SpaceAfterPt = after,
+            SpaceBeforeIsSet = spacing?.Attribute(W + "before") is not null || spacing?.Attribute(W + "beforeAutospacing") is not null,
+            SpaceAfterIsSet = spacing?.Attribute(W + "after") is not null || spacing?.Attribute(W + "afterAutospacing") is not null,
             BeforeAutoSpacing = beforeAuto,
             AfterAutoSpacing = afterAuto,
             ContextualSpacing = contextualSpacing,
@@ -7942,7 +7947,18 @@ public static partial class DocxReader
             LineHeightPt = lh,
             LineSpacingIsSet = lineVal is not null,
         };
+        return CaptureParagraphSpacingSource(formatting, spacing);
     }
+
+    private static ParagraphFormatting CaptureParagraphSpacingSource(ParagraphFormatting formatting, XElement? spacing) =>
+        formatting with
+        {
+            InheritedParagraphSpacing = InheritedParagraphSpacingSource.Capture(formatting,
+                beforeNumeric: spacing?.Attribute(W + "before") is not null,
+                afterNumeric: spacing?.Attribute(W + "after") is not null,
+                beforeAutomatic: spacing?.Attribute(W + "beforeAutospacing") is not null,
+                afterAutomatic: spacing?.Attribute(W + "afterAutospacing") is not null),
+        };
 
     internal static ParagraphFormatting ReadParagraphFormatting(XElement pPr) =>
         ReadParagraphFormatting(pPr, new Dictionary<int, ListKind>());
@@ -8067,7 +8083,7 @@ public static partial class DocxReader
             ? autoSpacingPt
             : spacing?.Attribute(W + "after") is { } saAttr ? DxaToPoints(saAttr.Value) : docDefaults?.SpaceAfterPt ?? 0;
 
-        return ParagraphFormatting.Default with
+        var formatting = ParagraphFormatting.Default with
         {
             Border = ReadParagraphBorder(pPr.Element(W + "pBdr")),
             PageBreakBefore = pageBreakBefore,
@@ -8095,8 +8111,8 @@ public static partial class DocxReader
             ContextualSpacing = contextualSpacing,
             // As for line spacing: explicit only when this pPr sets its own before/after (or an autospacing
             // toggle). Otherwise the render cascade inherits the paragraph's style rather than 0/docDefault.
-            SpaceBeforeIsSet = beforeAuto || spacing?.Attribute(W + "before") is not null,
-            SpaceAfterIsSet = afterAuto || spacing?.Attribute(W + "after") is not null,
+            SpaceBeforeIsSet = spacing?.Attribute(W + "beforeAutospacing") is not null || spacing?.Attribute(W + "before") is not null,
+            SpaceAfterIsSet = spacing?.Attribute(W + "afterAutospacing") is not null || spacing?.Attribute(W + "after") is not null,
             ShadingColorHex = shading is null or "auto" ? null : "#" + shading.TrimStart('#'),
             ShadingPattern = shadingPattern,
             Alignment = jc switch
@@ -8128,6 +8144,7 @@ public static partial class DocxReader
             ListLevelFirstLineIndentPt = levelIndentFirst,
             TabStops = ReadTabStops(pPr.Element(W + "tabs"))
         };
+        return CaptureParagraphSpacingSource(formatting, spacing);
     }
 
     /// <summary>
@@ -9547,7 +9564,8 @@ public static partial class DocxReader
         // Baseline document default paragraph spacing: no extra space, 1.15 line — the behaviour for
         // documents without w:docDefaults (and FreeW's previous hardcoded behaviour). Real docs override
         // it below.
-        document.DefaultParagraph = ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceAfterPt = 0 };
+        document.DefaultParagraph = CaptureParagraphSpacingSource(
+            ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceAfterPt = 0 }, null);
 
         var stylesXml = LoadPart(archive, "word/styles.xml");
         if (stylesXml is null)
@@ -9695,7 +9713,9 @@ public static partial class DocxReader
                         && qFormat.Attribute(W + "val")?.Value is not ("0" or "false" or "off")),
                 OutlineLevel = ReadOutlineLevel(pPr),
                 Run = rPr is null ? RunFormatting.Default : ReadRunFormatting(rPr, themeFonts),
-                Paragraph = pPr is null ? ParagraphFormatting.Default : ReadParagraphFormatting(pPr),
+                Paragraph = pPr is null
+                    ? CaptureParagraphSpacingSource(ParagraphFormatting.Default, null)
+                    : ReadParagraphFormatting(pPr),
                 // A table style (e.g. the built-in TableGrid) defines its cell borders in w:tblPr/w:tblBorders;
                 // capture whether they are visible so a table referencing this style draws them even without
                 // its own tblBorders.

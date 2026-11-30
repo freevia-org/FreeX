@@ -526,14 +526,17 @@ public sealed record ParagraphFormatting
     /// Whether <see cref="SpaceBeforePt"/> / <see cref="SpaceAfterPt"/> were set *explicitly* on this
     /// paragraph or style (a direct <c>w:spacing/@w:before</c>/<c>@w:after</c> or an autospacing toggle), as
     /// opposed to an inherited document-default/built-in value. Lets the render-time cascade inherit the
-    /// paragraph's style spacing when the paragraph sets none, instead of FreeW's 0/8pt default. Render-only
-    /// (mirrors <see cref="LineSpacingIsSet"/>); the writer emits from the value fields, so round-trip is
-    /// unaffected.
+    /// paragraph's style spacing when the paragraph sets none, instead of FreeW's 0/8pt default.
+    /// Serialization also retains explicit zero and automatic-off declarations using these flags.
     /// </summary>
     public bool SpaceBeforeIsSet { get; init; }
 
     /// <summary><inheritdoc cref="SpaceBeforeIsSet"/></summary>
     public bool SpaceAfterIsSet { get; init; }
+
+    /// <summary>Source-only before/after declaration context, independent of visible formatting.</summary>
+    [System.ComponentModel.Browsable(false)]
+    public InheritedParagraphSpacingSource InheritedParagraphSpacing { get; init; }
 
     /// <summary>
     /// Line spacing as a multiple of the natural line height (pPr/w:spacing/@w:line with

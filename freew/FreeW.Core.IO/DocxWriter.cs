@@ -3999,35 +3999,9 @@ public static partial class DocxWriter
         if (f.Rtl)
             pPr.Add(new XElement(W + "bidi"));
         // w:spacing carries before/after AND line spacing — CT_PPrBase order: after bidi, before ind.
-        // Line spacing is emitted only when it differs from the model default (a multiple of 1.15), so
-        // paragraphs with inherited/default spacing stay byte-unchanged.
-        var hasLineSpacing = ShouldWriteLineSpacing(f);
-        if (f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
-        {
-            var spacingEl = new XElement(W + "spacing");
-            var hasNumericSpacing = !f.BeforeAutoSpacing && f.SpaceBeforePt > 0
-                || !f.AfterAutoSpacing && f.SpaceAfterPt > 0;
-            if (f.BeforeAutoSpacing)
-                spacingEl.Add(new XAttribute(W + "beforeAutospacing", "1"));
-            else if (hasNumericSpacing)
-                spacingEl.Add(new XAttribute(W + "before", PointsToDxa(f.SpaceBeforePt)));
-            if (f.AfterAutoSpacing)
-                spacingEl.Add(new XAttribute(W + "afterAutospacing", "1"));
-            else if (hasNumericSpacing)
-                spacingEl.Add(new XAttribute(W + "after", PointsToDxa(f.SpaceAfterPt)));
-            if (hasLineSpacing)
-            {
-                var (line, rule) = f.LineRule switch
-                {
-                    LineSpacingRule.Exact => ((int)System.Math.Round(f.LineHeightPt * 20), "exact"),
-                    LineSpacingRule.AtLeast => ((int)System.Math.Round(f.LineHeightPt * 20), "atLeast"),
-                    _ => ((int)System.Math.Round(f.LineSpacing * 240), "auto")
-                };
-                spacingEl.Add(new XAttribute(W + "line", line));
-                spacingEl.Add(new XAttribute(W + "lineRule", rule));
-            }
-            pPr.Add(spacingEl);
-        }
+        // Source presence and unflagged model edits are evaluated independently for each spacing axis.
+        if (BuildParagraphSpacing(f) is { } paragraphSpacing)
+            pPr.Add(paragraphSpacing);
         // w:ind (indents) — CT_PPrBase order: after spacing, before contextualSpacing/jc.
         // Negative FirstLineIndentPt models a hanging indent; emit w:hanging (unsigned) in that case.
         // w:hanging and w:firstLine are mutually exclusive in OOXML; w:firstLine is unsigned, so a
@@ -10593,43 +10567,14 @@ public static partial class DocxWriter
 
     /// <summary>
     /// Builds the <c>w:pPr</c> inside <c>w:docDefaults/w:pPrDefault</c>. Emits the default paragraph
-    /// spacing when it deviates from the absolute minimum (zero before/after, 1.0 multiple line). Returns
-    /// null for documents where paragraph defaults are implicit so no spurious element is emitted.
+    /// spacing from authored presence or changed/unannotated model values. Returns null when every
+    /// spacing axis is inherited or implicit, so no spurious defaults component is emitted.
     /// </summary>
     private static XElement? BuildDocDefaultParagraphProperties(ParagraphFormatting f)
     {
-        var hasLineSpacing = ShouldWriteLineSpacing(f);
-        if (f.SpaceBeforePt <= 0 && f.SpaceAfterPt <= 0 && !f.BeforeAutoSpacing && !f.AfterAutoSpacing
-            && !f.ContextualSpacing.HasValue && !hasLineSpacing)
-            return null;
-        var pPr = new XElement(W + "pPr");
-        var hasSpacing = f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing;
-        if (hasSpacing)
-        {
-            var spacing = new XElement(W + "spacing");
-            var hasNumericSpacing = !f.BeforeAutoSpacing && f.SpaceBeforePt > 0
-                || !f.AfterAutoSpacing && f.SpaceAfterPt > 0;
-            if (f.BeforeAutoSpacing)
-                spacing.Add(new XAttribute(W + "beforeAutospacing", "1"));
-            else if (hasNumericSpacing)
-                spacing.Add(new XAttribute(W + "before", PointsToDxa(f.SpaceBeforePt)));
-            if (f.AfterAutoSpacing)
-                spacing.Add(new XAttribute(W + "afterAutospacing", "1"));
-            else if (hasNumericSpacing)
-                spacing.Add(new XAttribute(W + "after", PointsToDxa(f.SpaceAfterPt)));
-            if (hasLineSpacing)
-            {
-                var (line, rule) = f.LineRule switch
-                {
-                    LineSpacingRule.Exact => ((int)System.Math.Round(f.LineHeightPt * 20), "exact"),
-                    LineSpacingRule.AtLeast => ((int)System.Math.Round(f.LineHeightPt * 20), "atLeast"),
-                    _ => ((int)System.Math.Round(f.LineSpacing * 240), "auto")
-                };
-                spacing.Add(new XAttribute(W + "line", line));
-                spacing.Add(new XAttribute(W + "lineRule", rule));
-            }
-            pPr.Add(spacing);
-        }
+        var paragraphSpacing = BuildParagraphSpacing(f);
+        if (paragraphSpacing is null && !f.ContextualSpacing.HasValue) return null;
+        var pPr = new XElement(W + "pPr", paragraphSpacing);
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
@@ -10710,35 +10655,9 @@ public static partial class DocxWriter
                 f.SuppressAutoHyphens ? null : new XAttribute(W + "val", "0")));
 
         // w:spacing carries before/after and line spacing — CT_PPrBase order: after bidi, before ind.
-        // before/after emitted only when non-zero; line spacing only when it differs from the model
-        // default (a multiple of 1.15), mirroring the per-paragraph writer.
-        var hasLineSpacing = ShouldWriteLineSpacing(f);
-        if (f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
-        {
-            var spacing = new XElement(W + "spacing");
-            var hasNumericSpacing = !f.BeforeAutoSpacing && f.SpaceBeforePt > 0
-                || !f.AfterAutoSpacing && f.SpaceAfterPt > 0;
-            if (f.BeforeAutoSpacing)
-                spacing.Add(new XAttribute(W + "beforeAutospacing", "1"));
-            else if (hasNumericSpacing)
-                spacing.Add(new XAttribute(W + "before", PointsToDxa(f.SpaceBeforePt)));
-            if (f.AfterAutoSpacing)
-                spacing.Add(new XAttribute(W + "afterAutospacing", "1"));
-            else if (hasNumericSpacing)
-                spacing.Add(new XAttribute(W + "after", PointsToDxa(f.SpaceAfterPt)));
-            if (hasLineSpacing)
-            {
-                var (line, rule) = f.LineRule switch
-                {
-                    LineSpacingRule.Exact => ((int)System.Math.Round(f.LineHeightPt * 20), "exact"),
-                    LineSpacingRule.AtLeast => ((int)System.Math.Round(f.LineHeightPt * 20), "atLeast"),
-                    _ => ((int)System.Math.Round(f.LineSpacing * 240), "auto")
-                };
-                spacing.Add(new XAttribute(W + "line", line));
-                spacing.Add(new XAttribute(W + "lineRule", rule));
-            }
-            pPr.Add(spacing);
-        }
+        // Retain explicit zero/off declarations and omit inherited axes, mirroring paragraph output.
+        if (BuildParagraphSpacing(f) is { } paragraphSpacing)
+            pPr.Add(paragraphSpacing);
 
         // w:ind (indents) — CT_PPrBase order: after spacing, before contextualSpacing/jc.
         // Negative FirstLineIndentPt is a hanging indent → emit w:hanging (unsigned).
