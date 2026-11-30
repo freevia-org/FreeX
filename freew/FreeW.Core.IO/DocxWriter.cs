@@ -85,6 +85,7 @@ public static partial class DocxWriter
     public static void Write(TextDocument document, string path)
     {
         ValidateOrderedHeaderFooterStories(document);
+        _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
         using var stream = File.Create(path);
         Write(document, stream);
     }
@@ -95,6 +96,7 @@ public static partial class DocxWriter
     public static void Write(TextDocument document, Stream stream, DocxWriteOptions options)
     {
         ValidateOrderedHeaderFooterStories(document);
+        _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
         // w:commentRangeStart/End or w:commentReference for a comment id that isn't (or is no longer)
         // present in document.Comments, regardless of which paragraph store (body, any section's
@@ -315,6 +317,7 @@ public static partial class DocxWriter
         // so the four stay in lock-step.
         var hasExtendedProps = preservedParts.Any(p => p.PartName == OpcPackageProperties.ExtendedPropertiesPartName);
 
+        var stylesDocument = BuildStyles(document, preservedNumbering);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
         void WritePersonalInformationPart(string entryPath, XDocument content)
         {
@@ -343,7 +346,7 @@ public static partial class DocxWriter
             WritePart(archive, OpcPackageProperties.CustomPropertiesZipEntry, BuildCustomProperties(document.Preserved.OriginalCustomProperties, document.Page.WatermarkOptions, document.Page.Watermark, document.MarkedAsFinal));
         WritePart(archive, "word/_rels/document.xml.rels", BuildDocumentRels(images, hyperlinks, subDocuments, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasSettings, hasBibliography, charts, embeddedObjects, smartArts, hasEmbeddedFonts, preservedParts));
         WritePersonalInformationPart("word/document.xml", BuildDocument(document, images, charts, embeddedObjects, smartArts, hyperlinks, subDocuments, headerFooterParts, preservedNumbering, restartOverrides, preservedParts));
-        WritePart(archive, "word/styles.xml", BuildStyles(document, preservedNumbering));
+        WritePart(archive, "word/styles.xml", stylesDocument);
         WritePart(archive, ThemePartName.TrimStart('/'), BuildTheme(document.Theme));
         if (hasSettings)
             WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags));
@@ -3998,8 +4001,7 @@ public static partial class DocxWriter
         // w:spacing carries before/after AND line spacing — CT_PPrBase order: after bidi, before ind.
         // Line spacing is emitted only when it differs from the model default (a multiple of 1.15), so
         // paragraphs with inherited/default spacing stay byte-unchanged.
-        var hasLineSpacing = f.LineRule != LineSpacingRule.Multiple
-            || System.Math.Abs(f.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001;
+        var hasLineSpacing = ShouldWriteLineSpacing(f);
         if (f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
         {
             var spacingEl = new XElement(W + "spacing");
@@ -10285,23 +10287,9 @@ public static partial class DocxWriter
             .Select(level => $"Heading{level!.Value}")
             .ToHashSet(StringComparer.Ordinal);
 
-        // w:docDefaults is the FIRST child of w:styles (schema order mandated by CT_Styles). It carries the
-        // document-level default run and paragraph properties — in particular the body font (e.g. Calibri
-        // 11pt) stored in w:rPrDefault/w:rPr. Without re-emitting this, Word falls back to Times New Roman
-        // after a round-trip because runs typically carry no explicit w:rFonts.
-        {
-            var ddRPr = BuildDocDefaultRunProperties(document.DefaultRun);
-            var ddPPr = BuildDocDefaultParagraphProperties(document.DefaultParagraph);
-            if (ddRPr is not null || ddPPr is not null)
-            {
-                var docDefaults = new XElement(W + "docDefaults");
-                if (ddRPr is not null)
-                    docDefaults.Add(new XElement(W + "rPrDefault", ddRPr));
-                if (ddPPr is not null)
-                    docDefaults.Add(new XElement(W + "pPrDefault", ddPPr));
-                styles.Add(docDefaults);
-            }
-        }
+        // Keep imported root/component absence independently from resolved application defaults.
+        if (BuildDocumentDefaults(document) is { } defaults)
+            styles.Add(defaults);
 
         foreach (var style in document.Styles.Values)
         {
@@ -10598,8 +10586,7 @@ public static partial class DocxWriter
     /// </summary>
     private static XElement? BuildDocDefaultParagraphProperties(ParagraphFormatting f)
     {
-        var hasLineSpacing = f.LineRule != LineSpacingRule.Multiple
-            || System.Math.Abs(f.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001;
+        var hasLineSpacing = ShouldWriteLineSpacing(f);
         if (f.SpaceBeforePt <= 0 && f.SpaceAfterPt <= 0 && !f.BeforeAutoSpacing && !f.AfterAutoSpacing
             && !f.ContextualSpacing.HasValue && !hasLineSpacing)
             return null;
@@ -10713,8 +10700,7 @@ public static partial class DocxWriter
         // w:spacing carries before/after and line spacing — CT_PPrBase order: after bidi, before ind.
         // before/after emitted only when non-zero; line spacing only when it differs from the model
         // default (a multiple of 1.15), mirroring the per-paragraph writer.
-        var hasLineSpacing = f.LineRule != LineSpacingRule.Multiple
-            || System.Math.Abs(f.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001;
+        var hasLineSpacing = ShouldWriteLineSpacing(f);
         if (f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
         {
             var spacing = new XElement(W + "spacing");

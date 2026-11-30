@@ -562,10 +562,14 @@ public sealed record ParagraphFormatting
     /// was set *explicitly* on this paragraph or style (a direct <c>w:spacing/@w:line</c>), as opposed to
     /// carrying the inherited document-default/built-in value. Lets the render-time cascade tell an explicit
     /// setting from an inherited one so a paragraph with no direct line spacing inherits its style's value
-    /// (Word's cascade: direct ?? style ?? docDefault) rather than the masked default. Render-only; the writer
-    /// continues to emit from the value fields, so this does not affect docx round-trip.
+    /// (Word's cascade: direct ?? style ?? docDefault) rather than the masked default. The writer also
+    /// preserves explicit default-valued declarations using this presence flag.
     /// </summary>
     public bool LineSpacingIsSet { get; init; }
+
+    /// <summary>Source-only inherited line declaration context, independent of visible formatting.</summary>
+    [System.ComponentModel.Browsable(false)]
+    public InheritedLineSpacingSource InheritedLineSpacing { get; init; }
 
     public double IndentLeftPt { get; init; }
     public double IndentRightPt { get; init; }

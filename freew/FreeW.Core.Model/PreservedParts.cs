@@ -123,6 +123,9 @@ public sealed class PreservedParts
     /// </summary>
     public XElement? OriginalCoreProperties { get; set; }
 
+    /// <summary>Imported default-root presence and known-property baseline; null for a native document.</summary>
+    public PreservedDocumentDefaults? DocumentDefaults { get; set; }
+
     /// <summary>
     /// The original <c>word/settings.xml</c> root element (<c>w:settings</c>) captured on read, used as the
     /// base the writer overlays FreeW's modelled toggles onto. Null when the source package had no settings
@@ -169,7 +172,10 @@ public sealed class PreservedParts
     /// </summary>
     public Dictionary<string, string> ContentTypeDefaults { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>True when nothing is preserved — the authored-from-scratch case.</summary>
+    /// <summary>
+    /// True when no extra package content is preserved. Document-default source bookkeeping is modeled
+    /// formatting provenance and does not create a preserved-package capability or conversion warning.
+    /// </summary>
     public bool IsEmpty => OriginalCoreProperties is null && OriginalSettings is null && OriginalNumbering is null && OriginalCustomProperties is null
         && WebExtensions is null && Parts.Count == 0;
 
@@ -182,6 +188,7 @@ public sealed class PreservedParts
         ArgumentNullException.ThrowIfNull(source);
 
         OriginalCoreProperties = source.OriginalCoreProperties is null ? null : new XElement(source.OriginalCoreProperties);
+        DocumentDefaults = source.DocumentDefaults?.Duplicate();
         OriginalSettings = source.OriginalSettings is null ? null : new XElement(source.OriginalSettings);
         OriginalNumbering = source.OriginalNumbering is null ? null : new XElement(source.OriginalNumbering);
         OriginalCustomProperties = source.OriginalCustomProperties is null ? null : new XElement(source.OriginalCustomProperties);
