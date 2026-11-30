@@ -40,7 +40,7 @@ public static class BackstageHomePanePlanner
 
         groups.Add(new BackstageActionGroup("Open",
         [
-            new("Browse", "Open the Windows file picker.", browse),
+            new("Browse", "Choose a document to open.", browse),
             new("Open More Documents", "Show recent search, folders, and recovery options.", openMore),
         ]));
 

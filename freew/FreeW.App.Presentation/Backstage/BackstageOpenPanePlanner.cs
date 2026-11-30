@@ -33,7 +33,7 @@ public static class BackstageOpenPanePlanner
         groups.Add(new BackstageActionGroup("Places",
         [
             new("This PC", "Browse local folders and connected drives.", browse),
-            new("Browse", "Open the Windows file picker.", browse),
+            new("Browse", "Choose a document to open.", browse),
         ]));
 
         groups.Add(new BackstageActionGroup("Recovery",
@@ -75,7 +75,7 @@ public static class BackstageOpenPanePlanner
             folderRows,
             [
                 new("This PC", "Browse local folders and connected drives.", browse),
-                new("Browse", "Open the Windows file picker.", browse),
+                new("Browse", "Choose a document to open.", browse),
             ],
             [
                 new("Recover Unsaved Documents", "Open the latest autosave recovery snapshot saved by FreeW.", recoverUnsaved),

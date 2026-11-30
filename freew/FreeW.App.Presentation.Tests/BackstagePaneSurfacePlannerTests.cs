@@ -422,7 +422,7 @@ public sealed class BackstagePaneSurfacePlannerTests
         surface.Plan.PlaceRows.Select(row => row.Description)
             .Should().Equal(
                 "Browse local folders and connected drives.",
-                "Open the Windows file picker.");
+                "Choose a document to open.");
     }
 
     [Fact]
