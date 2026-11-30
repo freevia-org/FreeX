@@ -236,6 +236,17 @@ public sealed partial class OrderedHeaderFooterDocxTests
 
         save.Should().Throw<HeaderFooterIntegrityException>();
         target.Operations.Should().BeEmpty();
+        var directory = Path.Combine(Path.GetTempPath(), "freew-late-source-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "existing.docx");
+            File.WriteAllBytes(path, [4, 3, 2, 1]);
+            var savePath = () => DocxWriter.Write(document, path);
+            savePath.Should().Throw<HeaderFooterIntegrityException>();
+            File.ReadAllBytes(path).Should().Equal(4, 3, 2, 1);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
     }
 
     [Fact]
@@ -326,6 +337,44 @@ public sealed partial class OrderedHeaderFooterDocxTests
         "EvenHeader" => document.EvenHeader, "EvenFooter" => document.EvenFooter,
         _ => null,
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreservingProfile_ModeledMediaCannotChangeAnOpaquePartsDeclaredContentType(bool conflictingImage)
+    {
+        var document = TextDocument.CreateEmpty();
+        var parts = new[]
+        {
+            new PreservedPart("/word/header1.xml", Encoding.UTF8.GetBytes("<w:hdr xmlns:w=\"" + W + "\"/>"),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"),
+            new PreservedPart("/word/_rels/header1.xml.rels", Encoding.UTF8.GetBytes(
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"opaque\" Type=\"urn:synthetic:opaque\" Target=\"media/source.png\"/></Relationships>")),
+            // The extension is arbitrary for this unknown data part; its declared MIME type owns its meaning.
+            new PreservedPart("/word/media/source.png", [7, 8, 9]),
+        };
+        document.Preserved.Parts.AddRange(parts);
+        document.Preserved.ContentTypeDefaults["rels"] = "application/vnd.openxmlformats-package.relationships+xml";
+        document.Preserved.ContentTypeDefaults["png"] = "application/octet-stream";
+        document.Header = HeaderFooter.FromPreservedSource(new HeaderFooterOriginalSource(parts[0].PartName,
+            "Unsupported", parts, requiredContentTypeDefaults: document.Preserved.ContentTypeDefaults));
+        if (conflictingImage)
+            document.Paragraphs.Single().Runs.Add(Run.FromImage(new InlineImage(SourceGraph()["word/media/source.png"], 10, 10, "png")));
+
+        if (conflictingImage)
+        {
+            using var target = new OperationTrackingStream();
+            var save = () => PreservingAdapter().Save(document, target);
+            save.Should().Throw<NotSupportedException>();
+            target.Operations.Should().BeEmpty();
+        }
+        else
+        {
+            using var output = new MemoryStream();
+            PreservingAdapter().Save(document, output);
+            ReadEntry(output, "word/media/source.png").Should().Equal(7, 8, 9);
+        }
+    }
 
     private static Dictionary<string, byte[]> SourceGraph() => new()
     {
