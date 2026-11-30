@@ -3826,7 +3826,8 @@ public sealed partial class MainWindow : Window
             request.SuggestedFileName ?? request.CurrentFileName,
             FileText.FallbackDisplayName,
             request.PreferredExtension,
-            request.PreferredFilterIndex);
+            request.PreferredFilterIndex,
+            request.DefaultFilterIndex);
         using var file = await AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(
             StorageProvider,
             AvaloniaFilePickerSaveRequest.FromSavePlan(request.Title, savePlan));

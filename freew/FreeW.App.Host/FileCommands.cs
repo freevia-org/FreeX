@@ -149,6 +149,8 @@ internal sealed class FileCommands
                     TryPromptSavePath(
                         request.PreferredExtension,
                         request.SuggestedFileName,
+                        request.PreferredFilterIndex,
+                        request.DefaultFilterIndex,
                         out var path,
                         out var filterIndex)
                         ? new FreeWDocumentSavePickerResult(path, filterIndex)
@@ -376,6 +378,8 @@ internal sealed class FileCommands
     private bool TryPromptSavePath(
         string? preferredExtension,
         string? suggestedFileName,
+        int preferredFilterIndex,
+        int defaultFilterIndex,
         out string path,
         out int filterIndex)
     {
@@ -387,6 +391,8 @@ internal sealed class FileCommands
             _workflow.CurrentFileName,
             suggestedFileName,
             preferredExtension);
+        if (preferredFilterIndex > 0 || defaultFilterIndex > 0)
+            plan = plan with { FilterIndex = preferredFilterIndex > 0 ? preferredFilterIndex : defaultFilterIndex };
 
         // Saving as a Word template starts in the personal templates folder, as Word does.
         var result = WpfFileDialogService.ShowSaveDialog(

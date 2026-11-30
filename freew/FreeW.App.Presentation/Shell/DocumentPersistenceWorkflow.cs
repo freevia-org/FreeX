@@ -202,7 +202,7 @@ public sealed class DocumentPersistenceWorkflow
         // An encrypted document's recovery copy is encrypted with the same password (see
         // FreeWAutosaveSession.WriteSnapshot), so recovery asks for it like any other open.
         var document = DocumentPasswordOpenPolicy.Load(
-            new DocxFileAdapter(),
+            DocxSnapshotCodec.FileAdapter,
             stream,
             Path.GetFileName(string.IsNullOrEmpty(originalPath) ? snapshotPath : originalPath),
             RequestPassword);
@@ -233,6 +233,52 @@ public sealed class DocumentPersistenceWorkflow
 
     public bool TryResolveCurrentSaveTarget(string path, out DocumentSaveTarget target) =>
         TryResolveSaveTarget(path, filterIndex: 0, out target);
+
+    public bool TryResolveCurrentSaveTarget(string path, TextDocument document, out DocumentSaveTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (document.Preserved.SourceDocxConformance == OoxmlDocumentConformance.Strict
+            && string.Equals(FilePathPolicy.GetExtensionOrEmpty(path), ".docx", StringComparison.OrdinalIgnoreCase))
+        {
+            var strict = _adapters.OfType<DocxFileAdapter>()
+                .FirstOrDefault(adapter => adapter.Conformance == OoxmlDocumentConformance.Strict);
+            if (strict is not null)
+            {
+                target = new DocumentSaveTarget(path, strict, strict.Formats.Single());
+                return true;
+            }
+            target = null!;
+            return false;
+        }
+        return TryResolveCurrentSaveTarget(path, out target);
+    }
+
+    public int GetSourceSaveFilterIndex(TextDocument document, string? preferredExtension = null)
+    {
+        if (!string.IsNullOrEmpty(preferredExtension)
+            && !string.Equals(DocumentFileFormatResolver.NormalizeExtension(preferredExtension), ".docx", StringComparison.OrdinalIgnoreCase))
+            return 0;
+        if (document.Preserved.SourceDocxConformance != OoxmlDocumentConformance.Strict
+            || !TryResolveCurrentSaveTarget("Document.docx", document, out var target))
+            return 0;
+        return SaveFormats.ToList().IndexOf(target.Format!) + 1;
+    }
+
+    public FileSavePickerPlan BuildSavePickerPlan(string? currentPath, string? currentFileName,
+        string fallbackDisplayName, string? preferredExtension, int preferredFilterIndex, int defaultFilterIndex)
+    {
+        if (preferredFilterIndex > 0 || defaultFilterIndex <= 0)
+            return BuildSavePickerPlan(currentPath, currentFileName, fallbackDisplayName, preferredExtension, preferredFilterIndex);
+        var sourceDefault = SaveFormats.ElementAtOrDefault(defaultFilterIndex - 1);
+        if (sourceDefault is null)
+            return BuildSavePickerPlan(currentPath, currentFileName, fallbackDisplayName, preferredExtension, preferredFilterIndex);
+        var formats = SaveFormats.DistinctBy(format => DocumentFileFormatResolver.NormalizeExtension(format.Extension),
+            StringComparer.OrdinalIgnoreCase).Select(format =>
+                string.Equals(format.Extension, sourceDefault.Extension, StringComparison.OrdinalIgnoreCase) ? sourceDefault : format).ToArray();
+        var extension = ResolveSaveExtension(currentPath, preferredExtension);
+        return FileDialogRequestPlanner.BuildSavePickerPlan(FileFormatDialogDescriptorAdapter.ToSaveDialogDescriptors(formats),
+            currentFileName, fallbackDisplayName, extension, extension);
+    }
 
     public bool TryResolveSaveTarget(string path, int filterIndex, out DocumentSaveTarget target)
     {

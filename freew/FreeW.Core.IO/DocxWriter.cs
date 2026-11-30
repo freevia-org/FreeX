@@ -105,6 +105,13 @@ public static partial class DocxWriter
         Write(document, stream, DocxWriteOptions.Docx);
 
     public static void Write(TextDocument document, Stream stream, DocxWriteOptions options)
+        => WriteCore(document, stream, options, null);
+
+    internal static void WriteSnapshotDocument(TextDocument document, Stream stream,
+        Action<string, HeaderFooter> captureStory) => WriteCore(document, stream, DocxWriteOptions.Docx, captureStory);
+
+    private static void WriteCore(TextDocument document, Stream stream, DocxWriteOptions options,
+        Action<string, HeaderFooter>? captureStory)
     {
         ValidateOrderedHeaderFooterStories(document, options);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
@@ -189,6 +196,9 @@ public static partial class DocxWriter
         // byte-equivalent (see CollectHeaderFooterParts). Even/first parts are only included when the owning
         // section's page settings turn on different-odd/even or different-first-page respectively.
         var headerFooterParts = CollectHeaderFooterParts(document, usedPartNames);
+        if (captureStory is not null)
+            foreach (var part in headerFooterParts)
+                captureStory(part.Content.OriginalSource?.PartName ?? NormalizePartName("word/" + part.FileName), part.Content);
 
         // A footnotes part is emitted only when the document actually carries footnotes.
         var hasFootnotes = document.Footnotes.Count > 0;

@@ -10,6 +10,9 @@ public enum HeaderFooterImportMode
 
 internal sealed record DocxReadOptions(HeaderFooterImportMode HeaderFooterMode)
 {
+    internal IReadOnlyDictionary<string, SnapshotStoryProfile>? SnapshotStories { get; init; }
+    internal SnapshotStoryProfile? SnapshotStory(string partPath) =>
+        SnapshotStories?.GetValueOrDefault("/" + partPath.TrimStart('/'));
     internal DocxReadOptions(bool PreserveOrderedHeaderFooterStories = false)
         : this(PreserveOrderedHeaderFooterStories ? HeaderFooterImportMode.StrictOrdered : HeaderFooterImportMode.Legacy) { }
     internal bool PreserveOrderedHeaderFooterStories => HeaderFooterMode != HeaderFooterImportMode.Legacy;

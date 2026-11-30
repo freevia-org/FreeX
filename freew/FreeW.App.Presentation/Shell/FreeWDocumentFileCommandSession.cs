@@ -21,6 +21,7 @@ public sealed record FreeWDocumentSavePickerRequest(
 {
     // Native pickers that return only a path cannot recover a duplicate-extension format choice.
     public int PreferredFilterIndex { get; init; }
+    public int DefaultFilterIndex { get; init; }
 }
 
 public sealed record FreeWDocumentSavePickerResult(string Path, int FilterIndex = 0);
@@ -145,7 +146,11 @@ public sealed class FreeWDocumentFileCommandSession
             _lifecycle.CurrentPath(),
             _lifecycle.CurrentFileName(),
             suggestedFileName,
-            preferredExtension) { PreferredFilterIndex = preferredFilterIndex });
+            preferredExtension)
+        {
+            PreferredFilterIndex = preferredFilterIndex,
+            DefaultFilterIndex = _workflow.GetSourceSaveFilterIndex(preferredExtension)
+        });
         return selection is not null
             && await SavePathAsync(
                 selection.Path,
@@ -158,7 +163,7 @@ public sealed class FreeWDocumentFileCommandSession
         var selection = await _ports.PickSaveTargetAsync(new FreeWDocumentSavePickerRequest(
             FreeWDocumentFileFeedbackPlanner.SaveCopyCommand,
             _lifecycle.CurrentPath(),
-            _lifecycle.CurrentFileName()));
+            _lifecycle.CurrentFileName()) { DefaultFilterIndex = _workflow.GetSourceSaveFilterIndex() });
         return selection is not null
             && await SavePathAsync(
                 selection.Path,

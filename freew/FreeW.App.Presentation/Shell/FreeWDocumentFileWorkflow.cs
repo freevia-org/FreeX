@@ -86,6 +86,9 @@ public sealed class FreeWDocumentFileWorkflow
     // A weak document identity prevents a new document reusing the path from inheriting the choice.
     private (DocumentSaveTarget Target, WeakReference<TextDocument> Document)? _currentSaveTarget;
 
+    public int GetSourceSaveFilterIndex(string? preferredExtension = null) =>
+        _persistence.GetSourceSaveFilterIndex(_ports.GetDocument(), preferredExtension);
+
     /// <summary>
     /// Whether the document currently loaded came from a file that cannot be written back to.
     /// Hosts surface this the way FreeX does (a <c>[Read-Only]</c> title suffix), and
@@ -283,7 +286,7 @@ public sealed class FreeWDocumentFileWorkflow
             return SaveTargetAsync(current.Target, DocumentSaveExecutionKind.Save, cancellationToken);
         }
 
-        return _persistence.TryResolveCurrentSaveTarget(path, out var target)
+        return _persistence.TryResolveCurrentSaveTarget(path, _ports.GetDocument(), out var target)
             ? SaveTargetAsync(target, DocumentSaveExecutionKind.Save, cancellationToken)
             : Task.FromResult(new DocumentSaveWorkflowResult(DocumentFileExecutionOutcome.SaveAsRequired));
     }
@@ -295,7 +298,10 @@ public sealed class FreeWDocumentFileWorkflow
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return _persistence.TryResolveSaveTarget(path, filterIndex, out var target)
+        var resolved = filterIndex == 0
+            ? _persistence.TryResolveCurrentSaveTarget(path, _ports.GetDocument(), out var target)
+            : _persistence.TryResolveSaveTarget(path, filterIndex, out target);
+        return resolved
             ? SaveTargetAsync(target, kind, cancellationToken)
             : Task.FromResult(new DocumentSaveWorkflowResult(DocumentFileExecutionOutcome.UnsupportedFormat));
     }
@@ -330,6 +336,9 @@ public sealed class FreeWDocumentFileWorkflow
             CompleteSaveAsync: (savedTarget, _) =>
             {
                 PublishSavedDocument(savedTarget.Path);
+                document.Preserved.SourceDocxConformance = savedTarget.Adapter is DocxFileAdapter docx
+                    ? docx.Conformance
+                    : null;
                 _currentSaveTarget = (savedTarget, new WeakReference<TextDocument>(document));
                 return ValueTask.CompletedTask;
             }), cancellationToken);

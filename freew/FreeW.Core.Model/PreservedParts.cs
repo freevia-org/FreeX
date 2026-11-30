@@ -118,6 +118,13 @@ public readonly record struct PreservedNumbering(int NumId, int Ilvl);
 public sealed class PreservedParts
 {
     /// <summary>
+    /// Observed DOCX namespace family, retained as save affinity rather than preserved user content.
+    /// This records the encoding, not certification that an imported package conforms to the standard.
+    /// Null for documents that have no WordprocessingML source/save identity.
+    /// </summary>
+    public OoxmlDocumentConformance? SourceDocxConformance { get; set; }
+
+    /// <summary>
     /// The original package-level <c>docProps/core.xml</c> root captured on read. The writer rebuilds
     /// FreeW's modeled fields and merges unmodeled source properties back into that result.
     /// </summary>
@@ -187,6 +194,7 @@ public sealed class PreservedParts
     {
         ArgumentNullException.ThrowIfNull(source);
 
+        SourceDocxConformance = source.SourceDocxConformance;
         OriginalCoreProperties = source.OriginalCoreProperties is null ? null : new XElement(source.OriginalCoreProperties);
         DocumentDefaults = source.DocumentDefaults?.Duplicate();
         OriginalSettings = source.OriginalSettings is null ? null : new XElement(source.OriginalSettings);
@@ -211,4 +219,11 @@ public sealed class PreservedParts
         foreach (var (extension, contentType) in source.ContentTypeDefaults)
             ContentTypeDefaults[extension] = contentType;
     }
+}
+
+/// <summary>The namespace family used to encode a WordprocessingML document.</summary>
+public enum OoxmlDocumentConformance
+{
+    Transitional,
+    Strict,
 }

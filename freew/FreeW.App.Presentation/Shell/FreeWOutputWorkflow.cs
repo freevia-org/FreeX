@@ -434,11 +434,6 @@ public static class FreeWDocumentSnapshot
     public static TextDocument Clone(TextDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        using var buffer = new MemoryStream();
-        DocxWriter.Write(document, buffer);
-        buffer.Position = 0;
-        var clone = DocxReader.Read(buffer);
-        clone.EncryptionPassword = document.EncryptionPassword;
-        return clone;
+        return DocxSnapshotCodec.Clone(document);
     }
 }

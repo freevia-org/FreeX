@@ -21,6 +21,11 @@ public sealed class DocxFileAdapter : IDocumentFileAdapter, IPasswordProtectedDo
     public string Extension { get; }
     public string FormatName { get; }
 
+    /// <summary>The encoding this explicit writer emits; loading remains namespace-agnostic.</summary>
+    public OoxmlDocumentConformance Conformance => _strictMode
+        ? OoxmlDocumentConformance.Strict
+        : OoxmlDocumentConformance.Transitional;
+
     private DocxFileAdapter(string extension, string formatName, DocxWriteOptions writeOptions, bool opensAsTemplate, bool strictMode = false, HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy)
     {
         Extension = extension;

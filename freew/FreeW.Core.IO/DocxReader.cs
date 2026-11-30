@@ -168,7 +168,9 @@ public static partial class DocxReader
         if (documentXml.Root?.Name.NamespaceName == "http://purl.oclc.org/ooxml/wordprocessingml/main")
         {
             using var transitional = StrictOoxmlTransform.RewriteStrictToTransitional(archive);
-            return ReadCore(transitional, options);
+            var strictDocument = ReadCore(transitional, options);
+            strictDocument.Preserved.SourceDocxConformance = OoxmlDocumentConformance.Strict;
+            return strictDocument;
         }
 
         var document = new TextDocument
@@ -183,6 +185,8 @@ public static partial class DocxReader
             // explicit package size read below still overrides this import fallback.
             DefaultRun = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 }
         };
+        document.Preserved.SourceDocxConformance = documentXml.Root?.Name.Namespace == W
+            ? OoxmlDocumentConformance.Transitional : null;
         using var readOptionsLease = new DocumentReadOptionsLease(document, options);
         var corePropertiesXml = LoadPart(archive, OpcPackageProperties.CorePropertiesZipEntry);
         if (corePropertiesXml?.Root is { } corePropertiesRoot
@@ -1598,9 +1602,17 @@ public static partial class DocxReader
 
         var partXml = LoadPart(archive, partPath);
         var root = partXml?.Root;
+        var snapshotProfile = OptionsFor(document).SnapshotStory(partPath);
+        var storyMode = snapshotProfile?.Contract switch
+        {
+            SnapshotStoryContract.Legacy => HeaderFooterImportMode.Legacy,
+            SnapshotStoryContract.Ordered => HeaderFooterImportMode.StrictOrdered,
+            SnapshotStoryContract.SourceOnlyOpaque => HeaderFooterImportMode.SupportedOrderedOrPreserveSource,
+            _ => OptionsFor(document).HeaderFooterMode,
+        };
         if (root is null || root.Name != rootName)
         {
-            if (OptionsFor(document).PreserveOrderedHeaderFooterStories)
+            if (storyMode != HeaderFooterImportMode.Legacy)
                 throw new OrderedHeaderFooterUnsupportedException(partPath, "/", "MissingOrInvalidStoryRoot");
             return null;
         }
@@ -1610,9 +1622,12 @@ public static partial class DocxReader
         var partRelationships = ReadPartRelationships(archive, partPath);
         var partHyperlinks = ReadPartHyperlinkRelationships(archive, partPath);
 
-        if (OptionsFor(document).HeaderFooterMode == HeaderFooterImportMode.SupportedOrderedOrPreserveSource)
+        if (snapshotProfile?.Contract == SnapshotStoryContract.SourceOnlyOpaque)
+            return ReadPreservedHeaderFooterSource(root, partPath, archive, document,
+                "SnapshotSourceOnly", snapshotProfile.Constraints);
+        if (storyMode == HeaderFooterImportMode.SupportedOrderedOrPreserveSource)
             return ReadSupportedOrPreservedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
-        if (OptionsFor(document).PreserveOrderedHeaderFooterStories)
+        if (storyMode == HeaderFooterImportMode.StrictOrdered)
             return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
 
         var result = new HeaderFooter();

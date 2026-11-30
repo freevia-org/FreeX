@@ -23,6 +23,13 @@ public static partial class DocxReader
         if (reason is null)
             return ReadOrderedHeaderFooter(root, partPath, archive, document, relationships, hyperlinks, numbering);
 
+        return ReadPreservedHeaderFooterSource(root, partPath, archive, document, reason);
+    }
+
+    private static HeaderFooter ReadPreservedHeaderFooterSource(XElement root, string partPath,
+        ZipArchive archive, TextDocument document, string reason,
+        HeaderFooterSourceConstraints retainedConstraints = HeaderFooterSourceConstraints.None)
+    {
         var rootName = "/" + partPath.TrimStart('/');
         var overrides = ReadContentTypeOverrides(archive);
         var defaults = ReadContentTypeDefaults(archive);
@@ -48,7 +55,7 @@ public static partial class DocxReader
             }
         }
 
-        var constraints = HeaderFooterSourceConstraints.None;
+        var constraints = retainedConstraints;
         if (root.Descendants(W + "numId").Any()) constraints |= HeaderFooterSourceConstraints.NumberingReferences;
         if (root.Descendants().Any(element => element.Name == W + "commentReference"
             || element.Name == W + "commentRangeStart" || element.Name == W + "commentRangeEnd"))
