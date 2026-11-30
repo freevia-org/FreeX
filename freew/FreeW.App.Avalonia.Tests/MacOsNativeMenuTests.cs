@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Automation;
 using Avalonia.Threading;
 using Avalonia.Headless;
@@ -69,43 +70,67 @@ public sealed class MacOsNativeMenuTests
     }
 
     [Fact]
-    public async Task ApplicationAboutResolvesItsLiveOwnerAtExecutionAndDoesNothingWithoutOne()
+    public async Task ApplicationAboutDisplayedAvailabilityFollowsNativeUpdatesAndTheCurrentLiveOwner()
     {
         await Session.Dispatch(async () =>
         {
+            // Construct the real app/menu before any window or desktop lifetime exists, as native
+            // export does at startup. Populate the pinned lifetime's window collection explicitly;
+            // this fixture must not start a second application event loop in the headless session.
             var application = new global::FreeW.App.Avalonia.App();
+            var menu = NativeMenu.GetMenu(application)!;
+            var about = menu.Items.OfType<NativeMenuItem>().Single();
+            about.IsEnabled.Should().BeFalse();
+            using var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            application.ApplicationLifetime = lifetime;
+            var windows = Assert.IsAssignableFrom<IList<Window>>(lifetime.Windows);
             var first = CreateWindow();
             var second = CreateWindow();
-            MainWindow? owner = null;
+            void UpdateNativeMenu() => ((INativeMenuExporterEventsImplBridge)menu).RaiseNeedsUpdate();
+            void ClickNativeAbout() => ((INativeMenuItemExporterEventsImplBridge)about).RaiseClicked();
             try
             {
-                application.InstallMacOsApplicationMenu(() => owner);
-                var about = NativeMenu.GetMenu(application)!.Items.OfType<NativeMenuItem>().Single();
-                about.Command!.CanExecute(null).Should().BeFalse();
-                about.Command.Execute(null);
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeFalse();
+                ClickNativeAbout();
                 first.OwnedWindows.Should().BeEmpty(); second.OwnedWindows.Should().BeEmpty();
 
-                first.Show(); owner = first;
-                about.Command.CanExecute(null).Should().BeTrue();
-                about.Command.Execute(null);
+                first.Show(); windows.Add(first);
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeTrue("a late first window must enable the already-exported About item");
+                ClickNativeAbout();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                first.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which.Close();
+                first.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which.Owner.Should().BeSameAs(first);
+                first.OwnedWindows.OfType<AboutDialog>().Single().Close();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 first.Close();
-                about.Command.CanExecute(null).Should().BeFalse("a closed owner must not be retained by the app menu");
-                about.Command.Execute(null);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                first.IsVisible.Should().BeFalse();
+                windows.Remove(first);
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeFalse("closing the last live owner must disable the displayed item");
+                ClickNativeAbout();
+                first.OwnedWindows.Should().BeEmpty(); second.OwnedWindows.Should().BeEmpty();
 
-                second.Show(); owner = second;
-                about.Command.CanExecute(null).Should().BeTrue();
-                about.Command.Execute(null);
+                second.Show(); windows.Add(second);
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeTrue();
+                ClickNativeAbout();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 second.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which.Owner.Should().BeSameAs(second);
                 first.OwnedWindows.Should().BeEmpty();
+                second.OwnedWindows.OfType<AboutDialog>().Single().Close();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                second.Hide();
+                UpdateNativeMenu();
+                about.IsEnabled.Should().BeFalse("a retained but hidden owner is not a live native menu target");
             }
             finally
             {
                 foreach (var dialog in first.OwnedWindows.Concat(second.OwnedWindows).ToArray()) dialog.Close();
                 first.Close(); second.Close();
+                windows.Clear();
+                application.ApplicationLifetime = null;
             }
         }, CancellationToken.None);
     }
