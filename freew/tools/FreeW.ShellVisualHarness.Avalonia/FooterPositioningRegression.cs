@@ -22,12 +22,17 @@ internal static class FooterPositioningRegression
     private sealed record WordReference(string SourceSha256, string WordPdfSha256, string WordPdfPath,
         double BaselineTolerancePt, WordCase[] Cases);
 
-    internal static async Task<int> RunAsync(string output, string sourceDocx, string wordReference)
+    internal static async Task<int> RunAsync(string output, string sourceDocx, string wordReference, string legacyBaseline)
     {
         Directory.CreateDirectory(output);
         var reference = JsonSerializer.Deserialize<WordReference>(File.ReadAllText(wordReference), Json)!;
         if (Hash(sourceDocx) != reference.SourceSha256 || Hash(reference.WordPdfPath) != reference.WordPdfSha256)
             throw new InvalidOperationException("The actual source or independently extracted Word PDF changed.");
+        using var legacy = JsonDocument.Parse(File.ReadAllText(legacyBaseline));
+        if (legacy.RootElement.GetProperty("SourceSha256").GetString() != reference.SourceSha256)
+            throw new InvalidOperationException("Legacy regression baseline uses another source.");
+        var legacyCases = legacy.RootElement.GetProperty("Cases").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("Id").GetString()!, item => item.GetProperty("Details"));
         var cases = new List<object>(); var failures = new List<string>();
         await HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ShellCaptureApp).Assembly).Dispatch(() =>
         {
@@ -41,13 +46,16 @@ internal static class FooterPositioningRegression
                         item.Page, item.Marker, item.Role, WordBaselinePt = item.BaselinePt,
                         ActualBaselinePt = Baseline(view, item.Page - 1, item.Marker),
                     }).ToArray();
-                    foreach (var item in observations.Where(item => item.Role == "ordinary"))
+                    foreach (var item in observations.Where(item => canonical && item.Role == "ordinary"))
                         Check(Math.Abs(item.ActualBaselinePt - item.WordBaselinePt) <= reference.BaselineTolerancePt,
                             $"ordinary Word footer {item.Page}/{item.Marker}: actual {item.ActualBaselinePt}, Word {item.WordBaselinePt}");
+                    if (!canonical)
+                        Check(JsonSerializer.Serialize(Capture(view), Json) == legacyCases["actual-source-default"].GetProperty("Paint").GetRawText(),
+                            "shipping default footer layout must match its actual pre-change baseline");
                     Check(roots.SequenceEqual(RootSnapshot(document)), "render must retain original source roots/paragraph identities");
                     return new { CanonicalRead = canonical, PageCount = view.PageCount, Observations = observations,
                         Paint = Capture(view), SourceStories = Stories(document).Select(Describe).ToArray(),
-                        Qualification = "Ordinary baseline checks only. Floating paint/out-of-flow anchoring is a separate unit; default mixed-story structure may already be absent in the imported model." };
+                        Qualification = "Word-baseline correction is canonical-only. Default output must remain unchanged; its Word differences and missing mixed-root structure remain unsupported. Floating anchoring is separate." };
                 });
 
             foreach (var canonical in new[] { false, true })
@@ -74,14 +82,18 @@ internal static class FooterPositioningRegression
                         var view = View(document); var stable = BodyAndHeaderSnapshot(view);
                         var before = Baseline(view, 0, "Footer Left");
                         var baselinePaint = Capture(view);
-                        CheckFlowBottom(view, story, 0);
+                        if (canonical) CheckFlowBottom(view, story, 0);
+                        else Check(JsonSerializer.Serialize(baselinePaint, Json) == legacyCases[id].GetProperty("BaselinePaint").GetRawText(),
+                            "legacy control must retain the shipped spacing/placement without source-role guesses");
                         Save(view, id, output);
                         document.Page.FooterDistancePt += 12;
                         Relayout(view);
                         var shifted = Baseline(view, 0, "Footer Left");
                         Check(Math.Abs(shifted - before + 12) < .001, "authored footer-distance delta must move baseline exactly, without a fitted offset");
                         Check(stable == BodyAndHeaderSnapshot(view), "footer-only distance must leave body/header/page-count geometry unchanged");
-                        CheckFlowBottom(view, story, 0);
+                        if (canonical) CheckFlowBottom(view, story, 0);
+                        else Check(JsonSerializer.Serialize(Capture(view), Json) == legacyCases[id].GetProperty("ShiftedPaint").GetRawText(),
+                            "legacy distance control must retain its previous actual layout");
                         Save(view, id + "-distance", output);
                         var after = JsonSerializer.Serialize(Capture(view), Json);
                         Relayout(view);
@@ -123,7 +135,7 @@ internal static class FooterPositioningRegression
             SourceSha256 = reference.SourceSha256, WordPdfSha256 = reference.WordPdfSha256, SourceUnchanged = unchanged,
             ReferenceTolerancePt = reference.BaselineTolerancePt, Application = Identity(typeof(DocumentView).Assembly),
             Harness = Identity(typeof(FooterPositioningRegression).Assembly), Cases = cases, Failures = failures,
-            Qualification = "No font or offset calibration. Word11.04pt/substitute11pt limits exact metrics. Default reader remains unchanged; missing legacy mixed-root structure cannot be reconstructed here. Floating-footer flow is not verified by this ordinary unit." };
+            Qualification = "Canonical-only measured footer anchoring; no font or offset calibration. Legacy/source-default render remains byte/pose compatible with the pre-change baseline; its unresolved Word differences are not relabeled green. No source-role inference or import activation. Floating-footer flow is separate." };
         File.WriteAllText(Path.Combine(output, "footer-positioning-regression.json"), JsonSerializer.Serialize(result, Json));
         foreach (var failure in failures) Console.Error.WriteLine(failure);
         Console.WriteLine($"Real Skia ordinary footer cases: {cases.Count}; failures: {failures.Count}");

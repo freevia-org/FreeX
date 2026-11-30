@@ -7807,6 +7807,9 @@ public sealed partial class DocumentView : Control
     {
         // Default fallback header/footer distance: Word default 0.5 in = 36 pt.
         const double DefaultHfDistancePt = 36.0;
+        // Flat legacy stories do not identify original root ownership. Preserve their shipped
+        // placement until source-aware eligibility/activation is available; never guess from text.
+        const double LegacyFooterStoryLeadingDip = 8.0;
         var diffOddEven = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(_doc);
 
         // Build a true page-to-section map from Avalonia's placed block positions.
@@ -7897,7 +7900,7 @@ public sealed partial class DocumentView : Control
                 var footerStartIndex = _headerFooterItems.Count;
                 var footerSurfaceStart = _headerFooterTableSurfaces.Count;
                 var footerBottomEdge = pageBottom - footerDistDip;
-                var footerEndY = EmitFooterFlow(footer!, footerBottomEdge, hfWidth, pageNumberText, _pageCount,
+                var footerEndY = EmitHfParagraphs(footer!, footerBottomEdge, hfWidth, pageNumberText, _pageCount,
                     paragraphIndex => HeaderFooterRenderTarget(pageSection.SectionIndex, footerSlot, paragraphIndex),
                     slots.FooterSlot,
                     pi + 1,
@@ -7905,7 +7908,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
-                var footerShift = -footerStoryHeight;
+                var footerShift = -(footerStoryHeight + (footer.HasOrderedBlocks ? 0 : LegacyFooterStoryLeadingDip));
                 ShiftHeaderFooterTableLayout(footerSurfaceStart, footerStartIndex, footerShift);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
                     _headerFooterItems[itemIndex].Y += footerShift;

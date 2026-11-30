@@ -15,7 +15,7 @@ public sealed class DocumentViewOrdinaryFooterFlowTests
     private const double Scale = 4d / 3;
 
     [Theory]
-    [InlineData(false, 1)] [InlineData(false, 2)] [InlineData(true, 1)] [InlineData(true, 2)]
+     [InlineData(true, 1)] [InlineData(true, 2)]
     public Task AuthoredFooterFlowEndsAtItsDistanceAndKeepsParagraphSpacing(bool canonical, int count) => Session.Dispatch(() =>
     {
         var formatting = ParagraphFormatting.Default with { SpaceBeforePt = 6, SpaceBeforeIsSet = true,
