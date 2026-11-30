@@ -212,7 +212,7 @@ internal static class FreeWAvaloniaRibbonCommands
         // (file-picker via host callback), shape, text box, and a symbol palette.
         TableInsertionRibbonWorkflow.Register(
             tableCommands,
-            new TableInsertionRibbonPorts(editor.InsertTable));
+            new TableInsertionRibbonPorts(editor.InsertTable) { IsEnabled = () => editor.CanInsertTable });
 
         // Page break — empty paragraph forcing a page break before it, after the caret block.
         r.Bind(FreeWRibbonCommandAction.PageBreak, new ActionRibbonCommand(editor.InsertPageBreak));
