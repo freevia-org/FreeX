@@ -33,12 +33,22 @@ public sealed class DocxFileAdapter : IDocumentFileAdapter, IPasswordProtectedDo
     }
 
     /// <summary>The plain <c>.docx</c> Word Document (default).</summary>
-    public DocxFileAdapter(HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy) : this(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false, headerFooterMode: headerFooterMode) { }
+    public DocxFileAdapter() : this(HeaderFooterImportMode.Legacy) { }
 
-    public static DocxFileAdapter Docx(HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy) => new(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false, headerFooterMode: headerFooterMode);
-    public static DocxFileAdapter Docm(HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy) => new(".docm", "Word Macro-Enabled Document", DocxWriteOptions.Docm, opensAsTemplate: false, headerFooterMode: headerFooterMode);
-    public static DocxFileAdapter Dotx(HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy) => new(".dotx", "Word Template", DocxWriteOptions.Dotx, opensAsTemplate: true, headerFooterMode: headerFooterMode);
-    public static DocxFileAdapter Dotm(HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy) => new(".dotm", "Word Macro-Enabled Template", DocxWriteOptions.Dotm, opensAsTemplate: true, headerFooterMode: headerFooterMode);
+    public DocxFileAdapter(HeaderFooterImportMode headerFooterMode) : this(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false, headerFooterMode: headerFooterMode) { }
+
+    public static DocxFileAdapter Docx() => Docx(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Docx(HeaderFooterImportMode headerFooterMode) => new(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false, headerFooterMode: headerFooterMode);
+    public static DocxFileAdapter Docm() => Docm(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Docm(HeaderFooterImportMode headerFooterMode) => new(".docm", "Word Macro-Enabled Document", DocxWriteOptions.Docm, opensAsTemplate: false, headerFooterMode: headerFooterMode);
+    public static DocxFileAdapter Dotx() => Dotx(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Dotx(HeaderFooterImportMode headerFooterMode) => new(".dotx", "Word Template", DocxWriteOptions.Dotx, opensAsTemplate: true, headerFooterMode: headerFooterMode);
+    public static DocxFileAdapter Dotm() => Dotm(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Dotm(HeaderFooterImportMode headerFooterMode) => new(".dotm", "Word Macro-Enabled Template", DocxWriteOptions.Dotm, opensAsTemplate: true, headerFooterMode: headerFooterMode);
 
     /// <summary>
     /// ISO/IEC 29500 Strict Open XML Document adapter.  Load auto-detects whether the supplied stream
@@ -47,7 +57,9 @@ public sealed class DocxFileAdapter : IDocumentFileAdapter, IPasswordProtectedDo
     /// package first (via the existing <see cref="DocxWriter"/> engine) then rewriting all namespace
     /// URIs to their Strict equivalents.
     /// </summary>
-    public static DocxFileAdapter Strict(HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy) =>
+    public static DocxFileAdapter Strict() => Strict(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Strict(HeaderFooterImportMode headerFooterMode) =>
         new(".docx", "Strict Open XML Document", DocxWriteOptions.Docx, opensAsTemplate: false, strictMode: true, headerFooterMode: headerFooterMode);
 
     public IReadOnlyList<FileFormatDescriptor> Formats =>

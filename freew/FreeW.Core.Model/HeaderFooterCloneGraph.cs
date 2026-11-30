@@ -5,6 +5,11 @@ internal static class HeaderFooterCloneGraph
 {
     internal static HeaderFooter Clone(HeaderFooter source, Func<Block, Block> cloneBlock)
     {
+        if (source.OriginalSource is { } original)
+        {
+            source.EnsurePreservedSourceProjectionUnchanged();
+            return HeaderFooter.FromPreservedSource(original.Duplicate());
+        }
         if (source.HasOrderedBlocks)
         {
             source.EnsureValidStructure();

@@ -3379,7 +3379,7 @@ public sealed partial class HeaderFooter
     /// root, including authored blank paragraphs. This is not a visible-ink test;
     /// <see cref="IsEmpty"/> and <see cref="HasContent"/> can both be true for a runless table.
     /// </summary>
-    public bool HasContent => HasOrderedBlocks ? OrderedBlocks!.Count > 0 : Table is not null || !IsEmpty;
+    public bool HasContent => OriginalSource is not null || (HasOrderedBlocks ? OrderedBlocks!.Count > 0 : Table is not null || !IsEmpty);
 
     public string PlainText => string.Join("\n", Paragraphs.Select(p => p.PlainText));
 }

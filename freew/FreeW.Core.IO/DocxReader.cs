@@ -1610,6 +1610,8 @@ public static partial class DocxReader
         var partRelationships = ReadPartRelationships(archive, partPath);
         var partHyperlinks = ReadPartHyperlinkRelationships(archive, partPath);
 
+        if (OptionsFor(document).HeaderFooterMode == HeaderFooterImportMode.SupportedOrderedOrPreserveSource)
+            return ReadSupportedOrPreservedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
         if (OptionsFor(document).PreserveOrderedHeaderFooterStories)
             return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
 

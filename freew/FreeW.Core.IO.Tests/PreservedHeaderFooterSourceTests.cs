@@ -38,6 +38,10 @@ public sealed partial class OrderedHeaderFooterDocxTests
         var sourceRoot = ReadEntry(input, "word/header1.xml");
 
         var document = PreservingAdapter().Load(input);
+        document.Header!.IsReadOnly.Should().BeTrue();
+        document.Header.HasContent.Should().BeTrue();
+        document.Header.Paragraphs.Should().BeEmpty("source-only preservation supplies no editable/display projection");
+        document.Header.OriginalSource!.PartName.Should().Be("/word/header1.xml");
         document.Preserved.Parts.Should().Contain(part => part.PartName == "/word/header1.xml");
         document.Blocks.Add(new Paragraph("body edit"));
         using var output = new MemoryStream();
@@ -81,6 +85,107 @@ public sealed partial class OrderedHeaderFooterDocxTests
         read.Should().Throw<OrderedHeaderFooterUnsupportedException>();
     }
 
+    [Theory]
+    [InlineData("paragraph")]
+    [InlineData("table")]
+    [InlineData("graph")]
+    public void PreservingProfile_UnawareProjectionOrSourceGraphEditsFailBeforeAnyTargetOperation(string change)
+    {
+        using var input = SourcePackage(OpaqueContent(), SourceGraph());
+        var document = PreservingAdapter().Load(input);
+        if (change == "paragraph") document.Header!.Paragraphs.Add(new Paragraph("source"));
+        else if (change == "table") document.Header!.Table = Table.Create(1, 1);
+        else document.Preserved.Parts.Single(part => part.PartName == "/word/media/source.png").Bytes[0] ^= 1;
+        using var target = new OperationTrackingStream();
+
+        var save = () => PreservingAdapter().Save(document, target);
+
+        save.Should().Throw<HeaderFooterIntegrityException>();
+        target.Operations.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("privacy")]
+    [InlineData("numbering")]
+    [InlineData("comments")]
+    [InlineData("macro")]
+    public void PreservingProfile_UnsupportedPolicyTransformsFailBeforeDestinationAccess(string policy)
+    {
+        var content = OpaqueContent();
+        if (policy == "numbering") content = OpaqueContent().Replace("<w:p>", "<w:p><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr>", StringComparison.Ordinal);
+        if (policy == "comments") content += "<w:p><w:commentRangeStart w:id=\"1\"/><w:commentRangeEnd w:id=\"1\"/></w:p>";
+        var graph = SourceGraph();
+        if (policy == "macro")
+        {
+            graph["word/_rels/header1.xml.rels"] = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(graph["word/_rels/header1.xml.rels"])
+                .Replace("</Relationships>", "<Relationship Id=\"macro\" Type=\"http://schemas.microsoft.com/office/2006/relationships/vbaProject\" Target=\"vbaProject.bin\"/></Relationships>", StringComparison.Ordinal));
+            graph["word/vbaProject.bin"] = [9, 8, 7];
+        }
+        using var input = SourcePackage(content, graph);
+        var document = PreservingAdapter().Load(input);
+        document.RemovePersonalInformation = policy == "privacy";
+        using var target = new OperationTrackingStream();
+
+        var save = () => PreservingAdapter().Save(document, target);
+
+        save.Should().Throw<NotSupportedException>();
+        target.Operations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PreservingProfile_CloneKeepsImmutableSnapshotAndIndependentGraphBytes()
+    {
+        using var input = SourcePackage(OpaqueContent(), SourceGraph());
+        var document = PreservingAdapter().Load(input);
+        var clone = new TextDocument();
+        DocumentModelCloner.CopyShellBase(document, clone);
+        clone.Preserved.CopyFrom(document.Preserved);
+        clone.Blocks.AddRange(DocumentModelCloner.CloneBlocks(document, RevisionClonePolicy.Preserve));
+        clone.Header = DocumentModelCloner.CloneHeaderFooter(document.Header, RevisionClonePolicy.Preserve);
+
+        clone.Header!.OriginalSource.Should().NotBeSameAs(document.Header!.OriginalSource);
+        clone.Header.IsReadOnly.Should().BeTrue();
+        clone.Preserved.Parts[0].Bytes.Should().NotBeSameAs(document.Preserved.Parts[0].Bytes);
+        using var output = new MemoryStream();
+        PreservingAdapter().Save(clone, output);
+        clone.Preserved.Parts.Single(part => part.PartName == "/word/media/source.png").Bytes[0] ^= 1;
+        using var sourceOutput = new MemoryStream();
+        PreservingAdapter().Save(document, sourceOutput);
+        ReadEntry(sourceOutput, "word/header1.xml").Should().Equal(ReadEntry(output, "word/header1.xml"));
+    }
+
+    [Fact]
+    public void PreservingProfile_StrictNamespaceInputRemainsCoherentThroughStrictSave()
+    {
+        using var input = SourcePackage(OpaqueContent(), SourceGraph(), strict: true);
+        var adapter = DocxFileAdapter.Strict(HeaderFooterImportMode.SupportedOrderedOrPreserveSource);
+        var document = adapter.Load(input);
+        using var output = new MemoryStream();
+
+        adapter.Save(document, output);
+
+        XDocument.Parse(Encoding.UTF8.GetString(ReadEntry(output, "word/header1.xml"))).Root!.Name.NamespaceName
+            .Should().Be("http://purl.oclc.org/ooxml/wordprocessingml/main");
+        output.Position = 0;
+        adapter.Load(output).Header!.IsReadOnly.Should().BeTrue();
+    }
+
+    [Fact]
+    public void PreservingProfile_UnrelatedMacroPartsStillFollowTheNativeTargetDropPolicy()
+    {
+        var graph = SourceGraph(); graph["word/vbaProject.bin"] = [9, 8, 7];
+        using var input = SourcePackage(OpaqueContent(), graph);
+        var document = PreservingAdapter().Load(input);
+        using var output = new MemoryStream();
+
+        PreservingAdapter().Save(document, output);
+
+        output.Position = 0;
+        using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+        zip.GetEntry("word/vbaProject.bin").Should().BeNull();
+        zip.GetEntry("word/header1.xml").Should().NotBeNull();
+    }
+
     private static Dictionary<string, byte[]> SourceGraph() => new()
     {
         ["word/_rels/header1.xml.rels"] = Encoding.UTF8.GetBytes(
@@ -88,7 +193,7 @@ public sealed partial class OrderedHeaderFooterDocxTests
             + "<Relationship Id=\"sourceImage\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/source.png\"/>"
             + "<Relationship Id=\"sourceLink\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"https://example.invalid/source\" TargetMode=\"External\"/>"
             + "</Relationships>"),
-        ["word/media/source.png"] = [1, 2, 3, 4],
+        ["word/media/source.png"] = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg=="),
     };
 
     private static byte[] ReadEntry(MemoryStream package, string name)

@@ -10,24 +10,43 @@ public static partial class DocxWriter
     /// Validate every owned slot, including inactive/unreferenced slots and shared identities, before
     /// touching a destination. No list rebuilding, demotion, collection or serialization precedes this.
     /// </summary>
-    private static void ValidateOrderedHeaderFooterStories(TextDocument document)
+    private static void ValidateOrderedHeaderFooterStories(TextDocument document, DocxWriteOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var visited = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
-        ValidateSlots(document.FinalSectionHeadersFooters);
+        ValidateSlots(document.FinalSectionHeadersFooters, document.Page);
         foreach (var block in document.Blocks)
-            if (block is Paragraph { SectionBreak: { } section }) ValidateSlots(section.HeadersFooters);
+            if (block is Paragraph { SectionBreak: { } section }) ValidateSlots(section.HeadersFooters, section.Page);
         ValidateStructuralTableControlContexts(document);
 
-        void ValidateSlots(SectionHeadersFooters slots)
+        void ValidateSlots(SectionHeadersFooters slots, PageSettings page)
         {
             HeaderFooter?[] stories = [slots.Header, slots.Footer, slots.EvenHeader, slots.EvenFooter, slots.FirstHeader, slots.FirstFooter];
-            foreach (var story in stories)
+            for (var index = 0; index < stories.Length; index++)
+            {
+                var story = stories[index];
+                if (story?.OriginalSource is { } source)
+                {
+                    story.EnsurePreservedSourceProjectionUnchanged();
+                    if (source.IsHeader != (index % 2 == 0))
+                        throw new NotSupportedException("A preserved header/footer cannot be assigned to the opposite story kind.");
+                    if (source.Constraints != HeaderFooterSourceConstraints.None)
+                        throw new NotSupportedException("This preserved header/footer requires an unsupported numbering, comment, or generated-part transformation.");
+                    if (document.RemovePersonalInformation)
+                        throw new NotSupportedException("Personal-information removal for preserved-only header/footer XML is not implemented.");
+                    if (source.IsHeader && ResolveWordVisibleWatermark(page) is not null)
+                        throw new NotSupportedException("A watermark cannot be overlaid onto a preserved-only header.");
+                    if (!(options ?? DocxWriteOptions.Docx).IncludeMacroParts && source.PartNames.Any(DocxWriteOptions.IsMacroPart))
+                        throw new NotSupportedException("The target would remove a macro part referenced by a preserved-only header/footer.");
+                    if (!source.MatchesParts(document.Preserved.Parts))
+                        throw new HeaderFooterIntegrityException("PreservedSourceGraphChanged", "The original header/footer package graph was changed or removed.");
+                }
                 if (story is { HasOrderedBlocks: true } && visited.Add(story))
                 {
                     story.EnsureValidStructure();
                     ValidateOrderedHeaderFooterSerialization(story);
                 }
+            }
         }
     }
 

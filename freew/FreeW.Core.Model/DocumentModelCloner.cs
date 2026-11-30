@@ -558,9 +558,9 @@ public static class DocumentModelCloner
         if (source is null)
             return null;
 
-        if (source.HasOrderedBlocks && context.OrderedStories.TryGetValue(source, out var existing)) return existing;
+        if ((source.HasOrderedBlocks || source.IsReadOnly) && context.OrderedStories.TryGetValue(source, out var existing)) return existing;
         var clone = HeaderFooterCloneGraph.Clone(source, block => CloneBlockCore(block, context));
-        if (source.HasOrderedBlocks) context.OrderedStories.Add(source, clone);
+        if (source.HasOrderedBlocks || source.IsReadOnly) context.OrderedStories.Add(source, clone);
         return clone;
     }
 }
