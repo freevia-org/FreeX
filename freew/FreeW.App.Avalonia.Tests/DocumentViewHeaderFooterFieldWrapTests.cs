@@ -22,7 +22,13 @@ public sealed class DocumentViewHeaderFooterFieldWrapTests
         var field = Run.NumPagesField(cached, Format);
         var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with { SpaceAfterPt = 0 },
             Runs = { new Run(prefix, Format), field } };
-        var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = 34;
+        double Width(string text) => new global::Avalonia.Media.FormattedText(text,
+            System.Globalization.CultureInfo.InvariantCulture, global::Avalonia.Media.FlowDirection.LeftToRight,
+            new global::Avalonia.Media.Typeface(DocumentFontFamilyResolver.Resolve("Calibri")),
+            11 * 4d / 3, global::Avalonia.Media.Brushes.Black).WidthIncludingTrailingWhitespace;
+        var authoredWidthDip = (Width(prefix) + Width(prefix + "1")) / 2;
+        var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = authoredWidthDip * 3 / 4;
+        table.ColumnWidthsPt.Add(table.PreferredWidthPt.Value);
         table.DefaultCellMargins = new(0, 0, 0, 0); table.Formatting = table.Formatting with { Borders = false };
         table.Rows[0].Cells[0].WrapText = wrap; table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
         var story = HeaderFooter.FromOrderedBlocks([table]);
