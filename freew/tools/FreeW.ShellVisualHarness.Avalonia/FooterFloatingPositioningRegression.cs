@@ -7,15 +7,34 @@ using FreeW.Core.Model;
 internal static partial class FooterPositioningRegression
 {
     // This is a separate floating-flow proof. The ordinary-footer receipt remains immutable.
-    internal static async Task<int> RunFloatingAsync(string output, string sourceDocx, string wordReference)
+    internal static async Task<int> RunFloatingAsync(string output, string sourceDocx, string wordReference, string legacyBaseline)
     {
         Directory.CreateDirectory(output);
         var reference = JsonSerializer.Deserialize<WordReference>(File.ReadAllText(wordReference), Json)!;
         if (Hash(sourceDocx) != reference.SourceSha256 || Hash(reference.WordPdfPath) != reference.WordPdfSha256)
             throw new InvalidOperationException("Actual source or Word reference changed.");
+        using var legacy = JsonDocument.Parse(File.ReadAllText(legacyBaseline));
+        if (legacy.RootElement.GetProperty("SourceSha256").GetString() != reference.SourceSha256)
+            throw new InvalidOperationException("Legacy guard belongs to another source.");
         var cases = new List<object>(); var failures = new List<string>();
         await HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ShellCaptureApp).Assembly).Dispatch(() =>
         {
+            Scenario("actual-source-default-unchanged-footer", () =>
+            {
+                var document = Read(sourceDocx, false); var roots = RootSnapshot(document);
+                var view = View(document); Save(view, "actual-source-default", output);
+                var paint = JsonSerializer.SerializeToElement(Capture(view), Json);
+                var before = legacy.RootElement.GetProperty("Cases").EnumerateArray()
+                    .Single(item => item.GetProperty("Id").GetString() == "actual-source-default")
+                    .GetProperty("Details").GetProperty("Paint");
+                Check(JsonSerializer.Serialize(paint.GetProperty("Items"), Json) == JsonSerializer.Serialize(before.GetProperty("Items"), Json),
+                    "default-import native footer geometry must retain the original pre-change pose");
+                Check(FloatingStatus(view).Length == 0, "legacy default must not be reported as positioned canonical float");
+                Check(roots.SequenceEqual(RootSnapshot(document)), "legacy render retains authored root identities");
+                return new { FooterPaint = paint.GetProperty("Items"), Status = FloatingStatus(view),
+                    Qualification = "Exact footer pose guard. Full PDF bytes can differ after independent Root body/PDF changes; Unit1 exact42 retains its byte-identical proof." };
+            });
+
             Scenario("actual-source-canonical", () =>
             {
                 var document = Read(sourceDocx, true); var roots = RootSnapshot(document);
@@ -36,7 +55,7 @@ internal static partial class FooterPositioningRegression
                 var (document, table, anchor, _) = Control(true, false);
                 var story = document.Footer!; var view = View(document);
                 var page = story.Paragraphs.Single(paragraph => paragraph.PlainText.StartsWith("Page ", StringComparison.Ordinal));
-                var sourceRuns = page.Runs.ToArray(); var rootIds = RootSnapshot(document);
+                var sourceRuns = page.Runs.ToArray(); var rootIds = RootSnapshot(document); var sourceText = page.PlainText;
                 var observations = new List<object>();
                 foreach (var paragraph in new[] { anchor, page })
                 {
@@ -50,10 +69,11 @@ internal static partial class FooterPositioningRegression
                         .Invoke(view, [new Point(caret.X + .001, caret.Y + caret.Height / 2), false])!;
                     Check(hit && view.HeaderFooterCaretInfo is { } info && info.ParaIdx == index && info.Offset == 1,
                         "actual source text/cell owners must hit at their shifted native caret");
-                    observations.Add(new { ParagraphIndex = index, Caret = caret, Hit = hit, view.HeaderFooterCaretInfo });
+                    observations.Add(new { ParagraphIndex = index, Caret = caret, Hit = hit,
+                        ResolvedParagraphIndex = view.HeaderFooterCaretInfo?.ParaIdx, ResolvedOffset = view.HeaderFooterCaretInfo?.Offset });
                 }
                 view.ExitHeaderFooterCaret(); Save(view, "source-native-caret-owners", output);
-                Check(rootIds.SequenceEqual(RootSnapshot(document)) && sourceRuns.SequenceEqual(page.Runs), "PAGE field cache, runs and root owners must remain source-owned");
+                Check(rootIds.SequenceEqual(RootSnapshot(document)) && sourceRuns.SequenceEqual(page.Runs) && page.PlainText == sourceText, "PAGE field cache, runs and root owners must remain source-owned");
                 return new { Observations = observations, table.FloatingPosition, Status = FloatingStatus(view), Paint = Capture(view) };
             });
 
