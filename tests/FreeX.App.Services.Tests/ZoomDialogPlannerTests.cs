@@ -9,7 +9,8 @@ public sealed class ZoomDialogPlannerTests
     [Fact]
     public void Presets_ExposeExcelZoomDialogChoicesInDisplayOrder()
     {
-        ZoomDialogPlanner.Presets.Should().Equal(400, 200, 100, 75, 50, 25);
+        ZoomDialogPlanner.Presets.Should().Equal(200, 100, 75, 50, 25);
+        ZoomDialogPlanner.IsPreset(400).Should().BeFalse();
     }
 
     [Fact]
@@ -34,6 +35,15 @@ public sealed class ZoomDialogPlannerTests
         ZoomDialogPlanner.TryCreateResult("125%", out var result, out var error).Should().BeTrue();
 
         result.Should().Be(new ZoomDialogSelection(125));
+        error.Should().BeNull();
+    }
+
+    [Fact]
+    public void TryCreateResult_Accepts400PercentAsCustomZoom()
+    {
+        ZoomDialogPlanner.TryCreateResult("400", out var result, out var error).Should().BeTrue();
+
+        result.Should().Be(new ZoomDialogSelection(400));
         error.Should().BeNull();
     }
 
