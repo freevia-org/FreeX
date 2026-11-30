@@ -1,0 +1,94 @@
+using Avalonia;
+using Avalonia.Headless;
+using Free.Shared.Pdf;
+using FreeW.App.Avalonia.Editing;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Tests;
+
+public sealed class DocumentViewPdfRunPositionTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
+    private const double DipPerPoint = 4.0 / 3;
+
+    [Fact]
+    public Task TextInSeparateColumnsKeepsBothHorizontalOrigins() => Session.Dispatch(() =>
+    {
+        var document = Document();
+        document.Page.ColumnCount = 2;
+        document.Page.ColumnSpacingPt = 36;
+        document.Blocks.Add(new Paragraph("Left"));
+        document.Blocks.Add(DocumentOps.CreateColumnBreak());
+        document.Blocks.Add(new Paragraph("Right"));
+        var view = Layout(document);
+        var left = view.GetPlacedForBlock(0).First();
+        var right = view.GetPlacedForBlock(2).First();
+        right.Y.Should().BeApproximately(left.Y, 0.001);
+        right.X.Should().BeGreaterThan(left.X + 100);
+
+        var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
+        AssertOrigin(text, "Left", left.X, view, document);
+        AssertOrigin(text, "Right", right.X, view, document);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task TextInSeparateTableCellsKeepsBothHorizontalOrigins() => Session.Dispatch(() =>
+    {
+        var document = Document();
+        var table = Table.Create(1, 2);
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("Left"));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("Right"));
+        document.Blocks.Add(table);
+        var view = Layout(document);
+        var glyphs = view.GetPlacedForBlock(0);
+        var left = glyphs.First(g => g.Ch == 'L');
+        var right = glyphs.First(g => g.Ch == 'R');
+        right.Y.Should().BeApproximately(left.Y, 0.001);
+        right.X.Should().BeGreaterThan(left.X + 100);
+
+        var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
+        AssertOrigin(text, "Left", left.X, view, document);
+        AssertOrigin(text, "Right", right.X, view, document);
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1.5)]
+    [InlineData(-1.5)]
+    public Task ContiguousTextRetainsOneRunIncludingItsAuthoredTracking(double spacingPt) => Session.Dispatch(() =>
+    {
+        var document = Document();
+        document.DefaultRun = document.DefaultRun with { CharacterSpacingPt = spacingPt };
+        document.Blocks.Add(new Paragraph("Alpha beta"));
+        var view = Layout(document);
+        var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
+        AssertOrigin(text, "Alpha beta", view.GetPlacedForBlock(0).First().X, view, document);
+        text.Should().ContainSingle();
+    }, CancellationToken.None);
+
+    private static void AssertOrigin(PdfText[] text, string expected, double glyphX,
+        DocumentView view, TextDocument document)
+    {
+        var op = text.Should().ContainSingle(t => t.Text == expected).Which;
+        var expectedX = (glyphX - view.LayoutColumnBand(0).Left) / DipPerPoint + document.Page.MarginLeftPt;
+        op.X.Should().BeApproximately(expectedX, 0.001,
+            "export must retain the live glyph origin even when another region shares its baseline");
+    }
+
+    private static TextDocument Document()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Clear();
+        document.DefaultRun = document.DefaultRun with { FontFamily = "Arial", FontSizePt = 11 };
+        return document;
+    }
+
+    private static DocumentView Layout(TextDocument document)
+    {
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        view.Measure(new Size(816, 4000));
+        return view;
+    }
+}
