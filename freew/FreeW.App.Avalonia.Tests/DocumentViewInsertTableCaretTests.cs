@@ -125,6 +125,49 @@ public sealed class DocumentViewInsertTableCaretTests
         Assert.Equal(3, observations[0].Blocks);
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData("header")]
+    [InlineData("footer")]
+    [InlineData("header-cell")]
+    [InlineData("footer-cell")]
+    [InlineData("shape")]
+    public Task InsertTable_UnsupportedStoryDoesNotMutateBodyOwnerOrHistory(string story) =>
+        Session.Dispatch(() =>
+        {
+            using var host = new Host(story: story);
+            var blocks = host.View.Document.Blocks.ToArray();
+            var sourceText = host.View.Document.PlainText;
+            var header = host.View.Document.Header;
+            var footer = host.View.Document.Footer;
+            var headerText = header?.PlainText;
+            var footerText = footer?.PlainText;
+            var headerCaret = host.View.HeaderFooterCaretInfo;
+            var shapeCaret = host.View.ShapeTextCaretInfo;
+            var bodyCaret = host.View.CaretPositionForTest;
+            var changed = 0;
+            var caretMoved = 0;
+            host.View.DocumentChanged += () => changed++;
+            host.View.CaretMoved += () => caretMoved++;
+
+            host.View.InsertTable(2, 2);
+            Pump();
+
+            Assert.Equal(blocks, host.View.Document.Blocks);
+            Assert.Equal(sourceText, host.View.Document.PlainText);
+            Assert.Same(header, host.View.Document.Header);
+            Assert.Same(footer, host.View.Document.Footer);
+            Assert.Equal(headerText, header?.PlainText);
+            Assert.Equal(footerText, footer?.PlainText);
+            Assert.Equal(headerCaret, host.View.HeaderFooterCaretInfo);
+            Assert.Equal(shapeCaret, host.View.ShapeTextCaretInfo);
+            Assert.Equal(bodyCaret, host.View.CaretPositionForTest);
+            Assert.Null(host.View.CellCaretInfo);
+            Assert.False(host.View.CanUndo);
+            Assert.False(host.View.CanRedo);
+            Assert.Equal(0, changed);
+            Assert.Equal(0, caretMoved);
+        }, CancellationToken.None);
+
     private sealed class Host : IDisposable
     {
         public Window Window { get; }
@@ -134,7 +177,7 @@ public sealed class DocumentViewInsertTableCaretTests
         private readonly Run _sourceRun;
         private readonly RunFormatting _sourceFormatting;
 
-        public Host(bool locked = false)
+        public Host(bool locked = false, string story = "body")
         {
             _sourceRun = _before.Runs[0];
             _sourceRun.Formatting = _sourceRun.Formatting with { Bold = true };
@@ -144,12 +187,48 @@ public sealed class DocumentViewInsertTableCaretTests
             document.Blocks.Add(_before);
             document.Blocks.Add(_after);
             document.MarkedAsFinal = locked;
+            if (story.StartsWith("header", StringComparison.Ordinal) || story.StartsWith("footer", StringComparison.Ordinal))
+            {
+                HeaderFooter headerFooter;
+                if (story.EndsWith("-cell", StringComparison.Ordinal))
+                {
+                    var table = Table.Create(1, 1);
+                    table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("cell"));
+                    headerFooter = HeaderFooter.FromOrderedBlocks([table]);
+                    Assert.Same(table.Rows[0].Cells[0].Paragraphs[0], Assert.Single(headerFooter.Paragraphs));
+                }
+                else
+                    headerFooter = new HeaderFooter("story");
+                if (story.StartsWith("footer", StringComparison.Ordinal))
+                    document.FinalSectionHeadersFooters.Footer = headerFooter;
+                else
+                    document.FinalSectionHeadersFooters.Header = headerFooter;
+            }
+            else if (story == "shape")
+            {
+                var shape = new Shape(ShapeKind.TextBox, 144, 108, "#FFFFFF")
+                { Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront } };
+                shape.TextParagraphs.Add(new Paragraph("shape"));
+                _before.Runs.Add(new Run(shape.PlainText) { Shape = shape });
+            }
             View.LoadDocument(document);
             Window = new Window { Width = 900, Height = 650, Content = View };
             Window.Show();
             Pump();
             Assert.True(View.Focus());
             View.MoveCaretToBlockForTest(0, 3);
+            if (story.StartsWith("header", StringComparison.Ordinal) || story.StartsWith("footer", StringComparison.Ordinal))
+            {
+                View.PlaceCaretInHeaderFooter(story.StartsWith("footer", StringComparison.Ordinal), 0, 2);
+                Assert.True(View.IsHeaderFooterCaretActive);
+                Assert.NotNull(View.HeaderFooterCaretInfo);
+            }
+            else if (story == "shape")
+            {
+                View.SelectFloating(0, 1);
+                Assert.True(View.EnterSelectedShapeTextEditing());
+                Assert.NotNull(View.ShapeTextCaretInfo);
+            }
         }
 
         public Table AssertBodyAndTable(int rows, int columns)
