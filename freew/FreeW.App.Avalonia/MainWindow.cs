@@ -319,7 +319,7 @@ public sealed partial class MainWindow : Window
             new FreeWDocumentFileCommandPorts(
                 LoadNewDocumentAsync: () =>
                 {
-                    LoadDocumentContent(TextDocument.CreateEmpty());
+                    LoadDocumentContent(FreeW.App.Presentation.Documents.FreeWNewBlankDocumentFactory.Create());
                     return Task.CompletedTask;
                 },
                 PickOpenPathAsync: PromptOpenPathAsync,
@@ -493,7 +493,7 @@ public sealed partial class MainWindow : Window
         _startupOpenFailed = startupDocument is null && startupArguments.Count > 0;
         _startupOpenFailurePath = startupArguments.Count > 0 ? startupArguments[0] : null;
         if (startupDocument is null)
-            LoadDocumentAsSaved(TextDocument.CreateEmpty(), path: null);
+            LoadDocumentAsSaved(FreeW.App.Presentation.Documents.FreeWNewBlankDocumentFactory.Create(), path: null);
         else
             ApplyOpenResult(startupDocument);
         AddHandler(
