@@ -26,8 +26,12 @@ public sealed class BodyTabWrappingTests
             else paragraph.Runs.Add(new Run("Reflow Case 1\t" + tail, RunFormatting.Default));
             var view = Layout(paragraph);
             var placed = view.GetPlacedForBlock(0).ToArray();
+            var loaded = (Paragraph)view.Document.Blocks[0];
+            FreeW.App.Presentation.DocumentView.DocumentParagraphFormattingResolver.Resolve(view.Document, loaded)
+                .TabStops.Should().Equal(paragraph.Formatting.TabStops);
+            var trace = string.Join(",", placed.Select(glyph => $"{glyph.Ch}({glyph.X:R},{glyph.W:R},{glyph.Y:R})"));
             placed.Select(glyph => glyph.Y).Distinct().Should().ContainSingle(
-                "a fitting aligned tab segment must not wrap before the placement pass aligns it");
+                "a fitting aligned tab segment must not wrap before placement: {0}", trace);
             var after = placed.SkipWhile(glyph => glyph.Ch != '\t').Skip(1).ToArray();
             after.Should().HaveCount(tail.Length);
             var origin = placed[0].X;
@@ -39,7 +43,7 @@ public sealed class BodyTabWrappingTests
                 TabStopAlignment.Decimal => after.Single(glyph => glyph.Ch == '.').X,
                 _ => after[0].X,
             };
-            actual.Should().BeApproximately(target, 0.01);
+            actual.Should().BeApproximately(target, 0.01, "native glyphs: {0}", trace);
             (after[^1].X + after[^1].W).Should().BeLessThanOrEqualTo(origin + 264 * 4d / 3 + 0.01);
             paragraph.PlainText.Should().Be("Reflow Case 1\t" + tail);
         })).Should().BeTrue();
