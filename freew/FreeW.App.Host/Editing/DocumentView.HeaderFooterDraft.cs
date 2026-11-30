@@ -124,7 +124,7 @@ public sealed partial class DocumentView
             if (pointer.CompareTo(inline.ElementEnd) >= 0)
             {
                 var source = new ModelParagraph();
-                ReadInline(source, inline, hyperlinkUrl: null, hyperlinkAnchor: null);
+                ReadInline(source, inline, hyperlinkUrl: null, hyperlinkAnchor: null, preserveFieldCaches: true);
                 offset += source.PlainText.Length;
                 continue;
             }
@@ -141,7 +141,7 @@ public sealed partial class DocumentView
                     if (pointer.CompareTo(run.ContentStart) <= 0) return true;
                     if (pointer.CompareTo(run.ContentEnd) < 0) return false;
                     var source = new ModelParagraph();
-                    ReadInline(source, run, hyperlinkUrl: null, hyperlinkAnchor: null);
+                    ReadInline(source, run, hyperlinkUrl: null, hyperlinkAnchor: null, preserveFieldCaches: true);
                     offset += source.PlainText.Length;
                 }
                 else offset += new TextRange(run.ContentStart, pointer).Text.Length;
@@ -151,7 +151,7 @@ public sealed partial class DocumentView
             if (pointer.CompareTo(inline.ContentStart) <= 0) return true;
             if (pointer.CompareTo(inline.ContentEnd) < 0) return false;
             var atomic = new ModelParagraph();
-            ReadInline(atomic, inline, hyperlinkUrl: null, hyperlinkAnchor: null);
+            ReadInline(atomic, inline, hyperlinkUrl: null, hyperlinkAnchor: null, preserveFieldCaches: true);
             offset += atomic.PlainText.Length;
             return true;
         }
