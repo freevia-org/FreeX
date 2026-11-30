@@ -86,6 +86,17 @@ public static partial class DocxWriter
     {
         ValidateOrderedHeaderFooterStories(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
+        if (PreservedHeaderFooterSources(document).Any())
+        {
+            // Opaque closures require the complete effective package policy to be validated. Buffer only
+            // this opt-in case so a late refusal cannot truncate an existing destination path.
+            using var buffer = new MemoryStream();
+            Write(document, buffer);
+            buffer.Position = 0;
+            using var destination = File.Create(path);
+            buffer.CopyTo(destination);
+            return;
+        }
         using var stream = File.Create(path);
         Write(document, stream);
     }
@@ -318,6 +329,8 @@ public static partial class DocxWriter
         var hasExtendedProps = preservedParts.Any(p => p.PartName == OpcPackageProperties.ExtendedPropertiesPartName);
 
         var stylesDocument = BuildStyles(document, preservedNumbering);
+        var contentTypesDocument = BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, charts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType);
+        ValidatePreservedHeaderFooterPackagePlan(document, preservedParts, contentTypesDocument);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
         void WritePersonalInformationPart(string entryPath, XDocument content)
         {
@@ -337,7 +350,7 @@ public static partial class DocxWriter
             }
         }
 
-        WritePart(archive, "[Content_Types].xml", BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, charts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType));
+        WritePart(archive, "[Content_Types].xml", contentTypesDocument);
         WritePart(archive, "_rels/.rels", BuildPackageRels(hasCustomProps, hasExtendedProps, preservedParts));
         WritePersonalInformationPart(
             OpcPackageProperties.CorePropertiesZipEntry,

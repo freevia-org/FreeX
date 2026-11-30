@@ -17,6 +17,10 @@ has **no editable or display projection**. This is not a legacy rendering fallba
 opaque stories visible in the editor. A future host activation needs shared edit guards and a truthful
 display policy before changing any default.
 
+For direct path saves with opaque stories, the complete compressed package is buffered in memory
+before opening the destination, so a late policy refusal cannot truncate an existing file. Ordinary
+documents retain their existing streaming path. This extra output buffer is limited to the opt-in case.
+
 Native save retains the original root, local relationship IDs and reachable payload bytes. Its part
 allocator reserves preserved names and keeps inactive first/even slots. Clone operations copy the
 source snapshot and the document's existing preserved-part copy mechanism separates mutable bytes.

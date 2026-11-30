@@ -238,6 +238,95 @@ public sealed partial class OrderedHeaderFooterDocxTests
         target.Operations.Should().BeEmpty();
     }
 
+    [Fact]
+    public void PreservingProfile_SourcePolicyRefusalCannotTruncateAnExistingPath()
+    {
+        using var input = SourcePackage(OpaqueContent(), SourceGraph());
+        var document = PreservingAdapter().Load(input);
+        document.Header!.Paragraphs.Add(new Paragraph("source"));
+        var directory = Path.Combine(Path.GetTempPath(), "freew-source-path-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "existing.docx");
+            File.WriteAllBytes(path, [1, 2, 3, 4]);
+            var save = () => DocxWriter.Write(document, path);
+            save.Should().Throw<HeaderFooterIntegrityException>();
+            File.ReadAllBytes(path).Should().Equal(1, 2, 3, 4);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("Header", "header", "default")]
+    [InlineData("Footer", "footer", "default")]
+    [InlineData("EvenHeader", "header", "even")]
+    [InlineData("EvenFooter", "footer", "even")]
+    [InlineData("FirstHeader", "header", "first")]
+    [InlineData("FirstFooter", "footer", "first")]
+    public void PreservingProfile_EverySourceSlotSurvivesEvenWhenItsPageFlagIsInactive(string slot, string kind, string type)
+    {
+        var graph = SourceGraph();
+        using var baseline = SourcePackage(OpaqueContent());
+        graph["[Content_Types].xml"] = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(ReadEntry(baseline, "[Content_Types].xml"))
+            .Replace("wordprocessingml.header+xml", "wordprocessingml." + kind + "+xml", StringComparison.Ordinal));
+        graph["word/header1.xml"] = Encoding.UTF8.GetBytes("<w:" + (kind == "header" ? "hdr" : "ftr") + " xmlns:w=\"" + W + "\">"
+            + OpaqueContent() + "</w:" + (kind == "header" ? "hdr" : "ftr") + ">");
+        graph["word/_rels/document.xml.rels"] = Encoding.UTF8.GetBytes(
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"header\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+            + kind + "\" Target=\"header1.xml\"/></Relationships>");
+        graph["word/document.xml"] = Encoding.UTF8.GetBytes("<w:document xmlns:w=\"" + W + "\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>"
+            + P("body") + "<w:sectPr><w:" + kind + "Reference w:type=\"" + type + "\" r:id=\"header\"/></w:sectPr></w:body></w:document>");
+        using var input = SourcePackage(OpaqueContent(), graph);
+        var document = PreservingAdapter().Load(input);
+        SourceSlot(document, slot)!.OriginalSource.Should().NotBeNull();
+        document.Page.DifferentFirstPage.Should().BeFalse();
+        document.Page.DifferentOddEvenPages.Should().BeFalse();
+        using var output = new MemoryStream();
+
+        PreservingAdapter().Save(document, output);
+
+        ReadEntry(output, "word/header1.xml").Should().Equal(graph["word/header1.xml"]);
+        output.Position = 0;
+        SourceSlot(PreservingAdapter().Load(output), slot)!.OriginalSource.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void PreservingProfile_NestedPartDirectoriesAndReachableCycleKeepTheirOriginalPaths()
+    {
+        var graph = SourceGraph();
+        using var baseline = SourcePackage(OpaqueContent());
+        graph["[Content_Types].xml"] = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(ReadEntry(baseline, "[Content_Types].xml"))
+            .Replace("/word/header1.xml", "/word/stories/source.xml", StringComparison.Ordinal));
+        graph["word/_rels/document.xml.rels"] = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(ReadEntry(baseline, "word/_rels/document.xml.rels"))
+            .Replace("header1.xml", "stories/source.xml", StringComparison.Ordinal));
+        graph["word/stories/source.xml"] = ReadEntry(baseline, "word/header1.xml");
+        graph["word/stories/_rels/source.xml.rels"] = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(graph["word/_rels/header1.xml.rels"])
+            .Replace("media/source.png", "../media/source.png", StringComparison.Ordinal));
+        graph.Remove("word/_rels/header1.xml.rels");
+        graph["word/media/_rels/source.png.rels"] = Encoding.UTF8.GetBytes(
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"cycle\" Type=\"urn:synthetic:cycle\" Target=\"../stories/source.xml\"/></Relationships>");
+        using var input = SourcePackage(OpaqueContent(), graph);
+        var document = PreservingAdapter().Load(input);
+        document.Header!.OriginalSource!.PartName.Should().Be("/word/stories/source.xml");
+        using var output = new MemoryStream();
+
+        PreservingAdapter().Save(document, output);
+
+        foreach (var name in new[] { "word/stories/source.xml", "word/stories/_rels/source.xml.rels", "word/media/source.png", "word/media/_rels/source.png.rels" })
+            ReadEntry(output, name).Should().Equal(graph[name]);
+        output.Position = 0;
+        PreservingAdapter().Load(output).Header!.IsReadOnly.Should().BeTrue();
+    }
+
+    private static HeaderFooter? SourceSlot(TextDocument document, string slot) => slot switch
+    {
+        "Header" => document.Header, "Footer" => document.Footer,
+        "FirstHeader" => document.FirstHeader, "FirstFooter" => document.FirstFooter,
+        "EvenHeader" => document.EvenHeader, "EvenFooter" => document.EvenFooter,
+        _ => null,
+    };
+
     private static Dictionary<string, byte[]> SourceGraph() => new()
     {
         ["word/_rels/header1.xml.rels"] = Encoding.UTF8.GetBytes(
