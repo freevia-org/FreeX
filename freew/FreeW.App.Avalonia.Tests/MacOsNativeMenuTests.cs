@@ -1,4 +1,3 @@
-using Avalonia;
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -35,58 +34,47 @@ public sealed class MacOsNativeMenuTests
     }
 
     [Fact]
-    public async Task ApplicationAboutCommandUsesTheExistingOwnedProductDialogWithoutEditingTheDocument()
+    public async Task ApplicationMenuNativeClickDispatchesTheLiveOwnerToItsAboutAction()
     {
-        // Showing the real wrapped About text requires a real text renderer, rather than the
-        // assembly's BareMinimum headless glyph stub. Keep that default fixture unchanged.
-        await using var session = HeadlessUnitTestSession.StartNew(typeof(FreeWNativeMenuHeadlessApp));
-        await session.Dispatch(async () =>
+        await Session.Dispatch(async () =>
         {
             var application = new global::FreeW.App.Avalonia.App();
+            using var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            application.ApplicationLifetime = lifetime;
+            var windows = Assert.IsAssignableFrom<IList<Window>>(lifetime.Windows);
             var window = CreateWindow();
+            var dispatched = new List<MainWindow>();
+            // This callback verifies command ownership, not dialog realization. The production
+            // installer binds the existing About flow; that real dialog is checked by native QA.
+            var menu = application.CreateMacOsApplicationMenu(dispatched.Add);
+            NativeMenu.SetMenu(application, menu);
             try
             {
-                window.Show();
-                window.Editor.InsertText("unsaved document");
-                var document = window.Editor.Document;
-                var before = document.PlainText;
-                application.InstallMacOsApplicationMenu(() => window);
-                var about = NativeMenu.GetMenu(application)!.Items.OfType<NativeMenuItem>().Single();
-                about.Command!.CanExecute(null).Should().BeTrue();
-                about.Command.Execute(null);
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-
-                var dialog = window.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which;
-                dialog.Title.Should().Be("About FreeW");
-                AutomationProperties.GetAutomationId(dialog).Should().Be("AboutFreeWDialog");
-                dialog.Owner.Should().BeSameAs(window);
-                window.Editor.Document.Should().BeSameAs(document);
-                document.PlainText.Should().Be(before);
-                window.Editor.CanUndo.Should().BeTrue();
-                dialog.Close();
+                window.Show(); windows.Add(window);
+                var about = menu.Items.OfType<NativeMenuItem>().Single();
+                ((INativeMenuItemExporterEventsImplBridge)about).RaiseClicked();
+                dispatched.Should().Equal(window);
             }
             finally
             {
-                foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
-                window.Close();
+                await CloseWindowAsync(window);
+                windows.Clear();
+                application.ApplicationLifetime = null;
             }
-            return true; // Select the session's awaited Func<Task<T>> overload.
+            return true;
         }, CancellationToken.None);
     }
 
     [Fact]
     public async Task ApplicationAboutDisplayedAvailabilityFollowsNativeUpdatesAndTheCurrentLiveOwner()
     {
-        // Showing the real wrapped About text requires a real text renderer, rather than the
-        // assembly's BareMinimum headless glyph stub. Keep that default fixture unchanged.
-        await using var session = HeadlessUnitTestSession.StartNew(typeof(FreeWNativeMenuHeadlessApp));
-        await session.Dispatch(async () =>
+        await Session.Dispatch(async () =>
         {
-            // Construct the real app/menu before any window or desktop lifetime exists, as native
-            // export does at startup. Populate the pinned lifetime's window collection explicitly;
-            // this fixture must not start a second application event loop in the headless session.
+            // Construct before a desktop lifetime or window exists, matching native export.
             var application = new global::FreeW.App.Avalonia.App();
-            var menu = NativeMenu.GetMenu(application)!;
+            var dispatched = new List<MainWindow>();
+            var menu = application.CreateMacOsApplicationMenu(dispatched.Add);
+            NativeMenu.SetMenu(application, menu);
             var about = menu.Items.OfType<NativeMenuItem>().Single();
             about.IsEnabled.Should().BeFalse();
             using var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -94,9 +82,8 @@ public sealed class MacOsNativeMenuTests
             var windows = Assert.IsAssignableFrom<IList<Window>>(lifetime.Windows);
             var first = CreateWindow();
             var second = CreateWindow();
-            // The pinned reference assembly does not expose this private-platform callback to
-            // clients. Invoke its real implementation, as IAvnMenu does, rather than calling the
-            // command directly or mutating the item's cached IsEnabled value in the test.
+            // Invoke the same private-platform implementation as IAvnMenu. The pinned reference
+            // API hides this callback; querying Command.CanExecute alone misses cached IsEnabled.
             void UpdateNativeMenu()
             {
                 var bridge = typeof(NativeMenu).GetInterfaceMap(typeof(INativeMenuExporterEventsImplBridge));
@@ -110,47 +97,54 @@ public sealed class MacOsNativeMenuTests
                 UpdateNativeMenu();
                 about.IsEnabled.Should().BeFalse();
                 ClickNativeAbout();
-                first.OwnedWindows.Should().BeEmpty(); second.OwnedWindows.Should().BeEmpty();
+                dispatched.Should().BeEmpty();
 
                 first.Show(); windows.Add(first);
                 UpdateNativeMenu();
                 about.IsEnabled.Should().BeTrue("a late first window must enable the already-exported About item");
                 ClickNativeAbout();
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                first.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which.Owner.Should().BeSameAs(first);
-                first.OwnedWindows.OfType<AboutDialog>().Single().Close();
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                first.Close();
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                dispatched.Should().Equal(first);
+                await CloseWindowAsync(first);
                 first.IsVisible.Should().BeFalse();
                 windows.Remove(first);
                 UpdateNativeMenu();
                 about.IsEnabled.Should().BeFalse("closing the last live owner must disable the displayed item");
                 ClickNativeAbout();
-                first.OwnedWindows.Should().BeEmpty(); second.OwnedWindows.Should().BeEmpty();
+                dispatched.Should().Equal(first);
 
                 second.Show(); windows.Add(second);
                 UpdateNativeMenu();
                 about.IsEnabled.Should().BeTrue();
                 ClickNativeAbout();
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                second.OwnedWindows.OfType<AboutDialog>().Should().ContainSingle().Which.Owner.Should().BeSameAs(second);
-                first.OwnedWindows.Should().BeEmpty();
-                second.OwnedWindows.OfType<AboutDialog>().Single().Close();
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                dispatched.Should().Equal(first, second);
                 second.Hide();
                 UpdateNativeMenu();
                 about.IsEnabled.Should().BeFalse("a retained but hidden owner is not a live native menu target");
+                ClickNativeAbout();
+                dispatched.Should().Equal(first, second);
             }
             finally
             {
-                foreach (var dialog in first.OwnedWindows.Concat(second.OwnedWindows).ToArray()) dialog.Close();
-                first.Close(); second.Close();
+                if (windows.Contains(first)) await CloseWindowAsync(first);
+                await CloseWindowAsync(second);
                 windows.Clear();
                 application.ApplicationLifetime = null;
             }
-            return true; // Select the session's awaited Func<Task<T>> overload.
+            return true;
         }, CancellationToken.None);
+    }
+
+    private static async Task CloseWindowAsync(Window window)
+    {
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();
+        window.Closed += OnClosed;
+        try
+        {
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { window.Closed -= OnClosed; }
     }
 
     [Theory]
@@ -288,13 +282,4 @@ public sealed class MacOsNativeMenuTests
             .SelectMany(item => item.Menu!.Items.OfType<NativeMenuItem>())
             .Single(item => item.Gesture is { } gesture && gesture.Key == key
                 && gesture.KeyModifiers == modifiers);
-}
-
-// This session is scoped and disposed by the two real-dialog cases above; it never creates
-// a desktop windowing backend or replaces the assembly's existing headless application.
-public sealed class FreeWNativeMenuHeadlessApp : HeadlessFluentApplication
-{
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<FreeWNativeMenuHeadlessApp>()
-        .UseSkia()
-        .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }

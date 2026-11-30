@@ -17,7 +17,7 @@ public sealed partial class App : Application
         Name = FreeWApplicationStartup.ProductIdentity.ProductName;
         // The macOS native exporter reads the application menu after setup. Install our product
         // entry first; other backends ignore this application-level native menu.
-        InstallMacOsApplicationMenu(ResolveFileActivationWindow);
+        InstallMacOsApplicationMenu();
     }
 
     internal static Theme ActiveTheme { get; private set; } = FreeWApplicationStartup.Theme.DefaultTheme;
