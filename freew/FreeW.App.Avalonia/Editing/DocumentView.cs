@@ -7908,7 +7908,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
-                var footerShift = -(footerStoryHeight + (footer.HasOrderedBlocks ? 0 : LegacyFooterStoryLeadingDip));
+                var footerShift = -(footerStoryHeight + (footer!.HasOrderedBlocks ? 0 : LegacyFooterStoryLeadingDip));
                 ShiftHeaderFooterTableLayout(footerSurfaceStart, footerStartIndex, footerShift);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
                     _headerFooterItems[itemIndex].Y += footerShift;
