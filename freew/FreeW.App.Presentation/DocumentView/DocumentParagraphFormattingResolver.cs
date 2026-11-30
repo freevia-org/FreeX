@@ -49,11 +49,13 @@ public static class DocumentParagraphFormattingResolver
             return style;
 
         var defaults = ParagraphFormatting.Default;
-        var lineFrom = HasLineSpacing(direct)
+        var lineFrom = direct.LineSpacingIsSet
             ? direct
-            : HasLineSpacing(style)
+            : style.LineSpacingIsSet
                 ? style
-                : direct;
+                : document.DefaultParagraph.LineSpacingIsSet
+                    ? document.DefaultParagraph
+                    : direct;
         var shadingFrom = direct.ShadingColorHex is not null ? direct : style;
 
         return direct with
@@ -134,8 +136,8 @@ public static class DocumentParagraphFormattingResolver
     {
         // Seed only authored default axes. An omitted 1.15 model placeholder must not become an
         // explicit 276 rule, while an authored 276 remains significant even though its value matches.
-        // Keep legacy programmatic line rules (for example 2.0 without IsSet) usable as before.
-        var lineFrom = HasLineSpacing(direct) || !documentDefaults.LineSpacingIsSet
+        // Legacy programmatic line values remain usable when no authored default overrides them.
+        var lineFrom = direct.LineSpacingIsSet || !documentDefaults.LineSpacingIsSet
             ? direct
             : documentDefaults;
         var beforeFrom = direct.SpaceBeforeIsSet || !documentDefaults.SpaceBeforeIsSet
@@ -159,12 +161,6 @@ public static class DocumentParagraphFormattingResolver
             LineSpacingIsSet = lineFrom.LineSpacingIsSet,
         };
     }
-
-    private static bool HasLineSpacing(ParagraphFormatting formatting) =>
-        formatting.LineSpacingIsSet
-        || formatting.LineRule != ParagraphFormatting.Default.LineRule
-        || formatting.LineSpacing != ParagraphFormatting.Default.LineSpacing
-        || formatting.LineHeightPt != ParagraphFormatting.Default.LineHeightPt;
 
     private static ParagraphFormatting? ResolveStyleChain(TextDocument document, string? styleId)
     {
@@ -200,7 +196,7 @@ public static class DocumentParagraphFormattingResolver
             return inherited;
 
         var defaults = ParagraphFormatting.Default;
-        var lineFrom = HasLineSpacing(over) ? over : inherited;
+        var lineFrom = over.LineSpacingIsSet ? over : inherited;
         var shadingFrom = over.ShadingColorHex is not null ? over : inherited;
         return over with
         {
