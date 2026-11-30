@@ -22893,7 +22893,9 @@ public sealed partial class DocumentView : Control
 
     public void InsertHeaderFooterDocumentInfo() => InsertActiveHeaderFooterField("FILENAME");
 
-    public bool CanInsertTable => !IsEditingLocked && _hfCaret is null && _shapeCaret is null;
+    // Generic insertion targets a top-level body block; nested body-cell insertion is unsupported.
+    public bool CanInsertTable => !IsEditingLocked && _hfCaret is null && _shapeCaret is null
+        && _cellCaret is null && SelectedCellRange is null;
 
     /// <summary>Insert a bordered table after the current body block and enter its first cell.</summary>
     public void InsertTable(int rows, int columns)
