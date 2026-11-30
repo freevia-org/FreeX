@@ -59,7 +59,7 @@ public sealed partial class MainWindowSourceHygieneTests
         mainSource.Should().NotContain("private async void ExecuteWorksheetContextMenuAction(");
         mainSource.Should().NotContain("internal void OpenKeyboardContextMenu(");
 
-        contextMenuSource.Should().Contain("internal async void OnGridContextMenuRequested(");
+        contextMenuSource.Should().Contain("internal void OnGridContextMenuRequested(");
         contextMenuSource.Should().Contain("private async void ExecuteWorksheetContextMenuAction(");
         contextMenuSource.Should().Contain("internal void OpenKeyboardContextMenu(");
         contextMenuSource.Should().Contain("WorksheetContextMenuPlanner.BuildCommands(targetKind, state)");

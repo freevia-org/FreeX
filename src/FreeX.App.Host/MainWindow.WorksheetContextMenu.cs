@@ -16,50 +16,53 @@ public partial class MainWindow
 {
     // ── Context menu + Insert/Delete ─────────────────────────────────────────
 
-    internal async void OnGridContextMenuRequested(CellAddress clickedCell, System.Windows.Point gridPos)
+    internal void OnGridContextMenuRequested(CellAddress clickedCell, System.Windows.Point gridPos)
     {
-        var actualAddr = new CellAddress(_currentSheetId, clickedCell.Row, clickedCell.Col);
-        if (SheetGrid.SelectedRange is not { } selectedRange || !selectedRange.Contains(actualAddr))
-            SetActiveCell(actualAddr);
-
-        HideValidationDropdown();
-        ClearCommentPreview();
-
-        var targetKind = GetWorksheetContextMenuTargetKind(actualAddr);
-        var suppressMiniToolbar = _suppressWorksheetContextMiniToolbar;
-        var selectionAtRequest = SheetGrid.SelectedRange;
-        var hasUsableClipboardText = targetKind == WorksheetContextMenuTargetKind.RowSelection
-            && await HasUsableClipboardTextAsync();
-        if (_currentSheetId != actualAddr.Sheet || SheetGrid.SelectedRange != selectionAtRequest)
-            return;
-
-        var state = GetWorksheetContextMenuState(actualAddr, hasUsableClipboardText);
-        var menu = new ContextMenu();
-        // Planner commands → shared declarative RibbonMenu (same model as ribbon dropdowns) → WPF items.
-        var commands = WorksheetContextMenuPlanner.BuildCommands(targetKind, state);
-        var ribbonMenu = WorksheetContextMenuRibbonAdapter.ToRibbonMenu(commands);
-        WorksheetContextMenuRenderer.AddItems(
-            menu.Items,
-            ribbonMenu.Items,
-            action => ExecuteWorksheetContextMenuAction(action, actualAddr));
-        WorksheetContextMenuRenderer.AddSearchBox(menu);
-
-        MenuKeyTipAssigner.AssignUniqueKeyTips(menu.Items.OfType<MenuItem>()
-            .Where(item => !WorksheetContextMenuRenderer.IsSearchMenuItem(item)));
-        menu.PlacementTarget = SheetGrid;
-        menu.Opened += WorksheetContextMenu_Opened;
-        menu.Closed += (_, _) =>
+        RunGuardedUiCommand(nameof(OnGridContextMenuRequested), async () =>
         {
-            if (!TryKeepWorksheetContextMiniToolbarAfterContextMenuClose())
-                CloseWorksheetContextMiniToolbar();
-            if (ReferenceEquals(SheetGrid.ContextMenu, menu))
-                SheetGrid.ContextMenu = null;
-        };
-        SheetGrid.ContextMenu = menu;
-        PositionWorksheetContextMenu(menu, gridPos);
-        if (!suppressMiniToolbar)
-            ShowWorksheetContextMiniToolbar(targetKind, gridPos);
-        menu.IsOpen = true;
+            var actualAddr = new CellAddress(_currentSheetId, clickedCell.Row, clickedCell.Col);
+            if (SheetGrid.SelectedRange is not { } selectedRange || !selectedRange.Contains(actualAddr))
+                SetActiveCell(actualAddr);
+
+            HideValidationDropdown();
+            ClearCommentPreview();
+
+            var targetKind = GetWorksheetContextMenuTargetKind(actualAddr);
+            var suppressMiniToolbar = _suppressWorksheetContextMiniToolbar;
+            var selectionAtRequest = SheetGrid.SelectedRange;
+            var hasUsableClipboardText = targetKind == WorksheetContextMenuTargetKind.RowSelection
+                && await HasUsableClipboardTextAsync();
+            if (_currentSheetId != actualAddr.Sheet || SheetGrid.SelectedRange != selectionAtRequest)
+                return;
+
+            var state = GetWorksheetContextMenuState(actualAddr, hasUsableClipboardText);
+            var menu = new ContextMenu();
+            // Planner commands → shared declarative RibbonMenu (same model as ribbon dropdowns) → WPF items.
+            var commands = WorksheetContextMenuPlanner.BuildCommands(targetKind, state);
+            var ribbonMenu = WorksheetContextMenuRibbonAdapter.ToRibbonMenu(commands);
+            WorksheetContextMenuRenderer.AddItems(
+                menu.Items,
+                ribbonMenu.Items,
+                action => ExecuteWorksheetContextMenuAction(action, actualAddr));
+            WorksheetContextMenuRenderer.AddSearchBox(menu);
+
+            MenuKeyTipAssigner.AssignUniqueKeyTips(menu.Items.OfType<MenuItem>()
+                .Where(item => !WorksheetContextMenuRenderer.IsSearchMenuItem(item)));
+            menu.PlacementTarget = SheetGrid;
+            menu.Opened += WorksheetContextMenu_Opened;
+            menu.Closed += (_, _) =>
+            {
+                if (!TryKeepWorksheetContextMiniToolbarAfterContextMenuClose())
+                    CloseWorksheetContextMiniToolbar();
+                if (ReferenceEquals(SheetGrid.ContextMenu, menu))
+                    SheetGrid.ContextMenu = null;
+            };
+            SheetGrid.ContextMenu = menu;
+            PositionWorksheetContextMenu(menu, gridPos);
+            if (!suppressMiniToolbar)
+                ShowWorksheetContextMiniToolbar(targetKind, gridPos);
+            menu.IsOpen = true;
+        });
     }
 
     private void OnWaterfallChartPointContextMenuRequested(ChartModel chart, int pointIndex, System.Windows.Point gridPos)
