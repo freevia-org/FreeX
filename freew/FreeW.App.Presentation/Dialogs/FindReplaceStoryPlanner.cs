@@ -17,7 +17,18 @@ public sealed record FindReplaceStoryMatch(
     string MatchedText,
     string Context)
 {
+    // Runtime-only provenance travels with generated record copies, but is not match data.
+    // Manual/deserialized descriptors remain unbound and retain ordinal compatibility until planned.
     internal OrderedStoryParagraphOwner? SourceOwner { get; init; }
+
+    public bool Equals(FindReplaceStoryMatch? other) =>
+        ReferenceEquals(this, other) || other is not null
+            && Address == other.Address && Start == other.Start && Length == other.Length
+            && StoryNumber == other.StoryNumber && Slot == other.Slot
+            && MatchedText == other.MatchedText && Context == other.Context;
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Address, Start, Length, StoryNumber, Slot, MatchedText, Context);
 
     public DocumentStoryKind Kind => Address.Kind;
 
@@ -170,7 +181,8 @@ public static class FindReplaceStoryPlanner
         if (FindReplaceBodyPlanner.HasObjectMarks(paragraph, request.ToCriteria()))
             return PlanHaystackReplacement(document, paragraph, match, request, tracked, skip);
 
-        if (plan.ReplacesText && !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, match.Start, match.Length))
+        if (!InlineRangeUnlocked(paragraph, match.Start, match.Length)
+            || (plan.ReplacesText && !RevisionEditPlanner.CanReplacePlainTextRange(paragraph, match.Start, match.Length)))
             return new FindReplaceStoryReplacement(null, () => ResumeAt(document, match, skip.Offset));
 
         var start = match.Start;
@@ -224,12 +236,35 @@ public static class FindReplaceStoryPlanner
                     if (format.ParagraphStyleId is { } styleId)
                         target.StyleId = styleId;
                 }
-            }, sourceOwner: match.SourceOwner);
+            }, sourceOwner: match.SourceOwner,
+            applyAvailability: current => CanReplaceInOrderedStructuralOwner(document, current)
+                && InlineRangeUnlocked(current.Paragraph, start, length)
+                && (!plan.ReplacesText || RevisionEditPlanner.CanReplacePlainTextRange(current.Paragraph, start, length)),
+            sourceLockWitness: OrderedStoryParagraphOwner.Capture(document, match.Address) is not null
+                ? StoryParagraphContentLockWitness.Capture(paragraph, start, length) : null);
 
         return new FindReplaceStoryReplacement(
             command,
             () => ResumeAt(document, match, resumeOffset));
     }
+
+    private static bool InlineRangeUnlocked(Paragraph paragraph, int start, int length,
+        int firstMark = -1, int lastMark = -1)
+    {
+        var offset = 0;
+        for (var i = 0; i < paragraph.Runs.Count; i++)
+        {
+            var run = paragraph.Runs[i];
+            var covered = Math.Min(start + length, offset + run.Text.Length) > Math.Max(start, offset)
+                || (firstMark >= 0 && i >= firstMark && i <= lastMark);
+            if (covered && ContentControlInteractionPlanner.IsContentControlLocked(run.Control)) return false;
+            offset += run.Text.Length;
+        }
+        return true;
+    }
+
+    private static bool InlineMatchUnlocked(Paragraph paragraph, FindReplaceBodyPlanner.ParagraphMatch match) =>
+        InlineRangeUnlocked(paragraph, match.PlainStart, match.PlainLength, match.FirstMarkRunIndex, match.LastMarkRunIndex);
 
     // Ordered paragraph/table/row/cell locks belong to their source owners, not the run being replaced.
     // Check the current canonical owner before either text or haystack planning. Find still sees
@@ -285,7 +320,11 @@ public static class FindReplaceStoryPlanner
         FindReplaceStoryPosition skip)
     {
         var criteria = request.ToCriteria();
-        FindReplaceBodyPlanner.MatchParagraph(document, paragraph, criteria, out var before);
+        var matches = FindReplaceBodyPlanner.MatchParagraph(document, paragraph, criteria, out var before);
+        var located = matches.Where(candidate => candidate.HayStart == match.Start && candidate.HayLength == match.Length)
+            .Cast<FindReplaceBodyPlanner.ParagraphMatch?>().FirstOrDefault();
+        if (located is not { } source || !InlineMatchUnlocked(paragraph, source))
+            return new FindReplaceStoryReplacement(null, () => ResumeAt(document, match, skip.Offset));
         var probe = DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve);
         if (!FindReplaceBodyPlanner.ReplaceInParagraph(document, probe, request, match.Start, match.Length, tracked))
             return new FindReplaceStoryReplacement(null, () => ResumeAt(document, match, skip.Offset));
@@ -295,7 +334,14 @@ public static class FindReplaceStoryPlanner
         var command = new EditStoryParagraphCommand(
             document, match.Address,
             target => FindReplaceBodyPlanner.ReplaceInParagraph(
-                document, target, request, match.Start, match.Length, tracked), sourceOwner: match.SourceOwner);
+                document, target, request, match.Start, match.Length, tracked), sourceOwner: match.SourceOwner,
+            applyAvailability: current => CanReplaceInOrderedStructuralOwner(document, current)
+                && FindReplaceBodyPlanner.MatchParagraph(document, current.Paragraph, criteria, out _)
+                    .Any(candidate => candidate.HayStart == match.Start && candidate.HayLength == match.Length
+                        && InlineMatchUnlocked(current.Paragraph, candidate)),
+            sourceLockWitness: OrderedStoryParagraphOwner.Capture(document, match.Address) is not null
+                ? StoryParagraphContentLockWitness.Capture(paragraph, source.PlainStart, source.PlainLength,
+                    source.FirstMarkRunIndex, source.LastMarkRunIndex) : null);
         return new FindReplaceStoryReplacement(command, () => ResumeAt(document, match, resume.Offset));
     }
 

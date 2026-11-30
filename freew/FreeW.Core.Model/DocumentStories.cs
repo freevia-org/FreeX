@@ -262,19 +262,25 @@ public static class DocumentStories
 public sealed class EditStoryParagraphCommand(
     StoryParagraphAddress address,
     Action<Paragraph> edit,
-    string label = "Replace") : IDocumentCommand, IDocumentCommandOwnershipPreflight
+    string label = "Replace") : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
 {
     private readonly OrderedStoryParagraphOwner? _orderedOwner;
+    private readonly Func<StoryParagraph, bool>? _applyAvailability;
+    private readonly StoryParagraphContentLockWitness? _sourceLockWitness;
 
     /// <summary>
     /// Binds an ordered header/footer edit to its current source owner. Legacy stories and notes
     /// retain their established ordinal behavior; a canonical owner cannot be silently replaced.
     /// </summary>
     public EditStoryParagraphCommand(TextDocument document, StoryParagraphAddress address,
-        Action<Paragraph> edit, string label = "Replace", OrderedStoryParagraphOwner? sourceOwner = null) : this(address, edit, label)
+        Action<Paragraph> edit, string label = "Replace", OrderedStoryParagraphOwner? sourceOwner = null,
+        Func<StoryParagraph, bool>? applyAvailability = null,
+        StoryParagraphContentLockWitness? sourceLockWitness = null) : this(address, edit, label)
     {
         ArgumentNullException.ThrowIfNull(document);
         _orderedOwner = sourceOwner ?? OrderedStoryParagraphOwner.Capture(document, address);
+        _applyAvailability = applyAvailability;
+        _sourceLockWitness = sourceLockWitness;
     }
 
     private StoryParagraph? ResolveStory(TextDocument document) =>
@@ -289,6 +295,16 @@ public sealed class EditStoryParagraphCommand(
     {
         if (_previousRuns is not null) _orderedOwner?.Resolve(context.Document);
     }
+
+    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context)
+    {
+        if (_sourceLockWitness is not null
+            && (ResolveStory(context.Document) is not { } story || !_sourceLockWitness.IsProspectivelyAvailable(story.Paragraph)))
+            throw new InvalidOperationException("The story replacement source is now locked or no longer has an unambiguous edit witness.");
+    }
+
+    private bool CanApply(StoryParagraph story) =>
+        (_sourceLockWitness?.IsAvailable(story.Paragraph) ?? true) && (_applyAvailability?.Invoke(story) ?? true);
 
     private List<Run>? _previousRuns;
     private string? _previousStyleId;
@@ -308,13 +324,27 @@ public sealed class EditStoryParagraphCommand(
     /// entry -- and clear redo -- for it.
     /// </summary>
     public bool HasEffect(IDocumentCommandContext context) =>
-        ResolveStory(context.Document) is not null;
+        ResolveStory(context.Document) is { } story && CanApply(story);
 
-    public void Apply(IDocumentCommandContext context)
+    public void Apply(IDocumentCommandContext context) => Apply(context, availabilityPreflighted: false);
+
+    void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) =>
+        Apply(context, availabilityPreflighted: true);
+
+    private void Apply(IDocumentCommandContext context, bool availabilityPreflighted)
     {
         var story = ResolveStory(context.Document);
         _previousRuns = null;
         if (story is null) return;
+        if (availabilityPreflighted)
+        {
+            // Earlier children may have generated the exact split runs this child planned against.
+            // The all-child source preflight already validated their unique prospective ancestor;
+            // current range locks are still mandatory and failure must roll back the transaction.
+            if (!(_applyAvailability?.Invoke(story) ?? true))
+                throw new InvalidOperationException("The current story replacement range is no longer editable.");
+        }
+        else if (!CanApply(story)) return;
 
         var paragraph = story.Paragraph;
         _previousRuns = paragraph.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)).ToList();

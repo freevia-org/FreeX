@@ -41,6 +41,15 @@ internal interface IDocumentCommandOwnershipPreflight
     void ValidateRevertOwnership(IDocumentCommandContext context);
 }
 
+/// <summary>Current source-lock checks, independent of child text offsets or ownership checks.</summary>
+internal interface IDocumentCommandAvailabilityPreflight
+{
+    void ValidateApplyAvailability(IDocumentCommandContext context);
+    // Called only by a composite after every child's availability has passed on the same
+    // pre-transaction graph. Each child must still honor its current range/lock checks.
+    void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context);
+}
+
 public enum DocumentCommandMutationKind
 {
     BodyText,
@@ -56,7 +65,7 @@ public enum DocumentCommandMutationKind
 /// This makes multi-property dialog applications (e.g. the Font dialog setting family +
 /// size + bold in one OK) appear as a single undo step.
 /// </summary>
-public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight
+public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
 {
     private readonly string _label;
     private readonly IReadOnlyList<IDocumentCommand> _commands;
@@ -89,12 +98,24 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
     public void Apply(IDocumentCommandContext context)
     {
         ValidateApplyOwnership(context);
+        ValidateApplyAvailability(context);
+        ApplyChildren(context);
+    }
+
+    void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) =>
+        ApplyChildren(context);
+
+    private void ApplyChildren(IDocumentCommandContext context)
+    {
         _applied.Clear();
         foreach (var cmd in _commands)
         {
             try
             {
-                cmd.Apply(context);
+                if (cmd is IDocumentCommandAvailabilityPreflight guarded)
+                    guarded.ApplyAfterAvailabilityPreflight(context);
+                else
+                    cmd.Apply(context);
             }
             catch
             {
@@ -144,6 +165,15 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) =>
         ValidateRevertOwnership(context);
+
+    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) =>
+        ValidateApplyAvailability(context);
+
+    private void ValidateApplyAvailability(IDocumentCommandContext context)
+    {
+        foreach (var command in _commands.OfType<IDocumentCommandAvailabilityPreflight>())
+            command.ValidateApplyAvailability(context);
+    }
 
     private void ValidateApplyOwnership(IDocumentCommandContext context)
     {
