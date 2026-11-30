@@ -17,7 +17,18 @@ public sealed record FindReplaceStoryMatch(
     string MatchedText,
     string Context)
 {
+    // Runtime-only provenance travels with generated record copies, but is not match data.
+    // Manual/deserialized descriptors remain unbound and retain ordinal compatibility until planned.
     internal OrderedStoryParagraphOwner? SourceOwner { get; init; }
+
+    public bool Equals(FindReplaceStoryMatch? other) =>
+        ReferenceEquals(this, other) || other is not null
+            && Address == other.Address && Start == other.Start && Length == other.Length
+            && StoryNumber == other.StoryNumber && Slot == other.Slot
+            && MatchedText == other.MatchedText && Context == other.Context;
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Address, Start, Length, StoryNumber, Slot, MatchedText, Context);
 
     public DocumentStoryKind Kind => Address.Kind;
 
