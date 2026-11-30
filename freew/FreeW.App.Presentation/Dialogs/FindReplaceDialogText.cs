@@ -34,6 +34,13 @@ public enum FindReplaceTextId
     SpecialEmDash,
     SpecialEnDash,
     SpecialFindWhatText,
+    SpecialClipboardContents,
+    SpecialCommentMark,
+    SpecialEndnoteMark,
+    SpecialField,
+    SpecialFootnoteMark,
+    SpecialGraphic,
+    SpecialSectionBreak,
     SpecialBeginningOfWord,
     SpecialEndOfWord,
 
@@ -78,6 +85,7 @@ public enum FindReplaceTextId
     StoryEndnoteFormat,
     StoryCommentFormat,
     StoryTextBoxFormat,
+    StoryNestedTable,
 }
 
 /// <summary>
@@ -118,6 +126,13 @@ public sealed class FindReplaceDialogText
             [FindReplaceTextId.SpecialEmDash] = new("FreeW_FindReplace_Special_EmDash", "Em Dash"),
             [FindReplaceTextId.SpecialEnDash] = new("FreeW_FindReplace_Special_EnDash", "En Dash"),
             [FindReplaceTextId.SpecialFindWhatText] = new("FreeW_FindReplace_Special_FindWhatText", "Find What Text"),
+            [FindReplaceTextId.SpecialClipboardContents] = new("FreeW_FindReplace_Special_ClipboardContents", "Clipboard Contents"),
+            [FindReplaceTextId.SpecialCommentMark] = new("FreeW_FindReplace_Special_CommentMark", "Comment Mark"),
+            [FindReplaceTextId.SpecialEndnoteMark] = new("FreeW_FindReplace_Special_EndnoteMark", "Endnote Mark"),
+            [FindReplaceTextId.SpecialField] = new("FreeW_FindReplace_Special_Field", "Field"),
+            [FindReplaceTextId.SpecialFootnoteMark] = new("FreeW_FindReplace_Special_FootnoteMark", "Footnote Mark"),
+            [FindReplaceTextId.SpecialGraphic] = new("FreeW_FindReplace_Special_Graphic", "Graphic"),
+            [FindReplaceTextId.SpecialSectionBreak] = new("FreeW_FindReplace_Special_SectionBreak", "Section Break"),
             [FindReplaceTextId.SpecialBeginningOfWord] = new("FreeW_FindReplace_Special_BeginningOfWord", "Beginning of Word"),
             [FindReplaceTextId.SpecialEndOfWord] = new("FreeW_FindReplace_Special_EndOfWord", "End of Word"),
 
@@ -162,6 +177,7 @@ public sealed class FindReplaceDialogText
             [FindReplaceTextId.StoryEndnoteFormat] = new("FreeW_FindReplace_Story_Endnote_Format", "endnote {0}"),
             [FindReplaceTextId.StoryCommentFormat] = new("FreeW_FindReplace_Story_Comment_Format", "comment {0}"),
             [FindReplaceTextId.StoryTextBoxFormat] = new("FreeW_FindReplace_Story_TextBox_Format", "text box {0}"),
+            [FindReplaceTextId.StoryNestedTable] = new("FreeW_FindReplace_Story_NestedTable", "a table nested in a table"),
         };
 
     private readonly Func<string, string?>? _getText;
