@@ -1686,6 +1686,7 @@ public sealed class ReferencesTabTests
         RunOnUiThread(() =>
         {
             var view = ReflowingTableOfAuthoritiesView(includeExistingRegion: false);
+            var sourcePagesBefore = SourceCitationEntriesFromCaretGeometry(view);
 
             view.InsertTableOfAuthorities();
             var firstPass = TableOfAuthoritiesEntries(view.Document);
@@ -1694,6 +1695,8 @@ public sealed class ReferencesTabTests
             var secondPass = TableOfAuthoritiesEntries(view.Document);
 
             firstPass.Should().Equal(secondPass);
+            firstPass.Should().Equal(SourceCitationEntriesFromCaretGeometry(view));
+            firstPass.Should().NotEqual(sourcePagesBefore);
             firstPass.Should().Equal(ExpectedReflowEntries());
         });
 
@@ -1702,6 +1705,7 @@ public sealed class ReferencesTabTests
         RunOnUiThread(() =>
         {
             var view = ReflowingTableOfAuthoritiesView(includeExistingRegion: true);
+            var sourcePagesBefore = SourceCitationEntriesFromCaretGeometry(view);
 
             view.RefreshTableOfAuthorities();
             var firstPass = TableOfAuthoritiesEntries(view.Document);
@@ -1710,6 +1714,8 @@ public sealed class ReferencesTabTests
             var secondPass = TableOfAuthoritiesEntries(view.Document);
 
             firstPass.Should().Equal(secondPass);
+            firstPass.Should().Equal(SourceCitationEntriesFromCaretGeometry(view));
+            firstPass.Should().NotEqual(sourcePagesBefore);
             firstPass.Should().Equal(ExpectedReflowEntries());
         });
 
@@ -2338,6 +2344,43 @@ public sealed class ReferencesTabTests
             .Where(paragraph => paragraph.StyleId == TableOfAuthorities.EntryStyleId)
             .Select(paragraph => paragraph.PlainText)
             .ToArray();
+
+    private static string[] SourceCitationEntriesFromCaretGeometry(DocumentView view)
+    {
+        // Audit physical source insertion-point geometry, independently of TOA's field-page planner.
+        // Hidden TA marks have no painted text; the visible caret still identifies their page.
+        var previous = view.CaretPositionForTest;
+        var entries = new List<string>();
+        try
+        {
+            for (var block = 0; block < view.Document.Blocks.Count; block++)
+            {
+                if (view.Document.Blocks[block] is not Paragraph paragraph)
+                    continue;
+                var citations = paragraph.Runs.Where(run => run.Citation is not null).ToArray();
+                if (citations.Length == 0)
+                    continue;
+                citations.Should().ContainSingle("these controls contain exactly one hidden source mark per paragraph");
+                view.MoveCaretToBlockForTest(block, 0);
+                var caretValue = view.CaretRectForTest;
+                caretValue.Should().NotBeNull();
+                var caret = caretValue!.Value;
+                var owners = Enumerable.Range(0, view.PageCount).Where(page =>
+                {
+                    var top = view.RenderedPageOriginForTest(page).Y;
+                    return caret.Top >= top && caret.Bottom <= top + view.Document.Page.HeightPt * 4 / 3;
+                }).ToArray();
+                owners.Should().ContainSingle("the source caret must be inside one physical page frame");
+                entries.Add($"{citations[0].Citation!.LongCitation}\t{owners[0] + 1}");
+            }
+            entries.Should().HaveCount(8);
+            return entries.ToArray();
+        }
+        finally
+        {
+            view.MoveCaretToBlockForTest(previous.Block, previous.Offset);
+        }
+    }
 
     private static string[] ExpectedReflowEntries() =>
         Enumerable.Range(1, 8)
