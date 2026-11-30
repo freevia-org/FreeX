@@ -57,6 +57,70 @@ public sealed class FreePHostDedupSourceTests
     [Theory]
     [InlineData("FreeP.App.Host")]
     [InlineData("FreeP.App.Avalonia")]
+    public void Main_window_builds_review_sessions_through_the_shared_review_factory(string project)
+    {
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "freep", project, "MainWindow.cs"));
+
+        source.Should().Contain("PresentationReviewHostSessionFactory.Create(");
+        source.Should().NotContain("new PresentationReviewWorkflowSessionCallbacks(");
+        source.Should().NotContain("new DelegatingPresentationMainWindowReviewPaneView(");
+        source.Should().NotContain("_reviewWorkflowSession = new(");
+        source.Should().NotContain("_reviewPaneHostCoordinator = new(");
+    }
+
+    [Fact]
+    public void Review_factory_routes_comment_commands_to_the_host_ports()
+    {
+        var dirty = 0;
+        var commentRenders = 0;
+        var mutationUpdates = 0;
+        var presentation = Presentation.CreateEmpty();
+        var editor = new EditingSession(presentation, new PresentationCommandBus(presentation));
+        var panes = new PresentationWorkareaPaneSession();
+        var reviewHost = PresentationReviewHostSessionFactory.Create(new PresentationReviewHostSessionPorts(
+            GetEditor: () => editor,
+            MarkDirty: () => dirty++,
+            RefreshCanvas: () => { },
+            RefreshNotesPane: () => { },
+            OpenAltTextPane: () => { },
+            OpenHyperlinkDialog: () => { },
+            OpenMediaCaptionPane: () => { },
+            RenderCommentPane: _ => commentRenders++,
+            RenderAltTextPaneIfVisible: _ => { },
+            ReadingOrderPane: new PresentationReadingOrderPaneHostCoordinator(panes, new StubReadingOrderView()),
+            UpdateAfterCommentMutation: () => mutationUpdates++,
+            UpdateAfterCommentNavigation: () => { },
+            UpdateAfterProofingCorrection: () => { },
+            ProofingDictionaryStore: new PresentationCustomDictionaryStore(storePath: null),
+            Panes: panes,
+            PaneView: new PresentationMainWindowReviewPaneViewBindings(
+                IsAccessibilityPaneVisible: () => false,
+                IsProofingPaneVisible: () => false,
+                SetAccessibilityPaneVisible: _ => { },
+                SetProofingPaneVisible: _ => { },
+                RenderAccessibilityPane: _ => { },
+                RenderProofingPane: _ => { },
+                RefreshPaneAccessibilityMetadata: () => { })));
+
+        reviewHost.PaneCoordinator.ExecuteCommentCommand(PresentationReviewWorkflowPlanner.AddCommentCommandId);
+
+        presentation.Slides[0].Comments.Should().HaveCount(1);
+        dirty.Should().BeGreaterThan(0);
+        commentRenders.Should().BeGreaterThan(0);
+        mutationUpdates.Should().BeGreaterThan(0);
+    }
+
+    private sealed class StubReadingOrderView : IPresentationReadingOrderPaneHostView
+    {
+        public void SetPaneVisible(bool visible) { }
+
+        public void Render(PresentationReadingOrderPaneHostRenderPlan plan) { }
+
+        public void RefreshAccessibilityMetadata() { }
+    }
+    [Theory]
+    [InlineData("FreeP.App.Host")]
+    [InlineData("FreeP.App.Avalonia")]
     public void Review_facade_lives_in_the_linked_renderer_shared_partial(string project)
     {
         var root = RepositoryRoot();

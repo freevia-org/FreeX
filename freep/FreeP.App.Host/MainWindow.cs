@@ -368,44 +368,34 @@ public sealed partial class MainWindow : Window,
                 ApplyAccessibility: PresentationPaneAccessibilityAdapter.ApplyItem,
                 AddRow: row => _smartArtTextPaneRowsPanel.Children.Add(row)));
         _readingOrderPaneHostCoordinator = new(_workareaSession.Panes, this);
-        _reviewWorkflowSession = new(
-            () => Editor,
-            new PresentationReviewWorkflowSessionCallbacks(
-                MarkDirty: () => _fileSession.MarkDirty(),
-                RefreshCanvas: RefreshCanvas,
-                RefreshNotesPane: RefreshNotesPane,
-                RenderAccessibilityCheckerPaneIfVisible: plan =>
-                    _reviewPaneHostCoordinator.RenderAccessibilityPaneIfVisible(plan),
-                PresentAccessibilityCheckerPane: plan =>
-                    _reviewPaneHostCoordinator.PresentAccessibilityPane(plan),
-                OpenAltTextPane: () => ShowAltTextPane(),
-                OpenHyperlinkDialog: () => OpenHyperlinkDialog(),
-                OpenMediaCaptionPane: () => MediaPaneHost.Show(),
-                RenderCommentPane: RenderCommentPane,
-                RenderAltTextPaneIfVisible: RenderAltTextPaneIfVisible,
-                RenderReadingOrderPaneIfVisible: plan => _readingOrderPaneHostCoordinator.RenderIfVisible(plan),
-                PresentReadingOrderPane: plan => _readingOrderPaneHostCoordinator.Present(plan),
-                RenderProofingPaneIfVisible: plan =>
-                    _reviewPaneHostCoordinator.RenderProofingPaneIfVisible(plan),
-                PresentProofingPane: plan => _reviewPaneHostCoordinator.PresentProofingPane(plan),
-                UpdateAfterCommentMutation: UpdateTitle,
-                UpdateAfterCommentNavigation: UpdateSlideCount,
-                UpdateAfterProofingCorrection: UpdateTitle),
-            proofingDictionaryStore ?? PresentationCustomDictionaryStore.Load());
-        _reviewPaneHostCoordinator = new(
-            _reviewWorkflowSession,
-            _workareaSession.Panes,
-            new DelegatingPresentationMainWindowReviewPaneView(
-                new PresentationMainWindowReviewPaneViewBindings(
-                    IsAccessibilityPaneVisible: () => IsAccessibilityCheckerPaneVisible,
-                    IsProofingPaneVisible: () => IsProofingPaneVisible,
-                    SetAccessibilityPaneVisible: visible =>
-                        _accessibilityCheckerPaneHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed,
-                    SetProofingPaneVisible: visible =>
-                        _proofingPaneHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed,
-                    RenderAccessibilityPane: RenderAccessibilityCheckerPane,
-                    RenderProofingPane: RenderProofingPane,
-                    RefreshPaneAccessibilityMetadata: RefreshPaneAccessibilityMetadata)));
+        var reviewHost = PresentationReviewHostSessionFactory.Create(new PresentationReviewHostSessionPorts(
+            GetEditor: () => Editor,
+            MarkDirty: () => _fileSession.MarkDirty(),
+            RefreshCanvas: RefreshCanvas,
+            RefreshNotesPane: RefreshNotesPane,
+            OpenAltTextPane: () => ShowAltTextPane(),
+            OpenHyperlinkDialog: () => OpenHyperlinkDialog(),
+            OpenMediaCaptionPane: () => MediaPaneHost.Show(),
+            RenderCommentPane: RenderCommentPane,
+            RenderAltTextPaneIfVisible: RenderAltTextPaneIfVisible,
+            ReadingOrderPane: _readingOrderPaneHostCoordinator,
+            UpdateAfterCommentMutation: UpdateTitle,
+            UpdateAfterCommentNavigation: UpdateSlideCount,
+            UpdateAfterProofingCorrection: UpdateTitle,
+            ProofingDictionaryStore: proofingDictionaryStore ?? PresentationCustomDictionaryStore.Load(),
+            Panes: _workareaSession.Panes,
+            PaneView: new PresentationMainWindowReviewPaneViewBindings(
+                IsAccessibilityPaneVisible: () => IsAccessibilityCheckerPaneVisible,
+                IsProofingPaneVisible: () => IsProofingPaneVisible,
+                SetAccessibilityPaneVisible: visible =>
+                    _accessibilityCheckerPaneHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed,
+                SetProofingPaneVisible: visible =>
+                    _proofingPaneHost.Visibility = visible ? Visibility.Visible : Visibility.Collapsed,
+                RenderAccessibilityPane: RenderAccessibilityCheckerPane,
+                RenderProofingPane: RenderProofingPane,
+                RefreshPaneAccessibilityMetadata: RefreshPaneAccessibilityMetadata)));
+        _reviewWorkflowSession = reviewHost.Workflow;
+        _reviewPaneHostCoordinator = reviewHost.PaneCoordinator;
         _altTextPaneHostCoordinator = new(
             _reviewWorkflowSession,
             _workareaSession.Panes,
