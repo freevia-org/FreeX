@@ -7807,10 +7807,6 @@ public sealed partial class DocumentView : Control
     {
         // Default fallback header/footer distance: Word default 0.5 in = 36 pt.
         const double DefaultHfDistancePt = 36.0;
-        // Word's footer edge distance is measured from the bottom of the emitted footer story,
-        // not its first line. Keep the small leading that the native footer surface contributes.
-        const double FooterStoryLeadingDip = 8.0;
-
         var diffOddEven = HeaderFooterPagePlanner.UsesDifferentOddEvenPages(_doc);
 
         // Build a true page-to-section map from Avalonia's placed block positions.
@@ -7895,13 +7891,13 @@ public sealed partial class DocumentView : Control
             {
                 // Footer distance is from the BOTTOM of the page upward. Start with that edge,
                 // emit the real story to measure its height, then move just those new footer
-                // items upward by that story height plus the native leading. This deliberately
+                // items upward by that measured story height. This deliberately
                 // leaves the body, header, and page-paginator geometry untouched.
                 var pageBottom = pageTop + _pageHeightPx;
                 var footerStartIndex = _headerFooterItems.Count;
                 var footerSurfaceStart = _headerFooterTableSurfaces.Count;
                 var footerBottomEdge = pageBottom - footerDistDip;
-                var footerEndY = EmitHfParagraphs(footer!, footerBottomEdge, hfWidth, pageNumberText, _pageCount,
+                var footerEndY = EmitFooterFlow(footer!, footerBottomEdge, hfWidth, pageNumberText, _pageCount,
                     paragraphIndex => HeaderFooterRenderTarget(pageSection.SectionIndex, footerSlot, paragraphIndex),
                     slots.FooterSlot,
                     pi + 1,
@@ -7909,7 +7905,7 @@ public sealed partial class DocumentView : Control
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount);
                 var footerStoryHeight = Math.Max(0, footerEndY - footerBottomEdge);
-                var footerShift = -(footerStoryHeight + FooterStoryLeadingDip);
+                var footerShift = -footerStoryHeight;
                 ShiftHeaderFooterTableLayout(footerSurfaceStart, footerStartIndex, footerShift);
                 for (var itemIndex = footerStartIndex; itemIndex < _headerFooterItems.Count; itemIndex++)
                     _headerFooterItems[itemIndex].Y += footerShift;
