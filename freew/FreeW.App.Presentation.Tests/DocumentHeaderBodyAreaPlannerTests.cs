@@ -155,8 +155,8 @@ public sealed class DocumentHeaderBodyAreaPlannerTests
             MarginTopPt = 72, MarginBottomPt = 72 };
         var actual = DocumentViewLayoutPlanner.BuildTablePaginationPlan(table, page,
             availableBodyHeightForRelativePage: index => index == 1 ? 80 : 120);
-        actual.Pages[0].AvailableBodyHeightDip.Should().Be(80);
-        actual.Pages.Skip(1).Should().OnlyContain(segment => segment.AvailableBodyHeightDip == 120);
+        actual.Pages[0].AvailableHeightDip.Should().Be(80);
+        actual.Pages.Skip(1).Should().OnlyContain(segment => segment.AvailableHeightDip == 120);
         actual.Pages[0].SourceRowIndexes.Should().Equal(0, 1);
         actual.Pages[1].SourceRowIndexes.Should().Equal(2, 3, 4);
     }
