@@ -157,6 +157,54 @@ public sealed class FreeWDocumentFileCommandSessionTests : IDisposable
         request.SuggestedFileName.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(0, "http://purl.oclc.org/ooxml/wordprocessingml/main")]
+    [InlineData(1, "http://schemas.openxmlformats.org/wordprocessingml/2006/main")]
+    public async Task SaveAsFormatAsync_StrictChoiceSurvivesPathOnlyPickerUnlessOverridden(
+        int pickerFilterIndex, string expectedNamespace)
+    {
+        var lifecycle = CreateLifecycle();
+        var document = Document("Strict format payload");
+        IDocumentFileAdapter[] adapters = [DocxFileAdapter.Docx(), DocxFileAdapter.Strict()];
+        var workflow = CreateWorkflow(lifecycle, adapters, () => document, _ => { });
+        var path = Path.Combine(_temporaryDirectory.Path, "Strict.docx");
+        FreeWDocumentSavePickerRequest? request = null;
+        var session = CreateSession(workflow, lifecycle, pickSaveTargetAsync: value =>
+        {
+            request = value;
+            return Task.FromResult<FreeWDocumentSavePickerResult?>(new(path, pickerFilterIndex));
+        });
+
+        (await session.SaveAsFormatAsync(".docx", 2)).Should().BeTrue();
+
+        request!.PreferredFilterIndex.Should().Be(2);
+        using var archive = System.IO.Compression.ZipFile.OpenRead(path);
+        using var stream = archive.GetEntry("word/document.xml")!.Open();
+        var xml = System.Xml.Linq.XDocument.Load(stream);
+        xml.Root!.Name.NamespaceName.Should().Be(expectedNamespace);
+        xml.Descendants().Where(node => node.Name.LocalName == "t").Select(node => node.Value)
+            .Should().Contain("Strict format payload");
+    }
+
+    [Fact]
+    public async Task SaveAsFormatAsync_ChangedFilenameExtensionUsesItsOwnWriter()
+    {
+        var lifecycle = CreateLifecycle();
+        var document = Document("RTF payload");
+        var adapters = DocumentFileAdapterCatalog.CreateDefaultAdapters();
+        var strictIndex = adapters.SelectMany(adapter => adapter.Formats).Where(format => format.CanSave)
+            .Select((format, index) => (format, index)).Single(row => row.format.FormatName == "Strict Open XML Document").index + 1;
+        var workflow = CreateWorkflow(lifecycle, adapters, () => document, _ => { });
+        var path = Path.Combine(_temporaryDirectory.Path, "Changed.rtf");
+        var session = CreateSession(workflow, lifecycle,
+            pickSaveTargetAsync: _ => Task.FromResult<FreeWDocumentSavePickerResult?>(new(path)));
+
+        (await session.SaveAsFormatAsync(".docx", strictIndex)).Should().BeTrue();
+
+        File.ReadAllText(path).Should().StartWith("{\\rtf");
+        lifecycle.CurrentPath.Should().Be(path);
+    }
+
     private FreeWDocumentFileCommandSession CreateSession(
         FreeWDocumentFileWorkflow workflow,
         FileCommandWorkflow lifecycle,

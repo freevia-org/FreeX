@@ -157,6 +157,32 @@ public sealed class DocumentPersistenceWorkflowTests : IDisposable
     }
 
     [Fact]
+    public void PathOnlySavePicker_OffersExplicitStrictFormatWithMatchingSuggestion()
+    {
+        var workflow = new DocumentPersistenceWorkflow([DocxFileAdapter.Docx(), DocxFileAdapter.Strict()]);
+
+        var plan = workflow.BuildSavePickerPlan("draft.rtf", "draft.rtf", "Document", ".docx", 2);
+
+        plan.FileTypes.Select(type => type.DisplayName).Should().Equal("Strict Open XML Document");
+        plan.FileTypes.Single().Patterns.Should().Equal("*.docx");
+        plan.SuggestedFileName.Should().Be("draft.docx");
+        plan.DefaultExtensionWithDot.Should().Be(".docx");
+    }
+
+    [Fact]
+    public void PathOnlySavePicker_DoesNotOfferUnobservableDuplicateExtensionChoices()
+    {
+        var workflow = new DocumentPersistenceWorkflow();
+
+        var plan = workflow.BuildSavePickerPlan(null, "draft", "Document", null, 0);
+
+        plan.FileTypes.SelectMany(type => type.Patterns).Should().OnlyHaveUniqueItems();
+        plan.FileTypes.Single(type => type.Patterns.Contains("*.docx")).DisplayName.Should().Be("Word Document");
+        plan.FileTypes.Select(type => type.DisplayName).Should().NotContain("Strict Open XML Document");
+        plan.FileTypes.SelectMany(type => type.Patterns).Should().Contain("*.rtf");
+    }
+
+    [Fact]
     public void BuildSavePickerPlan_UsesPreferredExtensionBeforeCurrentPath()
     {
         var adapter = new FakeDocumentAdapter(

@@ -3825,7 +3825,8 @@ public sealed partial class MainWindow : Window
             request.CurrentPath,
             request.SuggestedFileName ?? request.CurrentFileName,
             FileText.FallbackDisplayName,
-            request.PreferredExtension);
+            request.PreferredExtension,
+            request.PreferredFilterIndex);
         using var file = await AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(
             StorageProvider,
             AvaloniaFilePickerSaveRequest.FromSavePlan(request.Title, savePlan));
@@ -4683,10 +4684,7 @@ public sealed partial class MainWindow : Window
             Save: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocument),
             SaveAs: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocumentAs),
             SaveAsFormat: (extension, filterIndex) =>
-            {
-                _ = filterIndex;
-                RunUiTask(() => _fileCommands.SaveAsFormatAsync(extension));
-            },
+                RunUiTask(() => _fileCommands.SaveAsFormatAsync(extension, filterIndex)),
             SaveCopy: () => RunUiTask(SaveCopyAsync),
             OpenContainingFolder: path =>
             {

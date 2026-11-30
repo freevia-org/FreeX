@@ -112,6 +112,32 @@ public sealed class DocumentPersistenceWorkflow
     }
 
     /// <summary>
+    /// Plans a picker whose result contains a path but no selected filter index. Explicit format
+    /// commands offer that exact format; otherwise only the canonical writer per extension is shown.
+    /// </summary>
+    public FileSavePickerPlan BuildSavePickerPlan(
+        string? currentPath,
+        string? currentFileName,
+        string fallbackDisplayName,
+        string? preferredExtension,
+        int preferredFilterIndex)
+    {
+        var selected = SaveFormats.ElementAtOrDefault(preferredFilterIndex - 1);
+        var formats = selected is not null
+            ? new[] { selected }
+            : SaveFormats.DistinctBy(
+                format => DocumentFileFormatResolver.NormalizeExtension(format.Extension),
+                StringComparer.OrdinalIgnoreCase).ToArray();
+        var extension = selected?.Extension ?? ResolveSaveExtension(currentPath, preferredExtension);
+        return FileDialogRequestPlanner.BuildSavePickerPlan(
+            FileFormatDialogDescriptorAdapter.ToSaveDialogDescriptors(formats),
+            currentFileName,
+            fallbackDisplayName,
+            extension,
+            extension);
+    }
+
+    /// <summary>
     /// Opens <paramref name="path"/>. A template format (.dotx/.dotm/.dot/.ott) opens as a brand-new
     /// untitled document by default -- Word's File &gt; New / double-click behaviour -- and as the
     /// template file itself when <paramref name="templateMode"/> is
