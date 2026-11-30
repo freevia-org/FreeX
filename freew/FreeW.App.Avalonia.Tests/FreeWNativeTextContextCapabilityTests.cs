@@ -11,9 +11,20 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData("12.0.4", false)]
     [InlineData("12.0.5+a8dd6417fd8918570edefdbecd92d16ac7620069", false)]
     [InlineData("12.0.4+0000000000000000000000000000000000000000", false)]
-    [InlineData("12.0.4+a8dd6417fd8918570edefdbecd92d16ac7620069", true)]
+    [InlineData("12.0.4+a8dd6417fd8918570edefdbecd92d16ac7620069", false)]
+    [InlineData("12.0.5-freex.grid.5", false)]
+    [InlineData("12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a", true)]
     public void ManagedBridgeMustMatchTheExactPackageAndSourceCommit(string? version, bool compatible) =>
         FreeWNativeTextContextCapability.MatchesManagedVersion(version).Should().Be(compatible);
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("bd80972b554098a50fb95395659fdd9bcc9d6dfb24ea856c5676e5f8444b45e9", false)]
+    [InlineData("fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f", true)]
+    public void MatchingVersionAlsoRequiresTheExactManagedBridgeBytes(string? hash, bool expected) =>
+        FreeWNativeTextContextCapability.MatchesManagedBridge(FreeWNativeTextContextCapability.ManagedInformationalVersion, hash)
+            .Should().Be(expected);
 
     [Theory]
     [InlineData(true, "NSWindow", false, false)]
@@ -34,7 +45,8 @@ public sealed class FreeWNativeTextContextCapabilityTests
     public static IEnumerable<object[]> PackageFaultCases =>
         from bundle in new[] { false, true }
         from fault in new[] { "metadata", "manifest", "library", "malformed", "source", "patch", "idl",
-            "generator", "symbol", "abi", "version", "hash", "bytes" }
+            "generator", "symbol", "abi", "version", "hash", "bytes", "dependencyCommit", "dependencyTree",
+            "dependencyPatchSha256", "dependencyArchiveSha256", "managedNativeSha256", "managedNativeVersion", "old7a" }
         select new object[] { bundle, fault };
 
     [Theory]
@@ -58,6 +70,8 @@ public sealed class FreeWNativeTextContextCapabilityTests
             case "version": fixture.Manifest["contractVersion"] = 2; break;
             case "hash": fixture.Manifest["librarySha256"] = new string('0', 64); break;
             case "bytes": File.AppendAllText(fixture.LibraryPath, "changed"); break;
+            case "old7a": fixture.Manifest["idlSha256"] = "e0c7b0e2b1155b38cb04306a91b992d7c89ccd78ef0905007bc1fd198fd76224"; break;
+            default: fixture.Manifest[fault] = "wrong-or-old-dependency"; break;
         }
         if (fault is not ("manifest" or "malformed")) fixture.WriteManifest();
         var nativeCalls = 0;
@@ -154,6 +168,12 @@ public sealed class FreeWNativeTextContextCapabilityTests
                 ["upstreamCommit"] = FreeWNativeTextContextCapability.UpstreamCommit,
                 ["patchSha256"] = FreeWNativeTextContextCapability.PatchSha256,
                 ["idlSha256"] = FreeWNativeTextContextCapability.IdlSha256,
+                ["dependencyCommit"] = FreeWNativeTextContextCapability.DependencyCommit,
+                ["dependencyTree"] = FreeWNativeTextContextCapability.DependencyTree,
+                ["dependencyPatchSha256"] = FreeWNativeTextContextCapability.DependencyPatchSha256,
+                ["dependencyArchiveSha256"] = FreeWNativeTextContextCapability.DependencyArchiveSha256,
+                ["managedNativeSha256"] = FreeWNativeTextContextCapability.ManagedNativeSha256,
+                ["managedNativeVersion"] = FreeWNativeTextContextCapability.ManagedInformationalVersion,
                 ["generatorVersion"] = "0.11.4",
                 ["libraryFile"] = FreeWNativeTextContextCapability.LibraryFileName,
                 ["librarySha256"] = Hash,

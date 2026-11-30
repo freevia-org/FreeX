@@ -11,13 +11,18 @@ internal static class FreeWNativeTextContextCapability
 {
     internal const string UpstreamCommit = "a8dd6417fd8918570edefdbecd92d16ac7620069";
     internal const string PatchSha256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561";
-    internal const string IdlSha256 = "e0c7b0e2b1155b38cb04306a91b992d7c89ccd78ef0905007bc1fd198fd76224";
+    internal const string IdlSha256 = "f7222ba27a26d1f850fa7855e05e6ae06bdecd20613222c5729e2cefc9941948";
+    internal const string DependencyCommit = "69230de91e1582f0402b61686eccbbe0d1dc3f4a";
+    internal const string DependencyTree = "8f39179ba325db6d6bdada381cde138299f4e4a7";
+    internal const string DependencyPatchSha256 = "b5b65f264a49a754b7d5a4a8fe3fe4ae81fe87bcd7060fb88fe53dbe25e73fb6";
+    internal const string DependencyArchiveSha256 = "bb0f5cd9cc8068dd8e9ed0eb4e7dcc827360d44b66aeeb9a42068b17ffaf6a56";
+    internal const string ManagedNativeSha256 = "fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f";
     internal const string LibraryFileName = "libAvaloniaNative.dylib";
     internal const string ManifestFileName = "FreeW.NativeTextContext.json";
     internal const string AssemblyHashKey = "FreeW.NativeTextContext.Sha256";
     internal const string MarkerSymbol = "FreeW_AvaloniaNative_TextContext_V1";
     internal const string MarkerAbi = "cdecl:int32(void)";
-    internal const string ManagedInformationalVersion = "12.0.4+" + UpstreamCommit;
+    internal const string ManagedInformationalVersion = "12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a";
     private static readonly Lazy<bool> CurrentProcessBridge = new(VerifyCurrentProcessBridge);
 
     internal static bool AllowsClient(TopLevel? topLevel) => AllowsBackend(
@@ -33,8 +38,7 @@ internal static class FreeWNativeTextContextCapability
         // Inspect that loaded assembly; never load a candidate assembly to manufacture a match.
         var managedBridges = AppDomain.CurrentDomain.GetAssemblies()
             .Where(assembly => assembly.GetName().Name == "Avalonia.Native").ToArray();
-        if (managedBridges.Length != 1 || !MatchesManagedVersion(managedBridges[0]
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion))
+        if (managedBridges.Length != 1 || !MatchesLoadedManagedBridge(managedBridges[0]))
             return false;
         var hashes = typeof(FreeWNativeTextContextCapability).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Where(attribute => attribute.Key == AssemblyHashKey).Select(attribute => attribute.Value).ToArray();
@@ -43,6 +47,24 @@ internal static class FreeWNativeTextContextCapability
 
     internal static bool MatchesManagedVersion(string? version) =>
         string.Equals(version, ManagedInformationalVersion, StringComparison.Ordinal);
+
+    internal static bool MatchesManagedBridge(string? version, string? sha256) =>
+        MatchesManagedVersion(version) && string.Equals(sha256, ManagedNativeSha256, StringComparison.OrdinalIgnoreCase);
+
+    private static bool MatchesLoadedManagedBridge(Assembly assembly)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(assembly.Location)) return false;
+            using var stream = File.OpenRead(assembly.Location);
+            return MatchesManagedBridge(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+                Convert.ToHexString(SHA256.HashData(stream)));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 
     // Kept separate from the loader so malformed/missing package evidence can be tested without
     // loading a native library. The signed library hash is also pinned in the managed assembly.
@@ -78,6 +100,12 @@ internal static class FreeWNativeTextContextCapability
                 || root.GetProperty("upstreamCommit").GetString() != UpstreamCommit
                 || root.GetProperty("patchSha256").GetString() != PatchSha256
                 || root.GetProperty("idlSha256").GetString() != IdlSha256
+                || root.GetProperty("dependencyCommit").GetString() != DependencyCommit
+                || root.GetProperty("dependencyTree").GetString() != DependencyTree
+                || root.GetProperty("dependencyPatchSha256").GetString() != DependencyPatchSha256
+                || root.GetProperty("dependencyArchiveSha256").GetString() != DependencyArchiveSha256
+                || root.GetProperty("managedNativeSha256").GetString() != ManagedNativeSha256
+                || root.GetProperty("managedNativeVersion").GetString() != ManagedInformationalVersion
                 || root.GetProperty("generatorVersion").GetString() != "0.11.4"
                 || root.GetProperty("libraryFile").GetString() != LibraryFileName
                 || root.GetProperty("markerSymbol").GetString() != MarkerSymbol

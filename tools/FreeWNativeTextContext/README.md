@@ -1,12 +1,12 @@
 # FreeW Cocoa text-context and modifier safety bridge
 
-The patch is pinned to Avalonia `a8dd6417fd8918570edefdbecd92d16ac7620069` (12.0.4). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds the unique `FreeW_AvaloniaNative_TextContext_V1` export. The managed/native COM interfaces remain unchanged.
+The text patch is composed onto custom dependency `12.0.5-freex.grid.5`, exact local source `69230de91e1582f0402b61686eccbbe0d1dc3f4a` (official base `a8dd6417fd8918570edefdbecd92d16ac7620069`). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds `FreeW_AvaloniaNative_TextContext_V1`. The composition preserves v5 Grid/readonly optional interfaces and the original COM vtables. All21 reviewed packages remain immutable; this creates an app-local native override.
 
 This is a text-context safety contract. Inline preedit, native replacement ranges and Cocoa reset behavior remain separate IME work.
 
 ## Build and verify
 
-Use the existing bare source cache and expanded package cache. The script archives only the native source and pinned IDL into a temporary folder on the external drive. It regenerates the header with MicroCom.CodeGenerator 0.11.4, builds the ARM64 library using installed Xcode, signs it ad hoc, and runs the native harness against both the stock and patched libraries. The stock run must reproduce both defects; the patched run must pass all cases.
+Use the existing bare source cache and expanded package cache. The script validates the exact review ZIP, archives only v5 native source and IDL into owned external scratch, and applies the AvnView-only text patch. It regenerates the exact v5 header with MicroCom.CodeGenerator0.11.4 and builds arm64+x86_64 with minimum macOS12.0 using installed Xcode. Canonical v5 must reproduce the text/modifier failures and the signed composition must pass in separate ARM64 processes. No cached worktree, feed or library is modified.
 
 ```sh
 TMPDIR='/Volumes/MacMini Work/Tmp' python3 tools/FreeWNativeTextContext/build_native.py \
@@ -15,7 +15,8 @@ TMPDIR='/Volumes/MacMini Work/Tmp' python3 tools/FreeWNativeTextContext/build_na
   --packages '/Volumes/MacMini Work/Internal Offload/NuGet/packages' \
   --fallback-packages '/Volumes/MacMini Work/Internal Offload/Source Caches/Avalonia-grid-bridge-build/packages' \
   --fallback-packages "$HOME/.nuget/packages" \
-  --stock-library "$HOME/.nuget/packages/avalonia.native/12.0.4/runtimes/osx/native/libAvaloniaNative.dylib" \
+  --review-archive <external-cached-v5-review.zip> \
+  --stock-library <exact-canonical-v5-native-library> \
   --output artifacts/freew-native-text-context
 ```
 
@@ -25,7 +26,23 @@ When another coordinated application build is active, pass `--defer-build-server
 
 ## Publish the verified bytes
 
-Require `build-verification.json` with `result: passed`. Its pre-signing and signed hashes are distinct evidence. The artifact's `FreeW.NativeTextContext.json` pins the signed library bytes, upstream commit, IDL, patch, generator and export ABI.
+Require both `build-verification.json` with `result: passed` and a matching `v5-composition-verification.json`. Produce the latter with the separate strict verifier:
+
+```sh
+python3 tools/FreeWNativeTextContext/verify_v5_composition.py \
+  --source-git <existing-read-only-Avalonia-bare-cache> \
+  --review-archive <external-cached-v5-review.zip> \
+  --native-artifacts artifacts/freew-native-text-context \
+  --baseline-native <exact-frozen-v4-native-oracle> \
+  --dotnet <external-sdk10.0.400>/dotnet \
+  --packages <external-owned-consumer-package-cache> \
+  --fallback-packages <existing-expanded-read-only-package-cache> \
+  --output artifacts/freew-native-composition-check
+```
+
+The verifier checks all21 package hashes, builds the original v5 native helpers and a fresh NuGet-only consumer, and checks actual loaded managed/composed-native hashes. It retains the three ABI controls, native Grid/readonly controls, all21 managed/native cases and independent V4 capability oracle. The canonical packaged-pair recipe is unchanged. Runtime evidence is ARM64; x86_64 is build/structural/signature evidence only. These helpers establish no GUI, public AX or VoiceOver behavior. Heavy work uses the throttle; external scratch is removed on success/failure. The verifier disables persistent consumer servers; SDK shutdown stays coordinated with other sessions.
+
+Pre-signing and signed hashes are separate evidence. `FreeW.NativeTextContext.json` pins the signed library, dependency source/tree/review archive/complete patch, exact managed bridge, v5 IDL, text patch, generator and marker ABI. The publisher requires the exact composition verifier source hash and its complete successful receipt.
 
 `publish_app.py` implements the complete local packaging sequence below. Run it only after the application changes have passed verification and are committed. It refuses dirty source, a different full commit SHA, an existing output directory, mismatched native evidence or a different managed native dependency. All writable cache, SDK, scratch and artifact paths must be on the project's external volume. The existing upstream bare repository and fallback package caches are read only; no source checkout or operating-system font/library installation is performed.
 
@@ -44,7 +61,7 @@ python3 tools/FreeWNativeTextContext/publish_app.py \
   --fallback-packages <existing-expanded-package-cache>
 ```
 
-Repeat `--fallback-packages` for additional existing caches. These are restore fallbacks; new package downloads use the external primary cache. The publisher checks the original native source and IDL hashes in the cached upstream commit before building. Every heavy publish/staging command uses the repository throttle internally. Do not wrap the whole script in a second throttle. Use `--defer-build-server-shutdown` only when a coordinator has accepted the cleanup handoff to avoid interrupting another active build.
+Repeat `--fallback-packages` for additional existing caches. The publisher checks native source and IDL hashes in the exact cached v5 dependency commit. Every heavy publish/staging command uses the throttle internally. Do not wrap the whole script again. Use `--defer-build-server-shutdown` only when a coordinator has accepted the cleanup handoff.
 
 The output contains `FreeW.app`, a ZIP and SHA256 sidecar, command logs, a copy of the native patch/license/regression evidence, and `publish-verification.json` with source commit/tree, SDK/runtime, unsigned and signed native hashes, managed dependency pins and ZIP-roundtrip verification. Scratch directories and owned child processes are cleaned on completion or interruption. This produces an ad-hoc-signed local preview; it performs no upload or notarization and does not establish full IME support.
 
@@ -52,7 +69,7 @@ For a local preview that blocks before managed startup while creating CoreCLR di
 
 Run the pure-Python publisher checks with `python3 -m unittest discover -s tools/FreeWNativeTextContext -p test_publish_app.py`; no application or native build is performed.
 
-Before installing the override, verify the actual published `Avalonia.Native.dll`: the current net10.0 asset must have SHA256 `bd80972b554098a50fb95395659fdd9bcc9d6dfb24ea856c5676e5f8444b45e9` and informational version `12.0.4+a8dd6417fd8918570edefdbecd92d16ac7620069`. A different managed package must not start with this older native ABI. The package's net8.0 DLL has a different hash and is not the net10.0 publish input. The runtime gate independently checks the already loaded managed informational version.
+The actual net10.0 `Avalonia.Native.dll` must have SHA256 `fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f` and informational version `12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a`. The package version is a different identifier. The runtime gate checks both the already loaded managed assembly's version and file hash. Old official12.0.4/FreeW7a overrides and broad version matches are refused.
 
 1. Pass the pre-signed library's SHA256 to `dotnet publish` as `-p:FreeWNativeTextContextSha256=<signed hash>`. The FreeW project emits the optional `FreeW.NativeTextContext.Sha256` assembly metadata.
 2. Package the stock publish output and perform the normal deep ad-hoc signing of the app.
