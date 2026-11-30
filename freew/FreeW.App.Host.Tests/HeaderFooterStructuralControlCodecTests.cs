@@ -146,6 +146,10 @@ public sealed class HeaderFooterStructuralControlCodecTests
     [InlineData("cell-duplicate")]
     [InlineData("cell-swapped")]
     [InlineData("cell-other-story")]
+    [InlineData("row-removed")]
+    [InlineData("row-reordered")]
+    [InlineData("cell-removed")]
+    [InlineData("cell-reordered")]
     public void MissingMalformedOrWrongOwnerTagsRefuseReadbackWithoutChangingTheAcceptedSlot(string fault)
     {
         var table = ControlledTable();
@@ -161,6 +165,14 @@ public sealed class HeaderFooterStructuralControlCodecTests
         var second = native.RowGroups[0].Rows[1];
         switch (fault)
         {
+            case "row-removed": native.RowGroups[0].Rows.Remove(first); break;
+            case "row-reordered": native.RowGroups[0].Rows.Remove(first); native.RowGroups[0].Rows.Add(first); break;
+            case "cell-removed": first.Cells.Remove(first.Cells[0]); break;
+            case "cell-reordered":
+                var moved = first.Cells[0];
+                first.Cells.Remove(moved);
+                first.Cells.Add(moved);
+                break;
             case "table-missing": native.Tag = null; break;
             case "table-malformed": native.Tag = new object(); break;
             case "row-missing": first.Tag = null; break;

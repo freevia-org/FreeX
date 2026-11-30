@@ -10703,6 +10703,9 @@ public sealed partial class DocumentView : RichTextBox
 
     private static ModelTable ReadTable(WpfTable wpfTable, TextDocument document)
     {
+        // Validate before reading any children. CommitToModel publishes its fresh block list only
+        // after this method succeeds, so a missing/foreign native stamp cannot unwrap a control.
+        ValidateStructuralTableReadback(wpfTable, document);
         var table = new ModelTable();
 
         // Recover the table-style toggles and catalog style id stashed by BuildTable (WPF FlowDocument
@@ -10777,6 +10780,7 @@ public sealed partial class DocumentView : RichTextBox
                     row.IsRepeatingHeader = authoredRow.AuthoredIsRepeatingHeader;
                     row.GridBefore = authoredRow.GridBefore;
                     row.GridAfter = authoredRow.GridAfter;
+                    row.RowContentControl = authoredRow.RowContentControl;
                 }
                 foreach (var wpfCell in wpfRow.Cells)
                 {
@@ -10810,6 +10814,7 @@ public sealed partial class DocumentView : RichTextBox
                         ShadingColorHex = cellShading,
                         GridSpan = span,
                         VerticalMerge = cellTag?.VerticalMerge ?? VerticalMergeState.None,
+                        CellContentControl = cellTag?.CellContentControl,
                         // Recover per-cell borders, text direction and vertical alignment from the stashed
                         // Tag (WPF FlowDocument has no native representation for any of these; they survive
                         // the view→model round-trip only via the Tag).
@@ -10913,6 +10918,87 @@ public sealed partial class DocumentView : RichTextBox
         table.BlockCustomXml = stashedTag?.BlockCustomXml;
         HeaderFooterEditDraft.For(document)?.Remember(table, stashedTag?.SourceTable);
         return table;
+    }
+
+    private static void ValidateStructuralTableReadback(WpfTable native, TextDocument document)
+    {
+        var taggedControls = native.RowGroups.SelectMany(group => group.Rows).Any(row =>
+            row.Tag is WpfTableRowTag { RowContentControl: not null }
+            || row.Cells.Any(cell => cell.Tag is TableCellTag { CellContentControl: not null }));
+        var draft = HeaderFooterEditDraft.For(document);
+        if (draft is null)
+        {
+            if (taggedControls)
+                throw new NotSupportedException("Structural table controls require an ordered header/footer edit draft.");
+            return;
+        }
+        var story = draft.Story;
+        var tables = new Stack<ModelTable>(story.OrderedBlocks!.OfType<ModelTable>());
+        var storyHasControls = false;
+        while (tables.TryPop(out var candidate))
+        {
+            foreach (var row in candidate.Rows)
+            {
+                storyHasControls |= row.RowContentControl is not null;
+                foreach (var cell in row.Cells)
+                {
+                    storyHasControls |= cell.CellContentControl is not null;
+                    foreach (var nested in cell.NestedTables) tables.Push(nested);
+                }
+            }
+        }
+        if (!taggedControls && !storyHasControls) return;
+
+        static bool SameReferences<T>(IReadOnlyList<T>? saved, IReadOnlyList<T> live) where T : class =>
+            saved is not null && saved.Count == live.Count
+            && saved.Zip(live).All(pair => ReferenceEquals(pair.First, pair.Second));
+        static bool SameNativeOwners<T>(IReadOnlyList<WeakReference<T>>? saved, IReadOnlyList<T> live) where T : class =>
+            saved is not null && saved.Count == live.Count
+            && saved.Zip(live).All(pair => pair.First.TryGetTarget(out var owner) && ReferenceEquals(owner, pair.Second));
+        static HeaderFooterIntegrityException InvalidTag() => new("NativeStructuralControlTag",
+            "Structural table control readback requires its original native and canonical owner stamps.");
+
+        if (native.Tag is not WpfTableTag { SourceTable: { } source, StoryTable: { } tableAddress, NativeOwner: { } tableOwner } tag
+            || !tableOwner.TryGetTarget(out var nativeOwner) || !ReferenceEquals(nativeOwner, native)
+            || !ReferenceEquals(tableAddress.Container.Story, story) || !ReferenceEquals(tableAddress.Table, source)
+            || !ReferenceEquals(source.BlockContentControl, tag.BlockContentControl)
+            || !ReferenceEquals(source.BlockCustomXml, tag.BlockCustomXml)
+            || !SameReferences(tag.SourceRows, source.Rows)
+            || !SameNativeOwners(tag.NativeRows, native.RowGroups.SelectMany(group => group.Rows).ToArray())) throw InvalidTag();
+        _ = story.ResolveTable(source);
+        _ = story.GetContainerBlocks(tableAddress.Container);
+        var seenRows = new HashSet<ModelTableRow>(ReferenceEqualityComparer.Instance);
+        foreach (var row in native.RowGroups.SelectMany(group => group.Rows))
+        {
+            if (row.Tag is not WpfTableRowTag { StoryRow: { } rowAddress, NativeOwner: { } rowOwner } rowTag
+                || !rowOwner.TryGetTarget(out var nativeRow) || !ReferenceEquals(nativeRow, row)
+                || !ReferenceEquals(rowAddress.Table.Container.Story, story)
+                || !ReferenceEquals(rowAddress.Table.Table, source)
+                || !ReferenceEquals(rowAddress.Row.RowContentControl, rowTag.RowContentControl)
+                || !SameReferences(rowTag.SourceCells, rowAddress.Row.Cells)
+                || !SameNativeOwners(rowTag.NativeCells, row.Cells.ToArray())) throw InvalidTag();
+            _ = story.ResolveRow(rowAddress.Row);
+            _ = story.GetContainerBlocks(rowAddress.Table.Container);
+            if (!rowTag.IsRepeatedHeader && !seenRows.Add(rowAddress.Row)) throw InvalidTag();
+            var seenCells = new HashSet<ModelTableCell>(ReferenceEqualityComparer.Instance);
+            for (var index = 0; index < row.Cells.Count; index++)
+            {
+                var cell = row.Cells[index];
+                if (cell.Tag is WpfTableGridGapTag)
+                {
+                    if (index != 0 || rowAddress.Row.GridBefore <= 0
+                        || cell.ColumnSpan != TableGridProjection.NormalizeGridSkip(rowAddress.Row.GridBefore)) throw InvalidTag();
+                    continue;
+                }
+                if (cell.Tag is not TableCellTag { StoryContainer: { } container, NativeOwner: { } cellOwner } cellTag
+                    || !cellOwner.TryGetTarget(out var nativeCell) || !ReferenceEquals(nativeCell, cell)
+                    || !ReferenceEquals(container.Story, story) || container.Path.Count == 0 || container.Cell is not { } sourceCell
+                    || !ReferenceEquals(container.Path[^1].Table, source) || !ReferenceEquals(container.Path[^1].Row, rowAddress.Row)
+                    || !ReferenceEquals(sourceCell.CellContentControl, cellTag.CellContentControl)
+                    || !seenCells.Add(sourceCell)) throw InvalidTag();
+                _ = story.GetContainerBlocks(container);
+            }
+        }
     }
 
     // Returns the cell index at which a Continue placeholder for the given grid column should be
@@ -11219,7 +11305,9 @@ public sealed partial class DocumentView : RichTextBox
         IReadOnlyList<int>? NestedTableParagraphOffsets = null,
         HeaderFooterContainerAddress? StoryContainer = null,
         bool HadNoParagraphs = false,
-        HeaderFooterEmptyCellPlaceholder? EmptyPlaceholder = null);
+        HeaderFooterEmptyCellPlaceholder? EmptyPlaceholder = null,
+        TableContentControl? CellContentControl = null,
+        WeakReference<WpfTableCell>? NativeOwner = null);
 
     /// <summary>
     /// Carried on a rendered <see cref="WpfTable"/>'s Tag so <see cref="ReadTable"/> can recover values
@@ -11246,7 +11334,11 @@ public sealed partial class DocumentView : RichTextBox
         FreeW.Core.Model.BlockContentControl? BlockContentControl = null,
         bool RightToLeft = false,
         FreeW.Core.Model.BlockCustomXml? BlockCustomXml = null,
-        ModelTable? SourceTable = null);
+        ModelTable? SourceTable = null,
+        HeaderFooterTableAddress? StoryTable = null,
+        IReadOnlyList<ModelTableRow>? SourceRows = null,
+        WeakReference<WpfTable>? NativeOwner = null,
+        IReadOnlyList<WeakReference<WpfTableRow>>? NativeRows = null);
 
     private sealed record WpfTableRowTag(
         int SourceRowIndex,
@@ -11263,7 +11355,12 @@ public sealed partial class DocumentView : RichTextBox
         // edit-triggered view->model round-trip instead of collapsing to just row 0.
         bool AuthoredIsRepeatingHeader = false,
         int GridBefore = 0,
-        int GridAfter = 0);
+        int GridAfter = 0,
+        TableContentControl? RowContentControl = null,
+        HeaderFooterRowAddress? StoryRow = null,
+        IReadOnlyList<ModelTableCell>? SourceCells = null,
+        WeakReference<WpfTableRow>? NativeOwner = null,
+        IReadOnlyList<WeakReference<WpfTableCell>>? NativeCells = null);
 
     /// <summary>Tag of the empty, borderless placeholder cell that stands in for a row's w:gridBefore columns.</summary>
     private sealed record WpfTableGridGapTag;
@@ -11468,6 +11565,7 @@ public sealed partial class DocumentView : RichTextBox
         // the view→model round-trip (CommitToModel's ReadTable reconstructs Borders from the view but
         // recovers the toggles and style id from this tag, which WPF FlowDocument tables can't express).
         var isPaginationSegment = paginationPage is not null && segmentCount > 1;
+        var orderedDraft = HeaderFooterEditDraft.For(document);
         var autoFitColumnWidthsDip = ResolveContentAutoFitColumnWidths(table, document);
         tableLayoutPlan ??= DocumentViewLayoutPlanner.BuildTableLayoutPlan(table, page: document.Page);
         var wpf = new WpfTable
@@ -11488,8 +11586,12 @@ public sealed partial class DocumentView : RichTextBox
                 table.BlockContentControl,
                 table.RightToLeft,
                 table.BlockCustomXml,
-                HeaderFooterEditDraft.For(document) is not null ? table : null)
+                orderedDraft is not null ? table : null,
+                orderedDraft?.Story.ResolveTable(table),
+                orderedDraft is not null ? table.Rows.ToArray() : null)
         };
+        if (orderedDraft is not null)
+            wpf.Tag = ((WpfTableTag)wpf.Tag) with { NativeOwner = new(wpf) };
         // w:bidiVisual mirrors the column order (first grid column at the right edge). Paragraphs
         // stamp their own FlowDirection, so only the cell arrangement follows the table.
         if (table.RightToLeft)
@@ -11668,8 +11770,13 @@ public sealed partial class DocumentView : RichTextBox
                     modelRow.RowRevisionDateXml,
                     modelRow.IsRepeatingHeader,
                     modelRow.GridBefore,
-                    modelRow.GridAfter)
+                    modelRow.GridAfter,
+                    modelRow.RowContentControl,
+                    orderedDraft?.Story.ResolveRow(modelRow),
+                    orderedDraft is not null ? modelRow.Cells.ToArray() : null)
             };
+            if (orderedDraft is not null)
+                wpfRow.Tag = ((WpfTableRowTag)wpfRow.Tag) with { NativeOwner = new(wpfRow) };
             // WPF System.Windows.Documents.TableRow is a TextElement (not FrameworkElement), so it has
             // no MinHeight / Height property. To enforce a minimum row height we inject a zero-width
             // height-enforcer into every non-Continue cell: a BlockUIContainer holding a Border whose
@@ -11716,6 +11823,8 @@ public sealed partial class DocumentView : RichTextBox
                     if (modelCell.VerticalMerge == VerticalMergeState.Continue
                         && IsAbsorbedByRenderedRestart(rowIndex, gridColumn))
                     {
+                        if (modelCell.CellContentControl is not null)
+                            throw new NotSupportedException("WPF cannot preserve a structural control on an absorbed vertical-merge continuation cell.");
                         continue;
                     }
                     if (modelCell.VerticalMerge == VerticalMergeState.Restart)
@@ -11754,7 +11863,9 @@ public sealed partial class DocumentView : RichTextBox
                         : modelCell.NestedTables.Select(nested => (ModelTable)DocumentMerge.CloneBlock(nested)).ToArray(),
                     modelCell.NestedTableParagraphOffsets.ToArray(),
                     HeaderFooterEditDraft.For(document)?.Story.ResolveCellContainer(modelCell),
-                    modelCell.Paragraphs.Count == 0);
+                    modelCell.Paragraphs.Count == 0,
+                    CellContentControl: modelCell.CellContentControl,
+                    NativeOwner: orderedDraft is not null ? new(wpfCell) : null);
 
                 // Tab stops inside this cell clamp to its text width (see AppendRunsWithTabPlans).
                 double? cellTextWidthDip = 0;
@@ -12044,6 +12155,11 @@ public sealed partial class DocumentView : RichTextBox
                     wpfCell.Tag = emptyCellTag with { EmptyPlaceholder = new HeaderFooterEmptyCellPlaceholder(emptyPlaceholder) };
                 wpfRow.Cells.Add(wpfCell);
             }
+            if (orderedDraft is not null)
+                wpfRow.Tag = ((WpfTableRowTag)wpfRow.Tag) with
+                {
+                    NativeCells = wpfRow.Cells.Select(cell => new WeakReference<WpfTableCell>(cell)).ToArray()
+                };
             group.Rows.Add(wpfRow);
         }
 
@@ -12070,6 +12186,11 @@ public sealed partial class DocumentView : RichTextBox
             t_importedCellTableStyle = outerCellTableStyle;
         }
         wpf.RowGroups.Add(group);
+        if (orderedDraft is not null)
+            wpf.Tag = ((WpfTableTag)wpf.Tag) with
+            {
+                NativeRows = group.Rows.Select(row => new WeakReference<WpfTableRow>(row)).ToArray()
+            };
         return wpf;
     }
 
