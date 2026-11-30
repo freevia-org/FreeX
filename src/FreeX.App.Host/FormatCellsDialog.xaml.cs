@@ -1,6 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using FreeX.App.Presentation.FormatCells;
 using FreeX.App.Services;
 using FreeX.Core.Model;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
@@ -26,6 +29,8 @@ public partial class FormatCellsDialog : Window
     private readonly string? _numberPreviewText;
     private bool _syncingNumberControls;
     private bool _syncingRotationControls;
+    private Line? _textOrientationDialNeedle;
+    private Ellipse? _textOrientationDialHandle;
     private bool _borderPresetClearRequested;
     private CellBorder? _borderPresetOutline;
     private CellBorder? _borderPresetInside;
@@ -51,6 +56,7 @@ public partial class FormatCellsDialog : Window
         _numberPreviewText = numberPreviewText;
         var effectiveInitialTab = initialTab == FormatCellsDialogTab.Number ? _lastSelectedTab : initialTab;
         InitializeComponent();
+        InitializeTextOrientationDial();
         Loaded += (_, _) =>
         {
             Populate(_current);
@@ -231,6 +237,7 @@ public partial class FormatCellsDialog : Window
         _syncingRotationControls = true;
         DlgTextRotationBox.Text = ((int)Math.Round(e.NewValue)).ToString();
         _syncingRotationControls = false;
+        RefreshTextOrientationDial();
     }
 
     private void DlgTextRotationBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -243,6 +250,128 @@ public partial class FormatCellsDialog : Window
         _syncingRotationControls = true;
         DlgTextRotationSlider.Value = rotation;
         _syncingRotationControls = false;
+        RefreshTextOrientationDial();
+    }
+
+    private void InitializeTextOrientationDial()
+    {
+        const double centerX = 42;
+        const double centerY = 42;
+        const double radius = 30;
+        var ring = new Ellipse
+        {
+            Width = radius * 2,
+            Height = radius * 2,
+            Stroke = SystemColors.ControlDarkBrush,
+            StrokeThickness = 1,
+        };
+        Canvas.SetLeft(ring, centerX - radius);
+        Canvas.SetTop(ring, centerY - radius);
+        DlgTextOrientationDial.Children.Add(ring);
+
+        foreach (var angle in Enumerable.Range(0, 13).Select(index => -90 + (index * 15)))
+        {
+            var inner = TextRotationDialPlanner.GetNeedleEndpoint(angle, centerX, centerY, radius - 5);
+            var outer = TextRotationDialPlanner.GetNeedleEndpoint(angle, centerX, centerY, radius - 1);
+            DlgTextOrientationDial.Children.Add(new Line
+            {
+                X1 = inner.X,
+                Y1 = inner.Y,
+                X2 = outer.X,
+                Y2 = outer.Y,
+                Stroke = SystemColors.ControlDarkBrush,
+                StrokeThickness = angle % 45 == 0 ? 1.2 : 0.7,
+            });
+        }
+
+        DlgTextOrientationDial.Children.Add(new Line
+        {
+            X1 = centerX - radius,
+            Y1 = centerY,
+            X2 = centerX + radius,
+            Y2 = centerY,
+            Stroke = SystemColors.ControlDarkBrush,
+            StrokeThickness = 1,
+        });
+        DlgTextOrientationDial.Children.Add(new Line
+        {
+            X1 = centerX,
+            Y1 = centerY - radius,
+            X2 = centerX,
+            Y2 = centerY + radius,
+            Stroke = SystemColors.ControlDarkBrush,
+            StrokeThickness = 1,
+        });
+        var sample = new TextBlock
+        {
+            Text = "Text",
+            FontSize = 9,
+            Foreground = SystemColors.WindowTextBrush,
+        };
+        Canvas.SetLeft(sample, centerX - 13);
+        Canvas.SetTop(sample, centerY - 7);
+        DlgTextOrientationDial.Children.Add(sample);
+
+        _textOrientationDialNeedle = new Line
+        {
+            X1 = centerX,
+            Y1 = centerY,
+            Stroke = SystemColors.HotTrackBrush,
+            StrokeThickness = 2,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+        };
+        DlgTextOrientationDial.Children.Add(_textOrientationDialNeedle);
+        _textOrientationDialHandle = new Ellipse
+        {
+            Width = 6,
+            Height = 6,
+            Fill = SystemColors.HotTrackBrush,
+        };
+        DlgTextOrientationDial.Children.Add(_textOrientationDialHandle);
+        RefreshTextOrientationDial();
+    }
+
+    private void RefreshTextOrientationDial()
+    {
+        if (_textOrientationDialNeedle is null || _textOrientationDialHandle is null
+            || !int.TryParse(DlgTextRotationBox.Text, out var rotation))
+            return;
+
+        const double centerX = 42;
+        const double centerY = 42;
+        var endpoint = TextRotationDialPlanner.GetNeedleEndpoint(rotation == 255 ? 0 : rotation, centerX, centerY, 28);
+        _textOrientationDialNeedle.X2 = endpoint.X;
+        _textOrientationDialNeedle.Y2 = endpoint.Y;
+        Canvas.SetLeft(_textOrientationDialHandle, endpoint.X - (_textOrientationDialHandle.Width / 2));
+        Canvas.SetTop(_textOrientationDialHandle, endpoint.Y - (_textOrientationDialHandle.Height / 2));
+    }
+
+    private void DlgTextOrientationDial_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        DlgTextOrientationDial.CaptureMouse();
+        UpdateTextRotationFromDial(e.GetPosition(DlgTextOrientationDial));
+        e.Handled = true;
+    }
+
+    private void DlgTextOrientationDial_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (DlgTextOrientationDial.IsMouseCaptured && e.LeftButton == MouseButtonState.Pressed)
+            UpdateTextRotationFromDial(e.GetPosition(DlgTextOrientationDial));
+    }
+
+    private void DlgTextOrientationDial_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (DlgTextOrientationDial.IsMouseCaptured)
+            DlgTextOrientationDial.ReleaseMouseCapture();
+        UpdateTextRotationFromDial(e.GetPosition(DlgTextOrientationDial));
+        e.Handled = true;
+    }
+
+    private void UpdateTextRotationFromDial(Point point)
+    {
+        var rotation = TextRotationDialPlanner.GetRotationFromPoint(point.X, point.Y, 42, 42);
+        DlgTextRotationBox.Text = rotation.ToString();
     }
 
     private void FontStyleList_SelectionChanged(object sender, SelectionChangedEventArgs e)

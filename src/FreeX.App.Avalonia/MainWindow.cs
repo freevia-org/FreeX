@@ -34,6 +34,9 @@ using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Editing;
 using FreeX.App.Presentation.FormulaBar;
+using FreeX.App.Presentation.FormatCells;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
+using Line = Avalonia.Controls.Shapes.Line;
 using FreeX.App.Presentation.Filtering;
 using FreeX.App.Presentation.GridInteraction;
 using FreeX.App.Presentation.ConditionalFormatting;
@@ -17846,6 +17849,114 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetName(textRotationSlider, UiText.Get("FormatCells_TextOrientation"));
         AutomationProperties.SetAutomationId(textRotationSlider, "FormatCellsTextRotationSlider");
+        var textRotationDial = new Canvas
+        {
+            Width = 84,
+            Height = 84,
+            Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        AutomationProperties.SetName(textRotationDial, UiText.Get("FormatCells_TextOrientation"));
+        AutomationProperties.SetAutomationId(textRotationDial, "FormatCellsTextOrientationDial");
+        const double dialCenterX = 42;
+        const double dialCenterY = 42;
+        const double dialRadius = 30;
+        var dialRing = new Ellipse
+        {
+            Width = dialRadius * 2,
+            Height = dialRadius * 2,
+            Stroke = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)),
+            StrokeThickness = 1,
+        };
+        Canvas.SetLeft(dialRing, dialCenterX - dialRadius);
+        Canvas.SetTop(dialRing, dialCenterY - dialRadius);
+        textRotationDial.Children.Add(dialRing);
+        foreach (var angle in Enumerable.Range(0, 13).Select(index => -90 + (index * 15)))
+        {
+            var inner = TextRotationDialPlanner.GetNeedleEndpoint(angle, dialCenterX, dialCenterY, dialRadius - 5);
+            var outer = TextRotationDialPlanner.GetNeedleEndpoint(angle, dialCenterX, dialCenterY, dialRadius - 1);
+            textRotationDial.Children.Add(new Line
+            {
+                StartPoint = new Point(inner.X, inner.Y),
+                EndPoint = new Point(outer.X, outer.Y),
+                Stroke = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)),
+                StrokeThickness = angle % 45 == 0 ? 1.2 : 0.7,
+            });
+        }
+        textRotationDial.Children.Add(new Line
+        {
+            StartPoint = new Point(dialCenterX - dialRadius, dialCenterY),
+            EndPoint = new Point(dialCenterX + dialRadius, dialCenterY),
+            Stroke = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)),
+            StrokeThickness = 1,
+        });
+        textRotationDial.Children.Add(new Line
+        {
+            StartPoint = new Point(dialCenterX, dialCenterY - dialRadius),
+            EndPoint = new Point(dialCenterX, dialCenterY + dialRadius),
+            Stroke = new SolidColorBrush(Color.FromRgb(0x80, 0x80, 0x80)),
+            StrokeThickness = 1,
+        });
+        var dialSample = new TextBlock
+        {
+            Text = "Text",
+            FontSize = 9,
+            Foreground = Brushes.Black,
+        };
+        Canvas.SetLeft(dialSample, dialCenterX - 13);
+        Canvas.SetTop(dialSample, dialCenterY - 7);
+        textRotationDial.Children.Add(dialSample);
+        var dialNeedle = new Line
+        {
+            StartPoint = new Point(dialCenterX, dialCenterY),
+            Stroke = new SolidColorBrush(Color.FromRgb(0xC4, 0x28, 0x28)),
+            StrokeThickness = 2,
+        };
+        textRotationDial.Children.Add(dialNeedle);
+        var dialHandle = new Ellipse
+        {
+            Width = 6,
+            Height = 6,
+            Fill = new SolidColorBrush(Color.FromRgb(0xC4, 0x28, 0x28)),
+        };
+        textRotationDial.Children.Add(dialHandle);
+        void RefreshTextRotationDial()
+        {
+            if (!int.TryParse(textRotationBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotation))
+                return;
+            var endpoint = TextRotationDialPlanner.GetNeedleEndpoint(rotation == 255 ? 0 : rotation, dialCenterX, dialCenterY, dialRadius - 2);
+            dialNeedle.EndPoint = new Point(endpoint.X, endpoint.Y);
+            Canvas.SetLeft(dialHandle, endpoint.X - (dialHandle.Width / 2));
+            Canvas.SetTop(dialHandle, endpoint.Y - (dialHandle.Height / 2));
+        }
+        void UpdateTextRotationFromDial(PointerEventArgs args)
+        {
+            var point = args.GetPosition(textRotationDial);
+            textRotationBox.Text = TextRotationDialPlanner.GetRotationFromPoint(point.X, point.Y, dialCenterX, dialCenterY)
+                .ToString(CultureInfo.InvariantCulture);
+        }
+        textRotationDial.PointerPressed += (_, args) =>
+        {
+            if (!args.GetCurrentPoint(textRotationDial).Properties.IsLeftButtonPressed)
+                return;
+            args.Pointer.Capture(textRotationDial);
+            UpdateTextRotationFromDial(args);
+            args.Handled = true;
+        };
+        textRotationDial.PointerMoved += (_, args) =>
+        {
+            if (args.Pointer.Captured == textRotationDial
+                && args.GetCurrentPoint(textRotationDial).Properties.IsLeftButtonPressed)
+                UpdateTextRotationFromDial(args);
+        };
+        textRotationDial.PointerReleased += (_, args) =>
+        {
+            if (args.Pointer.Captured == textRotationDial)
+                args.Pointer.Capture(null);
+            UpdateTextRotationFromDial(args);
+            args.Handled = true;
+        };
+        RefreshTextRotationDial();
         var syncingTextRotation = false;
         textRotationSlider.PropertyChanged += (_, e) =>
         {
@@ -17854,6 +17965,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             syncingTextRotation = true;
             textRotationBox.Text = ((int)Math.Round(textRotationSlider.Value)).ToString(CultureInfo.InvariantCulture);
             syncingTextRotation = false;
+            RefreshTextRotationDial();
         };
         textRotationBox.TextChanged += (_, _) =>
         {
@@ -17864,6 +17976,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             syncingTextRotation = true;
             textRotationSlider.Value = rotation;
             syncingTextRotation = false;
+            RefreshTextRotationDial();
         };
         var currentReadingOrder = currentFillStyle.ReadingOrder;
         var readingOrderBox = new ComboBox
@@ -18938,13 +19051,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                         FormatCellsDialogAlignmentLayout.LabelBottomMargin)),
                 CreateFormatCellsField(
                     UiText.Get("FormatCells_TextRotation90To90Or255"),
-                    textRotationBox,
+                    CreateFormatCellsOrientationControls(textRotationDial, textRotationBox, textRotationSlider),
                     new Thickness(
                         0,
                         FormatCellsDialogAlignmentLayout.FollowupLabelTopMargin,
                         0,
                         FormatCellsDialogAlignmentLayout.LabelBottomMargin)),
-                textRotationSlider,
                 CreateFormatCellsField(
                     UiText.Get("FormatCells_TextDirection"),
                     readingOrderBox,
@@ -19596,6 +19708,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 control,
             },
         };
+
+    private static Grid CreateFormatCellsOrientationControls(Canvas dial, TextBox degreesBox, Slider slider)
+    {
+        var controls = new Grid { Height = 88 };
+        controls.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(92)));
+        controls.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
+        dial.HorizontalAlignment = AvaloniaHorizontalAlignment.Left;
+        dial.VerticalAlignment = AvaloniaVerticalAlignment.Center;
+        controls.Children.Add(dial);
+
+        var numericControls = new StackPanel
+        {
+            Spacing = 4,
+            VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            Children = { degreesBox, slider },
+        };
+        Grid.SetColumn(numericControls, 1);
+        controls.Children.Add(numericControls);
+        return controls;
+    }
 
     private static CheckBox CreateFormatCellsCheckBoxRow(CheckBox checkBox, double topMargin)
     {
