@@ -102,6 +102,56 @@ internal static class HeaderBodyAreaRegression
                 Save(view, "authored-empty-mark-strut", output);
             });
 
+            Scenario("ordinary-multiline-header-reserves-flow", () =>
+            {
+                var document = Document(-1); document.Page.HeaderDistancePt = 60;
+                var paragraph = Text("Header first line\nHeader second line\nHeader third line");
+                paragraph.Formatting = paragraph.Formatting with { SpaceBeforePt = 7, SpaceBeforeIsSet = true,
+                    SpaceAfterPt = 9, SpaceAfterIsSet = true };
+                document.Header = HeaderFooter.FromOrderedBlocks([paragraph]);
+                var original = paragraph.PlainText; var view = View(document);
+                var expected = HeaderPaintEnd(view, 0, 9) - 72 * Scale;
+                Check(Items(view).Any(item => (double)Field(item, "Height")! > 3 * 11 * Scale), "ordinary header must occupy actual multiple text lines");
+                Check(expected > 0 && Math.Abs((FirstBodyBaseline(view) - baseline) * Scale - expected) < .05,
+                    "multiline header flow including authored before/after must reserve body capacity");
+                Check(paragraph.PlainText == original && ReferenceEquals(document.Header.OrderedBlocks![0], paragraph), "multiline source must remain untouched");
+                Save(view, "ordinary-multiline-header-reserves-flow", output);
+            });
+
+            Scenario("nine-to-ten-field-wrap-feedback", () =>
+            {
+                double NativeWidth(string text) => new global::Avalonia.Media.FormattedText(text,
+                    System.Globalization.CultureInfo.InvariantCulture, global::Avalonia.Media.FlowDirection.LeftToRight,
+                    new global::Avalonia.Media.Typeface("Calibri"), 11 * Scale, global::Avalonia.Media.Brushes.Black).WidthIncludingTrailingWhitespace;
+                var widthDip = (NativeWidth("Pages 9") + NativeWidth("Pages 10")) / 2;
+                TextDocument FieldDocument(bool header, int? literal = null)
+                {
+                    var document = LongDocument(-1, 181); document.Page.WidthPt = 144 + widthDip / Scale;
+                    for (var index = 0; index < document.Blocks.Count; index++) ((Paragraph)document.Blocks[index]).Runs[0].Text = $"B{index:000}";
+                    if (!header) return document;
+                    document.Page.HeaderDistancePt = 70;
+                    var table = Table.Create(1, 1); table.DefaultCellMargins = new(0, 0, 0, 0);
+                    table.Formatting = table.Formatting with { Borders = false };
+                    var paragraph = Text("Pages "); paragraph.Runs.Add(literal is { } value
+                        ? new Run(value.ToString(System.Globalization.CultureInfo.InvariantCulture), Format)
+                        : Run.NumPagesField(formatting: Format));
+                    table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+                    document.Header = HeaderFooter.FromOrderedBlocks([table]); return document;
+                }
+                var plain = View(FieldDocument(false)); var nine = View(FieldDocument(true, 9)); var ten = View(FieldDocument(true, 10));
+                var view = View(FieldDocument(true));
+                var nineEnd = HeaderPaintEnd(nine, 0, 0); var tenEnd = HeaderPaintEnd(ten, 0, 0);
+                Check(tenEnd > nineEnd + 11 * Scale, "independently chosen native-width threshold must wrap the two-digit field to another actual header line");
+                Check(plain.PageCount == 9 && view.PageCount == 10, $"field feedback must repaginate nine to ten, got {plain.PageCount} to {view.PageCount}");
+                Check(Math.Abs(HeaderPaintEnd(view, 0, 0) - tenEnd) < .01 && Passes(view) is >= 3 and <= 8 && Status(view) == "Reserved",
+                    "body capacity must stabilize after the nine-to-ten field changes measured header height");
+                var text = string.Concat(Flatten(view.BuildPdfContent().Pages[0].Ops).OfType<PdfText>().Select(item => item.Text));
+                Check(text.Contains("Pages 10", StringComparison.Ordinal), "serialized first header must use the converged field context");
+                var count = view.PageCount; var inset = Areas(view)[0].TopInsetDip; Relayout(view);
+                Check(view.PageCount == count && Math.Abs(Areas(view)[0].TopInsetDip - inset) < .01, "field-wrap fixed point must survive repeated layout");
+                Save(view, "nine-to-ten-field-wrap-feedback", output);
+            });
+
             Scenario("first-even-default-header-context", () =>
             {
                 var document = Document(1); document.Page.DifferentFirstPage = true; document.Page.DifferentOddEvenPages = true;
