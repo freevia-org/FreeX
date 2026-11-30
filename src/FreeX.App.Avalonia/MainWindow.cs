@@ -5162,6 +5162,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _sheetGridHost.ClearAutomationViewport();
             return BuildChartsheetView();
         }
+        PivotGridAdornmentPlanner.ApplyCollapsedRows(_session.Workbook, _session.ActiveSheet);
+        _session.RefreshActiveViewport();
         _formulaReferenceGridOverlay = null;
         _cellAffordanceOverlay = null;
         _formulaReferenceGridHighlightVisuals.Clear();
@@ -9523,6 +9525,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // remain interactive.
         if (border.Child is { } cellContent)
             cellContent.IsHitTestVisible = false;
+
+        AttachPivotRowLabelCollapseButton(border, address, zoomFactor);
 
         // Comment/note corner indicator + hover card: mirrors WPF's GridView.Rendering.cs
         // DrawCommentIndicator (small top-right triangle, red for a legacy note, purple for a

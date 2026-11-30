@@ -141,6 +141,39 @@ public partial class GridView
         return false;
     }
 
+    private bool TryHitTestPivotRowLabelAdornment(Point pos, out CellAddress cell)
+    {
+        cell = default;
+        if (Viewport is null || PivotRowLabelAdornments is not { Count: > 0 } adornments)
+            return false;
+
+        foreach (var adornment in adornments)
+        {
+            if (!adornment.ShowExpandCollapseButton ||
+                FindRowMetric(Viewport.RowMetrics, adornment.Cell.Row) is not { } row ||
+                FindColMetric(Viewport.ColMetrics, adornment.Cell.Col) is not { } column)
+                continue;
+
+            var size = Math.Min(PivotExpandCollapseButtonSize, Math.Max(0, Math.Min(row.Height, column.Width) - 4));
+            if (size <= 0)
+                continue;
+
+            var indent = Math.Clamp(adornment.IndentLevel, 0, 15) * 8.0;
+            var rect = new Rect(
+                ActualRowHeaderWidth + column.LeftOffset + 2 + indent,
+                EffectiveColHeaderHeight + row.TopOffset + Math.Max(0, (row.Height - size) / 2),
+                size,
+                size);
+            if (!RectHitTest.ContainsInclusive(rect, pos))
+                continue;
+
+            cell = adornment.Cell;
+            return true;
+        }
+
+        return false;
+    }
+
     private double GetPivotRowLabelAdornmentTextPadding(uint row, uint col)
     {
         if (PivotRowLabelAdornments is not { Count: > 0 } adornments)

@@ -11,6 +11,7 @@ using FreeX.Core.Model;
 
 using AvaloniaGrid = Avalonia.Controls.Grid;
 using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
+using AvaloniaLine = Avalonia.Controls.Shapes.Line;
 using AvaloniaPath = Avalonia.Controls.Shapes.Path;
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
 
@@ -24,6 +25,9 @@ public sealed partial class MainWindow
     private static readonly IBrush PivotDropdownButtonBorder = new ImmutableSolidColorBrush(Color.FromRgb(132, 141, 154));
     private static readonly IBrush PivotDropdownGlyphBrush = new ImmutableSolidColorBrush(Color.FromRgb(45, 55, 65));
     private static readonly IBrush PivotActiveDropdownGlyphBrush = new ImmutableSolidColorBrush(Color.FromRgb(15, 109, 140));
+    private static readonly IBrush PivotExpandCollapseBackground = new ImmutableSolidColorBrush(Color.FromRgb(248, 248, 248));
+    private static readonly IBrush PivotExpandCollapseBorder = new ImmutableSolidColorBrush(Color.FromRgb(174, 174, 174));
+    private static readonly IBrush PivotExpandCollapseGlyph = new ImmutableSolidColorBrush(Color.FromRgb(96, 96, 96));
 
     // Padding reserved in the cell text for expand/collapse buttons (matches WPF PivotExpandCollapseButtonReserve).
     internal const double PivotExpandCollapseButtonSize = 8;
@@ -41,7 +45,8 @@ public sealed partial class MainWindow
         foreach (var target in headerTargets)
             _pivotHeaderDropdownTargets[(target.HeaderCell.Row, target.HeaderCell.Col)] = target.MenuTarget;
 
-        _pivotRowLabelAdornments = PivotGridAdornmentPlanner.BuildRowLabelAdornments(workbook, sheet);
+        _pivotRowLabelAdornments = PivotGridAdornmentPlanner.BuildRowLabelAdornments(
+            workbook, sheet, PivotCollapseState.ForWorkbook(workbook));
     }
 
     /// <summary>
@@ -137,6 +142,82 @@ public sealed partial class MainWindow
                 return PivotExpandCollapseButtonReserve;
         }
         return 0;
+    }
+
+    private void AttachPivotRowLabelCollapseButton(
+        Border cellBorder,
+        CellAddress address,
+        double zoomFactor)
+    {
+        var adornment = _pivotRowLabelAdornments.FirstOrDefault(candidate =>
+            candidate.Cell.Row == address.Row && candidate.Cell.Col == address.Col &&
+            candidate.ShowExpandCollapseButton);
+        if (!adornment.ShowExpandCollapseButton)
+            return;
+
+        var content = cellBorder.Child;
+        var overlay = new AvaloniaGrid { ClipToBounds = true };
+        if (content is Control existingContent)
+        {
+            existingContent.IsHitTestVisible = false;
+            overlay.Children.Add(existingContent);
+        }
+
+        var size = PivotExpandCollapseButtonSize * zoomFactor;
+        var button = new Border
+        {
+            Width = size,
+            Height = size,
+            Margin = new Thickness((2 + Math.Clamp(adornment.IndentLevel, 0, 15) * 8) * zoomFactor, 0, 0, 0),
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            Background = PivotExpandCollapseBackground,
+            BorderBrush = PivotExpandCollapseBorder,
+            BorderThickness = new Thickness(Math.Max(0.75, zoomFactor)),
+            Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+            Focusable = true,
+        };
+        var glyph = new AvaloniaGrid { ClipToBounds = true };
+        glyph.Children.Add(new AvaloniaLine
+        {
+            StartPoint = new Point(2 * zoomFactor, size / 2),
+            EndPoint = new Point(size - 2 * zoomFactor, size / 2),
+            Stroke = PivotExpandCollapseGlyph,
+            StrokeThickness = Math.Max(0.75, zoomFactor),
+        });
+        if (!adornment.IsExpanded)
+        {
+            glyph.Children.Add(new AvaloniaLine
+            {
+                StartPoint = new Point(size / 2, 2 * zoomFactor),
+                EndPoint = new Point(size / 2, size - 2 * zoomFactor),
+                Stroke = PivotExpandCollapseGlyph,
+                StrokeThickness = Math.Max(0.75, zoomFactor),
+            });
+        }
+        button.Child = glyph;
+        AutomationProperties.SetAutomationId(button, $"PivotExpandCollapse_{address.Row}_{address.Col}");
+        AutomationProperties.SetName(button, UiText.Get("PivotTableOptions_ShowExpandCollapseButtons"));
+        button.PointerPressed += (_, args) =>
+        {
+            if (!args.GetCurrentPoint(button).Properties.IsLeftButtonPressed)
+                return;
+            args.Handled = true;
+            if (PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(
+                    _session.Workbook, _session.ActiveSheet, address) is not { } command)
+                return;
+
+            var result = _session.ExecuteCommandPreservingSelection(command);
+            if (!result.Success)
+            {
+                ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_EditHistoryUnavailable"));
+                return;
+            }
+            if (!result.IsNoOp)
+                RefreshShell(UiText.Get("MainLoc_Ready"));
+        };
+        overlay.Children.Add(button);
+        cellBorder.Child = overlay;
     }
 
     /// <summary>

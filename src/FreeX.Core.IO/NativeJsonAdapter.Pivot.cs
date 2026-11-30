@@ -238,7 +238,12 @@ public sealed partial class NativeJsonAdapter
             dto.DragToColumn,
             dto.DragToPage,
             dto.DragToData,
-            dto.ShowDropDowns);
+            dto.ShowDropDowns,
+            CollapsedItems: dto.CollapsedItems?
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => item.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList());
     }
 
     private static PivotDataFieldModel? ToPivotDataField(PivotDataFieldDto? dto)
@@ -439,6 +444,7 @@ public sealed partial class NativeJsonAdapter
             SourceFieldIndex = field.SourceFieldIndex,
             SelectedItem = field.SelectedItem,
             SelectedItems = field.SelectedItems?.ToList(),
+            CollapsedItems = field.CollapsedItems?.ToList(),
             Grouping = field.Grouping,
             GroupStart = field.GroupStart,
             GroupEnd = field.GroupEnd,

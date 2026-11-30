@@ -577,6 +577,8 @@ public sealed partial class Sheet
             copy.ColOutlineLevels[col] = level;
         foreach (var row in GroupHiddenRows)
             copy.GroupHiddenRows.Add(row);
+        foreach (var row in PivotCollapsedRows)
+            copy.PivotCollapsedRows.Add(row);
         foreach (var col in GroupHiddenCols)
             copy.GroupHiddenCols.Add(col);
         foreach (var row in CollapsedAnchorRows)

@@ -205,6 +205,7 @@ internal static partial class XlsxPivotTableReader
 
     private static Dictionary<int, PivotFieldNativeMetadata> ReadNativePivotFieldMetadata(
         XElement? pivotFieldsElement,
+        PivotCacheModel? pivotCache,
         XNamespace workbookNs)
     {
         if (pivotFieldsElement is null)
@@ -215,6 +216,10 @@ internal static partial class XlsxPivotTableReader
             .Select((field, index) => new KeyValuePair<int, PivotFieldNativeMetadata>(
                 index,
                 new PivotFieldNativeMetadata(
+                    ReadNativePivotFieldCollapsedItems(
+                        field,
+                        pivotCache is not null && index < pivotCache.Fields.Count ? pivotCache.Fields[index] : null,
+                        workbookNs),
                     ReadOptionalBoolAttribute(field, "showAll"),
                     ReadOptionalBoolAttribute(field, "includeNewItemsInFilter"),
                     ReadOptionalBoolAttribute(field, "multipleItemSelectionAllowed"),
@@ -235,6 +240,78 @@ internal static partial class XlsxPivotTableReader
                     // separate from PivotTableModel.ReportLayout (previously only a table-wide value).
                     ReadPivotFieldReportLayout(field))))
             .ToDictionary(pair => pair.Key, pair => pair.Value);
+    }
+
+    private static IReadOnlyList<string>? ReadNativePivotFieldCollapsedItems(
+        XElement pivotField,
+        PivotCacheFieldModel? cacheField,
+        XNamespace workbookNs)
+    {
+        if (cacheField is null)
+            return null;
+
+        var values = cacheField.GroupItems ?? cacheField.SharedItems;
+        if (values is not { Count: > 0 })
+            return null;
+
+        var items = pivotField.Element(workbookNs + "items")?
+            .Elements(workbookNs + "item")
+            .ToList() ?? [];
+        var collapsedRawIndexes = items
+            .Where(item => ReadOptionalBoolAttribute(item, "e") == false)
+            .Select(item => XlsxXmlAttributeReader.ReadIntAttribute(item, "x"))
+            .Where(index => index.HasValue)
+            .Select(index => index!.Value)
+            .ToHashSet();
+        if (collapsedRawIndexes.Count == 0)
+            return null;
+
+        var declaredCount = cacheField.GroupItems is not null
+            ? values.Count
+            : cacheField.SharedItemCount ?? values.Count;
+        Dictionary<int, int> rawToMaterialized;
+        if (declaredCount <= values.Count)
+        {
+            rawToMaterialized = Enumerable.Range(0, Math.Max(0, declaredCount))
+                .ToDictionary(static index => index, static index => index);
+        }
+        else
+        {
+            var seenRawIndexes = new HashSet<int>();
+            var realRawIndexes = new List<int>();
+            var missingCount = 0;
+            foreach (var item in items)
+            {
+                var rawIndex = XlsxXmlAttributeReader.ReadIntAttribute(item, "x");
+                if (rawIndex is not { } index)
+                    continue;
+                if (index < 0 || index >= declaredCount || !seenRawIndexes.Add(index))
+                    return null;
+                if (XlsxXmlAttributeReader.ReadBoolAttribute(item, "m"))
+                    missingCount++;
+                else
+                    realRawIndexes.Add(index);
+            }
+
+            if (seenRawIndexes.Count != declaredCount ||
+                realRawIndexes.Count != values.Count ||
+                missingCount != declaredCount - values.Count)
+            {
+                return null;
+            }
+
+            realRawIndexes.Sort();
+            rawToMaterialized = realRawIndexes
+                .Select((rawIndex, materializedIndex) => (rawIndex, materializedIndex))
+                .ToDictionary(static pair => pair.rawIndex, static pair => pair.materializedIndex);
+        }
+
+        var collapsedItems = collapsedRawIndexes
+            .Where(rawToMaterialized.ContainsKey)
+            .Select(rawIndex => values[rawToMaterialized[rawIndex]])
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return collapsedItems.Count > 0 ? collapsedItems : null;
     }
 
     // Sibling of XlsxPivotTableReader.Converters.cs's ReadPivotReportLayout(XElement root), scoped to a
@@ -404,7 +481,8 @@ internal static partial class XlsxPivotTableReader
             GroupEndDate: null,
             ShowSubtotals: metadata?.ShowSubtotals,
             SubtotalPlacement: metadata?.SubtotalPlacement,
-            ReportLayout: metadata?.ReportLayout);
+            ReportLayout: metadata?.ReportLayout,
+            CollapsedItems: metadata?.CollapsedItems);
 
     private static IReadOnlyList<string>? ReadNativePivotFieldSelection(
         IReadOnlyDictionary<int, IReadOnlyList<string>>? nativeFieldSelections,
@@ -436,6 +514,7 @@ internal static partial class XlsxPivotTableReader
     }
 
     private sealed record PivotFieldNativeMetadata(
+        IReadOnlyList<string>? CollapsedItems,
         bool? ShowAll,
         bool? IncludeNewItemsInFilter,
         bool? MultipleItemSelectionAllowed,

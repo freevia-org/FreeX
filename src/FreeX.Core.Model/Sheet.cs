@@ -787,6 +787,13 @@ public sealed partial class Sheet
     /// <summary>Rows currently collapsed by a group expand/collapse operation.</summary>
     public HashSet<uint> GroupHiddenRows { get; } = [];
 
+    /// <summary>
+    /// Rows hidden by an in-memory PivotTable item collapse. This is derived from the pivot's
+    /// session collapse state and rendered PivotTable rows; it is deliberately not serialized as
+    /// worksheet row visibility because the owning pivot item carries that state.
+    /// </summary>
+    public HashSet<uint> PivotCollapsedRows { get; } = [];
+
     /// <summary>Columns currently collapsed by a group expand/collapse operation.</summary>
     public HashSet<uint> GroupHiddenCols { get; } = [];
 
@@ -821,9 +828,10 @@ public sealed partial class Sheet
     /// </summary>
     public HashSet<uint> SubtotalRows { get; } = [];
 
-    /// <summary>True if the row is hidden by any mechanism (filter, manual, or group collapse).</summary>
+    /// <summary>True if the row is hidden by any mechanism (filter, manual, group, or pivot collapse).</summary>
     public bool IsRowEffectivelyHidden(uint row) =>
-        HiddenRows.Contains(row) || FilterHiddenRows.Contains(row) || GroupHiddenRows.Contains(row);
+        HiddenRows.Contains(row) || FilterHiddenRows.Contains(row) || GroupHiddenRows.Contains(row) ||
+        PivotCollapsedRows.Contains(row);
 
     /// <summary>True if the column is hidden by any mechanism.</summary>
     public bool IsColEffectivelyHidden(uint col) =>

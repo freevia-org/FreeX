@@ -133,6 +133,9 @@ public partial class GridView
     /// <summary>Fired when the user activates a rendered PivotTable row/column header dropdown button.</summary>
     public event Action<CellAddress, System.Windows.Point>? PivotHeaderDropdownRequested;
 
+    /// <summary>Fired when the user expands or collapses a PivotTable row item.</summary>
+    public event Action<CellAddress>? PivotRowLabelExpandCollapseRequested;
+
     /// <summary>Fired when the user activates a rendered outline group collapse/expand button.</summary>
     public event Action<GridOutlineGroupToggleRequest>? OutlineGroupToggleRequested;
 

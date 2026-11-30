@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PivotUI;
@@ -39,27 +41,34 @@ public readonly record struct PivotRowLabelAdornment(
 /// Collapse applies at the (pivot table, source field, item value) level, matching Excel/OOXML's own
 /// item "e" (expanded) attribute semantics: collapsing an item value (e.g. "East") hides every
 /// occurrence of that value's descendant rows across the whole field, not just one specific parent
-/// occurrence. A shell host owns one instance per open workbook/session and passes it to
+/// occurrence. The application shares one instance per open workbook and passes it to
 /// <see cref="PivotGridAdornmentPlanner.BuildRowLabelAdornments"/> so the drawn +/- glyph
 /// (<see cref="PivotRowLabelAdornment.IsExpanded"/>) reflects the user's actual collapse choice
 /// instead of always claiming "expanded".
 ///
-/// SCOPE (R92-app-pivot-drilldown-5-1 is a partial fix -- see round notes): this state is
-/// session-only. It is not yet:
-/// <list type="bullet">
-/// <item>parsed from an opened .xlsx's <c>&lt;item e="0"/&gt;</c> attribute (<c>XlsxPivotTableReader</c>),</item>
-/// <item>written back out on save (<c>XlsxPivotTableWriter</c>), or</item>
-/// <item>wired to a click handler (<c>GridView.Input.cs</c>/<c>GridView.HitTesting.cs</c> have no hit-test
-/// for <see cref="PivotRowLabelAdornment.ShowExpandCollapseButton"/> yet).</item>
-/// </list>
-/// Nor does collapsing an item hide its descendant rows at pivot-refresh time (<c>PivotTableRefreshService</c>) --
-/// this state only changes what the adornment glyph/planner reports, matching this fix's scope: the
-/// adornment/state model in the portable planner, not the full round-trip or interactive drill-down.
+/// The lookup is shared in memory for the workbook session. Its values are hydrated from and written
+/// back to the row-field model, which carries the collapsed item values through native and XLSX saves.
+/// Collapsed worksheet rows are derived from the currently materialized pivot output on viewport refresh.
 /// </summary>
 public sealed class PivotCollapseState
 {
+    private static readonly ConditionalWeakTable<Workbook, PivotCollapseState> WorkbookStates = new();
+    private long _revision;
+
     private readonly Dictionary<string, HashSet<string>> _collapsedItemsByField =
         new(StringComparer.Ordinal);
+
+    /// <summary>Gets the shared, in-memory collapse state associated with a workbook instance.</summary>
+    public static PivotCollapseState ForWorkbook(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        var state = WorkbookStates.GetValue(workbook, static _ => new PivotCollapseState());
+        state.SynchronizeFromWorkbook(workbook);
+        return state;
+    }
+
+    /// <summary>Changes whenever an item expands or collapses.</summary>
+    public long Revision => Interlocked.Read(ref _revision);
 
     /// <summary>True when <paramref name="itemValue"/> is currently collapsed for this field.</summary>
     public bool IsCollapsed(string pivotTableName, int sourceFieldIndex, string itemValue) =>
@@ -77,11 +86,15 @@ public sealed class PivotCollapseState
                 items = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 _collapsedItemsByField[key] = items;
             }
-            items.Add(itemValue);
+            if (items.Add(itemValue))
+                Interlocked.Increment(ref _revision);
         }
         else if (_collapsedItemsByField.TryGetValue(key, out var items))
         {
-            items.Remove(itemValue);
+            if (items.Remove(itemValue))
+                Interlocked.Increment(ref _revision);
+            if (items.Count == 0)
+                _collapsedItemsByField.Remove(key);
         }
     }
 
@@ -90,6 +103,36 @@ public sealed class PivotCollapseState
         SetCollapsed(
             pivotTableName, sourceFieldIndex, itemValue,
             !IsCollapsed(pivotTableName, sourceFieldIndex, itemValue));
+
+    private void SynchronizeFromWorkbook(Workbook workbook)
+    {
+        var desired = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var sheet in workbook.Sheets)
+        foreach (var pivotTable in sheet.PivotTables)
+        foreach (var field in pivotTable.RowFields.Concat(pivotTable.ColumnFields))
+        {
+            if (field.CollapsedItems is not { Count: > 0 } collapsedItems)
+                continue;
+            var key = FieldKey(pivotTable.Name, field.SourceFieldIndex);
+            if (!desired.TryGetValue(key, out var values))
+            {
+                values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                desired.Add(key, values);
+            }
+            values.UnionWith(collapsedItems);
+        }
+
+        var unchanged = desired.Count == _collapsedItemsByField.Count &&
+                        desired.All(pair => _collapsedItemsByField.TryGetValue(pair.Key, out var existing) &&
+                                            existing.SetEquals(pair.Value));
+        if (unchanged)
+            return;
+
+        _collapsedItemsByField.Clear();
+        foreach (var (key, values) in desired)
+            _collapsedItemsByField.Add(key, values);
+        Interlocked.Increment(ref _revision);
+    }
 
     private static string FieldKey(string pivotTableName, int sourceFieldIndex) =>
         pivotTableName + "|" + sourceFieldIndex.ToString(CultureInfo.InvariantCulture);
@@ -269,8 +312,8 @@ public static class PivotGridAdornmentPlanner
     /// <param name="collapseState">
     /// Optional session collapse state (R92-app-pivot-drilldown-5-1). When supplied, a row-label
     /// adornment's <see cref="PivotRowLabelAdornment.IsExpanded"/> reflects whether that row's own
-    /// item value is currently collapsed for its field; when omitted (the pre-existing default),
-    /// every adornment reports expanded, matching this method's original always-expanded behavior.
+    /// item value is currently collapsed for its field; when omitted, every adornment reports
+    /// expanded, matching the original planner behavior.
     /// </param>
     public static IReadOnlyList<PivotRowLabelAdornment> BuildRowLabelAdornments(
         Workbook workbook, Sheet sheet, PivotCollapseState? collapseState = null)
@@ -282,6 +325,64 @@ public static class PivotGridAdornmentPlanner
         foreach (var pivotTable in sheet.PivotTables)
             AddRowLabelAdornments(workbook, sheet, pivotTable, collapseState, adornments);
         return adornments;
+    }
+
+    /// <summary>Builds an undoable expand/collapse command for the row-label +/- adornment at a cell.</summary>
+    public static SetPivotItemExpandedCommand? BuildExpandCollapseCommandAtCell(
+        Workbook workbook, Sheet sheet, CellAddress cell)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+        var state = PivotCollapseState.ForWorkbook(workbook);
+        var adornment = BuildRowLabelAdornments(workbook, sheet, state)
+            .FirstOrDefault(candidate => candidate.Cell.Row == cell.Row &&
+                                         candidate.Cell.Col == cell.Col &&
+                                         candidate.ShowExpandCollapseButton);
+        if (!adornment.ShowExpandCollapseButton)
+            return null;
+
+        foreach (var pivotTable in sheet.PivotTables)
+        {
+            var visibleRange = GetVisiblePivotRange(pivotTable);
+            if (visibleRange.Start.Sheet != cell.Sheet ||
+                cell.Row < visibleRange.Start.Row || cell.Row > visibleRange.End.Row ||
+                cell.Col < visibleRange.Start.Col || cell.Col > visibleRange.End.Col)
+                continue;
+
+            var fieldLevel = pivotTable.ReportLayout == PivotReportLayout.Compact
+                ? GetCompactFieldLevel(pivotTable, adornment.IndentLevel)
+                : (int)(cell.Col - visibleRange.Start.Col);
+            if (fieldLevel < 0 || fieldLevel >= pivotTable.RowFields.Count ||
+                !TryGetRowLabel(sheet, pivotTable, cell, out var itemValue))
+                return null;
+
+            var rowField = pivotTable.RowFields[fieldLevel];
+            var isExpanded = !state.IsCollapsed(pivotTable.Name, rowField.SourceFieldIndex, itemValue);
+            return new SetPivotItemExpandedCommand(
+                sheet.Id, pivotTable.Name, rowField.SourceFieldIndex, itemValue, isExpanded);
+        }
+
+        return null;
+    }
+
+    /// <summary>Rebuilds derived pivot-hidden rows from the open workbook's collapse state.</summary>
+    public static void ApplyCollapsedRows(Workbook workbook, Sheet sheet, PivotCollapseState? collapseState = null)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+        collapseState ??= PivotCollapseState.ForWorkbook(workbook);
+        sheet.PivotCollapsedRows.Clear();
+        foreach (var pivotTable in sheet.PivotTables)
+        {
+            var visibleRange = GetVisiblePivotRange(pivotTable);
+            if (visibleRange.Start.Sheet != sheet.Id || pivotTable.RowFields.Count <= 1)
+                continue;
+
+            if (pivotTable.ReportLayout == PivotReportLayout.Compact)
+                AddCompactCollapsedRows(workbook, sheet, pivotTable, visibleRange, collapseState);
+            else
+                AddNonCompactCollapsedRows(sheet, pivotTable, visibleRange, collapseState);
+        }
     }
 
     private static void AddRowLabelAdornments(
@@ -313,15 +414,18 @@ public static class PivotGridAdornmentPlanner
                 continue;
 
             var indentLevel = GetIndentLevel(workbook, sheet, address);
+            var fieldLevel = GetCompactFieldLevel(pivotTable, indentLevel);
+            var nextIndent = NextVisibleLabelIndent(workbook, sheet, pivotTable, row, labelCol);
+            var nextFieldLevel = nextIndent < 0 ? -1 : GetCompactFieldLevel(pivotTable, nextIndent);
             var showButton  = pivotTable.ShowExpandCollapseButtons &&
-                              indentLevel < pivotTable.RowFields.Count - 1 &&
-                              NextVisibleLabelIndent(workbook, sheet, pivotTable, row, labelCol) > indentLevel;
+                              fieldLevel < pivotTable.RowFields.Count - 1 &&
+                              nextFieldLevel > fieldLevel;
             var reservePad  = pivotTable.ShowExpandCollapseButtons && indentLevel > 0;
 
             if (!showButton && !reservePad)
                 continue;
 
-            var isExpanded = !showButton || !IsItemCollapsed(collapseState, pivotTable, indentLevel, label);
+            var isExpanded = !showButton || !IsItemCollapsed(collapseState, pivotTable, fieldLevel, label);
 
             adornments.Add(new PivotRowLabelAdornment(
                 address, indentLevel,
@@ -385,6 +489,102 @@ public static class PivotGridAdornmentPlanner
 
         var field = pivotTable.RowFields[fieldLevel];
         return collapseState.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label);
+    }
+
+    private static int GetCompactFieldLevel(PivotTableModel pivotTable, int indentLevel) =>
+        Math.Clamp(indentLevel / Math.Max(1, pivotTable.CompactRowLabelIndent), 0,
+            Math.Max(0, pivotTable.RowFields.Count - 1));
+
+    private static void AddCompactCollapsedRows(
+        Workbook workbook,
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        GridRange visibleRange,
+        PivotCollapseState collapseState)
+    {
+        var labelsByLevel = new string?[pivotTable.RowFields.Count];
+        var labelCol = visibleRange.Start.Col;
+        var dataStartRow = visibleRange.Start.Row + (uint)Math.Max(1, pivotTable.FirstDataRow);
+        for (var row = dataStartRow; row <= visibleRange.End.Row; row++)
+        {
+            var address = new CellAddress(sheet.Id, row, labelCol);
+            if (!TryGetRowLabel(sheet, pivotTable, address, out var label))
+                continue;
+
+            var fieldLevel = GetCompactFieldLevel(pivotTable, GetIndentLevel(workbook, sheet, address));
+            var isHidden = false;
+            for (var ancestorLevel = 0; ancestorLevel < fieldLevel; ancestorLevel++)
+            {
+                var ancestorValue = labelsByLevel[ancestorLevel];
+                if (ancestorValue is not null &&
+                    collapseState.IsCollapsed(
+                        pivotTable.Name,
+                        pivotTable.RowFields[ancestorLevel].SourceFieldIndex,
+                        ancestorValue))
+                {
+                    isHidden = true;
+                    break;
+                }
+            }
+
+            for (var deeperLevel = fieldLevel; deeperLevel < labelsByLevel.Length; deeperLevel++)
+                labelsByLevel[deeperLevel] = null;
+            labelsByLevel[fieldLevel] = label;
+            if (isHidden)
+                sheet.PivotCollapsedRows.Add(row);
+        }
+    }
+
+    private static void AddNonCompactCollapsedRows(
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        GridRange visibleRange,
+        PivotCollapseState collapseState)
+    {
+        var labelsByLevel = new string?[pivotTable.RowFields.Count];
+        var dataStartRow = visibleRange.Start.Row + (uint)Math.Max(1, pivotTable.FirstDataRow);
+        for (var row = dataStartRow; row <= visibleRange.End.Row; row++)
+        {
+            var rowLabels = new string?[pivotTable.RowFields.Count];
+            var deepestFieldLevel = -1;
+            for (var level = 0; level < pivotTable.RowFields.Count; level++)
+            {
+                var address = new CellAddress(sheet.Id, row, visibleRange.Start.Col + (uint)level);
+                if (!TryGetRowLabel(sheet, pivotTable, address, out var label))
+                    continue;
+                rowLabels[level] = label;
+                deepestFieldLevel = level;
+            }
+
+            var isHidden = false;
+            for (var ancestorLevel = 0; ancestorLevel < deepestFieldLevel; ancestorLevel++)
+            {
+                var ancestorValue = rowLabels[ancestorLevel] ?? labelsByLevel[ancestorLevel];
+                if (ancestorValue is not null &&
+                    collapseState.IsCollapsed(
+                        pivotTable.Name,
+                        pivotTable.RowFields[ancestorLevel].SourceFieldIndex,
+                        ancestorValue))
+                {
+                    isHidden = true;
+                }
+            }
+
+            for (var level = 0; level <= deepestFieldLevel; level++)
+            {
+                if (rowLabels[level] is not { } value)
+                    continue;
+                if (!string.Equals(value, labelsByLevel[level], StringComparison.OrdinalIgnoreCase))
+                {
+                    for (var deeperLevel = level + 1; deeperLevel < labelsByLevel.Length; deeperLevel++)
+                        labelsByLevel[deeperLevel] = null;
+                }
+                labelsByLevel[level] = value;
+            }
+
+            if (isHidden)
+                sheet.PivotCollapsedRows.Add(row);
+        }
     }
 
     // -----------------------------------------------------------------------

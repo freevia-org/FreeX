@@ -40,27 +40,32 @@ public sealed class WorksheetViewportAdornmentCache
     private Workbook? _workbook;
     private Sheet? _sheet;
     private ulong _revision;
+    private long _pivotCollapseRevision;
     private WorksheetViewportAdornments? _adornments;
 
     public WorksheetViewportAdornments GetOrCreate(
         Workbook workbook,
         Sheet? sheet,
-        ulong revision)
+        ulong revision,
+        PivotCollapseState? pivotCollapseState = null)
     {
         ArgumentNullException.ThrowIfNull(workbook);
+        var collapseRevision = pivotCollapseState?.Revision ?? 0;
 
         if (_adornments is not null &&
             ReferenceEquals(_workbook, workbook) &&
             ReferenceEquals(_sheet, sheet) &&
-            _revision == revision)
+            _revision == revision &&
+            _pivotCollapseRevision == collapseRevision)
         {
             return _adornments;
         }
 
-        var adornments = sheet is null ? Empty : Build(workbook, sheet);
+        var adornments = sheet is null ? Empty : Build(workbook, sheet, pivotCollapseState);
         _workbook = workbook;
         _sheet = sheet;
         _revision = revision;
+        _pivotCollapseRevision = collapseRevision;
         _adornments = adornments;
         return adornments;
     }
@@ -70,10 +75,12 @@ public sealed class WorksheetViewportAdornmentCache
         _workbook = null;
         _sheet = null;
         _revision = 0;
+        _pivotCollapseRevision = 0;
         _adornments = null;
     }
 
-    private static WorksheetViewportAdornments Build(Workbook workbook, Sheet sheet)
+    private static WorksheetViewportAdornments Build(
+        Workbook workbook, Sheet sheet, PivotCollapseState? pivotCollapseState)
     {
         IReadOnlySet<(uint Row, uint Col)>? pinnedNoteAddresses = null;
         if (sheet.ShownComments.Count > 0)
@@ -97,7 +104,8 @@ public sealed class WorksheetViewportAdornmentCache
         var pivotHeaders = Freeze(PivotGridAdornmentPlanner.BuildHeaderTargets(workbook, sheet));
         var pivotHeaderLookup = pivotHeaders.ToFrozenDictionary(
             static target => (target.HeaderCell.Row, target.HeaderCell.Col));
-        var pivotRows = Freeze(PivotGridAdornmentPlanner.BuildRowLabelAdornments(workbook, sheet));
+        var pivotRows = Freeze(PivotGridAdornmentPlanner.BuildRowLabelAdornments(
+            workbook, sheet, pivotCollapseState));
 
         var hyperlinkCells = new HashSet<CellAddress>(sheet.Hyperlinks.Count);
         var hyperlinkTooltips = new Dictionary<CellAddress, string>(sheet.Hyperlinks.Count);

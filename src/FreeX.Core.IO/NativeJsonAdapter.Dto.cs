@@ -1477,6 +1477,7 @@ public sealed partial class NativeJsonAdapter
         public int SourceFieldIndex { get; set; }
         public string? SelectedItem { get; set; }
         public List<string>? SelectedItems { get; set; }
+        public List<string>? CollapsedItems { get; set; }
         public PivotFieldGrouping Grouping { get; set; } = PivotFieldGrouping.None;
         public double? GroupStart { get; set; }
         public double? GroupEnd { get; set; }

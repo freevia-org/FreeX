@@ -492,7 +492,13 @@ public sealed record PivotFieldModel(
     /// no per-field override (e.g. a non-axis field, which never carries these attributes); callers fall
     /// back to <see cref="PivotTableModel.ReportLayout"/>.
     /// </summary>
-    PivotReportLayout? ReportLayout = null);
+    PivotReportLayout? ReportLayout = null,
+    /// <summary>
+    /// Item labels collapsed for this pivot field. Null means the expansion state was not explicitly
+    /// changed or captured; an empty list means the field's collapsed items were explicitly cleared.
+    /// Values are kept separately from <see cref="SelectedItems"/>, which represent filtering.
+    /// </summary>
+    IReadOnlyList<string>? CollapsedItems = null);
 
 public enum PivotFieldGrouping
 {

@@ -5984,6 +5984,9 @@ public sealed partial class WorkbookSession : IDisposable
         Viewport = BuildViewport();
     }
 
+    /// <summary>Rebuilds the active viewport after host-owned, in-memory worksheet visibility changes.</summary>
+    public void RefreshActiveViewport() => RefreshViewport();
+
     /// <summary>Forces a full recalculation of all formulas (Formulas ▸ Calculate Now / F9) and refreshes the view.</summary>
     public void RecalculateWorkbook()
     {

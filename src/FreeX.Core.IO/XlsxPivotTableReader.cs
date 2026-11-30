@@ -203,7 +203,7 @@ internal static partial class XlsxPivotTableReader
             MergeMissing(
                 ReadNativePivotCacheFieldGroups(pivotCache),
                 ReadFreeXPivotFieldGroups(root, workbookNs)));
-        var nativeFieldMetadata = ReadNativePivotFieldMetadata(pivotFieldsElement, workbookNs);
+        var nativeFieldMetadata = ReadNativePivotFieldMetadata(pivotFieldsElement, pivotCache, workbookNs);
         var firstPivotFieldElement = FindFirstPivotFieldElement(
             pivotFieldsElement,
             workbookNs,

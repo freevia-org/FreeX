@@ -675,6 +675,13 @@ public partial class GridView
             return;
         }
 
+        if (TryHitTestPivotRowLabelAdornment(pos, out var pivotRowLabelCell))
+        {
+            PivotRowLabelExpandCollapseRequested?.Invoke(pivotRowLabelCell);
+            e.Handled = true;
+            return;
+        }
+
         if (TryHitTestPivotHeaderDropdownButton(pos, out var pivotHeaderCell))
         {
             PivotHeaderDropdownRequested?.Invoke(pivotHeaderCell, pos);

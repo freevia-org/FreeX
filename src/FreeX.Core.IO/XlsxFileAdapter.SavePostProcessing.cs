@@ -1286,11 +1286,9 @@ public sealed partial class XlsxFileAdapter
         return null;
     }
 
-    // Rewrites each preserved <pivotField>'s <items><item hidden="..."/></items> flags from the
-    // corresponding PivotFieldModel.SelectedItems (the manual item-filter's visible-item list), for any
-    // row/column/page field the model records an explicit selection for. A field with SelectedItems ==
-    // null has no explicit selection recorded (the user never touched its item filter) and is left
-    // completely untouched, preserving whatever the source file originally carried.
+    // Rewrites preserved <pivotField>/<items>/<item> filtering and expansion flags from the field model.
+    // Null metadata means the user has not explicitly changed that feature, so its original OOXML is
+    // left untouched. For expansion, an empty CollapsedItems list explicitly clears any old e="0" flags.
     private static bool RewritePreservedPivotFieldItemFilters(
         XElement pivotTableDefinitionRoot,
         PivotCacheModel? cache,
@@ -1309,11 +1307,7 @@ public sealed partial class XlsxFileAdapter
         for (var fieldIndex = 0; fieldIndex < pivotFieldElements.Count && fieldIndex < cache.Fields.Count; fieldIndex++)
         {
             if (!fieldMetadata.FieldBySourceFieldIndex.TryGetValue(fieldIndex, out var model) ||
-                model.SelectedItems is not { } selectedItems)
-                continue;
-
-            var cacheField = cache.Fields[fieldIndex];
-            if (cacheField.SharedItems is not { Count: > 0 } sharedItems)
+                (model.SelectedItems is null && model.CollapsedItems is null))
                 continue;
 
             var itemsElement = pivotFieldElements[fieldIndex].Element(workbookNs + "items");
@@ -1321,29 +1315,61 @@ public sealed partial class XlsxFileAdapter
                 continue;
 
             var itemElements = itemsElement.Elements(workbookNs + "item").ToList();
-            var rawToMaterialized = ResolvePreservedRawToMaterializedIndexMap(
-                itemElements, cacheField.SharedItemCount, sharedItems.Count);
-            if (rawToMaterialized is null)
-                continue;
-
-            var selectedSet = new HashSet<string>(selectedItems, StringComparer.Ordinal);
-            foreach (var itemElement in itemElements)
+            var cacheField = cache.Fields[fieldIndex];
+            if (model.SelectedItems is { } selectedItems && cacheField.SharedItems is { Count: > 0 } sharedItems)
             {
-                var rawIndex = XlsxXmlAttributeReader.ReadIntAttribute(itemElement, "x");
-                if (rawIndex is null || !rawToMaterialized.TryGetValue(rawIndex.Value, out var materializedIndex))
+                var rawToMaterialized = ResolvePreservedRawToMaterializedIndexMap(
+                    itemElements, cacheField.SharedItemCount, sharedItems.Count);
+                if (rawToMaterialized is not null)
+                {
+                    var selectedSet = new HashSet<string>(selectedItems, StringComparer.Ordinal);
+                    foreach (var itemElement in itemElements)
+                    {
+                        var rawIndex = XlsxXmlAttributeReader.ReadIntAttribute(itemElement, "x");
+                        if (rawIndex is null || !rawToMaterialized.TryGetValue(rawIndex.Value, out var materializedIndex))
+                            continue;
+
+                        var shouldBeHidden = !selectedSet.Contains(sharedItems[materializedIndex]);
+                        var isHidden = XlsxXmlAttributeReader.ReadBoolAttribute(itemElement, "hidden");
+                        if (shouldBeHidden == isHidden)
+                            continue;
+
+                        if (shouldBeHidden)
+                            itemElement.SetAttributeValue("hidden", "1");
+                        else
+                            itemElement.Attribute("hidden")?.Remove();
+                        changed = true;
+                    }
+                }
+            }
+
+            if (model.CollapsedItems is { } collapsedItems &&
+                (cacheField.GroupItems ?? cacheField.SharedItems) is { Count: > 0 } fieldItems)
+            {
+                var rawToMaterialized = cacheField.GroupItems is not null
+                    ? ResolvePreservedRawToMaterializedIndexMap(itemElements, fieldItems.Count, fieldItems.Count)
+                    : ResolvePreservedRawToMaterializedIndexMap(itemElements, cacheField.SharedItemCount, fieldItems.Count);
+                if (rawToMaterialized is null)
                     continue;
 
-                var value = sharedItems[materializedIndex];
-                var shouldBeHidden = !selectedSet.Contains(value);
-                var isHidden = XlsxXmlAttributeReader.ReadBoolAttribute(itemElement, "hidden");
-                if (shouldBeHidden == isHidden)
-                    continue;
+                var collapsedSet = new HashSet<string>(collapsedItems, StringComparer.OrdinalIgnoreCase);
+                foreach (var itemElement in itemElements)
+                {
+                    var rawIndex = XlsxXmlAttributeReader.ReadIntAttribute(itemElement, "x");
+                    if (rawIndex is null || !rawToMaterialized.TryGetValue(rawIndex.Value, out var materializedIndex))
+                        continue;
 
-                if (shouldBeHidden)
-                    itemElement.SetAttributeValue("hidden", "1");
-                else
-                    itemElement.Attribute("hidden")?.Remove();
-                changed = true;
+                    var shouldBeCollapsed = collapsedSet.Contains(fieldItems[materializedIndex]);
+                    var isCollapsed = XlsxXmlAttributeReader.ReadBoolAttribute(itemElement, "e", defaultValue: true) == false;
+                    if (shouldBeCollapsed == isCollapsed)
+                        continue;
+
+                    if (shouldBeCollapsed)
+                        itemElement.SetAttributeValue("e", "0");
+                    else
+                        itemElement.Attribute("e")?.Remove();
+                    changed = true;
+                }
             }
         }
 

@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Presentation.Ribbon;
 using FreeX.App.Presentation.SlicerTimeline;
 using FreeX.App.Presentation.Sparklines;
@@ -569,6 +570,8 @@ public partial class MainWindow
         CloseAutoFilterDropdownOnSheetChange();
 
         var sheet = _workbook.GetSheet(_currentSheetId);
+        if (sheet is not null)
+            PivotGridAdornmentPlanner.ApplyCollapsedRows(_workbook, sheet);
         // View mode and zoom are this window's own state (Excel "New Window" independence --
         // R83-app-view-modes-5-1): read them from the per-window store instead of straight off
         // the shared Sheet, which every window viewing this document mutates in common.
@@ -612,7 +615,8 @@ public partial class MainWindow
         var adornments = _worksheetViewportAdornmentCache.GetOrCreate(
             _workbook,
             sheet,
-            _navigationCacheRevision);
+            _navigationCacheRevision,
+            PivotCollapseState.ForWorkbook(_workbook));
         SheetGrid.PinnedNoteAddresses = adornments.PinnedNoteAddresses;
         SheetGrid.HiddenRows = sheet?.HiddenRows;
         SheetGrid.HiddenColumns = sheet?.HiddenCols;

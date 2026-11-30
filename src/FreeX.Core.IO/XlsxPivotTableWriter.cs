@@ -648,7 +648,8 @@ internal static partial class XlsxPivotTableWriter
     // PivotFieldModel.SelectedItems) was previously dropped entirely for a brand-new pivot table's first
     // save: this always emitted a single placeholder <items count="1"><item t="default"/></items>
     // regardless of SelectedItems, never reading it or enumerating one <item> per pivot-cache shared item.
-    // Emit one <item x="i" hidden="1"?/> per shared item (matching real Excel's shape -- and
+    // Emit one <item x="i" hidden="1"? e="0"?/> per field item when selection or expansion state is
+    // explicit (matching real Excel's shape -- and
     // XlsxFileAdapter.SavePostProcessing.cs's RewritePreservedPivotFieldItemFilters/
     // ResolvePreservedRawToMaterializedIndexMap, which already reads this exact shape back on the
     // preserved-part path) whenever the model records an explicit selection for this field; otherwise
@@ -659,21 +660,28 @@ internal static partial class XlsxPivotTableWriter
         int fieldIndex,
         XNamespace workbookNs)
     {
-        if (metadataField?.SelectedItems is { } selectedItems &&
-            pivotCache is not null &&
+        if (pivotCache is not null &&
             fieldIndex >= 0 &&
             fieldIndex < pivotCache.Fields.Count &&
-            pivotCache.Fields[fieldIndex].SharedItems is { Count: > 0 } sharedItems)
+            (pivotCache.Fields[fieldIndex].GroupItems ?? pivotCache.Fields[fieldIndex].SharedItems) is { Count: > 0 } sharedItems &&
+            (metadataField?.SelectedItems is not null || metadataField?.CollapsedItems is { Count: > 0 }))
         {
-            var selectedSet = new HashSet<string>(selectedItems, StringComparer.Ordinal);
+            var selectedSet = metadataField.SelectedItems is { } selectedItems
+                ? new HashSet<string>(selectedItems, StringComparer.Ordinal)
+                : null;
+            var collapsedSet = metadataField.CollapsedItems is { } collapsedItems
+                ? new HashSet<string>(collapsedItems, StringComparer.OrdinalIgnoreCase)
+                : null;
             var items = new List<XElement>(sharedItems.Count + 1);
             for (var rawIndex = 0; rawIndex < sharedItems.Count; rawIndex++)
             {
-                var isHidden = !selectedSet.Contains(sharedItems[rawIndex]);
+                var isHidden = selectedSet is not null && !selectedSet.Contains(sharedItems[rawIndex]);
+                var isCollapsed = collapsedSet?.Contains(sharedItems[rawIndex]) == true;
                 items.Add(new XElement(
                     workbookNs + "item",
                     new XAttribute("x", rawIndex.ToString(CultureInfo.InvariantCulture)),
-                    isHidden ? new XAttribute("hidden", "1") : null));
+                    isHidden ? new XAttribute("hidden", "1") : null,
+                    isCollapsed ? new XAttribute("e", "0") : null));
             }
 
             items.Add(new XElement(workbookNs + "item", new XAttribute("t", "default")));

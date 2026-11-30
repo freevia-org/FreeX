@@ -7,6 +7,16 @@ namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    private void OnPivotRowLabelExpandCollapseRequested(CellAddress cell)
+    {
+        var sheet = _workbook.GetSheet(_currentSheetId);
+        if (sheet is null || PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(_workbook, sheet, cell) is not { } command)
+            return;
+
+        if (TryExecuteCommand(command, command.Label))
+            UpdateViewport();
+    }
+
     private void OnPivotHeaderDropdownRequested(CellAddress headerCell, Point position)
     {
         if (!_pivotHeaderDropdownTargets.TryGetValue((headerCell.Row, headerCell.Col), out var target))
