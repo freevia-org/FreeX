@@ -406,7 +406,10 @@ internal static class DialogWindowDefaults
     private static readonly IBrush ComboBoxHoverFrame = new ImmutableSolidColorBrush(Color.FromRgb(0x7E, 0xB4, 0xEA));
     private static readonly IBrush ComboBoxDisabledFace = new ImmutableSolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0));
     private static readonly IBrush ComboBoxDisabledFrame = new ImmutableSolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9));
-    private static readonly IBrush GrayText = new ImmutableSolidColorBrush(Color.FromRgb(0x6D, 0x6D, 0x6D));
+    // WPF's native combo keeps its selection text black when disabled (measured #000000 on the
+    // PivotSortOptions "Value field" combo; only the arrow greys); the face is #F0F0F0.
+    private static readonly IBrush ComboBoxDisabledInk = new ImmutableSolidColorBrush(Color.FromRgb(0x00, 0x00, 0x00));
+    private static readonly IBrush GrayText =new ImmutableSolidColorBrush(Color.FromRgb(0x6D, 0x6D, 0x6D));
 
     // WPF Aero2 TabItem: unselected headers carry the combo face gradient in a #ACACAC frame, the
     // selected header is white, joined to a #ACACAC pane and raised 2 px above and beside its slot.
@@ -527,9 +530,10 @@ internal static class DialogWindowDefaults
             ComboBoxHoverFrame,
             ComboBoxDisabledFace,
             ComboBoxDisabledFrame,
-            GrayText)
+            ComboBoxDisabledInk)
         {
             Height = ComboBoxHeight,
+            DisabledGlyphForeground = GrayText,
         };
         AvaloniaCompactDialogChrome.DefaultTabPalette = new AvaloniaCompactDialogTabPalette(
             ComboBoxFace,
