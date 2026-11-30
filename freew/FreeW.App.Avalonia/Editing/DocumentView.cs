@@ -3729,13 +3729,21 @@ public sealed partial class DocumentView : Control
                     Strikethrough = pdfFmt.Strikethrough || revisionDecision.IsDeletionDecorationApplied,
                 };
             }
-            // The ordinary painter draws each displayed character independently. A fallback glyph
-            // can have a different baseline even inside one authored font/format run. Measuring a
-            // whole string would raise every character to its tallest fallback face instead.
+            // Keep list text paired with its separate marker emitter, and leave table/shaped text
+            // on their existing convention. This measured mapping covers top-level non-list body
+            // paragraphs only; the ordinary painter draws each displayed character independently.
             var metricFormat = LayoutMetricFormatting(pdfFmt);
-            var baselineKey = (g.Ch, metricFormat);
-            if (!glyphBaselines.TryGetValue(baselineKey, out var glyphBaselineDip))
-                glyphBaselines[baselineKey] = glyphBaselineDip = Build(g.Ch.ToString(), metricFormat).Baseline;
+            var glyphBaselineDip = FontSizePx(metricFormat);
+            if (g.EquationElement is null && g.Block >= 0 && g.Block < _doc.Blocks.Count
+                && _doc.Blocks[g.Block] is Paragraph paragraph
+                && paragraph.PreservedNumbering is null && ResolveParagraphFmt(paragraph).ListKind == ListKind.None)
+            {
+                // A fallback glyph can change the baseline inside one authored font/format run.
+                // A whole-string baseline would raise all characters to its tallest fallback face.
+                var baselineKey = (g.Ch, metricFormat);
+                if (!glyphBaselines.TryGetValue(baselineKey, out glyphBaselineDip))
+                    glyphBaselines[baselineKey] = glyphBaselineDip = Build(g.Ch.ToString(), metricFormat).Baseline;
+            }
             var sameRun = runFmt is not null
                 && runPageIndex == pageIndex
                 && Math.Abs(g.Y - runY) < 0.5

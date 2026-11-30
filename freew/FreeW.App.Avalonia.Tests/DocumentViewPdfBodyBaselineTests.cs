@@ -160,6 +160,40 @@ public sealed class DocumentViewPdfBodyBaselineTests(ITestOutputHelper output)
     }, CancellationToken.None);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ExcludedListAndTableTextKeepTheirExistingPlacementConvention(bool table) => Session.Dispatch(() =>
+    {
+        var format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 12 };
+        var (view, document) = View(format);
+        if (table)
+        {
+            var value = Table.Create(1, 1);
+            value.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("A", format));
+            document.Blocks.Clear();
+            document.Blocks.Add(value);
+        }
+        else
+        {
+            var paragraph = (Paragraph)document.Blocks[0];
+            paragraph.Formatting = paragraph.Formatting with { ListKind = ListKind.Number };
+        }
+        view.LoadDocument(document);
+        view.Measure(new Size(816, 1600));
+        view.Arrange(new Rect(0, 0, 816, 1600));
+        var placed = view.GetPlacedForBlock(0).Single(g => g.Ch == 'A');
+        var plan = DocumentViewLayoutPlanner.BuildSurfacePlan(document.Page, DocumentViewLayoutKind.PrintLayout, 816);
+        var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
+        var op = text.Should().ContainSingle(t => t.Text == "A").Which;
+        // These coupled emitters retain their pre-existing em-origin policy in this bounded unit.
+        // This is an exclusion control, not a claim that their PDF origin matches the live painter.
+        op.Y.Should().BeApproximately(document.Page.HeightPt
+            - (placed.Y - plan.PageTopDip(0)) / DipPerPoint - format.FontSizePt!.Value, 0.001);
+        if (!table)
+            text.Should().Contain(t => t.Text == "1." && Math.Abs(t.Y - op.Y) < 0.001);
+    }, CancellationToken.None);
+
+    [Theory]
     [InlineData(12, false)]
     [InlineData(28, true)]
     public Task RecordedBodyGlyphOriginAgreesWithPublicFormattedTextBaseline(double size, bool underline) =>
