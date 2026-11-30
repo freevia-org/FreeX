@@ -13749,7 +13749,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetAutomationId(dialog, ZoomDialogVisualMetrics.DialogAutomationId);
 
         var presetButtons = new List<RadioButton>();
-        var presetPanel = new StackPanel { Spacing = 0 };
+        var choices = new StackPanel { Spacing = 0 };
         for (var index = 0; index < ZoomDialogPlanner.Presets.Count; index++)
         {
             var zoom = ZoomDialogPlanner.Presets[index];
@@ -13764,7 +13764,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             AvaloniaCompactDialogChrome.ApplyCompactRadioButton(button, zoomDialogChrome);
             AutomationProperties.SetAutomationId(button, ZoomDialogVisualMetrics.PresetButtonAutomationId(zoom));
             presetButtons.Add(button);
-            presetPanel.Children.Add(button);
+            choices.Children.Add(button);
         }
 
         var fitSelectionButton = new RadioButton
@@ -13904,22 +13904,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             },
         };
 
-        var choices = new AvaloniaGrid
-        {
-            ColumnDefinitions = new ColumnDefinitions(
-                $"{ZoomDialogVisualMetrics.PresetColumnWidth},*"),
-        };
-        choices.Children.Add(presetPanel);
-        var customChoices = new StackPanel
-        {
-            Children =
-            {
-                fitSelectionButton,
-                customRow,
-            },
-        };
-        AvaloniaGrid.SetColumn(customChoices, 1);
-        choices.Children.Add(customChoices);
+        choices.Children.Add(fitSelectionButton);
+        choices.Children.Add(customRow);
 
         var magnificationGroup = new GroupBox
         {
