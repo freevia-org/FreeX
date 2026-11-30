@@ -522,7 +522,7 @@ public sealed class AvaloniaShellSourceTests
 
         var saveAsBlock = ExtractSourceBlock(
             source,
-            "private async Task<bool> SaveWorkbookAsAsync()",
+            "private async Task<bool> SaveWorkbookAsCoreAsync(",
             "return await SaveWorkbookToTargetAsync(target!, fileAccessIdentity);");
         saveAsBlock.Should().Contain("if (!TryBeginFileOperation())");
         saveAsBlock.Should().Contain("AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(");

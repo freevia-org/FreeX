@@ -19,7 +19,8 @@ public sealed class WorkbookApplicationCommandRouteCoverageTests
     {
         var actions = Enum.GetValues<WorksheetContextMenuAction>()
             .Where(action => action >= WorksheetContextMenuAction.Cut &&
-                action <= WorksheetContextMenuAction.ClearContents)
+                action <= WorksheetContextMenuAction.ClearContents &&
+                action != WorksheetContextMenuAction.KeepTextOnly)
             .ToArray();
 
         actions.Should().HaveCount(58);

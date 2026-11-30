@@ -18,6 +18,8 @@ public sealed class AvaloniaProjectPortabilityGuardTests
         "FreeX.Core.IO",
         "FreeX.Core.Model",
         "Free.Shared.Drawing",
+        // This is a multi-targeted adapter; the Avalonia net10.0 target uses its portable assembly.
+        "Free.Shared.AppServices.Windows",
         "Free.Shared.Drawing.Avalonia",
         "Free.Shared.Localization",
         "Free.Shared.Pdf",
