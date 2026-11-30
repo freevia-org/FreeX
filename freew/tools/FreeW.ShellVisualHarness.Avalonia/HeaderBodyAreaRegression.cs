@@ -365,7 +365,7 @@ internal static class HeaderBodyAreaRegression
                         SourceUnchanged = sourceHash == Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(canonicalReferenceDocx))).ToLowerInvariant(),
                         Pages = pdf.Pages.Select((page, index) => new { Page = index + 1,
                             Text = Flatten(page.Ops).OfType<PdfText>().Select(text => new { text.Text, text.X, text.Y }).ToArray() }).ToArray(),
-                        Qualification = "Actual sanitized source through strict reader and production Skia/PDF. Compare both saved pages independently; manual-break cadence and floating footer remain separate. No default reader activation or whole-Word-parity claim.",
+                        Qualification = "Actual sanitized source through strict reader and production Skia/PDF. Compare every saved page independently; manual-break cadence and floating footer remain separate. No default reader activation or whole-Word-parity claim.",
                     };
                     Check(receipt.SourceUnchanged, "read/render must not save or rewrite the reference DOCX");
                     File.WriteAllText(Path.Combine(output, "canonical-source-reference.json"), JsonSerializer.Serialize(receipt, new JsonSerializerOptions { WriteIndented = true }));
@@ -484,6 +484,7 @@ internal static class HeaderBodyAreaRegression
         var resolveParagraph = type.GetMethod("ResolveBodyParagraphLayoutFormatting", flags)!;
         var resolveRun = type.GetMethod("ResolveRunFmt", flags, null, [typeof(Run), typeof(Paragraph)], null)!;
         var metricsFor = type.GetMethod("BodyLineMetrics", flags)!;
+        var spacingScaleFor = type.GetMethod("BodyNaturalLineHeightScale", flags)!;
         var build = type.GetMethod("BuildForLayout", flags)!;
         var placed = Collection(view, "_placed"); var surface = Surface(view);
         return view.Document.Blocks.Select((block, index) => (block, index)).Where(item => item.block is Paragraph)
@@ -493,7 +494,9 @@ internal static class HeaderBodyAreaRegression
                 var effective = (ParagraphFormatting)resolveParagraph.Invoke(view, [item.index, paragraph])!;
                 var metricContext = metricsFor.Invoke(view, [paragraph, effective])!;
                 var minimum = (double)Field(metricContext, "MinimumNaturalHeight")!;
-                var scale = ImportedWordLineSpacingPlanner.UsesApplicationDefaultRunLineHeightCalibration(view.Document, effective) ? .94 : 1d;
+                var scale = (double)spacingScaleFor.Invoke(view, [effective])!;
+                var spacingPlan = Field(metricContext, "SpacingPlan") is BodyParagraphLineSpacingPlan plan
+                    ? plan : (BodyParagraphLineSpacingPlan?)null;
                 var runs = paragraph.Runs.Select(run =>
                 {
                     var resolved = (RunFormatting)resolveRun.Invoke(view, [run, paragraph])!;
@@ -506,6 +509,9 @@ internal static class HeaderBodyAreaRegression
                 return (object)new { Block = item.index, paragraph.PlainText, paragraph.StyleId,
                     RawFormatting = paragraph.Formatting, paragraph.MarkFormatting, EffectiveLayoutFormatting = effective,
                     MinimumNaturalHeightDip = minimum, NaturalLineHeightScale = scale,
+                    LineSpacingIntent = spacingPlan?.Intent.ToString(), LineSpacingProvenance = spacingPlan?.Provenance.ToString(),
+                    ApplicationLineSpacingProfile = spacingPlan?.ApplicationProfile.ToString(),
+                    ResolvedLineSpacingMultiple = spacingPlan?.Multiple,
                     EmptyTailLineAdvanceDip = (double)Field(emptyLine, "AdvanceHeight")!, Runs = runs,
                     Lines = placed.Where(value => (int)Field(value, "Block")! == item.index)
                         .GroupBy(value => new { Y = (double)Field(value, "Y")!, Height = (double)Field(value, "LineHeight")! })
