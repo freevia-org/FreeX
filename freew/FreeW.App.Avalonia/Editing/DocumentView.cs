@@ -10677,7 +10677,7 @@ public sealed partial class DocumentView : Control
                 var prCellHeight = prParagraphs.Sum(paragraph =>
                 {
                     var spacing = CellParagraphSpacing(paragraph);
-                    return WrapCellLines(blockIndex, paragraph, prFmt, prInnerW, forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
+                    return WrapCellLines(blockIndex, table, cell, paragraph, prFmt, prInnerW, forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
                         + spacing.Before + spacing.After;
                 }) + prVerticalPad;
                 if (prCellHeight > prRowHeight)
@@ -10770,7 +10770,7 @@ public sealed partial class DocumentView : Control
                         : 0d).ToList();
                 var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
                 var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
-                    WrapCellLines(blockIndex, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
+                    WrapCellLines(blockIndex, table, cell, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
                         forceBold: cellAppearance.EffectiveBold, captureDiagnostics: true)).ToList();
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = lines.Sum(l => l.Height)
@@ -11782,6 +11782,8 @@ public sealed partial class DocumentView : Control
 
     private List<CellWrappedLine> WrapCellLines(
         int blockIndex,
+        Table table,
+        TableCell cell,
         Paragraph paragraph,
         RunFormatting fmt,
         double maxInner,
@@ -11791,10 +11793,14 @@ public sealed partial class DocumentView : Control
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
         var paragraphFormatting = ResolveParagraphFmt(paragraph);
+        var importedSpacing = ImportedCellLineSpacing(table, cell, paragraph, paragraphFormatting);
+        double LineAdvance(double naturalHeight) => importedSpacing is { } plan
+            ? plan.Advance(naturalHeight, PxPerPoint)
+            : ApplyLineSpacing(naturalHeight, paragraphFormatting);
         var items = BuildCellDisplayItems(blockIndex, paragraph, maxInner, forceBold, captureDiagnostics);
         if (items.Count == 0)
         {
-            result.Add(new CellWrappedLine(ApplyLineSpacing(lineHeight, paragraphFormatting), [], 0, 0));
+            result.Add(new CellWrappedLine(LineAdvance(lineHeight), [], 0, 0));
             return result;
         }
 
@@ -11822,9 +11828,7 @@ public sealed partial class DocumentView : Control
                 ? items[to - 1].DisplayOffset + (items[to - 1].EmbeddedObject is null ? 1 : 0)
                 : from < items.Count ? items[from].DisplayOffset : items[^1].DisplayOffset + 1);
             result.Add(new CellWrappedLine(
-                ApplyLineSpacing(
-                    lineItems.Count > 0 ? Math.Max(lineHeight, lineItems.Max(item => item.Height)) : lineHeight,
-                    paragraphFormatting),
+                LineAdvance(lineItems.Count > 0 ? Math.Max(lineHeight, lineItems.Max(item => item.Height)) : lineHeight),
                 lineItems, automaticHyphenWidth, end));
         }
 
