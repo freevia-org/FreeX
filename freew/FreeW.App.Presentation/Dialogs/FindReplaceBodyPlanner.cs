@@ -5,6 +5,61 @@ using FreeW.Core.Model;
 namespace FreeW.App.Presentation.Dialogs;
 
 /// <summary>
+/// Where a walk over the matches in nested tables resumes: the top-level table block, the ordinal of the
+/// flow (cell) inside it, and an offset in that flow's projected haystack.
+/// </summary>
+public readonly record struct FindReplaceNestedPosition(int Block, int Flow, int Hay);
+
+/// <summary>
+/// One hop on the way to the cell a nested-table match lives in: the row and the (raw) cell index in that
+/// row, and, except on the last hop, which of that cell's <c>NestedTables</c> the path descends into
+/// (<c>-1</c> on the last hop). The first hop is a cell of the top-level table.
+/// </summary>
+public readonly record struct FindReplaceNestedStep(int Row, int Cell, int NestedIndex);
+
+/// <summary>
+/// How much of the Find Next walk <c>FindReplaceDialogPlanner.FindNextMatch</c> covers. A host that also walks the matches in nested tables (which sit between the body and the
+/// header/footer) composes the walk from the stages; the others take <see cref="Full"/>.
+/// </summary>
+public enum FindReplaceWalkStage
+{
+    /// <summary>The body from the caret, the default header/footer, then the body again from its top.</summary>
+    Full,
+
+    /// <summary>Only the rest of the body from the caret (no wrap, no header/footer).</summary>
+    Body,
+
+    /// <summary>Only the default header/footer, from the resume position or from its start.</summary>
+    HeaderFooter,
+
+    /// <summary>Only the wrap: the body from its top up to the caret.</summary>
+    WrappedBody,
+}
+
+/// <summary>
+/// A match inside a table nested in a table cell (see <see cref="FindReplaceBodyPlanner.FindNextNested"/>).
+/// <see cref="HayStart"/>/<see cref="HayLength"/> address it in its flow's projected haystack (what
+/// <see cref="FindReplaceBodyPlanner.PlanReplaceNested"/> re-finds it by); the paragraph and offset members
+/// say where it starts and ends in the cell's paragraphs.
+/// </summary>
+public sealed record FindReplaceNestedMatch(
+    int Block,
+    int Flow,
+    int HayStart,
+    int HayLength,
+    int FirstParagraph,
+    int Start,
+    int LastParagraph,
+    int EndOffset,
+    string MatchedText,
+    string Context,
+    IReadOnlyList<FindReplaceNestedStep>? Path = null)
+{
+    /// <summary>The position just past the match, where the walk resumes when it is not replaced.</summary>
+    public FindReplaceNestedPosition End => new(Block, Flow, HayStart + HayLength);
+}
+
+/// <summary>
 /// Body-story Find and Replace computed in ONE pass over the model: every flow (a run of consecutive
 /// top-level paragraphs, or the paragraphs of one table cell, nested tables included) is projected
 /// once, all its matches are found once, and Replace All applies them back to front so earlier
@@ -33,7 +88,7 @@ public static class FindReplaceBodyPlanner
         foreach (var unit in Units(document.Blocks))
         {
             foreach (var flow in unit.Flows())
-                count += FlowProjection.Build(document, flow.Paragraphs, criteria.HasFormat).FindAll(criteria).Count;
+                count += FlowProjection.Build(document, flow.Paragraphs, criteria).FindAll(criteria).Count;
         }
 
         return count;
@@ -68,7 +123,7 @@ public static class FindReplaceBodyPlanner
         {
             if (!unit.MayBeInside(range)
                 || !unit.Flows().Any(flow =>
-                    FlowProjection.Build(document, flow.Paragraphs, criteria.HasFormat)
+                    FlowProjection.Build(document, flow.Paragraphs, criteria)
                         .FindAll(criteria)
                         .Any()))
             {
@@ -80,7 +135,7 @@ public static class FindReplaceBodyPlanner
             var clone = unit.Clone();
             foreach (var flow in clone.Flows().ToList())
             {
-                var projection = FlowProjection.Build(document, flow.Paragraphs, criteria.HasFormat);
+                var projection = FlowProjection.Build(document, flow.Paragraphs, criteria);
                 var matches = projection.FindAll(criteria);
                 var joined = new Dictionary<Paragraph, Paragraph>(ReferenceEqualityComparer.Instance);
                 for (var i = matches.Count - 1; i >= 0; i--)
@@ -159,7 +214,7 @@ public static class FindReplaceBodyPlanner
         if (flow is null)
             return none;
 
-        var projection = FlowProjection.Build(document, flow.Paragraphs, criteria.HasFormat);
+        var projection = FlowProjection.Build(document, flow.Paragraphs, criteria);
         var endOffset = location.EndOffset ?? location.Start + location.Length;
         foreach (var match in projection.FindAll(criteria))
         {
@@ -169,7 +224,9 @@ public static class FindReplaceBodyPlanner
             if (first != firstParagraph
                 || last != lastParagraph
                 || projection.Maps[first].ToPlain(match.Start) != location.Start
-                || projection.Maps[last].ToPlain(end) != endOffset)
+                || projection.Maps[last].ToPlain(end) != endOffset
+                || (location.MarkRunIndex is { } markRun
+                    && projection.Maps[first].FirstMarkRun(match.Start, end) != markRun))
             {
                 continue;
             }
@@ -190,6 +247,178 @@ public static class FindReplaceBodyPlanner
         }
 
         return none;
+    }
+
+    /// <summary>
+    /// The first match inside a table nested in a table cell (any depth) at or after
+    /// <paramref name="from"/> in document order, or the very first when <paramref name="from"/> is null.
+    /// A host whose surface cannot place a caret in a nested table (WPF hosts it in a read-only editor)
+    /// walks these matches in the model, like the matches of the stories outside the body, and replaces
+    /// them with <see cref="PlanReplaceNested"/>. Matches in the body paragraphs and the cells of
+    /// top-level tables are not reported here.
+    /// </summary>
+    public static FindReplaceNestedMatch? FindNextNested(
+        TextDocument document,
+        FindReplaceSearchRequest request,
+        FindReplaceNestedPosition? from = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty)
+            return null;
+
+        foreach (var unit in Units(document.Blocks))
+        {
+            if (unit.IsParagraphRun || (from is { } limit && unit.FirstBlockIndex < limit.Block))
+                continue;
+
+            var ordinal = -1;
+            foreach (var flow in unit.Flows())
+            {
+                ordinal++;
+                if (!flow.Nested
+                    || (from is { } floor && unit.FirstBlockIndex == floor.Block && ordinal < floor.Flow))
+                {
+                    continue;
+                }
+
+                var projection = FlowProjection.Build(document, flow.Paragraphs, criteria);
+                foreach (var (start, length) in projection.FindAll(criteria))
+                {
+                    if (from is { } resume
+                        && unit.FirstBlockIndex == resume.Block
+                        && ordinal == resume.Flow
+                        && start < resume.Hay)
+                    {
+                        continue;
+                    }
+
+                    var first = projection.ParagraphAt(start);
+                    var end = start + length;
+                    var last = projection.ParagraphAt(end);
+                    return new FindReplaceNestedMatch(
+                        unit.FirstBlockIndex,
+                        ordinal,
+                        start,
+                        length,
+                        first,
+                        projection.Maps[first].ToPlain(start),
+                        last,
+                        projection.Maps[last].ToPlain(end),
+                        projection.Text.Substring(start, length),
+                        FindReplaceStoryPlanner.Excerpt(projection.Text, start, length),
+                        flow.Path);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The status line for a nested-table match the host cannot select on screen.</summary>
+    public static string DescribeNested(FindReplaceNestedMatch match, FindReplaceDialogText? text = null)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        text ??= FindReplaceDialogText.NeutralEnglish;
+        return text.Format(
+            FindReplaceTextId.FoundInStoryFormat, text.Get(FindReplaceTextId.StoryNestedTable), match.Context);
+    }
+
+    /// <summary>
+    /// Plans the replacement of one match <see cref="FindNextNested"/> reported, with exactly the edit
+    /// Replace All makes to it (replacement codes, Replace-with formatting, Track Changes). The command
+    /// replaces nothing when the match is no longer one or the planner cannot make the edit (an object
+    /// under Track Changes).
+    /// </summary>
+    public static FindReplaceBodyReplaceAllCommand PlanReplaceNested(
+        TextDocument document,
+        FindReplaceReplaceRequest request,
+        FindReplaceNestedMatch match,
+        FindReplaceRevisionContext? tracked = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(match);
+
+        var before = document.Blocks.ToList();
+        var none = new FindReplaceBodyReplaceAllCommand(before, 0, ReplaceLabel);
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty)
+            return none;
+
+        var unit = Units(before).FirstOrDefault(candidate =>
+            !candidate.IsParagraphRun && candidate.FirstBlockIndex == match.Block);
+        if (unit is null)
+            return none;
+
+        var clone = unit.Clone();
+        if (clone.Flows().Skip(match.Flow).FirstOrDefault() is not { Nested: true } flow)
+            return none;
+
+        var projection = FlowProjection.Build(document, flow.Paragraphs, criteria);
+        var located = projection.FindAll(criteria).FirstOrDefault(candidate =>
+            candidate.Start == match.HayStart && candidate.Length == match.HayLength);
+        if (located.Length == 0
+            || !ApplyMatch(document, flow.Container, projection, located, request, tracked, new(ReferenceEqualityComparer.Instance)))
+        {
+            return none;
+        }
+
+        var after = new List<Block>(before.Count);
+        foreach (var other in Units(before))
+        {
+            if (ReferenceEquals(other.Blocks[0], unit.Blocks[0]))
+                after.AddRange(clone.Blocks);
+            else
+                after.AddRange(other.Blocks);
+        }
+
+        return new FindReplaceBodyReplaceAllCommand(after, 1, ReplaceLabel);
+    }
+
+    /// <summary>
+    /// Names the object a textless match (see <see cref="FindReplaceMatch.IsMarkOnly"/>) covers, for a host
+    /// that can place the match only by offset and so cannot tell two objects at one offset apart (the WPF
+    /// surface selects nothing for a comment mark). <paramref name="ordinal"/> is the match's position among
+    /// the textless matches of <paramref name="request"/> at that same offset, in document order; the
+    /// returned location carries the run index of that match's first and last object, so
+    /// <see cref="PlanReplaceMatch"/> consumes that one. A location that is not a textless body, table-cell
+    /// or spanning-free match, or whose ordinal no match answers, comes back unchanged.
+    /// </summary>
+    public static FindReplaceMatch WithMarkRun(
+        TextDocument document,
+        FindReplaceSearchRequest request,
+        FindReplaceMatch location,
+        int ordinal)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (location.IsMarkOnly
+            || location.Length != 0
+            || location.IsSpanning
+            || ordinal < 0
+            || FindReplaceDialogPlanner.ResolveParagraph(document, location) is not { } paragraph)
+        {
+            return location;
+        }
+
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty)
+            return location;
+
+        var objects = MatchParagraph(document, paragraph, criteria, out _)
+            .Where(match => match.PlainLength == 0 && match.FirstMarkRunIndex >= 0 && match.PlainStart == location.Start)
+            .ToList();
+        return ordinal < objects.Count
+            ? location with
+            {
+                MarkRunIndex = objects[ordinal].FirstMarkRunIndex,
+                MarkEndRunIndex = objects[ordinal].LastMarkRunIndex,
+            }
+            : location;
     }
 
     /// <summary>
@@ -218,7 +447,7 @@ public static class FindReplaceBodyPlanner
                 {
                     var paragraphs = unit.Blocks.Cast<Paragraph>().ToList();
                     AddSpanning(
-                        FlowProjection.Build(document, paragraphs, criteria.HasFormat),
+                        FlowProjection.Build(document, paragraphs, criteria),
                         criteria,
                         result,
                         (first, last, start, end) => new FindReplaceMatch(
@@ -241,7 +470,7 @@ public static class FindReplaceBodyPlanner
                         var rowIndex = row;
                         var column = projected.StartColumn;
                         AddSpanning(
-                            FlowProjection.Build(document, projected.Cell.Paragraphs.ToList(), criteria.HasFormat),
+                            FlowProjection.Build(document, projected.Cell.Paragraphs.ToList(), criteria),
                             criteria,
                             result,
                             (first, last, start, end) => new FindReplaceMatch(
@@ -261,6 +490,141 @@ public static class FindReplaceBodyPlanner
         return result;
     }
 
+    /// <summary>
+    /// Whether a paragraph holds a run the haystack represents by an object mark (a note or comment
+    /// reference, an inline graphic, or - when the search uses <c>^d</c> - a field). Such a paragraph
+    /// must be searched through <see cref="FindInParagraph"/>, not as bare <see cref="Paragraph.PlainText"/>.
+    /// </summary>
+    public static bool HasObjectMarks(Paragraph paragraph, FindCriteria criteria)
+    {
+        ArgumentNullException.ThrowIfNull(paragraph);
+        var fieldMarks = FindSpecialCodes.RequiresFieldMarks(criteria.Term, criteria.Options);
+        return paragraph.Runs.Any(run =>
+            FormattedTextSearch.StructuralMarkFor(run) is not null
+            || (fieldMarks && FormattedTextSearch.IsField(run)));
+    }
+
+    /// <summary>
+    /// The matches that lie inside one paragraph, as spans over <see cref="Paragraph.PlainText"/>,
+    /// found in the same haystack Replace All uses (so an object mark is one matchable character and a
+    /// note reference's number is not text). A match with no PlainText extent -- a graphic or a comment
+    /// mark -- cannot be expressed as a selectable span and is left out.
+    /// </summary>
+    public static IReadOnlyList<(int Start, int Length)> FindInParagraph(
+        TextDocument document,
+        Paragraph paragraph,
+        FindCriteria criteria) =>
+        MatchParagraph(document, paragraph, criteria, out _)
+            .Where(match => match.PlainLength > 0)
+            .Select(match => (match.PlainStart, match.PlainLength))
+            .ToList();
+
+    /// <summary>
+    /// One match inside one paragraph, in both coordinate systems: the projected haystack (where an object
+    /// mark is one character) and <see cref="Paragraph.PlainText"/>. A match that covers nothing but marks
+    /// with no text of their own (a graphic, a comment mark) has <see cref="PlainLength"/> zero and is
+    /// addressed by <see cref="FirstMarkRunIndex"/>: the index in <see cref="Paragraph.Runs"/> of the first
+    /// mark run it covers (<see cref="LastMarkRunIndex"/> the last), -1 when it covers none.
+    /// </summary>
+    public readonly record struct ParagraphMatch(
+        int HayStart,
+        int HayLength,
+        int PlainStart,
+        int PlainLength,
+        int FirstMarkRunIndex = -1,
+        int LastMarkRunIndex = -1);
+
+    /// <summary>
+    /// Every match in one paragraph's projected haystack (the same one Replace All searches, so an object
+    /// mark is one matchable character and a note reference's number is not text), including matches that
+    /// have no <see cref="Paragraph.PlainText"/> extent. <paramref name="haystack"/> is the projected text
+    /// the <see cref="ParagraphMatch.HayStart"/> offsets index; it ends in the flow-end mark nothing matches.
+    /// </summary>
+    public static IReadOnlyList<ParagraphMatch> MatchParagraph(
+        TextDocument document,
+        Paragraph paragraph,
+        FindCriteria criteria,
+        out string haystack)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(paragraph);
+        ArgumentNullException.ThrowIfNull(criteria);
+
+        var projection = FlowProjection.Build(document, [paragraph], criteria);
+        haystack = projection.Text;
+        var map = projection.Maps[0];
+        var matches = new List<ParagraphMatch>();
+        foreach (var (start, length) in projection.FindAll(criteria))
+        {
+            var from = map.ToPlain(start);
+            var to = map.ToPlain(start + length);
+            var first = -1;
+            var last = -1;
+            foreach (var piece in map.Pieces)
+            {
+                if (piece.RunIndex < 0 || piece.Hay < start || piece.Hay >= start + length)
+                    continue;
+                if (first < 0)
+                    first = piece.RunIndex;
+                last = piece.RunIndex;
+            }
+
+            matches.Add(new ParagraphMatch(start, length, from, Math.Max(0, to - from), first, last));
+        }
+
+        return matches;
+    }
+
+    /// <summary>
+    /// The <see cref="Paragraph.PlainText"/> offset of a haystack offset (see <see cref="MatchParagraph"/>) of
+    /// one paragraph, for a host that places its caret by text offset.
+    /// </summary>
+    public static int HaystackToPlain(TextDocument document, Paragraph paragraph, FindCriteria criteria, int hayOffset)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(paragraph);
+        ArgumentNullException.ThrowIfNull(criteria);
+        return FlowProjection.Build(document, [paragraph], criteria).Maps[0].ToPlain(Math.Max(0, hayOffset));
+    }
+
+    /// <summary>
+    /// Replaces the match at haystack span [<paramref name="hayStart"/>, <paramref name="hayStart"/> +
+    /// <paramref name="hayLength"/>) of one paragraph (see <see cref="MatchParagraph"/>) in place, with
+    /// exactly the edit Replace All makes to it: the object marks it covers are consumed, the replacement
+    /// text and formatting are written, and Track Changes strikes text through. For a paragraph of a story
+    /// whose flow is that paragraph alone. Returns false, leaving the paragraph as it was, when the span is
+    /// no longer a match or cannot be replaced (a match over a field's cached result, or over an object
+    /// while tracking).
+    /// </summary>
+    public static bool ReplaceInParagraph(
+        TextDocument document,
+        Paragraph paragraph,
+        FindReplaceReplaceRequest request,
+        int hayStart,
+        int hayLength,
+        FindReplaceRevisionContext? tracked = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(paragraph);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty)
+            return false;
+
+        var projection = FlowProjection.Build(document, [paragraph], criteria);
+        var match = projection.FindAll(criteria).FirstOrDefault(candidate =>
+            candidate.Start == hayStart && candidate.Length == hayLength);
+        return match.Length > 0
+            && ApplyMatch(
+                document,
+                new List<Paragraph> { paragraph },
+                projection,
+                match,
+                request,
+                tracked,
+                new Dictionary<Paragraph, Paragraph>(ReferenceEqualityComparer.Instance));
+    }
     private static void AddSpanning(
         FlowProjection projection,
         FindCriteria criteria,
@@ -331,17 +695,28 @@ public static class FindReplaceBodyPlanner
             }
         }
 
-        private static IEnumerable<Flow> TableFlows(Table table)
+        private static IEnumerable<Flow> TableFlows(Table table, IReadOnlyList<FindReplaceNestedStep>? parent = null)
         {
-            foreach (var row in table.Rows)
+            for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
             {
-                foreach (var cell in row.Cells)
+                var row = table.Rows[rowIndex];
+                for (var cellIndex = 0; cellIndex < row.Cells.Count; cellIndex++)
                 {
+                    var cell = row.Cells[cellIndex];
                     if (cell.Paragraphs.Count > 0)
-                        yield return new Flow(cell.Paragraphs, cell.Paragraphs.ToList());
-                    foreach (var nested in cell.NestedTables)
                     {
-                        foreach (var flow in TableFlows(nested))
+                        yield return new Flow(
+                            cell.Paragraphs,
+                            cell.Paragraphs.ToList(),
+                            parent is not null,
+                            [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)]);
+                    }
+
+                    for (var nestedIndex = 0; nestedIndex < cell.NestedTables.Count; nestedIndex++)
+                    {
+                        IReadOnlyList<FindReplaceNestedStep> hops =
+                            [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, nestedIndex)];
+                        foreach (var flow in TableFlows(cell.NestedTables[nestedIndex], hops))
                             yield return flow;
                     }
                 }
@@ -349,8 +724,15 @@ public static class FindReplaceBodyPlanner
         }
     }
 
-    /// <summary>One flow: its paragraphs in order and the list they live in.</summary>
-    private sealed record Flow(IList Container, List<Paragraph> Paragraphs);
+    /// <summary>
+    /// One flow: its paragraphs in order and the list they live in. <paramref name="Nested"/> is true for the
+    /// cells of a table that sits inside a cell of another table (at any depth).
+    /// </summary>
+    private sealed record Flow(
+        IList Container,
+        List<Paragraph> Paragraphs,
+        bool Nested = false,
+        IReadOnlyList<FindReplaceNestedStep>? Path = null);
 
     private static IEnumerable<Unit> Units(IReadOnlyList<Block> blocks)
     {
@@ -371,7 +753,25 @@ public static class FindReplaceBodyPlanner
 
     // ---- projection --------------------------------------------------------------------------
 
-    private readonly record struct Piece(int Hay, int HayLength, int Plain, bool ZeroWidth, int BreakOrdinal = -1);
+    /// <summary>
+    /// One stretch of a paragraph's haystack. A zero-width piece is a single structural character that
+    /// stands for a run (a break, a note or comment mark, a graphic, the start of a field); its
+    /// <paramref name="MarkOrdinal"/> is that run's position among the paragraph's removable mark runs.
+    /// </summary>
+    private readonly record struct Piece(
+        int Hay, int HayLength, int Plain, bool ZeroWidth, int MarkOrdinal = -1, int RunIndex = -1);
+
+    /// <summary>
+    /// Whether a run is one the haystack represents by a structural character a Replace can consume:
+    /// manual breaks, note / comment reference marks, inline graphics and (when the search projects
+    /// field marks) fields. Tracked-deleted runs are masked instead, so are never removable.
+    /// </summary>
+    private static bool IsMarkRun(Run run, bool fieldMarks) =>
+        run.IsPageBreak
+        || run.IsColumnBreak
+        || (run.Revision != RevisionKind.Deleted
+            && (FormattedTextSearch.StructuralMarkFor(run) is not null
+                || (fieldMarks && FormattedTextSearch.IsField(run))));
 
     private sealed class ParagraphMap(Paragraph paragraph, int hayStart)
     {
@@ -397,29 +797,60 @@ public static class FindReplaceBodyPlanner
             return PlainLength;
         }
 
-        /// <summary>
-        /// Removes the manual breaks a match covers. They are addressed by ordinal among the
-        /// paragraph's break runs, highest first: matches are applied back to front, so the ordinals
-        /// of earlier breaks stay valid even after later edits have rebuilt the run objects.
-        /// </summary>
-        public void RemoveBreaksIn(Paragraph paragraph, int hayStart, int hayEnd)
+        /// <summary>The index in the paragraph's runs of the first mark run in haystack span [start, end), or -1.</summary>
+        public int FirstMarkRun(int hayStart, int hayEnd)
         {
+            foreach (var piece in Pieces)
+            {
+                if (piece.RunIndex >= 0 && piece.Hay >= hayStart && piece.Hay < hayEnd)
+                    return piece.RunIndex;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Removes the mark runs a match covers (breaks, note / comment marks, graphics, fields). They
+        /// are addressed by ordinal among the paragraph's mark runs, highest first: matches are
+        /// applied back to front, so the ordinals of earlier marks stay valid even after later edits
+        /// have rebuilt the run objects. Returns what was removed, so a caller that then declines the
+        /// match can put it back with <see cref="Restore"/>, and the PlainText width removed.
+        /// </summary>
+        public (List<(int Index, Run Run)> Removed, int PlainWidth) RemoveMarkRunsIn(
+            Paragraph paragraph,
+            int hayStart,
+            int hayEnd,
+            bool fieldMarks)
+        {
+            var removed = new List<(int Index, Run Run)>();
+            var width = 0;
             foreach (var ordinal in Pieces
-                         .Where(piece => piece.BreakOrdinal >= 0 && piece.Hay >= hayStart && piece.Hay < hayEnd)
-                         .Select(piece => piece.BreakOrdinal)
+                         .Where(piece => piece.MarkOrdinal >= 0 && piece.Hay >= hayStart && piece.Hay < hayEnd)
+                         .Select(piece => piece.MarkOrdinal)
                          .OrderByDescending(ordinal => ordinal))
             {
                 var seen = -1;
                 for (var index = 0; index < paragraph.Runs.Count; index++)
                 {
                     var run = paragraph.Runs[index];
-                    if ((run.IsPageBreak || run.IsColumnBreak) && ++seen == ordinal)
+                    if (IsMarkRun(run, fieldMarks) && ++seen == ordinal)
                     {
+                        removed.Add((index, run));
+                        width += run.Text.Length;
                         paragraph.Runs.RemoveAt(index);
                         break;
                     }
                 }
             }
+
+            return (removed, width);
+        }
+
+        /// <summary>Puts back runs <see cref="RemoveMarkRunsIn"/> removed (lowest index first).</summary>
+        public static void Restore(Paragraph paragraph, List<(int Index, Run Run)> removed)
+        {
+            foreach (var (index, run) in removed.OrderBy(entry => entry.Index))
+                paragraph.Runs.Insert(Math.Min(index, paragraph.Runs.Count), run);
         }
     }
 
@@ -434,27 +865,72 @@ public static class FindReplaceBodyPlanner
 
         public IReadOnlyList<ParagraphMap> Maps => _maps;
 
-        public static FlowProjection Build(TextDocument document, List<Paragraph> paragraphs, bool resolveFormatting)
+        /// <summary>
+        /// Whether this projection carries <see cref="FindSpecialCodes.FieldStart"/> /
+        /// <see cref="FindSpecialCodes.FieldEnd"/> around each field (only when the search uses <c>^d</c>).
+        /// </summary>
+        public bool FieldMarks { get; private init; }
+
+        public static FlowProjection Build(TextDocument document, List<Paragraph> paragraphs, FindCriteria criteria)
         {
-            var projection = new FlowProjection();
+            var resolveFormatting = criteria.HasFormat;
+            var fieldMarks = FindSpecialCodes.RequiresFieldMarks(criteria.Term, criteria.Options);
+            var projection = new FlowProjection { FieldMarks = fieldMarks };
             for (var index = 0; index < paragraphs.Count; index++)
             {
                 var paragraph = paragraphs[index];
                 var map = new ParagraphMap(paragraph, projection._text.Length);
                 var plain = 0;
-                var breaks = 0;
+                var marks = 0;
+                var runIndex = -1;
                 foreach (var run in paragraph.Runs)
                 {
+                    runIndex++;
                     if (run.IsPageBreak || run.IsColumnBreak)
                     {
                         var mark = run.IsPageBreak ? FindSpecialCodes.ManualPageBreak : FindSpecialCodes.ColumnBreak;
-                        map.Pieces.Add(new Piece(projection._text.Length, 1, plain, ZeroWidth: true, breaks++));
+                        map.Pieces.Add(new Piece(projection._text.Length, 1, plain, ZeroWidth: true, marks++, runIndex));
                         projection.Add(new FindTextSegment(mark.ToString(), RunFormatting.Default, paragraph.StyleId, true));
                         plain += run.Text.Length;
                         continue;
                     }
 
+                    if (run.Revision != RevisionKind.Deleted && FormattedTextSearch.StructuralMarkFor(run) is { } objectMark)
+                    {
+                        // One haystack character stands for the whole run, whatever text it mirrors.
+                        map.Pieces.Add(new Piece(projection._text.Length, 1, plain, ZeroWidth: true, marks++, runIndex));
+                        projection.Add(new FindTextSegment(objectMark.ToString(), RunFormatting.Default, paragraph.StyleId, true));
+                        plain += run.Text.Length;
+                        continue;
+                    }
+
                     var text = run.Text;
+                    var isFieldRun = fieldMarks && run.Revision != RevisionKind.Deleted && FormattedTextSearch.IsField(run);
+                    if (isFieldRun)
+                    {
+                        // The field's cached result sits between its start and end marks, so ^d spans
+                        // the whole field while ordinary text still reads through it when no mark is projected.
+                        map.Pieces.Add(new Piece(projection._text.Length, 1, plain, ZeroWidth: true, marks++, runIndex));
+                        projection.Add(new FindTextSegment(
+                            FindSpecialCodes.FieldStart.ToString(), RunFormatting.Default, paragraph.StyleId, true));
+                        if (text.Length > 0)
+                        {
+                            map.Pieces.Add(new Piece(projection._text.Length, text.Length, plain, ZeroWidth: false));
+                            projection.Add(new FindTextSegment(
+                                text,
+                                resolveFormatting
+                                    ? FindFormat.EffectiveFormatting(document, paragraph, run)
+                                    : run.Formatting,
+                                paragraph.StyleId));
+                            plain += text.Length;
+                        }
+
+                        map.Pieces.Add(new Piece(projection._text.Length, 1, plain, ZeroWidth: true));
+                        projection.Add(new FindTextSegment(
+                            FindSpecialCodes.FieldEnd.ToString(), RunFormatting.Default, paragraph.StyleId, true));
+                        continue;
+                    }
+
                     if (text.Length == 0)
                         continue;
 
@@ -478,7 +954,7 @@ public static class FindReplaceBodyPlanner
                 map.PlainLength = plain;
                 projection._maps.Add(map);
                 projection.Add(new FindTextSegment(
-                    (index < paragraphs.Count - 1 ? FindSpecialCodes.ParagraphMark : FindSpecialCodes.CellMark).ToString(),
+                    EndMark(paragraph, last: index == paragraphs.Count - 1).ToString(),
                     RunFormatting.Default,
                     paragraph.StyleId,
                     IsStructural: true));
@@ -486,6 +962,26 @@ public static class FindReplaceBodyPlanner
 
             return projection;
         }
+
+        /// <summary>
+        /// The character that ends a paragraph in the haystack: a section break for the paragraph that
+        /// ends a section (the break terminates it, as in a Word document), otherwise a paragraph mark,
+        /// or the cell mark nothing matches when it is the last paragraph of its flow.
+        /// </summary>
+        private static char EndMark(Paragraph paragraph, bool last) =>
+            paragraph.SectionBreak is not null
+                ? FindSpecialCodes.SectionBreakMark
+                : last ? FindSpecialCodes.CellMark : FindSpecialCodes.ParagraphMark;
+
+        /// <summary>True when a haystack span covers a character that stands for an object (not text).</summary>
+        public bool CoversObjectMark(int start, int length) =>
+            Text.AsSpan(start, length).IndexOfAny(
+                [FindSpecialCodes.GraphicMark, FindSpecialCodes.FootnoteMark, FindSpecialCodes.EndnoteMark,
+                 FindSpecialCodes.CommentMark, FindSpecialCodes.FieldStart]) >= 0;
+
+        /// <summary>True when the haystack character at <paramref name="hay"/> is the section break that ends the flow.</summary>
+        public bool IsFlowFinalSectionBreak(int hay) =>
+            hay == Text.Length - 1 && Text[hay] == FindSpecialCodes.SectionBreakMark;
 
         public IReadOnlyList<(int Start, int Length)> FindAll(FindCriteria criteria) =>
             FormattedTextSearch.FindAll(_segments, criteria);
@@ -566,11 +1062,43 @@ public static class FindReplaceBodyPlanner
             return true;
         }
 
+        // A section break that ends its flow has no paragraph after it to join, so it cannot be
+        // consumed. Under Track Changes an object cannot be struck through either (only text can).
+        if (end == projection.Text.Length && projection.IsFlowFinalSectionBreak(end - 1))
+            return false;
+        if (tracked is not null && projection.CoversObjectMark(match.Start, match.Length))
+            return false;
+
+        // The mark runs the match covers (breaks, note / comment marks, graphics, fields) are consumed
+        // with it. They are taken out first so the text check below sees only what is left; if the
+        // match is then declined they go back exactly where they were.
+        var removedMarks = new List<(Paragraph Paragraph, List<(int Index, Run Run)> Removed)>();
+        int? markRunIndex = null;
+        if (tracked is null)
+        {
+            for (var index = last; index >= first; index--)
+            {
+                var slot = index - first;
+                var (removed, width) = maps[index].RemoveMarkRunsIn(
+                    ranges[slot].Paragraph, match.Start, end, projection.FieldMarks);
+                removedMarks.Add((ranges[slot].Paragraph, removed));
+                ranges[slot] = (ranges[slot].Paragraph, ranges[slot].From, Math.Max(ranges[slot].From, ranges[slot].To - width));
+
+                // A match that covered only objects in its first paragraph (no text of its own there): the
+                // replacement takes the place of the first object it consumed among the runs, as in Word,
+                // not the front of every object that shares its offset.
+                if (index == first && removed.Count > 0 && ranges[slot].To <= ranges[slot].From)
+                    markRunIndex = removed.Min(entry => entry.Index);
+            }
+        }
+
         // A field's text is a cached result and an object has none; leave such a match alone.
         if (ranges.Any(range =>
                 range.To > range.From
                 && !RevisionEditPlanner.CanReplacePlainTextRange(range.Paragraph, range.From, range.To - range.From)))
         {
+            foreach (var (paragraph, removed) in removedMarks)
+                ParagraphMap.Restore(paragraph, removed);
             return false;
         }
 
@@ -580,6 +1108,12 @@ public static class FindReplaceBodyPlanner
         var inserted = new List<(Paragraph Paragraph, int From, int To)>();
         var firstPiece = 0;
 
+        // A manual page / column break in the replacement is a run, not text: the text before the first
+        // one is written in place, the rest (breaks included) is inserted after it.
+        var firstBreak = pieces[0].AsSpan().IndexOfAny(FindSpecialCodes.ManualPageBreak, FindSpecialCodes.ColumnBreak);
+        var firstRemainder = firstBreak < 0 ? string.Empty : pieces[0][firstBreak..];
+        var firstText = firstBreak < 0 ? pieces[0] : pieces[0][..firstBreak];
+
         // New text takes the formatting of the first character it replaces, as in Word.
         var covered = ranges.FirstOrDefault(range => range.To > range.From);
         var inherited = covered.Paragraph is not null
@@ -588,9 +1122,6 @@ public static class FindReplaceBodyPlanner
 
         if (tracked is null)
         {
-            for (var index = last; index >= first; index--)
-                maps[index].RemoveBreaksIn(ranges[index - first].Paragraph, match.Start, end);
-
             for (var i = ranges.Count - 1; i >= 0; i--)
             {
                 var range = ranges[i];
@@ -599,7 +1130,7 @@ public static class FindReplaceBodyPlanner
 
                 // The first piece is written in place so it keeps the replaced run's hyperlink,
                 // character style and formatting; everything else the match covered is removed.
-                var text = i == 0 ? pieces[0] : string.Empty;
+                var text = i == 0 ? firstText : string.Empty;
                 RevisionEditPlanner.TryReplacePlainTextRange(range.Paragraph, range.From, range.To - range.From, text);
                 if (i == 0)
                 {
@@ -607,6 +1138,8 @@ public static class FindReplaceBodyPlanner
                     offset = range.From + text.Length;
                     if (text.Length > 0)
                         inserted.Add((range.Paragraph, range.From, offset));
+                    if (firstRemainder.Length > 0)
+                        offset = InsertPiece(range.Paragraph, offset, firstRemainder, inherited, null, inserted);
                 }
             }
         }
@@ -653,11 +1186,14 @@ public static class FindReplaceBodyPlanner
             if (pieces[i].Length == 0)
                 continue;
 
-            var after = tracked is null
-                ? RevisionEditPlanner.InsertText(target, offset, pieces[i], inherited)
-                : RevisionEditPlanner.InsertTrackedText(target, offset, pieces[i], inherited, tracked.Author, tracked.DateXml);
-            inserted.Add((target, after - pieces[i].Length, after));
-            offset = after;
+            offset = InsertPiece(
+                target,
+                offset,
+                pieces[i],
+                inherited,
+                tracked,
+                inserted,
+                i == firstPiece && i == 0 ? markRunIndex : null);
         }
 
         if (plan.Format is { } format)
@@ -677,6 +1213,92 @@ public static class FindReplaceBodyPlanner
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Writes one paragraph's worth of replacement at <paramref name="offset"/>: its text, and a run for
+    /// each manual page / column break in it (<see cref="FindSpecialCodes.ManualPageBreak"/> /
+    /// <see cref="FindSpecialCodes.ColumnBreak"/>). Returns the PlainText offset after it, and records
+    /// each stretch of written text in <paramref name="inserted"/> so Replace-with formatting reaches it.
+    /// </summary>
+    private static int InsertPiece(
+        Paragraph target,
+        int offset,
+        string piece,
+        RunFormatting inherited,
+        FindReplaceRevisionContext? tracked,
+        List<(Paragraph Paragraph, int From, int To)> inserted,
+        int? atRunIndex = null)
+    {
+        if (atRunIndex is null
+            && piece.AsSpan().IndexOfAny(FindSpecialCodes.ManualPageBreak, FindSpecialCodes.ColumnBreak) < 0)
+        {
+            var after = tracked is null
+                ? RevisionEditPlanner.InsertText(target, offset, piece, inherited)
+                : RevisionEditPlanner.InsertTrackedText(target, offset, piece, inherited, tracked.Author, tracked.DateXml);
+            inserted.Add((target, after - piece.Length, after));
+            return after;
+        }
+
+        // The runs are built in order and inserted as one block: inserting them one at a time by offset
+        // would put each text run before the zero-width break run written just ahead of it.
+        var block = new List<Run>();
+        var index = 0;
+        while (index < piece.Length)
+        {
+            var next = piece.AsSpan(index).IndexOfAny(FindSpecialCodes.ManualPageBreak, FindSpecialCodes.ColumnBreak);
+            var textLength = next < 0 ? piece.Length - index : next;
+            Run run;
+            if (textLength > 0)
+            {
+                run = new Run(piece.Substring(index, textLength), inherited);
+                index += textLength;
+            }
+            else
+            {
+                var page = piece[index] == FindSpecialCodes.ManualPageBreak;
+                run = new Run(string.Empty, inherited) { IsPageBreak = page, IsColumnBreak = !page };
+                index++;
+            }
+
+            if (tracked is not null)
+            {
+                run.Revision = RevisionKind.Inserted;
+                run.RevisionAuthor = tracked.Author;
+                run.RevisionDateXml = tracked.DateXml;
+            }
+
+            block.Add(run);
+        }
+
+        int cursor;
+        if (atRunIndex is { } runIndex)
+        {
+            // The match consumed objects that sat at this offset: the written runs take the first consumed
+            // object's place among the runs, so the objects that stay keep their order around them. The
+            // PlainText offset is the same wherever among zero-width runs they land.
+            target.Runs.InsertRange(Math.Clamp(runIndex, 0, target.Runs.Count), block);
+            cursor = Math.Clamp(offset, 0, target.PlainText.Length - block.Sum(run => run.Text.Length));
+        }
+        else
+        {
+            cursor = RevisionEditPlanner.InsertRunAtOffset(target, offset, block[0]);
+            var at = 0;
+            while (at < target.Runs.Count && !ReferenceEquals(target.Runs[at], block[0]))
+                at++;
+            for (var i = 1; i < block.Count; i++)
+                target.Runs.Insert(at + i, block[i]);
+        }
+
+        foreach (var run in block)
+        {
+            if (run.Text.Length == 0)
+                continue;
+            inserted.Add((target, cursor, cursor + run.Text.Length));
+            cursor += run.Text.Length;
+        }
+
+        return cursor;
     }
 
     /// <summary>The paragraph that now holds <paramref name="paragraph"/>'s text (see <see cref="JoinInto"/>).</summary>

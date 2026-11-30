@@ -137,6 +137,13 @@ public sealed record AvaloniaCompactDialogComboBoxPalette(
     /// names no combo height of its own. Null keeps the token.
     /// </summary>
     public double? Height { get; init; }
+
+    /// <summary>
+    /// Drop-down arrow colour while disabled. Null keeps the arrow on <see cref="DisabledForeground"/>.
+    /// WPF's native combo greys only the arrow when disabled and leaves the selection text in its
+    /// normal ink, so a product that matches that sets the text and arrow colours separately.
+    /// </summary>
+    public IBrush? DisabledGlyphForeground { get; init; }
 }
 
 /// <summary>
@@ -1219,7 +1226,26 @@ public static class AvaloniaCompactDialogChrome
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
         };
-        glyph.Bind(global::Avalonia.Controls.PathIcon.ForegroundProperty, new Binding(nameof(TemplatedControl.Foreground)) { Source = comboBox });
+        if (DefaultComboBoxPalette?.DisabledGlyphForeground is { } disabledGlyph)
+        {
+            glyph.Bind(global::Avalonia.Controls.PathIcon.ForegroundProperty, new MultiBinding
+            {
+                Converter = new FuncMultiValueConverter<object?, IBrush?>(values =>
+                {
+                    var list = values.ToList();
+                    return list.Count > 1 && list[1] is false
+                        ? disabledGlyph
+                        : list.Count > 0 ? list[0] as IBrush : null;
+                }),
+                Bindings =
+                {
+                    new Binding(nameof(TemplatedControl.Foreground)) { Source = comboBox },
+                    new Binding(nameof(InputElement.IsEnabled)) { Source = comboBox },
+                },
+            });
+        }
+        else
+            glyph.Bind(global::Avalonia.Controls.PathIcon.ForegroundProperty, new Binding(nameof(TemplatedControl.Foreground)) { Source = comboBox });
 
         var items = new ItemsPresenter { Name = "PART_ItemsPresenter" };
         items.Bind(ItemsPresenter.ItemsPanelProperty, new Binding(nameof(ItemsControl.ItemsPanel)) { Source = comboBox });

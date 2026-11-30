@@ -37,6 +37,19 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
     private readonly FindReplaceDialogText _text = new(UiText.Get);
     private readonly FindReplaceDialogSession _session;
 
+    /// <summary>The clipboard's text for the <c>^c</c> (Clipboard Contents) code; null when it holds none or is busy.</summary>
+    private static string? ReadClipboardText()
+    {
+        try
+        {
+            return Clipboard.ContainsText() ? Clipboard.GetText() : null;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
     public FindReplaceDialog(
         Window owner,
         DocumentView editor,
@@ -48,7 +61,8 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             openMode,
             FindReplaceDialogPlanner.ResolvePolicyText(UiText.Get),
             _text,
-            () => editor.Model);
+            () => editor.Model,
+            ReadClipboardText);
         Owner = owner;
         Title = Surface.Title;
         Width = Surface.Metrics.WindowWidth;
@@ -72,17 +86,21 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
         AddRow(grid, Surface.Field(FindReplaceDialogFieldKind.Replace).Label, _replaceBox);
         AddInFieldColumn(grid, _replaceFormatSummary);
 
-        AddOption(grid, FindReplaceOptionKind.MatchCase, Surface.Option(FindReplaceOptionKind.MatchCase).AutomationId);
-        AddOption(grid, FindReplaceOptionKind.WholeWord, Surface.Option(FindReplaceOptionKind.WholeWord).AutomationId);
-        AddOption(grid, FindReplaceOptionKind.UseWildcards, Surface.Option(FindReplaceOptionKind.UseWildcards).AutomationId);
-        AddOption(grid, FindReplaceOptionKind.MatchPrefix, Surface.Option(FindReplaceOptionKind.MatchPrefix).AutomationId);
-        AddOption(grid, FindReplaceOptionKind.MatchSuffix, Surface.Option(FindReplaceOptionKind.MatchSuffix).AutomationId);
-        AddOption(grid, FindReplaceOptionKind.IgnorePunctuation, Surface.Option(FindReplaceOptionKind.IgnorePunctuation).AutomationId);
-        AddOption(grid, FindReplaceOptionKind.IgnoreWhiteSpace, Surface.Option(FindReplaceOptionKind.IgnoreWhiteSpace).AutomationId);
+        foreach (var choice in Surface.Options)
+            AddOption(grid, choice.Kind, choice.AutomationId);
 
-        // "Use wildcards" disables every option but Match case (incompatible, mirrors Word).
-        _options[FindReplaceOptionKind.UseWildcards].Checked += (_, _) => ApplyOptionPolicy();
-        _options[FindReplaceOptionKind.UseWildcards].Unchecked += (_, _) => ApplyOptionPolicy();
+        // "Use wildcards", "Sounds like" and "Find all word forms" grey out the other options
+        // (incompatible, mirrors Word); see FindReplaceDialogPlanner.IsOptionEnabled.
+        foreach (var exclusive in new[]
+                 {
+                     FindReplaceOptionKind.UseWildcards,
+                     FindReplaceOptionKind.SoundsLike,
+                     FindReplaceOptionKind.FindAllWordForms,
+                 })
+        {
+            _options[exclusive].Checked += (_, _) => ApplyOptionPolicy();
+            _options[exclusive].Unchecked += (_, _) => ApplyOptionPolicy();
+        }
         ApplyOptionPolicy();
 
         // Special / Format / No Formatting act on whichever box last had focus, as in Word.
@@ -330,7 +348,9 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             IsChecked(FindReplaceOptionKind.MatchPrefix),
             IsChecked(FindReplaceOptionKind.MatchSuffix),
             IsChecked(FindReplaceOptionKind.IgnorePunctuation),
-            IsChecked(FindReplaceOptionKind.IgnoreWhiteSpace));
+            IsChecked(FindReplaceOptionKind.IgnoreWhiteSpace),
+            IsChecked(FindReplaceOptionKind.SoundsLike),
+            IsChecked(FindReplaceOptionKind.FindAllWordForms));
 
     private bool IsChecked(FindReplaceOptionKind kind) => _options[kind].IsChecked == true;
 
@@ -357,17 +377,35 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
         private FindReplaceSearchRequest? _storyRequest;
         private FindReplaceStoryPosition? _storyPosition;
 
+        // Find Next has reached text in a table nested inside a table cell: the surface hosts such a table
+        // in a read-only editor the body editor can never select into, so, like a story, the match is
+        // walked and replaced in the model (through the shared body planner) and reported in the status.
+        private FindReplaceNestedMatch? _nestedMatch;
+        private FindReplaceSearchRequest? _nestedRequest;
+        private FindReplaceNestedPosition? _nestedPosition;
+
+        // Find Next landed on a body match that has no text extent (a comment mark is a textless run, so
+        // selecting it selects nothing): its haystack span, so a following Replace still acts on it.
+        // _markCaret is where the caret sat in the haystack right after Find Next selected it: the surface
+        // parks it past every textless run at that spot, so it can lie beyond the match's own span when
+        // several objects are adjacent. The caret is "still on the mark" while it reads the same.
+        private (int Start, int Length)? _markMatch;
+        private FindReplaceSearchRequest? _markRequest;
+        private int _markCaret;
+
         public string? LastMatchStatus { get; private set; }
 
         public bool FindNext(FindReplaceSearchRequest request)
         {
             LastMatchStatus = null;
+            editor.ClearNestedFindCue();
             return Advance(request);
         }
 
         public bool ReplaceNext(FindReplaceReplaceRequest request)
         {
             LastMatchStatus = null;
+            editor.ClearNestedFindCue();
             var search = request.ToSearchRequest();
             if (!editor.RestrictEditingPolicy.Allows(RestrictEditingOperationKind.BodyTextEdit))
                 return Advance(search);
@@ -387,14 +425,37 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
                 return Advance(search);
             }
 
-            if (!editor.Selection.IsEmpty)
+            if (_nestedMatch is { } nested && Equals(_nestedRequest, search))
+            {
+                ReplaceNestedMatch(nested, request);
+                return Advance(search);
+            }
+
+            var onMark = _markMatch is not null && Equals(_markRequest, search) && editor.Selection.IsEmpty;
+            if (!editor.Selection.IsEmpty || onMark)
             {
                 var projection = Project(search);
-                var selectionStart = projection.OffsetOf(editor.Selection.Start);
-                var selectionEnd = projection.OffsetOf(editor.Selection.End);
-                var selected = FindReplaceDialogPlanner.FindAllInSegments(projection.Segments, search)
-                    .FirstOrDefault(match =>
-                        match.Start == selectionStart && match.Start + match.Length == selectionEnd);
+                (int Start, int Length) selected;
+                if (onMark)
+                {
+                    // Find Next landed on a match with no text extent (a comment mark): the surface cannot
+                    // select it, so the caret sitting on it is the selection.
+                    var caret = projection.OffsetOf(editor.CaretPosition);
+                    var (markStart, markLength) = _markMatch!.Value;
+                    selected = CaretIsOnMark(caret, markStart, markLength)
+                        ? FindReplaceDialogPlanner.FindAllInSegments(projection.Segments, search)
+                            .FirstOrDefault(match => match.Start == markStart && match.Length == markLength)
+                        : default;
+                }
+                else
+                {
+                    var selectionStart = projection.OffsetOf(editor.Selection.Start);
+                    var selectionEnd = projection.OffsetOf(editor.Selection.End);
+                    selected = FindReplaceDialogPlanner.FindAllInSegments(projection.Segments, search)
+                        .FirstOrDefault(match =>
+                            match.Start == selectionStart && match.Start + match.Length == selectionEnd);
+                }
+
                 if (selected.Length > 0)
                 {
                     // Text plus formatting is several bus commands; the user asked for one Replace.
@@ -424,6 +485,7 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
         public FindReplaceAllExecutionResult ReplaceAll(FindReplaceReplaceRequest request)
         {
             LastMatchStatus = null;
+            editor.ClearNestedFindCue();
             ClearStoryCursor();
             var restrictToSelection = !editor.Selection.IsEmpty;
             if (!editor.RestrictEditingPolicy.Allows(RestrictEditingOperationKind.BodyTextEdit))
@@ -564,22 +626,109 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
                     return true;
 
                 ClearStoryCursor();
-                return SelectBody(projection, request, 0) || SelectStory(request, null);
+                return SelectBody(projection, request, 0)
+                    || SelectNested(request, null)
+                    || SelectStory(request, null);
+            }
+
+            if (_nestedMatch is not null && Equals(_nestedRequest, request))
+            {
+                if (SelectNested(request, _nestedPosition))
+                    return true;
+
+                ClearStoryCursor();
+                return SelectStory(request, null)
+                    || SelectBody(projection, request, 0)
+                    || SelectNested(request, null);
             }
 
             ClearStoryCursor();
             var from = projection.OffsetOf(
                 editor.Selection.IsEmpty ? editor.CaretPosition : editor.Selection.End);
+            if (_markMatch is { } mark
+                && Equals(_markRequest, request)
+                && editor.Selection.IsEmpty
+                && CaretIsOnMark(from, mark.Start, mark.Length))
+            {
+                // The caret still sits on the textless match Find Next last reported: move past it.
+                from = mark.Start + mark.Length;
+            }
+
             return SelectBody(projection, request, from)
+                || SelectNested(request, null)
                 || SelectStory(request, null)
                 || SelectBody(projection, request, 0);
         }
 
+        /// <summary>
+        /// Moves the walk to the next match inside a nested table at or after <paramref name="from"/>
+        /// (the first when null). The match is not selected on the surface; the status line says where it is.
+        /// </summary>
+        private bool SelectNested(FindReplaceSearchRequest request, FindReplaceNestedPosition? from)
+        {
+            editor.CommitToModel();
+            if (FindReplaceBodyPlanner.FindNextNested(editor.Model, request, from) is not { } match)
+                return false;
+
+            _nestedMatch = match;
+            _nestedRequest = request;
+            _nestedPosition = match.End;
+            LastMatchStatus = FindReplaceBodyPlanner.DescribeNested(match, text);
+
+            // The body editor cannot select into the nested table, so the match shows as the selection of
+            // the read-only editor hosting that table (when it can be found); the status line says where it is.
+            editor.RevealNestedFindMatch(match);
+            return true;
+        }
+
+        /// <summary>
+        /// Replaces the nested-table match Find Next reported through the shared body planner (the edit
+        /// Replace All makes to it) and sets the walk to resume past what was written.
+        /// </summary>
+        private void ReplaceNestedMatch(FindReplaceNestedMatch reported, FindReplaceReplaceRequest request)
+        {
+            editor.CommitToModel();
+            var search = request.ToSearchRequest();
+            var start = new FindReplaceNestedPosition(reported.Block, reported.Flow, reported.HayStart);
+            if (FindReplaceBodyPlanner.FindNextNested(editor.Model, search, start) is not { } current
+                || current.Block != reported.Block
+                || current.Flow != reported.Flow
+                || current.HayStart != reported.HayStart
+                || current.HayLength != reported.HayLength)
+            {
+                return;
+            }
+
+            var tracked = RevisionContext();
+            var plan = FindReplaceDialogPlanner.PlanReplacement(request, current.MatchedText);
+            var command = FindReplaceBodyPlanner.PlanReplaceNested(editor.Model, request, current, tracked);
+            var resume = current.HayStart + current.HayLength;
+            if (command.ReplacedCount > 0)
+            {
+                editor.Commands.Execute(command);
+
+                // Untracked the written text replaces the match; tracked the struck-through original stays
+                // in the haystack (masked) next to it.
+                if (plan.ReplacesText)
+                    resume = current.HayStart + plan.Text.Length + (tracked is null ? 0 : current.HayLength);
+            }
+
+            _nestedPosition = new FindReplaceNestedPosition(current.Block, current.Flow, resume);
+        }
+
+        private bool CaretIsOnMark(int caretOffset, int markStart, int markLength) =>
+            caretOffset == _markCaret
+            || (caretOffset >= markStart && caretOffset <= markStart + markLength);
+
         private FindReplaceBodyProjection Project(FindReplaceSearchRequest request) =>
-            editor.BuildFindReplaceProjection(includeFormatting: request.Format is not null);
+            editor.BuildFindReplaceProjection(
+                includeFormatting: request.Format is not null,
+                fieldMarks: FindSpecialCodes.RequiresFieldMarks(request.Term, request.Options.ToTextSearchOptions()));
 
         private bool SelectBody(FindReplaceBodyProjection projection, FindReplaceSearchRequest request, int from)
         {
+            _markMatch = null;
+            _markRequest = null;
             foreach (var (start, length) in FindReplaceDialogPlanner.FindAllInSegments(projection.Segments, request))
             {
                 if (start < from || !projection.TryGetRange(start, length, out var matchStart, out var matchEnd))
@@ -587,6 +736,13 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
 
                 editor.Selection.Select(matchStart, matchEnd);
                 editor.Focus();
+                if (editor.Selection.IsEmpty)
+                {
+                    _markMatch = (start, length);
+                    _markRequest = request;
+                    _markCaret = projection.OffsetOf(editor.CaretPosition);
+                }
+
                 return true;
             }
 
@@ -611,6 +767,9 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             _storyMatch = null;
             _storyRequest = null;
             _storyPosition = null;
+            _nestedMatch = null;
+            _nestedRequest = null;
+            _nestedPosition = null;
         }
 
         private FindReplaceRevisionContext? RevisionContext() =>
@@ -641,28 +800,54 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             var found = projection.Text.Substring(match.Start, match.Length);
             var plan = FindReplaceDialogPlanner.PlanReplacement(request, found);
             var includeFormatting = request.FindFormat is not null;
+            var fieldMarks = FindSpecialCodes.RequiresFieldMarks(request.Term, request.Options.ToTextSearchOptions());
             var regionLength = match.Length;
+
+            // A comment reference is a textless run: selecting it selects nothing, so the surface cannot
+            // delete it. A manual page / column break written by the replacement is a run too, not text.
+            // The shared body planner (Replace All's edit) handles both, so such a match is that planner's
+            // edit, located in the model instead of on the surface.
+            var needsModelEdit = found.Contains(FindSpecialCodes.CommentMark) || plan.InsertsBreak;
 
             // Inside a table cell the surface cannot format the written text, so a Replace with
             // formatting (or one that only reformats the found text) is the shared body planner's edit --
             // the same one Replace All makes for that match.
-            if ((plan.Format is not null || !plan.ReplacesText)
+            if ((plan.Format is not null || !plan.ReplacesText || needsModelEdit)
                 && projection.TryGetRange(match.Start, match.Length, out var cellStart, out var cellEnd))
             {
                 editor.CommitToModel();
-                if (editor.TryLocateTableCellFindMatch(cellStart, cellEnd) is { } location
+                var located = editor.TryLocateTableCellFindMatch(cellStart, cellEnd)
+                    ?? (needsModelEdit ? editor.TryLocateBodyFindMatch(cellStart, cellEnd) : null);
+                if (located is { Length: 0, IsSpanning: false } objectOnly)
+                {
+                    // Two textless objects at one offset select the same (empty) range on the surface; the
+                    // match's place among them names the one the planner consumes.
+                    var all = FindReplaceDialogPlanner.FindAllInSegments(projection.Segments, request.ToSearchRequest()).ToList();
+                    located = FindReplaceBodyPlanner.WithMarkRun(
+                        editor.Model,
+                        request.ToSearchRequest(),
+                        objectOnly,
+                        editor.CountEarlierObjectMatchesAtSameOffset(projection, all, match));
+                }
+
+                if (located is { } location
                     && FindReplaceBodyPlanner.PlanReplaceMatch(editor.Model, request, location, RevisionContext())
                         is { ReplacedCount: > 0 } command)
                 {
                     var before = projection;
                     editor.Commands.Execute(command);
-                    projection = editor.BuildFindReplaceProjection(includeFormatting);
+                    projection = editor.BuildFindReplaceProjection(includeFormatting, fieldMarks);
                     replaced = true;
                     return match.Start + (plan.ReplacesText
                         ? Math.Max(0, match.Length + projection.Length - before.Length)
                         : match.Length);
                 }
             }
+
+            // The planner declined it (Track Changes cannot strike an object through, or the paragraph
+            // does not map to the model): the surface cannot remove the mark either, so step over it.
+            if (needsModelEdit)
+                return skip;
 
             if (plan.ReplacesText)
             {
@@ -672,7 +857,7 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
                 var before = projection;
                 editor.Selection.Select(matchStart, matchEnd);
                 editor.ReplaceSelectionForFind(plan.Text);
-                projection = editor.BuildFindReplaceProjection(includeFormatting);
+                projection = editor.BuildFindReplaceProjection(includeFormatting, fieldMarks);
 
                 // Unchanged text means the editor refused the edit (a locked region, say): step over
                 // the match rather than report a replacement that did not happen.
@@ -689,13 +874,13 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
                 if (format.ParagraphStyleId is { Length: > 0 } styleId && Select(projection, start, length))
                 {
                     editor.SetParagraphStyle(styleId);
-                    projection = editor.BuildFindReplaceProjection(includeFormatting);
+                    projection = editor.BuildFindReplaceProjection(includeFormatting, fieldMarks);
                 }
 
                 if (format.HasCharacterFormatting && Select(projection, start, length))
                 {
                     editor.ApplyFindCharacterFormatToSelection(format);
-                    projection = editor.BuildFindReplaceProjection(includeFormatting);
+                    projection = editor.BuildFindReplaceProjection(includeFormatting, fieldMarks);
                 }
             }
 

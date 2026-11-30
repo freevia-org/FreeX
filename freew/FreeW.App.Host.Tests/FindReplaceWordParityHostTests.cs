@@ -127,6 +127,54 @@ public sealed class FindReplaceWordParityHostTests
     }
 
     [StaFact]
+    public void ReplaceAll_FootnoteMarkCode_RemovesTheReferenceNotTheNeighbouringText()
+    {
+        var view = BuildView(Runs(new Run("one"), Run.FootnoteReference(1), new Run("two")));
+        view.Model.Footnotes[1] = new Footnote(1, "A note");
+
+        ReplaceAll(view, "^f", "|").Should().Contain("1");
+
+        BodyText(view).Should().Equal("one|two");
+        view.Model.Blocks.OfType<Paragraph>().SelectMany(paragraph => paragraph.Runs)
+            .Should().NotContain(run => run.FootnoteId != null);
+    }
+
+    [StaFact]
+    public void FindNext_FootnoteMarkCode_SelectsTheRenderedMarker_AndItsNumberIsNotText()
+    {
+        var view = BuildView(Runs(new Run("see"), Run.FootnoteReference(1), new Run(" here")));
+        view.Model.Footnotes[1] = new Footnote(1, "A note");
+
+        WithDialog(view, "^f", "", dialog => dialog.FindNextForTest());
+        view.Selection.IsEmpty.Should().BeFalse();
+
+        view.Selection.Select(view.Document.ContentStart, view.Document.ContentStart);
+        WithDialog(view, "1", "", dialog => dialog.FindNextForTest());
+        view.Selection.IsEmpty.Should().BeTrue("the footnote number is a mark, not searchable text");
+    }
+
+    [StaFact]
+    public void ReplaceAll_FieldCode_ReplacesTheWholeField()
+    {
+        var view = BuildView(Runs(new Run("Page "), Run.PageNumberField(), new Run(" of 9")));
+
+        ReplaceAll(view, "^d", "N");
+
+        BodyText(view).Should().Equal("Page N of 9");
+    }
+
+    [StaFact]
+    public void ReplaceAll_SectionBreakCode_MergesTheSections()
+    {
+        var first = new Paragraph("first") { SectionBreak = new Section(new PageSettings()) };
+        var view = BuildView(first, new Paragraph("second"));
+
+        ReplaceAll(view, "^b", " ");
+
+        BodyText(view).Should().Equal("first second");
+    }
+
+    [StaFact]
     public void ReplaceAll_FindWhatTextCode_ReinsertsTheMatch()
     {
         var view = BuildView(new Paragraph("cat and Cat"));
@@ -303,6 +351,38 @@ public sealed class FindReplaceWordParityHostTests
     }
 
     [StaFact]
+    public void ReplaceAll_SoundsLikeAndAllWordForms()
+    {
+        var phonetic = BuildView(new Paragraph("Smith and Smyth met Jones"));
+        ReplaceAll(phonetic, "Smith", "X", dialog => dialog.SetOptionForTest(FindReplaceOptionKind.SoundsLike, true));
+        BodyText(phonetic).Should().Equal("X and X met Jones");
+
+        var forms = BuildView(new Paragraph("He runs, ran and is running; a runner"));
+        ReplaceAll(forms, "run", "X", dialog => dialog.SetOptionForTest(FindReplaceOptionKind.FindAllWordForms, true));
+        // "runner" is a derived noun, not an inflection of "run", so it is left alone.
+        BodyText(forms).Should().Equal("He X, X and is X; a runner");
+    }
+
+    [StaFact]
+    public void SoundsLikeAndWordForms_AreMutuallyExclusiveWithWildcardsAndEachOther()
+    {
+        var view = BuildView(new Paragraph("text"));
+
+        WithDialog(view, "x", "y", dialog =>
+        {
+            dialog.SetOptionForTest(FindReplaceOptionKind.SoundsLike, true);
+            dialog.IsOptionEnabledForTest(FindReplaceOptionKind.UseWildcards).Should().BeFalse();
+            dialog.IsOptionEnabledForTest(FindReplaceOptionKind.FindAllWordForms).Should().BeFalse();
+            dialog.IsOptionEnabledForTest(FindReplaceOptionKind.MatchPrefix).Should().BeFalse();
+
+            dialog.SetOptionForTest(FindReplaceOptionKind.SoundsLike, false);
+            dialog.SetOptionForTest(FindReplaceOptionKind.UseWildcards, true);
+            dialog.IsOptionEnabledForTest(FindReplaceOptionKind.SoundsLike).Should().BeFalse();
+            dialog.IsOptionEnabledForTest(FindReplaceOptionKind.FindAllWordForms).Should().BeFalse();
+        });
+    }
+
+    [StaFact]
     public void Dialog_ShowsTheWordOptions_AndWildcardsDisableAllButMatchCase()
     {
         var view = BuildView(new Paragraph("text"));
@@ -316,7 +396,9 @@ public sealed class FindReplaceWordParityHostTests
                 "Match prefix",
                 "Match suffix",
                 "Ignore punctuation characters",
-                "Ignore white-space characters");
+                "Ignore white-space characters",
+                "Sounds like (English)",
+                "Find all word forms (English)");
 
             dialog.SetOptionForTest(FindReplaceOptionKind.MatchPrefix, true);
             dialog.SetOptionForTest(FindReplaceOptionKind.UseWildcards, true);

@@ -269,6 +269,12 @@ public sealed partial class FindReplaceDialog
     internal void ReplaceAllForTest() => Execute(FindReplaceDialogActionKind.ReplaceAll);
     internal string StatusForTest => _status.Text ?? string.Empty;
 
+    /// <summary>Replaces the clipboard the Replace with box's <c>^c</c> reads, so a test supplies its text.</summary>
+    internal void SetPlatformClipboardForTest(IPlatformClipboard clipboard) => _platformClipboard = clipboard;
+
+    /// <summary>The awaitable clipboard-then-act path an action with <c>^c</c> in Replace with takes.</summary>
+    internal Task ExecuteWithClipboardForTest(FindReplaceDialogActionKind action) => ExecuteWithClipboardAsync(action);
+
     internal void SetFormatChooserForTest(Func<FindReplaceDialogFieldKind, FindFormat?, Task<FindFormat?>> chooser) =>
         _chooseFormat = chooser;
 
@@ -292,6 +298,16 @@ public sealed partial class FindReplaceDialog
             .OfType<Button>()
             .Select(button => AutomationProperties.GetAutomationId(button) ?? string.Empty)
             .ToList();
+
+    internal void FocusFieldForTest(FindReplaceDialogFieldKind field) =>
+        _lastFocusedBox = field == FindReplaceDialogFieldKind.Replace ? _replaceBox : _findBox;
+
+    /// <summary>The Special drop-down items the button would show for the last focused box.</summary>
+    internal IReadOnlyList<FindReplaceSpecialItem> SpecialItemsForTest()
+    {
+        SyncSessionInput();
+        return _session.BuildSpecialItems(LastFocusedField);
+    }
 
     internal void SetOptionForTest(FindReplaceOptionKind kind, bool isChecked) =>
         _options[kind].IsChecked = isChecked;

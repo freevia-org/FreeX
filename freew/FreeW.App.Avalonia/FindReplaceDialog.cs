@@ -78,6 +78,11 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
     private TextBox _lastFocusedBox = null!;
     private readonly FindReplaceDialogSession _session;
 
+    // The clipboard is read asynchronously, but the shared replace path is synchronous: an action whose
+    // Replace with box uses ^c (Clipboard Contents) reads the clipboard first and then runs against this snapshot.
+    private IPlatformClipboard _platformClipboard;
+    private string? _clipboardText;
+
     // Shows the Format dialog; null means cancelled. A seam so tests can answer without a modal window.
     private Func<FindReplaceDialogFieldKind, FindFormat?, Task<FindFormat?>> _chooseFormat;
 
@@ -93,7 +98,9 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
             openMode,
             FindReplaceDialogPlanner.ResolvePolicyText(UiText.Get),
             _text,
-            () => _editor.Document);
+            () => _editor.Document,
+            () => _clipboardText);
+        _platformClipboard = new AvaloniaPlatformClipboard(() => TopLevel.GetTopLevel(this)?.Clipboard);
         _chooseFormat = ChooseFormatWithDialogAsync;
 
         Title = Surface.Title;
@@ -115,8 +122,18 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
             _options[choice.Kind] = box;
         }
 
-        // "Use wildcards" disables every option but Match case (incompatible, mirrors Word).
-        _options[FindReplaceOptionKind.UseWildcards].IsCheckedChanged += (_, _) => ApplyOptionPolicy();
+        // "Use wildcards", "Sounds like" and "Find all word forms" grey out the other options
+        // (incompatible, mirrors Word); see FindReplaceDialogPlanner.IsOptionEnabled.
+        foreach (var exclusive in new[]
+                 {
+                     FindReplaceOptionKind.UseWildcards,
+                     FindReplaceOptionKind.SoundsLike,
+                     FindReplaceOptionKind.FindAllWordForms,
+                 })
+        {
+            _options[exclusive].IsCheckedChanged += (_, _) => ApplyOptionPolicy();
+        }
+
         ApplyOptionPolicy();
         AutomationProperties.SetAutomationId(_findBox, Surface.Field(FindReplaceDialogFieldKind.Find).AutomationId);
         AutomationProperties.SetAutomationId(_replaceBox, Surface.Field(FindReplaceDialogFieldKind.Replace).AutomationId);
@@ -216,18 +233,24 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
         var button = MakeButton(Surface.SpecialButtonLabel, (_, _) => { }, Surface.SpecialButtonAutomationId);
         button.HorizontalAlignment = HorizontalAlignment.Left;
 
-        var menu = AvaloniaContextMenuRenderer.BuildContextMenu(
-            FreeWContextMenuPlanner.BuildFindSpecial(),
-            commandId =>
-            {
-                if (FreeWContextMenuPlanner.TryParseIndex(commandId, FreeWContextMenuPlanner.FindSpecialPrefix, out var index)
-                    && index < FreeWContextMenuPlanner.FindSpecialCharacters.Count)
+        button.Click += (_, _) =>
+        {
+            // Word offers a different list per box, and wildcard operators when wildcards are on.
+            SyncSessionInput();
+            var items = _session.BuildSpecialItems(LastFocusedField);
+            var menu = AvaloniaContextMenuRenderer.BuildContextMenu(
+                FreeWContextMenuPlanner.BuildFindSpecial(items),
+                commandId =>
                 {
-                    InsertSpecial(FreeWContextMenuPlanner.FindSpecialCharacters[index].Insert);
-                }
-            });
-        button.ContextMenu = menu;
-        button.Click += (_, _) => menu.Open(button);
+                    if (FreeWContextMenuPlanner.TryParseIndex(commandId, FreeWContextMenuPlanner.FindSpecialPrefix, out var index)
+                        && index < items.Count)
+                    {
+                        InsertSpecial(items[index].Insert);
+                    }
+                });
+            button.ContextMenu = menu;
+            menu.Open(button);
+        };
         return button;
     }
 
@@ -351,8 +374,40 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
 
     // ── Find / Replace logic ──────────────────────────────────────────────────
 
-    private void Execute(FindReplaceDialogActionKind action) =>
+    private void Execute(FindReplaceDialogActionKind action)
+    {
+        if (action != FindReplaceDialogActionKind.FindNext
+            && (_replaceBox.Text ?? string.Empty).Contains("^c", StringComparison.OrdinalIgnoreCase))
+        {
+            AvaloniaUiTaskGuard.Run(() => ExecuteWithClipboardAsync(action));
+            return;
+        }
+
+        ExecuteNow(action);
+    }
+
+    private void ExecuteNow(FindReplaceDialogActionKind action) =>
         _status.Text = _session.Execute(action, ReadInput()).StatusText;
+
+    private async Task ExecuteWithClipboardAsync(FindReplaceDialogActionKind action)
+    {
+        _clipboardText = await ReadClipboardTextAsync();
+        ExecuteNow(action);
+    }
+
+    private async Task<string?> ReadClipboardTextAsync()
+    {
+        try
+        {
+            var read = await _platformClipboard.ReadTextAsync();
+            return read.IsSuccess ? read.Value : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An unavailable clipboard reads as an empty one, as in Word.
+            return null;
+        }
+    }
 
     private FindReplaceDialogState SyncSessionInput() =>
         _session.SetInput(ReadInput());
@@ -367,7 +422,9 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
             IsChecked(FindReplaceOptionKind.MatchPrefix),
             IsChecked(FindReplaceOptionKind.MatchSuffix),
             IsChecked(FindReplaceOptionKind.IgnorePunctuation),
-            IsChecked(FindReplaceOptionKind.IgnoreWhiteSpace));
+            IsChecked(FindReplaceOptionKind.IgnoreWhiteSpace),
+            IsChecked(FindReplaceOptionKind.SoundsLike),
+            IsChecked(FindReplaceOptionKind.FindAllWordForms));
 
     private bool IsChecked(FindReplaceOptionKind kind) => _options[kind].IsChecked == true;
 
