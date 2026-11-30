@@ -559,11 +559,120 @@ public sealed class HeaderFooterOrderedConsumerTests
         Assert.Equal("after", output.Paragraphs[1].PlainText);
         var outputField = Assert.Single(output.Paragraphs.SelectMany(p => p.Runs), run => run.FieldKind == field.FieldKind);
         Assert.Equal("cached-source", outputField.Text);
+        Assert.NotSame(paragraph, output.Paragraphs[0]);
+        Assert.NotSame(field, outputField);
         Assert.Equal("cached-source", field.Text);
         editor.Undo();
         Assert.Equal(new[] { "beforecached-sourceafter", "tail" }, Export(editor).Paragraphs.Select(p => p.PlainText));
         editor.Redo();
         Assert.Equal(new[] { "beforecached-source", "after", "tail" }, Export(editor).Paragraphs.Select(p => p.PlainText));
+    }
+
+    [StaTheory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void RichEnter_FieldStorageAndHyperlinkKeepSourceCacheThroughSplitAndHistory(int storage, bool hyperlink)
+    {
+        var paragraph = new ModelParagraph("before");
+        var field = CachedPageField(storage);
+        if (hyperlink) field.HyperlinkUrl = "https://example.invalid/field";
+        paragraph.Runs.Add(field);
+        paragraph.Runs.Add(new FreeW.Core.Model.Run("after"));
+        var editor = Editor(HeaderFooter.FromOrderedBlocks([paragraph, Table("tail")]));
+        var native = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock);
+        var fieldRun = hyperlink
+            ? Assert.Single(native.Inlines.OfType<Hyperlink>()).Inlines.OfType<WpfRun>().Single()
+            : native.Inlines.OfType<WpfRun>().Single(run => run.Text == "23");
+        Assert.Equal("23", fieldRun.Text);
+        editor.CaretPosition = fieldRun.ContentEnd;
+        Assert.True(editor.TrySplitOrderedHeaderFooterParagraph());
+
+        var output = Export(editor);
+        Assert.Equal(new[] { "beforecached-source", "after", "tail" }, output.Paragraphs.Select(p => p.PlainText));
+        var outputField = Assert.Single(output.Paragraphs.SelectMany(p => p.Runs), IsPageField);
+        Assert.Equal("cached-source", outputField.Text);
+        Assert.Equal(field.FieldKind, outputField.FieldKind);
+        Assert.Equal(field.ComplexField, outputField.ComplexField);
+        Assert.Equal(field.HyperlinkUrl, outputField.HyperlinkUrl);
+        Assert.NotSame(paragraph, output.Paragraphs[0]);
+        Assert.NotSame(field, outputField);
+        Assert.NotSame(Assert.IsType<ModelParagraph>(editor.Model.Blocks[0]), output.Paragraphs[0]);
+
+        editor.Undo();
+        Assert.Equal(new[] { "beforecached-sourceafter", "tail" }, Export(editor).Paragraphs.Select(p => p.PlainText));
+        editor.Redo();
+        Assert.Equal(new[] { "beforecached-source", "after", "tail" }, Export(editor).Paragraphs.Select(p => p.PlainText));
+        outputField.Text = "accepted-only";
+        Assert.Equal("cached-source", field.Text);
+        Assert.Equal("cached-source", Assert.Single(Export(editor).Paragraphs.SelectMany(p => p.Runs), IsPageField).Text);
+        Assert.Equal("beforecached-sourceafter", paragraph.PlainText);
+    }
+
+    [StaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RichEnter_InsideLinkedAtomicFieldRefusesTheCutWithoutChangingSourceOrHistory(int storage)
+    {
+        var field = CachedPageField(storage);
+        field.HyperlinkUrl = "https://example.invalid/field";
+        var paragraph = new ModelParagraph("before");
+        paragraph.Runs.Add(field);
+        paragraph.Runs.Add(new FreeW.Core.Model.Run("after"));
+        var editor = Editor(HeaderFooter.FromOrderedBlocks([paragraph]));
+        var native = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock);
+        var fieldRun = Assert.Single(native.Inlines.OfType<Hyperlink>()).Inlines.OfType<WpfRun>().Single();
+        Assert.Equal("23", fieldRun.Text);
+        editor.CaretPosition = fieldRun.ContentStart.GetPositionAtOffset(1)!;
+        var canUndo = editor.Commands.CanUndo;
+        var canRedo = editor.Commands.CanRedo;
+        Assert.True(editor.TrySplitOrderedHeaderFooterParagraph());
+        var output = Export(editor);
+        Assert.Single(output.OrderedBlocks!);
+        Assert.Equal("beforecached-sourceafter", output.Paragraphs[0].PlainText);
+        Assert.Equal(canUndo, editor.Commands.CanUndo);
+        Assert.Equal(canRedo, editor.Commands.CanRedo);
+        Assert.Equal("cached-source", field.Text);
+    }
+
+    [StaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void BodyFieldCommitStillUsesTheResolvedDisplayCache(int storage)
+    {
+        var model = TextDocument.CreateEmpty();
+        model.Blocks.Clear();
+        var paragraph = new ModelParagraph();
+        paragraph.Runs.Add(CachedPageField(storage));
+        model.Blocks.Add(paragraph);
+        var editor = new FreeW.App.Host.Editing.DocumentView();
+        editor.LoadModel(model);
+        Assert.Null(HeaderFooterEditDraft.For(editor.Model));
+        var native = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock);
+        var display = Assert.Single(native.Inlines.OfType<WpfRun>()).Text;
+        Assert.Equal("1", display);
+        editor.CommitToModel();
+        var output = Assert.Single(Assert.IsType<ModelParagraph>(editor.Model.Blocks[0]).Runs, IsPageField);
+        Assert.Equal(display, output.Text);
+    }
+
+    private static bool IsPageField(FreeW.Core.Model.Run run) =>
+        run.FieldKind == RunFieldKind.PageNumber || run.ComplexField?.Keyword == "PAGE";
+
+    private static FreeW.Core.Model.Run CachedPageField(int storage)
+    {
+        var field = storage == 0
+            ? FreeW.Core.Model.Run.PageNumberField()
+            : FreeW.Core.Model.Run.ComplexFieldRun(" PAGE ");
+        if (storage == 2)
+            field.ComplexField = field.ComplexField! with { SimpleField = new SimpleFieldMetadata() };
+        field.Text = "cached-source";
+        return field;
     }
 
     [StaFact]

@@ -10250,7 +10250,8 @@ public sealed partial class DocumentView : RichTextBox
         if (tag?.BookmarkNames is { Count: > 0 } bookmarkNames)
             modelParagraph.BookmarkNames.AddRange(bookmarkNames);
         foreach (var inline in wpfParagraph.Inlines)
-            ReadInline(modelParagraph, inline, hyperlinkUrl: null, hyperlinkAnchor: null);
+            ReadInline(modelParagraph, inline, hyperlinkUrl: null, hyperlinkAnchor: null,
+                preserveFieldCaches: HeaderFooterEditDraft.For(document) is not null);
         RebindBookmarkBoundaryControls(modelParagraph);
         HeaderFooterEditDraft.For(document)?.Remember(modelParagraph, tag?.SourceParagraph);
         return modelParagraph;
@@ -10335,7 +10336,8 @@ public sealed partial class DocumentView : RichTextBox
     // Maps one FlowDocument inline to model run(s). A Hyperlink is a Span of inlines, so we recurse
     // into it carrying its target. An external link carries a NavigateUri (-> HyperlinkUrl); an
     // internal link carries its bookmark name on the Hyperlink's Tag (-> HyperlinkAnchor).
-    private static void ReadInline(ModelParagraph modelParagraph, Inline inline, string? hyperlinkUrl, string? hyperlinkAnchor, string? hyperlinkTooltip = null)
+    private static void ReadInline(ModelParagraph modelParagraph, Inline inline, string? hyperlinkUrl, string? hyperlinkAnchor,
+        string? hyperlinkTooltip = null, bool preserveFieldCaches = false)
     {
         switch (inline)
         {
@@ -10346,7 +10348,7 @@ public sealed partial class DocumentView : RichTextBox
                 var url = anchor is { Length: > 0 } ? hyperlinkUrl : link.NavigateUri?.ToString() ?? hyperlinkUrl;
                 var tooltip = info?.Tooltip ?? hyperlinkTooltip;
                 foreach (var child in link.Inlines)
-                    ReadInline(modelParagraph, child, url, anchor, tooltip);
+                    ReadInline(modelParagraph, child, url, anchor, tooltip, preserveFieldCaches);
                 break;
             case InlineUIContainer { Child: FrameworkElement { Tag: MultiLevelMarker } }:
                 // The gap after a list marker is view-only chrome, like the marker run itself.
@@ -10412,7 +10414,7 @@ public sealed partial class DocumentView : RichTextBox
                 ReadFloatingWrapReservationFigure(modelParagraph, figure, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip);
                 break;
             case Floater floater:
-                ReadFloaterInlineContent(modelParagraph, floater, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip);
+                ReadFloaterInlineContent(modelParagraph, floater, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preserveFieldCaches);
                 break;
             case WpfRun { Tag: AnchorMarker marker }:
                 AddAnchorMarkerRun(modelParagraph, marker, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip);
@@ -10451,7 +10453,9 @@ public sealed partial class DocumentView : RichTextBox
                 // field codes are shown (Shift+F9/Alt+F9) the visible text is the code, not the result, so
                 // the cached result is taken from the marker there too -- mirroring how the ComplexFieldMarker
                 // case below keeps ShowCode from ever baking the code text into the cached result.
-                var cachedText = fieldMarker.Locked || fieldMarker.ShowCode
+                // Ordered H/F drafts edit source runs. Their page-resolved display must not become
+                // a new source cache during a structural split or its subsequent render/commit.
+                var cachedText = preserveFieldCaches || fieldMarker.Locked || fieldMarker.ShowCode
                     ? fieldMarker.Cached
                     : (fieldRun.Text.Length > 0 ? fieldRun.Text : fieldMarker.Cached);
                 var fieldFormatting = ReadRunFormatting(fieldRun);
@@ -10476,7 +10480,7 @@ public sealed partial class DocumentView : RichTextBox
                 // A locked field (Ctrl+F11) must never have a recomputed/displayed value committed back —
                 // it keeps the value that was cached at the start of this render pass, same as the F9
                 // update path, which skips locked fields entirely.
-                var complexCached = complexMarker.Field.IsLocked || complexMarker.Field.ShowCode || complexFieldRun.Text.Length == 0
+                var complexCached = preserveFieldCaches || complexMarker.Field.IsLocked || complexMarker.Field.ShowCode || complexFieldRun.Text.Length == 0
                     ? complexMarker.Cached
                     : complexFieldRun.Text;
                 var complexFormatting = ReadRunFormatting(complexFieldRun);
@@ -10556,11 +10560,12 @@ public sealed partial class DocumentView : RichTextBox
         }
     }
 
-    private static void ReadFloaterInlineContent(ModelParagraph modelParagraph, Floater floater, string? hyperlinkUrl, string? hyperlinkAnchor, string? hyperlinkTooltip)
+    private static void ReadFloaterInlineContent(ModelParagraph modelParagraph, Floater floater, string? hyperlinkUrl, string? hyperlinkAnchor,
+        string? hyperlinkTooltip, bool preserveFieldCaches)
     {
         foreach (var paragraph in floater.Blocks.OfType<WpfParagraph>())
             foreach (var inline in paragraph.Inlines)
-                ReadInline(modelParagraph, inline, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip);
+                ReadInline(modelParagraph, inline, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preserveFieldCaches);
     }
 
     private static ModelRun WithHyperlink(ModelRun run, string? url, string? anchor, string? tooltip)
