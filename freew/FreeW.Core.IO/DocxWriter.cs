@@ -10289,7 +10289,19 @@ public static partial class DocxWriter
 
         // Keep imported root/component absence independently from resolved application defaults.
         if (BuildDocumentDefaults(document) is { } defaults)
+        {
             styles.Add(defaults);
+            // The source snapshot closes inherited QName bindings. Once attached, a binding
+            // already supplied by this parent need not be repeated; retain every other binding,
+            // including unknown lexical QName values and locally shadowed prefixes.
+            foreach (var declaration in defaults.Attributes().Where(attribute => attribute.IsNamespaceDeclaration).ToArray())
+            {
+                var parentBinding = declaration.Name.LocalName == "xmlns"
+                    ? styles.GetDefaultNamespace()
+                    : styles.GetNamespaceOfPrefix(declaration.Name.LocalName);
+                if (parentBinding?.NamespaceName == declaration.Value) declaration.Remove();
+            }
+        }
 
         foreach (var style in document.Styles.Values)
         {

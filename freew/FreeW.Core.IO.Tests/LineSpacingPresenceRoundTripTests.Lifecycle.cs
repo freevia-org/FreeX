@@ -14,17 +14,34 @@ public sealed partial class LineSpacingPresenceRoundTripTests
     {
         var local = localShadow ? "xmlns:ext=\"urn:freew:local-binding\"" : "";
         var expected = localShadow ? "urn:freew:local-binding" : "urn:freew:ancestor-binding";
-        var defaults = "<w:docDefaults mc:Ignorable=\"ext\" " + local + "/>";
+        var defaults = "<w:docDefaults mc:Ignorable=\"ext\" ext:Type=\"ext:Value\" " + local + "/>";
         var input = Package("<w:p>" + Body + "</w:p>", defaults,
-            "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:ext=\"urn:freew:ancestor-binding\"");
+            "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:ext=\"urn:freew:ancestor-binding\" xmlns:unused=\"urn:freew:unused-parent-binding\"");
         var document = Read(input);
         document.Preserved.DocumentDefaults!.Original!.GetNamespaceOfPrefix("ext").Should().Be((XNamespace)expected);
         var saved = Write(document);
         var actual = Xml(saved, "word/styles.xml").Root!.Element(W + "docDefaults")!;
         actual.GetNamespaceOfPrefix("ext").Should().Be((XNamespace)expected);
+        var second = Write(Read(saved));
+        var third = Write(Read(second));
+        second.Should().Equal(saved, "retained QName context must not add declarations on the second save");
+        third.Should().Equal(second, "serializer-added parent declarations must not grow on later saves");
+        ((string?)actual.Attribute((XNamespace)expected + "Type")).Should().Be("ext:Value");
         document = Read(saved);
         var clone = new PreservedParts(); clone.CopyFrom(document.Preserved);
         clone.DocumentDefaults!.Original!.GetNamespaceOfPrefix("ext").Should().Be((XNamespace)expected);
+    }
+
+    [Fact]
+    public void NativeDefaultsDoNotAcquireRedundantParentNamespacesOnReopen()
+    {
+        var native = new TextDocument();
+        native.Blocks.Add(new Paragraph("Native namespace stability control."));
+        var first = Write(native);
+        var second = Write(Read(first));
+        var third = Write(Read(second));
+        second.Should().Equal(first);
+        third.Should().Equal(second);
     }
 
     [Theory]
