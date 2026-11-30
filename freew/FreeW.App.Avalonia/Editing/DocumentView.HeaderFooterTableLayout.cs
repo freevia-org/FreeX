@@ -206,7 +206,7 @@ public sealed partial class DocumentView
                     var target = targetFactory is not null && flatIndex >= 0 ? targetFactory(flatIndex) : null;
                     var casePlan = paragraph.Runs.Any(run => run.Text.Contains('\t')) ? null
                         : BuildHeaderFooterCasePlan(paragraph, cell.Fill.EffectiveBold,
-                            CaseFieldContext(pageNumberText, pageCount, sectionOrdinal, sectionPageCount));
+                            CaseFieldContext(pageNumberText, pageCount, sectionOrdinal, sectionPageCount), allowOrdinaryFields: true);
                     if (story.HasOrderedBlocks && paragraph.Runs.Count == 0)
                         y = EmitOrderedHeaderFooterBlank(paragraph, y, cell.ContentBounds.WidthDip, target, slot, cell.Fill.EffectiveBold);
                     else if (casePlan is not null)

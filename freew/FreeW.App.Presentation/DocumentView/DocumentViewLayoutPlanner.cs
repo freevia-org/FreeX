@@ -209,6 +209,25 @@ public sealed record DocumentViewSurfacePlan(
     /// </summary>
     public bool UsesHorizontalPageFlow { get; init; }
 
+    /// <summary>Measured header occupancy by logical body page; empty retains the authored body area.</summary>
+    public IReadOnlyList<DocumentHeaderBodyAreaPlan> HeaderBodyAreas { get; init; } = [];
+
+    public double BodyTopInsetDip(int logicalPageIndex) => IsPrintLayout
+        && HeaderBodyAreas.FirstOrDefault(candidate => candidate.LogicalPageIndex == logicalPageIndex)
+            is { Status: DocumentHeaderBodyAreaStatus.Reserved } area
+            ? area.TopInsetDip : 0;
+
+    public double AvailableBodyHeightDip(int logicalPageIndex, double footnoteBandDip = 0) =>
+        Math.Max(0, TextAreaHeightDip - BodyTopInsetDip(logicalPageIndex) - Math.Max(0, footnoteBandDip));
+
+    public double PageSpaceYToContentY(double pageSpaceY, int columnIndex, int columnCount)
+    {
+        if (!IsPrintLayout || TextAreaHeightDip <= 0) return pageSpaceY - MarginTopDip;
+        var page = PageIndexFromPageSpaceY(pageSpaceY);
+        return (page * Math.Max(1, columnCount) + Math.Clamp(columnIndex, 0, Math.Max(1, columnCount) - 1))
+            * TextAreaHeightDip + pageSpaceY - PageTopDip(page) - MarginTopDip - BodyTopInsetDip(page);
+    }
+
     /// <summary>Number of rendered page columns after live page projection; one preserves the vertical stack.</summary>
     public int PageGridColumns { get; init; } = 1;
 
@@ -270,7 +289,7 @@ public sealed record DocumentViewSurfacePlan(
         var slot = (int)(contentY / TextAreaHeightDip);
         var pageIndex = slot / safeColumnCount;
         var offsetWithinPage = contentY - slot * TextAreaHeightDip;
-        return PageTopDip(pageIndex) + MarginTopDip + offsetWithinPage;
+        return PageTopDip(pageIndex) + MarginTopDip + BodyTopInsetDip(pageIndex) + offsetWithinPage;
     }
 
     public int PageIndexFromPageSpaceY(double pageSpaceY)
@@ -646,7 +665,7 @@ public static class DocumentViewLayoutPlanner
         for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
         {
             var pageTop = surface.PageTopDip(pageIndex);
-            var areaTop = pageTop + surface.MarginTopDip;
+            var areaTop = pageTop + surface.MarginTopDip + surface.BodyTopInsetDip(pageIndex);
             var areaBottom = pageTop + surface.PageHeightDip - surface.MarginBottomDip;
 
             for (var y = areaTop; y <= areaBottom + 0.01; y += stepDip)
@@ -859,7 +878,8 @@ public static class DocumentViewLayoutPlanner
         Table table,
         int tableIndex = 0,
         PageSettings? page = null,
-        double firstPageLeadingContentHeightDip = 0)
+        double firstPageLeadingContentHeightDip = 0,
+        Func<int, double>? availableBodyHeightForRelativePage = null)
     {
         ArgumentNullException.ThrowIfNull(table);
 
@@ -958,7 +978,8 @@ public static class DocumentViewLayoutPlanner
                 table,
                 page ?? new PageSettings(),
                 tableIndex,
-                firstPageLeadingContentHeightDip));
+                firstPageLeadingContentHeightDip,
+                availableBodyHeightForRelativePage));
     }
 
     public static DocumentTableFloatingPositionPlan? BuildTableFloatingPositionPlan(Table table)
@@ -1277,13 +1298,21 @@ public static class DocumentViewLayoutPlanner
         Table table,
         PageSettings page,
         int tableIndex = 0,
-        double firstPageLeadingContentHeightDip = 0)
+        double firstPageLeadingContentHeightDip = 0,
+        Func<int, double>? availableBodyHeightForRelativePage = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(page);
 
         var (_, contentHeightDip) = PageLayout.ContentAreaDip(page);
-        var availableBodyHeightDip = RoundDip(Math.Max(MinimumTableRowHeightDip, contentHeightDip));
+        double CapacityForPage(int relativePage)
+        {
+            var height = availableBodyHeightForRelativePage?.Invoke(relativePage) ?? contentHeightDip;
+            if (!double.IsFinite(height) || height < 0)
+                throw new ArgumentOutOfRangeException(nameof(availableBodyHeightForRelativePage));
+            return RoundDip(Math.Max(MinimumTableRowHeightDip, height));
+        }
+        var availableBodyHeightDip = CapacityForPage(1);
         // The leading estimate is the height of everything since the last forced page boundary, which may
         // span many pages. It is a crude character-count guess, so once it reaches a whole page it says
         // nothing reliable about where on its page the table starts. Subtracting it left no room on page 1,
@@ -1331,7 +1360,7 @@ public static class DocumentViewLayoutPlanner
             currentUsed = repeatedHeaderRows.Sum(index => estimatedHeights[index]);
             pageAvailable = pageNumber == 1
                 ? firstPageAvailableBodyHeightDip
-                : availableBodyHeightDip;
+                : CapacityForPage(pageNumber);
         }
 
         void FinishPage()
@@ -2378,7 +2407,7 @@ public static class DocumentViewLayoutPlanner
         var slot = (int)(peekContentYDip / safeTextAreaHeightDip);
         var pageIndex = safeColumnCount > 1 ? slot / safeColumnCount : slot;
         var pageTopDip = surface.IsPrintLayout ? surface.PageTopDip(pageIndex) : 0;
-        var offsetInPageDip = exclusionBottomDip - pageTopDip - surface.MarginTopDip;
+        var offsetInPageDip = exclusionBottomDip - pageTopDip - surface.MarginTopDip - surface.BodyTopInsetDip(pageIndex);
         var clampedOffsetDip = Math.Clamp(offsetInPageDip, 0, safeTextAreaHeightDip);
         var lastSlotOnPage = (pageIndex + 1) * safeColumnCount - 1;
         var targetContentYDip = lastSlotOnPage * safeTextAreaHeightDip + clampedOffsetDip;

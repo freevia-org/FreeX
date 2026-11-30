@@ -30,6 +30,8 @@ if (args.Contains("--verify-hf-case", StringComparer.OrdinalIgnoreCase))
     return await HeaderFooterCaseRegression.RunAsync(output);
 if (args.Contains("--verify-hf-ordered", StringComparer.OrdinalIgnoreCase))
     return await HeaderFooterOrderedRegression.RunAsync(output);
+if (args.Contains("--verify-header-body-area", StringComparer.OrdinalIgnoreCase))
+    return await HeaderBodyAreaRegression.RunAsync(output, Optional(args, "--canonical-reference-docx"));
 if (args.Contains("--verify-document-fonts", StringComparer.OrdinalIgnoreCase))
     return await DocumentFontFallbackRegression.RunAsync(output, Optional(args, "--font-candidate"));
 var includeContextual = args.Contains("--include-contextual", StringComparer.OrdinalIgnoreCase);
