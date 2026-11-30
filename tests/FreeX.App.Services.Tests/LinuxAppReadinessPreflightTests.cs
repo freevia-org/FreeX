@@ -89,7 +89,8 @@ public sealed class LinuxAppReadinessPreflightTests
         runner.Should().Contain("Container '$containerName' exists but is not owned by this harness.");
         runner.Should().Contain("freex-linux-interactive-app-$publishKey-$workspaceKey");
         runner.Should().Contain("$workspaceKey`:current");
-        runner.Should().Contain("SHA256");
+        runner.Should().Contain("Get-ToolWorkspaceKey -RepoRoot $repoRoot");
+        File.ReadAllText(RepositoryFileLocator.Find("tools", "ToolScriptSupport.ps1")).Should().Contain("SHA256");
         runner.Should().Contain("& tar -czf $archivePath -C $publishDir .");
         runner.Should().Contain("COPY app.tar.gz /tmp/app.tar.gz");
         runner.Should().Contain("Docker image '$appImage' exists but is not owned by this harness.");

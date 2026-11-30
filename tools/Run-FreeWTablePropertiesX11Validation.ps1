@@ -8,29 +8,23 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "ToolScriptSupport.ps1")
+. (Join-Path $PSScriptRoot "PhysicalValidationScriptSupport.ps1")
 $resolvedOutput = [IO.Path]::GetFullPath((Join-Path $repoRoot $OutputDir))
 $sessionMetadata = Join-Path $resolvedOutput "session.json"
 $probe = Join-Path $repoRoot "tools/LinuxInteractiveDocker/freew-table-properties-x11-probe.sh"
 $schema = Join-Path $repoRoot "tools/LinuxInteractiveDocker/freew-table-properties-x11.schema.json"
+$runner = Join-Path $repoRoot "tools/Run-LinuxInteractiveDocker.ps1"
 New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
 
-$startArgs = @{
-    Action = "Start"
-    App = "FreeW"
-    Host = "Validation"
-    Port = $Port
-    OutputDir = $OutputDir
-    SessionMetadataPath = $sessionMetadata
-    AppArgument = @(
-        "--table-properties-x11-validation",
-        "/work/table-properties-result.json")
-}
-if ($SkipImageBuild) { $startArgs.SkipImageBuild = $true }
-if ($SkipPublish) { $startArgs.SkipPublish = $true }
-
-$container = $null
+$started = $false
 try {
-    & (Join-Path $repoRoot "tools/Run-LinuxInteractiveDocker.ps1") @startArgs
+    # The generic runner's own defaults (1280x820 @ 96 dpi, 4g) apply; the validation host takes the
+    # result path through the "--table-properties-x11-validation=<path>" form.
+    $started = $true
+    Start-PhysicalValidationRunnerSession -RunnerPath $runner -RepoRoot $repoRoot -App FreeW -Port $Port -Width 1280 -Height 820 -Dpi 96 -MemoryLimit "4g" -OutputDir $resolvedOutput `
+        -ExtraArguments @("-Host", "Validation", "-SessionMetadataPath", $sessionMetadata, "-AppArgument", "--table-properties-x11-validation=/work/table-properties-result.json") `
+        -SkipPublish:$SkipPublish -SkipImageBuild:$SkipImageBuild -OutputToHost
     $session = Get-Content -LiteralPath $sessionMetadata -Raw | ConvertFrom-Json
     $container = [string]$session.containerName
 
@@ -52,7 +46,6 @@ try {
     Write-Host "Artifacts: $resolvedOutput"
 }
 finally {
-    if ($null -ne $container) {
-        & (Join-Path $repoRoot "tools/Run-LinuxInteractiveDocker.ps1") -Action Stop -App FreeW -Port $Port
-    }
+    Stop-PhysicalValidationRunnerSessionSafely -RunnerPath $runner -RepoRoot $repoRoot -App FreeW -Port $Port -OutputDir $resolvedOutput -Started $started `
+        -WarningPrefix "Could not stop the harness-owned FreeW container"
 }

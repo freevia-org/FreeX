@@ -19,6 +19,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "ToolScriptSupport.ps1")
+. (Join-Path $PSScriptRoot "PhysicalValidationScriptSupport.ps1")
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $resolvedOutput = Resolve-ToolRepoPath -Path $OutputDir -RepoRoot $repoRoot
 New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
@@ -26,22 +27,14 @@ $metadataPath = Join-Path $resolvedOutput "session.json"
 $logPath = Join-Path $resolvedOutput "app.log"
 $resultPath = Join-Path $resolvedOutput "result.json"
 $runner = Join-Path $repoRoot "tools/Run-LinuxInteractiveDocker.ps1"
-$cleanupRequired = $false
+$started = $false
 
 try {
-    $cleanupRequired = $true
-    $runnerArguments = @(
-        "-Action", "Start", "-App", "FreeW", "-Port", "$Port",
-        "-Host", "Validation",
-        "-OutputDir", $resolvedOutput, "-SessionMetadataPath", $metadataPath,
-        "-AppArgument", "--read-aloud-pause-smoke"
-    )
-    if ($SkipPublish) { $runnerArguments += "-SkipPublish" }
-    if ($SkipImageBuild) { $runnerArguments += "-SkipImageBuild" }
-    Invoke-ToolProcess -FilePath (Get-ToolPowerShellPath) `
-        -Arguments (@("-NoProfile", "-File", $runner) + $runnerArguments) `
-        -WorkingDirectory $repoRoot `
-        -FailureMessage "Linux harness start failed"
+    $started = $true
+    # The generic runner's own defaults (1280x820 @ 96 dpi, 4g) apply to the headless smoke host.
+    Start-PhysicalValidationRunnerSession -RunnerPath $runner -RepoRoot $repoRoot -App FreeW -Port $Port -Width 1280 -Height 820 -Dpi 96 -MemoryLimit "4g" -OutputDir $resolvedOutput `
+        -ExtraArguments @("-Host", "Validation", "-SessionMetadataPath", $metadataPath, "-AppArgument", "--read-aloud-pause-smoke") `
+        -SkipPublish:$SkipPublish -SkipImageBuild:$SkipImageBuild
 
     $session = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
     $sourceLog = Join-Path ([string]$session.sessionDirectory) "logs/app.log"
@@ -62,11 +55,8 @@ try {
         Start-Sleep -Milliseconds 200
     }
     if (-not $KeepContainer) {
-        Invoke-ToolProcess -FilePath (Get-ToolPowerShellPath) `
-            -Arguments @("-NoProfile", "-File", $runner, "-Action", "Stop", "-App", "FreeW", "-Port", "$Port", "-OutputDir", $resolvedOutput) `
-            -WorkingDirectory $repoRoot `
-            -FailureMessage "Linux harness stop failed"
-        $cleanupRequired = $false
+        Stop-PhysicalValidationRunnerSession -RunnerPath $runner -RepoRoot $repoRoot -App FreeW -Port $Port -OutputDir $resolvedOutput
+        $started = $false
         $log = [IO.File]::ReadAllText($sourceLog)
     }
     [IO.File]::WriteAllText($logPath, $log, [Text.UTF8Encoding]::new($false))
@@ -122,14 +112,6 @@ try {
     Write-Host "FreeW Read Aloud pause/resume validation passed: $resolvedOutput"
 }
 finally {
-    if ($cleanupRequired -and -not $KeepContainer) {
-        try {
-            Invoke-ToolProcess -FilePath (Get-ToolPowerShellPath) `
-                -Arguments @("-NoProfile", "-File", $runner, "-Action", "Stop", "-App", "FreeW", "-Port", "$Port", "-OutputDir", $resolvedOutput) `
-                -WorkingDirectory $repoRoot `
-                -FailureMessage "Linux harness cleanup failed"
-        } catch {
-            Write-Warning "Could not stop the harness-owned FreeW container: $($_.Exception.Message)"
-        }
-    }
+    Stop-PhysicalValidationRunnerSessionSafely -RunnerPath $runner -RepoRoot $repoRoot -App FreeW -Port $Port -OutputDir $resolvedOutput -Started $started -KeepContainer:$KeepContainer `
+        -WarningPrefix "Could not stop the harness-owned FreeW container"
 }

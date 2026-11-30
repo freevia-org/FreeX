@@ -107,8 +107,10 @@ public sealed class PresentationAccessibilityCheckerSessionTests
         var sessionSource = ReadWorkspaceFile(
             "freep", "FreeP.App.Presentation", "PresentationReviewWorkflowSession.cs");
         var facadeSource = ReadWorkspaceFile("freep", "RendererShared", "MainWindow.ReviewFacade.cs");
-        var wpfSource = ReadWorkspaceFile("freep", "FreeP.App.Host", "MainWindow.cs") + facadeSource;
-        var avaloniaSource = ReadWorkspaceFile("freep", "FreeP.App.Avalonia", "MainWindow.cs") + facadeSource;
+        var reviewFactorySource = ReadWorkspaceFile(
+            "freep", "FreeP.App.Presentation", "PresentationReviewHostSessionFactory.cs");
+        var wpfSource = ReadWorkspaceFile("freep", "FreeP.App.Host", "MainWindow.cs") + facadeSource + reviewFactorySource;
+        var avaloniaSource = ReadWorkspaceFile("freep", "FreeP.App.Avalonia", "MainWindow.cs") + facadeSource + reviewFactorySource;
 
         sessionSource.Should().Contain("RefreshAccessibilityCheckerPlans()");
         sessionSource.Should().Contain("ApplyAccessibilityCheckerNavigation(");
