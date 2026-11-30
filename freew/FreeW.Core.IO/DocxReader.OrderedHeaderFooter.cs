@@ -32,27 +32,35 @@ public static partial class DocxReader
     private sealed record OrderedHeaderFooterSourceBlock(XElement Element,
         BlockContentControl? Control = null, BlockCustomXml? CustomXml = null);
 
+    private sealed class OrderedHeaderFooterSourcePlan
+    {
+        internal Dictionary<XElement, IReadOnlyList<OrderedHeaderFooterSourceBlock>> Containers { get; } = [];
+        internal Dictionary<XElement, IReadOnlyList<XElement>> TableRows { get; } = [];
+        internal Dictionary<XElement, IReadOnlyList<XElement>> RowCells { get; } = [];
+        internal Dictionary<XElement, TableContentControl> StructuralControls { get; } = [];
+    }
+
     private sealed record OrderedHeaderFooterReadContext(
         string PartPath, ZipArchive Archive, TextDocument Document,
         IReadOnlyDictionary<string, string> Relationships, IReadOnlyDictionary<string, string> Hyperlinks,
         IReadOnlyDictionary<int, ListKind> Numbering, NumberingRestartState StartOverrides,
-        IReadOnlyDictionary<XElement, IReadOnlyList<OrderedHeaderFooterSourceBlock>> Containers);
+        OrderedHeaderFooterSourcePlan Source);
 
     private static HeaderFooter ReadOrderedHeaderFooter(XElement root, string partPath, ZipArchive archive,
         TextDocument document, IReadOnlyDictionary<string, string> relationships,
         IReadOnlyDictionary<string, string> hyperlinks, IReadOnlyDictionary<int, ListKind> numbering)
     {
-        var containers = new Dictionary<XElement, IReadOnlyList<OrderedHeaderFooterSourceBlock>>();
-        PreflightOrderedHeaderFooterContainer(root, partPath, containers, tableDepth: 0, isCell: false);
+        var source = new OrderedHeaderFooterSourcePlan();
+        PreflightOrderedHeaderFooterContainer(root, partPath, source, tableDepth: 0, isCell: false);
         var context = new OrderedHeaderFooterReadContext(partPath, archive, document, relationships,
-            hyperlinks, numbering, new(EmptyStartOverrides, EmptyDefaultStarts), containers);
+            hyperlinks, numbering, new(EmptyStartOverrides, EmptyDefaultStarts), source);
         return HeaderFooter.FromOrderedBlocks(ReadOrderedHeaderFooterBlocks(root, context, tableDepth: 0));
     }
 
     private static IEnumerable<Block> ReadOrderedHeaderFooterBlocks(XElement container,
         OrderedHeaderFooterReadContext context, int tableDepth)
     {
-        foreach (var source in context.Containers[container])
+        foreach (var source in context.Source.Containers[container])
         {
             Block block;
             if (source.Element.Name == W + "p")
@@ -83,7 +91,7 @@ public static partial class DocxReader
     }
 
     private static void PreflightOrderedHeaderFooterContainer(XElement container, string partPath,
-        Dictionary<XElement, IReadOnlyList<OrderedHeaderFooterSourceBlock>> containers, int tableDepth, bool isCell)
+        OrderedHeaderFooterSourcePlan sourcePlan, int tableDepth, bool isCell)
     {
         if (container.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
             throw Unsupported(partPath, container, "NonBlockText");
@@ -136,22 +144,119 @@ public static partial class DocxReader
         }
         if (isCell && (blocks.Count == 0 || blocks[^1].Element.Name != W + "p"))
             throw Unsupported(partPath, container, "CellMustEndInParagraph");
-        containers.Add(container, blocks.AsReadOnly());
+        sourcePlan.Containers.Add(container, blocks.AsReadOnly());
         foreach (var source in blocks)
         {
             if (source.Element.Name != W + "tbl") continue;
             if (tableDepth > MaxTableNestingDepth) throw Unsupported(partPath, source.Element, "TableNestingDepth");
-            foreach (var child in source.Element.Elements())
+            var rows = PreflightOrderedTableMembers(source.Element, W + "tr", [W + "tblPr", W + "tblGrid"], partPath, sourcePlan);
+            sourcePlan.TableRows.Add(source.Element, rows);
+            foreach (var row in rows)
             {
-                if (child.Name == W + "tblPr" || child.Name == W + "tblGrid") continue;
-                if (child.Name != W + "tr") throw Unsupported(partPath, child, "UnsupportedTableContainer");
-                foreach (var cell in child.Elements())
-                {
-                    if (cell.Name == W + "trPr") continue;
-                    if (cell.Name != W + "tc") throw Unsupported(partPath, cell, "UnsupportedRowContainer");
-                    PreflightOrderedHeaderFooterContainer(cell, partPath, containers, tableDepth + 1, isCell: true);
-                }
+                var cells = PreflightOrderedTableMembers(row, W + "tc", [W + "trPr"], partPath, sourcePlan);
+                sourcePlan.RowCells.Add(row, cells);
+                foreach (var cell in cells)
+                    PreflightOrderedHeaderFooterContainer(cell, partPath, sourcePlan, tableDepth + 1, isCell: true);
             }
+        }
+    }
+
+    private static IReadOnlyList<XElement> PreflightOrderedTableMembers(XElement container, XName memberName,
+        XName[] propertyNames, string partPath, OrderedHeaderFooterSourcePlan plan)
+    {
+        if (container.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+            throw Unsupported(partPath, container, "NonBlockText");
+        var members = new List<XElement>();
+        foreach (var child in container.Elements())
+        {
+            if (propertyNames.Contains(child.Name)) continue;
+            if (child.Name == memberName) { members.Add(child); continue; }
+            if (child.Name != W + "sdt")
+                throw Unsupported(partPath, child, memberName == W + "tr" ? "UnsupportedTableContainer" : "UnsupportedRowContainer");
+            if (child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+                || child.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value))
+                || child.Elements().Any(element => element.Name != W + "sdtPr" && element.Name != W + "sdtContent")
+                || child.Elements(W + "sdtPr").Count() != 1 || child.Elements(W + "sdtContent").Count() != 1)
+                throw Unsupported(partPath, child, "UnsupportedStructuralSdtStructure");
+            var properties = child.Element(W + "sdtPr")!;
+            PreflightStructuralTableControlProperties(properties, partPath);
+            var content = child.Element(W + "sdtContent")!;
+            if (content.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+                || content.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+                throw Unsupported(partPath, content, "UnsupportedStructuralSdtStructure");
+            var group = content.Elements().ToArray();
+            if (group.Length == 0) throw Unsupported(partPath, content, "EmptyWrapper");
+            foreach (var member in group)
+                if (member.Name != memberName) throw Unsupported(partPath, member, "UnsupportedStructuralSdtHierarchy");
+            var control = new TableContentControl(ReadContentControl(properties));
+            foreach (var member in group)
+            {
+                members.Add(member);
+                plan.StructuralControls.Add(member, control);
+            }
+        }
+        return members.AsReadOnly();
+    }
+
+    private static void PreflightStructuralTableControlProperties(XElement properties, string partPath)
+    {
+        XName[] kinds = [W + "date", W + "text", W + "richText", W + "group"];
+        XName[] common = [W + "alias", W + "lock", W + "id", W + "dataBinding", W + "placeholder",
+            W + "showingPlcHdr", W + "temporary", W + "tag", W + "tabIndex", W15 + "appearance", W15 + "color"];
+        if (properties.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+            || properties.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value))
+            || properties.Elements().GroupBy(element => element.Name).Any(group => group.Count() > 1)
+            || properties.Elements().Count(element => kinds.Contains(element.Name)) != 1)
+            throw Unsupported(partPath, properties, "UnsupportedStructuralSdtProperty");
+        foreach (var element in properties.Elements())
+        {
+            if (!kinds.Contains(element.Name) && !common.Contains(element.Name))
+                throw Unsupported(partPath, element, "UnsupportedStructuralSdtProperty");
+            if (element.Name == W + "date")
+            {
+                Shape(element, [W + "fullDate"], [W + "dateFormat", W + "lid", W + "storeMappedDataAs", W + "calendar"]);
+                if (element.Element(W + "dateFormat") is null) throw Unsupported(partPath, element, "MissingStructuralDateFormat");
+                foreach (var value in element.Elements()) { Shape(value, [W + "val"], []); RequireValue(value, W + "val"); }
+            }
+            else if (element.Name == W + "text")
+            {
+                Shape(element, [W + "multiLine"], []);
+                if (element.Attribute(W + "multiLine") is { Value: not ("1" or "0" or "true" or "false" or "on" or "off") })
+                    throw Unsupported(partPath, element, "UnsupportedStructuralSdtProperty");
+            }
+            else
+            {
+                PreflightOrderedSdtPropertyShape(element, partPath);
+                if (element.Name == W + "placeholder")
+                {
+                    if (element.Element(W + "docPart") is not { } part) throw Unsupported(partPath, element, "UnsupportedStructuralSdtProperty");
+                    RequireValue(part, W + "val");
+                }
+                else if (element.Name == W + "showingPlcHdr" || element.Name == W + "temporary")
+                {
+                    if (element.Attribute(W + "val") is { Value: not ("1" or "true" or "on") })
+                        throw Unsupported(partPath, element, "UnsupportedStructuralSdtProperty");
+                }
+                else if (element.Name != W + "dataBinding" && element.Name != W + "richText" && element.Name != W + "group")
+                    RequireValue(element, element.Name == W15 + "appearance" ? W15 + "val"
+                        : element.Name == W15 + "color" && element.Attribute(W + "val") is null ? W15 + "val" : W + "val");
+            }
+            foreach (var attribute in element.DescendantsAndSelf().Attributes().Where(attribute => !attribute.IsNamespaceDeclaration))
+                if (attribute.Value.Length == 0) throw Unsupported(partPath, element, "UnsupportedEmptyStructuralSdtValue");
+        }
+
+        void RequireValue(XElement element, XName name)
+        {
+            if (string.IsNullOrEmpty(element.Attribute(name)?.Value))
+                throw Unsupported(partPath, element, "UnsupportedStructuralSdtProperty");
+        }
+        void Shape(XElement element, XName[] attributes, XName[] children)
+        {
+            if (element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && !attributes.Contains(attribute.Name))
+                || element.Elements().Any(child => !children.Contains(child.Name))
+                || element.Elements().GroupBy(child => child.Name).Any(group => group.Count() > 1)
+                || element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+                throw Unsupported(partPath, element, "UnsupportedStructuralSdtProperty");
         }
     }
 
