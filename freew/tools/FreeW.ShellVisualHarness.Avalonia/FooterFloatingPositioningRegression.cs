@@ -27,8 +27,34 @@ internal static partial class FooterPositioningRegression
                 Check(actual > anchor, "actual-source floating table must paint below its following regular paragraph, as in the saved Word PDF");
                 Check(roots.SequenceEqual(RootSnapshot(document)), "actual source root identities must remain untouched");
                 return new { ActualBaselinePt = actual, AnchorBaselinePt = anchor, WordBaselinePt = page.BaselinePt,
-                    WordAnchorBaselinePt = ordinary.BaselinePt, Paint = Capture(view),
+                    WordAnchorBaselinePt = ordinary.BaselinePt, Paint = Capture(view), Status = FloatingStatus(view),
                     Qualification = "Full source comparison; a correct order is necessary, not a claim of exact native font-metric parity." };
+            });
+
+            Scenario("source-native-caret-and-hit-owners", () =>
+            {
+                var (document, table, anchor, _) = Control(true, false);
+                var story = document.Footer!; var view = View(document);
+                var page = story.Paragraphs.Single(paragraph => paragraph.PlainText.StartsWith("Page ", StringComparison.Ordinal));
+                var sourceRuns = page.Runs.ToArray(); var rootIds = RootSnapshot(document);
+                var observations = new List<object>();
+                foreach (var paragraph in new[] { anchor, page })
+                {
+                    var index = story.Paragraphs.IndexOf(paragraph);
+                    view.PlaceCaretInHeaderFooter(true, index, 1);
+                    object?[] arguments = [default(Rect)];
+                    var found = (bool)typeof(DocumentView).GetMethod("TryGetHfCaretRect", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(view, arguments)!;
+                    Check(found, "actual source footer owner must retain a native caret rectangle");
+                    var caret = (Rect)arguments[0]!;
+                    var hit = (bool)typeof(DocumentView).GetMethod("TryHitTestHeaderFooter", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                        .Invoke(view, [new Point(caret.X + .001, caret.Y + caret.Height / 2), false])!;
+                    Check(hit && view.HeaderFooterCaretInfo is { } info && info.ParaIdx == index && info.Offset == 1,
+                        "actual source text/cell owners must hit at their shifted native caret");
+                    observations.Add(new { ParagraphIndex = index, Caret = caret, Hit = hit, view.HeaderFooterCaretInfo });
+                }
+                view.ExitHeaderFooterCaret(); Save(view, "source-native-caret-owners", output);
+                Check(rootIds.SequenceEqual(RootSnapshot(document)) && sourceRuns.SequenceEqual(page.Runs), "PAGE field cache, runs and root owners must remain source-owned");
+                return new { Observations = observations, table.FloatingPosition, Status = FloatingStatus(view), Paint = Capture(view) };
             });
 
             Scenario("authored-text-anchor-offset", () =>
@@ -123,6 +149,8 @@ internal static partial class FooterPositioningRegression
         var store = document.FinalSectionHeadersFooters;
         store.Footer = store.EvenFooter = store.FirstFooter = story;
     }
+    private static string[] FloatingStatus(DocumentView view) => ((System.Collections.IDictionary)Value(view, "_footerFloatingFlowStatus")!)
+        .Values.Cast<object>().Select(value => value.ToString()!).ToArray();
     private static Rect TableBounds(DocumentView view, int page)
     {
         // Select cell clips through footer item ownership. Surface records also contain headers;

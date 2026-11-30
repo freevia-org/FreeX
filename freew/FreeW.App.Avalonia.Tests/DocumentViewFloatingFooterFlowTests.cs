@@ -49,13 +49,13 @@ public sealed class DocumentViewFloatingFooterFlowTests
     [Fact]
     public Task AuthoredRunlessRootIsTheAnchorAndCaretHitsKeepOriginalOwners() => Run(() =>
     {
-        var (document, _, table, anchor, _) = Document(18);
+        var (document, _, table, anchor, _) = Document(48);
         var blank = Paragraph(null); var story = HeaderFooter.FromOrderedBlocks([table, blank, anchor]);
         document.Footer = story; var view = View(document);
         view.PlaceCaretInHeaderFooter(true, story.Paragraphs.IndexOf(blank), 0);
         var blankCaret = view.HfCaretRectForTest!.Value;
         var text = view.HeaderFooterItemsFull.Single(item => item.Text == "Floating");
-        text.Y.Should().BeApproximately(blankCaret.Y + 18 * Scale, .001);
+        text.Y.Should().BeApproximately(blankCaret.Y + 48 * Scale, .001);
         foreach (var paragraph in new[] { table.Rows[0].Cells[0].Paragraphs[0], anchor })
         {
             var index = story.Paragraphs.IndexOf(paragraph);
@@ -66,6 +66,59 @@ public sealed class DocumentViewFloatingFooterFlowTests
             view.HeaderFooterCaretInfo!.Value.Offset.Should().Be(1);
         }
         story.OrderedBlocks.Should().Equal(table, blank, anchor);
+    });
+
+    [Theory]
+    [InlineData("page", "PositionGeometryUnsupported")]
+    [InlineData("horizontal", "PositionGeometryUnsupported")]
+    [InlineData("implicit-y", "PositionGeometryUnsupported")]
+    [InlineData("nonfinite-y", "PositionGeometryUnsupported")]
+    [InlineData("vertical-alignment", "PositionGeometryUnsupported")]
+    [InlineData("wrap", "PositionGeometryUnsupported")]
+    [InlineData("frame", "FrameRootUnsupported")]
+    [InlineData("missing", "MissingRegularAnchor")]
+    [InlineData("multiple", "MultipleFloatingRootsUnsupported")]
+    [InlineData("nested", "NestedFloatingTableUnsupported")]
+    public Task UnsupportedGeometryRetainsWholeInlineStoryWithExplicitStatus(string kind, string status) => Run(() =>
+    {
+        var fallback = Unsupported(true); var original = Unsupported(false);
+        var f = View(fallback); var i = View(original);
+        f.HeaderFooterItemsFull.Should().Equal(i.HeaderFooterItemsFull);
+        var states = (System.Collections.IDictionary)typeof(DocumentView).GetField("_footerFloatingFlowStatus", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(f)!;
+        states.Values.Cast<object>().Select(value => value.ToString()).Should().ContainSingle().Which.Should().Be(status);
+
+        TextDocument Unsupported(bool position)
+        {
+            var (document, _, table, anchor, lead) = Document(18, leading: true);
+            var payload = table.FloatingPosition!;
+            table.FloatingPosition = kind switch
+            {
+                "page" => payload with { VerticalAnchor = TableVerticalAnchor.Page },
+                "horizontal" => payload with { HorizontalAnchor = TableHorizontalAnchor.Text },
+                "implicit-y" => payload with { VerticalOffsetPt = null },
+                "nonfinite-y" => payload with { VerticalOffsetPt = double.NaN },
+                "vertical-alignment" => payload with { VerticalAlignment = TableVerticalPositionAlignment.Center },
+                "wrap" => payload with { TopFromTextPt = 4 },
+                _ => payload,
+            };
+            var roots = new List<Block> { lead!, table, anchor };
+            if (kind == "frame") anchor.Frame = new ParagraphFrame { Signature = "vAnchor=text" };
+            if (kind == "missing") roots.Remove(anchor);
+            if (kind is "multiple" or "nested")
+            {
+                var second = Table.Create(1, 1); second.FloatingPosition = payload;
+                if (kind == "multiple") roots.Insert(2, second);
+                else
+                {
+                    table.Rows[0].Cells[0].NestedTables.Add(second);
+                    table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+                }
+                if (!position) second.FloatingPosition = null;
+            }
+            if (!position) table.FloatingPosition = null;
+            document.Footer = HeaderFooter.FromOrderedBlocks(roots);
+            return document;
+        }
     });
 
     private static (TextDocument Document, HeaderFooter Story, Table Table, Paragraph Anchor, Paragraph? Leading) Document(double? offset, bool leading = false)
