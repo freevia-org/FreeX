@@ -210,6 +210,34 @@ public sealed partial class OrderedHeaderFooterDocxTests
         ReadEntry(output, "word/header1.xml").Should().Equal(original);
     }
 
+    [Fact]
+    public void PreservingProfile_LateBibliographyCleanupCannotLeaveTheOpaqueRelationshipDangling()
+    {
+        var document = TextDocument.CreateEmpty();
+        var parts = new[]
+        {
+            new PreservedPart("/word/header1.xml", Encoding.UTF8.GetBytes("<w:hdr xmlns:w=\"" + W + "\"/>"),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"),
+            new PreservedPart("/word/_rels/header1.xml.rels", Encoding.UTF8.GetBytes(
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"data\" Type=\"urn:synthetic:opaque\" Target=\"../customXml/item1.xml\"/></Relationships>")),
+            new PreservedPart("/customXml/item1.xml", Encoding.UTF8.GetBytes(
+                "<b:Sources xmlns:b=\"http://schemas.openxmlformats.org/officeDocument/2006/bibliography\"/>")),
+        };
+        document.Preserved.Parts.AddRange(parts);
+        document.Preserved.ContentTypeDefaults["rels"] = "application/vnd.openxmlformats-package.relationships+xml";
+        document.Preserved.ContentTypeDefaults["xml"] = "application/xml";
+        document.Header = HeaderFooter.FromPreservedSource(new HeaderFooterOriginalSource(parts[0].PartName,
+            "Unsupported", parts, requiredContentTypeDefaults: document.Preserved.ContentTypeDefaults));
+        document.Header.OriginalSource!.MatchesParts(document.Preserved.Parts, document.Preserved.ContentTypeDefaults)
+            .Should().BeTrue("the source graph is intact before the writer applies its cleanup policy");
+        using var target = new OperationTrackingStream();
+
+        var save = () => PreservingAdapter().Save(document, target);
+
+        save.Should().Throw<HeaderFooterIntegrityException>();
+        target.Operations.Should().BeEmpty();
+    }
+
     private static Dictionary<string, byte[]> SourceGraph() => new()
     {
         ["word/_rels/header1.xml.rels"] = Encoding.UTF8.GetBytes(
