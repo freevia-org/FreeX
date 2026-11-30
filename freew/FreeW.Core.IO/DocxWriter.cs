@@ -2665,6 +2665,8 @@ public static partial class DocxWriter
         tbl.Add(grid);
 
         var fmt = table.Formatting;
+        TableContentControl? activeRowControl = null;
+        XElement? rowControlContent = null;
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
         {
             var row = table.Rows[rowIndex];
@@ -2709,6 +2711,8 @@ public static partial class DocxWriter
             if (trPr.HasElements)
                 tr.Add(trPr);
 
+            TableContentControl? activeCellControl = null;
+            XElement? cellControlContent = null;
             foreach (var cell in row.Cells)
             {
                 var tc = new XElement(W + "tc");
@@ -2735,9 +2739,15 @@ public static partial class DocxWriter
                         foreach (var paragraph in cell.Paragraphs)
                             tc.Add(BuildParagraph(isHeaderRow ? BoldHeaderParagraph(paragraph) : paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
                 }
-                tr.Add(tc);
+                var cellParent = orderedHeaderFooter
+                    ? StructuralTableMemberParent(tr, cell.CellContentControl, ref activeCellControl, ref cellControlContent)
+                    : tr;
+                cellParent.Add(tc);
             }
-            tbl.Add(tr);
+            var rowParent = orderedHeaderFooter
+                ? StructuralTableMemberParent(tbl, row.RowContentControl, ref activeRowControl, ref rowControlContent)
+                : tbl;
+            rowParent.Add(tr);
         }
         return tbl;
     }

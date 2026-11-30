@@ -107,6 +107,7 @@ public static class TrackChanges
     private static void Resolve(TextDocument document, bool accept)
     {
         HeaderFooter.ValidateOrderedDocumentOwnership(document);
+        ValidateTableControlResolution(document, accept ? RevisionKind.Deleted : RevisionKind.Inserted);
         ResolveBlockList(document.Blocks, accept);
         var orderedStories = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
 
@@ -130,6 +131,58 @@ public static class TrackChanges
         {
             if (story is not null && story.HasOrderedBlocks && !orderedStories.Add(story)) return;
             ResolveHeaderFooter(story, accept);
+        }
+    }
+
+    // Validate every structural group before resolving even the first body run. A partially revised
+    // row group has no lossless implicit split/unwrap policy; callers must resolve it as a whole group.
+    private static void ValidateTableControlResolution(TextDocument document, RevisionKind drop)
+    {
+        var owners = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var work = new Stack<object>(document.Blocks);
+        foreach (var section in document.Sections)
+            foreach (var story in new[] { section.HeadersFooters.Header, section.HeadersFooters.Footer,
+                section.HeadersFooters.EvenHeader, section.HeadersFooters.EvenFooter,
+                section.HeadersFooters.FirstHeader, section.HeadersFooters.FirstFooter }.OfType<HeaderFooter>())
+                if (story.HasOrderedBlocks) foreach (var block in story.OrderedBlocks!) work.Push(block);
+                else if (story.Table is { } table) work.Push(table);
+                else foreach (var paragraph in story.Paragraphs) work.Push(paragraph);
+        foreach (var note in document.Footnotes.Values) foreach (var paragraph in note.Content) work.Push(paragraph);
+        foreach (var note in document.Endnotes.Values) foreach (var paragraph in note.Content) work.Push(paragraph);
+        while (work.TryPop(out var node))
+        {
+            if (!visited.Add(node)) continue;
+            if (node is Paragraph paragraph)
+            {
+                foreach (var run in paragraph.Runs)
+                    if (run.Shape is { } shape) foreach (var child in shape.TextParagraphs) work.Push(child);
+            }
+            else if (node is Table table)
+            {
+                TableContentControlGroups.Validate(table.Rows, row => row.RowContentControl, table, owners, "table/rows");
+                for (var index = 0; index < table.Rows.Count; index++)
+                {
+                    var row = table.Rows[index];
+                    if (row.RowRevision == drop)
+                    {
+                        var start = index;
+                        while (index + 1 < table.Rows.Count && table.Rows[index + 1].RowRevision == drop) index++;
+                        TableContentControlGroups.ValidateRange(table.Rows, item => item.RowContentControl, start, index - start + 1, table);
+                    }
+                }
+                foreach (var row in table.Rows)
+                {
+                    TableContentControlGroups.Validate(row.Cells, cell => cell.CellContentControl, row, owners, "table/row/cells");
+                    // A removed ancestor owns the entire detached subtree; no inner resolution runs.
+                    if (row.RowRevision == drop) continue;
+                    foreach (var cell in row.Cells)
+                    {
+                        foreach (var child in cell.Paragraphs) work.Push(child);
+                        foreach (var child in cell.NestedTables) work.Push(child);
+                    }
+                }
+            }
         }
     }
 
@@ -183,7 +236,9 @@ public static class TrackChanges
                     var row = table.Rows[index];
                     if (row.RowRevision == drop)
                     {
-                        story.PrepareRowsSplice(story.ResolveTable(table), index, 1, Array.Empty<TableRow>()).Apply();
+                        var end = index + 1;
+                        while (index > 0 && table.Rows[index - 1].RowRevision == drop) index--;
+                        story.PrepareRowsSplice(story.ResolveTable(table), index, end - index, Array.Empty<TableRow>()).Apply();
                         continue;
                     }
                     if (row.RowRevision != RevisionKind.None)

@@ -39,11 +39,14 @@ internal sealed class HeaderFooterWrapperOwnership
 /// <summary>One identity-based step from an outer table into a cell, including nested tables.</summary>
 public sealed class HeaderFooterCellPathStep
 {
-    internal HeaderFooterCellPathStep(Table table, TableRow row, TableCell cell)
-    { Table = table; Row = row; Cell = cell; _ownership = new(table); }
+    internal HeaderFooterCellPathStep(Table table, TableRow row, TableCell cell, TableContentControl? rowControl, TableContentControl? cellControl)
+    { Table = table; Row = row; Cell = cell; _ownership = new(table); _rowControl = rowControl; _cellControl = cellControl; }
+    private readonly TableContentControl? _rowControl;
+    private readonly TableContentControl? _cellControl;
     private readonly HeaderFooterWrapperOwnership _ownership;
     internal bool SameOwner(HeaderFooterCellPathStep other) => ReferenceEquals(Table, other.Table)
-        && ReferenceEquals(Row, other.Row) && ReferenceEquals(Cell, other.Cell) && _ownership.SameOwner(other._ownership);
+        && ReferenceEquals(Row, other.Row) && ReferenceEquals(Cell, other.Cell) && _ownership.SameOwner(other._ownership)
+        && ReferenceEquals(_rowControl, other._rowControl) && ReferenceEquals(_cellControl, other._cellControl);
     public Table Table { get; }
     public TableRow Row { get; }
     public TableCell Cell { get; }
@@ -88,8 +91,10 @@ public sealed class HeaderFooterTableAddress
 
 public sealed class HeaderFooterRowAddress
 {
-    internal HeaderFooterRowAddress(HeaderFooterTableAddress table, TableRow row)
-    { Table = table; Row = row; }
+    internal HeaderFooterRowAddress(HeaderFooterTableAddress table, TableRow row, TableContentControl? control)
+    { Table = table; Row = row; _control = control; }
+    private readonly TableContentControl? _control;
+    internal bool HasOwner(TableContentControl? control) => ReferenceEquals(_control, control);
     public HeaderFooterTableAddress Table { get; }
     public TableRow Row { get; }
 }
@@ -213,7 +218,7 @@ public sealed partial class HeaderFooter
         ArgumentNullException.ThrowIfNull(row);
         var structure = OrderedStructure();
         foreach (var pair in structure.Rows)
-            if (pair.Value.Any(candidate => ReferenceEquals(candidate, row))) return new(structure.Tables[pair.Key], row);
+            if (pair.Value.Any(candidate => ReferenceEquals(candidate, row))) return new(structure.Tables[pair.Key], row, structure.RowControls[row]);
         throw new HeaderFooterIntegrityException("StaleAddress", "The row does not belong to this story.");
     }
 
