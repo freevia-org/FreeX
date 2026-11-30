@@ -34,6 +34,8 @@
   <ItemGroup>
     <!-- Lets the IO test project exercise the internal ODTTF obfuscation helper (Ooxml.ObfuscateFont). -->
     <InternalsVisibleTo Include="FreeW.Core.IO.Tests" />
+    <!-- Explicit canonical-import captures; production adapters keep the legacy reader. -->
+    <InternalsVisibleTo Include="FreeW.ShellVisualHarness.Avalonia" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Free.Shared.IO" />

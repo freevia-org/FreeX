@@ -34,3 +34,27 @@ come from authored semantic intervals, independent whole-layout bounds checked
 against legal reference character hits, and model margins/indent/line spacing.
 Only each line's intersecting source interval is queried. These adapter checks do
 not establish complex PDF font shaping or fidelity against Microsoft Word.
+
+The measured header/body area lane uses the same real Skia renderer and saves
+product PDFs plus internal reservation status and geometry:
+
+```sh
+pwsh -NoProfile -File tools/Invoke-Throttled.ps1 -Kind Test -- dotnet run --project freew/tools/FreeW.ShellVisualHarness.Avalonia --configuration Release -- --verify-header-body-area --output artifacts/freew-header-body-area
+```
+
+It covers authored trailing header paragraphs, mark fonts/spacing, first/even and
+section slots, PAGE/NUMPAGES capacity reflow, forward/inverse maps, body tables,
+columns, footnote bands, floating anchors, and expanded/collapsed whitespace.
+Virtual empty header editing chrome reserves no space. Unsupported floating
+headers, insufficient capacity, note continuation geometry and nonconvergence
+retain bounded existing layout with an explicit internal diagnostic status.
+The eight-pass limit is a resource guard, not a model of Word's algorithm.
+
+An optional `--canonical-reference-docx <path>` reads an external sanitized DOCX
+using the harness-only internal ordered-story option and saves an actual-source
+PDF/report. The public/default reader is unchanged. Compare every saved reference
+page independently; header occupancy alone does not establish paragraph cadence,
+floating-footer placement, native adapter activation, or full Word fidelity.
+The original one/two-blank controls leave `LineSpacingIsSet` false; separate explicit
+line-spacing controls preserve that source distinction. No captured results or
+machine-specific reference files belong in the repository.

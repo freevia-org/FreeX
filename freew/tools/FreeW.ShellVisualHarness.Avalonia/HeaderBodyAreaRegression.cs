@@ -11,6 +11,7 @@ using FreeW.App.Presentation.Proofing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
+using FreeW.Core.IO;
 
 // Real Skia placements and serialized product PDFs; no dummy-font or guessed glyph-height oracle.
 internal static class HeaderBodyAreaRegression
@@ -18,7 +19,7 @@ internal static class HeaderBodyAreaRegression
     private const double Scale = 4d / 3;
     private static readonly RunFormatting Format = RunFormatting.Default with { FontFamily = "Calibri", FontSizePt = 11 };
 
-    internal static async Task<int> RunAsync(string output)
+    internal static async Task<int> RunAsync(string output, string? canonicalReferenceDocx = null)
     {
         Directory.CreateDirectory(output);
         var failures = new List<string>(); var cases = new List<object>();
@@ -248,6 +249,38 @@ internal static class HeaderBodyAreaRegression
                     Check(Math.Abs(plain.CaretTop - view.CaretTop) < .001, "header occupancy must not move continuous-view body coordinates");
                 });
 
+            if (canonicalReferenceDocx is not null)
+                Scenario("canonical-source-reference", () =>
+                {
+                    var sourceHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(canonicalReferenceDocx))).ToLowerInvariant();
+                    using var source = File.OpenRead(canonicalReferenceDocx);
+                    var document = DocxReader.Read(source,
+                        new DocxReadOptions(PreserveOrderedHeaderFooterStories: true));
+                    var stories = document.Sections.SelectMany(section => new[] { section.HeadersFooters.Header,
+                        section.HeadersFooters.Footer, section.HeadersFooters.FirstHeader, section.HeadersFooters.FirstFooter,
+                        section.HeadersFooters.EvenHeader, section.HeadersFooters.EvenFooter }).OfType<HeaderFooter>()
+                        .Distinct<HeaderFooter>(ReferenceEqualityComparer.Instance).ToArray();
+                    Check(stories.All(story => story.HasOrderedBlocks), "explicit canonical capture must retain actual root stories");
+                    var roots = stories.Select(story => story.OrderedBlocks!.ToArray()).ToArray();
+                    var view = View(document); Save(view, "canonical-source-reference", output);
+                    var pdf = view.BuildPdfContent();
+                    for (var index = 0; index < stories.Length; index++)
+                        Check(stories[index].OrderedBlocks!.SequenceEqual(roots[index]), "reference source root identity must survive layout");
+                    var receipt = new
+                    {
+                        SourceSha256 = sourceHash, ReadMode = "explicit harness-only canonical option; public production reader unchanged",
+                        PageCount = view.PageCount, Status = Status(view), Passes = Passes(view), BodyAreas = Areas(view),
+                        RootKinds = roots.Select(blocks => blocks.Select(block => block.GetType().Name).ToArray()).ToArray(),
+                        BodyParagraphDiagnostics = BodyParagraphDiagnostics(view),
+                        SourceUnchanged = sourceHash == Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(canonicalReferenceDocx))).ToLowerInvariant(),
+                        Pages = pdf.Pages.Select((page, index) => new { Page = index + 1,
+                            Text = Flatten(page.Ops).OfType<PdfText>().Select(text => new { text.Text, text.X, text.Y }).ToArray() }).ToArray(),
+                        Qualification = "Actual sanitized source through strict reader and production Skia/PDF. Compare both saved pages independently; manual-break cadence and floating footer remain separate. No default reader activation or whole-Word-parity claim.",
+                    };
+                    Check(receipt.SourceUnchanged, "read/render must not save or rewrite the reference DOCX");
+                    File.WriteAllText(Path.Combine(output, "canonical-source-reference.json"), JsonSerializer.Serialize(receipt, new JsonSerializerOptions { WriteIndented = true }));
+                });
+
             void Scenario(string id, Action action)
             {
                 var start = failures.Count;
@@ -349,6 +382,47 @@ internal static class HeaderBodyAreaRegression
             if (operation is PdfClipGroup clip) { foreach (var child in Flatten(clip.Ops)) yield return child; }
             else if (operation is PdfOpacityGroup opacity) { foreach (var child in Flatten(opacity.Ops)) yield return child; }
             else yield return operation;
+    }
+    // Diagnostics expose the source/effective formatting and actual line placements without changing
+    // paragraph spacing. A page-break-only paragraph is especially useful when auditing page cadence.
+    private static object[] BodyParagraphDiagnostics(DocumentView view)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(DocumentView);
+        var resolveParagraph = type.GetMethod("ResolveBodyParagraphLayoutFormatting", flags)!;
+        var resolveRun = type.GetMethod("ResolveRunFmt", flags, null, [typeof(Run), typeof(Paragraph)], null)!;
+        var metricsFor = type.GetMethod("BodyLineMetrics", flags)!;
+        var build = type.GetMethod("BuildForLayout", flags)!;
+        var placed = Collection(view, "_placed"); var surface = Surface(view);
+        return view.Document.Blocks.Select((block, index) => (block, index)).Where(item => item.block is Paragraph)
+            .Select(item =>
+            {
+                var paragraph = (Paragraph)item.block;
+                var effective = (ParagraphFormatting)resolveParagraph.Invoke(view, [item.index, paragraph])!;
+                var metricContext = metricsFor.Invoke(view, [paragraph, effective])!;
+                var minimum = (double)Field(metricContext, "MinimumNaturalHeight")!;
+                var scale = ImportedWordLineSpacingPlanner.UsesApplicationDefaultRunLineHeightCalibration(view.Document, effective) ? .94 : 1d;
+                var runs = paragraph.Runs.Select(run =>
+                {
+                    var resolved = (RunFormatting)resolveRun.Invoke(view, [run, paragraph])!;
+                    var native = (global::Avalonia.Media.FormattedText)build.Invoke(view, ["Ag", resolved])!;
+                    return new { run.Text, run.IsPageBreak, run.IsColumnBreak, Raw = run.Formatting, Resolved = resolved,
+                        NativeAgHeightDip = native.Height, NativeAgBaselineDip = native.Baseline };
+                }).ToArray();
+                var emptyLine = metricContext.GetType().GetMethod("Measure", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(metricContext, [minimum, effective, scale])!;
+                return (object)new { Block = item.index, paragraph.PlainText, paragraph.StyleId,
+                    RawFormatting = paragraph.Formatting, paragraph.MarkFormatting, EffectiveLayoutFormatting = effective,
+                    MinimumNaturalHeightDip = minimum, NaturalLineHeightScale = scale,
+                    EmptyTailLineAdvanceDip = (double)Field(emptyLine, "AdvanceHeight")!, Runs = runs,
+                    Lines = placed.Where(value => (int)Field(value, "Block")! == item.index)
+                        .GroupBy(value => new { Y = (double)Field(value, "Y")!, Height = (double)Field(value, "LineHeight")! })
+                        .Select(line => new { Page = surface.PageIndexFromPageSpaceY(line.Key.Y) + 1,
+                            TopFromPageDip = line.Key.Y - surface.PageTopDip(surface.PageIndexFromPageSpaceY(line.Key.Y)),
+                            LineHeightDip = line.Key.Height,
+                            Text = new string(line.Where(value => !(bool)Field(value, "Sentinel")!).Select(value => (char)Field(value, "Ch")!).ToArray()),
+                            SentinelCount = line.Count(value => (bool)Field(value, "Sentinel")!) }).ToArray() };
+            }).ToArray();
     }
     private static object Identity(Assembly assembly) => new { Path = assembly.Location,
         Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly.Location))).ToLowerInvariant(),
