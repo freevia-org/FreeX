@@ -12,13 +12,29 @@ public static class QuickAnalysisMenuPlacementPlanner
         GridRange selection,
         ViewportModel viewport,
         double rowHeaderWidth,
+        double columnHeaderHeight) =>
+        BuildAnchor(
+            selection,
+            viewport.RowMetrics,
+            viewport.ColMetrics,
+            rowHeaderWidth,
+            columnHeaderHeight);
+
+    public static QuickAnalysisMenuAnchor BuildAnchor(
+        GridRange selection,
+        IReadOnlyList<RowMetric> rowMetrics,
+        IReadOnlyList<ColMetric> colMetrics,
+        double rowHeaderWidth,
         double columnHeaderHeight)
     {
-        var row = FindLastVisibleRowInSelection(viewport.RowMetrics, selection.Start.Row, selection.End.Row);
-        var column = FindLastVisibleColumnInSelection(viewport.ColMetrics, selection.Start.Col, selection.End.Col);
+        ArgumentNullException.ThrowIfNull(rowMetrics);
+        ArgumentNullException.ThrowIfNull(colMetrics);
 
-        row ??= viewport.RowMetrics.Count == 0 ? null : viewport.RowMetrics[^1];
-        column ??= viewport.ColMetrics.Count == 0 ? null : viewport.ColMetrics[^1];
+        var row = FindLastVisibleRowInSelection(rowMetrics, selection.Start.Row, selection.End.Row);
+        var column = FindLastVisibleColumnInSelection(colMetrics, selection.Start.Col, selection.End.Col);
+
+        row ??= rowMetrics.Count == 0 ? null : rowMetrics[^1];
+        column ??= colMetrics.Count == 0 ? null : colMetrics[^1];
 
         if (row is null || column is null)
             return new QuickAnalysisMenuAnchor(rowHeaderWidth + MenuOffset, columnHeaderHeight + MenuOffset);

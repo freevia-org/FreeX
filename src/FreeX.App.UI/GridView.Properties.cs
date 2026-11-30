@@ -11,6 +11,9 @@ public partial class GridView
 {
     // Dependency properties
 
+    /// <summary>Raised after the selected range or visible viewport metrics change.</summary>
+    public event EventHandler? SelectionOrViewportChanged;
+
     public static readonly DependencyProperty SelectedObjectIdProperty =
         DependencyProperty.Register(nameof(SelectedObjectId), typeof(Guid), typeof(GridView),
             new FrameworkPropertyMetadata(
@@ -828,6 +831,7 @@ public partial class GridView
         grid.RefreshHyperlinkScreenTipAfterViewportChanged();
         grid.RefreshPinnedNoteBoxes();
         grid.NotifyViewportAutomationChanged();
+        grid.SelectionOrViewportChanged?.Invoke(grid, EventArgs.Empty);
     }
 
     private static void OnSelectionVisualPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -837,6 +841,7 @@ public partial class GridView
             grid.MarkSelectionVisualOnlyChange();
             grid.UpdateCommentPreviewForSelection();
             grid.NotifySelectionAutomationChanged();
+            grid.SelectionOrViewportChanged?.Invoke(grid, EventArgs.Empty);
         }
     }
 

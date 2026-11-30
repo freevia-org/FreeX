@@ -13,6 +13,7 @@ using FreeX.App.Services;
 using FreeX.Core.Model;
 
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
+using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
 
 namespace FreeX.App.Avalonia;
 
@@ -20,6 +21,57 @@ public sealed partial class MainWindow
 {
     private Flyout? _quickAnalysisFlyout;
     private readonly QuickAnalysisShellSession _quickAnalysisSession = new();
+
+    private void AddQuickAnalysisSelectionAffordance(
+        Canvas overlay,
+        ViewportModel viewport,
+        IReadOnlyList<RowMetric> rowMetrics,
+        IReadOnlyList<ColMetric> colMetrics,
+        bool showHeadings,
+        double zoomFactor)
+    {
+        var range = _session.SelectedRange;
+        if (!_quickAnalysisSession.PlanOpen(
+                _session.ActiveSheet,
+                range,
+                QuickAnalysisShellCapabilities.DialogBacked).CanOpen ||
+            range.Start.Sheet != _session.ActiveSheet.Id)
+        {
+            return;
+        }
+
+        const double size = 26;
+        var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
+            range,
+            rowMetrics,
+            colMetrics,
+            showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
+            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0);
+        var button = new Button
+        {
+            Width = size,
+            Height = size,
+            Padding = new Thickness(0),
+            Content = new TextBlock
+            {
+                Text = "⚡",
+                HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
+                VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            },
+            Background = Brushes.White,
+            BorderBrush = SelectionBorder,
+            BorderThickness = new Thickness(1),
+            Focusable = false,
+            ZIndex = 1000,
+        };
+        AutomationProperties.SetName(button, UiText.Get("TableLoc_QaDialogTitle"));
+        AutomationProperties.SetAutomationId(button, "QuickAnalysisSelectionButton");
+        ToolTip.SetTip(button, UiText.Get("TableLoc_QaDialogTitle"));
+        button.Click += (_, _) => RunGuarded(async () => await ShowQuickAnalysisDialogAsync());
+        Canvas.SetLeft(button, Math.Clamp(anchor.X, 0, Math.Max(0, overlay.Width - size)));
+        Canvas.SetTop(button, Math.Clamp(anchor.Y, 0, Math.Max(0, overlay.Height - size)));
+        overlay.Children.Add(button);
+    }
 
     /// <summary>
     /// Opens the Quick Analysis popup for the current multi-cell selection. The UI-free

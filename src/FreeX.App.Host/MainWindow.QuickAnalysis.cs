@@ -14,11 +14,81 @@ namespace FreeX.App.Host;
 public partial class MainWindow
 {
     private Popup? _quickAnalysisPopup;
+    private Popup? _quickAnalysisAffordancePopup;
     private readonly QuickAnalysisShellSession _quickAnalysisSession = new();
+
+    internal void UpdateQuickAnalysisAffordance()
+    {
+        CloseQuickAnalysisAffordance();
+        if (!IsLoaded || _quickAnalysisPopup is { IsOpen: true } || !SheetGrid.IsVisible ||
+            SheetGrid.SelectedRange is not { } range ||
+            SheetGrid.Viewport is not { } viewport)
+        {
+            return;
+        }
+
+        var openPlan = _quickAnalysisSession.PlanOpen(
+            _workbook.GetSheet(_currentSheetId),
+            range,
+            QuickAnalysisShellCapabilities.DialogBacked);
+        if (!openPlan.CanOpen)
+            return;
+
+        const double size = 26;
+        var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
+            range,
+            viewport,
+            SheetGrid.ActualRowHeaderWidth,
+            SheetGrid.EffectiveColHeaderHeight);
+        var popup = new Popup
+        {
+            PlacementTarget = SheetGrid,
+            Placement = PlacementMode.RelativePoint,
+            HorizontalOffset = Math.Clamp(anchor.X, 0, Math.Max(0, SheetGrid.ActualWidth - size)),
+            VerticalOffset = Math.Clamp(anchor.Y, 0, Math.Max(0, SheetGrid.ActualHeight - size)),
+            StaysOpen = true,
+            AllowsTransparency = true,
+            Child = new Button
+            {
+                Width = size,
+                Height = size,
+                Padding = new Thickness(0),
+                Content = "⚡",
+                ToolTip = UiText.Get("TableLoc_QaDialogTitle"),
+                Background = SystemColors.WindowBrush,
+                BorderBrush = SystemColors.ActiveBorderBrush,
+                BorderThickness = new Thickness(1),
+                Focusable = false,
+            },
+        };
+        if (popup.Child is Button button)
+        {
+            AutomationProperties.SetName(button, UiText.Get("TableLoc_QaDialogTitle"));
+            AutomationProperties.SetAutomationId(button, "QuickAnalysisSelectionButton");
+            button.Click += (_, _) =>
+            {
+                popup.IsOpen = false;
+                if (ReferenceEquals(_quickAnalysisAffordancePopup, popup))
+                    _quickAnalysisAffordancePopup = null;
+                ShowQuickAnalysisMenu();
+            };
+        }
+
+        _quickAnalysisAffordancePopup = popup;
+        popup.IsOpen = true;
+    }
+
+    private void CloseQuickAnalysisAffordance()
+    {
+        if (_quickAnalysisAffordancePopup is { IsOpen: true } popup)
+            popup.IsOpen = false;
+        _quickAnalysisAffordancePopup = null;
+    }
 
     internal void ShowQuickAnalysisMenu()
     {
         CloseQuickAnalysisMenu();
+        CloseQuickAnalysisAffordance();
         var sheet = _workbook.GetSheet(_currentSheetId);
         var openPlan = _quickAnalysisSession.PlanOpen(
             sheet,
@@ -138,6 +208,7 @@ public partial class MainWindow
             if (ReferenceEquals(_quickAnalysisPopup, popup))
                 _quickAnalysisPopup = null;
             ClearQuickAnalysisPreview();
+            UpdateQuickAnalysisAffordance();
         };
         popup.IsOpen = true;
     }
