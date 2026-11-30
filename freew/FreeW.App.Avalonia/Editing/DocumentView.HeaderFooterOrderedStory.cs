@@ -9,7 +9,9 @@ public sealed partial class DocumentView
     private static bool HfBlockOwnerIsLocked(HfTarget target, Paragraph paragraph) =>
         ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
         || target.SourceAddress?.Container.Path.Any(step =>
-            ContentControlInteractionPlanner.IsBlockContentControlLocked(step.Table.BlockContentControl)) == true;
+            ContentControlInteractionPlanner.IsBlockContentControlLocked(step.Table.BlockContentControl)
+            || ContentControlInteractionPlanner.IsContentControlLocked(step.Row.RowContentControl?.Properties)
+            || ContentControlInteractionPlanner.IsContentControlLocked(step.Cell.CellContentControl?.Properties)) == true;
 
     private HfTarget HfTargetAt(HfTarget target, int paragraphIndex)
     {

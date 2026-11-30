@@ -54,6 +54,13 @@ public static class ContentControlInteractionPlanner
         CultureInfo? culture = null) =>
         date.ToString(DateFormatOrDefault(dateFormat), culture ?? CultureInfo.CurrentCulture);
 
+    /// <summary>
+    /// Whether a control's authored content lock forbids changing its contents. A delete-only lock
+    /// keeps existing text editable, and a missing control adds no content lock.
+    /// </summary>
+    public static bool IsContentControlLocked(ContentControl? control) =>
+        control?.LockMode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
+
     public static bool CanEditExistingContentControl(
         Run run,
         RestrictEditingEnforcementPolicy protectionPolicy) =>
