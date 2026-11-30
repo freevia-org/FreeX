@@ -3517,6 +3517,8 @@ public sealed partial class DocumentView : Control
         var runNextX = 0.0;
         var runY = 0.0;
         var runLineHeight = 0.0;
+        var runBaselineDip = 0.0;
+        var glyphBaselines = new Dictionary<(char Character, RunFormatting Formatting), double>();
         var runText = new StringBuilder();
         RunFormatting? runFmt = null;
         LinkInfo? runLink = null;
@@ -3548,8 +3550,8 @@ public sealed partial class DocumentView : Control
             };
             var color = ParseColor(runFmt.ColorHex);
 
-            // Convert px -> pt and flip to PDF y-up. The glyph Y is the top of the line box; the text
-            // baseline sits roughly at top + fontSize, so the PDF baseline (y-up) is page bottom minus that.
+            // Render submits FormattedText at the placed line top. Use that text's measured baseline,
+            // including its selected fallback face, rather than treating the em size as an ascent.
             // runY is in page-space Y (discrete multi-page layout); invert to get within-page offset.
             var xPt = (runStartX - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
             // Offset within this page's page-space rectangle:
@@ -3562,7 +3564,7 @@ public sealed partial class DocumentView : Control
                 VerticalAlign.Subscript => Math.Max(1, runLineHeight) * SubYLowerFraction,
                 _ => 0,
             };
-            var baselineFromTopPt = (yWithinPagePx + drawOffsetDip) / PxPerPoint + fontSizePt;
+            var baselineFromTopPt = (yWithinPagePx + drawOffsetDip + runBaselineDip) / PxPerPoint;
             var yPt = pageHeightPt - baselineFromTopPt + runFmt.PositionPt;
 
             var decorationPlan = RunDecorationVisualPlanner.Build(runFmt, PxPerPoint);
@@ -3727,9 +3729,25 @@ public sealed partial class DocumentView : Control
                     Strikethrough = pdfFmt.Strikethrough || revisionDecision.IsDeletionDecorationApplied,
                 };
             }
+            // Keep list text paired with its separate marker emitter, and leave table/shaped text
+            // on their existing convention. This measured mapping covers top-level non-list body
+            // paragraphs only; the ordinary painter draws each displayed character independently.
+            var metricFormat = LayoutMetricFormatting(pdfFmt);
+            var glyphBaselineDip = FontSizePx(metricFormat);
+            if (g.EquationElement is null && g.Block >= 0 && g.Block < _doc.Blocks.Count
+                && _doc.Blocks[g.Block] is Paragraph paragraph
+                && paragraph.PreservedNumbering is null && ResolveParagraphFmt(paragraph).ListKind == ListKind.None)
+            {
+                // A fallback glyph can change the baseline inside one authored font/format run.
+                // A whole-string baseline would raise all characters to its tallest fallback face.
+                var baselineKey = (g.Ch, metricFormat);
+                if (!glyphBaselines.TryGetValue(baselineKey, out glyphBaselineDip))
+                    glyphBaselines[baselineKey] = glyphBaselineDip = Build(g.Ch.ToString(), metricFormat).Baseline;
+            }
             var sameRun = runFmt is not null
                 && runPageIndex == pageIndex
                 && Math.Abs(g.Y - runY) < 0.5
+                && Math.Abs(glyphBaselineDip - runBaselineDip) < 0.000001
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
                 && Nullable.Equals(g.Link, runLink)
                 // PdfText has no authored-advance payload. Tracked characters therefore retain
@@ -3748,6 +3766,7 @@ public sealed partial class DocumentView : Control
                 runEndX = g.X;
                 runY = g.Y;
                 runLineHeight = 0;
+                runBaselineDip = glyphBaselineDip;
                 runFmt = pdfFmt;
                 runLink = g.Link;
                 runPageIndex = pageIndex;
