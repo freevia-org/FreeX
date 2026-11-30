@@ -125,8 +125,13 @@ internal static partial class FooterPositioningRegression
     }
     private static Rect TableBounds(DocumentView view, int page)
     {
-        var bounds = Collection(view, "_headerFooterTableSurfaces").Where(item => (int)Value(item, "PageIndex")! == page)
-            .Select(item => (Rect)Value(item, "Bounds")!).ToArray();
+        // Select cell clips through footer item ownership. Surface records also contain headers;
+        // using all surfaces on a page would make the independent height oracle include them.
+        var clips = (System.Collections.IDictionary)Value(view, "_headerFooterTableClips")!;
+        var surface = Surface(view);
+        var bounds = FooterItems(view).Where(item => clips.Contains(item)
+                && surface.PageIndexFromPageSpaceY(Number(item, "Y")) == page)
+            .Select(item => (Rect)clips[item]!).ToArray();
         return new Rect(bounds.Min(rect => rect.Left), bounds.Min(rect => rect.Top),
             bounds.Max(rect => rect.Right) - bounds.Min(rect => rect.Left), bounds.Max(rect => rect.Bottom) - bounds.Min(rect => rect.Top));
     }
