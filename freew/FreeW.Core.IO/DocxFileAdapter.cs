@@ -16,26 +16,39 @@ public sealed class DocxFileAdapter : IDocumentFileAdapter, IPasswordProtectedDo
     private readonly DocxWriteOptions _writeOptions;
     private readonly bool _opensAsTemplate;
     private readonly bool _strictMode;
+    private readonly DocxReadOptions _readOptions;
 
     public string Extension { get; }
     public string FormatName { get; }
 
-    private DocxFileAdapter(string extension, string formatName, DocxWriteOptions writeOptions, bool opensAsTemplate, bool strictMode = false)
+    private DocxFileAdapter(string extension, string formatName, DocxWriteOptions writeOptions, bool opensAsTemplate, bool strictMode = false, HeaderFooterImportMode headerFooterMode = HeaderFooterImportMode.Legacy)
     {
         Extension = extension;
         FormatName = formatName;
         _writeOptions = writeOptions;
         _opensAsTemplate = opensAsTemplate;
         _strictMode = strictMode;
+        if (!Enum.IsDefined(headerFooterMode)) throw new ArgumentOutOfRangeException(nameof(headerFooterMode));
+        _readOptions = new DocxReadOptions(headerFooterMode);
     }
 
     /// <summary>The plain <c>.docx</c> Word Document (default).</summary>
-    public DocxFileAdapter() : this(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false) { }
+    public DocxFileAdapter() : this(HeaderFooterImportMode.Legacy) { }
 
-    public static DocxFileAdapter Docx() => new(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false);
-    public static DocxFileAdapter Docm() => new(".docm", "Word Macro-Enabled Document", DocxWriteOptions.Docm, opensAsTemplate: false);
-    public static DocxFileAdapter Dotx() => new(".dotx", "Word Template", DocxWriteOptions.Dotx, opensAsTemplate: true);
-    public static DocxFileAdapter Dotm() => new(".dotm", "Word Macro-Enabled Template", DocxWriteOptions.Dotm, opensAsTemplate: true);
+    public DocxFileAdapter(HeaderFooterImportMode headerFooterMode) : this(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false, headerFooterMode: headerFooterMode) { }
+
+    public static DocxFileAdapter Docx() => Docx(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Docx(HeaderFooterImportMode headerFooterMode) => new(".docx", "Word Document", DocxWriteOptions.Docx, opensAsTemplate: false, headerFooterMode: headerFooterMode);
+    public static DocxFileAdapter Docm() => Docm(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Docm(HeaderFooterImportMode headerFooterMode) => new(".docm", "Word Macro-Enabled Document", DocxWriteOptions.Docm, opensAsTemplate: false, headerFooterMode: headerFooterMode);
+    public static DocxFileAdapter Dotx() => Dotx(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Dotx(HeaderFooterImportMode headerFooterMode) => new(".dotx", "Word Template", DocxWriteOptions.Dotx, opensAsTemplate: true, headerFooterMode: headerFooterMode);
+    public static DocxFileAdapter Dotm() => Dotm(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Dotm(HeaderFooterImportMode headerFooterMode) => new(".dotm", "Word Macro-Enabled Template", DocxWriteOptions.Dotm, opensAsTemplate: true, headerFooterMode: headerFooterMode);
 
     /// <summary>
     /// ISO/IEC 29500 Strict Open XML Document adapter.  Load auto-detects whether the supplied stream
@@ -44,8 +57,10 @@ public sealed class DocxFileAdapter : IDocumentFileAdapter, IPasswordProtectedDo
     /// package first (via the existing <see cref="DocxWriter"/> engine) then rewriting all namespace
     /// URIs to their Strict equivalents.
     /// </summary>
-    public static DocxFileAdapter Strict() =>
-        new(".docx", "Strict Open XML Document", DocxWriteOptions.Docx, opensAsTemplate: false, strictMode: true);
+    public static DocxFileAdapter Strict() => Strict(HeaderFooterImportMode.Legacy);
+
+    public static DocxFileAdapter Strict(HeaderFooterImportMode headerFooterMode) =>
+        new(".docx", "Strict Open XML Document", DocxWriteOptions.Docx, opensAsTemplate: false, strictMode: true, headerFooterMode: headerFooterMode);
 
     public IReadOnlyList<FileFormatDescriptor> Formats =>
         [new FileFormatDescriptor(Extension, FormatName, CanOpen: true, CanSave: true, OpensAsTemplate: _opensAsTemplate)];
@@ -89,7 +104,7 @@ public sealed class DocxFileAdapter : IDocumentFileAdapter, IPasswordProtectedDo
 
         // The reader owns guarded Strict/Transitional detection for every Word-family adapter.
         // _strictMode selects the Save encoding only; normal Open must accept either namespace family.
-        return DocxReader.Read(stream);
+        return DocxReader.Read(stream, _readOptions);
     }
 
     private void SavePlain(TextDocument document, Stream stream)

@@ -86,6 +86,17 @@ public static partial class DocxWriter
     {
         ValidateOrderedHeaderFooterStories(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
+        if (PreservedHeaderFooterSources(document).Any())
+        {
+            // Opaque closures require the complete effective package policy to be validated. Buffer only
+            // this opt-in case so a late refusal cannot truncate an existing destination path.
+            using var buffer = new MemoryStream();
+            Write(document, buffer);
+            buffer.Position = 0;
+            using var destination = File.Create(path);
+            buffer.CopyTo(destination);
+            return;
+        }
         using var stream = File.Create(path);
         Write(document, stream);
     }
@@ -95,7 +106,7 @@ public static partial class DocxWriter
 
     public static void Write(TextDocument document, Stream stream, DocxWriteOptions options)
     {
-        ValidateOrderedHeaderFooterStories(document);
+        ValidateOrderedHeaderFooterStories(document, options);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
         // w:commentRangeStart/End or w:commentReference for a comment id that isn't (or is no longer)
@@ -318,6 +329,8 @@ public static partial class DocxWriter
         var hasExtendedProps = preservedParts.Any(p => p.PartName == OpcPackageProperties.ExtendedPropertiesPartName);
 
         var stylesDocument = BuildStyles(document, preservedNumbering);
+        var contentTypesDocument = BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, charts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType);
+        ValidatePreservedHeaderFooterPackagePlan(document, preservedParts, contentTypesDocument);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
         void WritePersonalInformationPart(string entryPath, XDocument content)
         {
@@ -337,7 +350,7 @@ public static partial class DocxWriter
             }
         }
 
-        WritePart(archive, "[Content_Types].xml", BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, charts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType));
+        WritePart(archive, "[Content_Types].xml", contentTypesDocument);
         WritePart(archive, "_rels/.rels", BuildPackageRels(hasCustomProps, hasExtendedProps, preservedParts));
         WritePersonalInformationPart(
             OpcPackageProperties.CorePropertiesZipEntry,
@@ -373,6 +386,7 @@ public static partial class DocxWriter
         // image media bytes go under word/media/.
         foreach (var part in headerFooterParts)
         {
+            if (part.IsPreservedSource) continue; // The frozen root and rels are emitted with Preserved.Parts.
             WritePersonalInformationPart("word/" + part.FileName,
                 BuildHeaderFooter(part.IsHeader ? W + "hdr" : W + "ftr", part, preservedNumbering, restartOverrides, validCommentIds));
             if (part.Images.Count > 0 || part.PreservedDrawings.Count > 0 || part.Hyperlinks.Count > 0)
@@ -781,7 +795,8 @@ public static partial class DocxWriter
         IReadOnlyList<PartLocalPreservedDrawingPart> PreservedDrawings,
         IReadOnlyDictionary<string, string> Hyperlinks,
         WatermarkOptions? Watermark,
-        ImagePart? WatermarkImage);
+        ImagePart? WatermarkImage,
+        bool IsPreservedSource = false);
 
     /// <summary>A story-part-local relationship for a preserved chart drawing.</summary>
     private sealed record PartLocalPreservedDrawingPart(
@@ -838,7 +853,25 @@ public static partial class DocxWriter
                 else
                     footerCount = Math.Max(footerCount, index);
 
+                if (content.OriginalSource is { } original)
+                {
+                    parts.Add(new HeaderFooterPart(section, type, isHeader, content,
+                        DocumentRelativeTarget(original.PartName),
+                        (isHeader ? "rIdHeader" : "rIdFooter") + index,
+                        [], [], new Dictionary<string, string>(), null, null, IsPreservedSource: true));
+                    return;
+                }
                 var fileName = (isHeader ? "header" : "footer") + index + ".xml";
+                while (usedPartNames.Contains(NormalizePartName("word/" + fileName))
+                    || usedPartNames.Contains(NormalizePartName("word/_rels/" + fileName + ".rels")))
+                {
+                    index++;
+                    fileName = (isHeader ? "header" : "footer") + index + ".xml";
+                }
+                usedPartNames.Add(NormalizePartName("word/" + fileName));
+                usedPartNames.Add(NormalizePartName("word/_rels/" + fileName + ".rels"));
+                if (isHeader) headerCount = Math.Max(headerCount, index);
+                else footerCount = Math.Max(footerCount, index);
                 var relationshipId = (isHeader ? "rIdHeader" : "rIdFooter") + index;
                 var images = CollectHeaderFooterImages(content, fileName, usedPartNames);
                 var preservedDrawings = CollectPartLocalPreservedDrawings(content.Paragraphs, document.Preserved.Parts);
@@ -887,13 +920,13 @@ public static partial class DocxWriter
             // A section whose own flag is off normally drops its even/first header/footer, with one exception:
             // when a LATER section turns the flag on and is linked to previous it inherits exactly that part,
             // so dropping it would silently blank the later section after a save/reopen (linkRequiredSlots).
-            if (page.DifferentOddEvenPages || hf.EvenHeader?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.EvenHeader!))
+            if (page.DifferentOddEvenPages || hf.EvenHeader?.HasOrderedBlocks == true || hf.EvenHeader?.OriginalSource is not null || linkRequiredSlots.Contains(hf.EvenHeader!))
                 AddPart(isHeader: true, HeaderFooterType.Even, hf.EvenHeader);
-            if (page.DifferentOddEvenPages || hf.EvenFooter?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.EvenFooter!))
+            if (page.DifferentOddEvenPages || hf.EvenFooter?.HasOrderedBlocks == true || hf.EvenFooter?.OriginalSource is not null || linkRequiredSlots.Contains(hf.EvenFooter!))
                 AddPart(isHeader: false, HeaderFooterType.Even, hf.EvenFooter);
-            if (page.DifferentFirstPage || hf.FirstHeader?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.FirstHeader!))
+            if (page.DifferentFirstPage || hf.FirstHeader?.HasOrderedBlocks == true || hf.FirstHeader?.OriginalSource is not null || linkRequiredSlots.Contains(hf.FirstHeader!))
                 AddPart(isHeader: true, HeaderFooterType.First, hf.FirstHeader);
-            if (page.DifferentFirstPage || hf.FirstFooter?.HasOrderedBlocks == true || linkRequiredSlots.Contains(hf.FirstFooter!))
+            if (page.DifferentFirstPage || hf.FirstFooter?.HasOrderedBlocks == true || hf.FirstFooter?.OriginalSource is not null || linkRequiredSlots.Contains(hf.FirstFooter!))
                 AddPart(isHeader: false, HeaderFooterType.First, hf.FirstFooter);
         }
 
@@ -1305,7 +1338,7 @@ public static partial class DocxWriter
                 : null,
             // One Override per emitted header/footer part (in collection order, which reproduces the legacy
             // header1, footer1, header2, footer2 ordering for single-section documents).
-            headerFooterParts.Select(part => new XElement(Ct + "Override",
+            headerFooterParts.Where(part => !part.IsPreservedSource).Select(part => new XElement(Ct + "Override",
                 new XAttribute("PartName", "/word/" + part.FileName),
                 new XAttribute("ContentType", part.IsHeader ? HeaderContentType : FooterContentType))),
             hasFootnotes

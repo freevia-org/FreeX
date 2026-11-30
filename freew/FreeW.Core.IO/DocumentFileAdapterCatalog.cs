@@ -12,13 +12,15 @@ public static class DocumentFileAdapterCatalog
     /// Standard editable/importable document formats shown by normal Open and Save flows. Lossy PDF text
     /// import is intentionally excluded from this list and exposed through <see cref="CreatePdfImportAdapters"/>.
     /// </summary>
-    public static IReadOnlyList<IDocumentFileAdapter> CreateDefaultAdapters() =>
+    public static IReadOnlyList<IDocumentFileAdapter> CreateDefaultAdapters() => CreateDefaultAdapters(HeaderFooterImportMode.Legacy);
+
+    public static IReadOnlyList<IDocumentFileAdapter> CreateDefaultAdapters(HeaderFooterImportMode headerFooterMode) =>
     [
-        DocxFileAdapter.Docx(),
-        DocxFileAdapter.Docm(),
-        DocxFileAdapter.Dotx(),
-        DocxFileAdapter.Dotm(),
-        DocxFileAdapter.Strict(),
+        DocxFileAdapter.Docx(headerFooterMode),
+        DocxFileAdapter.Docm(headerFooterMode),
+        DocxFileAdapter.Dotx(headerFooterMode),
+        DocxFileAdapter.Dotm(headerFooterMode),
+        DocxFileAdapter.Strict(headerFooterMode),
         new WordXmlFileAdapter(),
         Wordml2003FileAdapter.Wordml2003(),
         new RtfFileAdapter(),
