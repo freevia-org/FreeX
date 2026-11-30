@@ -821,7 +821,7 @@ public sealed partial class MainWindow : Window
             ImportPdfText: () => _file.ImportPdfText(),
             Save: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocument),
             SaveAs: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocumentAs),
-            SaveAsFormat: (extension, _) => _file.SaveAs(extension),
+            SaveAsFormat: (extension, filterIndex) => _file.SaveAs(extension, filterIndex),
             SaveCopy: () => _file.SaveCopy(),
             OpenContainingFolder: OpenContainingFolder,
             ExportPdf: ExportToPdf,

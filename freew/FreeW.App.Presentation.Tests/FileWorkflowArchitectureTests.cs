@@ -15,7 +15,8 @@ public sealed class FileWorkflowArchitectureTests
         source.Should().Contain("new DocumentFileExecutionCoordinator(persistence)");
         source.Should().Contain("_lifecycle.MarkSavedWithPath(");
         source.Should().Contain("_lifecycle.MarkDirtyWithPath(result.TargetPath)");
-        source.Should().Contain("_persistence.TryResolveSaveTarget(path, filterIndex, out var target)");
+        source.Should().Contain("_persistence.TryResolveSaveTarget(path, filterIndex, out target)");
+        source.Should().Contain("_persistence.TryResolveCurrentSaveTarget(path, _ports.GetDocument(), out var target)");
         source.Should().Contain("_persistence.ImportPdfText(path)");
         source.Should().NotContain("System.Windows");
         source.Should().NotContain("Avalonia");

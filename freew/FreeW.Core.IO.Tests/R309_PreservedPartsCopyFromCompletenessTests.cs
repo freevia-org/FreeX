@@ -28,6 +28,7 @@ public sealed class R309_PreservedPartsCopyFromCompletenessTests
                 new XElement("defaults", new XAttribute("id", "source-defaults")),
                 new XElement("run", new XAttribute("id", "source-run")),
                 new XElement("paragraph", new XAttribute("id", "source-paragraph"))),
+            SourceDocxConformance = OoxmlDocumentConformance.Strict,
             OriginalSettings = new XElement("settings", new XAttribute("id", "r309-settings")),
             OriginalNumbering = new XElement("numbering", new XAttribute("id", "r309-numbering")),
             OriginalCustomProperties = new XElement("custom", new XAttribute("id", "r309-custom")),
@@ -49,6 +50,7 @@ public sealed class R309_PreservedPartsCopyFromCompletenessTests
         copy.DocumentDefaults.Original.Should().NotBeSameAs(source.DocumentDefaults!.Original);
         copy.DocumentDefaults.RunProjection.Should().NotBeSameAs(source.DocumentDefaults.RunProjection);
         copy.DocumentDefaults.ParagraphProjection.Should().NotBeSameAs(source.DocumentDefaults.ParagraphProjection);
+        copy.SourceDocxConformance.Should().Be(OoxmlDocumentConformance.Strict);
         copy.OriginalSettings?.Attribute("id")!.Value.Should().Be("r309-settings");
         copy.OriginalNumbering?.Attribute("id")!.Value.Should().Be("r309-numbering");
         copy.OriginalCustomProperties?.Attribute("id")!.Value.Should().Be("r309-custom");
@@ -91,6 +93,7 @@ public sealed class R309_PreservedPartsCopyFromCompletenessTests
         [
             nameof(PreservedParts.OriginalCoreProperties),
             nameof(PreservedParts.DocumentDefaults),
+            nameof(PreservedParts.SourceDocxConformance),
             nameof(PreservedParts.OriginalSettings),
             nameof(PreservedParts.OriginalNumbering),
             nameof(PreservedParts.OriginalCustomProperties),

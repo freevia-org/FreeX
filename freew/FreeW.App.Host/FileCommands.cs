@@ -328,6 +328,9 @@ internal sealed class FileCommands
             ? SaveAsSuggested(suggestedFileName: null, preferredExtension: null)
             : _fileCommands.SaveAsFormatAsync(preferredExtension).GetAwaiter().GetResult();
 
+    public bool SaveAs(string preferredExtension, int preferredFilterIndex) =>
+        _fileCommands.SaveAsFormatAsync(preferredExtension, preferredFilterIndex).GetAwaiter().GetResult();
+
     public bool SaveAsSuggested(string? suggestedFileName, string? preferredExtension) =>
         _fileCommands
             .SaveAsAsync(suggestedFileName, preferredExtension)
