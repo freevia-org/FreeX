@@ -29,7 +29,6 @@ public sealed class ImportedBodyLineSpacingPolicyTests
             var originalText = paragraph.PlainText;
             var view = new DocumentView();
             view.LoadDocument(document); Layout(view);
-            view.BodyLineSpacingProfile.Should().Be(BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault);
             var ys = view.GetPlacedForBlock(2).Select(glyph => glyph.Y).Distinct().Order().Take(3).ToArray();
             ys.Should().HaveCount(3);
             var natural = new FormattedText("Ag", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
@@ -71,13 +70,20 @@ public sealed class ImportedBodyLineSpacingPolicyTests
         (await HeadlessUiThread.Run(() =>
         {
             var native = TextDocument.CreateEmpty();
+            native.Blocks.Clear(); native.Blocks.Add(new Paragraph("native\nnative"));
             native.Preserved.DocumentDefaults.Should().BeNull();
+            var existing = new DocumentView { BodyLineSpacingProfile = BodyApplicationLineSpacingProfile.ExistingBehavior };
+            existing.LoadDocument(native); Layout(existing);
+            var baseline = existing.GetPlacedForBlock(0).ToArray();
             var view = new DocumentView(); view.LoadDocument(native); Layout(view);
-            view.BodyLineSpacingProfile.Should().Be(BodyApplicationLineSpacingProfile.ExistingBehavior);
+            view.GetPlacedForBlock(0).Should().Equal(baseline);
             view.LoadDocument(Read("absent")); Layout(view);
-            view.BodyLineSpacingProfile.Should().Be(BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault);
+            var ys = view.GetPlacedForBlock(2).Select(glyph => glyph.Y).Distinct().Order().Take(2).ToArray();
+            var natural = new FormattedText("Ag", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface("Calibri"), 12 * 4d / 3, Brushes.Black).Height;
+            (ys[1] - ys[0]).Should().BeApproximately(natural * 278d / 240, 0.01);
             view.LoadDocument(native); Layout(view);
-            view.BodyLineSpacingProfile.Should().Be(BodyApplicationLineSpacingProfile.ExistingBehavior);
+            view.GetPlacedForBlock(0).Should().Equal(baseline);
         })).Should().BeTrue();
     }
 
@@ -101,7 +107,6 @@ public sealed class ImportedBodyLineSpacingPolicyTests
             reopened.UseWordApplicationDefaultLineSpacing.Should().BeTrue();
             ((Paragraph)reopened.Blocks[2]).Formatting.LineSpacingIsSet.Should().BeFalse();
             view.LoadDocument(reopened); Layout(view);
-            view.BodyLineSpacingProfile.Should().Be(BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault);
             view.GetPlacedForBlock(2).Select(glyph => glyph.Y).Distinct().Order().Take(3).Should().Equal(before);
         })).Should().BeTrue();
     }
