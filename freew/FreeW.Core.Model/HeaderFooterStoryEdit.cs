@@ -125,7 +125,8 @@ public sealed partial class HeaderFooter
                         if (cell.CellContentControl is { } cellControl) yield return (cellControl, $"{item.Path}/cellContentControl");
                         Push(cell.NestedTables, $"{item.Path}/nestedTables"); Push(cell.Paragraphs, $"{item.Path}/paragraphs"); break;
                     case Paragraph paragraph:
-                        Push(paragraph.Runs.Where(run => run.Shape is not null).SelectMany(run => run.Shape!.TextParagraphs), $"{item.Path}/shapeParagraphs"); break;
+                        Push(paragraph.Runs.SelectMany(DocumentStories.TextShapes)
+                            .SelectMany(shape => shape.Shape.TextParagraphs), $"{item.Path}/shapeParagraphs"); break;
                 }
             }
             void Push(IEnumerable<object> nodes, string prefix)

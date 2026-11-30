@@ -234,9 +234,16 @@ public static class FindReplaceStoryPlanner
     // Ordered paragraph/table/row/cell locks belong to their source owners, not the run being replaced.
     // Check the current canonical owner before either text or haystack planning. Find still sees
     // locked text. The command also binds ordered header/footer ownership for delayed Apply/Undo.
-    // Text-box host ancestry is separate.
+    // Text-box edits use the same canonical host ancestry and their anchor/paragraph content locks.
     private static bool CanReplaceInOrderedStructuralOwner(TextDocument document, StoryParagraph story)
     {
+        if (story.Kind == DocumentStoryKind.TextBox)
+        {
+            if (DocumentStories.GetOrderedHeaderFooterTextBoxHost(story) is not { } host) return true;
+            return CanReplaceInOrderedStructuralOwner(document, host.Story)
+                && !ContentControlInteractionPlanner.IsContentControlLocked(host.AnchorRun.Control)
+                && !ContentControlInteractionPlanner.IsBlockContentControlLocked(story.Paragraph.BlockContentControl);
+        }
         if (story.Kind != DocumentStoryKind.HeaderFooter) return true;
         var sections = document.Sections;
         if (story.StoryNumber <= 0 || story.StoryNumber > sections.Count) return false;

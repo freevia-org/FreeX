@@ -1,8 +1,8 @@
 namespace FreeW.Core.Model;
 
 /// <summary>
-/// An immutable source owner for an ordered header/footer paragraph. It follows the same paragraph
-/// through sibling reordering, while replacement slots, wrappers and table groups are different owners.
+/// An immutable source owner for an ordered header/footer paragraph or a text box anchored there.
+/// Sibling indices can change; replacement slots, wrappers, groups and frame hosts are distinct owners.
 /// </summary>
 public sealed class OrderedStoryParagraphOwner
 {
@@ -11,17 +11,36 @@ public sealed class OrderedStoryParagraphOwner
     private readonly StoryHeaderFooterSlot _slot;
     private readonly HeaderFooter _region;
     private readonly HeaderFooterParagraphAddress _source;
+    private readonly Paragraph _target;
+    private readonly TextBoxStorySource? _box;
+    private readonly ContentControl? _hostControl;
+    private readonly BlockContentControl? _targetControl;
+    private readonly BlockCustomXml? _targetCustomXml;
 
     private OrderedStoryParagraphOwner(TextDocument document, SectionHeadersFooters store,
-        StoryHeaderFooterSlot slot, HeaderFooter region, HeaderFooterParagraphAddress source)
-    { _document = document; _store = store; _slot = slot; _region = region; _source = source; }
+        StoryHeaderFooterSlot slot, HeaderFooter region, HeaderFooterParagraphAddress source, StoryParagraph target)
+    {
+        _document = document; _store = store; _slot = slot; _region = region; _source = source;
+        _target = target.Paragraph; _box = target.TextBoxSource;
+        _hostControl = _box?.HostRun.Control;
+        _targetControl = _target.BlockContentControl; _targetCustomXml = _target.BlockCustomXml;
+    }
 
-    /// <summary>Captures an ordered header/footer owner; other story kinds retain their existing route.</summary>
+    /// <summary>Captures canonical header/footer provenance; unrelated stories keep their existing route.</summary>
     public static OrderedStoryParagraphOwner? Capture(TextDocument document, StoryParagraphAddress address)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var story = DocumentStories.Resolve(document, address);
-        if (story is not { Kind: DocumentStoryKind.HeaderFooter }) return null;
+        var target = DocumentStories.Resolve(document, address);
+        if (target is null) return null;
+        var story = target;
+        if (target.Kind == DocumentStoryKind.TextBox)
+        {
+            // A shared body drawing must not disguise a canonical header's payload as body-owned.
+            HeaderFooter.ValidateOrderedDocumentOwnership(document);
+            if (DocumentStories.GetOrderedHeaderFooterTextBoxHost(target) is not { } host) return null;
+            story = host.Story;
+        }
+        if (story.Kind != DocumentStoryKind.HeaderFooter) return null;
         var sections = document.Sections;
         if (story.StoryNumber <= 0 || story.StoryNumber > sections.Count) return null;
         var store = sections[story.StoryNumber - 1].HeadersFooters;
@@ -29,7 +48,7 @@ public sealed class OrderedStoryParagraphOwner
         if (region is not { HasOrderedBlocks: true }) return null;
         var index = region.Paragraphs.FindIndex(paragraph => ReferenceEquals(paragraph, story.Paragraph));
         if (index < 0) throw Stale();
-        return new(document, store, story.Slot, region, region.ResolveParagraph(index));
+        return new(document, store, story.Slot, region, region.ResolveParagraph(index), target);
     }
 
     /// <summary>Resolves the original source and current walk address, refusing a different owner.</summary>
@@ -38,13 +57,23 @@ public sealed class OrderedStoryParagraphOwner
         ArgumentNullException.ThrowIfNull(current);
         if (!ReferenceEquals(current, _document)
             || !current.Sections.Any(section => ReferenceEquals(section.HeadersFooters, _store))
-            || !ReferenceEquals(Slot(_store, _slot), _region))
-            throw Stale();
+            || !ReferenceEquals(Slot(_store, _slot), _region)) throw Stale();
         HeaderFooter.ValidateOrderedDocumentOwnership(current);
         if (!_region.TryGetFlatIndex(_source, out _)) throw Stale();
-        return DocumentStories.Enumerate(current).FirstOrDefault(story =>
-            story.Kind == DocumentStoryKind.HeaderFooter && ReferenceEquals(story.Paragraph, _source.Paragraph))
-            ?? throw Stale();
+        var kind = _box is null ? DocumentStoryKind.HeaderFooter : DocumentStoryKind.TextBox;
+        var story = DocumentStories.Enumerate(current).FirstOrDefault(candidate =>
+            candidate.Kind == kind && ReferenceEquals(candidate.Paragraph, _target)) ?? throw Stale();
+        if (_box is not null)
+        {
+            var box = story.TextBoxSource;
+            if (box is null || !ReferenceEquals(box.HostParagraph, _box.HostParagraph)
+                || !ReferenceEquals(box.HostRun, _box.HostRun) || !ReferenceEquals(box.Shape, _box.Shape)
+                || !box.GroupPath.SequenceEqual(_box.GroupPath)
+                || !ReferenceEquals(box.HostRun.Control, _hostControl)
+                || !ReferenceEquals(_target.BlockContentControl, _targetControl)
+                || !ReferenceEquals(_target.BlockCustomXml, _targetCustomXml)) throw Stale();
+        }
+        return story;
     }
 
     private static HeaderFooter? Slot(SectionHeadersFooters store, StoryHeaderFooterSlot slot) => slot switch
@@ -57,7 +86,6 @@ public sealed class OrderedStoryParagraphOwner
         StoryHeaderFooterSlot.EvenFooter => store.EvenFooter,
         _ => null,
     };
-
     private static HeaderFooterIntegrityException Stale() =>
         new("StaleStoryCommandOwner", "The ordered header/footer source's original paragraph owner changed.");
 }
