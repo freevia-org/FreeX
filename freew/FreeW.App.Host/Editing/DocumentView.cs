@@ -7989,7 +7989,9 @@ public sealed partial class DocumentView : RichTextBox
         FrameworkElement element;
         if (plan.CustomGeometry is { } cg && cg.Segments.Count > 0)
         {
-            var geo = CustomShapePathWpfAdapter.Build(cg, 0, 0, widthPx, heightPx);
+            var geo = global::Free.Shared.Drawing.Wpf.WpfShapeGeometryAdapter.ToGeometry(
+                CustomShapePathPlanner.BuildShapeGeometry(cg, new CustomShapePathBounds(0, 0, widthPx, heightPx)),
+                FillRule.EvenOdd);
             if (BuildDoubleCompoundStrokeGeometry(geo, plan.Outline, strokeThickness) is { } compoundGeometry
                 && plan.Fill.Kind == DrawingObjectFillKind.None)
             {

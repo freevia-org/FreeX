@@ -13654,7 +13654,12 @@ public sealed partial class DocumentView : Control
             if (sd.CustomGeo is { } cg && cg.Segments.Count > 0)
             {
                 // Freeform custom geometry: build a StreamGeometry from the 21600×21600 grid segments.
-                var geo = CustomShapePathAvaloniaAdapter.Build(cg, rect, sd.FillBrush is not null);
+                var geo = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                    CustomShapePathPlanner.BuildShapeGeometry(
+                        cg,
+                        new CustomShapePathBounds(rect.X, rect.Y, rect.Width, rect.Height),
+                        filled: sd.FillBrush is not null),
+                    global::Avalonia.Media.FillRule.EvenOdd) ?? new StreamGeometry();
                 context.DrawGeometry(sd.FillBrush, sd.OutlinePen, geo);
             }
             else
@@ -13799,7 +13804,10 @@ public sealed partial class DocumentView : Control
     {
         if (sd.CustomGeo is { } cg && cg.Segments.Count > 0)
         {
-            var geo = CustomShapePathAvaloniaAdapter.Build(cg, rect, isFilled: true);
+            var geo = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                CustomShapePathPlanner.BuildShapeGeometry(
+                    cg, new CustomShapePathBounds(rect.X, rect.Y, rect.Width, rect.Height)),
+                global::Avalonia.Media.FillRule.EvenOdd) ?? new StreamGeometry();
 
             context.DrawGeometry(brush, null, geo);
             return;

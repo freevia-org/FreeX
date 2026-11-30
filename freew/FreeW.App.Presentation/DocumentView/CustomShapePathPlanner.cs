@@ -34,6 +34,42 @@ public readonly record struct CustomShapePathBounds(
 /// </summary>
 public static class CustomShapePathPlanner
 {
+    /// <summary>
+    /// Projects the planned figures into the portable <see cref="Free.Shared.Drawing.ShapeGeometry"/>
+    /// the shared WPF/Avalonia shape adapters consume. Authored free-form paths keep the adapters'
+    /// default even-odd fill rule, which is what same-direction hole subpaths rely on.
+    /// </summary>
+    public static Free.Shared.Drawing.ShapeGeometry BuildShapeGeometry(
+        CustomGeometry? geometry,
+        CustomShapePathBounds bounds,
+        bool filled = true)
+    {
+        static Free.Shared.Drawing.LayoutPoint ToLayout(CustomShapePathPoint point) => new(point.X, point.Y);
+
+        var contours = new List<Free.Shared.Drawing.ShapeContour>();
+        foreach (var figure in Build(geometry, bounds))
+        {
+            var segments = new List<Free.Shared.Drawing.ShapeSegment>(figure.Commands.Count);
+            foreach (var command in figure.Commands)
+            {
+                if (command.Kind == CustomShapePathCommandKind.LineTo)
+                {
+                    segments.Add(Free.Shared.Drawing.ShapeSegment.LineTo(ToLayout(command.Point)));
+                }
+                else if (command.ControlPoint1 is { } control1 && command.ControlPoint2 is { } control2)
+                {
+                    segments.Add(Free.Shared.Drawing.ShapeSegment.BezierTo(
+                        ToLayout(control1), ToLayout(control2), ToLayout(command.Point)));
+                }
+            }
+
+            contours.Add(new Free.Shared.Drawing.ShapeContour(
+                ToLayout(figure.Start), segments, figure.IsClosed, filled));
+        }
+
+        return new Free.Shared.Drawing.ShapeGeometry(contours);
+    }
+
     public static IReadOnlyList<CustomShapePathFigure> Build(
         CustomGeometry? geometry,
         CustomShapePathBounds bounds)
