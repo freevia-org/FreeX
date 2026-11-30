@@ -1054,6 +1054,17 @@ public sealed partial class MainWindow
                 true,
                 "DispatchWorksheetContextMenuCommand"));
         }
+
+        // This action appears only when the row-selection menu is built with usable external text
+        // on the clipboard, so it cannot be emitted by the default planner inventory state.
+        rows.Add(new ContextMenuValidationDescriptor(
+            $"{WorksheetContextFamily}:KeepTextOnly:context-menu.worksheet.target.row-selection:{WorksheetContextMenuAction.KeepTextOnly}",
+            WorksheetContextFamily,
+            "context-menu.worksheet.target.row-selection",
+            WorksheetContextMenuAction.KeepTextOnly.ToString(),
+            "Keep Text Only",
+            true,
+            "DispatchWorksheetContextMenuCommand"));
     }
 
     private static string WorksheetContextVariantId(WorksheetContextMenuTargetKind target, string stateName)

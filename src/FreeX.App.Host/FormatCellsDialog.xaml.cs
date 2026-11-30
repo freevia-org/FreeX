@@ -304,7 +304,7 @@ public partial class FormatCellsDialog : Window
         });
         var sample = new TextBlock
         {
-            Text = "Text",
+            Text = UiText.Get("ConditionalFormat_TextLabel"),
             FontSize = 9,
             Foreground = SystemColors.WindowTextBrush,
         };

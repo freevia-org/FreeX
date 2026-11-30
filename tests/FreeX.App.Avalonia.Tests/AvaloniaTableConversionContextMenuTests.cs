@@ -200,7 +200,7 @@ public sealed class AvaloniaTableConversionContextMenuTests
 
     private static ContextMenu BuildCellMenu(MainWindow window, CellAddress? clicked = null) =>
         (ContextMenu)typeof(MainWindow).GetMethod("BuildWorksheetCellContextMenuFor",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [clicked])!;
+            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [clicked, false])!;
 
     private static IEnumerable<MenuItem> MenuItems(IEnumerable<object?> items)
     {

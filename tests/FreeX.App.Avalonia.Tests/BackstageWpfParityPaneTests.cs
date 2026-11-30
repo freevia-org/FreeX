@@ -105,7 +105,7 @@ public sealed class BackstageWpfParityPaneTests
                 .GetValue(window)!;
             overlay.CurrentEntryId.Should().Be("freex.backstage.pane.open");
             FindById<Button>(content, "BackstageOpenBrowseButton");
-            FindById<TextBlock>(content, "BackstageOpenRecentLocation");
+            FindById<StackPanel>(content, "BackstageOpenRecentLocation");
 
             var routing = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ApplicationCommandRouting.cs"));
             var keyboardRouteStart = routing.IndexOf(
@@ -147,7 +147,7 @@ public sealed class BackstageWpfParityPaneTests
                     .GetValue(window)!;
                 overlay.CurrentEntryId.Should().Be("freex.backstage.pane.open");
                 FindById<Button>(overlay.CurrentPaneContent!, "BackstageOpenBrowseButton");
-                FindById<TextBlock>(overlay.CurrentPaneContent!, "BackstageOpenRecentLocation");
+                FindById<StackPanel>(overlay.CurrentPaneContent!, "BackstageOpenRecentLocation");
                 window.Session.Workbook.Sheets.Select(sheet => sheet.Id).Should().Equal(sheetIds);
                 window.Session.ActiveCell.Should().Be(activeCell);
 

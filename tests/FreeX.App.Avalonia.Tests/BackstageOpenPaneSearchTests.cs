@@ -29,7 +29,9 @@ public sealed class BackstageOpenPaneSearchTests
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Host", "MainWindow.BackstageFrame.cs"));
 
         source.Should().Contain("BackstageOpenSearchBox");
-        source.Should().Contain("UiText.Get(plan.SearchAutomationNameKey)");
+        source.Should().Contain("UiText.Get(_backstageOpenTab == FreeXBackstageOpenTabId.Folders");
+        source.Should().Contain("plan.FolderSearchAutomationNameKey");
+        source.Should().Contain("plan.SearchAutomationNameKey");
         source.Should().Contain("_backstageOpenRecentFilter = filter;");
         source.Should().Contain("BackstageRecentFileListPlanner.Build(");
         source.Should().Contain("FreeXBackstageOpenPanePlanner.ResolveEmptyStateKey(");

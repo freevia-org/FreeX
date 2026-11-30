@@ -17946,7 +17946,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         });
         var dialSample = new TextBlock
         {
-            Text = "Text",
+            Text = UiText.Get("ConditionalFormat_TextLabel"),
             FontSize = 9,
             Foreground = Brushes.Black,
         };

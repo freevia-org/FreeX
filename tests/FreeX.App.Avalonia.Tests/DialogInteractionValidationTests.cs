@@ -140,7 +140,7 @@ public sealed class DialogInteractionValidationTests
                         // The dialog exposes FindReplaceReplaceWithChooseFormatFromCellButton; there is
                         // no "...Replacement..." id, so this lookup could never match.
                         AutomationProperties.GetAutomationId(button) == "FindReplaceReplaceWithChooseFormatFromCellButton")
-                    .IsVisible.Should().BeFalse("the compact WPF Replace surface hides the format buttons until Options is expanded");
+                    .IsVisible.Should().BeTrue("switching to Replace mode expands Options in both WPF and Avalonia");
                 findReplace.Close();
 
                 await owner.ShowWatchWindowDialogForTestAsync();

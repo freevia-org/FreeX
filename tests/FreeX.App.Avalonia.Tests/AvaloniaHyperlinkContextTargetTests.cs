@@ -461,7 +461,7 @@ public sealed class AvaloniaHyperlinkContextTargetTests
     private static async Task ClickMenu(MainWindow window, string action, CellAddress clicked)
     {
         var menu = (ContextMenu)typeof(MainWindow).GetMethod("BuildWorksheetCellContextMenuFor", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(window, [clicked])!;
+            .Invoke(window, [clicked, false])!;
         try
         {
             menu.Open(window.SheetGridHostForTest);

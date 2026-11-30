@@ -196,7 +196,7 @@ public sealed class AvaloniaReviewContextTargetTests
         // then protect the sheet to verify execution also enforces the current permissions.
         if (deleting)
         {
-            var menu = (ContextMenu)Invoke(window, "BuildWorksheetCellContextMenuFor", clicked)!;
+            var menu = (ContextMenu)Invoke(window, "BuildWorksheetCellContextMenuFor", clicked, false)!;
             try
             {
                 menu.Open(window.SheetGridHostForTest);
@@ -340,7 +340,7 @@ public sealed class AvaloniaReviewContextTargetTests
         .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, args);
     private static async Task ClickMenu(MainWindow window, string action, CellAddress clicked)
     {
-        var menu = (ContextMenu)Invoke(window, "BuildWorksheetCellContextMenuFor", clicked)!;
+        var menu = (ContextMenu)Invoke(window, "BuildWorksheetCellContextMenuFor", clicked, false)!;
         try
         {
             menu.Open(window.SheetGridHostForTest);

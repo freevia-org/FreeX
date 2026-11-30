@@ -388,7 +388,7 @@ public sealed class AvaloniaLegacyShortcutSequenceTests
     }
 
     [Fact]
-    public async Task BackstageSaveAsKeytipFocusesRailActionAndAccountKeytipInvokesCommand()
+    public async Task BackstageSaveAsKeytipOpensPaneAndAccountKeytipInvokesCommand()
     {
         await Run(async (window, _) =>
         {
@@ -397,18 +397,18 @@ public sealed class AvaloniaLegacyShortcutSequenceTests
             window.BackstageCommandActivationOverrideForTest = activated.Add;
 
             await PressHandled(window, Key.F, KeyModifiers.Alt);
-            var saveAsButton = window.BackstageCommandButtonForTest(FreeXBackstageCommandId.SaveAs);
+            var saveAsButton = window.BackstagePaneButtonForTest(FreeXBackstagePaneId.SaveAs);
             saveAsButton.Should().NotBeNull();
             saveAsButton!.IsVisible.Should().BeTrue();
             window.UpdateLayout();
 
             await PressHandled(window, Key.A);
 
-            // WPF e3949d9fff: the Save As key tip focuses the rail action without launching the
-            // picker and keeps the Backstage open; Enter then runs it.
+            // Save As is a Backstage pane in the current navigation plan, so its legacy A key tip
+            // selects the pane instead of invoking the removed command entry or opening a picker.
             activated.Should().BeEmpty();
             window.IsBackstageOverlayVisibleForTest.Should().BeTrue();
-            saveAsButton.IsFocused.Should().BeTrue();
+            window.ActiveBackstagePaneForTest.Should().Be(FreeXBackstagePaneId.SaveAs);
             window.RibbonKeyTipInputForTest.Should().BeEmpty();
 
             window.HideBackstageOverlayForTest();
