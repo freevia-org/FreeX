@@ -15007,36 +15007,41 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Grid.SetRow(optionsContent, 1);
         optionsExpander.Children.Add(optionsHeader);
         optionsExpander.Children.Add(optionsContent);
-        var collapsedFieldHeights = new Dictionary<TextBox, (double Height, double MinHeight, double MaxHeight)>();
-        optionsHeader.Click += (_, _) =>
+        var collapsedFieldHeights = new Dictionary<TextBox, (double Height, double MinHeight, double MaxHeight)>
         {
-            optionsContent.IsVisible = !optionsContent.IsVisible;
-            formatSurfaceVisible = optionsContent.IsVisible;
+            [findBox] = (findBox.Height, findBox.MinHeight, findBox.MaxHeight),
+            [replaceFindBox] = (replaceFindBox.Height, replaceFindBox.MinHeight, replaceFindBox.MaxHeight),
+            [replaceWithBox] = (replaceWithBox.Height, replaceWithBox.MinHeight, replaceWithBox.MaxHeight),
+        };
+        void SetOptionsExpanded(bool expanded)
+        {
+            optionsContent.IsVisible = expanded;
+            formatSurfaceVisible = expanded;
             RefreshFormatSurfaceVisibility();
             foreach (var box in new[] { findBox, replaceFindBox, replaceWithBox })
             {
                 // WPF: the 26px field row (textbox stretched beside the 26px buttons) only while they show.
-                if (!collapsedFieldHeights.ContainsKey(box))
-                    collapsedFieldHeights[box] = (box.Height, box.MinHeight, box.MaxHeight);
                 var (height, minHeight, maxHeight) = collapsedFieldHeights[box];
                 box.Height = formatSurfaceVisible ? 26 : height;
                 box.MinHeight = formatSurfaceVisible ? 26 : minHeight;
                 box.MaxHeight = formatSurfaceVisible ? 26 : maxHeight;
             }
-            optionsHeaderText.Text = optionsContent.IsVisible
+            optionsHeaderText.Text = expanded
                 ? Fr(FindReplaceDialogText.OptionsExpanded)
                 : Fr(FindReplaceDialogText.Options);
             AutomationProperties.SetName(optionsHeader, optionsHeaderText.Text);
             optionsGlyph.Child = new TextBlock
             {
-                Text = optionsContent.IsVisible ? "⌃" : "⌄",
+                Text = expanded ? "⌃" : "⌄",
                 FontSize = 12,
                 Foreground = Brushes.Black,
                 HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                Margin = new Thickness(0, optionsContent.IsVisible ? 2 : -2, 0, 0),
+                Margin = new Thickness(0, expanded ? 2 : -2, 0, 0),
             };
-        };
+        }
+        optionsHeader.Click += (_, _) => SetOptionsExpanded(!optionsContent.IsVisible);
+        SetOptionsExpanded(replaceMode);
 
         // WPF compact host (3d5eb06c4a): <Grid Margin="10"> inside a size-to-content window, so the
         // right/bottom frame share no longer applies.
@@ -15078,6 +15083,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _switchFindReplaceMode = requestedReplaceMode =>
         {
             tabs.SelectedIndex = requestedReplaceMode ? 1 : 0;
+            SetOptionsExpanded(requestedReplaceMode);
             Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Input);
         };
         ShowOwnedModelessWindow(

@@ -71,6 +71,7 @@ public sealed partial class FindReplaceDialog : Window
         {
             FindReplaceTabs.SelectedItem = ReplaceTab;
         }
+        OptionsExpander.IsExpanded = FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode);
         UpdateReplaceButtonVisibility();
         Loaded += (_, _) => FocusInitialKeyboardTarget();
         Loaded += (_, _) => CaptureSelectionScopeAtOpen();
@@ -107,6 +108,7 @@ public sealed partial class FindReplaceDialog : Window
         var target = FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode) ? ReplaceTab : FindTab;
         if (!ReferenceEquals(FindReplaceTabs.SelectedItem, target))
             FindReplaceTabs.SelectedItem = target;
+        OptionsExpander.IsExpanded = FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode);
         FocusSearchBox();
     }
 
