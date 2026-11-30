@@ -169,4 +169,50 @@ public sealed class R127_PdfExplicitCellBorderTests
             line.Color.R == 0 && line.Color.G == 0 && line.Color.B == 200 && line.X1 < line.X2 && line.Y1 < line.Y2,
             "diagonal-up runs from bottom-left to top-right in PDF y-up coordinates");
     }
+
+    [Fact]
+    public void BuildWithPageSetup_MergedDiagonalBorders_SpanTheMergedRectangleOnce()
+    {
+        var workbook = new Workbook("MergedDiagonalBorders");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintGridlines = false;
+        var diagonalDown = new CellBorder(BorderStyle.Thin, new CellColor(200, 0, 0));
+        var diagonalUp = new CellBorder(BorderStyle.Thin, new CellColor(0, 0, 200));
+        var styleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderDiagonalDown = diagonalDown,
+            BorderDiagonalUp = diagonalUp,
+        });
+        var start = new CellAddress(sheet.Id, 1, 1);
+        var end = new CellAddress(sheet.Id, 2, 2);
+        sheet.PrintArea = new GridRange(start, end);
+        foreach (var row in new uint[] { 1, 2 })
+        foreach (var column in new uint[] { 1, 2 })
+        {
+            var cell = Cell.FromValue(new TextValue("merged"));
+            cell.StyleId = styleId;
+            sheet.SetCell(new CellAddress(sheet.Id, row, column), cell);
+        }
+        sheet.AddMergedRegion(new GridRange(start, end));
+
+        var intent = new WorkbookExportPrintIntent(
+            WorkbookExportPrintScope.ActiveSheet,
+            WorkbookExportPrintOutputKind.Pdf,
+            ActiveSheetIndex: 0);
+        var exportPlan = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook, intent);
+        var pdfPlan = PortablePdfExportPlanner.CreatePlan(exportPlan);
+        var doc = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, pdfPlan);
+        var lines = doc.Pages[0].Ops.OfType<PdfLine>().ToList();
+        var down = lines.Should().ContainSingle(line => line.Color.R == 200 && line.Color.G == 0 && line.Color.B == 0)
+            .Subject;
+        var up = lines.Should().ContainSingle(line => line.Color.R == 0 && line.Color.G == 0 && line.Color.B == 200)
+            .Subject;
+
+        Math.Abs(down.X2 - down.X1).Should().BeGreaterThan(80,
+            "the down diagonal should cross both default-width columns, not only the anchor cell");
+        Math.Abs(down.Y2 - down.Y1).Should().BeGreaterThan(25,
+            "the down diagonal should cross both default-height rows");
+        Math.Abs(up.X2 - up.X1).Should().BeGreaterThan(80);
+        Math.Abs(up.Y2 - up.Y1).Should().BeGreaterThan(25);
+    }
 }

@@ -293,6 +293,41 @@ public sealed class PageContentRenderModelBuilderTests
     }
 
     [Fact]
+    public void Build_MergedCellDiagonalBordersSpanTheMergedPreviewBounds()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        var end = new CellAddress(sheet.Id, 2, 2);
+        var downColor = new CellColor(200, 0, 0);
+        var upColor = new CellColor(0, 0, 200);
+        var styleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderDiagonalDown = new CellBorder(BorderStyle.Thin, downColor),
+            BorderDiagonalUp = new CellBorder(BorderStyle.Thin, upColor),
+        });
+        var cell = Cell.FromValue(new TextValue("merged"));
+        cell.StyleId = styleId;
+        sheet.SetCell(anchor, cell);
+        sheet.AddMergedRegion(new GridRange(anchor, end));
+
+        var layout = BuildFirstPage(workbook, sheet)!;
+        var block = layout.Cells.Single(c => c.Row == anchor.Row && c.Column == anchor.Col);
+        var lines = PrintPreviewInstructionBuilder.Build(layout).Instructions
+            .Where(item => item.Kind == PrintPreviewPaintKind.Line &&
+                (item.Stroke == PresentationRgb.FromCellColor(downColor) || item.Stroke == PresentationRgb.FromCellColor(upColor)))
+            .ToList();
+
+        lines.Should().ContainSingle(item =>
+            item.Stroke == PresentationRgb.FromCellColor(downColor) &&
+            item.X1 == block.Bounds.Left && item.Y1 == block.Bounds.Top &&
+            item.X2 == block.Bounds.Right && item.Y2 == block.Bounds.Bottom);
+        lines.Should().ContainSingle(item =>
+            item.Stroke == PresentationRgb.FromCellColor(upColor) &&
+            item.X1 == block.Bounds.Left && item.Y1 == block.Bounds.Bottom &&
+            item.X2 == block.Bounds.Right && item.Y2 == block.Bounds.Top);
+    }
+
+    [Fact]
     public void Build_PrintErrorValueBlankReplacesErrors()
     {
         var (workbook, sheet) = CreateWorkbook();

@@ -281,16 +281,31 @@ public static class WorkbookPdfContentBuilder
             // GridCells.cs's DrawPrintedBorderEdge). This is independent of PrintGridlines (which
             // defaults off, like Excel) -- an explicit border must always print, matching Excel.
             // Mirrors the print-preview path's own edge resolution (each cell paints its own
-            // top/right/bottom/left border, no neighbor-precedence winner and no merge-bounds
-            // widening -- neither of which this per-grid-cell PDF loop implements for fills either)
-            // rather than the WPF path's more elaborate shared-edge-winner/merge-suppression model, so
-            // the exported PDF matches what the user already sees in Print Preview.
+            // top/right/bottom/left border, no neighbor-precedence winner). Diagonals are special:
+            // Excel draws a merged cell's diagonal once from its anchor across the complete merged
+            // rectangle, so compute the same page-clipped span used by the WPF print renderer.
             //
             // freex-conditional-format-F1: a matched CF rule's per-edge border (cell.ConditionalStyle)
             // overrides the raw style's border on that edge, matching the CF fill override immediately
             // above -- previously an Excel-authored dxf border (e.g. a CF-highlighted totals row) never
             // drew here even though the raw R127 fix above already drew a plain, non-CF border.
-            DrawCellBorders(ops, style, cell.ConditionalStyle, x, y, w, h, bw, workbook.Theme);
+            var merge = sheet.GetMergeRegion(new CellAddress(sheet.Id, cell.Row, cell.Column));
+            var drawDiagonals = merge is not { } mergeRegion ||
+                (cell.Row == mergeRegion.Start.Row && cell.Column == mergeRegion.Start.Col);
+            var diagonalWidth = w;
+            var diagonalHeight = h;
+            if (drawDiagonals && merge is { } diagonalMerge &&
+                (style.BorderDiagonalDown.Style != BorderStyle.None || style.BorderDiagonalUp.Style != BorderStyle.None))
+            {
+                diagonalWidth = MeasureMergedPageColumnSpan(
+                    contentPlan.Columns, colWidths, colIndex, diagonalMerge.End.Col);
+                diagonalHeight = MeasureMergedPageRowSpan(
+                    contentPlan.Rows, rowHeights, rowIndex, diagonalMerge.End.Row);
+            }
+
+            DrawCellBorders(
+                ops, style, cell.ConditionalStyle, x, y, w, h, diagonalWidth, diagonalHeight,
+                drawDiagonals, bw, workbook.Theme);
 
             var isEffectivelyRightToLeft = CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
                 style.ReadingOrder, sheet.IsRightToLeft);
@@ -744,7 +759,27 @@ public static class WorkbookPdfContentBuilder
             // path's existing behavior.
             //
             // freex-conditional-format-F1: same CF border override as the page-setup-aware path above.
-            DrawCellBorders(ops, style, cell.ConditionalStyle, x, y, columnWidth, options.RowHeightPoints, blackAndWhite: false, theme: workbook.Theme);
+            var merge = sheet.GetMergeRegion(new CellAddress(sheet.Id, cell.Row, cell.Column));
+            var drawDiagonals = merge is not { } mergeRegion ||
+                (cell.Row == mergeRegion.Start.Row && cell.Column == mergeRegion.Start.Col);
+            var diagonalWidth = columnWidth;
+            var diagonalHeight = options.RowHeightPoints;
+            if (drawDiagonals && merge is { } diagonalMerge &&
+                (style.BorderDiagonalDown.Style != BorderStyle.None || style.BorderDiagonalUp.Style != BorderStyle.None))
+            {
+                for (var index = columnIndex + 1;
+                     index < contentPlan.Columns.Count && contentPlan.Columns[index].Column <= diagonalMerge.End.Col;
+                     index++)
+                    diagonalWidth += columnWidth;
+                for (var index = rowIndex + 1;
+                     index < contentPlan.Rows.Count && contentPlan.Rows[index].Row <= diagonalMerge.End.Row;
+                     index++)
+                    diagonalHeight += options.RowHeightPoints;
+            }
+
+            DrawCellBorders(
+                ops, style, cell.ConditionalStyle, x, y, columnWidth, options.RowHeightPoints,
+                diagonalWidth, diagonalHeight, drawDiagonals, blackAndWhite: false, theme: workbook.Theme);
 
             // shared-localization-rtl-F1: resolve the cell's effective reading order the same way the
             // page-setup-aware path does above (CellTextOrientationLayoutPlanner.
@@ -2937,7 +2972,9 @@ public static class WorkbookPdfContentBuilder
         List<PdfDrawOp> ops,
         CellStyle style,
         ConditionalFormatStylePlan? cfStyle,
-        double x, double y, double w, double h, bool blackAndWhite, WorkbookTheme theme)
+        double x, double y, double w, double h,
+        double diagonalWidth, double diagonalHeight, bool drawDiagonals,
+        bool blackAndWhite, WorkbookTheme theme)
     {
         var top = y + h;
         var bottom = y;
@@ -2948,8 +2985,29 @@ public static class WorkbookPdfContentBuilder
         DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderBottom, cfStyle?.BorderBottom), left, bottom, right, bottom, blackAndWhite, theme);
         DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderLeft, cfStyle?.BorderLeft), left, bottom, left, top, blackAndWhite, theme);
         DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderRight, cfStyle?.BorderRight), right, bottom, right, top, blackAndWhite, theme);
-        DrawBorderEdge(ops, style.BorderDiagonalDown, left, top, right, bottom, blackAndWhite, theme);
-        DrawBorderEdge(ops, style.BorderDiagonalUp, left, bottom, right, top, blackAndWhite, theme);
+        if (drawDiagonals)
+        {
+            DrawBorderEdge(ops, style.BorderDiagonalDown, left, top, left + diagonalWidth, top - diagonalHeight, blackAndWhite, theme);
+            DrawBorderEdge(ops, style.BorderDiagonalUp, left, top - diagonalHeight, left + diagonalWidth, top, blackAndWhite, theme);
+        }
+    }
+
+    private static double MeasureMergedPageColumnSpan(
+        IReadOnlyList<PortablePdfPageColumn> columns, IReadOnlyList<double> widths, int startIndex, uint mergeEndColumn)
+    {
+        var span = 0.0;
+        for (var index = startIndex; index < columns.Count && columns[index].Column <= mergeEndColumn; index++)
+            span += widths[index];
+        return span;
+    }
+
+    private static double MeasureMergedPageRowSpan(
+        IReadOnlyList<PortablePdfPageRow> rows, IReadOnlyList<double> heights, int startIndex, uint mergeEndRow)
+    {
+        var span = 0.0;
+        for (var index = startIndex; index < rows.Count && rows[index].Row <= mergeEndRow; index++)
+            span += heights[index];
+        return span;
     }
 
     /// <summary>
