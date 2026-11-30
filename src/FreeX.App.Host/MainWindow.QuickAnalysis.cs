@@ -21,6 +21,7 @@ public partial class MainWindow
     {
         CloseQuickAnalysisAffordance();
         if (!IsLoaded || _quickAnalysisPopup is { IsOpen: true } || !SheetGrid.IsVisible ||
+            !_options.ShowQuickAnalysisOptionsOnSelection ||
             SheetGrid.SelectedRange is not { } range ||
             SheetGrid.Viewport is not { } viewport)
         {

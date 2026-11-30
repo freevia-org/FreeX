@@ -128,6 +128,7 @@ public partial class OptionsDialog : Window
         OptUserName.Text   = _opts.UserName;
         OptCollapseRibbon.IsChecked = _opts.CollapseRibbonAutomatically;
         OptShowScreenTips.IsChecked = _opts.ShowScreenTips;
+        OptEaseQuickAnalysis.IsChecked = _opts.ShowQuickAnalysisOptionsOnSelection;
 
         // Formulas — seeded from the live workbook's calculation settings, not the persisted
         // app-wide default, so the dialog reflects whatever the ribbon's Calculation Options
@@ -550,7 +551,8 @@ public partial class OptionsDialog : Window
             enableAutoCompleteForCellValues: OptAdvancedAutoComplete.IsChecked == true,
             quickAccessToolbarBelowRibbon: QuickAccessBelowRibbonCheckBox.IsChecked == true,
             formulaBarExpanded: OptShowFormulaBar.IsChecked == true && OptFormulaBarExpanded.IsChecked == true,
-            automaticallyFlashFill: OptAdvancedAutomaticFlashFill.IsChecked == true);
+            automaticallyFlashFill: OptAdvancedAutomaticFlashFill.IsChecked == true,
+            showQuickAnalysisOptionsOnSelection: OptEaseQuickAnalysis.IsChecked == true);
         if (!saveResult.IsPersisted)
         {
             DialogMessageHelper.ShowError(this, saveResult.PersistenceError, Title);

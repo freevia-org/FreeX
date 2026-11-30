@@ -31,7 +31,8 @@ public sealed partial class MainWindow
         double zoomFactor)
     {
         var range = _session.SelectedRange;
-        if (!_quickAnalysisSession.PlanOpen(
+        if (!_optionsRuntimeSession.LiveOptions.ShowQuickAnalysisOptionsOnSelection ||
+            !_quickAnalysisSession.PlanOpen(
                 _session.ActiveSheet,
                 range,
                 QuickAnalysisShellCapabilities.DialogBacked).CanOpen ||

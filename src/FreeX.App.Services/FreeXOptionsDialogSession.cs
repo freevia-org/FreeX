@@ -54,7 +54,8 @@ public sealed class FreeXOptionsDialogSession
         bool enableAutoCompleteForCellValues,
         bool quickAccessToolbarBelowRibbon,
         bool? formulaBarExpanded,
-        bool? automaticallyFlashFill)
+        bool? automaticallyFlashFill,
+        bool? showQuickAnalysisOptionsOnSelection = null)
     {
         ArgumentNullException.ThrowIfNull(input);
 
@@ -71,6 +72,7 @@ public sealed class FreeXOptionsDialogSession
                 formulaBarExpanded)
             {
                 AutomaticallyFlashFill = automaticallyFlashFill,
+                ShowQuickAnalysisOptionsOnSelection = showQuickAnalysisOptionsOnSelection,
             });
 
         edited.CustomLists = AppOptions.NormalizeCustomLists(EditedCustomLists);

@@ -567,6 +567,14 @@ public sealed partial class MainWindow
                 new Thickness(0, OptionsDialogPlanner.LanguageDescriptionTopMargin, 0, 0)));
         languagePanel.Spacing = 0;
 
+        var quickAnalysisOnSelectionBox = OptionsCheckBox(
+            OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
+            isChecked: current.ShowQuickAnalysisOptionsOnSelection,
+            height: OptionsDialogPlanner.EaseCheckBoxHeight);
+        AutomationProperties.SetAutomationId(
+            quickAnalysisOnSelectionBox,
+            "OptionsShowQuickAnalysisOptionsOnSelectionCheckBox");
+
         var easePanel = OptionsCategoryPanel(
             OptionsSectionHeader(
                 OptionsText("Options_EaseOfAccessOptions"),
@@ -578,7 +586,7 @@ public sealed partial class MainWindow
                 OptionsCheckBox(OptionsText("Options_ProvideFeedbackWithSound"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
-                OptionsCheckBox(OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"), isChecked: true, isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
+                quickAnalysisOnSelectionBox,
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_OptimizeDisplayForAccessibility"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
@@ -1335,7 +1343,8 @@ public sealed partial class MainWindow
                 enableAutoCompleteForCellValues: advancedAutoCompleteBox.IsChecked == true,
                 quickAccessToolbarBelowRibbon: quickAccessBelowRibbonBox.IsChecked == true,
                 formulaBarExpanded: formulaBarExpandedBox.IsChecked == true,
-                automaticallyFlashFill: advancedAutomaticFlashFillBox.IsChecked == true);
+                automaticallyFlashFill: advancedAutomaticFlashFillBox.IsChecked == true,
+                showQuickAnalysisOptionsOnSelection: quickAnalysisOnSelectionBox.IsChecked == true);
             if (!saveResult.IsPersisted)
             {
                 await AvaloniaUserMessageDialog.ShowErrorAsync(

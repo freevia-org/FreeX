@@ -168,6 +168,9 @@ public static class OptionsDialogPlanner
     {
         /// <summary>Excel's Advanced > "Automatically Flash Fill"; null keeps the existing value.</summary>
         public bool? AutomaticallyFlashFill { get; init; }
+
+        /// <summary>Excel's Ease of Access > show Quick Analysis actions for eligible selections.</summary>
+        public bool? ShowQuickAnalysisOptionsOnSelection { get; init; }
     }
 
     /// <summary>Font names offered in the Options dialog's default-font picker (parity with the WPF host).</summary>
@@ -293,6 +296,7 @@ public static class OptionsDialogPlanner
             DefaultSheetCount = input.DefaultSheetCount,
             UserName = input.UserName,
             ShowScreenTips = input.ShowScreenTips,
+            ShowQuickAnalysisOptionsOnSelection = existing.ShowQuickAnalysisOptionsOnSelection,
             AutoCalculate = input.AutoCalculate,
             UseR1C1ReferenceStyle = input.UseR1C1ReferenceStyle,
             ErrorCheckingEnabled = input.ErrorCheckingEnabled,
@@ -352,6 +356,8 @@ public static class OptionsDialogPlanner
         options.EnableAutoCompleteForCellValues = supplemental.EnableAutoCompleteForCellValues;
         if (supplemental.AutomaticallyFlashFill is { } automaticallyFlashFill)
             options.AutomaticallyFlashFill = automaticallyFlashFill;
+        if (supplemental.ShowQuickAnalysisOptionsOnSelection is { } showQuickAnalysis)
+            options.ShowQuickAnalysisOptionsOnSelection = showQuickAnalysis;
         options.QuickAccessToolbarBelowRibbon = supplemental.QuickAccessToolbarBelowRibbon;
         options.QuickAccessToolbarCommands = supplemental.QuickAccessToolbarCommands.ToList();
         options.SpellCheckCustomDictionaryWords = supplemental.SpellCheckCustomDictionaryWords.ToList();
@@ -393,6 +399,8 @@ public static class OptionsDialogPlanner
         if (edited.UserName != openTimeSnapshot.UserName) merged.UserName = edited.UserName;
         if (edited.CollapseRibbonAutomatically != openTimeSnapshot.CollapseRibbonAutomatically) merged.CollapseRibbonAutomatically = edited.CollapseRibbonAutomatically;
         if (edited.ShowScreenTips != openTimeSnapshot.ShowScreenTips) merged.ShowScreenTips = edited.ShowScreenTips;
+        if (edited.ShowQuickAnalysisOptionsOnSelection != openTimeSnapshot.ShowQuickAnalysisOptionsOnSelection)
+            merged.ShowQuickAnalysisOptionsOnSelection = edited.ShowQuickAnalysisOptionsOnSelection;
         if (!string.Equals(edited.AppLanguage, openTimeSnapshot.AppLanguage, StringComparison.Ordinal)) merged.AppLanguage = edited.AppLanguage;
         if (edited.AutoCalculate != openTimeSnapshot.AutoCalculate) merged.AutoCalculate = edited.AutoCalculate;
         if (edited.UseR1C1ReferenceStyle != openTimeSnapshot.UseR1C1ReferenceStyle) merged.UseR1C1ReferenceStyle = edited.UseR1C1ReferenceStyle;

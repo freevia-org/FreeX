@@ -45,6 +45,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public string UserName { get; set; } = Environment.UserName;
     public bool CollapseRibbonAutomatically { get; set; }
     public bool ShowScreenTips { get; set; } = true;
+    public bool ShowQuickAnalysisOptionsOnSelection { get; set; } = true;
 
     public string AppLanguage { get; set; } = SystemDefaultCultureName;
 
@@ -134,6 +135,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         UserName = source.UserName;
         CollapseRibbonAutomatically = source.CollapseRibbonAutomatically;
         ShowScreenTips = source.ShowScreenTips;
+        ShowQuickAnalysisOptionsOnSelection = source.ShowQuickAnalysisOptionsOnSelection;
         AppLanguage = source.AppLanguage;
         SpellCheckCustomDictionaryWords = source.SpellCheckCustomDictionaryWords.ToList();
         CustomLists = source.CustomLists.Select(list => list.ToList()).ToList();
