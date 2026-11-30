@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Free.Shared.AppServices;
 using Free.Shared.Ribbon;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Dialogs;
@@ -255,11 +256,29 @@ public sealed partial class MainWindow
     /// from the shared neutral <see cref="WorksheetContextMenuPlanner"/> RowSelection plan — the same
     /// plan the Windows host renders.
     /// </summary>
-    private void OpenRowHeaderContextMenu(Control anchor)
+    private async Task OpenRowHeaderContextMenuAsync(Control anchor)
     {
-        var commands = WorksheetContextMenuPlanner.BuildCommands(WorksheetContextMenuTargetKind.RowSelection);
+        var state = WorksheetContextMenuState.Default with
+        {
+            HasUsableClipboardText = await HasUsableClipboardTextAsync(),
+        };
+        var commands = WorksheetContextMenuPlanner.BuildCommands(WorksheetContextMenuTargetKind.RowSelection, state);
         var ribbonMenu = WorksheetContextMenuRibbonAdapter.ToRibbonMenu(commands);
         BuildWorksheetContextMenu(ribbonMenu, DispatchWorksheetContextMenuCommand).Open(anchor);
+    }
+
+    private async Task<bool> HasUsableClipboardTextAsync()
+    {
+        try
+        {
+            var result = await _platformClipboard.ReadTextAsync();
+            return result.Status == PlatformClipboardReadStatus.Success
+                && result.Value is { Length: > 0 };
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>

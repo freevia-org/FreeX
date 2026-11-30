@@ -7502,7 +7502,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (IsContextClick(point, args))
             {
                 SelectAllCells();
-                OpenWorksheetCellContextMenu(_sheetGridHost, showMiniToolbar: false);
+                RunGuarded(() => OpenWorksheetCellContextMenuAsync(_sheetGridHost, showMiniToolbar: false));
                 args.Handled = true;
                 return;
             }
@@ -7619,7 +7619,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 if (!IsSelectedRow(row))
                     SelectEntireRow(row);
-                OpenRowHeaderContextMenu(_sheetGridHost);
+                RunGuarded(() => OpenRowHeaderContextMenuAsync(_sheetGridHost));
                 args.Handled = true;
                 return;
             }
@@ -9584,7 +9584,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 // opens the worksheet cell context menu, built from the shared neutral plan.
                 if (!IsSelectedCell(address))
                     SelectCell(address);
-                OpenWorksheetCellContextMenu((Control?)_activeCellBorder ?? _sheetGridHost, clickedCell: address);
+                RunGuarded(() => OpenWorksheetCellContextMenuAsync(
+                    (Control?)_activeCellBorder ?? _sheetGridHost,
+                    clickedCell: address));
                 args.Handled = true;
                 return;
             }
@@ -11918,9 +11920,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// uses), bridged to the shared <see cref="RibbonMenu"/> model, then rendered into an Avalonia
     /// <see cref="ContextMenu"/> by <see cref="AvaloniaContextMenuRenderer"/>.
     /// </summary>
-    private void OpenWorksheetCellContextMenu(Control anchor, bool showMiniToolbar = true, CellAddress? clickedCell = null)
+    private async Task OpenWorksheetCellContextMenuAsync(
+        Control anchor,
+        bool showMiniToolbar = true,
+        CellAddress? clickedCell = null)
     {
-        var menu = BuildWorksheetCellContextMenuFor(clickedCell);
+        var hasUsableClipboardText = ResolveWorksheetContextMenuTargetKind() == WorksheetContextMenuTargetKind.RowSelection
+            && await HasUsableClipboardTextAsync();
+        var menu = BuildWorksheetCellContextMenuFor(clickedCell, hasUsableClipboardText);
         // The mini toolbar floats above the pointer-opened cell menu and shares its lifetime; the
         // keyboard-opened menu and whole row/column selections go without it, as in the WPF host.
         if (showMiniToolbar && ShouldShowWorksheetContextMiniToolbar(_session.SelectedRange))
@@ -11939,7 +11946,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private ContextMenu BuildWorksheetCellContextMenu() => BuildWorksheetCellContextMenuFor(null);
 
-    private ContextMenu BuildWorksheetCellContextMenuFor(CellAddress? clickedCell)
+    private ContextMenu BuildWorksheetCellContextMenuFor(
+        CellAddress? clickedCell,
+        bool hasUsableClipboardText = false)
     {
         var sheet = _session.ActiveSheet;
         // WPF plans the menu for the clicked cell (OnGridContextMenuRequested), which stays inside a
@@ -11952,9 +11961,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 : _clipboardMarqueeIsCut
                     ? WorksheetContextMenuClipboardState.Cut
                     : WorksheetContextMenuClipboardState.Copied,
+            HasUsableClipboardText = hasUsableClipboardText,
         };
+        var targetKind = ResolveWorksheetContextMenuTargetKind();
         var commands = WorksheetContextMenuPlanner.BuildCommands(
-            ResolveWorksheetContextMenuTargetKind(),
+            targetKind,
             state);
         var ribbonMenu = WorksheetContextMenuRibbonAdapter.ToRibbonMenu(commands);
         return BuildWorksheetContextMenu(ribbonMenu, commandId => DispatchWorksheetContextMenuCommand(commandId, address));
@@ -12006,6 +12017,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             if (!Enum.TryParse<WorksheetContextMenuAction>(commandId.Value, out var action))
                 return;
+
+            if (action == WorksheetContextMenuAction.KeepTextOnly)
+            {
+                await PasteSpecialExternalTextFromClipboardAsync("Keep Text Only");
+                return;
+            }
 
             if (TryExecuteTableStructureContextMenuAction(action))
                 return;
@@ -28533,7 +28550,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // active cell's Border so it appears where the user is actually looking — mirrors WPF's
             // KeyboardCommandShortcut.OpenContextMenu -> OpenKeyboardContextMenu.
             var anchor = (Control?)_activeCellBorder ?? _sheetGridHost;
-            OpenWorksheetCellContextMenu(anchor, showMiniToolbar: false);
+            await OpenWorksheetCellContextMenuAsync(anchor, showMiniToolbar: false);
             e.Handled = true;
             return;
         }
