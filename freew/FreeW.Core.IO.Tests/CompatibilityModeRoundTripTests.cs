@@ -100,6 +100,28 @@ public sealed class CompatibilityModeRoundTripTests
         Read(Write(document)).CompatibilityMode.Should().Be(TextDocument.CurrentCompatibilityMode);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("1", true)]
+    [InlineData("true", true)]
+    [InlineData("0", false)]
+    [InlineData("false", false)]
+    public void SplitPageBreakAndParagraphMark_EnabledStateAndOriginalSettingsSurviveCloneAndSave(string? value, bool enabled)
+    {
+        var flag = new XElement(W + "splitPgBreakAndParaMark");
+        if (value is not null) flag.Add(new XAttribute(W + "val", value));
+        var source = BuildPackage(new XElement(W + "compat", flag));
+        var document = Read(source);
+        document.CompatibilityFlags.Contains("splitPgBreakAndParaMark").Should().Be(enabled);
+        var clone = new TextDocument();
+        DocumentModelCloner.CopyShellBase(document, clone);
+        clone.CompatibilityFlags.Contains("splitPgBreakAndParaMark").Should().Be(enabled);
+        clone.CompatibilityFlags.Should().NotBeSameAs(document.CompatibilityFlags);
+        Read(Write(clone)).CompatibilityFlags.Contains("splitPgBreakAndParaMark").Should().Be(enabled);
+        XNode.DeepEquals(ReadSettings(source).Element(W + "compat"), ReadSettings(Write(document)).Element(W + "compat"))
+            .Should().BeTrue("a rendering decision must not rewrite explicit false or unrelated settings");
+    }
+
     private static XElement CompatibilitySetting(string name, string value) =>
         new(W + "compatSetting",
             new XAttribute(W + "name", name),

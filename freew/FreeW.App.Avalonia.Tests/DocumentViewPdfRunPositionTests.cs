@@ -66,7 +66,7 @@ public sealed class DocumentViewPdfRunPositionTests
     [InlineData(0)]
     [InlineData(1.5)]
     [InlineData(-1.5)]
-    public Task ContiguousTextRetainsOneRunIncludingItsAuthoredTracking(double spacingPt) => Session.Dispatch(() =>
+    public Task TextRetainsItsHorizontalOriginsWithAuthoredTracking(double spacingPt) => Session.Dispatch(() =>
     {
         var document = Document();
         document.DefaultRun = document.DefaultRun with { CharacterSpacingPt = spacingPt };
@@ -75,8 +75,52 @@ public sealed class DocumentViewPdfRunPositionTests
         document.Blocks.Add(paragraph);
         var view = Layout(document);
         var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
-        AssertOrigin(text, "Alpha beta", view.GetPlacedForBlock(0).First().X, view, document);
-        text.Should().ContainSingle();
+        string.Concat(text.Select(t => t.Text)).Should().Be("Alpha beta");
+        if (spacingPt == 0)
+        {
+            text.Should().ContainSingle();
+            AssertOrigin(text, "Alpha beta", view.GetPlacedForBlock(0).First().X, view, document);
+        }
+        else
+        {
+            var glyphs = view.GetPlacedForBlock(0);
+            text.Should().HaveCount(glyphs.Count);
+            for (var index = 0; index < glyphs.Count; index++)
+            {
+                text[index].Text.Should().Be(glyphs[index].Ch.ToString());
+                text[index].X.Should().BeApproximately(document.Page.MarginLeftPt
+                    + (glyphs[index].X - glyphs[0].X) / DipPerPoint, 0.001);
+            }
+        }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task TabRetainsItsStopAndDecoratedSpanWithoutAPrintableTabGlyph() => Session.Dispatch(() =>
+    {
+        var document = Document();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("A\tB", document.DefaultRun with { HighlightColorHex = "#FFFF00" })
+        {
+            HyperlinkUrl = "https://example.invalid/target",
+        });
+        document.Blocks.Add(paragraph);
+        var view = Layout(document);
+        var glyphs = view.GetPlacedForBlock(0);
+        var tab = glyphs.Single(g => g.Ch == '\t');
+        var next = glyphs.Single(g => g.Ch == 'B');
+        var origin = glyphs[0].X;
+        var tabX = document.Page.MarginLeftPt + (tab.X - origin) / DipPerPoint;
+        var stopX = document.Page.MarginLeftPt + (next.X - origin) / DipPerPoint;
+        var pdf = view.BuildPdfContent();
+        var page = pdf.Pages[0];
+        var text = page.Ops.OfType<PdfText>().ToArray();
+
+        string.Concat(text.Select(t => t.Text)).Should().Be("AB");
+        text.Should().ContainSingle(t => t.Text == "B").Which.X.Should().BeApproximately(stopX, 0.001);
+        page.Ops.OfType<PdfFillRect>().Should().Contain(fill => fill.Color == new PdfColor(255, 255, 0)
+            && fill.X <= tabX + 0.001 && fill.X + fill.Width >= stopX - 0.001);
+        page.LinkOverlays.Should().NotBeNull().And.Contain(link => link.Uri == "https://example.invalid/target"
+            && link.X <= tabX + 0.001 && link.X + link.Width >= stopX - 0.001);
     }, CancellationToken.None);
 
     private static void AssertOrigin(PdfText[] text, string expected, double glyphX,

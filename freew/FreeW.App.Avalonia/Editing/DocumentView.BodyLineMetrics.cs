@@ -68,8 +68,29 @@ public sealed partial class DocumentView
         var explicitMultiple = formatting.LineRule == LineSpacingRule.Multiple && formatting.LineSpacing > 0
             && (formatting.LineSpacingIsSet
                 || Math.Abs(formatting.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001);
-        if (!explicitMultiple || _bodyLineMetricsHaveExclusionSources || paragraph.MarkFormatting is not null
+        if (!explicitMultiple || _bodyLineMetricsHaveExclusionSources
             || paragraph.DropCap is not null || formatting.Rtl || ContainsUnsupportedBodyDirection(paragraph.PlainText))
+            return false;
+
+        if (paragraph.Runs.Count == 0 && paragraph.SectionBreak is null
+            && paragraph.SpanningFieldStart is null && paragraph.SpanningFieldOwner is null && !paragraph.EndsSpanningField
+            && paragraph.MarkRevision == RevisionKind.None && paragraph.ParagraphFormatRevision is null
+            && formatting.ListKind == ListKind.None && paragraph.PreservedNumbering is null)
+        {
+            // A runless paragraph still has a formatted paragraph mark. Measure its
+            // resolved style/direct mark with the same font metrics as ordinary text;
+            // the strut remains display-only and never becomes a model run.
+            var mark = ResolveRunFmt(paragraph.MarkFormatting ?? RunFormatting.Default, paragraph, null);
+            if (mark.Hidden || mark.WebHidden || mark.Rtl || mark.VerticalAlign != VerticalAlign.Baseline
+                || mark.PositionPt != 0 || mark.SmallCaps || mark.AllCaps || mark.SymbolFont is not null
+                || mark.TextEffects is not null || mark.CharacterSpacingPt != 0
+                || mark.CharacterScalePercent is not (0 or 100)
+                || mark.Underline || mark.Strikethrough || mark.DoubleStrikethrough)
+                return false;
+            strut = mark;
+            return true;
+        }
+        if (paragraph.MarkFormatting is not null)
             return false;
 
         RunFormatting? uniform = null;

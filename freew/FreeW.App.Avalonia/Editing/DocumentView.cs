@@ -3578,14 +3578,16 @@ public sealed partial class DocumentView : Control
                     ParseColor(decorationPlan.BackgroundColorHex)));
             }
 
-            pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfText(
-                Math.Max(0, xPt),
-                yPt,
-                fontSizePt,
-                face,
-                color,
-                runText.ToString(),
-                runFmt.FontFamily));
+            // A tab owns an advance/decorated span, not a printable font glyph.
+            if (runText.Length != 1 || runText[0] != '\t')
+                pagesOps[runPageIndex].Add(new Free.Shared.Pdf.PdfText(
+                    Math.Max(0, xPt),
+                    yPt,
+                    fontSizePt,
+                    face,
+                    color,
+                    runText.ToString(),
+                    runFmt.FontFamily));
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -3729,6 +3731,10 @@ public sealed partial class DocumentView : Control
                 && Math.Abs(g.Y - runY) < 0.5
                 && FormatKey(pdfFmt) == FormatKey(runFmt)
                 && Nullable.Equals(g.Link, runLink)
+                // PdfText has no authored-advance payload. Tracked characters therefore retain
+                // individual origins; tabs retain their nonprinting span and the following stop.
+                && pdfFmt.CharacterSpacingPt == 0
+                && g.Ch != '\t' && runText[^1] != '\t'
                 && g.X >= runStartX
                 // A shared baseline does not imply a shared text region. Columns, cells and
                 // justified gaps must retain their own origin instead of being concatenated.
@@ -7578,7 +7584,11 @@ public sealed partial class DocumentView : Control
         var lastSlot = _layoutContentY > 0
             ? Math.Max(0, (int)Math.Ceiling(_layoutContentY / textAreaHeight - SlotEpsilon) - 1)
             : 0;
-        return Math.Max(1, (int)Math.Ceiling((double)(lastSlot + 1) / Math.Max(1, _colCount)));
+        var flowPageCount = Math.Max(1, (int)Math.Ceiling((double)(lastSlot + 1) / Math.Max(1, _colCount)));
+        // Explicit breaks create intentional target BODY pages even when no printable line
+        // follows. Keep these logical indices separate from physical footnote-page mapping.
+        var explicitPageCount = _placed.Select(item => item.FlowBreakBodyPageIndex).DefaultIfEmpty(-1).Max() + 1;
+        return Math.Max(flowPageCount, explicitPageCount);
     }
 
     private bool HasVisibleBodySectionPagesFields() =>
@@ -9589,6 +9599,8 @@ public sealed partial class DocumentView : Control
                 SourceLength: 1,
                 IsPageBreak: cell.IsPageBreak,
                 IsColumnBreak: cell.IsColumnBreak)).ToList());
+        var endsBeforeTerminalPageBreak = DocumentInlineFlowBreakLayoutPlanner
+            .EndsParagraphBeforeTerminalPageBreak(_doc, flowBreakPlan);
         // Resolve document defaults and named styles for display only; editing re-derives raw cells
         // from the model. Unstyled paragraphs still inherit DefaultRun, just as they do in Word.
         var cells = rawCells;
@@ -9812,7 +9824,8 @@ public sealed partial class DocumentView : Control
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
             if (flowBreakKind != InlineFlowBreakKind.None)
             {
-                if (i > lineStart)
+                var endsParagraphHere = endsBeforeTerminalPageBreak && i == cells.Count - 1;
+                if (i > lineStart || endsParagraphHere)
                 {
                     var breakLineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                               (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
@@ -9824,7 +9837,7 @@ public sealed partial class DocumentView : Control
                     if (_wrapExclusions.Count > 0)
                         AdvancePastTopAndBottomExclusions(lineHeight, breakLineAlignWidth);
                     EmitLinePaged(blockIndex, cells, measured, heights, lineStart, i, alignment,
-                        breakLineAlignWidth, paraLeftInset + breakLineExtraInset, pf,
+                        breakLineAlignWidth, paraLeftInset + breakLineExtraInset, pf, isLast: endsParagraphHere,
                         naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
                         inlineFlowPlan: flowBreakPlan);
                     lineIndex++;
@@ -9853,7 +9866,10 @@ public sealed partial class DocumentView : Control
                     boundaryLineHeight,
                     RunFormatting.Default,
                     '\0',
-                    Sentinel: true));
+                    Sentinel: true,
+                    FlowBreakBodyPageIndex: _layoutTextAreaHeight > 0
+                        ? Math.Max(0, (int)Math.Floor(boundaryContentY / (_layoutTextAreaHeight * Math.Max(1, _colCount))))
+                        : 0));
                 i++;
                 lineStart = i;
                 lineWidth = 0;
@@ -9974,6 +9990,11 @@ public sealed partial class DocumentView : Control
             lineWidth += measured[i];
             i++;
         }
+
+        // A terminal page break has already completed its paragraph on the old page.
+        // Its post-break sentinel remains a caret, not a new printable line or after-gap.
+        if (endsBeforeTerminalPageBreak)
+            return;
 
         {
             // Last (or only) line of the paragraph.
@@ -12881,7 +12902,7 @@ public sealed partial class DocumentView : Control
             var pilcrowFmt = new RunFormatting { FontSizePt = 8, ColorHex = "#999999" };
             foreach (var pc in _placed)
             {
-                if (pc.Sentinel && (pc.ShapedText is null
+                if (pc.Sentinel && pc.FlowBreakBodyPageIndex < 0 && (pc.ShapedText is null
                     || _doc.Blocks[pc.Block] is Paragraph paragraph && pc.Offset == paragraph.PlainText.Length))
                 {
                     var ft = Build("¶", pilcrowFmt);
@@ -28204,7 +28225,8 @@ public sealed partial class DocumentView : Control
         // shade the field's region and the pointer can offer its tooltip / click affordance.
         ModelContentControl? Control = null,
         bool IsLegacyFormField = false,
-        string? ShapedText = null)
+        string? ShapedText = null,
+        int FlowBreakBodyPageIndex = -1)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;

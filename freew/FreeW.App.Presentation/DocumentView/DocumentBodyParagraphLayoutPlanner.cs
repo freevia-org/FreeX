@@ -39,21 +39,32 @@ public static class DocumentBodyParagraphLayoutPlanner
         var before = formatting.SpaceBeforePt;
         var after = formatting.SpaceAfterPt;
         if (blockIndex > 0 && document.Blocks[blockIndex - 1] is Paragraph previous
-            && SameStyle(document, previous, paragraph))
+            && SharesBoundary(document, previous, formatting))
         {
             var previousFormatting = DocumentParagraphFormattingResolver.Resolve(document, previous);
-            if (previousFormatting.ContextualSpacing is true || formatting.ContextualSpacing is true)
+            if (SameStyle(document, previous, paragraph)
+                && (previousFormatting.ContextualSpacing is true || formatting.ContextualSpacing is true))
                 before = ContextualGap(previousFormatting, formatting);
+            else
+                // The previous paragraph already advanced by its after spacing. The
+                // current side only supplies the remainder of Word's maximum boundary gap.
+                before = Math.Max(0, before - Math.Max(0, previousFormatting.SpaceAfterPt));
         }
         if (blockIndex + 1 < document.Blocks.Count && document.Blocks[blockIndex + 1] is Paragraph next
             && SameStyle(document, paragraph, next))
         {
             var nextFormatting = DocumentParagraphFormattingResolver.Resolve(document, next);
-            if (formatting.ContextualSpacing is true || nextFormatting.ContextualSpacing is true)
+            if (SharesBoundary(document, paragraph, nextFormatting)
+                && (formatting.ContextualSpacing is true || nextFormatting.ContextualSpacing is true))
                 after = 0; // The next paragraph owns the complete contextual boundary gap.
         }
         return new(before, after);
     }
+
+    private static bool SharesBoundary(TextDocument document, Paragraph previous, ParagraphFormatting current) =>
+        !current.PageBreakBefore
+        && previous.SectionBreak is not { BreakKind: not SectionBreakKind.Continuous }
+        && !DocumentInlineFlowBreakLayoutPlanner.EndsParagraphBeforeTerminalPageBreak(document, previous);
 
     private static bool HasNumberingGeometry(ParagraphFormatting formatting) =>
         formatting.ListLevelIndentLeftPt is not null || formatting.ListLevelFirstLineIndentPt is not null;

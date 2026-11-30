@@ -65,8 +65,10 @@ public sealed class DocumentBodyParagraphLayoutPlannerTests
     [InlineData(false, true, 12, 10, 2)]
     [InlineData(true, true, 10, 12, 0)]
     [InlineData(true, false, 12, 10, 0)]
-    [InlineData(false, false, 10, 12, 22)]
-    public void MatchingStyleBoundaryUsesContextualSubtractionAndPreservesUnrelatedAdditivePolicy(
+    // OOXML w:spacing uses the larger adjacent request, not their sum, even
+    // when neither paragraph requests contextual spacing.
+    [InlineData(false, false, 10, 12, 12)]
+    public void MatchingStyleBoundaryUsesWordMaximumAndContextualSubtraction(
         bool previousContextual, bool nextContextual, double after, double before, double expected)
     {
         var document = TextDocument.CreateEmpty();
