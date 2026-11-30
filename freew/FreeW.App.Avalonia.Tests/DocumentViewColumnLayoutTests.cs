@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
+using Free.Shared.Pdf;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
@@ -23,6 +25,73 @@ public sealed class DocumentViewColumnLayoutTests
     // Delegates to the shared helper: the local copy this replaced swallowed ASSERTION failures too,
     // so every "if (!ran) return;" below turned a failing assertion into a silently passing test.
     private static Task<bool> OnUiThread(Action action) => HeadlessUiThread.Run(action);
+
+    private const double BoundaryLineHeightPt = 12;
+    private const string BoundaryText = "A wrapped boundary paragraph has enough words to span several measured lines "
+        + "so that two lines fit before a physical page break and at least two follow it. BoundaryEnd";
+
+    private static ParagraphFormatting BoundaryFormatting() => ParagraphFormatting.Default with
+    {
+        SpaceBeforePt = 0, SpaceBeforeIsSet = true, SpaceAfterPt = 0, SpaceAfterIsSet = true,
+        LineRule = LineSpacingRule.Exact, LineHeightPt = BoundaryLineHeightPt,
+        KeepWithNext = false, KeepLinesTogether = false,
+    };
+
+    private static TextDocument BoundaryDocument()
+    {
+        var doc = TextDocument.CreateEmpty();
+        doc.DefaultRun = doc.DefaultRun with { FontFamily = "Arial", FontSizePt = 11 };
+        doc.Blocks.Clear();
+        doc.Page.WidthPt = 360;
+        doc.Page.HeightPt = 216;
+        doc.Page.MarginLeftPt = doc.Page.MarginRightPt = 36;
+        doc.Page.MarginTopPt = doc.Page.MarginBottomPt = 36;
+        var frameLines = (int)((doc.Page.HeightPt - doc.Page.MarginTopPt - doc.Page.MarginBottomPt) / BoundaryLineHeightPt);
+        for (var index = 0; index < frameLines - 2; index++)
+            doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}.") { Formatting = BoundaryFormatting() });
+        return doc;
+    }
+
+    private static DocumentView BoundaryView(TextDocument doc)
+    {
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.Measure(new Size(600, 3000));
+        return view;
+    }
+
+    private static DocumentViewSurfacePlan AssertBoundarySetup(TextDocument doc, DocumentView view, Paragraph target)
+    {
+        var surface = DocumentViewLayoutPlanner.BuildSurfacePlan(doc.Page, DocumentViewLayoutKind.PrintLayout, 600);
+        var capacity = (doc.Page.HeightPt - doc.Page.MarginTopPt - doc.Page.MarginBottomPt) * 4 / 3;
+        surface.TextAreaHeightDip.Should().BeApproximately(capacity, 0.000001);
+        var fillerCount = (int)(capacity / (BoundaryLineHeightPt * 4 / 3)) - 2;
+        var lastFiller = view.GetPlacedForBlock(fillerCount - 1).Select(g => g.Y).Distinct().Should().ContainSingle().Which;
+        surface.PageIndexFromPageSpaceY(lastFiller).Should().Be(0);
+        var used = lastFiller - surface.PageTopDip(0) - surface.MarginTopDip + BoundaryLineHeightPt * 4 / 3;
+        (capacity - used).Should().BeApproximately(2 * BoundaryLineHeightPt * 4 / 3, 0.000001,
+            "the actual filler placement must leave exactly two source line advances");
+        var alone = BoundaryDocument();
+        alone.Page.HeightPt = 792;
+        alone.Blocks.Clear();
+        alone.Blocks.Add(new Paragraph(target.PlainText) { Formatting = target.Formatting });
+        var wrappedLines = BoundaryView(alone).GetPlacedForBlock(0).Select(g => g.Y).Distinct().Count();
+        wrappedLines.Should().BeGreaterThanOrEqualTo(4, "the target must independently wrap beyond the two remaining lines");
+        wrappedLines.Should().BeLessThan((int)(capacity / (BoundaryLineHeightPt * 4 / 3)),
+            "the entire target and its one-line heading must fit on a fresh physical page");
+        return surface;
+    }
+
+    private static int[] LinePages(DocumentView view, int block, DocumentViewSurfacePlan surface) =>
+        view.GetPlacedForBlock(block).Select(g => g.Y).Distinct().Order().Select(surface.PageIndexFromPageSpaceY).ToArray();
+
+    private static void AssertPdfPage(DocumentView view, string textPart, int expectedPage)
+    {
+        var pages = view.BuildPdfContent().Pages.Select((page, index) => (page, index))
+            .Where(pair => pair.page.Ops.OfType<PdfText>().Any(text => text.Text.Contains(textPart, StringComparison.Ordinal)))
+            .Select(pair => pair.index);
+        pages.Should().Equal(new[] { expectedPage }, "the serialized operation page must agree with actual logical line ownership");
+    }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -318,69 +387,36 @@ public sealed class DocumentViewColumnLayoutTests
         pageCount.Should().BeGreaterThanOrEqualTo(2);
     }
 
-    // R132: an omitted w:widowControl must split like an explicit off token -- Word's widowControl
-    // guards only a stranded first/last line and never moves a whole paragraph as one unit. This was
-    // skipped while the keep-together decision lived inline here and produced a page carrying only the
-    // watermark and the page border; DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether
-    // now makes the omitted case splittable without that blank-page emission, and the sibling
-    // watermark-on-every-page export test passes alongside it.
+    // An omitted widow rule and explicit off can both split when at least two lines fit
+    // on each side. Prove that source-derived boundary instead of guessing from a screen-Y gap.
     [Fact]
     public async Task Omitted_widow_control_allows_an_ordinary_wrapped_paragraph_to_split_like_explicit_off()
     {
-        // Word's widowControl only guards a single stranded first/last LINE; it never forces a whole
-        // paragraph to move as one unbreakable unit. An omitted (default) w:widowControl token must
-        // therefore render the SAME as an explicit off token — both allow the paragraph to split at a
-        // page boundary — or long default-formatted paragraphs get pushed wholesale to the next page.
-        double[] explicitOffY = [];
-        double[] defaultPolicyY = [];
         var ran = await OnUiThread(() =>
         {
-            static TextDocument BuildDocument(bool explicitWidowOff)
+            int[]? explicitOffPages = null;
+            foreach (var explicitWidowOff in new[] { true, false })
             {
-                var doc = TextDocument.CreateEmpty();
-                // This boundary fixture uses explicit headless metrics, independent of Calibri fallback.
-                doc.DefaultRun = doc.DefaultRun with { FontFamily = "Arial" };
-                doc.Blocks.Clear();
-                doc.Page.WidthPt = 360;
-                doc.Page.HeightPt = 216;
-                doc.Page.MarginLeftPt = 36;
-                doc.Page.MarginRightPt = 36;
-                doc.Page.MarginTopPt = 36;
-                doc.Page.MarginBottomPt = 36;
-
-                for (var index = 0; index < 8; index++)
-                    doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
-
-                var formatting = ParagraphFormatting.Default;
+                var doc = BoundaryDocument();
+                var index = doc.Blocks.Count;
+                var formatting = BoundaryFormatting();
                 if (explicitWidowOff)
                     formatting = formatting with { WidowControl = false, WidowControlIsSet = true };
-                doc.Blocks.Add(new Paragraph(
-                    "A wrapped paragraph that has enough words to span several measured lines and must " +
-                    "move as one unit when Word's default widow control is active at a page boundary.")
-                {
-                    Formatting = formatting
-                });
-                return doc;
+                var target = new Paragraph(BoundaryText) { Formatting = formatting };
+                doc.Blocks.Add(target);
+                var view = BoundaryView(doc);
+                var surface = AssertBoundarySetup(doc, view, target);
+                var pages = LinePages(view, index, surface);
+                pages.Distinct().Should().Equal(0, 1);
+                pages.Count(page => page == 0).Should().Be(2, "two actual lines fit before the physical page boundary");
+                pages.Count(page => page == 1).Should().BeGreaterThanOrEqualTo(2);
+                AssertPdfPage(view, "A wrapped boundary", 0);
+                AssertPdfPage(view, "BoundaryEnd", 1);
+                if (explicitWidowOff) explicitOffPages = pages;
+                else pages.Should().Equal(explicitOffPages!, "the two-line boundary does not strand a widow or orphan");
             }
-
-            var explicitOffView = new DocumentView();
-            explicitOffView.LoadDocument(BuildDocument(explicitWidowOff: true));
-            explicitOffView.Measure(new Size(600, 3000));
-            explicitOffY = explicitOffView.GetPlacedForBlock(8).Select(glyph => glyph.Y).Distinct().ToArray();
-
-            var defaultPolicyView = new DocumentView();
-            defaultPolicyView.LoadDocument(BuildDocument(explicitWidowOff: false));
-            defaultPolicyView.Measure(new Size(600, 3000));
-            defaultPolicyY = defaultPolicyView.GetPlacedForBlock(8).Select(glyph => glyph.Y).Distinct().ToArray();
         });
-
         if (!ran) return;
-
-        (explicitOffY.Max() - explicitOffY.Min()).Should().BeGreaterThan(150,
-            "an explicit w:widowControl=0 token permits the paragraph to split at this boundary");
-        (defaultPolicyY.Max() - defaultPolicyY.Min()).Should().BeGreaterThan(150,
-            "the default (omitted) widowControl token must permit the same split as explicit off — " +
-            "widowControl never forces a whole paragraph to stay together");
     }
 
     [Fact]
@@ -504,55 +540,29 @@ public sealed class DocumentViewColumnLayoutTests
     [Fact]
     public async Task KeepWithNext_moves_the_whole_heading_to_the_next_page_with_its_body_paragraph()
     {
-        double headingBottomY = double.NaN;
-        double bodyTopY = double.NaN;
         var ran = await OnUiThread(() =>
         {
-            var doc = TextDocument.CreateEmpty();
-            // This boundary fixture uses explicit headless metrics, independent of Calibri fallback.
-            doc.DefaultRun = doc.DefaultRun with { FontFamily = "Arial" };
-            doc.Blocks.Clear();
-            doc.Page.WidthPt = 360;
-            doc.Page.HeightPt = 216;
-            doc.Page.MarginLeftPt = 36;
-            doc.Page.MarginRightPt = 36;
-            doc.Page.MarginTopPt = 36;
-            doc.Page.MarginBottomPt = 36;
-
-            for (var index = 0; index < 8; index++)
-                doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
-
+            var doc = BoundaryDocument();
             var headingIndex = doc.Blocks.Count;
             doc.Blocks.Add(new Paragraph("A short heading.")
             {
-                Formatting = ParagraphFormatting.Default with { KeepWithNext = true }
+                Formatting = BoundaryFormatting() with { KeepWithNext = true }
             });
             var bodyIndex = doc.Blocks.Count;
-            doc.Blocks.Add(new Paragraph(
-                "A wrapped paragraph that has enough words to span several measured lines and must " +
-                "move as one unit at a page boundary.")
+            var body = new Paragraph(BoundaryText)
             {
-                // Stated explicitly rather than leaning on the widow-control default: Word's widow
-                // control guards a stranded line, it does not hold a paragraph together, so an
-                // omitted token lets this paragraph split and the pair would stop isolating
-                // KeepWithNext. Keep-lines-together is the setting that actually means "one unit".
-                Formatting = ParagraphFormatting.Default with { KeepLinesTogether = true }
-            });
-
-            var view = new DocumentView();
-            view.LoadDocument(doc);
-            view.Measure(new Size(600, 3000));
-
-            headingBottomY = view.GetPlacedForBlock(headingIndex).Select(glyph => glyph.Y).Max();
-            bodyTopY = view.GetPlacedForBlock(bodyIndex).Select(glyph => glyph.Y).Min();
+                Formatting = BoundaryFormatting() with { KeepLinesTogether = true }
+            };
+            doc.Blocks.Add(body);
+            var view = BoundaryView(doc);
+            var surface = AssertBoundarySetup(doc, view, body);
+            LinePages(view, headingIndex, surface).Should().Equal(1);
+            LinePages(view, bodyIndex, surface).Distinct().Should().Equal(new[] { 1 },
+                "the heading and keep-together body exceed the two available lines and must move together");
+            AssertPdfPage(view, "A short heading.", 1);
+            AssertPdfPage(view, "A wrapped boundary", 1);
         });
-
         if (!ran) return;
-
-        (bodyTopY - headingBottomY).Should().BeLessThan(60,
-            "KeepWithNext must carry the whole heading paragraph onto the same page as the body " +
-            "paragraph that follows it, so the two are adjacent lines rather than separated by a " +
-            "page break's margin gap");
     }
 
     // Sibling/no-regression: an otherwise-identical heading WITHOUT KeepWithNext set must still be
@@ -561,51 +571,27 @@ public sealed class DocumentViewColumnLayoutTests
     [Fact]
     public async Task Without_KeepWithNext_the_same_low_space_boundary_still_lets_the_heading_split_from_the_next_paragraph()
     {
-        double headingBottomY = double.NaN;
-        double bodyTopY = double.NaN;
         var ran = await OnUiThread(() =>
         {
-            var doc = TextDocument.CreateEmpty();
-            // This boundary fixture uses explicit headless metrics, independent of Calibri fallback.
-            doc.DefaultRun = doc.DefaultRun with { FontFamily = "Arial" };
-            doc.Blocks.Clear();
-            doc.Page.WidthPt = 360;
-            doc.Page.HeightPt = 216;
-            doc.Page.MarginLeftPt = 36;
-            doc.Page.MarginRightPt = 36;
-            doc.Page.MarginTopPt = 36;
-            doc.Page.MarginBottomPt = 36;
-
-            for (var index = 0; index < 8; index++)
-                doc.Blocks.Add(new Paragraph($"Filler paragraph {index + 1}."));
-
+            var doc = BoundaryDocument();
             var headingIndex = doc.Blocks.Count;
-            doc.Blocks.Add(new Paragraph("A short heading."));
+            doc.Blocks.Add(new Paragraph("A short heading.") { Formatting = BoundaryFormatting() });
             var bodyIndex = doc.Blocks.Count;
-            doc.Blocks.Add(new Paragraph(
-                "A wrapped paragraph that has enough words to span several measured lines and must " +
-                "move as one unit at a page boundary.")
+            var body = new Paragraph(BoundaryText)
             {
-                // Stated explicitly rather than leaning on the widow-control default: Word's widow
-                // control guards a stranded line, it does not hold a paragraph together, so an
-                // omitted token lets this paragraph split and the pair would stop isolating
-                // KeepWithNext. Keep-lines-together is the setting that actually means "one unit".
-                Formatting = ParagraphFormatting.Default with { KeepLinesTogether = true }
-            });
-
-            var view = new DocumentView();
-            view.LoadDocument(doc);
-            view.Measure(new Size(600, 3000));
-
-            headingBottomY = view.GetPlacedForBlock(headingIndex).Select(glyph => glyph.Y).Max();
-            bodyTopY = view.GetPlacedForBlock(bodyIndex).Select(glyph => glyph.Y).Min();
+                Formatting = BoundaryFormatting() with { KeepLinesTogether = true }
+            };
+            doc.Blocks.Add(body);
+            var view = BoundaryView(doc);
+            var surface = AssertBoundarySetup(doc, view, body);
+            LinePages(view, headingIndex, surface).Should().Equal(new[] { 0 },
+                "the unkept heading fits on the first physical page");
+            LinePages(view, bodyIndex, surface).Distinct().Should().Equal(new[] { 1 },
+                "the following keep-together body does not fit and starts on the next physical page");
+            AssertPdfPage(view, "A short heading.", 0);
+            AssertPdfPage(view, "A wrapped boundary", 1);
         });
-
         if (!ran) return;
-
-        (bodyTopY - headingBottomY).Should().BeGreaterThan(60,
-            "without KeepWithNext, the heading remains free to be the last content on a page while " +
-            "the following paragraph starts on the next page");
     }
 
     // ── Test 4: All glyphs land in one of the two column bands ─────────────────────────────────────

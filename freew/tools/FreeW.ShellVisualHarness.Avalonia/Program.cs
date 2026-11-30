@@ -26,6 +26,8 @@ if (args.Contains("--verify-pdf-run-positions", StringComparer.OrdinalIgnoreCase
     return await PdfRunPositionRegression.RunAsync(output);
 if (args.Contains("--verify-pdf-advances", StringComparer.OrdinalIgnoreCase))
     return await PdfAdvanceRegression.RunAsync(output);
+if (args.Contains("--verify-small-page-pdf", StringComparer.OrdinalIgnoreCase))
+    return await SmallPagePdfRegression.RunAsync(output);
 if (args.Contains("--verify-body-line-metrics", StringComparer.OrdinalIgnoreCase))
     return await BodyLineMetricRegression.RunAsync(output, Optional(args, "--body-metric-baseline"));
 if (args.Contains("--verify-hf-case", StringComparer.OrdinalIgnoreCase))
