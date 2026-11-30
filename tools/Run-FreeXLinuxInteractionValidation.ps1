@@ -88,17 +88,7 @@ $reportDirectory = if ([string]::IsNullOrWhiteSpace($ResumeReportDirectory)) {
 }
 New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
 $provenancePath = Join-Path $reportDirectory "resume-provenance.json"
-$workspaceHasher = [Security.Cryptography.SHA256]::Create()
-try {
-    $normalizedRepoRoot = (Resolve-ToolExistingPath -Path $repoRoot).TrimEnd(
-        [IO.Path]::DirectorySeparatorChar,
-        [IO.Path]::AltDirectorySeparatorChar)
-    if (Test-ToolIsWindows) { $normalizedRepoRoot = $normalizedRepoRoot.ToLowerInvariant() }
-    $workspaceHashBytes = $workspaceHasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalizedRepoRoot))
-    $workspaceKey = -join ($workspaceHashBytes[0..5] | ForEach-Object { $_.ToString("x2") })
-} finally {
-    $workspaceHasher.Dispose()
-}
+$workspaceKey = Get-ToolWorkspaceKey -RepoRoot $repoRoot
 $provenanceHostMode = if ($PhysicalOnly) { "Application" } else { "Validation" }
 $provenancePublishKey = if ($provenanceHostMode -eq "Validation") { "freex-validation" } else { "freex" }
 $appImageReference = "freex-linux-interactive-app-$provenancePublishKey-$workspaceKey" + ":current"
@@ -155,15 +145,8 @@ function Get-DirectoryFingerprint {
         $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
         "$relative|$hash"
     }
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join [Environment]::NewLine))
-    $fingerprintHasher = [Security.Cryptography.SHA256]::Create()
-    try {
-        $digest = $fingerprintHasher.ComputeHash($bytes)
-    } finally {
-        $fingerprintHasher.Dispose()
-    }
     [pscustomobject]@{
-        fingerprint = ([BitConverter]::ToString($digest)).Replace("-", "").ToLowerInvariant()
+        fingerprint = Get-ToolTextSha256 -Text ($lines -join [Environment]::NewLine)
         fileCount = $files.Count
     }
 }

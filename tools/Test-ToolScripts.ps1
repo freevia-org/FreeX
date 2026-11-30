@@ -274,6 +274,28 @@ function Assert-ToolSourceCentralization {
         throw "VisualEvidenceScriptSupport.ps1 must not depend on the optional Get-FileHash cmdlet."
     }
 
+    # Text and workspace-key hashing also live once in ToolScriptSupport.ps1 (5.1-compatible, no HashData).
+    if ((Get-ToolTextSha256 -Text "abc") -ne "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") {
+        throw "Get-ToolTextSha256 must return the lowercase SHA-256 of the UTF-8 text."
+    }
+    if ((Get-ToolWorkspaceKey -RepoRoot $ToolRoot) -notmatch "^[0-9a-f]{12}$") {
+        throw "Get-ToolWorkspaceKey must return 12 lowercase hex characters."
+    }
+    foreach ($sharedHashScript in @(
+            "Run-LinuxInteractiveDocker.ps1",
+            "Run-FreeXLinuxInteractionValidation.ps1",
+            "Run-FreePRichTextShortcutValidation.ps1",
+            "Test-MacOsPublicPreviewReadiness.ps1")) {
+        if ((Get-Content -LiteralPath (Join-Path $ToolRoot $sharedHashScript) -Raw).Contains("SHA256]::Create()")) {
+            throw "$sharedHashScript hand-rolls SHA-256 hashing; use Get-ToolTextSha256/Get-ToolFileSha256/Get-ToolWorkspaceKey from ToolScriptSupport.ps1."
+        }
+    }
+    foreach ($workspaceKeyScript in @("Run-LinuxInteractiveDocker.ps1", "Run-FreeXLinuxInteractionValidation.ps1")) {
+        if (-not (Get-Content -LiteralPath (Join-Path $ToolRoot $workspaceKeyScript) -Raw).Contains("Get-ToolWorkspaceKey -RepoRoot")) {
+            throw "$workspaceKeyScript must compute its workspace key through Get-ToolWorkspaceKey."
+        }
+    }
+
     . $visualEvidenceSupportPath
     $relativePathProbeTempRoot = New-ToolTemporaryDirectory -Prefix "freex-visual-evidence-relative-path-"
     try {

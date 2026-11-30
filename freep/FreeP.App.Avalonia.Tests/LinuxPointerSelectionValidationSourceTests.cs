@@ -45,9 +45,12 @@ public sealed class LinuxPointerSelectionValidationSourceTests
         var runner = File.ReadAllText(RepoFile(
                 "tools/Run-FreePRichTextShortcutValidation.ps1"))
             .Replace("\r\n", "\n", StringComparison.Ordinal);
-        runner.Should().Contain("[System.Security.Cryptography.SHA256]::Create()");
-        runner.Should().Contain("$sha256.ComputeHash(");
-        runner.Should().NotContain("[System.Security.Cryptography.SHA256]::HashData(",
+        var toolSupport = File.ReadAllText(RepoFile("tools/ToolScriptSupport.ps1"));
+        runner.Should().Contain("Get-ToolTextSha256 -Text $expectedText");
+        runner.Should().NotContain("SHA256]::Create()");
+        toolSupport.Should().Contain("[System.Security.Cryptography.SHA256]::Create()");
+        toolSupport.Should().Contain("$sha256.ComputeHash(");
+        toolSupport.Should().NotContain("[System.Security.Cryptography.SHA256]::HashData(",
             "the runner is launched by Windows PowerShell 5.1 as well as modern pwsh");
         runner.Should().Contain(
             "\"pointer-selection-forward|pointer-selection-reverse|pointer-paragraph-selection\"");

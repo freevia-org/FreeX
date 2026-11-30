@@ -182,15 +182,7 @@ function Assert-PointerSelectionSemanticContract {
     }
     $visualState = Get-Content -LiteralPath $visualStatePath -Raw | ConvertFrom-Json
     $expectedText = "Wide words make this first paragraph wrap at unequal visual line widths`ntail paragraph crosses the boundary"
-    $sha256 = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $expectedTextHash = ([BitConverter]::ToString(
-            $sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($expectedText)))
-        ).Replace("-", "").ToLowerInvariant()
-    }
-    finally {
-        $sha256.Dispose()
-    }
+    $expectedTextHash = Get-ToolTextSha256 -Text $expectedText
     $fixtureBeforePath = Join-Path $EvidenceDirectory "fixture-mounted-before.sha256.txt"
     $fixtureBefore = (Get-Content -LiteralPath $fixtureBeforePath -Raw).Trim()
     if ($visualState.contractId -ne "freep.rich-text.selection-visual.v1" -or

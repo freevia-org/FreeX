@@ -640,22 +640,7 @@ function Get-FirstSha256HashFromText {
 function Get-Sha256FileHash {
     param([Parameter(Mandatory = $true)][string]$Path)
 
-    $resolvedPath = (Resolve-Path -LiteralPath $Path).ProviderPath
-    $stream = [System.IO.File]::OpenRead($resolvedPath)
-    try {
-        $sha256 = [System.Security.Cryptography.SHA256]::Create()
-        try {
-            $hashBytes = $sha256.ComputeHash($stream)
-        }
-        finally {
-            $sha256.Dispose()
-        }
-    }
-    finally {
-        $stream.Dispose()
-    }
-
-    return [System.BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant()
+    return Get-ToolFileSha256 -Path $Path
 }
 
 function ConvertTo-NormalizedZipEntryPath {
