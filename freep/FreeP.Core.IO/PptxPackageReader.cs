@@ -1415,11 +1415,11 @@ public static class PptxPackageReader
                 level.FontSizePt = sz / 100.0;
 
             var bVal = defRPr.Attribute("b")?.Value;
-            if (bVal is "1" or "true")  level.Bold = true;
+            if (OoxmlBooleanLexical.IsTrue(bVal))  level.Bold = true;
             else if (bVal is "0" or "false") level.Bold = false;
 
             var iVal = defRPr.Attribute("i")?.Value;
-            if (iVal is "1" or "true")  level.Italic = true;
+            if (OoxmlBooleanLexical.IsTrue(iVal))  level.Italic = true;
             else if (iVal is "0" or "false") level.Italic = false;
 
             var solidFill = defRPr.Element(A + "solidFill");
@@ -1589,7 +1589,7 @@ public static class PptxPackageReader
                 ShowFooter   = hfEl.Attribute("ftr")?.Value    is not "0",
                 ShowDate     = hfEl.Attribute("dt")?.Value     is not "0",
                 ShowSlideNum = hfEl.Attribute("sldNum")?.Value is not "0",
-                ShowHeader   = hfEl.Attribute("hdr")?.Value    is "1" or "true",
+                ShowHeader   = OoxmlBooleanLexical.IsTrue(hfEl.Attribute("hdr")?.Value),
             };
         }
 
@@ -2145,8 +2145,8 @@ public static class PptxPackageReader
                 ExtentCxEmu = extCx,
                 ExtentCyEmu = extCy,
                 RotationDeg = ParseLong(xfrmEl?.Attribute("rot")?.Value) / 60000.0,
-                FlipH = xfrmEl?.Attribute("flipH")?.Value is "1" or "true",
-                FlipV = xfrmEl?.Attribute("flipV")?.Value is "1" or "true",
+                FlipH = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipH")?.Value),
+                FlipV = OoxmlBooleanLexical.IsTrue(xfrmEl?.Attribute("flipV")?.Value),
                 Hyperlink = ResolveHlinkClick(cNvPr?.Element(A + "hlinkClick"), slideRels, allSlides, slideDir, slidePartPathToId),
                 Table = tableShape
             };
@@ -2425,8 +2425,8 @@ public static class PptxPackageReader
             ExtentCxEmu     = extCx,
             ExtentCyEmu     = extCy,
             RotationDeg     = ParseLong(gfEl.Element(P + "xfrm")?.Attribute("rot")?.Value) / 60000.0,
-            FlipH           = gfEl.Element(P + "xfrm")?.Attribute("flipH")?.Value is "1" or "true",
-            FlipV           = gfEl.Element(P + "xfrm")?.Attribute("flipV")?.Value is "1" or "true",
+            FlipH           = OoxmlBooleanLexical.IsTrue(gfEl.Element(P + "xfrm")?.Attribute("flipH")?.Value),
+            FlipV           = OoxmlBooleanLexical.IsTrue(gfEl.Element(P + "xfrm")?.Attribute("flipV")?.Value),
             Picture         = fallbackImage,
             PreservedObject = info,
         };
@@ -4973,13 +4973,13 @@ public static class PptxPackageReader
         var tblPr = tblEl.Element(A + "tblPr");
         if (tblPr is not null)
         {
-            table.Flags.FirstRow = tblPr.Attribute("firstRow")?.Value is "1" or "true";
-            table.Flags.LastRow  = tblPr.Attribute("lastRow")?.Value  is "1" or "true";
-            table.Flags.FirstCol = tblPr.Attribute("firstCol")?.Value is "1" or "true";
-            table.Flags.LastCol  = tblPr.Attribute("lastCol")?.Value  is "1" or "true";
+            table.Flags.FirstRow = OoxmlBooleanLexical.IsTrue(tblPr.Attribute("firstRow")?.Value);
+            table.Flags.LastRow  = OoxmlBooleanLexical.IsTrue(tblPr.Attribute("lastRow")?.Value);
+            table.Flags.FirstCol = OoxmlBooleanLexical.IsTrue(tblPr.Attribute("firstCol")?.Value);
+            table.Flags.LastCol  = OoxmlBooleanLexical.IsTrue(tblPr.Attribute("lastCol")?.Value);
             // OOXML default for bandRow/bandCol is false; treat absent attribute as false.
-            table.Flags.BandRow  = tblPr.Attribute("bandRow")?.Value  is "1" or "true";
-            table.Flags.BandCol  = tblPr.Attribute("bandCol")?.Value  is "1" or "true";
+            table.Flags.BandRow  = OoxmlBooleanLexical.IsTrue(tblPr.Attribute("bandRow")?.Value);
+            table.Flags.BandCol  = OoxmlBooleanLexical.IsTrue(tblPr.Attribute("bandCol")?.Value);
 
             var styleId = tblPr.Element(A + "tableStyleId")?.Value?.Trim();
             if (!string.IsNullOrWhiteSpace(styleId))
@@ -5023,8 +5023,8 @@ public static class PptxPackageReader
             cell.GridSpan = gs;
         if (int.TryParse(tcEl.Attribute("rowSpan")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rs) && rs > 1)
             cell.RowSpan = rs;
-        cell.HMerge = tcEl.Attribute("hMerge")?.Value is "1" or "true";
-        cell.VMerge = tcEl.Attribute("vMerge")?.Value is "1" or "true";
+        cell.HMerge = OoxmlBooleanLexical.IsTrue(tcEl.Attribute("hMerge")?.Value);
+        cell.VMerge = OoxmlBooleanLexical.IsTrue(tcEl.Attribute("vMerge")?.Value);
 
         // txBody
         var txBody = tcEl.Element(A + "txBody");
@@ -5658,8 +5658,8 @@ public static class PptxPackageReader
             if (long.TryParse(xfrm.Attribute("rot")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotRaw))
                 shape.RotationDeg = rotRaw / 60000.0;
 
-            shape.FlipH = xfrm.Attribute("flipH")?.Value is "1" or "true";
-            shape.FlipV = xfrm.Attribute("flipV")?.Value is "1" or "true";
+            shape.FlipH = OoxmlBooleanLexical.IsTrue(xfrm.Attribute("flipH")?.Value);
+            shape.FlipV = OoxmlBooleanLexical.IsTrue(xfrm.Attribute("flipV")?.Value);
 
             // Group child coordinate space (a:chOff/a:chExt). Only ever present on a group's
             // grpSpPr/xfrm — regular shape xfrm never carries these children per ECMA-376 — so
@@ -6824,9 +6824,9 @@ public static class PptxPackageReader
                 _ => RunTextCaps.None,
             };
             var bAttr = rPr.Attribute("b");
-            if (bAttr is not null) { fld.BoldSet = true; fld.Bold = bAttr.Value is "1" or "true"; }
+            if (bAttr is not null) { fld.BoldSet = true; fld.Bold = OoxmlBooleanLexical.IsTrue(bAttr.Value); }
             var iAttr = rPr.Attribute("i");
-            if (iAttr is not null) { fld.ItalicSet = true; fld.Italic = iAttr.Value is "1" or "true"; }
+            if (iAttr is not null) { fld.ItalicSet = true; fld.Italic = OoxmlBooleanLexical.IsTrue(iAttr.Value); }
             fld.UnderlineStyleToken = rPr.Attribute("u")?.Value;
             fld.StrikeStyleToken = rPr.Attribute("strike")?.Value;
             fld.Underline = fld.UnderlineStyleToken is not null and not "none";
@@ -6892,9 +6892,9 @@ public static class PptxPackageReader
             run.NoProof = ParseNullableBoolean(rPr.Attribute("noProof")?.Value);
             run.Error = ParseNullableBoolean(rPr.Attribute("err")?.Value);
             var bAttr = rPr.Attribute("b");
-            if (bAttr is not null) { run.BoldSet = true;   run.Bold   = bAttr.Value is "1" or "true"; }
+            if (bAttr is not null) { run.BoldSet = true;   run.Bold   = OoxmlBooleanLexical.IsTrue(bAttr.Value); }
             var iAttr = rPr.Attribute("i");
-            if (iAttr is not null) { run.ItalicSet = true; run.Italic = iAttr.Value is "1" or "true"; }
+            if (iAttr is not null) { run.ItalicSet = true; run.Italic = OoxmlBooleanLexical.IsTrue(iAttr.Value); }
             run.Underline = run.UnderlineStyleToken is not null and not "none";
             run.Strikethrough = run.StrikeStyleToken is "sngStrike" or "dblStrike";
             run.RightToLeft = ParseNullableBoolean(rPr.Attribute("rtl")?.Value);
