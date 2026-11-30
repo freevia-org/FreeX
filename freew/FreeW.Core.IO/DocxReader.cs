@@ -195,7 +195,8 @@ public static partial class DocxReader
             OpcDocumentProperties.ReadCoreProperties(corePropertiesXml),
             emptyStringsAsNull: true);
         ReadCustomProperties(archive, document);
-        ReadStyles(archive, document);
+        var sourceDocumentDefaults = ReadStyles(archive, document);
+        document.Preserved.DocumentDefaults = DocxWriter.CaptureDocumentDefaultsSource(document, sourceDocumentDefaults);
         var imageRelationships = ReadImageRelationships(archive);
         var hyperlinkRelationships = ReadHyperlinkRelationships(archive);
         var altChunkRelationships = ReadAltChunkRelationships(archive);
@@ -2188,7 +2189,11 @@ public static partial class DocxReader
         else if (docDefaults is not null)
         {
             // A paragraph with no w:pPr still inherits the document default spacing.
-            paragraph.Formatting = docDefaults;
+            paragraph.Formatting = docDefaults with
+            {
+                LineSpacingIsSet = false,
+                InheritedLineSpacing = InheritedLineSpacingSource.Capture(docDefaults),
+            };
         }
 
         // Iterate in document order so runs nested inside a w:hyperlink keep their position, and so a
@@ -8081,6 +8086,8 @@ public static partial class DocxReader
             // Explicit only when this pPr carries its own w:line — an inherited docDefault value (baked above)
             // leaves it unset so the render cascade can prefer the paragraph's style instead.
             LineSpacingIsSet = lineVal is not null,
+            InheritedLineSpacing = lineVal is null && docDefaults is not null
+                ? InheritedLineSpacingSource.Capture(docDefaults) : default,
             SpaceBeforePt = spaceBeforePt,
             SpaceAfterPt = spaceAfterPt,
             BeforeAutoSpacing = beforeAuto,
@@ -9535,7 +9542,7 @@ public static partial class DocxReader
             };
     }
 
-    private static void ReadStyles(ZipArchive archive, TextDocument document)
+    private static XElement? ReadStyles(ZipArchive archive, TextDocument document)
     {
         // Baseline document default paragraph spacing: no extra space, 1.15 line — the behaviour for
         // documents without w:docDefaults (and FreeW's previous hardcoded behaviour). Real docs override
@@ -9544,7 +9551,7 @@ public static partial class DocxReader
 
         var stylesXml = LoadPart(archive, "word/styles.xml");
         if (stylesXml is null)
-            return;
+            return null;
 
         // Resolved once per document: lets w:docDefaults/w:rPrDefault and named-style w:rPr below resolve
         // w:rFonts theme-token attributes (w:asciiTheme etc.) into literal font names. See
@@ -9644,7 +9651,7 @@ public static partial class DocxReader
 
         var styles = stylesXml.Root?.Elements(W + "style");
         if (styles is null)
-            return;
+            return docDefaults;
 
         // Word always writes w:qFormat on Normal and the headings, so a styles part with no w:qFormat
         // on ANY style was not written by something that uses the flag (FreeW itself never wrote it
@@ -9704,6 +9711,7 @@ public static partial class DocxReader
                 PreservedNumbering = pPr is null ? null : ReadPreservedNumbering(pPr)
             };
         }
+        return docDefaults;
     }
 
     // ── DrawingGroup read (Phase 4) ──────────────────────────────────────────────────────────────
