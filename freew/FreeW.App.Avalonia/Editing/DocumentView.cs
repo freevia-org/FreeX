@@ -11782,10 +11782,11 @@ public sealed partial class DocumentView : Control
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
+        var paragraphFormatting = ResolveParagraphFmt(paragraph);
         var items = BuildCellDisplayItems(blockIndex, paragraph, maxInner, forceBold, captureDiagnostics);
         if (items.Count == 0)
         {
-            result.Add(new CellWrappedLine(lineHeight, [], 0, 0));
+            result.Add(new CellWrappedLine(ApplyLineSpacing(lineHeight, paragraphFormatting), [], 0, 0));
             return result;
         }
 
@@ -11813,7 +11814,9 @@ public sealed partial class DocumentView : Control
                 ? items[to - 1].DisplayOffset + (items[to - 1].EmbeddedObject is null ? 1 : 0)
                 : from < items.Count ? items[from].DisplayOffset : items[^1].DisplayOffset + 1);
             result.Add(new CellWrappedLine(
-                lineItems.Count > 0 ? Math.Max(lineHeight, lineItems.Max(item => item.Height)) : lineHeight,
+                ApplyLineSpacing(
+                    lineItems.Count > 0 ? Math.Max(lineHeight, lineItems.Max(item => item.Height)) : lineHeight,
+                    paragraphFormatting),
                 lineItems, automaticHyphenWidth, end));
         }
 
