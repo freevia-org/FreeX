@@ -56,7 +56,7 @@ public sealed class FreeWAutosaveSessionTests : IDisposable
         session.Snapshot();
 
         writes.Should().Be(1);
-        DocxReader.Read(store.GetSnapshotPath("current-session")).Should().NotBeNull();
+        FreeWAutosaveProfile.Session.ReadSnapshot(store.GetSnapshotPath("current-session")).Should().NotBeNull();
         var sidecar = AutosaveSnapshotStore.TryDeserializeSidecar(
             File.ReadAllText(store.GetSidecarPath("current-session")));
         sidecar.Should().NotBeNull();
