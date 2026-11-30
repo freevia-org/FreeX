@@ -17,8 +17,9 @@ public sealed partial class DocumentView
     {
         // This is the same stream Render paints: native/preserved body markers and table
         // markers are visual chrome, so none belongs to the authored/placed character stream.
-        foreach (var (x, y, text, formatting) in _markers)
+        foreach (var marker in _markers)
         {
+            var (x, y, text, formatting) = (marker.X, marker.Y, marker.Text, marker.Fmt);
             if (string.IsNullOrEmpty(text)) continue;
             var page = PageIndexFromPageSpaceY(y);
             if (page < 0) continue;
@@ -31,13 +32,15 @@ public sealed partial class DocumentView
                 (false, true) => PdfFontFace.Italic,
                 _ => PdfFontFace.Regular,
             };
-            // Use the same top-to-baseline convention as the scalar and shaped body PDF
-            // adapters, so the marker and its list text share an exported line baseline.
-            // Page-local coordinates exclude the editor's desk padding and page gaps.
+            // The live marker is painted as a whole FormattedText independently of body glyphs.
+            // Only scalar top-level ownership is enabled here; shaped/table owners retain
+            // their existing convention until those emitters are changed coherently.
             var fontSizePt = formatting.FontSizePt ?? DefaultFontSizePt;
+            var baselineDip = marker.OwnerKind == ListMarkerOwnerKind.ScalarBody
+                ? Build(text, formatting).Baseline : fontSizePt * PxPerPoint;
             pages[page].Add(new PdfText(
                 Math.Max(0, (x - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt),
-                pageHeightPt - (y - _surfacePlan.PageTopDip(page)) / PxPerPoint - fontSizePt,
+                pageHeightPt - (y - _surfacePlan.PageTopDip(page) + baselineDip) / PxPerPoint,
                 fontSizePt,
                 face, ParseColor(formatting.ColorHex), text, formatting.FontFamily));
         }

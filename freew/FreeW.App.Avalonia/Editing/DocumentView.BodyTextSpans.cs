@@ -475,7 +475,7 @@ public sealed partial class DocumentView
                     var markerWidth = Build(marker, fmt).WidthIncludingTrailingWhitespace;
                     var markerOffset = DocumentBodyParagraphLayoutPlanner.MarkerOffsetFromTextPt(
                         ResolveParagraphFmt(paragraph), markerWidth / PxPerPoint, 6 / PxPerPoint) * PxPerPoint;
-                    _markers.Add((x + markerOffset, y, marker, fmt));
+                    _markers.Add(new(x + markerOffset, y, marker, fmt, paragraph, ListMarkerOwnerKind.ShapedBody));
                 }
                 _layoutContentY = contentY + item.Height;
             }
