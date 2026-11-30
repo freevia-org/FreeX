@@ -13,6 +13,34 @@ public sealed class BodyParagraphCadenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task OrdinaryParagraphSpacing_UsesOneMaximumGapInScalarAndShapedPaths(bool shaped)
+    {
+        (await HeadlessUiThread.Run(() =>
+        {
+            var first = shaped ? "Fi\u0301rst" : "First";
+            var second = shaped ? "Se\u0301cond" : "Second";
+            double Distance(double before)
+            {
+                var document = Document();
+                var previous = new Paragraph(first);
+                document.Blocks.Add(previous);
+                document.Blocks.Add(new Paragraph(second)
+                {
+                    Formatting = new ParagraphFormatting { SpaceBeforePt = before, SpaceBeforeIsSet = true },
+                });
+                var view = Layout(document);
+                view.BodyUsesShapedLiteralText(previous).Should().Be(shaped);
+                var pdf = view.BuildPdfContent();
+                return Text(pdf, first).Y - Text(pdf, second).Y;
+            }
+            (Distance(24) - Distance(0)).Should().BeApproximately(14, 0.001,
+                "the existing10pt after-space already satisfies10pt of the next24pt request");
+        })).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task TerminalPageBreak_WithoutSplitFlag_DoesNotMoveNextParagraphBelowBodyOrigin(bool textBeforeBreak)
     {
         (await HeadlessUiThread.Run(() =>
