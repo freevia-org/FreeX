@@ -11,6 +11,9 @@ namespace FreeW.App.Avalonia;
 internal static partial class Program
 {
     [STAThread]
-    public static int Main(string[] args) =>
-        SisterAvaloniaStandardDesktopFactory.Run(args, App.DesktopProfile);
+    public static int Main(string[] args)
+    {
+        Platform.MacOsInstalledOfficeFonts.Initialize();
+        return SisterAvaloniaStandardDesktopFactory.Run(args, App.DesktopProfile);
+    }
 }
