@@ -39,6 +39,7 @@
     <ProjectReference Include="../../src/FreeX.App.Localization/FreeX.App.Localization.csproj" />
     <ProjectReference Include="../../src/FreeX.App.Presentation/FreeX.App.Presentation.csproj" />
     <ProjectReference Include="../../src/FreeX.App.Services/FreeX.App.Services.csproj" />
+    <ProjectReference Include="../../shared/Free.Shared.AppServices.Windows/Free.Shared.AppServices.Windows.csproj" />
     <ProjectReference Include="../FreeX.ParityCapture.Support/FreeX.ParityCapture.Support.csproj" />
     <ProjectReference Include="../../src/FreeX.Core.Calc/FreeX.Core.Calc.csproj" />
     <ProjectReference Include="../../src/FreeX.Core.Commands/FreeX.Core.Commands.csproj" />
