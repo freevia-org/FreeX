@@ -122,7 +122,7 @@ internal static class HeaderBodyAreaRegression
             {
                 double NativeWidth(string text) => new global::Avalonia.Media.FormattedText(text,
                     System.Globalization.CultureInfo.InvariantCulture, global::Avalonia.Media.FlowDirection.LeftToRight,
-                    new global::Avalonia.Media.Typeface("Calibri"), 11 * Scale, global::Avalonia.Media.Brushes.Black).WidthIncludingTrailingWhitespace;
+                    new global::Avalonia.Media.Typeface(DocumentFontFamilyResolver.Resolve("Calibri")), 11 * Scale, global::Avalonia.Media.Brushes.Black).WidthIncludingTrailingWhitespace;
                 var widthDip = (NativeWidth("Pages 9") + NativeWidth("Pages 10")) / 2;
                 TextDocument FieldDocument(bool header, int? literal = null)
                 {
@@ -141,10 +141,17 @@ internal static class HeaderBodyAreaRegression
                 var plain = View(FieldDocument(false)); var nine = View(FieldDocument(true, 9)); var ten = View(FieldDocument(true, 10));
                 var view = View(FieldDocument(true));
                 var nineEnd = HeaderPaintEnd(nine, 0, 0); var tenEnd = HeaderPaintEnd(ten, 0, 0);
-                Check(tenEnd > nineEnd + 11 * Scale, "independently chosen native-width threshold must wrap the two-digit field to another actual header line");
+                Check(tenEnd > nineEnd + 11 * Scale,  $"resolved-font native-width threshold must wrap the two-digit field: width={widthDip}, ends nine={nineEnd}, ten={tenEnd}");
                 Check(plain.PageCount == 9 && view.PageCount == 10, $"field feedback must repaginate nine to ten, got {plain.PageCount} to {view.PageCount}");
                 Check(Math.Abs(HeaderPaintEnd(view, 0, 0) - tenEnd) < .01 && Passes(view) is >= 3 and <= 8 && Status(view) == "Reserved",
                     "body capacity must stabilize after the nine-to-ten field changes measured header height");
+                File.WriteAllText(Path.Combine(output, "field-wrap-feedback.json"), JsonSerializer.Serialize(new
+                {
+                    NativeNineWidthDip = NativeWidth("Pages 9"), NativeTenWidthDip = NativeWidth("Pages 10"),
+                    AuthoredContentWidthDip = widthDip, NineHeaderEndDip = nineEnd, TenHeaderEndDip = tenEnd,
+                    ActualHeaderEndDip = HeaderPaintEnd(view, 0, 0), NoHeaderPages = plain.PageCount, ActualPages = view.PageCount,
+                    Passes = Passes(view), Status = Status(view),
+                }, new JsonSerializerOptions { WriteIndented = true }));
                 var text = string.Concat(Flatten(view.BuildPdfContent().Pages[0].Ops).OfType<PdfText>().Select(item => item.Text));
                 Check(text.Contains("Pages 10", StringComparison.Ordinal), "serialized first header must use the converged field context");
                 var count = view.PageCount; var inset = Areas(view)[0].TopInsetDip; Relayout(view);
