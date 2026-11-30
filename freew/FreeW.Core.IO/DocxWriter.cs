@@ -9724,15 +9724,15 @@ public static partial class DocxWriter
 
     /// <summary>
     /// Builds w:compat for a freshly authored settings part: the enabled legacy flags (as empty toggles) and, when
-    /// the mode is not the current default, the compatibilityMode compatSetting. Null when nothing needs writing.
+    /// the mode differs from the package omission default, the compatibilityMode compatSetting.
     /// Mode 12 is the reader's default for a package without the setting, so it is emitted as flags only.
     /// </summary>
     private static XElement? BuildCompat(int mode, IReadOnlyList<string>? flags)
     {
         var hasFlags = flags is { Count: > 0 };
-        // A package without the setting reads back as 12 (Word's own rule), so 12 needs no element of its own and
-        // an authored current-mode document without flags stays minimal; every other mode is explicit.
-        if ((mode == TextDocument.CurrentCompatibilityMode || mode == 12) && !hasFlags)
+        // A package without the setting reads back as 12 (Word's own rule). Every other authored
+        // mode, including the current mode 15, must be explicit to survive save/reopen honestly.
+        if (mode == 12 && !hasFlags)
             return null;
 
         var writeMode = mode != 12;
