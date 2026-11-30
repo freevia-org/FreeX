@@ -9724,7 +9724,7 @@ public sealed partial class DocumentView : Control
             if (cells[c].Ch == '\t')
             {
                 // AV-TAB: tab width is determined lazily in the wrapping loop (depends on pen pos).
-                // Use 0 here; the wrapping loop fills in the real value via ComputeTabMeasuredWidth.
+                // Use 0 here; the wrapping loop fills in the real value via PlanBodyTab.
                 measured[c] = 0;
                 heights[c] = bodyLineMetrics.MinimumNaturalHeight; // fallback height
             }
@@ -9887,7 +9887,7 @@ public sealed partial class DocumentView : Control
             //   • line > 0 + hanging indent (negative) → -indentFirst (continuation shifted right)
             //   • everything else                      → 0
             // BP1 fix: moved BEFORE the tab check so the full margin-relative pen offset
-            // (lineWidth + paraLeftInset + lineExtraInset) is available for ComputeTabMeasuredWidth.
+            // (lineWidth + paraLeftInset + lineExtraInset) is available for PlanBodyTab.
             var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
@@ -9920,7 +9920,7 @@ public sealed partial class DocumentView : Control
             // BP1 fix: pass pen position from the MARGIN (lineWidth + full indent) so tab stops
             // compare against OOXML positions (margin-relative), not the indented text origin.
             if (cells[i].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
-                measured[i] = ComputeTabMeasuredWidth(lineWidth + paraLeftInset + lineExtraInset, pf, defaultTabStopPt);
+                measured[i] = PlanBodyTab(cells, measured, heights, i, cells.Count, lineWidth + paraLeftInset + lineExtraInset, pf, defaultTabStopPt).AdvanceDip;
 
             if (cells[i].Ch == ' ')
                 lastBreak = i;
@@ -9980,11 +9980,14 @@ public sealed partial class DocumentView : Control
                 for (var k = lineStart; k < i; k++)
                 {
                     if (cells[k].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[k].Revision))
-                        measured[k] = ComputeTabMeasuredWidth(lineWidth + paraLeftInset + newLineExtraInset, pf, defaultTabStopPt);
+                        measured[k] = PlanBodyTab(cells, measured, heights, k, cells.Count, lineWidth + paraLeftInset + newLineExtraInset, pf, defaultTabStopPt).AdvanceDip;
                     if (cells[k].Ch == ' ')
                         lastBreak = k;
                     lineWidth += measured[k];
                 }
+                if (cells[i].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
+                    measured[i] = PlanBodyTab(cells, measured, heights, i, cells.Count,
+                        lineWidth + paraLeftInset + newLineExtraInset, pf, defaultTabStopPt).AdvanceDip;
             }
 
             lineWidth += measured[i];
@@ -10270,27 +10273,9 @@ public sealed partial class DocumentView : Control
                 // (tabOriginX = colLeft + wrapLeftDelta), NOT the indented content origin.
                 var penPosInLine = x - tabOriginX;
 
-                // Compute the advance: for left tabs this is straightforward. For center/right tabs the
-                // shared planner needs the following segment's measured width.
-                var segmentWidth = 0.0;
-                double? decimalAlignmentOffset = null;
-                for (var k = c + 1; k < to; k++)
-                {
-                    if (cells[k].Ch == '\t') break;
-                    if (decimalAlignmentOffset is null && IsDecimalTabSeparator(cells[k].Ch))
-                        decimalAlignmentOffset = segmentWidth;
-                    segmentWidth += measured[k];
-                }
-
-                // Target X in page space where the segment should land.
-                // BP1 fix: use tabOriginX (margin-relative) not contentOriginX (indent-relative).
-                var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-                    penPosInLine,
-                    segmentWidth,
-                    pf.TabStops,
-                    lineDefaultTabStopPt,
-                    PxPerPoint,
-                    decimalAlignmentOffset);
+                // Wrapping and placement use the same measured following segment, including
+                // alignment across run boundaries and stopping at the next line/tab control.
+                var plan = PlanBodyTab(cells, measured, heights, c, to, penPosInLine, pf, lineDefaultTabStopPt);
                 var segmentStartX = tabOriginX + plan.SegmentStartDip;
 
                 // Tab glyph occupies the gap from current x to the segment start.
@@ -10411,12 +10396,26 @@ public sealed partial class DocumentView : Control
     /// matching the coordinate system of <see cref="ParagraphTabStopLayoutPlanner.ResolveNextStop"/>.
     /// The advance is from the current pen to the resolved stop, clamped to at least 1 px.
     /// </summary>
-    private static double ComputeTabMeasuredWidth(double penPosInLine, ParagraphFormatting pf, double defaultTabStopPt) =>
-        ParagraphTabStopLayoutPlanner.ComputeTabAdvance(
-            penPosInLine,
-            pf.TabStops,
-            defaultTabStopPt,
-            PxPerPoint);
+    private static ParagraphTabStopPlacementPlan PlanBodyTab(
+        IReadOnlyList<Cell> cells, IReadOnlyList<double> measured, IReadOnlyList<double> heights,
+        int tabIndex, int end, double penPosition, ParagraphFormatting formatting, double defaultStopPt)
+    {
+        var segmentWidth = 0.0;
+        double? decimalOffset = null;
+        for (var index = tabIndex + 1; index < end; index++)
+        {
+            var cell = cells[index];
+            if (cell.Ch == '\t' || cell.IsPageBreak || cell.IsColumnBreak
+                || IsBodySoftLineBreak(cell.Ch) && heights[index] > 0)
+                break;
+            if (heights[index] <= 0) continue;
+            if (decimalOffset is null && IsDecimalTabSeparator(cell.Ch)) decimalOffset = segmentWidth;
+            segmentWidth += measured[index];
+        }
+        return ParagraphTabStopLayoutPlanner.BuildPlacementPlan(penPosition, segmentWidth,
+            formatting.TabStops, defaultStopPt, PxPerPoint, decimalOffset);
+    }
+
 
     private static bool IsDecimalTabSeparator(char ch) => ch is '.' or ',';
 
