@@ -203,21 +203,28 @@ public sealed partial class MainWindow
             if (!args.GetCurrentPoint(button).Properties.IsLeftButtonPressed)
                 return;
             args.Handled = true;
-            if (PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(
-                    _session.Workbook, _session.ActiveSheet, address) is not { } command)
-                return;
-
-            var result = _session.ExecuteCommandPreservingSelection(command);
-            if (!result.Success)
-            {
-                ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_EditHistoryUnavailable"));
-                return;
-            }
-            if (!result.IsNoOp)
-                RefreshShell(UiText.Get("MainLoc_Ready"));
+            TogglePivotRowLabelExpandCollapse(address);
         };
         overlay.Children.Add(button);
         cellBorder.Child = overlay;
+    }
+
+    private void TogglePivotRowLabelExpandCollapse(CellAddress address)
+    {
+        if (PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(
+                _session.Workbook, _session.ActiveSheet, address) is not { } command)
+        {
+            return;
+        }
+
+        var result = _session.ExecuteCommandPreservingSelection(command);
+        if (!result.Success)
+        {
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_EditHistoryUnavailable"));
+            return;
+        }
+        if (!result.IsNoOp)
+            RefreshShell(UiText.Get("MainLoc_Ready"));
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ using Free.Shared.AppServices;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Filtering;
+using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.UI;
 using FreeX.Core.Commands;
@@ -44,6 +45,7 @@ public partial class MainWindow
                 menu.Items,
                 ribbonMenu.Items,
                 action => ExecuteWorksheetContextMenuAction(action, actualAddr));
+            AddPivotRowExpandCollapseMenuItem(menu, actualAddr);
             WorksheetContextMenuRenderer.AddSearchBox(menu);
 
             MenuKeyTipAssigner.AssignUniqueKeyTips(menu.Items.OfType<MenuItem>()
@@ -63,6 +65,31 @@ public partial class MainWindow
                 ShowWorksheetContextMiniToolbar(targetKind, gridPos);
             menu.IsOpen = true;
         });
+    }
+
+    private void AddPivotRowExpandCollapseMenuItem(ContextMenu menu, CellAddress address)
+    {
+        var sheet = _workbook.GetSheet(address.Sheet);
+        if (sheet is null ||
+            PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(_workbook, sheet, address) is not { } command)
+        {
+            return;
+        }
+
+        var isExpand = string.Equals(command.Label, "Expand Pivot Item", StringComparison.Ordinal);
+        var pivotMenu = menu.Items.OfType<MenuItem>().FirstOrDefault(item =>
+            item.Header is string header &&
+            string.Equals(header.Replace("_", "", StringComparison.Ordinal), "PivotTable", StringComparison.OrdinalIgnoreCase));
+        if (pivotMenu is null)
+            return;
+
+        pivotMenu.Items.Insert(0, new Separator());
+        var expandCollapseItem = new MenuItem
+        {
+            Header = UiText.Get(isExpand ? "MainWindow_Content_Expand" : "MainWindow_Content_Collapse")
+        };
+        expandCollapseItem.Click += (_, _) => OnPivotRowLabelExpandCollapseRequested(address);
+        pivotMenu.Items.Insert(0, expandCollapseItem);
     }
 
     private void OnWaterfallChartPointContextMenuRequested(ChartModel chart, int pointIndex, System.Windows.Point gridPos)
