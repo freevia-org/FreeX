@@ -308,8 +308,10 @@ public sealed class PresentationReviewWorkflowSessionTests
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
         var facade = File.ReadAllText(Path.Combine(root, "freep", "RendererShared", "MainWindow.ReviewFacade.cs"));
-        var wpf = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Host", "MainWindow.cs")) + facade;
-        var avalonia = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Avalonia", "MainWindow.cs")) + facade;
+        var reviewFactory = File.ReadAllText(Path.Combine(
+            root, "freep", "FreeP.App.Presentation", "PresentationReviewHostSessionFactory.cs"));
+        var wpf = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Host", "MainWindow.cs")) + facade + reviewFactory;
+        var avalonia = File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Avalonia", "MainWindow.cs")) + facade + reviewFactory;
 
         foreach (var source in new[] { wpf, avalonia })
         {

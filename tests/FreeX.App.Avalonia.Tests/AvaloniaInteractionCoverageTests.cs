@@ -153,9 +153,13 @@ public sealed class AvaloniaInteractionCoverageTests
         Assert.Contains("appImageId", script, StringComparison.Ordinal);
         Assert.Contains("[IO.Path]::DirectorySeparatorChar", script, StringComparison.Ordinal);
         Assert.DoesNotContain(".Replace('', '/')", script, StringComparison.Ordinal);
-        Assert.Contains("$fingerprintHasher.ComputeHash($bytes)", script, StringComparison.Ordinal);
+        var toolSupport = File.ReadAllText(RepoFile("tools", "ToolScriptSupport.ps1"));
+        Assert.Contains("fingerprint = Get-ToolTextSha256 -Text ($lines -join [Environment]::NewLine)", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("SHA256]::Create()", script, StringComparison.Ordinal);
         Assert.DoesNotContain("[Security.Cryptography.SHA256]::HashData", script, StringComparison.Ordinal);
-        Assert.Contains("[BitConverter]::ToString($digest)", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Security.Cryptography.SHA256]::HashData", toolSupport, StringComparison.Ordinal);
+        Assert.Contains("[System.Security.Cryptography.SHA256]::Create()", toolSupport, StringComparison.Ordinal);
+        Assert.Contains("[System.BitConverter]::ToString($sha256.ComputeHash($Bytes))", toolSupport, StringComparison.Ordinal);
         Assert.DoesNotContain("[Convert]::ToHexString", script, StringComparison.Ordinal);
         Assert.Contains("git -C $repoRoot rev-parse --verify HEAD", script, StringComparison.Ordinal);
         Assert.DoesNotContain("rev-parse HEAD 2>$null | Select-Object -First 1", script, StringComparison.Ordinal);

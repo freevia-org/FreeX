@@ -153,7 +153,7 @@ public sealed class ReviewCommentAndCustomShowSessionTests
             source.Should().Contain("PresentationReviewWorkflowSession");
             source.Should().Contain("_reviewWorkflowSession");
             source.Should().Contain("RenderCommentPane");
-            source.Should().Contain("RenderProofingPaneIfVisible");
+            source.Should().Contain("PresentationReviewHostSessionFactory.Create(");
             source.Should().NotContain("PresentationCommentMutationService.Apply(");
             source.Should().NotContain("BuildAddCommentPlan(");
             source.Should().NotContain("TryApplyCommentMutationPlan(");
