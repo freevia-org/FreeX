@@ -18,18 +18,28 @@ public sealed class DocumentViewPdfRunPositionTests
         var document = Document();
         document.Page.ColumnCount = 2;
         document.Page.ColumnSpacingPt = 36;
-        document.Blocks.Add(new Paragraph("Left"));
-        document.Blocks.Add(DocumentOps.CreateColumnBreak());
-        document.Blocks.Add(new Paragraph("Right"));
+        document.Page.HeightPt = 240;
+        document.Page.MarginTopPt = document.Page.MarginBottomPt = 36;
+        for (var index = 0; index < 40; index++)
+            document.Blocks.Add(new Paragraph($"Anchor{index:D3}")
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    SpaceBeforePt = 0, SpaceBeforeIsSet = true,
+                    SpaceAfterPt = 0, SpaceAfterIsSet = true,
+                    LineRule = LineSpacingRule.Exact, LineHeightPt = 12,
+                }
+            });
         var view = Layout(document);
-        var left = view.GetPlacedForBlock(0).First();
-        var right = view.GetPlacedForBlock(2).First();
-        right.Y.Should().BeApproximately(left.Y, 0.001);
-        right.X.Should().BeGreaterThan(left.X + 100);
+        var starts = Enumerable.Range(0, document.Blocks.Count)
+            .Select(index => (Index: index, Glyph: view.GetPlacedForBlock(index).First())).ToArray();
+        var left = starts[0];
+        var right = starts.First(s => s.Glyph.X > left.Glyph.X + 100
+            && Math.Abs(s.Glyph.Y - left.Glyph.Y) < 0.001);
 
         var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
-        AssertOrigin(text, "Left", left.X, view, document);
-        AssertOrigin(text, "Right", right.X, view, document);
+        AssertOrigin(text, ((Paragraph)document.Blocks[left.Index]).PlainText, left.Glyph.X, view, document);
+        AssertOrigin(text, ((Paragraph)document.Blocks[right.Index]).PlainText, right.Glyph.X, view, document);
     }, CancellationToken.None);
 
     [Fact]
@@ -60,7 +70,9 @@ public sealed class DocumentViewPdfRunPositionTests
     {
         var document = Document();
         document.DefaultRun = document.DefaultRun with { CharacterSpacingPt = spacingPt };
-        document.Blocks.Add(new Paragraph("Alpha beta"));
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run("Alpha beta", document.DefaultRun));
+        document.Blocks.Add(paragraph);
         var view = Layout(document);
         var text = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
         AssertOrigin(text, "Alpha beta", view.GetPlacedForBlock(0).First().X, view, document);
