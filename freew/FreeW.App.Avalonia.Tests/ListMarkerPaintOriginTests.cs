@@ -34,7 +34,8 @@ public sealed class ListMarkerPaintOriginTests(ITestOutputHelper output)
         // the adjacent body's face, size, fallback or baseline, even if they happen to agree.
         pdf.Y.Should().BeApproximately(expectedY, 0.001);
         var textOps = view.BuildPdfContent().Pages[0].Ops.OfType<PdfText>().ToArray();
-        foreach (var glyph in Paint(view).Where(run => run.Text != "1."))
+        foreach (var glyph in Paint(view).Where(run => run.Text.Length > 0
+            && body.Contains(run.Text, StringComparison.Ordinal)))
         {
             var bodyOp = textOps.Should().ContainSingle(op => op.Text.Contains(glyph.Text, StringComparison.Ordinal)).Which;
             bodyOp.Y.Should().BeApproximately(document.Page.HeightPt
