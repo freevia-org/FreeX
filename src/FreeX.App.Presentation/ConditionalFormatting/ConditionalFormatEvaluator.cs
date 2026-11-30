@@ -231,6 +231,12 @@ public static class ConditionalFormatEvaluator
         if (TryResolveIconThresholds(rule, stats, iconCount, thresholdOverrides, out var values, out var comparisons))
             return ConditionalFormatEvaluationMath.ResolveIconBucket(cellValue, values, comparisons, iconCount);
 
+        // A malformed or unresolved authored threshold set must not silently change into a
+        // different, interpolated rule. Interpolation is the default only when the rule has no
+        // thresholds at all.
+        if (rule.IconSetThresholds.Count > 0)
+            return null;
+
         // Fallback: equal-width interpolation between min and max.
         return ConditionalFormatEvaluationMath.ResolveInterpolatedIconBucket(cellValue, stats.Min, stats.Max, iconCount);
     }

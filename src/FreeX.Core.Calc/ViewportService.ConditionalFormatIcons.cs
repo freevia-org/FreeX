@@ -4,7 +4,7 @@ namespace FreeX.Core.Calc;
 
 public sealed partial class ViewportService
 {
-    private static ConditionalFormatIcon? EvaluateConditionalIcon(
+    internal static ConditionalFormatIcon? EvaluateConditionalIcon(
         Sheet sheet,
         CellAddress addr,
         ScalarValue value,
@@ -99,6 +99,12 @@ public sealed partial class ViewportService
         {
             return ConditionalFormatEvaluationMath.ResolveIconBucket(value, thresholdValues, thresholdComparisons, iconCount);
         }
+
+        // An explicitly authored threshold set that cannot be resolved is not the same as an
+        // icon-set rule with no thresholds. Falling back to interpolated buckets would render a
+        // fabricated icon and make sorting/filtering disagree with the saved criterion.
+        if (rule.IconSetThresholds.Count > 0)
+            return null;
 
         return ConditionalFormatEvaluationMath.ResolveInterpolatedIconBucket(value, cache.Min, cache.Max, iconCount);
     }

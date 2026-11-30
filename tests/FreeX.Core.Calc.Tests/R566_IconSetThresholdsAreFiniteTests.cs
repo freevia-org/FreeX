@@ -1,22 +1,18 @@
 using FluentAssertions;
 
+using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.Core.Calc.Tests;
 
 /// <summary>
-/// r566: an icon-set conditional format stores its bucket thresholds as TEXT in the xlsx, and
-/// <c>SortCommand.GetEffectiveIcon</c> parses them with a bare <c>double.TryParse</c>. That path
-/// does NOT go through <c>ConditionalFormatEvaluationMath.TryParseInvariant</c>, which r564
-/// guarded -- so r564 fixed the cell-value rules and left the icon-set rules open.
+/// r566: malformed and non-finite icon-set thresholds must not collapse the icon scale. The sort
+/// path delegates to the viewport's shared conditional-format evaluator, so these checks protect
+/// against reintroducing a separate threshold implementation.
 ///
-/// <para>A non-finite threshold silently collapses the whole scale: every comparison against NaN
-/// is false so every cell falls to the LOWEST icon, and a -Infinity threshold is matched by every
-/// cell so they all take the HIGHEST. The sheet still renders, with one icon everywhere.</para>
-///
-/// <para>Found by reading the r565 census rather than by following r564 outward: the sibling is in
-/// another project (Core.Commands, not Core.Model) under another name.</para>
+/// <para>A non-finite threshold must not silently collapse the scale or produce a misleading sort
+/// order. The viewport and Sort On: Cell Icon must agree on every resolved icon.</para>
 /// </summary>
 public sealed class R566_IconSetThresholdsAreFiniteTests
 {
@@ -62,9 +58,16 @@ public sealed class R566_IconSetThresholdsAreFiniteTests
     public void An_unusable_threshold_does_not_decide_the_icon(string hostile)
     {
         // A threshold that is not a finite number cannot place a value on the scale, so the rule
-        // must not resolve an icon at all -- the same answer the resolver already gives when the
-        // threshold text does not parse.
-        IconIdFor(hostile, 50).Should().BeNull();
+        // must not resolve an icon at all. The viewport and Sort On: Cell Icon must agree.
+        var (workbook, sheet) = SheetWithIconRule(hostile);
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new NumberValue(50));
+
+        new ConditionalFormatEvaluationSession(sheet, workbook, sheet.GetOccupiedCellMap())
+            .EvaluateIcon(address, sheet.GetValue(address))
+            .Should().BeNull();
+        SortCommand.GetEffectiveIcon(workbook, sheet, address, sheet.GetCell(address))
+            .Should().BeNull();
     }
 
     [Fact]
@@ -83,7 +86,50 @@ public sealed class R566_IconSetThresholdsAreFiniteTests
     [Fact]
     public void An_unparseable_threshold_was_already_rejected()
     {
-        // Pins the pre-existing contract the fix reuses, so the two paths cannot be separated.
-        IconIdFor("not a number", 50).Should().BeNull();
+        // Pins that an explicit but unreadable rule does not turn into a different interpolated one.
+        var (workbook, sheet) = SheetWithIconRule("not a number");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new NumberValue(50));
+
+        new ConditionalFormatEvaluationSession(sheet, workbook, sheet.GetOccupiedCellMap())
+            .EvaluateIcon(address, sheet.GetValue(address))
+            .Should().BeNull();
+        SortCommand.GetEffectiveIcon(workbook, sheet, address, sheet.GetCell(address))
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public void SortIcon_UsesTheSameRelativeFormulaThresholdsAsTheViewport()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(5));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(40));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(10));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new NumberValue(30));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(30));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(50));
+
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 1));
+        var rule = new ConditionalFormat
+        {
+            AppliesTo = range,
+            Priority = 1,
+            RuleType = CfRuleType.IconSet,
+            IconSetStyle = "3TrafficLights1"
+        };
+        rule.IconSetThresholds.AddRange([
+            new CfThresholdModel(CfThresholdType.Formula, "B1"),
+            new CfThresholdModel(CfThresholdType.Formula, "C1")
+        ]);
+        sheet.ConditionalFormats.Add(rule);
+
+        var address = new CellAddress(sheet.Id, 2, 1);
+        var viewportIcon = new ConditionalFormatEvaluationSession(sheet, workbook, sheet.GetOccupiedCellMap())
+            .EvaluateIcon(address, sheet.GetValue(address));
+        var sortIcon = SortCommand.GetEffectiveIcon(workbook, sheet, address, sheet.GetCell(address));
+
+        viewportIcon.Should().Be(new ConditionalFormatIcon("3TrafficLights1", 1, 3, true));
+        sortIcon.Should().Be(new CfIconOverride("3TrafficLights1", 1));
     }
 }

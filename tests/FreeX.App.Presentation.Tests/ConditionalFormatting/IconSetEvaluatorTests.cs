@@ -90,6 +90,19 @@ public sealed class IconSetEvaluatorTests
         ConditionalFormatEvaluator.EvaluateIconSet(rule, value, stats)!.Value.BucketIndex.Should().Be(expectedBucket);
     }
 
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("not a number")]
+    public void IconSet_UnresolvableExplicitThresholdsDoNotFallBackToInterpolation(string threshold)
+    {
+        var rule = ThreeIconRuleWithThresholds(33, 66);
+        rule.IconSetThresholds[1] = new CfThresholdModel(CfThresholdType.Number, threshold);
+        var stats = ConditionalFormatStatistics.FromValues([0, 100]);
+
+        ConditionalFormatEvaluator.EvaluateIconSet(rule, 50, stats).Should().BeNull();
+    }
+
     [Fact]
     public void IconSet_Interpolation_MaxEqualsMin_TopBucket()
     {

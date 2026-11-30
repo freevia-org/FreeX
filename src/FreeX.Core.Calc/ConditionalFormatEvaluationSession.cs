@@ -47,4 +47,13 @@ public sealed class ConditionalFormatEvaluationSession
             ? baseStyle ?? CellStyle.Default
             : ViewportConditionalFormatEvaluator.MergeStyles(baseStyle, result.Value.Style);
     }
+
+    /// <summary>Returns the conditional-format icon the viewport renders for this cell.</summary>
+    public ConditionalFormatIcon? EvaluateIcon(CellAddress address, ScalarValue value)
+    {
+        if (address.Sheet != _sheet.Id)
+            throw new ArgumentException("The cell address must belong to the session sheet.", nameof(address));
+
+        return ViewportService.EvaluateConditionalIcon(_sheet, address, value, _workbook, _context);
+    }
 }
