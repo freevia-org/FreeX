@@ -52,6 +52,47 @@ public sealed class XlsxEarly1900DateSerialTests
             .Which.Value.Should().Be(storedSerial);
     }
 
+    [Theory]
+    [InlineData(60)]
+    [InlineData(60.25)]
+    [InlineData(60.5)]
+    [InlineData(60.75)]
+    public void LoadAndSave_PreservesThe1900PhantomLeapDaySerial(double storedSerial)
+    {
+        using var source = WriteWorkbookWithRawSerials(storedSerial);
+        var workbook = new XlsxFileAdapter().Load(source);
+        var sheet = workbook.Sheets[0];
+        var address = new CellAddress(sheet.Id, 1, 1);
+
+        sheet.GetValue(address)
+            .Should().BeOfType<NumberValue>()
+            .Which.Value.Should().Be(storedSerial);
+
+        using var saved = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, saved);
+        saved.Position = 0;
+
+        var reopened = new XlsxFileAdapter().Load(saved);
+        var reopenedSheet = reopened.Sheets[0];
+        var reopenedAddress = new CellAddress(reopenedSheet.Id, 1, 1);
+        var reopenedCell = reopenedSheet.GetCell(reopenedAddress);
+        reopenedSheet.GetValue(reopenedAddress)
+            .Should().BeOfType<NumberValue>()
+            .Which.Value.Should().Be(storedSerial);
+        reopened.GetStyle(reopenedCell!.StyleId).NumberFormat.Should().Be("m/d/yyyy");
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(60.5)]
+    public void Save_PreservesPhantomLeapDayDateTimeValuesAsTheirRawSerial(double serial)
+    {
+        var savedValue = XlsxClosedXmlCellMapper.MapValueInverse(new DateTimeValue(serial));
+
+        savedValue.IsNumber.Should().BeTrue();
+        savedValue.GetNumber().Should().Be(serial);
+    }
+
     [Fact]
     public void SaveAfterLoad_RoundTripsTheStoredExcelSerialUnchanged()
     {

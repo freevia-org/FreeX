@@ -37,6 +37,18 @@ internal static class XlsxClosedXmlCellMapper
     {
         if (xlCell.Value.IsDateTime)
         {
+            // Serial 60 is Excel's fictitious 1900-02-29, which DateTime cannot represent. ClosedXML
+            // maps that one date to 1900-02-28, so converting through DateTime changes the stored
+            // serial to 59 and makes formulas such as DAY(A1) return 28 instead of 29. Keep all
+            // serials in that day numeric; the cell's date number format remains attached separately.
+            if (!uses1904DateSystem &&
+                TryGetUnifiedNumber(xlCell.Value, out var phantomDaySerial) &&
+                phantomDaySerial >= 60 &&
+                phantomDaySerial < 61)
+            {
+                return new NumberValue(phantomDaySerial);
+            }
+
             // Serial 0 ("1/0/1900") has no calendar date; ClosedXML surfaces it as 1900-01-01, which would load
             // as serial 1. Keep the exact serial (the number format still renders it as a date).
             if (!uses1904DateSystem && TryGetUnifiedNumber(xlCell.Value, out var zeroSerial) && zeroSerial == 0)
@@ -130,6 +142,16 @@ internal static class XlsxClosedXmlCellMapper
         if (xlValue.IsBoolean) return new BoolValue(xlValue.GetBoolean());
         if (xlValue.IsDateTime)
         {
+            // Mirror the IXLCell overload above: the 1900-system phantom leap-day serial cannot
+            // survive a DateTime round-trip without colliding with serial 59.
+            if (!uses1904DateSystem &&
+                TryGetUnifiedNumber(xlValue, out var phantomDaySerial) &&
+                phantomDaySerial >= 60 &&
+                phantomDaySerial < 61)
+            {
+                return new NumberValue(phantomDaySerial);
+            }
+
             if (!uses1904DateSystem && TryGetUnifiedNumber(xlValue, out var zeroSerial) && zeroSerial == 0)
                 return new NumberValue(0);
 
@@ -209,6 +231,10 @@ internal static class XlsxClosedXmlCellMapper
         NumberValue n => n.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
         TextValue t => t.Value,
         BoolValue b => b.Value,
+        // The text-entry and formula layers can represent Excel's phantom day as DateTimeValue(60).
+        // Writing its collapsed .NET DateTime would serialize it as 1900-02-28 (serial 59), so keep
+        // the raw 1900-system day serial numeric just as the import path above does.
+        DateTimeValue dt when !uses1904DateSystem && dt.Value >= 60 && dt.Value < 61 => dt.Value,
         DateTimeValue dt when TryMapDateTimeValue(dt, uses1904DateSystem, out var dateTime) => dateTime,
         // TryMapDateTimeValue fails either because the serial is non-finite (NaN/Infinity -- cannot be
         // written as valid XML in any form), or because it is finite but outside DateTime.FromOADate's
