@@ -52,10 +52,12 @@ public sealed class PresentationReadingOrderPaneHostCoordinatorTests
     public void MainWindowSourceGuards_KeepReadingOrderLifecycleInPortableCoordinator()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeP.slnx");
+        var reviewFactory = File.ReadAllText(Path.Combine(
+            root, "freep", "FreeP.App.Presentation", "PresentationReviewHostSessionFactory.cs"));
         var sources = new[]
         {
-            File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Host", "MainWindow.cs")),
-            File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Avalonia", "MainWindow.cs")),
+            File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Host", "MainWindow.cs")) + reviewFactory,
+            File.ReadAllText(Path.Combine(root, "freep", "FreeP.App.Avalonia", "MainWindow.cs")) + reviewFactory,
         };
 
         foreach (var source in sources)
@@ -63,8 +65,9 @@ public sealed class PresentationReadingOrderPaneHostCoordinatorTests
             source.Should().Contain("IPresentationReadingOrderPaneHostView");
             source.Should().Contain(
                 "private readonly PresentationReadingOrderPaneHostCoordinator _readingOrderPaneHostCoordinator;");
-            source.Should().Contain("_readingOrderPaneHostCoordinator.RenderIfVisible(plan)");
-            source.Should().Contain("_readingOrderPaneHostCoordinator.Present(plan)");
+            source.Should().Contain("ReadingOrderPane: _readingOrderPaneHostCoordinator");
+            source.Should().Contain("readingOrderPane.RenderIfVisible(plan)");
+            source.Should().Contain("readingOrderPane.Present(plan)");
             source.Should().Contain("IPresentationReadingOrderPaneHostView.Render(");
             source.Should().NotContain("private void RenderReadingOrderPaneIfVisible(");
             source.Should().NotContain("private void PresentReadingOrderPane(");

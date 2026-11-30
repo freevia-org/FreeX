@@ -112,6 +112,38 @@ function Get-ToolFileSha256 {
     }
 }
 
+# SHA-256 (lowercase hex) of a byte array. Windows PowerShell 5.1 compatible: no SHA256.HashData.
+function Get-ToolBytesSha256 {
+    param([Parameter(Mandatory = $true)][AllowEmptyCollection()][byte[]]$Bytes)
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([System.BitConverter]::ToString($sha256.ComputeHash($Bytes))).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha256.Dispose()
+    }
+}
+
+# SHA-256 (lowercase hex) of a string taken as UTF-8 without a BOM.
+function Get-ToolTextSha256 {
+    param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text)
+
+    return Get-ToolBytesSha256 -Bytes ([System.Text.UTF8Encoding]::new($false).GetBytes($Text))
+}
+
+# Stable per-checkout key (first 12 hex chars of the SHA-256 of the normalized repository root) used to
+# name the interactive Linux harness images and publish folders. The root is lower-cased on Windows.
+function Get-ToolWorkspaceKey {
+    param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+    $normalizedRepoRoot = (Resolve-ToolExistingPath -Path $RepoRoot).TrimEnd(
+        [IO.Path]::DirectorySeparatorChar,
+        [IO.Path]::AltDirectorySeparatorChar)
+    if (Test-ToolIsWindows) { $normalizedRepoRoot = $normalizedRepoRoot.ToLowerInvariant() }
+    return (Get-ToolTextSha256 -Text $normalizedRepoRoot).Substring(0, 12)
+}
+
 # SHA-256 of a text file with CRLF/CR normalized to LF, as UTF-8 without BOM. By default invalid
 # UTF-8 throws; -Lenient decodes it with replacement characters instead (the legacy behaviour of
 # Get-VisualEvidenceNormalizedTextSha256, which committed evidence manifests were generated with).
@@ -128,14 +160,7 @@ function Get-ToolNormalizedTextSha256 {
     $utf8 = [System.Text.UTF8Encoding]::new($false, -not $Lenient)
     $text = [System.IO.File]::ReadAllText($Path, $utf8)
     $normalized = $text.Replace("`r`n", "`n").Replace("`r", "`n")
-    $bytes = $utf8.GetBytes($normalized)
-    $sha256 = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        return ([System.BitConverter]::ToString($sha256.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
-    }
-    finally {
-        $sha256.Dispose()
-    }
+    return Get-ToolBytesSha256 -Bytes ($utf8.GetBytes($normalized))
 }
 
 function ConvertTo-ToolPlatformPath {
