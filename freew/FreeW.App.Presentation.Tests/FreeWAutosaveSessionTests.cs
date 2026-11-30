@@ -33,7 +33,7 @@ public sealed class FreeWAutosaveSessionTests : IDisposable
     }
 
     [Fact]
-    public void Snapshot_WritesAReadableRecoveryPackageThroughThePortableSourcePorts()
+    public void Snapshot_WritesAReadableDocxThroughThePortableSourcePorts()
     {
         var generation = 4;
         var writes = 0;
@@ -56,6 +56,7 @@ public sealed class FreeWAutosaveSessionTests : IDisposable
         session.Snapshot();
 
         writes.Should().Be(1);
+        DocxReader.Read(store.GetSnapshotPath("current-session")).Should().NotBeNull();
         FreeWAutosaveProfile.Session.ReadSnapshot(store.GetSnapshotPath("current-session")).Should().NotBeNull();
         var sidecar = AutosaveSnapshotStore.TryDeserializeSidecar(
             File.ReadAllText(store.GetSidecarPath("current-session")));

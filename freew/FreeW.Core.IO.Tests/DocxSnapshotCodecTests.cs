@@ -67,6 +67,28 @@ public sealed class DocxSnapshotCodecTests
         document.Sections[0].HeadersFooters.Header!.PlainText.Should().Be("legacy header");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AllLegacySnapshotsRemainOrdinaryDocxReadableWithoutPrivateMetadata(bool strict)
+    {
+        var source = TextDocument.CreateEmpty();
+        source.Header = new HeaderFooter("legacy");
+        source.Preserved.SourceDocxConformance = strict ? OoxmlDocumentConformance.Strict : null;
+        using var snapshot = Snapshot(source);
+        using (var zip = Open(snapshot))
+        {
+            zip.GetEntry(Marker).Should().BeNull();
+            ReadXml(zip, "[Content_Types].xml").Descendants().Attributes("ContentType")
+                .Should().NotContain(attribute => attribute.Value == MarkerType);
+        }
+        snapshot.Position = 0;
+        var ordinaryRead = DocxReader.Read(snapshot);
+        AssertLegacy(ordinaryRead.Header, "legacy");
+        ordinaryRead.Preserved.SourceDocxConformance.Should().Be(strict
+            ? OoxmlDocumentConformance.Strict : OoxmlDocumentConformance.Transitional);
+    }
+
     [Fact]
     public void MarkerFreeOldSnapshotRetainsLegacyImportAndActualStrictEncoding()
     {
@@ -214,7 +236,7 @@ public sealed class DocxSnapshotCodecTests
 
         var save = () => DocxSnapshotCodec.FileAdapter.Save(document, target);
 
-        save.Should().Throw<InvalidDataException>();
+        save.Should().Throw<NotSupportedException>();
         target.ToArray().Should().Equal(1, 2, 3);
     }
 

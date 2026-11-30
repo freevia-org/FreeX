@@ -122,6 +122,11 @@ public sealed class StrictDocxAffinityWorkflowTests : IDisposable
         {
             File.ReadAllText(destination).Should().StartWith("{\\rtf");
             document.Preserved.SourceDocxConformance.Should().BeNull();
+            var clone = FreeWDocumentSnapshot.Clone(document);
+            clone.Preserved.SourceDocxConformance.Should().NotBe(OoxmlDocumentConformance.Strict);
+            var cloneTarget = FilePath("converted-clone.docx");
+            (await Workflow(clone).SaveCurrentPathAsync(cloneTarget)).Succeeded.Should().BeTrue();
+            PackageNamespace(cloneTarget).Should().Be(TransitionalNamespace);
         }
         else
         {
@@ -177,7 +182,9 @@ public sealed class StrictDocxAffinityWorkflowTests : IDisposable
     public async Task CorruptRecoveryRefusesBeforeReplacingTheLiveDocument()
     {
         var snapshot = FilePath("invalid.snapshot");
-        FreeWAutosaveProfile.Session.WriteSnapshot(Document("recovery"), snapshot);
+        var recovery = Document("recovery");
+        recovery.Header = HeaderFooter.FromOrderedBlocks([new Paragraph("ordered recovery")]);
+        FreeWAutosaveProfile.Session.WriteSnapshot(recovery, snapshot);
         using (var zip = ZipFile.Open(snapshot, ZipArchiveMode.Update))
         {
             var entry = zip.GetEntry("freew/snapshot.xml")!;

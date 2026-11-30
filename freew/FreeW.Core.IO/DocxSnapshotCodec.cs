@@ -65,8 +65,6 @@ public static class DocxSnapshotCodec
                     ? new SnapshotStoryProfile(SnapshotStoryContract.SourceOnlyOpaque, source.Constraints)
                     : new SnapshotStoryProfile(story.HasOrderedBlocks ? SnapshotStoryContract.Ordered : SnapshotStoryContract.Legacy,
                         HeaderFooterSourceConstraints.None);
-                if ((profile.Constraints & ~KnownConstraints) != 0)
-                    throw Invalid("Unsupported snapshot story constraints.");
                 if (profiles.TryGetValue(part, out var existing) && existing != profile)
                     throw Invalid("Conflicting story contracts reference the same part.");
                 profiles[part] = profile;
@@ -78,6 +76,7 @@ public static class DocxSnapshotCodec
                 buffer.Dispose();
                 buffer = strict;
             }
+            var needsMarker = profiles.Values.Any(profile => profile.Contract != SnapshotStoryContract.Legacy);
             buffer.Position = 0;
             using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, leaveOpen: true))
             {
@@ -90,11 +89,16 @@ public static class DocxSnapshotCodec
                         string.Equals((string?)element.Attribute("PartName"), "/" + MarkerPart, StringComparison.OrdinalIgnoreCase)))
                     throw Invalid("The snapshot metadata content type name is already in use.");
                 ValidateStoryMap(zip, profiles);
-                types.Root.Add(new XElement(ContentTypes + "Override", new XAttribute("PartName", "/" + MarkerPart),
-                    new XAttribute("ContentType", MarkerContentType)));
-                ReplaceXml(zip, "[Content_Types].xml", types);
+                if (needsMarker)
+                {
+                    types.Root.Add(new XElement(ContentTypes + "Override", new XAttribute("PartName", "/" + MarkerPart),
+                        new XAttribute("ContentType", MarkerContentType)));
+                    ReplaceXml(zip, "[Content_Types].xml", types);
+                }
             }
             buffer.Position = 0;
+            // Legacy is the ordinary reader contract: do not make those recovery files private.
+            if (!needsMarker) return buffer;
             string digest;
             using (var zip = new ZipArchive(buffer, ZipArchiveMode.Read, leaveOpen: true))
                 digest = PackageDigest(zip, profiles);
