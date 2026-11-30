@@ -132,6 +132,33 @@ public sealed class FreeWNewBlankDocumentIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Native_new_save_preserves_compatibility_mode_15()
+    {
+        var path = Path.Combine(_temporaryDirectory.Path, "Native Compatibility.docx");
+        await SaveNativeBlank(path);
+
+        DocxReader.Read(path).CompatibilityMode.Should().Be(15,
+            "omitted package compatibility selects legacy mode12 rather than the native model's mode15");
+    }
+
+    [Fact]
+    public async Task Native_new_save_omits_unowned_document_default_before_spacing()
+    {
+        var path = Path.Combine(_temporaryDirectory.Path, "Native Spacing Presence.docx");
+        await SaveNativeBlank(path);
+        using var archive = ZipFile.OpenRead(path);
+        using var stream = archive.GetEntry("word/styles.xml")!.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var spacing = XDocument.Load(stream).Root!.Element(w + "docDefaults")!
+            .Element(w + "pPrDefault")!.Element(w + "pPr")!.Element(w + "spacing")!;
+
+        spacing.Attribute(w + "after")!.Value.Should().Be("160");
+        spacing.Attribute(w + "line")!.Value.Should().Be("278");
+        spacing.Attribute(w + "before").Should().BeNull(
+            "native before0 has no authored presence; after8 must not manufacture the other axis");
+    }
+
+    [Fact]
     public Task Selected_built_in_template_keeps_its_authored_factory() => OnUiThread(() =>
     {
         var window = CreateWindow();
@@ -155,6 +182,17 @@ public sealed class FreeWNewBlankDocumentIntegrationTests : IDisposable
         arguments ?? [], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
         promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
         suppressStartupRecoveryOffer: true);
+
+    private Task SaveNativeBlank(string path) => OnUiThread(async () =>
+    {
+        var window = CreateWindow();
+        try
+        {
+            (await window.NewDocumentAsyncForTests()).Should().BeTrue();
+            (await window.SaveCopyToPathAsync(path)).Should().BeTrue();
+        }
+        finally { window.Close(); }
+    });
 
     private static TextDocument CustomDocument()
     {
