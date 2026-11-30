@@ -2930,9 +2930,7 @@ public static class WorkbookPdfContentBuilder
     // -----------------------------------------------------------------------
 
     /// <summary>
-    /// Draws a cell's four explicit Format Cells > Border edges (diagonal borders are a screen-only
-    /// concept not yet modeled by the print-preview <c>PageCellBorders</c> this mirrors, so they are
-    /// intentionally out of scope here too). <paramref name="x"/>/<paramref name="y"/> is the cell's
+    /// Draws a cell's explicit Format Cells > Border edges and diagonals. <paramref name="x"/>/<paramref name="y"/> is the cell's
     /// bottom-left corner in PDF y-up space, matching every other per-cell draw call in this loop.
     /// </summary>
     private static void DrawCellBorders(
@@ -2950,6 +2948,8 @@ public static class WorkbookPdfContentBuilder
         DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderBottom, cfStyle?.BorderBottom), left, bottom, right, bottom, blackAndWhite, theme);
         DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderLeft, cfStyle?.BorderLeft), left, bottom, left, top, blackAndWhite, theme);
         DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderRight, cfStyle?.BorderRight), right, bottom, right, top, blackAndWhite, theme);
+        DrawBorderEdge(ops, style.BorderDiagonalDown, left, top, right, bottom, blackAndWhite, theme);
+        DrawBorderEdge(ops, style.BorderDiagonalUp, left, bottom, right, top, blackAndWhite, theme);
     }
 
     /// <summary>

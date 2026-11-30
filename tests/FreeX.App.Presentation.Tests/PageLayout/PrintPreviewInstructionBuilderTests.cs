@@ -202,6 +202,42 @@ public sealed class PrintPreviewInstructionBuilderTests
     }
 
     [Fact]
+    public void Build_EmitsBothCellBorderDiagonalsAcrossTheCellBounds()
+    {
+        var downColor = new PresentationRgb(12, 34, 56);
+        var upColor = new PresentationRgb(78, 90, 123);
+        var borders = new PageCellBorders(
+            PageBorderEdge.None, PageBorderEdge.None, PageBorderEdge.None, PageBorderEdge.None,
+            new PageBorderEdge(BorderStyle.Medium, downColor),
+            new PageBorderEdge(BorderStyle.Thick, upColor));
+        var cell = new PageCellBlock(
+            new LayoutRect(10, 20, 40, 30),
+            1, 1, Fill: null, Text: "",
+            SampleFont, PageTextAlignment.Left, borders, new LayoutPoint(12, 25));
+
+        var lines = PrintPreviewInstructionBuilder.Build(EmptyLayout() with { Cells = [cell] })
+            .Instructions.Where(i => i.Kind == PrintPreviewPaintKind.Line).ToList();
+
+        lines.Should().HaveCount(2);
+        lines[0].Should().BeEquivalentTo(new
+        {
+            Kind = PrintPreviewPaintKind.Line,
+            X1 = 10.0,
+            Y1 = 20.0,
+            X2 = 50.0,
+            Y2 = 50.0,
+            Stroke = downColor,
+            StrokeThickness = 2.0,
+        }, options => options.ExcludingMissingMembers());
+        lines[1].X1.Should().Be(10);
+        lines[1].Y1.Should().Be(50);
+        lines[1].X2.Should().Be(50);
+        lines[1].Y2.Should().Be(20);
+        lines[1].Stroke.Should().Be(upColor);
+        lines[1].StrokeThickness.Should().Be(3);
+    }
+
+    [Fact]
     public void Build_HeadingsEmitFillRectThenCenteredTextRun()
     {
         var heading = new PageHeadingCell(new LayoutRect(48, 20, 60, 28), "A", new LayoutPoint(50, 27));

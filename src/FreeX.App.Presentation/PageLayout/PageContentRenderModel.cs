@@ -6,7 +6,7 @@ using FreeX.Core.Model;
 namespace FreeX.App.Presentation.PageLayout;
 
 /// <summary>
-/// Per-edge border style for a printed cell block, mirroring the four cell border edges. Each edge
+/// Per-edge border style for a printed cell block, mirroring the cell border edges and diagonals. Each edge
 /// carries the model <see cref="BorderStyle"/> and a <see cref="PresentationRgb"/> color so a
 /// renderer can draw the edge without consulting any model styling type.
 /// </summary>
@@ -19,22 +19,27 @@ public readonly record struct PageBorderEdge(BorderStyle Style, PresentationRgb 
     public bool IsVisible => Style != BorderStyle.None;
 }
 
-/// <summary>The four border edges resolved for one printed cell block.</summary>
+/// <summary>The four border edges and two diagonals resolved for one printed cell block.</summary>
 public readonly record struct PageCellBorders(
     PageBorderEdge Top,
     PageBorderEdge Right,
     PageBorderEdge Bottom,
-    PageBorderEdge Left)
+    PageBorderEdge Left,
+    PageBorderEdge DiagonalDown = default,
+    PageBorderEdge DiagonalUp = default)
 {
     /// <summary>All edges absent.</summary>
     public static readonly PageCellBorders None = new(
         PageBorderEdge.None,
         PageBorderEdge.None,
         PageBorderEdge.None,
+        PageBorderEdge.None,
+        PageBorderEdge.None,
         PageBorderEdge.None);
 
     /// <summary>Whether any edge should be drawn.</summary>
-    public bool HasAny => Top.IsVisible || Right.IsVisible || Bottom.IsVisible || Left.IsVisible;
+    public bool HasAny => Top.IsVisible || Right.IsVisible || Bottom.IsVisible || Left.IsVisible ||
+        DiagonalDown.IsVisible || DiagonalUp.IsVisible;
 }
 
 /// <summary>
@@ -58,7 +63,7 @@ public enum PageTextAlignment
 
 /// <summary>
 /// One printed cell drawn on the page: its pixel rectangle, the optional fill, the resolved display
-/// text + font + horizontal alignment, the four border edges, and a vertically-centered text origin
+/// text + font + horizontal alignment, the cell borders, and a vertically-centered text origin
 /// (top-left of the text block, measured via the supplied text measurer) the renderer can draw from.
 /// A merged cell is reported once as the anchor block, sized to span the merged region clipped to the
 /// page. <see cref="Fill"/> and <see cref="Font"/>'s color already carry the cell's conditional-format

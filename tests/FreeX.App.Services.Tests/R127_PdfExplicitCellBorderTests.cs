@@ -135,4 +135,38 @@ public sealed class R127_PdfExplicitCellBorderTests
         borderLines.Should().OnlyContain(l => l.Color.R == 0 && l.Color.G == 0 && l.Color.B == 0,
             "Black-and-white mode must force every border to solid black regardless of its authored color");
     }
+
+    [Fact]
+    public void BuildWithPageSetup_DiagonalBorders_DrawsBothDirections()
+    {
+        var workbook = new Workbook("DiagonalBorders");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintGridlines = false;
+        var diagonalDown = new CellBorder(BorderStyle.Thin, new CellColor(200, 0, 0));
+        var diagonalUp = new CellBorder(BorderStyle.Medium, new CellColor(0, 0, 200));
+        var styleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderDiagonalDown = diagonalDown,
+            BorderDiagonalUp = diagonalUp,
+        });
+        var cell = Cell.FromValue(new TextValue("diagonal"));
+        cell.StyleId = styleId;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+
+        var intent = new WorkbookExportPrintIntent(
+            WorkbookExportPrintScope.ActiveSheet,
+            WorkbookExportPrintOutputKind.Pdf,
+            ActiveSheetIndex: 0);
+        var exportPlan = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook, intent);
+        var pdfPlan = PortablePdfExportPlanner.CreatePlan(exportPlan);
+        var doc = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, pdfPlan);
+        var lines = doc.Pages[0].Ops.OfType<PdfLine>().ToList();
+
+        lines.Should().ContainSingle(line =>
+            line.Color.R == 200 && line.Color.G == 0 && line.Color.B == 0 && line.X1 < line.X2 && line.Y1 > line.Y2,
+            "diagonal-down runs from top-left to bottom-right in page coordinates");
+        lines.Should().ContainSingle(line =>
+            line.Color.R == 0 && line.Color.G == 0 && line.Color.B == 200 && line.X1 < line.X2 && line.Y1 < line.Y2,
+            "diagonal-up runs from bottom-left to top-right in PDF y-up coordinates");
+    }
 }

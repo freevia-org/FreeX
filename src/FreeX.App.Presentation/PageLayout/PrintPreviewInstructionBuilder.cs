@@ -567,6 +567,10 @@ public static class PrintPreviewInstructionBuilder
             AddEdge(instructions, b.Left, b.Top, b.Left, b.Bottom, borders.Left);
         if (borders.Right.IsVisible)
             AddEdge(instructions, b.Right, b.Top, b.Right, b.Bottom, borders.Right);
+        if (borders.DiagonalDown.IsVisible)
+            AddEdge(instructions, b.Left, b.Top, b.Right, b.Bottom, borders.DiagonalDown);
+        if (borders.DiagonalUp.IsVisible)
+            AddEdge(instructions, b.Left, b.Bottom, b.Right, b.Top, borders.DiagonalUp);
     }
 
     private static void AddEdge(

@@ -77,6 +77,30 @@ public sealed class PageContentRenderModelBuilderTests
     }
 
     [Fact]
+    public void Build_DiagonalCellBordersAreResolvedIntoThePageModel()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var down = new CellBorder(BorderStyle.Medium, new CellColor(12, 34, 56));
+        var up = new CellBorder(BorderStyle.Thick, new CellColor(78, 90, 123));
+        var styleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderDiagonalDown = down,
+            BorderDiagonalUp = up,
+        });
+        var cell = Cell.FromValue(new TextValue("diagonal"));
+        cell.StyleId = styleId;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+
+        var block = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.Row == 1 && c.Column == 1);
+
+        block.Borders.DiagonalDown.Should().Be(new PageBorderEdge(
+            BorderStyle.Medium, new PresentationRgb(12, 34, 56)));
+        block.Borders.DiagonalUp.Should().Be(new PageBorderEdge(
+            BorderStyle.Thick, new PresentationRgb(78, 90, 123)));
+        block.Borders.HasAny.Should().BeTrue();
+    }
+
+    [Fact]
     public void Build_FontReflectsStyle()
     {
         var (workbook, sheet) = CreateWorkbook();

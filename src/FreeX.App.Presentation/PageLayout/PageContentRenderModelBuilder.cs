@@ -1117,7 +1117,9 @@ public static class PageContentRenderModelBuilder
             ResolveEdge(style.BorderTop, theme),
             ResolveEdge(style.BorderRight, theme),
             ResolveEdge(style.BorderBottom, theme),
-            ResolveEdge(style.BorderLeft, theme));
+            ResolveEdge(style.BorderLeft, theme),
+            ResolveEdge(style.BorderDiagonalDown, theme),
+            ResolveEdge(style.BorderDiagonalUp, theme));
 
     /// <summary>
     /// freex-theme-border-color-F1: a theme-backed edge (CellBorder.ThemeColor, e.g. Accent1) must
