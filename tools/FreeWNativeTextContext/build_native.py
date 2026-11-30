@@ -12,12 +12,22 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 from xml.sax.saxutils import escape
 
 EXTERNAL = Path("/Volumes/MacMini Work")
 COMMIT = "a8dd6417fd8918570edefdbecd92d16ac7620069"
+DEPENDENCY_COMMIT = "69230de91e1582f0402b61686eccbbe0d1dc3f4a"
+DEPENDENCY_TREE = "8f39179ba325db6d6bdada381cde138299f4e4a7"
+DEPENDENCY_PATCH_SHA256 = "b5b65f264a49a754b7d5a4a8fe3fe4ae81fe87bcd7060fb88fe53dbe25e73fb6"
+DEPENDENCY_ARCHIVE_SHA256 = "bb0f5cd9cc8068dd8e9ed0eb4e7dcc827360d44b66aeeb9a42068b17ffaf6a56"
+MANAGED_NATIVE_SHA256 = "fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f"
+MANAGED_NATIVE_VERSION = "12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a"
+STOCK_SHA256 = "a59fb15c676592f1f8d7b53f862f26984b7c1c2764e6acbef86ae86c5bedc581"
+HEADER_SHA256 = "d45694e5fd5267d127522c8c97c79d84600056a4eb6bbc197d6298a33c063a76"
+AUTOMATION_SHA256 = "c8bc54643da4ed6e13c519dbeea497127c7e7eb746fa3948898b92bb6b23485f"
 SOURCE_SHA256 = "d435fc8c18e9f6259786a8c5c09bc5f528754a215c9ab97996505f1eb6aa4206"
-IDL_SHA256 = "e0c7b0e2b1155b38cb04306a91b992d7c89ccd78ef0905007bc1fd198fd76224"
+IDL_SHA256 = "f7222ba27a26d1f850fa7855e05e6ae06bdecd20613222c5729e2cefc9941948"
 PATCH_SHA256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561"
 MARKER = "FreeW_AvaloniaNative_TextContext_V1"
 LIBRARY = "libAvaloniaNative.dylib"
@@ -36,6 +46,27 @@ def external_path(value):
     if not path.is_relative_to(EXTERNAL):
         raise ValueError("Task source, caches, outputs and scratch must be on the external drive: " + str(path))
     return path
+
+
+def dependency_manifest_fields():
+    return {"dependencyCommit": DEPENDENCY_COMMIT, "dependencyTree": DEPENDENCY_TREE,
+        "dependencyPatchSha256": DEPENDENCY_PATCH_SHA256,
+        "dependencyArchiveSha256": DEPENDENCY_ARCHIVE_SHA256,
+        "managedNativeSha256": MANAGED_NATIVE_SHA256, "managedNativeVersion": MANAGED_NATIVE_VERSION}
+
+
+def validate_review_archive(path):
+    if digest(path) != DEPENDENCY_ARCHIVE_SHA256:
+        raise RuntimeError("Review archive differs from the immutable v5 dependency")
+    with zipfile.ZipFile(path) as archive:
+        lock = json.loads(archive.read("dependency-lock.json"))
+        expected = {"upstreamCommit": COMMIT, "buildSourceCommit": DEPENDENCY_COMMIT,
+            "sourceTreeSha1": DEPENDENCY_TREE, "patchSha256": DEPENDENCY_PATCH_SHA256,
+            "nativeSha256": STOCK_SHA256, "packageVersion": "12.0.5-freex.grid.5"}
+        if any(lock.get(key) != value for key, value in expected.items()) \
+                or hashlib.sha256(archive.read("source.patch")).hexdigest() != DEPENDENCY_PATCH_SHA256:
+            raise RuntimeError("Review archive source/native provenance differs from the v5 pins")
+        return lock
 
 
 def validate_modifier_report(report, library, expected_hash, passing):
@@ -63,7 +94,8 @@ def main():
     parser.add_argument("--dotnet", required=True, help="Installed external exact 10.0.400 dotnet executable")
     parser.add_argument("--packages", required=True, help="External global NuGet packages directory")
     parser.add_argument("--fallback-packages", action="append", default=[], help="Existing expanded read-only package cache; repeatable")
-    parser.add_argument("--stock-library", required=True, help="Existing Avalonia.Native 12.0.4 library for the failing baseline")
+    parser.add_argument("--stock-library", required=True, help="Exact canonical v5 native failing baseline (read only)")
+    parser.add_argument("--review-archive", required=True, help="Immutable v5 review ZIP (read only)")
     parser.add_argument("--defer-build-server-shutdown", action="store_true",
         help="Coordinator will shut down SDK400 servers after concurrent application verification ends")
     args = parser.parse_args()
@@ -79,6 +111,10 @@ def main():
     packages = external_path(args.packages)
     fallbacks = [Path(value).resolve() for value in args.fallback_packages]
     stock = Path(args.stock_library).resolve()  # Existing internal cache may be read, never modified.
+    review = external_path(args.review_archive)
+    validate_review_archive(review)
+    if digest(stock) != STOCK_SHA256:
+        raise SystemExit("Stock library must be the exact canonical v5 native")
     patch = tool / "avalonia-12.0.4-text-context.patch"
     if output.parent == EXTERNAL:
         raise SystemExit("Use an ignored project artifacts folder, not the top of the external drive.")
@@ -142,7 +178,7 @@ def main():
 
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    result = {"upstreamCommit": COMMIT, "patchSha256": PATCH_SHA256, "idlSha256": IDL_SHA256,
+    result = {"upstreamCommit": COMMIT, **dependency_manifest_fields(), "patchSha256": PATCH_SHA256, "idlSha256": IDL_SHA256,
         "generatorVersion": "0.11.4", "runtime": "osx-arm64", "commands": commands, "result": "failed",
         "builderSourceSha256": digest(Path(__file__).resolve()),
         "modifierHarnessSha256": digest(tool / "ModifierKeyNativeTests.mm")}
@@ -152,13 +188,15 @@ def main():
         if sdk != "10.0.400":
             raise RuntimeError("Expected exact SDK 10.0.400, found " + sdk)
         result["sdk"] = sdk
-        run("source-pin", git + ["cat-file", "-e", COMMIT + "^{commit}"])
+        run("source-pin", git + ["cat-file", "-e", DEPENDENCY_COMMIT + "^{commit}"])
+        if run("source-tree", git + ["rev-parse", DEPENDENCY_COMMIT + "^{tree}"]).strip() != DEPENDENCY_TREE:
+            raise RuntimeError("Cached v5 source tree differs")
         with tempfile.TemporaryDirectory(prefix="freew-native-text-context-", dir=env["TMPDIR"]) as task:
             scratch = Path(task)
             source = scratch / "source"
             source.mkdir()
             archive = scratch / "native-source.tar"
-            run("source-archive", git + ["archive", "--format=tar", "--output=" + str(archive), COMMIT,
+            run("source-archive", git + ["archive", "--format=tar", "--output=" + str(archive), DEPENDENCY_COMMIT,
                 "native/Avalonia.Native", "src/Avalonia.Native/avn.idl"])
             with tarfile.open(archive) as contents:
                 for member in contents:
@@ -173,10 +211,16 @@ def main():
                             shutil.copyfileobj(stream, dest)
             native_source = source / "native/Avalonia.Native/src/OSX/AvnView.mm"
             idl = source / "src/Avalonia.Native/avn.idl"
+            automation = source / "native/Avalonia.Native/src/OSX/automation.mm"
             if digest(native_source) != SOURCE_SHA256 or digest(idl) != IDL_SHA256:
                 raise RuntimeError("Extracted native source or IDL does not match the pinned upstream input.")
+            if digest(automation) != AUTOMATION_SHA256:
+                raise RuntimeError("Extracted Grid/readonly implementation differs from v5")
             run("patch-check", ["git", "apply", "--check", str(patch)], cwd=source)
             run("patch-apply", ["git", "apply", str(patch)], cwd=source)
+            result["patchedAvnViewSha256"] = digest(native_source)
+            if digest(automation) != AUTOMATION_SHA256 or digest(idl) != IDL_SHA256:
+                raise RuntimeError("Text patch changed the v5 automation ABI/implementation")
             license_text = run("license", git + ["show", COMMIT + ":licence.md"])
             (output / "Avalonia-LICENSE.txt").write_text(license_text)
             shutil.copy2(patch, output / patch.name)
@@ -204,6 +248,9 @@ def main():
             header = source / "native/Avalonia.Native/inc/avalonia-native.h"
             run("generate-header", [dotnet, generator / "bin/Release/net10.0/GenerateNativeHeader.dll", idl, header])
             result["generatedHeaderSha256"] = digest(header)
+            if digest(header) != HEADER_SHA256:
+                raise RuntimeError("Generated header differs from the exact v5 shared IDL header")
+            shutil.copy2(header, output / "avalonia-native.h")
             xcconfig = scratch / "PathNormalization.xcconfig"
             intermediates = scratch / "xcode/Intermediates"
             xcconfig.write_text('OTHER_CFLAGS = $(inherited) "-ffile-prefix-map=' + str(source) + '=/_/Avalonia" "-fdebug-prefix-map='
@@ -213,7 +260,7 @@ def main():
             run("native-build", ["xcodebuild", "-project", source / "native/Avalonia.Native/src/OSX/Avalonia.Native.OSX.xcodeproj",
                 "-scheme", "Avalonia.Native.OSX", "-configuration", "Release", "-destination", "generic/platform=macOS",
                 "-derivedDataPath", scratch / "xcode/DerivedData", "OBJROOT=" + str(intermediates),
-                "CONFIGURATION_BUILD_DIR=" + str(products), "ARCHS=arm64", "ONLY_ACTIVE_ARCH=YES",
+                "CONFIGURATION_BUILD_DIR=" + str(products), "ARCHS=arm64 x86_64", "ONLY_ACTIVE_ARCH=NO",
                 "MACOSX_DEPLOYMENT_TARGET=12.0", "CODE_SIGNING_ALLOWED=NO", "INDEX_ENABLE_DATA_STORE=NO",
                 "-disableAutomaticPackageResolution", "-xcconfig", xcconfig], cwd=source, kind="Build")
             library = output / LIBRARY
@@ -221,11 +268,17 @@ def main():
             result["preSigningLibrarySha256"] = digest(library)
             run("native-sign", ["codesign", "--force", "--sign", "-", "--identifier",
                 "org.freesuite.freew.avalonia-native.text-context-v1", library])
-            run("native-signature-verify", ["codesign", "--verify", "--strict", library])
+            run("native-signature-verify", ["codesign", "--verify", "--strict", "--all-architectures", library])
             result["signedLibrarySha256"] = digest(library)
             architecture = run("native-architecture", ["lipo", "-archs", library]).strip()
-            if architecture != "arm64":
+            if set(architecture.split()) != {"arm64", "x86_64"}:
                 raise RuntimeError("Unexpected native architecture: " + architecture)
+            result["nativeArchitectures"] = sorted(architecture.split())
+            build_info = run("native-minimum-os", ["xcrun", "vtool", "-show-build", library])
+            import re
+            if re.findall(r"\bminos\s+(\S+)", build_info) != ["12.0", "12.0"]:
+                raise RuntimeError("Both native slices must require macOS12.0")
+            result["minimumMacOS"] = "12.0"
             run("native-dependencies", ["otool", "-L", library])
 
             harness = scratch / "TextContextNativeTests"
@@ -266,7 +319,7 @@ def main():
             shutil.copy2(tool / "ModifierKeyNativeTests.mm", output / "ModifierKeyNativeTests.mm")
             if digest(library) != result["signedLibrarySha256"]:
                 raise RuntimeError("Verified native library bytes changed after signing.")
-            manifest = {"schemaVersion": 1, "contractVersion": 1, "upstreamCommit": COMMIT,
+            manifest = {"schemaVersion": 1, "contractVersion": 1, "upstreamCommit": COMMIT, **dependency_manifest_fields(),
                 "patchSha256": PATCH_SHA256, "idlSha256": IDL_SHA256, "generatorVersion": "0.11.4",
                 "libraryFile": LIBRARY, "librarySha256": result["signedLibrarySha256"],
                 "markerSymbol": MARKER, "markerAbi": "cdecl:int32(void)"}

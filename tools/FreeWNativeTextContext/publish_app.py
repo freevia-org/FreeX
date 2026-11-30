@@ -16,8 +16,8 @@ import sys
 import tempfile
 import zipfile
 
-MANAGED_NATIVE_SHA256 = "bd80972b554098a50fb95395659fdd9bcc9d6dfb24ea856c5676e5f8444b45e9"
-MANAGED_NATIVE_VERSION = "12.0.4+a8dd6417fd8918570edefdbecd92d16ac7620069"
+MANAGED_NATIVE_SHA256 = "fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f"
+MANAGED_NATIVE_VERSION = "12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a"
 MANIFEST_NAME = "FreeW.NativeTextContext.json"
 METADATA_KEY = "FreeW.NativeTextContext.Sha256"
 LICENSE_NAME = "FreeW.NativeTextContext.LICENSE.txt"
@@ -65,7 +65,9 @@ def verify_managed_native(path):
 
 
 def read_current_pins(tool, repo):
-    names = {"COMMIT", "SOURCE_SHA256", "IDL_SHA256", "PATCH_SHA256", "MARKER", "LIBRARY"}
+    names = {"COMMIT", "SOURCE_SHA256", "IDL_SHA256", "PATCH_SHA256", "MARKER", "LIBRARY",
+        "DEPENDENCY_COMMIT", "DEPENDENCY_TREE", "DEPENDENCY_PATCH_SHA256", "DEPENDENCY_ARCHIVE_SHA256",
+        "MANAGED_NATIVE_SHA256", "MANAGED_NATIVE_VERSION"}
     pins = {}
     for node in ast.parse((tool / "build_native.py").read_text()).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
@@ -74,15 +76,40 @@ def read_current_pins(tool, repo):
                 pins[name] = ast.literal_eval(node.value)
     if set(pins) != names:
         raise RuntimeError("Cannot establish all tracked native source pins")
+    if pins["MANAGED_NATIVE_SHA256"] != MANAGED_NATIVE_SHA256 or pins["MANAGED_NATIVE_VERSION"] != MANAGED_NATIVE_VERSION:
+        raise RuntimeError("Publisher and native builder managed bridge pins differ")
     patch = tool / "avalonia-12.0.4-text-context.patch"
     if digest(patch) != pins["PATCH_SHA256"]:
         raise RuntimeError("Tracked patch bytes disagree with the native builder pin")
     managed = (repo / "freew/FreeW.App.Avalonia/Editing/FreeWNativeTextContextCapability.cs").read_text()
     for name, value in [("UpstreamCommit", pins["COMMIT"]), ("PatchSha256", pins["PATCH_SHA256"]),
-            ("IdlSha256", pins["IDL_SHA256"]), ("MarkerSymbol", pins["MARKER"]), ("LibraryFileName", pins["LIBRARY"])]:
+            ("IdlSha256", pins["IDL_SHA256"]), ("MarkerSymbol", pins["MARKER"]), ("LibraryFileName", pins["LIBRARY"]),
+            ("DependencyCommit", pins["DEPENDENCY_COMMIT"]), ("DependencyTree", pins["DEPENDENCY_TREE"]),
+            ("DependencyPatchSha256", pins["DEPENDENCY_PATCH_SHA256"]),
+            ("DependencyArchiveSha256", pins["DEPENDENCY_ARCHIVE_SHA256"]),
+            ("ManagedNativeSha256", pins["MANAGED_NATIVE_SHA256"]),
+            ("ManagedInformationalVersion", pins["MANAGED_NATIVE_VERSION"])]:
         if name + ' = "' + value + '"' not in managed:
             raise RuntimeError("Managed capability disagrees with current native pin: " + name)
     return pins
+
+
+def dependency_manifest_fields(pins):
+    return {"dependencyCommit": pins["DEPENDENCY_COMMIT"], "dependencyTree": pins["DEPENDENCY_TREE"],
+        "dependencyPatchSha256": pins["DEPENDENCY_PATCH_SHA256"],
+        "dependencyArchiveSha256": pins["DEPENDENCY_ARCHIVE_SHA256"],
+        "managedNativeSha256": pins["MANAGED_NATIVE_SHA256"], "managedNativeVersion": pins["MANAGED_NATIVE_VERSION"]}
+
+
+def verify_composition_receipt(receipt, pins, signed_hash):
+    expected = {**dependency_manifest_fields(pins), "passed": True, "nativeSha256": signed_hash,
+        "managedCases": 21, "failed": 0, "skipped": 0, "abiControls": 3,
+        "nativeFakeCasesPassed": True, "independentV4CapabilityOraclePassed": True,
+        "nativeArchitectures": ["arm64", "x86_64"], "runtimeArchitecture": "arm64", "scratchRemoved": True,
+        "verifierSourceSha256": digest(Path(__file__).with_name("verify_v5_composition.py"))}
+    if any(receipt.get(k) != v for k, v in expected.items()) \
+            or receipt.get("expectedManagedSha256", {}).get("Avalonia.Native") != MANAGED_NATIVE_SHA256:
+        raise RuntimeError("Native override lacks matching v5 Grid/readonly/ABI/managed composition evidence")
 
 
 def verify_modifier_evidence(directory, verification):
@@ -115,14 +142,16 @@ def verify_modifier_evidence(directory, verification):
 def verify_native_artifact(directory, pins, runtime, sdk):
     verification = json.loads((directory / "build-verification.json").read_text())
     manifest = json.loads((directory / MANIFEST_NAME).read_text())
-    expected = {"schemaVersion": 1, "contractVersion": 1, "upstreamCommit": pins["COMMIT"],
+    expected = {"schemaVersion": 1, "contractVersion": 1, "upstreamCommit": pins["COMMIT"], **dependency_manifest_fields(pins),
         "patchSha256": pins["PATCH_SHA256"], "idlSha256": pins["IDL_SHA256"], "generatorVersion": "0.11.4",
         "libraryFile": pins["LIBRARY"], "markerSymbol": pins["MARKER"], "markerAbi": "cdecl:int32(void)"}
     if any(manifest.get(key) != value for key, value in expected.items()):
         raise RuntimeError("Native capability manifest disagrees with the current pinned source/ABI")
     if verification.get("result") != "passed" or verification.get("runtime") != runtime or verification.get("sdk") != sdk:
         raise RuntimeError("Native build verification is not a passing matching runtime/SDK result")
-    for name in ["upstreamCommit", "patchSha256", "idlSha256", "generatorVersion"]:
+    if verification.get("builderSourceSha256") != digest(Path(__file__).with_name("build_native.py")):
+        raise RuntimeError("Native build evidence was produced by a different builder")
+    for name in ["upstreamCommit", "patchSha256", "idlSha256", "generatorVersion", *dependency_manifest_fields(pins)]:
         if verification.get(name) != expected[name]:
             raise RuntimeError("Native build verification disagrees with source pin: " + name)
     green = verification.get("patchedRegression", {})
@@ -146,6 +175,7 @@ def verify_native_artifact(directory, pins, runtime, sdk):
     library = directory / pins["LIBRARY"]
     if library.is_symlink() or digest(library) != signed_hash:
         raise RuntimeError("Native signed library bytes differ from the verified artifact")
+    verify_composition_receipt(json.loads((directory / "v5-composition-verification.json").read_text()), pins, signed_hash)
     if not (directory / "Avalonia-LICENSE.txt").is_file():
         raise RuntimeError("Native artifact is missing the preserved framework copyright/license")
     return verification, manifest, signed_hash
@@ -273,7 +303,7 @@ def main():
     pins = read_current_pins(tool, repo)
     for path, pin in [("native/Avalonia.Native/src/OSX/AvnView.mm", "SOURCE_SHA256"),
             ("src/Avalonia.Native/avn.idl", "IDL_SHA256")]:
-        source_bytes = subprocess.check_output(["git", "--git-dir", str(source_git), "show", pins["COMMIT"] + ":" + path])
+        source_bytes = subprocess.check_output(["git", "--git-dir", str(source_git), "show", pins["DEPENDENCY_COMMIT"] + ":" + path])
         if hashlib.sha256(source_bytes).hexdigest() != pins[pin]:
             raise RuntimeError("Cached pinned upstream source differs from the tracked hash: " + path)
     native_verification, native_manifest, signed_hash = verify_native_artifact(native, pins, args.runtime, args.sdk_version)
@@ -285,7 +315,7 @@ def main():
     evidence.mkdir()
     for name in ["build-verification.json", "stock-regression.json", "patched-regression.json",
             "stock-modifier-regression.json", "patched-modifier-regression.json", "ModifierKeyNativeTests.mm",
-            "avalonia-12.0.4-text-context.patch", "Avalonia-LICENSE.txt", MANIFEST_NAME]:
+            "avalonia-12.0.4-text-context.patch", "Avalonia-LICENSE.txt", "v5-composition-verification.json", MANIFEST_NAME]:
         shutil.copy2(native / name, evidence / name)
     commands = []
     env = dict(os.environ, TMPDIR=str(scratch_root), DOTNET_ROOT=str(dotnet.parent),
@@ -350,6 +380,7 @@ def main():
     result = {"commit": args.expected_commit, "sourceTree": tree, "runtime": args.runtime,
         "distribution": "local preview; ad-hoc signed; not notarized", "commands": commands, "result": "failed",
         "nativeCapability": native_manifest, "nativeBuildVerificationSha256": digest(native / "build-verification.json"),
+        "nativeCompositionVerificationSha256": digest(native / "v5-composition-verification.json"),
         "preSigningNativeSha256": native_verification.get("preSigningLibrarySha256"),
         "signedNativeSha256": signed_hash, "managedNativeSha256": MANAGED_NATIVE_SHA256,
         "upstreamSourceSha256": pins["SOURCE_SHA256"], "idlSha256": pins["IDL_SHA256"],
