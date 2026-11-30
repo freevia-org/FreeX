@@ -1981,7 +1981,7 @@ public sealed partial class MainWindow
         var path = new global::Avalonia.Controls.Shapes.Path
         {
             Width = Math.Max(1, bounds.Width), Height = Math.Max(1, bounds.Height),
-            Data = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(LocalGeometry(shape.Geometry)),
+            Data = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(LocalGeometry(shape.Geometry), global::Avalonia.Media.FillRule.NonZero),
             Fill = shape.Appearance.Paint.HasFill && !shape.BlackAndWhite ? PreviewBrush(FreeX.App.Presentation.ConditionalFormatting.PresentationRgb.FromCellColor(shape.Appearance.Paint.Fill)) : null,
             Stroke = shape.Appearance.Paint.HasOutline ? shape.BlackAndWhite ? Brushes.Black : PreviewBrush(FreeX.App.Presentation.ConditionalFormatting.PresentationRgb.FromCellColor(shape.Appearance.Paint.Outline)) : null,
             StrokeThickness = shape.Appearance.Outline.ThicknessDip,
@@ -2000,7 +2000,7 @@ public sealed partial class MainWindow
             var arrowPath = new global::Avalonia.Controls.Shapes.Path
             {
                 Width = Math.Max(1, bounds.Width), Height = Math.Max(1, bounds.Height),
-                Data = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(LocalGeometry(arrow)),
+                Data = Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(LocalGeometry(arrow), global::Avalonia.Media.FillRule.NonZero),
                 Fill = shape.BlackAndWhite ? Brushes.Black : PreviewBrush(FreeX.App.Presentation.ConditionalFormatting.PresentationRgb.FromCellColor(shape.Appearance.Paint.Outline)),
                 Stretch = Stretch.None
             };

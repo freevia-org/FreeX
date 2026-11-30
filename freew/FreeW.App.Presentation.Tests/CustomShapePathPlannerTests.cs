@@ -71,4 +71,45 @@ public sealed class CustomShapePathPlannerTests
         CustomShapePathPlanner.Build(geometry, new CustomShapePathBounds(0, 0, 10, 10))
             .Single().Commands.Should().BeEmpty();
     }
+
+    [Fact]
+    public void BuildShapeGeometry_projects_figures_into_shared_contours()
+    {
+        var geometry = new CustomGeometry { Width = 100, Height = 200 };
+        geometry.Segments.AddRange(
+        [
+            new CustomSegment(CustomSegmentKind.MoveTo, new CustomPoint(0, 0)),
+            new CustomSegment(CustomSegmentKind.LineTo, new CustomPoint(50, 100)),
+            new CustomSegment(
+                CustomSegmentKind.CubicBezierTo,
+                new CustomPoint(100, 200),
+                new CustomPoint(60, 120),
+                new CustomPoint(80, 160)),
+            new CustomSegment(CustomSegmentKind.Close),
+            new CustomSegment(CustomSegmentKind.MoveTo, new CustomPoint(25, 50)),
+            new CustomSegment(CustomSegmentKind.LineTo, new CustomPoint(75, 150)),
+        ]);
+
+        var shape = CustomShapePathPlanner.BuildShapeGeometry(geometry, new CustomShapePathBounds(10, 20, 200, 400));
+
+        shape.Contours.Should().HaveCount(2);
+        var first = shape.Contours[0];
+        first.Start.Should().Be(new Free.Shared.Drawing.LayoutPoint(10, 20));
+        first.Closed.Should().BeTrue();
+        first.Filled.Should().BeTrue();
+        first.Segments.Select(s => s.Kind).Should().Equal(
+            Free.Shared.Drawing.ShapeSegmentKind.Line,
+            Free.Shared.Drawing.ShapeSegmentKind.CubicBezier);
+        first.Segments[0].End.Should().Be(new Free.Shared.Drawing.LayoutPoint(110, 220));
+        first.Segments[1].Control1.Should().Be(new Free.Shared.Drawing.LayoutPoint(130, 260));
+        first.Segments[1].Control2.Should().Be(new Free.Shared.Drawing.LayoutPoint(170, 340));
+        first.Segments[1].End.Should().Be(new Free.Shared.Drawing.LayoutPoint(210, 420));
+        shape.Contours[1].Closed.Should().BeFalse();
+
+        CustomShapePathPlanner.BuildShapeGeometry(
+                geometry, new CustomShapePathBounds(0, 0, 10, 10), filled: false)
+            .Contours.Should().OnlyContain(c => !c.Filled);
+        CustomShapePathPlanner.BuildShapeGeometry(null, new CustomShapePathBounds(0, 0, 10, 10))
+            .Contours.Should().BeEmpty();
+    }
 }
