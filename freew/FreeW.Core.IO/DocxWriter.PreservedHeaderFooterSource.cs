@@ -16,6 +16,17 @@ public static partial class DocxWriter
                 if (story?.OriginalSource is { } source) yield return source;
     }
 
+    private static void ValidatePreservedHeaderFooterOwnership(TextDocument document)
+    {
+        var ownedNames = PreservedHeaderFooterSources(document).SelectMany(source => source.PartNames)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (document.Preserved.Parts.Any(part =>
+                (part.ContentTypeOverride == HeaderContentType || part.ContentTypeOverride == FooterContentType)
+                && !ownedNames.Contains(part.PartName)))
+            throw new HeaderFooterIntegrityException("PreservedSourceOwnerRemoved",
+                "A preserved header/footer source was detached without an explicit package-graph cleanup.");
+    }
+
     private static void ValidatePreservedHeaderFooterPackagePlan(TextDocument document,
         IReadOnlyList<PreservedPart> parts, XDocument contentTypes)
     {

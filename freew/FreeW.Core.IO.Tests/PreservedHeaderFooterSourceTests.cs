@@ -211,6 +211,20 @@ public sealed partial class OrderedHeaderFooterDocxTests
     }
 
     [Fact]
+    public void PreservingProfile_DetachingAnOpaqueOwnerCannotSilentlyLeaveItsSourceAsOrphanData()
+    {
+        using var input = SourcePackage(OpaqueContent(), SourceGraph());
+        var document = PreservingAdapter().Load(input);
+        document.Header = new HeaderFooter();
+        using var target = new OperationTrackingStream();
+
+        var save = () => PreservingAdapter().Save(document, target);
+
+        save.Should().Throw<HeaderFooterIntegrityException>();
+        target.Operations.Should().BeEmpty();
+    }
+
+    [Fact]
     public void PreservingProfile_LateBibliographyCleanupCannotLeaveTheOpaqueRelationshipDangling()
     {
         var document = TextDocument.CreateEmpty();
@@ -359,7 +373,7 @@ public sealed partial class OrderedHeaderFooterDocxTests
         document.Header = HeaderFooter.FromPreservedSource(new HeaderFooterOriginalSource(parts[0].PartName,
             "Unsupported", parts, requiredContentTypeDefaults: document.Preserved.ContentTypeDefaults));
         if (conflictingImage)
-            document.Paragraphs.Single().Runs.Add(Run.FromImage(new InlineImage(SourceGraph()["word/media/source.png"], 10, 10, "png")));
+            document.Paragraphs.Single().Runs.Add(Run.FromImage(new InlineImage(SourceGraph()["word/media/source.png"], 10, 10, ImageFormat.Png)));
 
         if (conflictingImage)
         {

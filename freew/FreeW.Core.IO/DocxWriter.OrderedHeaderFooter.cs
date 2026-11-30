@@ -13,6 +13,7 @@ public static partial class DocxWriter
     private static void ValidateOrderedHeaderFooterStories(TextDocument document, DocxWriteOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        ValidatePreservedHeaderFooterOwnership(document);
         var visited = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
         ValidateSlots(document.FinalSectionHeadersFooters, document.Page);
         foreach (var block in document.Blocks)
