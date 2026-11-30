@@ -9803,6 +9803,10 @@ public sealed partial class DocumentView : Control
 
         var lineIndex = 0;
         var consecutiveAutomaticHyphenLines = 0;
+        // Subtracting an aligned segment and then adding its glyph advances can finish one ULP
+        // beyond the same right edge. This is arithmetic tolerance, not extra printable width.
+        var tabWrapRoundingTolerance = cells.Any(cell => cell.Ch == '\t')
+            && pf.TabStops.Any(stop => !stop.IsClear && stop.Alignment != TabStopAlignment.Left) ? 1e-6 : 0;
         var supportsSplitFloatFragments = alignment == TextAlignment.Left
             && Math.Abs(leftInset) < 0.01
             && Math.Abs(indentLeft) < 0.01
@@ -9934,7 +9938,7 @@ public sealed partial class DocumentView : Control
                 if (heights[c2] > lineH2) lineH2 = heights[c2];
             var lineAvail = PeekLineAvail(lineH2, lineAlignWidth);
 
-            if (lineWidth + measured[i] > lineAvail && i > lineStart)
+            if (lineWidth + measured[i] > lineAvail + tabWrapRoundingTolerance && i > lineStart)
             {
                 var spaceBreakAt = lastBreak >= lineStart ? lastBreak + 1 : -1;
                 var automaticBreak = FindLatestAutomaticHyphenBreak(
