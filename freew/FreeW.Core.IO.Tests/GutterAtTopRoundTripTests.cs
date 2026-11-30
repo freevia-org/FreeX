@@ -13,7 +13,7 @@ public sealed class GutterAtTopRoundTripTests
         var document = new TextDocument();
         document.Page.GutterPt = 36;
         document.Page.GutterAtTop = true;
-        var expectedSettings = SettingsDocument(new XElement(W + "gutterAtTop"));
+        var expectedSettings = CurrentCompatibilitySettingsContract.WithCurrentMode(SettingsDocument(new XElement(W + "gutterAtTop")));
 
         var firstSave = Write(document);
         var firstSettings = ReadXml(firstSave, "word/settings.xml");
@@ -30,15 +30,18 @@ public sealed class GutterAtTopRoundTripTests
         Read(secondSave).Page.GutterAtTop.Should().BeTrue();
     }
 
-    [Fact]
-    public void DefaultSideGutter_OmitsSettingsPartAndReopensOff()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultSideGutter_WritesRequiredCompatibilityOnlyAndReopensOff(int mode)
     {
-        var document = new TextDocument();
+        var document = new TextDocument { CompatibilityMode = mode };
         document.Page.GutterPt = 36;
 
         var bytes = Write(document);
 
-        HasEntry(bytes, "word/settings.xml").Should().BeFalse();
+        HasEntry(bytes, "word/settings.xml").Should().Be(mode != 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(bytes);
         var reopened = Read(bytes);
         reopened.Page.GutterAtTop.Should().BeFalse();
         reopened.Page.GutterPt.Should().BeApproximately(36, 0.01);

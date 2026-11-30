@@ -549,7 +549,8 @@ public class PreservedNumberingRoundTripTests
     [Fact]
     public void AuthoredFromScratch_NoNumbering_EmitsNoNumberingPart()
     {
-        var doc = new TextDocument();
+        // Keep this no-settings/no-numbering preservation contract at the package omission mode.
+        var doc = new TextDocument { CompatibilityMode = 12 };
         doc.Blocks.Add(new Paragraph("Plain body"));
 
         var bytes = WriteBytes(doc);
@@ -559,6 +560,24 @@ public class PreservedNumberingRoundTripTests
         read.Preserved.OriginalNumbering.Should().BeNull();
         read.Preserved.IsEmpty.Should().BeTrue();
         read.Blocks.OfType<Paragraph>().Should().OnlyContain(p => p.PreservedNumbering == null);
+    }
+
+    [Fact]
+    public void AuthoredCurrentMode_NoNumberingRetainsHonestCompatibilitySettings()
+    {
+        var document = new TextDocument { CompatibilityMode = 15 };
+        document.Blocks.Add(new Paragraph("Plain body"));
+        var bytes = WriteBytes(document);
+        HasEntry(bytes, "word/numbering.xml").Should().BeFalse();
+        var read = ReadDoc(bytes);
+        read.CompatibilityMode.Should().Be(15);
+        read.Preserved.OriginalNumbering.Should().BeNull();
+        read.Preserved.OriginalSettings.Should().NotBeNull();
+        read.Preserved.OriginalSettings!.Descendants(W + "compatSetting")
+            .Should().ContainSingle(setting => (string?)setting.Attribute(W + "name") == "compatibilityMode"
+                && (string?)setting.Attribute(W + "val") == "15");
+        read.Blocks.OfType<Paragraph>().Should().OnlyContain(p => p.PreservedNumbering == null);
+        WriteBytes(read).Should().Equal(bytes);
     }
 
     // P11 regression — a "fancy" multilevel abstractNum whose level 0 is a bullet (as in Word's

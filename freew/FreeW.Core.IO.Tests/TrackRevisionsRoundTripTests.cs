@@ -34,12 +34,15 @@ public sealed class TrackRevisionsRoundTripTests
         Read(secondSave).TrackRevisions.Should().BeTrue();
     }
 
-    [Fact]
-    public void DefaultOff_OmitsSettingsPart()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultOff_WritesRequiredCompatibilityOnly(int mode)
     {
-        var bytes = Write(new TextDocument());
+        var bytes = Write(new TextDocument { CompatibilityMode = mode });
 
-        HasEntry(bytes, "word/settings.xml").Should().BeFalse();
+        HasEntry(bytes, "word/settings.xml").Should().Be(mode != 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(bytes);
         Read(bytes).TrackRevisions.Should().BeFalse();
     }
 

@@ -13,7 +13,7 @@ public sealed class EmbedSystemFontsRoundTripTests
     public void EnabledSetting_EmitsCanonicalXmlReopensAndSavesStably()
     {
         var firstSave = Write(new TextDocument { EmbedSystemFonts = true });
-        var expected = SettingsDocument(new XElement(W + "embedSystemFonts"));
+        var expected = CurrentCompatibilitySettingsContract.WithCurrentMode(SettingsDocument(new XElement(W + "embedSystemFonts")));
 
         XNode.DeepEquals(expected, ReadXml(firstSave, "word/settings.xml")).Should().BeTrue();
         Read(firstSave).EmbedSystemFonts.Should().BeTrue();
@@ -24,12 +24,15 @@ public sealed class EmbedSystemFontsRoundTripTests
         Read(secondSave).EmbedSystemFonts.Should().BeTrue();
     }
 
-    [Fact]
-    public void DefaultOff_OmitsSettingsPartAndReopensOff()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultOff_WritesRequiredCompatibilityOnlyAndReopensOff(int mode)
     {
-        var bytes = Write(new TextDocument());
+        var bytes = Write(new TextDocument { CompatibilityMode = mode });
 
-        HasEntry(bytes, "word/settings.xml").Should().BeFalse();
+        HasEntry(bytes, "word/settings.xml").Should().Be(mode != 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(bytes);
         Read(bytes).EmbedSystemFonts.Should().BeFalse();
     }
 
@@ -94,9 +97,9 @@ public sealed class EmbedSystemFontsRoundTripTests
         document.EmbeddedFonts.Add(new EmbeddedFont("Common Policy Sans", Regular: fontBytes));
 
         var firstSave = Write(document);
-        XNode.DeepEquals(SettingsDocument(
+        XNode.DeepEquals(CurrentCompatibilitySettingsContract.WithCurrentMode(SettingsDocument(
                 new XElement(W + "embedTrueTypeFonts"),
-                new XElement(W + "embedSystemFonts")),
+                new XElement(W + "embedSystemFonts"))),
             ReadXml(firstSave, "word/settings.xml")).Should().BeTrue();
         var reopened = Read(firstSave);
         reopened.EmbedSystemFonts.Should().BeTrue();

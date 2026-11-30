@@ -57,7 +57,7 @@ public sealed class CompatibilityModeRoundTripTests
     [Fact]
     public void PackageWithoutSettingsPart_IsWord2007AndResavesWithoutOne()
     {
-        var bytes = Write(new TextDocument());
+        var bytes = Write(new TextDocument { CompatibilityMode = 12 });
 
         HasEntry(bytes, "word/settings.xml").Should().BeFalse();
         var reopened = Read(bytes);
@@ -89,6 +89,28 @@ public sealed class CompatibilityModeRoundTripTests
         reopened.CompatibilityMode.Should().Be(mode);
         reopened.CompatibilityFlags.Should().Equal("doNotExpandShiftReturn");
         XNode.DeepEquals(ReadSettings(firstSave), ReadSettings(Write(reopened))).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
+    public void AuthoredModeWithoutFlags_RoundTripsWithoutInventingSourceSettings(int mode)
+    {
+        var document = new TextDocument { CompatibilityMode = mode };
+        document.Preserved.OriginalSettings.Should().BeNull();
+        document.Blocks.Add(new Paragraph("Compatibility control."));
+        var saved = Write(document);
+        var reopened = Read(saved);
+        reopened.CompatibilityMode.Should().Be(mode);
+        reopened.CompatibilityFlags.Should().BeEmpty();
+        HasEntry(saved, "word/settings.xml").Should().Be(mode != 12);
+        if (mode != 12)
+            ((string?)ReadSettings(saved).Element(W + "compat")!.Element(W + "compatSetting")!.Attribute(W + "val"))
+                .Should().Be(mode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Write(reopened).Should().Equal(saved);
     }
 
     [Fact]

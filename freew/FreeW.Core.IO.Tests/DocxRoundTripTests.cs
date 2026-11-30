@@ -472,15 +472,18 @@ public class DocxRoundTripTests
         roundTripped.Page.DefaultTabStopPt.Should().Be(42);
     }
 
-    [Fact]
-    public void DefaultTabStop_EmitsSettingsOnlyWhenChanged()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultTabStop_EmitsItsSettingOnlyWhenChanged(int mode)
     {
-        var unchanged = new TextDocument();
+        var unchanged = new TextDocument { CompatibilityMode = mode };
         unchanged.Blocks.Add(new Paragraph("plain"));
 
-        WriteSettingsXml(unchanged).Should().BeNull();
+        if (mode == 12) WriteSettingsXml(unchanged).Should().BeNull();
+        else CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(WriteSettingsXml(unchanged)!);
 
-        var changed = new TextDocument();
+        var changed = new TextDocument { CompatibilityMode = mode };
         changed.Page.DefaultTabStopPt = 42;
         changed.Blocks.Add(new Paragraph("custom"));
 
@@ -4276,10 +4279,12 @@ public class DocxRoundTripTests
         rels.Should().Contain("http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings");
     }
 
-    [Fact]
-    public void NoProtection_EmitsNoSettingsPart_AndReadsBackNone()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void NoProtection_WritesOnlyRequiredCompatibilityAndReadsBackNone(int mode)
     {
-        var doc = new TextDocument();
+        var doc = new TextDocument { CompatibilityMode = mode };
         doc.Blocks.Add(new Paragraph("Unprotected body"));
         doc.Protection.Mode.Should().Be(ProtectionMode.None); // default
 
@@ -4289,14 +4294,19 @@ public class DocxRoundTripTests
 
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
         {
-            // No settings part, content-type override, or relationship is emitted for an unprotected doc.
-            zip.GetEntry("word/settings.xml").Should().BeNull();
+            // Protection adds no setting; the compatibility profile independently controls settings-part presence.
+            if (mode == 12) zip.GetEntry("word/settings.xml").Should().BeNull();
+            else CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(zip);
 
             using var ctReader = new StreamReader(zip.GetEntry("[Content_Types].xml")!.Open());
-            ctReader.ReadToEnd().Should().NotContain("settings+xml");
+            var contentTypes = ctReader.ReadToEnd();
+            if (mode == 12) contentTypes.Should().NotContain("settings+xml");
+            else contentTypes.Should().Contain("settings+xml");
 
             using var relsReader = new StreamReader(zip.GetEntry("word/_rels/document.xml.rels")!.Open());
-            relsReader.ReadToEnd().Should().NotContain("/relationships/settings");
+            var relationships = relsReader.ReadToEnd();
+            if (mode == 12) relationships.Should().NotContain("/relationships/settings");
+            else relationships.Should().Contain("/relationships/settings");
         }
 
         stream.Position = 0;
@@ -4421,10 +4431,12 @@ public class DocxRoundTripTests
         settings.Should().Contain("doNotHyphenateCaps");
     }
 
-    [Fact]
-    public void HyphenationSubOptions_NotEmitted_WhenAutoHyphenationOff()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void HyphenationSubOptions_NotEmitted_WhenAutoHyphenationOff(int mode)
     {
-        var doc = new TextDocument();
+        var doc = new TextDocument { CompatibilityMode = mode };
         doc.Blocks.Add(new Paragraph("plain"));
         // Sub-options set but automatic hyphenation off => they must not be emitted (and no settings part is
         // forced into existence by them alone).
@@ -4436,7 +4448,8 @@ public class DocxRoundTripTests
         offStream.Position = 0;
 
         using var offZip = new ZipArchive(offStream, ZipArchiveMode.Read);
-        offZip.GetEntry("word/settings.xml").Should().BeNull();
+        if (mode == 12) offZip.GetEntry("word/settings.xml").Should().BeNull();
+        else CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(offZip);
     }
 
     [Fact]
@@ -4557,10 +4570,12 @@ public class DocxRoundTripTests
         relsReader.ReadToEnd().Should().Contain("relationships/settings");
     }
 
-    [Fact]
-    public void DefaultPage_HasNoHyphenation_AndNoSettingsPart()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultPage_HasNoHyphenationAndOnlyRequiredCompatibility(int mode)
     {
-        var doc = new TextDocument();
+        var doc = new TextDocument { CompatibilityMode = mode };
         doc.Blocks.Add(new Paragraph("plain page"));
 
         using var stream = new MemoryStream();
@@ -4569,8 +4584,9 @@ public class DocxRoundTripTests
 
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
         {
-            // Unprotected + no hyphenation => no settings part at all (existing behaviour preserved).
-            zip.GetEntry("word/settings.xml").Should().BeNull();
+            // Hyphenation adds no setting; current mode15 still requires its compatibility declaration.
+            if (mode == 12) zip.GetEntry("word/settings.xml").Should().BeNull();
+            else CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(zip);
         }
 
         stream.Position = 0;
@@ -4736,11 +4752,13 @@ public class DocxRoundTripTests
         DocxReader.Read(stream).Page.MirrorMargins.Should().BeTrue();
     }
 
-    [Fact]
-    public void DefaultPage_NoMirrorMargins_EmitsNoSettingsPart()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void DefaultPage_NoMirrorMargins_AddsNoFeatureSettings(int mode)
     {
-        // A document needing none of FreeW's settings-triggering features still emits no settings part.
-        var doc = new TextDocument();
+        // Default mirror margins add no setting independently of the selected compatibility profile.
+        var doc = new TextDocument { CompatibilityMode = mode };
         doc.Blocks.Add(new Paragraph("plain page"));
         doc.Page.MirrorMargins.Should().BeFalse(); // default
 
@@ -4748,7 +4766,8 @@ public class DocxRoundTripTests
         DocxWriter.Write(doc, stream);
         stream.Position = 0;
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-        zip.GetEntry("word/settings.xml").Should().BeNull();
+        if (mode == 12) zip.GetEntry("word/settings.xml").Should().BeNull();
+        else CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(zip);
     }
 
     [Fact]
@@ -4890,21 +4909,23 @@ public class DocxRoundTripTests
 
     // ── Footnote/Endnote numbering options (w:footnotePr / w:endnotePr in settings.xml) ─────────
 
-    [Fact]
-    public void FootnoteNumbering_Default_Does_Not_Emit_Settings_Part()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void FootnoteNumbering_Default_AddsNoFeatureSettings(int mode)
     {
-        // A freshly authored document with default footnote options must NOT emit a settings part
-        // (nor footnotePr) — keeps the file minimal and byte-equivalent to before.
-        var doc = new TextDocument();
+        // Default footnote options add no footnotePr; current mode15 separately requires compatibility XML.
+        var doc = new TextDocument { CompatibilityMode = mode };
         doc.Blocks.Add(new Paragraph("text"));
-        // FootnoteNumbering is IsDefault — no settings part should appear.
+        // FootnoteNumbering is IsDefault; assert no feature setting in either profile.
 
         using var stream = new MemoryStream();
         DocxWriter.Write(doc, stream);
         stream.Position = 0;
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
 
-        zip.GetEntry("word/settings.xml").Should().BeNull("default footnote options must not force a settings part");
+        if (mode == 12) zip.GetEntry("word/settings.xml").Should().BeNull("default footnote options must not force a settings part");
+        else CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(zip);
     }
 
     [Fact]

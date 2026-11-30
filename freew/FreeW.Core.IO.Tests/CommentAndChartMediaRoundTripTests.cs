@@ -896,10 +896,12 @@ public class CommentAndChartMediaRoundTripTests
 
     // --- Regression: normal media + a FreeW chart + a text-only comment round-trip as today ----------
 
-    [Fact]
-    public void NormalImageChartAndTextComment_RoundTripWithNoSpuriousPreservedParts()
+    [Theory]
+    [InlineData(12)]
+    [InlineData(15)]
+    public void NormalImageChartAndTextComment_RoundTripWithNoSpuriousAssetParts(int mode)
     {
-        var doc = new TextDocument();
+        var doc = new TextDocument { CompatibilityMode = mode };
 
         // A normal body image.
         var bodyPara = new Paragraph("Body with image: ");
@@ -926,9 +928,10 @@ public class CommentAndChartMediaRoundTripTests
 
         var read = ReadDoc(bytes);
 
-        // No spurious preserved parts: an authored document captures nothing.
+        // No unmodelled asset parts. Current mode15 also retains its honest settings source snapshot.
         read.Preserved.Parts.Should().BeEmpty();
-        read.Preserved.IsEmpty.Should().BeTrue();
+        read.Preserved.IsEmpty.Should().Be(mode == 12);
+        if (mode == 15) CurrentCompatibilitySettingsContract.AssertOnlyCurrentMode(new XDocument(read.Preserved.OriginalSettings!));
 
         // Modelled content survives: body image, FreeW chart, the comment.
         read.Blocks.OfType<Paragraph>().SelectMany(p => p.Runs).Count(r => r.Image is not null).Should().Be(1);
