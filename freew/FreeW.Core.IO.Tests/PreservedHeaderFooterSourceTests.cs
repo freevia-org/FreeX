@@ -89,13 +89,15 @@ public sealed partial class OrderedHeaderFooterDocxTests
     [InlineData("paragraph")]
     [InlineData("table")]
     [InlineData("graph")]
+    [InlineData("types")]
     public void PreservingProfile_UnawareProjectionOrSourceGraphEditsFailBeforeAnyTargetOperation(string change)
     {
         using var input = SourcePackage(OpaqueContent(), SourceGraph());
         var document = PreservingAdapter().Load(input);
         if (change == "paragraph") document.Header!.Paragraphs.Add(new Paragraph("source"));
         else if (change == "table") document.Header!.Table = Table.Create(1, 1);
-        else document.Preserved.Parts.Single(part => part.PartName == "/word/media/source.png").Bytes[0] ^= 1;
+        else if (change == "graph") document.Preserved.Parts.Single(part => part.PartName == "/word/media/source.png").Bytes[0] ^= 1;
+        else document.Preserved.ContentTypeDefaults.Remove("png");
         using var target = new OperationTrackingStream();
 
         var save = () => PreservingAdapter().Save(document, target);
@@ -112,7 +114,13 @@ public sealed partial class OrderedHeaderFooterDocxTests
     public void PreservingProfile_UnsupportedPolicyTransformsFailBeforeDestinationAccess(string policy)
     {
         var content = OpaqueContent();
-        if (policy == "numbering") content = OpaqueContent().Replace("<w:p>", "<w:p><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr>", StringComparison.Ordinal);
+        if (policy == "numbering")
+        {
+            var root = XElement.Parse("<w:hdr xmlns:w=\"" + W + "\">" + content + "</w:hdr>");
+            root.Descendants(W + "p").First().AddFirst(new XElement(W + "pPr",
+                new XElement(W + "numPr", new XElement(W + "numId", new XAttribute(W + "val", "1")))));
+            content = string.Concat(root.Elements().Select(element => element.ToString()));
+        }
         if (policy == "comments") content += "<w:p><w:commentRangeStart w:id=\"1\"/><w:commentRangeEnd w:id=\"1\"/></w:p>";
         var graph = SourceGraph();
         if (policy == "macro")
@@ -164,7 +172,8 @@ public sealed partial class OrderedHeaderFooterDocxTests
 
         adapter.Save(document, output);
 
-        XDocument.Parse(Encoding.UTF8.GetString(ReadEntry(output, "word/header1.xml"))).Root!.Name.NamespaceName
+        using var headerStream = new MemoryStream(ReadEntry(output, "word/header1.xml"));
+        XDocument.Load(headerStream).Root!.Name.NamespaceName
             .Should().Be("http://purl.oclc.org/ooxml/wordprocessingml/main");
         output.Position = 0;
         adapter.Load(output).Header!.IsReadOnly.Should().BeTrue();

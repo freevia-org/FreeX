@@ -102,7 +102,8 @@ public static partial class DocxReader
             if (element.Name != W + "t" && element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
                 return "UnrepresentedElementText";
             if ((element.Name == W + "tblW" || element.Name == W + "tcW" || element.Name == W + "tblInd")
-                && (string?)element.Attribute(W + "type") != "dxa")
+                && (string?)element.Attribute(W + "type") != "dxa"
+                && !((string?)element.Attribute(W + "type") == "auto" && (string?)element.Attribute(W + "w") == "0"))
                 return "UnrepresentedWidthUnit";
             if (element.Name == W + "br" && element.HasAttributes)
                 return "NonOrdinaryBreak";
