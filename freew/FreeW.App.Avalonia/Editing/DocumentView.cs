@@ -6608,6 +6608,8 @@ public sealed partial class DocumentView : Control
     private void Relayout(double width)
     {
         _pageFlowProjected = false;
+        _headerBodyReservationStatus = DocumentHeaderBodyAreaStatus.Unchanged;
+        _headerBodyReservationPassCount = 0;
         ClearBodyTextLines();
         _placed.Clear();
         _markers.Clear();
@@ -6782,6 +6784,9 @@ public sealed partial class DocumentView : Control
             _contentHeight = _layoutContentY + _marginBottomDip;
         }
 
+        if (_viewMode == DocumentViewMode.PrintLayout)
+            StabilizeHeaderBodyReservation(textWidth);
+
         ApplyPageVerticalAlignment();
 
         // AV-CCEDIT: one scan per layout instead of one per pointer move — the hover affordances only
@@ -6934,9 +6939,9 @@ public sealed partial class DocumentView : Control
             var footnoteReservation = _footnoteBandHeightByPage.TryGetValue(logicalBodyPage, out var bandHeight)
                 ? bandHeight
                 : 0;
-            var availableTextHeight = Math.Max(0, _surfacePlan.TextAreaHeightDip - footnoteReservation);
+            var availableTextHeight = AvailableBodyHeightForPage(logicalBodyPage, footnoteReservation);
             var usedHeight = hasBody[page]
-                ? Math.Max(0, bodyBottoms[page] - pageTop - _marginTopDip)
+                ? Math.Max(0, bodyBottoms[page] - pageTop - _marginTopDip - _surfacePlan.BodyTopInsetDip(logicalBodyPage))
                 : 0;
             var freeSpace = Math.Max(0, availableTextHeight - usedHeight);
             if (_doc.Page.VerticalAlignment == PageVerticalAlignment.Justified)
@@ -7793,7 +7798,7 @@ public sealed partial class DocumentView : Control
     /// field-resolved text string, run formatting, page-space position, and alignment so
     /// Render() can draw them with zero model access.
     /// </summary>
-    private void BuildHeaderFooterItems()
+    private void BuildHeaderFooterItems(List<HeaderBodyMeasurement>? measurements = null)
     {
         // Default fallback header/footer distance: Word default 0.5 in = 36 pt.
         const double DefaultHfDistancePt = 36.0;
@@ -7830,8 +7835,9 @@ public sealed partial class DocumentView : Control
                 sectionPage,
                 diffOddEven,
                 pageNumberDisplay[pi].LogicalPageNumber);
-            var header = slots.Header is { Paragraphs.Count: > 0 } ? slots.Header
-                : ActiveEmptyHeaderFooterStory(pageSection.SectionIndex, slots.HeaderSlot) ?? slots.Header;
+            var header = measurements is not null ? slots.Header
+                : slots.Header is { Paragraphs.Count: > 0 } ? slots.Header
+                    : ActiveEmptyHeaderFooterStory(pageSection.SectionIndex, slots.HeaderSlot) ?? slots.Header;
             var footer = slots.Footer is { Paragraphs.Count: > 0 } ? slots.Footer
                 : ActiveEmptyHeaderFooterStory(pageSection.SectionIndex, slots.FooterSlot) ?? slots.Footer;
             var headerSlot = slots.HeaderSlot;
@@ -7857,17 +7863,26 @@ public sealed partial class DocumentView : Control
             var headerActive = header is not null && (header.HasContent || IsActiveHeaderFooterSlot(pageSection.SectionIndex, headerSlot));
             var footerActive = footer is not null && (footer.HasContent || IsActiveHeaderFooterSlot(pageSection.SectionIndex, footerSlot));
 
-            // Emit header.
+            // Measure and paint through the same source-aware header emitter.
+            var headerEndY = pageTop;
             if (headerActive)
             {
                 var hfY = pageTop + headerDistDip;
-                EmitHfParagraphs(header!, hfY, hfWidth, pageNumberText, _pageCount,
+                headerEndY = EmitHfParagraphs(header!, hfY, hfWidth, pageNumberText, _pageCount,
                     paragraphIndex => HeaderFooterRenderTarget(pageSection.SectionIndex, headerSlot, paragraphIndex),
                     slots.HeaderSlot,
                     pi + 1,
                     pageSection.SectionIndex + 1,
                     pageSection.SectionRelativePageNumber,
                     pageSection.SectionPageCount);
+            }
+
+            if (measurements is not null)
+            {
+                measurements.Add(new(pi, header is { HasContent: true } ? Math.Max(0, headerEndY - pageTop) : 0,
+                    HasFloatingHeaderTable(header), pageSection.SectionIndex,
+                    pageSection.SectionRelativePageNumber, pageSection.SectionPageCount));
+                continue;
             }
 
             // Emit footer.
@@ -8636,7 +8651,7 @@ public sealed partial class DocumentView : Control
             // paragraphs below the reference, which reverses that ownership.
             var firstBand = Math.Max(
                 Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height,
-                _layoutTextAreaHeight * 0.75);
+                AvailableBodyHeightForPage(pg) * 0.75);
             var continuationBand = Math.Max(firstBand, _layoutTextAreaHeight - FootnoteTopPadding);
             var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
                 _doc,
@@ -8741,7 +8756,8 @@ public sealed partial class DocumentView : Control
             var pageBottom = pageTop + _pageHeightPx;
             // Body text area bottom on this page (page-space), using the reserved effective height.
             var bandReservation = _footnoteBandHeightByPage.TryGetValue(pg, out var bh) ? bh : 0.0;
-            var bodyBottom = pageTop + _marginTopDip + (_layoutTextAreaHeight - bandReservation);
+            var bodyBottom = pageTop + _marginTopDip + _surfacePlan.BodyTopInsetDip(pg)
+                + AvailableBodyHeightForPage(pg, bandReservation);
             // Footnotes occupy the bottom margin, not the lower footer-distance strip. Keep them
             // above the text margin and, when a footer sits higher, above that footer as well.
             var footerTop = pageBottom - footerDistDip;
@@ -8961,6 +8977,7 @@ public sealed partial class DocumentView : Control
         var offsetWithinSlot = contentY - slot * textAreaHeight;
         return _surfacePlan.PageTopDip(PhysicalPageForBodyPage(logicalBodyPage))
             + _surfacePlan.MarginTopDip
+            + _surfacePlan.BodyTopInsetDip(logicalBodyPage)
             + offsetWithinSlot;
     }
 
@@ -9068,7 +9085,7 @@ public sealed partial class DocumentView : Control
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
         // effectiveHeight = page text area minus footnote band on that page.
-        var effectiveHeight = Math.Max(lineHeight + 1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(lineHeight + 1, AvailableBodyHeightForPage(pageIndex, bandReservation));
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + lineHeight > effectiveHeight)
@@ -9127,7 +9144,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(lineHeight + 1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(lineHeight + 1, AvailableBodyHeightForPage(pageIndex, bandReservation));
 
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + lineHeight > effectiveHeight)
@@ -9154,7 +9171,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(1, AvailableBodyHeightForPage(pageIndex, bandReservation));
         var posInPage = _layoutContentY % _layoutTextAreaHeight;
         if (posInPage > 0 && posInPage + spaceAfter > effectiveHeight)
         {
@@ -9177,7 +9194,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(1, AvailableBodyHeightForPage(pageIndex, bandReservation));
         if (paragraphHeight > effectiveHeight)
             return;
 
@@ -9424,7 +9441,7 @@ public sealed partial class DocumentView : Control
         var slot = (int)(_layoutContentY / _layoutTextAreaHeight);
         var pageIndex = slot / _colCount;
         var bandReservation = _footnoteBandHeightByPage.TryGetValue(pageIndex, out var bh) ? bh : 0.0;
-        var effectiveHeight = Math.Max(1, _layoutTextAreaHeight - bandReservation);
+        var effectiveHeight = Math.Max(1, AvailableBodyHeightForPage(pageIndex, bandReservation));
 
         var linesThatFit = 0;
         var used = posInPage;
@@ -10509,12 +10526,22 @@ public sealed partial class DocumentView : Control
             ? table.CellSpacingPt.Value * PxPerPoint
             : 0;
         var borders = table.Formatting.Borders || _showTableGridlines;
+        var usesHeaderBodyArea = _surfacePlan.HeaderBodyAreas.Any(area => area.Status == DocumentHeaderBodyAreaStatus.Reserved);
+        var tableLogicalPage = _layoutTextAreaHeight > 0
+            ? Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight)) / Math.Max(1, _colCount) : 0;
+        Func<int, double>? tablePageCapacity = usesHeaderBodyArea ? relativePage =>
+        {
+            var logicalPage = tableLogicalPage + relativePage - 1;
+            var noteBand = _footnoteBandHeightByPage.TryGetValue(logicalPage, out var band) ? band : 0;
+            return AvailableBodyHeightForPage(logicalPage, noteBand);
+        } : null;
         var tableLayoutPlan = DocumentViewLayoutPlanner.BuildTableLayoutPlan(
             table,
             page: _doc.Page,
-            firstPageLeadingContentHeightDip: DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(
-                _doc,
-                blockIndex));
+            firstPageLeadingContentHeightDip: usesHeaderBodyArea && _layoutTextAreaHeight > 0
+                ? _layoutContentY % _layoutTextAreaHeight
+                : DocumentViewLayoutPlanner.EstimateLeadingContentHeightDip(_doc, blockIndex),
+            availableBodyHeightForRelativePage: tablePageCapacity);
         // Word retains a complete spacing gutter above and below each cell surface in a
         // single-page flow table.  SurfaceRectFor paints that gutter, but row scheduling must
         // reserve it as well or every subsequent row collapses upward.  Planned tables keep the
@@ -12547,7 +12574,8 @@ public sealed partial class DocumentView : Control
             for (var pi = 0; pi < _pageCount; pi++)
             {
                 var pageTop = _surfacePlan.RenderedPageTopDip(pi);
-                var ruleTop    = pageTop + _marginTopDip;
+                var ruleTop    = pageTop + _marginTopDip
+                    + _surfacePlan.BodyTopInsetDip(LogicalBodyPageForPhysicalPage(pi));
                 var ruleBottom = pageTop + _pageHeightPx - _marginBottomDip;
                 for (var ci = 0; ci < _colCount - 1; ci++)
                 {
