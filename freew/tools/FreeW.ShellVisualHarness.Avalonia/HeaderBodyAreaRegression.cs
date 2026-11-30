@@ -167,6 +167,34 @@ internal static class HeaderBodyAreaRegression
                 Save(view, "collapsed-boundaries-preserve-capacity-and-caret", output);
             });
 
+            Scenario("two-column-header-capacity-caret-hit", () =>
+            {
+                var document = LongDocument(2, 100); document.Page.ColumnCount = 2; document.Page.ColumnSpacingPt = 24;
+                var view = View(document); var surface = Surface(view);
+                Check((int)Field(view, "_colCount")! == 2 && view.PageCount > 1, "actual body must flow through two columns and multiple pages");
+                var rightStart = (double)Field(view, "_contentLeft")! + (double)Field(view, "_colWidth")! + (double)Field(view, "_colGap")!;
+                var glyphs = Collection(view, "_placed").Where(value => !(bool)Field(value, "Sentinel")! && (double)Field(value, "W")! > 0).ToArray();
+                Check(glyphs.Any(value => (double)Field(value, "X")! >= rightStart - .01), "second column must contain actual text");
+                foreach (var glyph in glyphs)
+                {
+                    var y = (double)Field(glyph, "Y")!; var page = surface.PageIndexFromPageSpaceY(y);
+                    Check(y >= surface.PageTopDip(page) + surface.MarginTopDip + surface.BodyTopInsetDip(page) - .01
+                        && y + (double)Field(glyph, "LineHeight")! <= surface.PageTopDip(page) + surface.PageHeightDip - surface.MarginBottomDip + .01,
+                        "both columns must stay inside the same page-specific reserved capacity");
+                }
+                var target = glyphs.First(value => (double)Field(value, "X")! >= rightStart - .01);
+                var block = (int)Field(target, "Block")!; var offset = (int)Field(target, "Offset")!;
+                SetCaret(view, block, offset);
+                Check(Math.Abs(view.CaretTop - (double)Field(target, "Y")!) < .01
+                    && Math.Abs(view.CaretLeft - (double)Field(target, "X")!) < .01, "caret must share the second-column glyph geometry");
+                var arguments = new object?[] { new Point((double)Field(target, "X")! + (double)Field(target, "W")! * .2,
+                    (double)Field(target, "Y")! + (double)Field(target, "LineHeight")! * .4), null };
+                var hit = (bool)typeof(DocumentView).GetMethod("TryHitTest", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(view, arguments)!;
+                Check(hit && (int)Field(arguments[1]!, "Block")! == block && (int)Field(arguments[1]!, "Offset")! == offset,
+                    "actual pointer hit must resolve to the same source caret in the reserved second column");
+                Save(view, "two-column-header-capacity-caret-hit", output);
+            });
+
             Scenario("body-table-respects-capacity", () =>
             {
                 var document = Document(2); var table = Table.Create(70, 1);
