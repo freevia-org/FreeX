@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Documents;
+using System.Windows.Media;
+using WpfRichTextBox = System.Windows.Controls.RichTextBox;
 using FreeW.Core.Model;
 using ModelParagraph = FreeW.Core.Model.Paragraph;
 using WpfParagraph = System.Windows.Documents.Paragraph;
@@ -9,6 +11,29 @@ namespace FreeW.App.Host.Editing;
 
 public sealed partial class DocumentView
 {
+    /// <summary>Read-only child editors own their input; do not apply it to this view's stale selection.</summary>
+    internal bool IsInputFromNestedReadOnlyEditor(object? originalSource)
+    {
+        WpfRichTextBox? sourceEditor = null;
+        var node = originalSource as DependencyObject;
+        while (node is not null)
+        {
+            if (ReferenceEquals(node, this))
+                return sourceEditor is { IsReadOnly: true };
+            if (sourceEditor is null && node is WpfRichTextBox editor)
+                sourceEditor = editor;
+            // TextElement/ContentElement input sources are not Visuals.
+            node = node switch
+            {
+                FrameworkContentElement content => content.Parent ?? ContentOperations.GetParent(content),
+                ContentElement content => ContentOperations.GetParent(content),
+                Visual visual => VisualTreeHelper.GetParent(visual) ?? LogicalTreeHelper.GetParent(visual),
+                _ => LogicalTreeHelper.GetParent(node)
+            };
+        }
+        return false; // Detached or unrelated editors do not own this view's route.
+    }
+
     /// <summary>Rich ordered-story Enter uses source runs, never a resolved field's display offset.</summary>
     internal bool TrySplitOrderedHeaderFooterParagraph()
     {

@@ -906,6 +906,11 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     protected override void OnPreviewTextInput(TextCompositionEventArgs e)
     {
+        if (IsInputFromNestedReadOnlyEditor(e.OriginalSource))
+        {
+            base.OnPreviewTextInput(e);
+            return;
+        }
         // Legacy form fields fill in through the model (max length, placeholder, toggle) before anything else.
         if (TryHandleLegacyFormFieldTextInput(e.Text))
         {
@@ -975,6 +980,11 @@ public sealed partial class DocumentView : RichTextBox
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (IsInputFromNestedReadOnlyEditor(e.OriginalSource))
+        {
+            base.OnPreviewKeyDown(e);
+            return;
+        }
         if (TryHandleEquationShortcut(e))
         {
             e.Handled = true;

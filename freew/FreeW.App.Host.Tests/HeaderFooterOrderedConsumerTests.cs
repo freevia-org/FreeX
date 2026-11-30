@@ -188,6 +188,171 @@ public sealed class HeaderFooterOrderedConsumerTests
     }
 
     [StaTheory]
+    [InlineData(Key.Back)]
+    [InlineData(Key.Delete)]
+    public void NestedReadOnlyFocus_DeletionKeysLeaveOuterStateUnchanged(Key key)
+    {
+        WithFocusedNestedInput((editor, inner, presentation) =>
+        {
+            var before = CaptureOuterInput(editor);
+            inner.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, presentation, Environment.TickCount, key)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            });
+            AssertOuterInputUnchanged(editor, before);
+        });
+    }
+
+    [StaFact]
+    public void NestedReadOnlyFocus_TrackedTextCompositionLeavesOuterStateUnchanged()
+    {
+        WithFocusedNestedInput((editor, inner, _) =>
+        {
+            editor.TrackChangesEnabled = true; // Force the model-first typing branch at the stale outer caret.
+            var before = CaptureOuterInput(editor);
+            var composition = new TextComposition(InputManager.Current, inner, "X");
+            inner.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, composition)
+            {
+                RoutedEvent = TextCompositionManager.PreviewTextInputEvent
+            });
+            AssertOuterInputUnchanged(editor, before);
+        });
+    }
+
+    [StaFact]
+    public void NestedReadOnlyContentElement_RoutedEnterLeavesOuterStateUnchanged()
+    {
+        WithFocusedNestedInput((editor, inner, presentation) =>
+        {
+            var before = CaptureOuterInput(editor);
+            var run = NestedLiteral(inner).Inlines.OfType<WpfRun>().Single();
+            run.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, presentation, Environment.TickCount, Key.Enter)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            });
+            AssertOuterInputUnchanged(editor, before);
+        });
+    }
+
+    [StaFact]
+    public void NestedReadOnlyFocus_ArrowRouteAndNativeCaretNavigationRemainAvailable()
+    {
+        WithFocusedNestedInput((editor, inner, presentation) =>
+        {
+            var before = CaptureOuterInput(editor);
+            var paragraph = NestedLiteral(inner);
+            inner.CaretPosition = paragraph.Inlines.OfType<WpfRun>().Single().ContentStart;
+            var arrow = new KeyEventArgs(Keyboard.PrimaryDevice, presentation, Environment.TickCount, Key.Right)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            };
+            var outerObserved = false;
+            var innerObserved = false;
+            editor.AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler((_, args) =>
+            {
+                if (!ReferenceEquals(args, arrow)) return;
+                outerObserved = true;
+                Assert.False(args.Handled, "The outer editor must leave navigation on the native route.");
+            }), handledEventsToo: true);
+            inner.AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler((_, args) =>
+            {
+                if (ReferenceEquals(args, arrow)) innerObserved = true;
+            }), handledEventsToo: true);
+            inner.RaiseEvent(arrow);
+            Assert.True(outerObserved);
+            Assert.True(innerObserved);
+            Assert.True(EditingCommands.MoveRightByCharacter.CanExecute(null, inner));
+            EditingCommands.MoveRightByCharacter.Execute(null, inner);
+            Assert.Equal("r", new TextRange(paragraph.ContentStart, inner.CaretPosition).Text);
+            AssertOuterInputUnchanged(editor, before);
+        });
+    }
+
+    [StaFact]
+    public void NestedReadOnlyCommands_KeepTheirOwnSelectionAndOuterHistory()
+    {
+        WithFocusedNestedInput((editor, _, _) =>
+        {
+            editor.InsertText("X"); // Real outer model edit makes an accidental outer Undo observable.
+            Assert.True(editor.Commands.CanUndo);
+            var nativeCell = editor.Document.Blocks.OfType<WpfTable>().Single().RowGroups[0].Rows[0].Cells[0];
+            var inner = Assert.IsType<RichTextBox>(Assert.Single(nativeCell.Blocks.OfType<BlockUIContainer>()).Child);
+            inner.Focus();
+            Keyboard.Focus(inner);
+            inner.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            Assert.Same(inner, Keyboard.FocusedElement);
+            Assert.True(inner.IsReadOnly);
+            var outerRun = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock).Inlines.OfType<WpfRun>().First();
+            editor.Selection.Select(outerRun.ContentStart, outerRun.ContentStart.GetPositionAtOffset(1)!);
+            Assert.False(editor.Selection.IsEmpty); // An accidental outer Cut would also be enabled.
+            Assert.Same(inner, Keyboard.FocusedElement);
+            inner.SelectAll();
+            var before = CaptureOuterInput(editor);
+            var innerBefore = new TextRange(inner.Document.ContentStart, inner.Document.ContentEnd).Text;
+            // Query clipboard commands without reading/writing clipboard contents.
+            Assert.True(ApplicationCommands.Copy.CanExecute(null, inner));
+            Assert.False(ApplicationCommands.Cut.CanExecute(null, inner));
+            Assert.False(ApplicationCommands.Paste.CanExecute(null, inner));
+            EditingCommands.Delete.Execute(null, inner);
+            ApplicationCommands.Undo.Execute(null, inner);
+            Assert.Equal(innerBefore, new TextRange(inner.Document.ContentStart, inner.Document.ContentEnd).Text);
+            AssertOuterInputUnchanged(editor, before);
+        });
+    }
+
+    [StaFact]
+    public void OuterFocusedContentElement_RoutedEnterStillSplitsTheOuterParagraph()
+    {
+        WithFocusedNestedInput((editor, _, presentation) =>
+        {
+            editor.Focus();
+            Assert.Same(editor, Keyboard.FocusedElement);
+            var paragraph = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock);
+            var run = paragraph.Inlines.OfType<WpfRun>().Single();
+            editor.CaretPosition = run.ContentStart.GetPositionAtOffset(2)!;
+            run.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, presentation, Environment.TickCount, Key.Enter)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            });
+            Assert.Equal(new[] { "st", "ale outer caret", "outer cell", "read-only nested", "after nested" },
+                Export(editor).Paragraphs.Select(p => p.PlainText));
+            Assert.True(editor.Commands.CanUndo);
+        });
+    }
+
+    [StaFact]
+    public void OuterFocusedTrackedTextCompositionStillEditsTheOuterParagraph()
+    {
+        WithFocusedNestedInput((editor, _, _) =>
+        {
+            editor.Focus();
+            Assert.Same(editor, Keyboard.FocusedElement);
+            editor.TrackChangesEnabled = true;
+            var paragraph = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock);
+            editor.CaretPosition = paragraph.Inlines.OfType<WpfRun>().Single().ContentStart.GetPositionAtOffset(2)!;
+            var composition = new TextComposition(InputManager.Current, editor, "X");
+            editor.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, composition)
+            {
+                RoutedEvent = TextCompositionManager.PreviewTextInputEvent
+            });
+            Assert.Equal("stXale outer caret", Assert.IsType<ModelParagraph>(editor.Model.Blocks[0]).PlainText);
+            Assert.True(editor.Commands.CanUndo);
+        });
+    }
+
+    [StaFact]
+    public void InputOwnership_DetachedAndPlainOuterSourcesAreNotNestedEditors()
+    {
+        var editor = Editor(HeaderFooter.FromOrderedBlocks([new ModelParagraph("plain")]));
+        Assert.False(editor.IsInputFromNestedReadOnlyEditor(null));
+        Assert.False(editor.IsInputFromNestedReadOnlyEditor(new RichTextBox { IsReadOnly = true }));
+        Assert.False(editor.IsInputFromNestedReadOnlyEditor(new WpfRun("detached")));
+        Assert.False(editor.IsInputFromNestedReadOnlyEditor(editor));
+        Assert.False(editor.IsInputFromNestedReadOnlyEditor(Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock)
+            .Inlines.OfType<WpfRun>().Single()));
+    }
+
+    [StaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void UnchangedEmptyStories_DoNotAcquireNativePlaceholderRoots(bool zeroRowTable)
@@ -484,6 +649,75 @@ public sealed class HeaderFooterOrderedConsumerTests
         Assert.Single(editor.Model.Blocks);
         Assert.IsType<ModelTable>(editor.Model.Blocks[0]);
         Assert.Null(HeaderFooterEditDraft.For(editor.Model));
+    }
+
+    private sealed record OuterInputSnapshot(string Text, WpfParagraph Paragraph, string CaretPrefix, string SelectionText, bool CanUndo, bool CanRedo);
+
+    private static OuterInputSnapshot CaptureOuterInput(FreeW.App.Host.Editing.DocumentView editor)
+    {
+        editor.CommitToModel();
+        var paragraph = editor.CaretPosition.Paragraph;
+        Assert.NotNull(paragraph);
+        return new(editor.Model.PlainText, paragraph,
+            new TextRange(paragraph.ContentStart, editor.CaretPosition).Text, editor.Selection.Text,
+            editor.Commands.CanUndo, editor.Commands.CanRedo);
+    }
+
+    private static void AssertOuterInputUnchanged(FreeW.App.Host.Editing.DocumentView editor, OuterInputSnapshot before)
+    {
+        Assert.Equal(before.Text, editor.Model.PlainText);
+        Assert.Same(before.Paragraph, editor.CaretPosition.Paragraph);
+        Assert.Equal(before.CaretPrefix, new TextRange(before.Paragraph.ContentStart, editor.CaretPosition).Text);
+        Assert.Equal(before.SelectionText, editor.Selection.Text);
+        Assert.Equal(before.CanUndo, editor.Commands.CanUndo);
+        Assert.Equal(before.CanRedo, editor.Commands.CanRedo);
+        editor.CommitToModel();
+        Assert.Equal(before.Text, editor.Model.PlainText);
+    }
+
+    private static WpfParagraph NestedLiteral(RichTextBox inner) => inner.Document.Blocks.OfType<WpfTable>().Single()
+        .RowGroups[0].Rows[0].Cells[0].Blocks.OfType<WpfParagraph>().Single();
+
+    private static void WithFocusedNestedInput(Action<FreeW.App.Host.Editing.DocumentView, RichTextBox, PresentationSource> inspect)
+    {
+        var table = Table("outer cell");
+        table.Rows[0].Cells[0].NestedTables.Add(Table("read-only nested"));
+        table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
+        table.Rows[0].Cells[0].Paragraphs.Add(new ModelParagraph("after nested"));
+        var editor = Editor(HeaderFooter.FromOrderedBlocks([new ModelParagraph("stale outer caret"), table]));
+        editor.SetViewMode(FreeW.App.Presentation.DocumentView.DocumentViewMode.Draft);
+        editor.MaxHeight = double.PositiveInfinity;
+        editor.MinHeight = 0;
+        var window = new Window { Content = editor, Width = 640, Height = 480,
+            WindowState = WindowState.Normal, ShowInTaskbar = false, ShowActivated = true };
+        try
+        {
+            window.Show();
+            window.Activate();
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            Assert.False(editor.PrintLayoutEnabled);
+            Assert.DoesNotContain(AdornerLayer.GetAdornerLayer(editor)?.GetAdorners(editor) ?? Array.Empty<Adorner>(),
+                adorner => adorner.GetType().Name == "PageBreakAdorner");
+            var paragraph = Assert.IsType<WpfParagraph>(editor.Document.Blocks.FirstBlock);
+            editor.Focus();
+            editor.CaretPosition = paragraph.Inlines.OfType<WpfRun>().Single().ContentStart.GetPositionAtOffset(2)!;
+            var nativeCell = editor.Document.Blocks.OfType<WpfTable>().Single().RowGroups[0].Rows[0].Cells[0];
+            var inner = Assert.IsType<RichTextBox>(Assert.Single(nativeCell.Blocks.OfType<BlockUIContainer>()).Child);
+            inner.Focus();
+            Keyboard.Focus(inner);
+            window.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            Assert.True(inner.IsReadOnly);
+            Assert.Same(inner, Keyboard.FocusedElement);
+            Assert.Equal(ModifierKeys.None, Keyboard.Modifiers);
+            var presentation = PresentationSource.FromVisual(inner);
+            Assert.NotNull(presentation);
+            inspect(editor, inner, presentation);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static FreeW.App.Host.Editing.DocumentView Editor(HeaderFooter source) => PageBox.BuildHfSubEditor(
