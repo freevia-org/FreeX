@@ -5326,6 +5326,9 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
   <data name="MainWindow_Text_SaveAs" xml:space="preserve">
     <value>Save _As</value>
   </data>
+  <data name="MainWindow_Text_FileType" xml:space="preserve">
+    <value>File type</value>
+  </data>
   <data name="MainWindow_Text_Share" xml:space="preserve">
     <value>Share</value>
   </data>

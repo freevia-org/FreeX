@@ -30262,7 +30262,30 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private Task<bool> SaveWorkbookAsAsync() => SaveWorkbookAsAtAsync(initialDirectory: null);
 
-    private async Task<bool> SaveWorkbookAsAtAsync(string? initialDirectory)
+    private Task<bool> SaveWorkbookAsAtAsync(string? initialDirectory) =>
+        SaveWorkbookAsCoreAsync(initialDirectory, inlineFilePath: null, filterIndex: 0);
+
+    private Task<bool> SaveWorkbookAsInlineAsync(
+        string directory,
+        string fileName,
+        FreeXBackstageSaveAsFileTypeOption format)
+    {
+        var safeName = fileName.Trim();
+        if (string.IsNullOrWhiteSpace(safeName) ||
+            !string.Equals(Path.GetFileName(safeName), safeName, StringComparison.Ordinal) ||
+            safeName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return Task.FromResult(false);
+        }
+
+        var path = Path.Combine(directory, Path.ChangeExtension(safeName, format.Extension));
+        return SaveWorkbookAsCoreAsync(directory, path, format.FilterIndex);
+    }
+
+    private async Task<bool> SaveWorkbookAsCoreAsync(
+        string? initialDirectory,
+        string? inlineFilePath,
+        int filterIndex)
     {
         if (!TryBeginFileOperation())
             return false;
@@ -30290,7 +30313,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             }
 
             WorkbookSaveAsPickerSelection? pickedStorageFile;
-            if (pickerOverride is not null)
+            if (inlineFilePath is not null)
+            {
+                pickedStorageFile = WorkbookSaveAsPickerSelection.FromLocalPath(inlineFilePath);
+            }
+            else if (pickerOverride is not null)
             {
                 pickedStorageFile = await pickerOverride(savePlan);
             }
@@ -30340,7 +30367,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 }
 
                 path = pathPlan.Path;
-                if (!_fileWorkflow.TryResolveSaveTarget(path, out var target, out var message))
+                if (inlineFilePath is not null && File.Exists(path) &&
+                    !await ConfirmNormalizedOverwriteAsync(path, NormalizedOverwriteTargetKind.Workbook))
+                {
+                    ShowSaveIssue(UiText.Get("File_SaveCanceledMessage"));
+                    return false;
+                }
+
+                if (!_fileWorkflow.TryResolveSaveTarget(path, out var target, out var message, filterIndex))
                 {
                     ShowSaveIssue(message);
                     return false;

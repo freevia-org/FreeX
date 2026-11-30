@@ -260,9 +260,18 @@ public sealed partial class MainWindow
 
     private Control BuildLiveBackstageSaveAsPane()
     {
+        var pickerPlan = WorkbookFileCommandPlanner.PlanSaveAsPicker(
+            StorageProvider.CanSave,
+            _fileWorkflow.SaveFormats,
+            _session.Workbook.Name,
+            _session.DisplayName,
+            NativeWorkbookExtension);
         var plan = FreeXBackstageSaveAsPanePlanner.Build(
             _session.CurrentFilePath,
-            ReloadRecentFilesStore().Snapshot());
+            ReloadRecentFilesStore().Snapshot(),
+            pickerPlan.SuggestedFileName,
+            _fileWorkflow.SaveFormats,
+            pickerPlan.Picker.DefaultExtensionWithDot);
         var content = CreateLiveBackstagePaneStack(LiveBackstagePaneTopInset);
         content.Children.Add(new TextBlock
         {
@@ -285,18 +294,49 @@ public sealed partial class MainWindow
         browse.Click += (_, _) => RunGuarded(() => ExecuteBackstageCommandWorkflowAsync(FreeXBackstageCommandId.SaveAs));
         content.Children.Add(browse);
 
-        if (plan.CurrentFileName is { Length: > 0 } fileName)
+        content.Children.Add(new TextBlock
         {
-            content.Children.Add(new TextBlock
-            {
-                Text = fileName,
-                FontFamily = FormulaBarFontFamily,
-                FontSize = 16,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = LiveBackstageInk,
-                Margin = new Thickness(0, 0, 0, 20),
-            });
-        }
+            Text = UiText.Get("HeaderFooter_FileName"),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 13,
+            Foreground = LiveBackstageBodyInk,
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+        var fileNameBox = new TextBox
+        {
+            Text = plan.SuggestedFileName,
+            Width = 360,
+            Height = 30,
+            MinHeight = 0,
+            Padding = new Thickness(8, 4),
+            FontFamily = FormulaBarFontFamily,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+        };
+        AutomationProperties.SetAutomationId(fileNameBox, "BackstageSaveAsFileNameBox");
+        AutomationProperties.SetName(fileNameBox, UiText.Get("HeaderFooter_FileName"));
+        content.Children.Add(fileNameBox);
+
+        var fileTypeLabel = new TextBlock
+        {
+            Text = UiText.Get("MainWindow_Text_FileType"),
+            FontFamily = FormulaBarFontFamily,
+            FontSize = 13,
+            Foreground = LiveBackstageBodyInk,
+            Margin = new Thickness(0, 12, 0, 4),
+        };
+        content.Children.Add(fileTypeLabel);
+        var fileTypeBox = new ComboBox
+        {
+            ItemsSource = plan.FileTypes,
+            DisplayMemberBinding = new global::Avalonia.Data.Binding(nameof(FreeXBackstageSaveAsFileTypeOption.DisplayName)),
+            SelectedIndex = plan.DefaultFileTypeIndex,
+            Width = 360,
+            Height = 30,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+        };
+        AutomationProperties.SetAutomationId(fileTypeBox, "BackstageSaveAsFileTypeComboBox");
+        AutomationProperties.SetName(fileTypeBox, UiText.Get("MainWindow_Text_FileType"));
+        content.Children.Add(fileTypeBox);
 
         var recentLocations = new TextBlock
         {
@@ -313,6 +353,19 @@ public sealed partial class MainWindow
         content.Children.Add(recentLocations);
 
         var recentFolders = plan.RecentFolders.Where(Directory.Exists).ToArray();
+        var selectedDirectory = Path.GetDirectoryName(_session.CurrentFilePath ?? "");
+        if (selectedDirectory is null || !Directory.Exists(selectedDirectory))
+            selectedDirectory = recentFolders.FirstOrDefault();
+        var recentFolderButtons = new List<Button>();
+        Button inlineSave = null!;
+        void SelectFolder(string folder)
+        {
+            selectedDirectory = folder;
+            foreach (var folderButton in recentFolderButtons)
+                folderButton.Background = string.Equals((string?)folderButton.Tag, folder, StringComparison.OrdinalIgnoreCase)
+                    ? Brush(0xD8, 0xE5, 0xE9)
+                    : Brushes.Transparent;
+        }
         if (recentFolders.Length == 0)
         {
             content.Children.Add(new TextBlock
@@ -331,21 +384,60 @@ public sealed partial class MainWindow
                 var folderButton = new Button
                 {
                     Content = folder,
+                    Tag = folder,
                     FontFamily = FormulaBarFontFamily,
                     FontSize = 13,
                     HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
                     HorizontalContentAlignment = AvaloniaHorizontalAlignment.Left,
                     Padding = new Thickness(8, 10),
-                    Background = Brushes.Transparent,
+                    Background = string.Equals(selectedDirectory, folder, StringComparison.OrdinalIgnoreCase)
+                        ? Brush(0xD8, 0xE5, 0xE9)
+                        : Brushes.Transparent,
                     BorderThickness = new Thickness(0),
                 };
                 AutomationProperties.SetAutomationId(
                     folderButton,
                     FreeXBackstageSaveAsPanePlanner.RecentFolderAutomationId(index++));
-                folderButton.Click += (_, _) => RunGuarded(() => SaveWorkbookAsAtAsync(folder));
+                folderButton.Click += (_, _) =>
+                {
+                    SelectFolder(folder);
+                    RefreshInlineSaveEnabled();
+                };
+                recentFolderButtons.Add(folderButton);
                 content.Children.Add(folderButton);
             }
         }
+
+        inlineSave = new Button
+        {
+            Content = UiText.Get("MainWindow_Text_Save"),
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            Padding = new Thickness(18, 9),
+            Margin = new Thickness(0, 20, 0, 0),
+            IsEnabled = selectedDirectory is not null && plan.FileTypes.Count > 0,
+        };
+        AutomationProperties.SetAutomationId(inlineSave, "BackstageSaveAsSaveButton");
+        void RefreshInlineSaveEnabled()
+        {
+            var name = fileNameBox.Text?.Trim() ?? "";
+            inlineSave.IsEnabled = selectedDirectory is not null && fileTypeBox.SelectedItem is not null &&
+                name.Length > 0 && string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal) &&
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+        }
+        fileNameBox.TextChanged += (_, _) => RefreshInlineSaveEnabled();
+        fileTypeBox.SelectionChanged += (_, _) => RefreshInlineSaveEnabled();
+        inlineSave.Click += (_, _) =>
+        {
+            if (selectedDirectory is null || fileTypeBox.SelectedItem is not FreeXBackstageSaveAsFileTypeOption format)
+                return;
+
+            RunGuarded(async () =>
+            {
+                if (await SaveWorkbookAsInlineAsync(selectedDirectory, fileNameBox.Text ?? "", format))
+                    HideBackstageOverlay();
+            });
+        };
+        content.Children.Add(inlineSave);
 
         return content;
     }

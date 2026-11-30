@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -7,6 +8,7 @@ using Free.Shared.Shell.Wpf;
 using FreeX.App.Localization;
 using FreeX.App.Presentation.Backstage;
 using FreeX.App.Presentation.Calculation;
+using FreeX.App.Presentation.Dialogs;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
@@ -1375,6 +1377,47 @@ public partial class MainWindow
         }
 
         return false;
+    }
+
+    private async Task<bool> SaveBackstageInlineAsAsync(
+        string directory,
+        string fileName,
+        FreeXBackstageSaveAsFileTypeOption format)
+    {
+        var safeName = fileName.Trim();
+        if (string.IsNullOrWhiteSpace(safeName) ||
+            !string.Equals(Path.GetFileName(safeName), safeName, StringComparison.Ordinal) ||
+            safeName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return false;
+        }
+
+        var path = Path.Combine(directory, Path.ChangeExtension(safeName, format.Extension));
+        if (!_fileWorkflow.TryResolveSaveTarget(path, out var target, out var message, format.FilterIndex) || target is null)
+        {
+            ShowOwnedMessage(message, UiText.Get("MainWindow_Text_SaveAs"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
+        if (File.Exists(path))
+        {
+            var prompt = NormalizedOverwritePromptPlanner.Build(NormalizedOverwriteTargetKind.Workbook, path);
+            var body = string.Concat(
+                UiText.Get(prompt.DetailResourceKey),
+                Environment.NewLine,
+                Environment.NewLine,
+                UiText.Format(prompt.FileExistsFormatResourceKey, prompt.FileName));
+            if (ShowOwnedMessage(
+                    body,
+                    UiText.Get(prompt.WindowTitleResourceKey),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                return false;
+            }
+        }
+
+        return await SaveWorkbookToTargetAsync(target);
     }
 
     internal async Task<bool> SaveWorkbookToTargetAsync(FileSaveTarget target)
