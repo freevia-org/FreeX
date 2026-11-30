@@ -11,6 +11,78 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class BodyParagraphCadenceTests
 {
     [Theory]
+    [InlineData(11, false, 1)]
+    [InlineData(11, false, 2)]
+    [InlineData(11, true, 1)]
+    [InlineData(11, true, 2)]
+    [InlineData(14, false, 1)]
+    [InlineData(14, false, 2)]
+    [InlineData(14, true, 1)]
+    [InlineData(14, true, 2)]
+    public async Task EmptyParagraph_UsesItsResolvedStyleOrMarkStrutWithoutAddingModelText(int size, bool authoredMark, int count)
+    {
+        (await HeadlessUiThread.Run(() =>
+        {
+            double Distance(bool empty)
+            {
+                var document = Document();
+                document.Styles["Spacer"] = new DocumentStyle
+                {
+                    Id = "Spacer", Name = "Spacer", BasedOnStyleId = "Normal",
+                    Run = new RunFormatting { FontFamily = "Calibri", FontSizePt = size },
+                };
+                document.Blocks.Add(new Paragraph("First"));
+                var middle = new List<Paragraph>();
+                for (var index = 0; index < count; index++)
+                {
+                    var paragraph = new Paragraph { StyleId = authoredMark ? "Normal" : "Spacer" };
+                    if (empty && authoredMark) paragraph.MarkFormatting = new RunFormatting { FontSizePt = size };
+                    if (!empty) paragraph.Runs.Add(new Run("Ag", new RunFormatting { FontSizePt = size }));
+                    paragraph.BookmarkNames.Add("spacer" + index);
+                    document.Blocks.Add(paragraph); middle.Add(paragraph);
+                }
+                document.Blocks.Add(new Paragraph("Last"));
+                var pdf = Layout(document).BuildPdfContent();
+                foreach (var paragraph in middle)
+                {
+                    paragraph.Runs.Count.Should().Be(empty ? 0 : 1, "measurement must not materialize a fake strut run");
+                    paragraph.BookmarkNames.Should().HaveCount(1);
+                    (paragraph.MarkFormatting?.FontSizePt).Should().Be(empty && authoredMark ? size : null);
+                }
+                return Text(pdf, "First").Y - Text(pdf, "Last").Y;
+            }
+            Distance(true).Should().BeApproximately(Distance(false), 0.001,
+                "the empty paragraph mark and matching ordinary text use the same existing resolved font metrics");
+        })).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(LineSpacingRule.Exact)]
+    [InlineData(LineSpacingRule.AtLeast)]
+    public async Task EmptyParagraph_ExplicitFixedOrMinimumLineHeightRemainsAuthoritative(LineSpacingRule rule)
+    {
+        (await HeadlessUiThread.Run(() =>
+        {
+            double Distance(bool empty)
+            {
+                var document = Document();
+                document.Blocks.Add(new Paragraph("First"));
+                var middle = new Paragraph { Formatting = new ParagraphFormatting
+                {
+                    LineRule = rule, LineHeightPt = 20, LineSpacingIsSet = true,
+                } };
+                if (!empty) middle.Runs.Add(new Run("Ag"));
+                document.Blocks.Add(middle); document.Blocks.Add(new Paragraph("Last"));
+                var pdf = Layout(document).BuildPdfContent();
+                middle.Formatting.LineHeightPt.Should().Be(20);
+                middle.Formatting.LineRule.Should().Be(rule);
+                return Text(pdf, "First").Y - Text(pdf, "Last").Y;
+            }
+            Distance(true).Should().BeApproximately(Distance(false), 0.001);
+        })).Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OrdinaryParagraphSpacing_UsesOneMaximumGapInScalarAndShapedPaths(bool shaped)
