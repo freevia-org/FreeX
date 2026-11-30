@@ -35,7 +35,7 @@ public sealed partial class LineSpacingPresenceRoundTripTests
     }
 
     [Fact]
-    public void UnchangedDefaultSourceXmlSurvivesTwoSavesWithAllUnknownContent()
+    public void DefaultRootParagraphDeclarationsAndUnknownXmlSurviveKnownRunNormalization()
     {
         var input = Package("<w:p>" + Body + "</w:p>", ExtendedDefaults);
         var expected = Xml(input, "word/styles.xml").Root!.Element(W + "docDefaults")!;
@@ -43,7 +43,15 @@ public sealed partial class LineSpacingPresenceRoundTripTests
         for (var pass = 0; pass < 2; pass++)
         {
             var saved = Write(document);
-            XNode.DeepEquals(expected, Xml(saved, "word/styles.xml").Root!.Element(W + "docDefaults")).Should().BeTrue();
+            var actual = Xml(saved, "word/styles.xml").Root!.Element(W + "docDefaults")!;
+            XNode.DeepEquals(expected.Element(W + "pPrDefault"), actual.Element(W + "pPrDefault")).Should().BeTrue();
+            ((string?)actual.Attribute(Extension + "root")).Should().Be("retained");
+            XNode.DeepEquals(expected.Element(Extension + "rootChild"), actual.Element(Extension + "rootChild")).Should().BeTrue();
+            var run = actual.Element(W + "rPrDefault")!.Element(W + "rPr")!;
+            run.Element(Extension + "runChild").Should().NotBeNull();
+            ((string?)run.Element(W + "rFonts")!.Attribute(Extension + "font")).Should().Be("retained");
+            ((string?)run.Element(W + "sz")!.Attribute(Extension + "size")).Should().Be("retained");
+            run.Element(W + "szCs").Should().NotBeNull("the established known-run normalization is retained");
             DirectLine(saved).Should().BeNull(); document = Read(saved);
         }
     }
@@ -69,6 +77,20 @@ public sealed partial class LineSpacingPresenceRoundTripTests
             ((string?)spacing.Attribute(Extension + "spacing")).Should().Be("retained");
             document = Read(saved);
         }
+    }
+
+    [Fact]
+    public void KnownDefaultFontEditKeepsLegacyLiteralProjectionAndUnknownAttributes()
+    {
+        var defaults = "<w:docDefaults xmlns:ext=\"urn:freew:spacing-source-test\"><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme=\"minorHAnsi\" w:hAnsiTheme=\"minorHAnsi\" ext:retained=\"yes\"/><w:sz w:val=\"24\"/></w:rPr></w:rPrDefault></w:docDefaults>";
+        var document = Read(Package("<w:p>" + Body + "</w:p>", defaults));
+        document.DefaultRun = document.DefaultRun with { FontFamily = "Arial" };
+        var saved = Write(document);
+        var fonts = Xml(saved, "word/styles.xml").Descendants(W + "rFonts").Single();
+        ((string?)fonts.Attribute(W + "ascii")).Should().Be("Arial");
+        fonts.Attribute(W + "asciiTheme").Should().BeNull();
+        ((string?)fonts.Attribute(Extension + "retained")).Should().Be("yes");
+        Read(saved).DefaultRun.FontFamily.Should().Be("Arial");
     }
 
     [Theory]
@@ -132,7 +154,7 @@ public sealed partial class LineSpacingPresenceRoundTripTests
 
     private const string ExtendedDefaults = """
         <w:docDefaults xmlns:ext="urn:freew:spacing-source-test" ext:root="retained">
-          <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="24"/><ext:runChild/></w:rPr></w:rPrDefault>
+          <w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" ext:font="retained"/><w:sz w:val="24" ext:size="retained"/><ext:runChild/></w:rPr></w:rPrDefault>
           <w:pPrDefault><w:pPr><w:spacing w:line="240" w:lineRule="auto" ext:spacing="retained"/><ext:paragraphChild/></w:pPr></w:pPrDefault>
           <ext:rootChild/>
         </w:docDefaults>

@@ -31,9 +31,32 @@ public static partial class DocxWriter
         }
 
         var root = source.Original is null ? new XElement(W + "docDefaults") : new XElement(source.Original);
+        // Normalize only an already-authored run component to the established known baseline before
+        // applying edits. This keeps literal/theme resolution and highlight fallbacks compatible.
+        NormalizeAuthoredRunDefaults(root, source.RunProjection);
         OverlayComponent(root, "rPrDefault", "rPr", source.RunProjection, run);
         OverlayComponent(root, "pPrDefault", "pPr", source.ParagraphProjection, paragraph);
+        NormalizeAuthoredRunDefaults(root, run);
         return source.Original is null && !root.HasAttributes && !root.Nodes().Any() ? null : root;
+    }
+
+    private static void NormalizeAuthoredRunDefaults(XElement root, XElement? known)
+    {
+        if (known is null || root.Element(W + "rPrDefault")?.Element(W + "rPr") is not { } existing) return;
+        var literalReady = new XElement(existing);
+        // These are known mutually exclusive font attributes. Keep the legacy resolved-literal
+        // projection against the theme part the writer emits, while retaining unmodeled attributes.
+        var fonts = literalReady.Element(W + "rFonts"); var canonicalFonts = known.Element(W + "rFonts");
+        foreach (var pair in new[] { ("ascii", "asciiTheme"), ("hAnsi", "hAnsiTheme"),
+                     ("eastAsia", "eastAsiaTheme"), ("cs", "cstheme") })
+            if (canonicalFonts?.Attribute(W + pair.Item1) is not null) fonts?.Attribute(W + pair.Item2)?.Remove();
+        var normalized = MergeDefaultProperty(literalReady, null, known)!;
+        var order = known.Elements().Select((element, index) => (element.Name, index))
+            .ToDictionary(item => item.Name, item => item.index);
+        var slots = normalized.Elements().Where(element => order.ContainsKey(element.Name)).ToArray();
+        var sorted = slots.OrderBy(element => order[element.Name]).Select(element => new XElement(element)).ToArray();
+        for (var index = 0; index < slots.Length; index++) slots[index].ReplaceWith(sorted[index]);
+        existing.ReplaceWith(normalized);
     }
 
     private static void OverlayComponent(XElement root, string wrapperName, string propertyName, XElement? before, XElement? after)
@@ -91,6 +114,7 @@ public static partial class DocxWriter
         foreach (var pair in new[] { ("ascii", "asciiTheme"), ("hAnsi", "hAnsiTheme"),
                      ("eastAsia", "eastAsiaTheme"), ("cs", "cstheme"), ("val", "themeColor") })
             if (source.Attribute(W + pair.Item2) is not null && before?.Attribute(W + pair.Item2) is null
+                && after.Attribute(W + pair.Item2) is null
                 && (string?)before?.Attribute(W + pair.Item1) != (string?)after.Attribute(W + pair.Item1))
                 throw UnsafeDefaultOverlay(source.Name.LocalName);
 
