@@ -49,7 +49,7 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
     }
 
     [Fact]
-    public void BuildWithPageSetup_DataBarRuleEmitsAnExtraFillRectForTheBarInk()
+    public void BuildWithPageSetup_DataBarRuleEmitsItsConfiguredGradientFill()
     {
         var (workbook, sheet) = CreateWorkbook();
         var a1 = new CellAddress(sheet.Id, 1, 1);
@@ -67,14 +67,27 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
 
         var doc = BuildDocument(workbook);
 
-        // Neither cell has a raw style fill or a matched fill-producing CF rule, so before this fix
-        // zero fill rects would appear anywhere on the page; the data-bar rule must draw exactly one
-        // fill rect (the max-value cell's bar; the min-value cell legitimately has none) in the rule's
-        // configured bar color.
-        var fillOps = doc.Pages[0].Ops.OfType<PdfFillRect>().ToList();
+        // The default data bar is a gradient, so its ink is represented by a gradient fill operation
+        // with the configured data-bar color as the solid end and backend fallback. The minimum cell
+        // legitimately has no bar; the maximum cell must contribute exactly one fill operation.
+        var fillOps = doc.Pages[0].Ops
+            .Where(op => op is PdfFillRect or PdfFillRectLinearGradient)
+            .ToList();
         fillOps.Should().ContainSingle(
-                "the data-bar ink must be drawn as a fill rect or Print/PDF silently drops the bar the user sees on screen")
-            .Which.Color.Should().Be(new PdfColor(99, 142, 198), "matching ConditionalFormat.DataBarColor's default");
+            "the data-bar ink must be drawn or Print/PDF silently drops the bar the user sees on screen");
+        var configuredColor = new PdfColor(99, 142, 198);
+        switch (fillOps[0])
+        {
+            case PdfFillRect solid:
+                solid.Color.Should().Be(configuredColor);
+                break;
+            case PdfFillRectLinearGradient gradient:
+                gradient.FallbackColor.Should().Be(configuredColor);
+                gradient.Gradient.Stops.Should().Contain(stop => stop.Color == configuredColor);
+                break;
+            default:
+                throw new InvalidOperationException("The data-bar fill operation must be solid or gradient.");
+        }
     }
 
     [Fact]

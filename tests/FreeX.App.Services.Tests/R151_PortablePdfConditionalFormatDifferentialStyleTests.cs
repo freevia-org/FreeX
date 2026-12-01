@@ -87,8 +87,8 @@ public sealed class R151_PortablePdfConditionalFormatDifferentialStyleTests
         pdfCell.ConditionalFillColor.Should().Be(new CellColor(255, 0, 0));
         pdfCell.ConditionalStyle.Should().NotBeNull();
         var cf = pdfCell.ConditionalStyle!.Value;
-        cf.Bold.Should().BeFalse();
-        cf.Italic.Should().BeFalse();
+        cf.Bold.Should().BeNull("an unset differential toggle must remain unspecified");
+        cf.Italic.Should().BeNull("an unset differential toggle must remain unspecified");
         cf.BorderTop.Style.Should().Be(BorderStyle.None);
         cf.BorderRight.Style.Should().Be(BorderStyle.None);
         cf.BorderBottom.Style.Should().Be(BorderStyle.None);
