@@ -31,6 +31,10 @@ public static partial class BuiltInFunctions
 
         double rawCode = ToNumber(value);
         if (!double.IsFinite(rawCode)) return (null, ErrorValue.Value);
+        // Excel weekend numbers are discrete codes (1–7 or 11–17), unlike WORKDAY.INTL's
+        // separate `days` argument, which Excel explicitly truncates. Do not let a fractional
+        // code such as 1.5 silently become weekend code 1 through the integer cast below.
+        if (rawCode != Math.Truncate(rawCode)) return (null, ErrorValue.Num);
         int code = (int)rawCode;
         // Mon=0..Sun=6
         switch (code)
