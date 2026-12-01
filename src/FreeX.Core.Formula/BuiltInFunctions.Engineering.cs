@@ -132,6 +132,7 @@ public static partial class BuiltInFunctions
         Add(UnitCategory.Volume, "l", 1);
         Add(UnitCategory.Volume, "L", 1);
         Add(UnitCategory.Volume, "tsp", 0.00492892);
+        Add(UnitCategory.Volume, "tspm", 0.005);
         Add(UnitCategory.Volume, "tbs", 0.0147868);
         Add(UnitCategory.Volume, "oz", 0.0295735);
         Add(UnitCategory.Volume, "cup", 0.236588);
