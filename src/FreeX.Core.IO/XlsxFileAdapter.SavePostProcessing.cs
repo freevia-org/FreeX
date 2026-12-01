@@ -1359,7 +1359,8 @@ public sealed partial class XlsxFileAdapter
                     if (rawIndex is null || !rawToMaterialized.TryGetValue(rawIndex.Value, out var materializedIndex))
                         continue;
 
-                    var shouldBeCollapsed = collapsedSet.Contains(fieldItems[materializedIndex]);
+                    var shouldBeCollapsed = collapsedSet.Contains(
+                        PivotSharedItemCaptionResolver.Resolve(cacheField, materializedIndex));
                     var isCollapsed = XlsxXmlAttributeReader.ReadBoolAttribute(itemElement, "e", defaultValue: true) == false;
                     if (shouldBeCollapsed == isCollapsed)
                         continue;

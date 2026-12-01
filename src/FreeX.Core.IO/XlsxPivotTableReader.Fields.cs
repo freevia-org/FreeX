@@ -308,7 +308,7 @@ internal static partial class XlsxPivotTableReader
 
         var collapsedItems = collapsedRawIndexes
             .Where(rawToMaterialized.ContainsKey)
-            .Select(rawIndex => values[rawToMaterialized[rawIndex]])
+            .Select(rawIndex => PivotSharedItemCaptionResolver.Resolve(cacheField, rawToMaterialized[rawIndex]))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         return collapsedItems.Count > 0 ? collapsedItems : null;

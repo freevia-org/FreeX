@@ -7,6 +7,33 @@ namespace FreeX.Core.Model;
 /// </summary>
 public static class PivotSharedItemCaptionResolver
 {
+    /// <summary>
+    /// Resolves the display caption for an item in a pivot cache field. Group item labels are already
+    /// captions; ordinary shared items need their stored OOXML kind to distinguish numeric/date
+    /// values from text when formatting them for the current culture.
+    /// </summary>
+    public static string Resolve(PivotCacheFieldModel field, int itemIndex)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentOutOfRangeException.ThrowIfNegative(itemIndex);
+
+        if (field.GroupItems is { } groupItems)
+        {
+            if (itemIndex >= groupItems.Count)
+                throw new ArgumentOutOfRangeException(nameof(itemIndex));
+
+            return groupItems[itemIndex];
+        }
+
+        if (field.SharedItems is not { } sharedItems || itemIndex >= sharedItems.Count)
+            throw new ArgumentOutOfRangeException(nameof(itemIndex));
+
+        var kind = field.SharedItemKinds is { } kinds && itemIndex < kinds.Count
+            ? kinds[itemIndex]
+            : (char?)null;
+        return Resolve(sharedItems[itemIndex], kind, field);
+    }
+
     public static string Resolve(string raw, char? kind, PivotCacheFieldModel? field)
     {
         if (field is null || string.IsNullOrEmpty(raw))

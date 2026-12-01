@@ -676,7 +676,8 @@ internal static partial class XlsxPivotTableWriter
             for (var rawIndex = 0; rawIndex < sharedItems.Count; rawIndex++)
             {
                 var isHidden = selectedSet is not null && !selectedSet.Contains(sharedItems[rawIndex]);
-                var isCollapsed = collapsedSet?.Contains(sharedItems[rawIndex]) == true;
+                var isCollapsed = collapsedSet?.Contains(
+                    PivotSharedItemCaptionResolver.Resolve(pivotCache.Fields[fieldIndex], rawIndex)) == true;
                 items.Add(new XElement(
                     workbookNs + "item",
                     new XAttribute("x", rawIndex.ToString(CultureInfo.InvariantCulture)),
