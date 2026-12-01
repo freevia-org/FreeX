@@ -141,6 +141,7 @@ public static class InteractiveValidationInventory
         Shortcut("shortcut.formulas.error-checking", "Formulas", "FormulaAuditing", "Alt+Shift+F10", "Recalculates and opens Error Checking."),
         Shortcut("shortcut.formulas.expand-formula-bar", "Formulas", "FormulaWorkflows", "Ctrl+Shift+U", "Expands or collapses the formula bar."),
         Shortcut("shortcut.formulas.trace-references", "Formulas", "FormulaAuditing", "Ctrl+[ / Ctrl+] / Ctrl+Shift+[ / Ctrl+Shift+]", "Selects direct or all traceable precedents or dependents.", ["Ctrl+]", "Ctrl+Shift+[", "Ctrl+Shift+]"]),
+        Shortcut("shortcut.formulas.row-differences", "Formulas", "FormulaAuditing", "Ctrl+\\", "Selects cells in each selected row whose values differ from the active cell's column."),
 
         Shortcut("shortcut.view.outline-symbols", "View", "WorksheetView", "Ctrl+8", "Toggles worksheet outline symbols with undo support."),
         Shortcut("shortcut.view.toggle-ribbon", "View", "ApplicationShell", "Ctrl+F1", "Shows or hides the ribbon commands, leaving only the tabs (Show tabs only)."),
@@ -363,6 +364,7 @@ public static class InteractiveValidationInventory
             K("Ctrl+Shift+[", Worksheet, "OpenBracket", CtrlShift),
             K("Ctrl+Shift+]", Worksheet, "CloseBracket", CtrlShift),
         ],
+        "shortcut.formulas.row-differences" => [K("Ctrl+\\", WorksheetSelection, "Oem5", Ctrl)],
 
         "shortcut.view.outline-symbols" => [K("Ctrl+8", Worksheet, "8", Ctrl)],
 

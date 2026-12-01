@@ -376,6 +376,9 @@ public sealed partial class MainWindow
             case KeyboardCommandShortcut.SelectAllDependents:
                 SelectFormulaAuditCells(selectDependents: true, includeTransitive: true);
                 break;
+            case KeyboardCommandShortcut.SelectRowDifferences:
+                SelectGoToSpecial(GoToSpecialKind.RowDifferences);
+                break;
             case KeyboardCommandShortcut.ClearSelectionAndEdit:
                 ClearSelectionAndEdit();
                 break;

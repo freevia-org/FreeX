@@ -372,7 +372,7 @@ public partial class MainWindow
         // "No cells found", and Precedents/Dependents would trace the whole used range instead
         // of the cell the user actually selected.
         var trueSelection = SheetGrid.SelectedRange ?? new GridRange(range.Start, range.Start);
-        var activeCell = trueSelection.Start;
+        var activeCell = SheetGrid.ActiveCell ?? trueSelection.Start;
         var searchRange = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
             ? trueSelection
             : range;
