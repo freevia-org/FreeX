@@ -147,8 +147,8 @@ public static partial class BuiltInFunctions
         ["XLOOKUP"]     = (Xlookup, 3, 6),
 
         // Multi-condition logic
-        ["IFS"]         = (Ifs, 2, 255),
-        ["SWITCH"]      = (Switch, 3, 255),
+        ["IFS"]         = (Ifs, 2, 254),
+        ["SWITCH"]      = (Switch, 3, 254),
 
         // IS functions
         ["ISBLANK"]     = (Isblank, 1, 1),
