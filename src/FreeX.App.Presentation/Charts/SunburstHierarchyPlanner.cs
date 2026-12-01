@@ -61,37 +61,39 @@ public static class SunburstHierarchyPlanner
 
         void AddParents(int depth, IReadOnlyList<int> childRows, int inheritedPaletteIndex)
         {
-            var groupStart = 0;
-            while (groupStart < childRows.Count)
+            // A Sunburst is a hierarchy of category values, not a hierarchy of adjacent runs.
+            // Merge repeated labels under the same parent even when their source rows are
+            // separated, while retaining the first-seen order used by Excel's category tree.
+            var groups = new List<(string Label, List<int> Rows)>();
+            var groupByLabel = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var row in childRows)
             {
-                var label = GetLabel(levels, depth, childRows[groupStart], fallbackCategories);
-                var groupEnd = groupStart + 1;
-                if (depth < levels.Count - 1)
+                var label = GetLabel(levels, depth, row, fallbackCategories);
+                if (!groupByLabel.TryGetValue(label, out var groupIndex))
                 {
-                    while (groupEnd < childRows.Count && string.Equals(
-                        GetLabel(levels, depth, childRows[groupEnd], fallbackCategories),
-                        label,
-                        StringComparison.Ordinal))
-                    {
-                        groupEnd++;
-                    }
+                    groupIndex = groups.Count;
+                    groupByLabel.Add(label, groupIndex);
+                    groups.Add((label, []));
                 }
+                groups[groupIndex].Rows.Add(row);
+            }
 
-                var groupRows = childRows.Skip(groupStart).Take(groupEnd - groupStart).ToArray();
+            foreach (var (label, groupRows) in groups)
+            {
                 var paletteIndex = inheritedPaletteIndex >= 0 ? inheritedPaletteIndex : rings[depth].Count;
-                var groupValue = groupRows.Sum(row => values[row]!.Value);
+                var groupValue = 0d;
+                foreach (var row in groupRows)
+                    groupValue += values[row]!.Value;
                 var isLeaf = depth == levels.Count - 1;
                 rings[depth].Add(new SunburstRingNode(
                     label,
                     groupValue,
-                    isLeaf && groupRows.Length == 1 ? groupRows[0] : -1,
+                    isLeaf && groupRows.Count == 1 ? groupRows[0] : -1,
                     paletteIndex,
-                    IsAggregate: !isLeaf || groupRows.Length != 1));
+                    IsAggregate: !isLeaf || groupRows.Count != 1));
 
                 if (!isLeaf)
                     AddParents(depth + 1, groupRows, paletteIndex);
-
-                groupStart = groupEnd;
             }
         }
     }
@@ -103,9 +105,26 @@ public static class SunburstHierarchyPlanner
         IReadOnlyList<string> fallbackCategories)
     {
         if (level < levels.Count && pointIndex < levels[level].Count)
-            return levels[level][pointIndex] ?? string.Empty;
+        {
+            var label = levels[level][pointIndex];
+            if (!string.IsNullOrEmpty(label))
+                return label;
+
+            // Excel accepts sparse hierarchical source tables: an empty category cell inherits
+            // the preceding category at that level instead of creating an empty chart node.
+            for (var previousIndex = pointIndex - 1; previousIndex >= 0; previousIndex--)
+            {
+                var previousLabel = levels[level][previousIndex];
+                if (!string.IsNullOrEmpty(previousLabel))
+                    return previousLabel;
+            }
+        }
         if (level == levels.Count - 1 && pointIndex < fallbackCategories.Count)
-            return fallbackCategories[pointIndex] ?? string.Empty;
+        {
+            var fallback = fallbackCategories[pointIndex];
+            if (!string.IsNullOrEmpty(fallback))
+                return fallback;
+        }
         return $"Item {pointIndex + 1}";
     }
 }
