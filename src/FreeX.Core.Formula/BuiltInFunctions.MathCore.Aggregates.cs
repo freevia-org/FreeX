@@ -4,6 +4,8 @@ namespace FreeX.Core.Formula;
 
 public static partial class BuiltInFunctions
 {
+    private const long ExcelExactIntegerExclusiveLimit = 1L << 53;
+
     // SUMPRODUCT(array1, [array2, ...])
     private static ScalarValue Sumproduct(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
@@ -242,7 +244,6 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Gcd(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
-        const double ExcelGcdArgumentLimit = 9_007_199_254_740_992d; // 2^53 is exclusive in Excel.
         long result = 0;
         foreach (var a in args)
         {
@@ -251,14 +252,14 @@ public static partial class BuiltInFunctions
             {
                 if (TryReferencedNumber(referenced, out double value, out var refError))
                 {
-                    if (!double.IsFinite(value) || value < 0 || value >= ExcelGcdArgumentLimit) return ErrorValue.Num;
+                    if (!double.IsFinite(value) || value < 0 || value >= ExcelExactIntegerExclusiveLimit) return ErrorValue.Num;
                     result = GcdCalc(result, (long)value);
                 }
                 else if (refError is not null) return refError;
                 continue;
             }
             double d = ToNumber(a);
-            if (!double.IsFinite(d) || d < 0 || d >= ExcelGcdArgumentLimit) return ErrorValue.Num;
+            if (!double.IsFinite(d) || d < 0 || d >= ExcelExactIntegerExclusiveLimit) return ErrorValue.Num;
             long n = (long)d;
             result = GcdCalc(result, n);
         }
@@ -287,6 +288,7 @@ public static partial class BuiltInFunctions
                     long referencedGcd = GcdCalc(result, referencedNumber);
                     if (result / referencedGcd > long.MaxValue / referencedNumber) return ErrorValue.Num;
                     result = result / referencedGcd * referencedNumber;
+                    if (result >= ExcelExactIntegerExclusiveLimit) return ErrorValue.Num;
                 }
                 else if (refError is not null) return refError;
                 continue;
@@ -299,6 +301,7 @@ public static partial class BuiltInFunctions
             // Check overflow before multiplying
             if (result / g > long.MaxValue / n) return ErrorValue.Num;
             result = result / g * n;
+            if (result >= ExcelExactIntegerExclusiveLimit) return ErrorValue.Num;
         }
         return new NumberValue(result);
     }
