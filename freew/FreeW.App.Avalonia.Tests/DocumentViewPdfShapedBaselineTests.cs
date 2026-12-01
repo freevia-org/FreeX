@@ -72,7 +72,7 @@ public sealed class DocumentViewPdfShapedBaselineTests(ITestOutputHelper output)
     [Fact]
     public Task WrappedShapedRunsKeepEachRecordedLineOrigin() => Run(() =>
     {
-        var (document, paragraph) = Document("A\u0301B\u0301C\u0301D\u0301E\u0301F\u0301G\u0301H\u0301I\u0301J\u0301K\u0301L\u0301", Format);
+        var (document, paragraph) = Document("A\u0301B\u0301C\u0301D\u0301E\u0301F\u0301G\u0301H\u0301I\u0301J\u0301K\u0301L\u0301M\u0301N\u0301O\u0301P\u0301Q\u0301R\u0301S\u0301T\u0301U\u0301V\u0301W\u0301X\u0301Y\u0301Z\u0301", Format);
         document.Page.WidthPt = 180;
         document.Page.MarginLeftPt = document.Page.MarginRightPt = 36;
         var view = Layout(document);
