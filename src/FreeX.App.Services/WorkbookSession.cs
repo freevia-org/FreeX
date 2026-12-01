@@ -3860,7 +3860,7 @@ public sealed partial class WorkbookSession : IDisposable
                 continue;
 
             var action = DataValidationService.GetInvalidEntryAction(dv);
-            var title = dv.ErrorTitle ?? "Validation Error";
+            var title = string.IsNullOrWhiteSpace(dv.ErrorTitle) ? "Microsoft Excel" : dv.ErrorTitle;
             if (action == DataValidationInvalidEntryAction.Block)
                 return new DataValidationEntryCheck(DataValidationEntryOutcome.Blocked, msg, title, dv.AlertStyle);
 
