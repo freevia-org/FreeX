@@ -1659,29 +1659,60 @@ public static class ChartLayoutEngine
         }
 
         var integerBase = Math.Round(logBase);
-        var hasIntegerBase = integerBase >= 3 && integerBase <= 1000 && Math.Abs(logBase - integerBase) < 1e-10;
-        var subdivisionCount = hasIntegerBase ? (int)integerBase - 2 : 1;
-        const int maximumTicks = 4096;
-        var powerCount = Math.Max(1, Math.Ceiling(logMaximum) - Math.Floor(logMinimum));
-        var subdivisionStride = Math.Max(1, (int)Math.Ceiling((powerCount * subdivisionCount) / maximumTicks));
-        var firstPower = (int)Math.Floor(logMinimum);
-        var lastPower = (int)Math.Ceiling(logMaximum) - 1;
+        var hasIntegerBase = integerBase >= 2 && integerBase <= 1000 && Math.Abs(logBase - integerBase) < 1e-10;
+        if (!hasIntegerBase)
+        {
+            var majorPowerStep = 1 / Math.Max(1, Math.Floor(ticksPerPower));
+            var minorPowerStep = 0.5 * majorPowerStep;
+            AddLogPowerTicks(ticks, scale, Math.Ceiling(logMinimum), logMaximum, minorPowerStep, maximumCount: 4096,
+                excludedTicks: BuildLogMajorTickValues(scale));
+            return ticks;
+        }
 
-        for (var exponent = firstPower; exponent <= lastPower && ticks.Count < maximumTicks; exponent++)
+        if (ticksPerPower < 2)
+        {
+            for (var exponent = Math.Ceiling(logMinimum); exponent <= logMaximum; exponent++)
+            {
+                var power = Math.Pow(logBase, exponent);
+                for (var multiple = 2; multiple < (int)integerBase; multiple++)
+                    AddLogMinorTick(ticks, scale, power * multiple);
+            }
+            return ticks;
+        }
+
+        if (ticksPerPower <= integerBase * 1.5 && TryBuildLogSubdividedCandidates(logBase, logMinimum, logMaximum, out var candidates))
+        {
+            var majorValues = BuildLogMajorTickValues(scale);
+            var logDesiredStep = 1 / Math.Floor(ticksPerPower);
+            const int maximumTicks = 4096;
+            for (var index = 1; index < candidates.Count && ticks.Count < maximumTicks; index++)
+            {
+                var previousLog = candidates[index - 1];
+                var currentLog = candidates[index];
+                if ((currentLog - previousLog) / logDesiredStep > 2)
+                    AddLinearSubdivisionsInLogInterval(ticks, scale, previousLog, currentLog, (int)integerBase, maximumTicks);
+
+                AddLogMinorTick(ticks, scale, Math.Pow(logBase, currentLog));
+            }
+
+            if (majorValues.Count > 0)
+                ticks.RemoveAll(tick => IsLogMajorValue(tick.Value, majorValues, logBase));
+            return ticks;
+        }
+
+        // Very dense axes and unusually large bases use the regular subdivisions as a bounded
+        // fallback; the WPF LogarithmicAxis switches to linear tick generation in this region.
+        var fallbackSubdivisions = hasIntegerBase ? (int)integerBase - 2 : 1;
+        const int fallbackMaximumTicks = 4096;
+        var fallbackPowerCount = Math.Max(1, Math.Ceiling(logMaximum) - Math.Floor(logMinimum));
+        var fallbackStride = Math.Max(1, (int)Math.Ceiling((fallbackPowerCount * fallbackSubdivisions) / fallbackMaximumTicks));
+        for (var exponent = (int)Math.Floor(logMinimum); exponent <= (int)Math.Ceiling(logMaximum) - 1 && ticks.Count < fallbackMaximumTicks; exponent++)
         {
             var power = Math.Pow(logBase, exponent);
             if (!double.IsFinite(power) || power <= 0)
                 continue;
-
-            if (hasIntegerBase)
-            {
-                for (var multiple = 2; multiple < (int)integerBase && ticks.Count < maximumTicks; multiple += subdivisionStride)
-                    AddLogMinorTick(ticks, scale, power * multiple);
-            }
-            else
-            {
-                AddLogMinorTick(ticks, scale, Math.Pow(logBase, exponent + 0.5));
-            }
+            for (var multiple = 2; multiple < (int)integerBase && ticks.Count < fallbackMaximumTicks; multiple += fallbackStride)
+                AddLogMinorTick(ticks, scale, power * multiple);
         }
 
         return ticks;
@@ -1703,22 +1734,166 @@ public static class ChartLayoutEngine
             return fallback;
 
         var ticksPerPower = axisLength / 60 / logSpan;
-        if (ticksPerPower >= 0.75)
-            return fallback;
-
-        var majorPowerStep = Math.Pow(2, Math.Ceiling(Math.Log(1 / ticksPerPower, 2)));
-        if (!double.IsFinite(majorPowerStep) || majorPowerStep < 1)
-            return fallback;
-
-        var ticks = new List<double>();
-        for (var exponent = Math.Ceiling(logMinimum); exponent <= logMaximum; exponent += majorPowerStep)
+        if (ticksPerPower < 0.75)
         {
-            var value = Math.Pow(logBase, exponent);
-            if (double.IsFinite(value) && value >= scale.Minimum && value <= scale.Maximum)
-                ticks.Add(value);
+            var majorPowerStep = Math.Pow(2, Math.Ceiling(Math.Log(1 / ticksPerPower, 2)));
+            return BuildLogPowerValues(scale, Math.Ceiling(logMinimum), logMaximum, majorPowerStep, 4096);
         }
 
-        return ticks.Count > 0 ? ticks : fallback;
+        var integerBase = Math.Round(logBase);
+        var isIntegerBase = integerBase >= 2 && integerBase <= 1000 && Math.Abs(logBase - integerBase) < 1e-10;
+        if (!isIntegerBase)
+        {
+            var majorPowerStep = 1 / Math.Max(1, Math.Floor(ticksPerPower));
+            return BuildLogPowerValues(scale, Math.Ceiling(logMinimum), logMaximum, majorPowerStep, 4096);
+        }
+
+        if (ticksPerPower < 2 || ticksPerPower > integerBase * 1.5)
+            return fallback;
+
+        if (!TryBuildLogSubdividedCandidates(logBase, logMinimum, logMaximum, out var candidates))
+            return fallback;
+
+        var desiredStep = 1 / Math.Floor(ticksPerPower);
+        var majorCandidates = new List<double>();
+        var candidateOffset = 1;
+        var previousMajor = double.NaN;
+        for (var target = Math.Floor(logMinimum); majorCandidates.Count < 4096; target += desiredStep)
+        {
+            if (target < logMinimum - desiredStep)
+                continue;
+            if (target > logMaximum + desiredStep)
+                break;
+
+            while (candidateOffset < candidates.Count - 1 && candidates[candidateOffset] < target)
+                candidateOffset++;
+
+            var lower = candidates[candidateOffset - 1];
+            var upper = candidates[candidateOffset];
+            var selected = Math.Abs(upper - target) < Math.Abs(lower - target) ? upper : lower;
+            if (selected != previousMajor && selected >= logMinimum && selected <= logMaximum)
+                majorCandidates.Add(Math.Pow(logBase, selected));
+            previousMajor = selected;
+        }
+
+        return majorCandidates.Count > 0 ? majorCandidates : fallback;
+    }
+
+    private static IReadOnlyList<double> BuildLogPowerValues(
+        AxisScale scale, double firstExponent, double maximumExponent, double exponentStep, int maximumTicks)
+    {
+        if (!double.IsFinite(exponentStep) || exponentStep <= 0)
+            return scale.GetMajorTickValues();
+
+        var values = new List<double>();
+        for (var exponent = firstExponent; exponent <= maximumExponent && values.Count < maximumTicks; exponent += exponentStep)
+        {
+            var value = Math.Pow(scale.LogBase, exponent);
+            if (double.IsFinite(value) && value >= scale.Minimum && value <= scale.Maximum)
+                values.Add(value);
+        }
+        return values.Count > 0 ? values : scale.GetMajorTickValues();
+    }
+
+    private static void AddLogPowerTicks(
+        List<AxisTick> ticks, AxisScale scale, double firstExponent, double maximumExponent,
+        double exponentStep, int maximumCount, IReadOnlyList<double>? excludedTicks = null)
+    {
+        if (!double.IsFinite(exponentStep) || exponentStep <= 0)
+            return;
+        for (var exponent = firstExponent; exponent <= maximumExponent && ticks.Count < maximumCount; exponent += exponentStep)
+        {
+            var value = Math.Pow(scale.LogBase, exponent);
+            if (excludedTicks is not null && IsLogMajorValue(value, excludedTicks, scale.LogBase))
+                continue;
+            AddLogMinorTick(ticks, scale, value);
+        }
+    }
+
+    private static bool TryBuildLogSubdividedCandidates(
+        double logBase, double logMinimum, double logMaximum, out List<double> candidates)
+    {
+        candidates = [];
+        var integerBase = Math.Round(logBase);
+        if (integerBase < 2 || integerBase > 1000 || Math.Abs(logBase - integerBase) >= 1e-10)
+            return false;
+
+        var firstPower = (int)Math.Floor(logMinimum);
+        var lastPower = (int)Math.Ceiling(logMaximum);
+        var candidateCount = ((long)lastPower - firstPower + 1) * (long)integerBase;
+        if (candidateCount <= 0 || candidateCount > 32768)
+            return false;
+
+        for (var exponent = firstPower; exponent <= lastPower; exponent++)
+        {
+            var power = Math.Pow(logBase, exponent);
+            for (var multiple = 1; multiple < (int)integerBase; multiple++)
+            {
+                var value = power * multiple;
+                if (double.IsFinite(value) && value > 0)
+                    candidates.Add(Math.Log(value, logBase));
+            }
+        }
+        candidates.Sort();
+        return candidates.Count > 1;
+    }
+
+    private static void AddLinearSubdivisionsInLogInterval(
+        List<AxisTick> ticks, AxisScale scale, double logFrom, double logTo, int requestedSteps, int maximumTicks)
+    {
+        var actualSteps = GetNiceLogSubdivisionCount(scale.LogBase, requestedSteps);
+        if (actualSteps < 2)
+            return;
+
+        var from = Math.Pow(scale.LogBase, logFrom);
+        var to = Math.Pow(scale.LogBase, logTo);
+        if (!double.IsFinite(from) || !double.IsFinite(to) || to <= from)
+            return;
+
+        for (var index = 1; index < actualSteps && ticks.Count < maximumTicks; index++)
+        {
+            var value = from + ((to - from) * index / actualSteps);
+            AddLogMinorTick(ticks, scale, value);
+        }
+    }
+
+    private static int GetNiceLogSubdivisionCount(double logBase, int requestedSteps)
+    {
+        var integerBase = (int)Math.Round(logBase);
+        var actual = 1;
+        if (requestedSteps < 2)
+            return actual;
+        if (Math.Abs(logBase - integerBase) > logBase * 1e-10)
+            return requestedSteps;
+        if ((integerBase & (integerBase - 1)) == 0)
+        {
+            while (actual < requestedSteps)
+                actual *= 2;
+            return actual;
+        }
+        if (integerBase != 10)
+            actual = integerBase;
+        while (actual < requestedSteps)
+        {
+            actual *= 2;
+            if (actual >= requestedSteps)
+                break;
+            actual = (int)Math.Round(actual * 2.5);
+        }
+        return actual;
+    }
+
+    private static bool IsLogMajorValue(double value, IReadOnlyList<double> majorValues, double logBase)
+    {
+        if (!double.IsFinite(value) || value <= 0)
+            return false;
+        var logValue = Math.Log(value, logBase);
+        foreach (var major in majorValues)
+        {
+            if (major > 0 && double.IsFinite(major) && Math.Abs(logValue - Math.Log(major, logBase)) < 1e-9)
+                return true;
+        }
+        return false;
     }
 
     private static void AddLogMinorTick(List<AxisTick> ticks, AxisScale scale, double value)
