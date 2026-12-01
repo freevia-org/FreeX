@@ -314,6 +314,11 @@ internal sealed class FormatCellsFillEditor
         AutomationProperties.SetName(box, _getText(nameKey));
         AutomationProperties.SetAutomationId(box, automationId);
         AvaloniaCompactDialogChrome.ApplyTextBox(box, AvaloniaCompactDialogChrome.WindowsStyle);
+        box.TextChanged += (_, _) =>
+        {
+            if (!_suppressRefresh)
+                RefreshPreviewFromDraftText();
+        };
         box.KeyDown += (_, e) =>
         {
             if (e.Key == global::Avalonia.Input.Key.Enter)
@@ -595,6 +600,22 @@ internal sealed class FormatCellsFillEditor
         _fillColorText.Text = fill is { } fillColor ? FormatRgb(fillColor) : string.Empty;
         _patternColorText.Text = pattern is { } patternColor ? FormatRgb(patternColor) : string.Empty;
 
+        RefreshPreview(fill, pattern);
+    }
+
+    private void RefreshPreviewFromDraftText()
+    {
+        CellColor? fill = TryParseColor(_fillColorText.Text?.Trim() ?? string.Empty, out var parsedFill)
+            ? parsedFill
+            : null;
+        CellColor? pattern = TryParseColor(_patternColorText.Text?.Trim() ?? string.Empty, out var parsedPattern)
+            ? parsedPattern
+            : null;
+        RefreshPreview(fill, pattern);
+    }
+
+    private void RefreshPreview(CellColor? fill, CellColor? pattern)
+    {
         var style = new CellStyle
         {
             FillColor = ClearFill ? null : fill,
