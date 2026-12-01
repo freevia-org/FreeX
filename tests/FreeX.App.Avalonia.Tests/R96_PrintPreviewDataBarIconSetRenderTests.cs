@@ -57,6 +57,7 @@ public sealed class R96_PrintPreviewDataBarIconSetRenderTests
                 AppliesTo = new GridRange(a1, a3),
                 DataBarMinThresholdType = CfThresholdType.AutoMin,
                 DataBarMaxThresholdType = CfThresholdType.AutoMax,
+                DataBarGradient = false,
             });
             sheet.PrintArea = new GridRange(a1, a3);
 
