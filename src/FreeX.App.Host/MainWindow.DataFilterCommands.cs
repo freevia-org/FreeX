@@ -102,7 +102,8 @@ public partial class MainWindow
             hasHeaders: hasHeaders,
             iconWorkbook: _workbook,
             iconSheet: sheet,
-            iconRange: range)
+            iconRange: range,
+            customLists: _options.CustomLists)
         {
             Owner = this
         };

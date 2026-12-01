@@ -23,6 +23,7 @@ public sealed partial class SortDialog : Window
     private readonly IReadOnlyList<SortColumnChoice> _rowChoices;
     private readonly IReadOnlyList<SortColorChoice> _cellColorChoices;
     private readonly IReadOnlyList<SortColorChoice> _fontColorChoices;
+    private readonly IReadOnlyList<IReadOnlyList<string>> _customLists;
     private readonly Workbook? _iconWorkbook;
     private readonly Sheet? _iconSheet;
     private readonly GridRange? _iconRange;
@@ -56,7 +57,8 @@ public sealed partial class SortDialog : Window
         bool hasHeaders = true,
         Workbook? iconWorkbook = null,
         Sheet? iconSheet = null,
-        GridRange? iconRange = null)
+        GridRange? iconRange = null,
+        IEnumerable<IEnumerable<string>>? customLists = null)
     {
         _levels = new ObservableCollection<SortDialogLevel>(
             SortDialogPlanner.NormalizeLevels(levels, PlannerText));
@@ -70,6 +72,9 @@ public sealed partial class SortDialog : Window
         _iconWorkbook = iconWorkbook;
         _iconSheet = iconSheet;
         _iconRange = iconRange;
+        _customLists = customLists?
+            .Select(static list => (IReadOnlyList<string>)list.ToArray())
+            .ToArray() ?? [];
         _options = new SortDialogOptions();
         ResultSortKeys = SortDialogPlanner.BuildSortKeys(_levels, PlannerText);
         ResultHasHeaders = hasHeaders;
@@ -225,7 +230,7 @@ public sealed partial class SortDialog : Window
         };
         _optionsButton.Click += (_, _) =>
         {
-            var dialog = new SortOptionsDialog(_options) { Owner = this };
+            var dialog = new SortOptionsDialog(_options, _customLists) { Owner = this };
             if (dialog.ShowDialog() == true)
             {
                 _options = dialog.Result;

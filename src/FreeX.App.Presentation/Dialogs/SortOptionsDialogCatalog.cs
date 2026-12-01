@@ -54,4 +54,45 @@ public static class SortOptionsDialogCatalog
                 new(localize(LongMonthFirstKeyResourceKey), LongMonthFirstKeySortOrder)
             ]);
     }
+
+    /// <summary>Adds saved user custom lists after the built-in Excel sort orders.</summary>
+    public static SortOptionsDialogPresentation AddCustomLists(
+        SortOptionsDialogPresentation presentation,
+        IEnumerable<IEnumerable<string>>? customLists)
+    {
+        ArgumentNullException.ThrowIfNull(presentation);
+        if (customLists is null)
+            return presentation;
+
+        var choices = presentation.FirstKeySortOrders.ToList();
+        var existingLists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var choice in choices)
+        {
+            if (string.Equals(choice.Value, NormalFirstKeySortOrder, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var builtInItems = choice.Value
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            existingLists.Add(string.Join('\n', builtInItems));
+        }
+        foreach (var list in customLists)
+        {
+            if (list is null)
+                continue;
+
+            var entries = list.Select(static entry => entry?.Trim())
+                .Where(static entry => !string.IsNullOrEmpty(entry))
+                .Select(static entry => entry!)
+                .ToArray();
+            if (entries.Length < 2)
+                continue;
+
+            var value = string.Join(", ", entries);
+            var listKey = string.Join('\n', entries);
+            if (existingLists.Add(listKey))
+                choices.Add(new SortOptionsFirstKeyOrderChoice(value, value));
+        }
+
+        return presentation with { FirstKeySortOrders = choices };
+    }
 }

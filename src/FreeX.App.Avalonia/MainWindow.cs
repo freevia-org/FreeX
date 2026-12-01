@@ -22372,7 +22372,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private async Task<SortDialogOptions?> ShowSortOptionsDialogAsync(SortDialogOptions current)
     {
         SortDialogOptions? result = null;
-        var presentation = SortOptionsDialogCatalog.Create(UiText.Get);
+        var presentation = SortOptionsDialogCatalog.AddCustomLists(
+            SortOptionsDialogCatalog.Create(UiText.Get),
+            _optionsRuntimeSession.LiveOptions.CustomLists);
         var dialog = new Window
         {
             Title = presentation.Title,

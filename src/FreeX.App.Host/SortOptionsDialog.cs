@@ -15,11 +15,14 @@ public sealed class SortOptionsDialog : Window
 
     public SortDialogOptions Result { get; private set; }
 
-    public SortOptionsDialog(SortDialogOptions? current = null)
+    public SortOptionsDialog(
+        SortDialogOptions? current = null,
+        IEnumerable<IEnumerable<string>>? customLists = null)
     {
         current ??= new SortDialogOptions();
         Result = current;
-        var presentation = SortOptionsDialogCatalog.Create(UiText.Get);
+        var presentation = SortOptionsDialogCatalog.AddCustomLists(
+            SortOptionsDialogCatalog.Create(UiText.Get), customLists);
         Title = presentation.Title;
         Width = 330;
         Height = 260;
@@ -40,17 +43,8 @@ public sealed class SortOptionsDialog : Window
         };
         body.Children.Add(_caseSensitiveBox);
 
-        // R91-commands-sort-customlist-5-3: real Excel's "First key sort order" combo also accepts an
-        // arbitrary user-authored Custom List (Data > Sort > Options > Custom List..., or File >
-        // Options > Advanced > Edit Custom Lists), not just the 4 built-in day/month lists below --
-        // and CustomSortOrder.TryParse/Compare already fully supports an arbitrary comma-separated
-        // list, it was only ever unreachable because nothing in the UI could produce one. FreeX has
-        // no persisted named-custom-lists registry to populate a full "Custom List..." picker from
-        // (grepped repo-wide -- confirmed absent), so short of building that whole subsystem, making
-        // this combo directly editable is the smallest correct fix that actually unblocks the everyday
-        // workflow: the user types their own list (e.g. "Low, Medium, High, Critical") right into the
-        // box and it flows through unchanged to SortDialogOptions.FirstKeySortOrder -> SortCommand ->
-        // CustomSortOrder exactly like a built-in choice does.
+        // Excel offers both named custom lists and direct entry in this combo. Saved FreeX Options
+        // lists are appended to the built-in choices, while IsEditable preserves ad hoc orders.
         _firstKeySortOrderBox = new ComboBox
         {
             ItemsSource = presentation.FirstKeySortOrders,
@@ -102,8 +96,8 @@ public sealed class SortOptionsDialog : Window
 
         var buttons = DialogButtonRowFactory.Create(() =>
         {
-            // SelectedItem is a catalog choice only for Normal or a built-in day/month list. WPF
-            // clears it when editable text no longer matches an item, leaving the custom list in Text.
+            // WPF clears SelectedItem when editable text no longer matches a choice, leaving an
+            // ad hoc custom order in Text.
             Result = SortOptionsPolicy.CreateResult(
                 _caseSensitiveBox.IsChecked == true,
                 _leftToRightButton.IsChecked == true,
