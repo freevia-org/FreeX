@@ -908,6 +908,23 @@ public static class ChartLayoutEngine
                 topPoints.Add(new SeriesPoint(i, i, end, new LayoutPoint(x, valueScale.Transform(end))));
                 bottomPoints.Add(new SeriesPoint(i, i, start, new LayoutPoint(x, valueScale.Transform(start))));
 
+                // WPF emits a label for each numeric stacked-area point at the top of its band.
+                // Keep the shared layout's Avalonia labels aligned with that anchor and value;
+                // blanks still contribute zero to the band but do not get a label.
+                if (i < series.Values.Count && series.Values[i] is { } sourceValue)
+                {
+                    var labelValue = isPercent && ChartDataLabelTextPlanner.ShouldRenderPercentageLabels(chart)
+                        ? display / 100
+                        : sourceValue;
+                    AddCartesianDataLabel(
+                        request,
+                        dataLabels,
+                        series,
+                        i,
+                        labelValue,
+                        new LayoutPoint(x, valueScale.Transform(end)));
+                }
+
                 if (display >= 0) posBases[i] = end; else negBases[i] = end;
             }
 
