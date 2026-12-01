@@ -3732,13 +3732,13 @@ public sealed partial class DocumentView : Control
                     Strikethrough = pdfFmt.Strikethrough || revisionDecision.IsDeletionDecorationApplied,
                 };
             }
-            // Scalar top-level body paragraphs and their owned list markers use measured baselines.
-            // Table/shaped text retain their separate conventions. The ordinary painter draws
+            // Scalar body and table-cell glyphs use their own measured paint baselines.
+            // Shaped text retains its separate emitter. The ordinary painter draws
             // each displayed character independently, including fallback glyphs.
             var metricFormat = LayoutMetricFormatting(pdfFmt);
             var glyphBaselineDip = FontSizePx(metricFormat);
             if (g.EquationElement is null && g.Block >= 0 && g.Block < _doc.Blocks.Count
-                && _doc.Blocks[g.Block] is Paragraph)
+                && _doc.Blocks[g.Block] is Paragraph or Table)
             {
                 // A fallback glyph can change the baseline inside one authored font/format run.
                 // A whole-string baseline would raise all characters to its tallest fallback face.

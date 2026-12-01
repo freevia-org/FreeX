@@ -273,17 +273,17 @@ public sealed class DocumentViewPdfListMarkerTests
         {
             var marker = markers[markerIndex];
             var owner = owners[markerIndex];
-            var scalarBody = document.Blocks.OfType<Paragraph>().Any(p => ReferenceEquals(p, owner))
-                && !view.BodyUsesShapedLiteralText(owner);
+            var topLevelBody = document.Blocks.OfType<Paragraph>().Any(p => ReferenceEquals(p, owner));
+            var measuredMarker = !topLevelBody || !view.BodyUsesShapedLiteralText(owner);
             var page = Enumerable.Range(0, view.PageCount).Single(index => marker.Y >= view.RenderedPageOriginForTest(index).Y
                 && marker.Y < view.RenderedPageOriginForTest(index).Y + document.Page.HeightPt * DipPerPoint);
             var origin = view.RenderedPageOriginForTest(page);
             var expectedX = (marker.X - origin.X) / DipPerPoint;
             var face = (format.Bold, format.Italic) switch { (true, true) => PdfFontFace.BoldItalic, (true, false) => PdfFontFace.Bold, (false, true) => PdfFontFace.Italic, _ => PdfFontFace.Regular };
-            // Scalar-body markers have their own measured paint origin. Other owners intentionally
-            // retain the established convention until their text emitters are changed coherently.
+            // Scalar body and table-cell markers have their own measured paint origin. Shaped
+            // body owners retain the convention of their separate emitter.
             var expectedY = document.Page.HeightPt - (marker.Y - origin.Y) / DipPerPoint - format.FontSizePt!.Value;
-            if (scalarBody)
+            if (measuredMarker)
             {
                 var actual = painted.Should().ContainSingle(run => run.Text == marker.Text
                     && Math.Abs(run.DrawOrigin.X - marker.X) < 0.001
@@ -292,11 +292,11 @@ public sealed class DocumentViewPdfListMarkerTests
             }
             var match = exported.Should().ContainSingle(item => item.Page == page && item.Text.Text == marker.Text
                 && Math.Abs(item.Text.X - expectedX) < 0.01 && Math.Abs(item.Text.Y - expectedY) < 0.01).Which.Text;
-            if (!scalarBody)
+            if (!measuredMarker)
                 pdf.Pages[page].Ops.OfType<PdfText>().Should().Contain(body =>
                     (body.Text == "Body" || body.Text == "Body😀" || body.Text == "Cell" || body.Text == "After")
                     && Math.Abs(body.Y - match.Y) < 0.01,
-                    "excluded shaped/table owners retain their paired placement convention");
+                    "excluded shaped owners retain their paired placement convention");
             match.Face.Should().Be(face); match.FontFamily.Should().Be(format.FontFamily); match.FontSize.Should().Be(format.FontSizePt!.Value);
             match.Color.Should().Be(format.ColorHex == "#9B2226" ? new PdfColor(155, 34, 38) : PdfColor.Black);
         }

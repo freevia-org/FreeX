@@ -33,10 +33,10 @@ public sealed partial class DocumentView
                 _ => PdfFontFace.Regular,
             };
             // The live marker is painted as a whole FormattedText independently of body glyphs.
-            // Only scalar top-level ownership is enabled here; shaped/table owners retain
-            // their existing convention until those emitters are changed coherently.
+            // Scalar body and table-cell markers use their own measured baseline; shaped
+            // body markers retain the convention of their separate text emitter.
             var fontSizePt = formatting.FontSizePt ?? DefaultFontSizePt;
-            var baselineDip = marker.OwnerKind == ListMarkerOwnerKind.ScalarBody
+            var baselineDip = marker.OwnerKind is ListMarkerOwnerKind.ScalarBody or ListMarkerOwnerKind.BodyTableCell
                 ? Build(text, formatting).Baseline : fontSizePt * PxPerPoint;
             pages[page].Add(new PdfText(
                 Math.Max(0, (x - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt),
