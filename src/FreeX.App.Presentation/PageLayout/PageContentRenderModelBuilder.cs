@@ -412,7 +412,10 @@ public static class PageContentRenderModelBuilder
                 // than an unscaled page, when Excel's proportional scaling never changes how much text
                 // visually fits.
                 var targetWidthCharacters = EstimateCharacterWidth(scaleRatio > 0 ? width / scaleRatio : width);
-                var text = cell is not null
+                var showCellText =
+                    cfResult.DataBar is not { ShowValue: false } &&
+                    cfResult.IconSet is not { ShowValue: false };
+                var text = cell is not null && showCellText
                     ? FormatCellText(workbook, sheet, cell, style, targetWidthCharacters, cfResult.Style)
                     : "";
                 var borders = ApplyConditionalBorderDelta(ResolveBorders(style, theme), cfResult.Style, theme);
