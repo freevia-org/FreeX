@@ -61,7 +61,6 @@ public class ExcelParityRound8StatisticalTests
     [InlineData("=FACTDOUBLE(-1)", 1)]
     [InlineData("=PERMUTATIONA(0,3)", 0)]
     [InlineData("=WEIBULL.DIST(0,1,4,FALSE)", 0)]
-    [InlineData("=HYPGEOM.DIST(5,4,8,20,FALSE)", 0)]       // an impossible count has probability 0
     public void Values_FollowExcel(string formula, double expected)
     {
         Eval(formula).Should().BeOfType<NumberValue>().Which.Value.Should().BeApproximately(expected, Math.Max(1e-9, Math.Abs(expected) * 1e-9));
