@@ -54,7 +54,7 @@ public sealed class ColorScaleEvaluatorTests
     }
 
     [Fact]
-    public void TwoColor_MaxEqualsMin_ReturnsMinColor()
+    public void TwoColor_MaxEqualsMin_UsesMaxColorAtThresholdAndMinBelow()
     {
         var rule = TwoColorRule();
         rule.MinThresholdType = CfThresholdType.Number;
@@ -63,8 +63,10 @@ public sealed class ColorScaleEvaluatorTests
         rule.MaxThresholdValue = "5";
         var stats = ConditionalFormatStatistics.FromValues([0, 100]);
 
-        var result = ConditionalFormatEvaluator.EvaluateColorScale(rule, 5, stats);
-        result!.Value.Fill.Should().Be(new PresentationRgb(0, 0, 0));
+        ConditionalFormatEvaluator.EvaluateColorScale(rule, 5, stats)!.Value.Fill
+            .Should().Be(new PresentationRgb(100, 100, 100));
+        ConditionalFormatEvaluator.EvaluateColorScale(rule, 4, stats)!.Value.Fill
+            .Should().Be(new PresentationRgb(0, 0, 0));
     }
 
     [Fact]

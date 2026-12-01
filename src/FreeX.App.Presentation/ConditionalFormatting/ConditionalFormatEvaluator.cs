@@ -186,7 +186,12 @@ public static class ConditionalFormatEvaluator
         }
 
         if (max <= min)
-            return new ColorScaleResult(PresentationRgb.FromRgbColor(rule.MinColor));
+        {
+            // Match the grid's Excel-verified behavior for collapsed or inverted ranges: values
+            // at/above the resolved endpoint use MaxColor; values below it use MinColor.
+            return new ColorScaleResult(PresentationRgb.FromRgbColor(
+                cellValue >= max ? rule.MaxColor : rule.MinColor));
+        }
 
         var color = mid.HasValue
             ? cellValue <= mid.Value
