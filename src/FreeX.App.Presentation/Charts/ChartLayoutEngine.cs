@@ -1544,7 +1544,10 @@ public static class ChartLayoutEngine
         var divisor = GetAxisDisplayUnitDivisor(displayUnit, customDisplayUnit);
 
         var ticks = new List<AxisTick>();
-        foreach (var value in scale.GetMajorTickValues())
+        var majorTickValues = scale.IsLogarithmic
+            ? BuildLogMajorTickValues(scale)
+            : scale.GetMajorTickValues();
+        foreach (var value in majorTickValues)
         {
             var scaledValue = divisor is { } d && d > 0 && double.IsFinite(d) ? value / d : value;
             scaledValue = ChartRenderPolicyPlanner.ScalePercentStackedAxisLabelValue(chart, isXAxis, numberFormat, numberFormatCode, scaledValue);
@@ -1633,6 +1636,28 @@ public static class ChartLayoutEngine
         if (logMinimum < -1100 || logMaximum > 1024)
             return ticks;
 
+        var logSpan = Math.Abs(logMaximum - logMinimum);
+        var axisLength = Math.Abs(scale.ScreenMax - scale.ScreenMin);
+        var ticksPerPower = logSpan > 0 && axisLength > 0
+            ? axisLength / 60 / logSpan
+            : double.PositiveInfinity;
+        if (ticksPerPower < 0.75)
+        {
+            var majorPowerStep = Math.Pow(2, Math.Ceiling(Math.Log(1 / ticksPerPower, 2)));
+            var minorPowerStep = Math.Ceiling(majorPowerStep / 8);
+            if (!double.IsFinite(minorPowerStep) || minorPowerStep < 1)
+                return ticks;
+
+            var firstMinorPower = Math.Ceiling(logMinimum);
+            for (var exponent = firstMinorPower; exponent <= logMaximum; exponent += minorPowerStep)
+            {
+                var isMajor = Math.Abs((exponent - firstMinorPower) % majorPowerStep) < 1e-9;
+                if (!isMajor)
+                    AddLogMinorTick(ticks, scale, Math.Pow(logBase, exponent));
+            }
+            return ticks;
+        }
+
         var integerBase = Math.Round(logBase);
         var hasIntegerBase = integerBase >= 3 && integerBase <= 1000 && Math.Abs(logBase - integerBase) < 1e-10;
         var subdivisionCount = hasIntegerBase ? (int)integerBase - 2 : 1;
@@ -1660,6 +1685,40 @@ public static class ChartLayoutEngine
         }
 
         return ticks;
+    }
+
+    /// <summary>
+    /// Matches the WPF logarithmic axis's sparse-range rule: when fewer than 0.75 major intervals
+    /// fit in each 60-pixel log unit, keep major powers at increasing power-of-two intervals.
+    /// </summary>
+    private static IReadOnlyList<double> BuildLogMajorTickValues(AxisScale scale)
+    {
+        var fallback = scale.GetMajorTickValues();
+        var logBase = scale.LogBase;
+        var logMinimum = Math.Log(scale.Minimum, logBase);
+        var logMaximum = Math.Log(scale.Maximum, logBase);
+        var logSpan = Math.Abs(logMaximum - logMinimum);
+        var axisLength = Math.Abs(scale.ScreenMax - scale.ScreenMin);
+        if (!double.IsFinite(logMinimum) || !double.IsFinite(logMaximum) || logSpan <= 0 || axisLength <= 0)
+            return fallback;
+
+        var ticksPerPower = axisLength / 60 / logSpan;
+        if (ticksPerPower >= 0.75)
+            return fallback;
+
+        var majorPowerStep = Math.Pow(2, Math.Ceiling(Math.Log(1 / ticksPerPower, 2)));
+        if (!double.IsFinite(majorPowerStep) || majorPowerStep < 1)
+            return fallback;
+
+        var ticks = new List<double>();
+        for (var exponent = Math.Ceiling(logMinimum); exponent <= logMaximum; exponent += majorPowerStep)
+        {
+            var value = Math.Pow(logBase, exponent);
+            if (double.IsFinite(value) && value >= scale.Minimum && value <= scale.Maximum)
+                ticks.Add(value);
+        }
+
+        return ticks.Count > 0 ? ticks : fallback;
     }
 
     private static void AddLogMinorTick(List<AxisTick> ticks, AxisScale scale, double value)
