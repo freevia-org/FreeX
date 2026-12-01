@@ -81,8 +81,10 @@ public partial class ConditionalFormatDialog : Window
     private Button _dataBarAxisColorButton;
     private TextBox _dataBarNegativeFillColorBox;
     private Button _dataBarNegativeFillColorButton;
+    private CheckBox _dataBarNegativeFillSameAsPositiveBox;
     private TextBox _dataBarNegativeBorderColorBox;
     private Button _dataBarNegativeBorderColorButton;
+    private CheckBox _dataBarNegativeBorderSameAsPositiveBox;
     private ComboBox _colorScaleMinTypeBox;
     private TextBox _colorScaleMinValueBox;
     private TextBox _colorScaleMinColorBox;
@@ -265,7 +267,9 @@ public partial class ConditionalFormatDialog : Window
                 _dataBarAxisPositionBox.SelectedItem = AxisPositionToLabel(existingRule.DataBarAxisPosition);
                 _dataBarAxisColorBox.Text = existingRule.DataBarAxisColor is { } ac ? FormatRgb(ac) : "";
                 _dataBarNegativeFillColorBox.Text = existingRule.DataBarNegativeFillColor is { } nf ? FormatRgb(nf) : "";
+                _dataBarNegativeFillSameAsPositiveBox.IsChecked = existingRule.DataBarNegativeFillSameAsPositive;
                 _dataBarNegativeBorderColorBox.Text = existingRule.DataBarNegativeBorderColor is { } nb ? FormatRgb(nb) : "";
+                _dataBarNegativeBorderSameAsPositiveBox.IsChecked = existingRule.DataBarNegativeBorderSameAsPositive;
             }
             else if (existingRule.RuleType == CfRuleType.ColorScale)
             {
@@ -392,8 +396,10 @@ public partial class ConditionalFormatDialog : Window
         nameof(_dataBarAxisColorButton),
         nameof(_dataBarNegativeFillColorBox),
         nameof(_dataBarNegativeFillColorButton),
+        nameof(_dataBarNegativeFillSameAsPositiveBox),
         nameof(_dataBarNegativeBorderColorBox),
         nameof(_dataBarNegativeBorderColorButton),
+        nameof(_dataBarNegativeBorderSameAsPositiveBox),
         nameof(_colorScaleMinTypeBox),
         nameof(_colorScaleMinValueBox),
         nameof(_colorScaleMinColorBox),
@@ -455,8 +461,10 @@ public partial class ConditionalFormatDialog : Window
         nameof(_dataBarAxisColorButton),
         nameof(_dataBarNegativeFillColorBox),
         nameof(_dataBarNegativeFillColorButton),
+        nameof(_dataBarNegativeFillSameAsPositiveBox),
         nameof(_dataBarNegativeBorderColorBox),
-        nameof(_dataBarNegativeBorderColorButton))]
+        nameof(_dataBarNegativeBorderColorButton),
+        nameof(_dataBarNegativeBorderSameAsPositiveBox))]
     private void CreateDataBarControls()
     {
         _dataBarMinTypeBox = new ComboBox
@@ -488,8 +496,36 @@ public partial class ConditionalFormatDialog : Window
         _dataBarAxisColorButton = CreateDataBarOptionalColorButton(_dataBarAxisColorBox, UiText.Get("ConditionalFormatDialog_ChooseAxisColorToolTip"));
         _dataBarNegativeFillColorBox = new TextBox { Margin = new Thickness(0, 4, 0, 8) };
         _dataBarNegativeFillColorButton = CreateDataBarOptionalColorButton(_dataBarNegativeFillColorBox, UiText.Get("ConditionalFormatDialog_ChooseNegativeBarColorToolTip"));
+        _dataBarNegativeFillSameAsPositiveBox = new CheckBox
+        {
+            Content = UiText.Get("ConditionalFormatDialog_NegativeFillSameAsPositive"),
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        _dataBarNegativeFillSameAsPositiveBox.Checked += (_, _) => UpdateNegativeFillColorEnabled();
+        _dataBarNegativeFillSameAsPositiveBox.Unchecked += (_, _) => UpdateNegativeFillColorEnabled();
         _dataBarNegativeBorderColorBox = new TextBox { Margin = new Thickness(0, 4, 0, 12) };
         _dataBarNegativeBorderColorButton = CreateDataBarOptionalColorButton(_dataBarNegativeBorderColorBox, UiText.Get("ConditionalFormatDialog_ChooseNegativeBarBorderColorToolTip"));
+        _dataBarNegativeBorderSameAsPositiveBox = new CheckBox
+        {
+            Content = UiText.Get("ConditionalFormatDialog_NegativeBorderSameAsPositive"),
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        _dataBarNegativeBorderSameAsPositiveBox.Checked += (_, _) => UpdateNegativeBorderColorEnabled();
+        _dataBarNegativeBorderSameAsPositiveBox.Unchecked += (_, _) => UpdateNegativeBorderColorEnabled();
+    }
+
+    private void UpdateNegativeFillColorEnabled()
+    {
+        var enabled = _dataBarNegativeFillSameAsPositiveBox.IsChecked != true;
+        _dataBarNegativeFillColorBox.IsEnabled = enabled;
+        _dataBarNegativeFillColorButton.IsEnabled = enabled;
+    }
+
+    private void UpdateNegativeBorderColorEnabled()
+    {
+        var enabled = _dataBarNegativeBorderSameAsPositiveBox.IsChecked != true;
+        _dataBarNegativeBorderColorBox.IsEnabled = enabled;
+        _dataBarNegativeBorderColorButton.IsEnabled = enabled;
     }
 
     [MemberNotNull(
@@ -563,8 +599,10 @@ public partial class ConditionalFormatDialog : Window
         inner.Children.Add(CreateAccessLabel(UiText.Get("ConditionalFormatDialog_AxisColorLabel"), _dataBarAxisColorBox));
         inner.Children.Add(CreateDataBarOptionalColorEditor(_dataBarAxisColorBox, _dataBarAxisColorButton));
         inner.Children.Add(CreateAccessLabel(UiText.Get("ConditionalFormatDialog_NegativeBarColorLabel"), _dataBarNegativeFillColorBox));
+        inner.Children.Add(_dataBarNegativeFillSameAsPositiveBox);
         inner.Children.Add(CreateDataBarOptionalColorEditor(_dataBarNegativeFillColorBox, _dataBarNegativeFillColorButton));
         inner.Children.Add(CreateAccessLabel(UiText.Get("ConditionalFormatDialog_NegativeBorderColorLabel"), _dataBarNegativeBorderColorBox));
+        inner.Children.Add(_dataBarNegativeBorderSameAsPositiveBox);
         inner.Children.Add(CreateDataBarOptionalColorEditor(_dataBarNegativeBorderColorBox, _dataBarNegativeBorderColorButton));
         ResetValueInputs();
     }

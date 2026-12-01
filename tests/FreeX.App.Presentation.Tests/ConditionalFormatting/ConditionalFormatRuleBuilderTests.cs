@@ -94,6 +94,8 @@ public sealed class ConditionalFormatRuleBuilderTests
             DataBarBorder = true,
             DataBarAxisPosition = "middle",
             DataBarAxisColor = new RgbColor(1, 2, 3),
+            DataBarNegativeFillSameAsPositive = true,
+            DataBarNegativeBorderSameAsPositive = true,
             DataBarNegativeFillColor = new RgbColor(4, 5, 6),
             DataBarNegativeBorderColor = new RgbColor(7, 8, 9)
         };
@@ -113,6 +115,8 @@ public sealed class ConditionalFormatRuleBuilderTests
         rule.DataBarBorder.Should().BeTrue();
         rule.DataBarAxisPosition.Should().Be("middle");
         rule.DataBarAxisColor.Should().Be(new RgbColor(1, 2, 3));
+        rule.DataBarNegativeFillSameAsPositive.Should().BeTrue();
+        rule.DataBarNegativeBorderSameAsPositive.Should().BeTrue();
         rule.DataBarNegativeFillColor.Should().Be(new RgbColor(4, 5, 6));
         rule.DataBarNegativeBorderColor.Should().Be(new RgbColor(7, 8, 9));
         rule.FormatIfTrue.Should().BeNull();

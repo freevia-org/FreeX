@@ -161,6 +161,8 @@ public sealed record CfRuleInput
     public bool DataBarBorder { get; init; }
     public string? DataBarAxisPosition { get; init; }
     public RgbColor? DataBarAxisColor { get; init; }
+    public bool DataBarNegativeFillSameAsPositive { get; init; }
+    public bool DataBarNegativeBorderSameAsPositive { get; init; }
     public RgbColor? DataBarNegativeFillColor { get; init; }
     public RgbColor? DataBarNegativeBorderColor { get; init; }
 

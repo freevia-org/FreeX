@@ -210,6 +210,8 @@ public sealed partial class ConditionalFormatDialogTests
             GetControl<TextBox>(dialog, "_dataBarAxisColorBox").Should().NotBeNull();
             GetControl<TextBox>(dialog, "_dataBarNegativeFillColorBox").Should().NotBeNull();
             GetControl<TextBox>(dialog, "_dataBarNegativeBorderColorBox").Should().NotBeNull();
+            GetControl<CheckBox>(dialog, "_dataBarNegativeFillSameAsPositiveBox").Content.Should().Be(UiText.Get("ConditionalFormatDialog_NegativeFillSameAsPositive"));
+            GetControl<CheckBox>(dialog, "_dataBarNegativeBorderSameAsPositiveBox").Content.Should().Be(UiText.Get("ConditionalFormatDialog_NegativeBorderSameAsPositive"));
 
             dialog.Close();
         });
@@ -228,6 +230,12 @@ public sealed partial class ConditionalFormatDialogTests
             GetControl<TextBox>(dialog, "_dataBarAxisColorBox").Text = "1,2,3";
             GetControl<TextBox>(dialog, "_dataBarNegativeFillColorBox").Text = "4,5,6";
             GetControl<TextBox>(dialog, "_dataBarNegativeBorderColorBox").Text = "7,8,9";
+            GetControl<CheckBox>(dialog, "_dataBarNegativeFillSameAsPositiveBox").IsChecked = true;
+            GetControl<CheckBox>(dialog, "_dataBarNegativeBorderSameAsPositiveBox").IsChecked = true;
+            GetControl<TextBox>(dialog, "_dataBarNegativeFillColorBox").IsEnabled.Should().BeFalse();
+            GetControl<TextBox>(dialog, "_dataBarNegativeBorderColorBox").IsEnabled.Should().BeFalse();
+            GetControl<Button>(dialog, "_dataBarNegativeFillColorButton").IsEnabled.Should().BeFalse();
+            GetControl<Button>(dialog, "_dataBarNegativeBorderColorButton").IsEnabled.Should().BeFalse();
 
             ClickOkForTest(dialog);
 
@@ -235,6 +243,8 @@ public sealed partial class ConditionalFormatDialogTests
             dialog.ResultRule!.DataBarBorder.Should().BeTrue();
             dialog.ResultRule.DataBarAxisPosition.Should().Be("middle");
             dialog.ResultRule.DataBarAxisColor.Should().Be(new RgbColor(1, 2, 3));
+            dialog.ResultRule.DataBarNegativeFillSameAsPositive.Should().BeTrue();
+            dialog.ResultRule.DataBarNegativeBorderSameAsPositive.Should().BeTrue();
             dialog.ResultRule.DataBarNegativeFillColor.Should().Be(new RgbColor(4, 5, 6));
             dialog.ResultRule.DataBarNegativeBorderColor.Should().Be(new RgbColor(7, 8, 9));
 
@@ -255,6 +265,8 @@ public sealed partial class ConditionalFormatDialogTests
             GetControl<TextBox>(dialog, "_dataBarAxisColorBox").Text.Should().BeEmpty();
             GetControl<TextBox>(dialog, "_dataBarNegativeFillColorBox").Text.Should().BeEmpty();
             GetControl<TextBox>(dialog, "_dataBarNegativeBorderColorBox").Text.Should().BeEmpty();
+            GetControl<CheckBox>(dialog, "_dataBarNegativeFillSameAsPositiveBox").IsChecked.Should().BeFalse();
+            GetControl<CheckBox>(dialog, "_dataBarNegativeBorderSameAsPositiveBox").IsChecked.Should().BeFalse();
 
             ClickOkForTest(dialog);
 
@@ -264,6 +276,8 @@ public sealed partial class ConditionalFormatDialogTests
             dialog.ResultRule.DataBarAxisColor.Should().BeNull();
             dialog.ResultRule.DataBarNegativeFillColor.Should().BeNull();
             dialog.ResultRule.DataBarNegativeBorderColor.Should().BeNull();
+            dialog.ResultRule.DataBarNegativeFillSameAsPositive.Should().BeFalse();
+            dialog.ResultRule.DataBarNegativeBorderSameAsPositive.Should().BeFalse();
 
             dialog.Close();
         });
@@ -282,7 +296,9 @@ public sealed partial class ConditionalFormatDialogTests
                 DataBarAxisPosition = "middle",
                 DataBarAxisColor = new RgbColor(10, 20, 30),
                 DataBarNegativeFillColor = new RgbColor(40, 50, 60),
-                DataBarNegativeBorderColor = new RgbColor(70, 80, 90)
+                DataBarNegativeBorderColor = new RgbColor(70, 80, 90),
+                DataBarNegativeFillSameAsPositive = true,
+                DataBarNegativeBorderSameAsPositive = true,
             };
 
             var dialog = ShowDialogForTest(new ConditionalFormatDialog(existing));
@@ -292,6 +308,12 @@ public sealed partial class ConditionalFormatDialogTests
             GetControl<TextBox>(dialog, "_dataBarAxisColorBox").Text.Should().Be("10,20,30");
             GetControl<TextBox>(dialog, "_dataBarNegativeFillColorBox").Text.Should().Be("40,50,60");
             GetControl<TextBox>(dialog, "_dataBarNegativeBorderColorBox").Text.Should().Be("70,80,90");
+            GetControl<CheckBox>(dialog, "_dataBarNegativeFillSameAsPositiveBox").IsChecked.Should().BeTrue();
+            GetControl<CheckBox>(dialog, "_dataBarNegativeBorderSameAsPositiveBox").IsChecked.Should().BeTrue();
+            GetControl<TextBox>(dialog, "_dataBarNegativeFillColorBox").IsEnabled.Should().BeFalse();
+            GetControl<TextBox>(dialog, "_dataBarNegativeBorderColorBox").IsEnabled.Should().BeFalse();
+            GetControl<Button>(dialog, "_dataBarNegativeFillColorButton").IsEnabled.Should().BeFalse();
+            GetControl<Button>(dialog, "_dataBarNegativeBorderColorButton").IsEnabled.Should().BeFalse();
 
             dialog.Close();
         });

@@ -102,6 +102,8 @@ public static class ConditionalFormatRuleBuilder
                 cf.DataBarBorder = input.DataBarBorder;
                 cf.DataBarAxisPosition = ConditionalFormatInputParser.BlankToNull(input.DataBarAxisPosition);
                 cf.DataBarAxisColor = input.DataBarAxisColor;
+                cf.DataBarNegativeFillSameAsPositive = input.DataBarNegativeFillSameAsPositive;
+                cf.DataBarNegativeBorderSameAsPositive = input.DataBarNegativeBorderSameAsPositive;
                 cf.DataBarNegativeFillColor = input.DataBarNegativeFillColor;
                 cf.DataBarNegativeBorderColor = input.DataBarNegativeBorderColor;
                 break;

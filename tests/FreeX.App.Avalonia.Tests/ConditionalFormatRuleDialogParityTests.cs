@@ -177,11 +177,19 @@ public sealed class ConditionalFormatRuleDialogParityTests
                 Find<ComboBox>(probe, "ConditionalFormatDataBarMaxTypeBox").SelectedItem.Should().Be(CfThresholdType.AutoMax);
                 Find<CheckBox>(probe, "ConditionalFormatDataBarGradientBox").IsChecked.Should().BeTrue();
                 Find<CheckBox>(probe, "ConditionalFormatDataBarShowBarOnlyBox").IsChecked.Should().BeFalse();
+                Find<CheckBox>(probe, "ConditionalFormatDataBarNegativeFillSameAsPositiveBox").IsChecked.Should().BeFalse();
+                Find<CheckBox>(probe, "ConditionalFormatDataBarNegativeBorderSameAsPositiveBox").IsChecked.Should().BeFalse();
                 probe.FindControl("DataBarPreview").Should().NotBeNull();
 
                 Find<ComboBox>(probe, "ConditionalFormatDataBarMinTypeBox").SelectedItem = CfThresholdType.Number;
                 Find<TextBox>(probe, "ConditionalFormatDataBarMinValueBox").Text = "5";
                 Find<CheckBox>(probe, "ConditionalFormatDataBarBorderBox").IsChecked = true;
+                Find<CheckBox>(probe, "ConditionalFormatDataBarNegativeFillSameAsPositiveBox").IsChecked = true;
+                Find<CheckBox>(probe, "ConditionalFormatDataBarNegativeBorderSameAsPositiveBox").IsChecked = true;
+                Find<TextBox>(probe, "ConditionalFormatDataBarNegativeFillColorBox").IsEnabled.Should().BeFalse();
+                Find<TextBox>(probe, "ConditionalFormatDataBarNegativeBorderColorBox").IsEnabled.Should().BeFalse();
+                Find<Button>(probe, "ConditionalFormatDataBarNegativeFillColorButton").IsEnabled.Should().BeFalse();
+                Find<Button>(probe, "ConditionalFormatDataBarNegativeBorderColorButton").IsEnabled.Should().BeFalse();
                 Click(probe.OkButton);
             });
 
@@ -190,6 +198,8 @@ public sealed class ConditionalFormatRuleDialogParityTests
             rule.DataBarMinThresholdType.Should().Be(CfThresholdType.Number);
             rule.DataBarMinThresholdValue.Should().Be("5");
             rule.DataBarBorder.Should().BeTrue();
+            rule.DataBarNegativeFillSameAsPositive.Should().BeTrue();
+            rule.DataBarNegativeBorderSameAsPositive.Should().BeTrue();
         });
 
     [Fact]
@@ -215,6 +225,8 @@ public sealed class ConditionalFormatRuleDialogParityTests
                 DataBarAxisColor = new RgbColor(1, 2, 3),
                 DataBarNegativeFillColor = new RgbColor(4, 5, 6),
                 DataBarNegativeBorderColor = new RgbColor(7, 8, 9),
+                DataBarNegativeFillSameAsPositive = true,
+                DataBarNegativeBorderSameAsPositive = true,
                 StopIfTrue = true,
             };
 
@@ -222,6 +234,12 @@ public sealed class ConditionalFormatRuleDialogParityTests
             var edited = await window.ShowConditionalFormatRuleDialogForTestAsync("Data Bar", original, probe =>
             {
                 title = probe.Dialog.Title;
+                Find<CheckBox>(probe, "ConditionalFormatDataBarNegativeFillSameAsPositiveBox").IsChecked.Should().BeTrue();
+                Find<CheckBox>(probe, "ConditionalFormatDataBarNegativeBorderSameAsPositiveBox").IsChecked.Should().BeTrue();
+                Find<TextBox>(probe, "ConditionalFormatDataBarNegativeFillColorBox").IsEnabled.Should().BeFalse();
+                Find<TextBox>(probe, "ConditionalFormatDataBarNegativeBorderColorBox").IsEnabled.Should().BeFalse();
+                Find<Button>(probe, "ConditionalFormatDataBarNegativeFillColorButton").IsEnabled.Should().BeFalse();
+                Find<Button>(probe, "ConditionalFormatDataBarNegativeBorderColorButton").IsEnabled.Should().BeFalse();
                 Click(probe.OkButton);
             });
 
@@ -241,6 +259,8 @@ public sealed class ConditionalFormatRuleDialogParityTests
             edited.DataBarAxisColor.Should().Be(new RgbColor(1, 2, 3));
             edited.DataBarNegativeFillColor.Should().Be(new RgbColor(4, 5, 6));
             edited.DataBarNegativeBorderColor.Should().Be(new RgbColor(7, 8, 9));
+            edited.DataBarNegativeFillSameAsPositive.Should().BeTrue();
+            edited.DataBarNegativeBorderSameAsPositive.Should().BeTrue();
             edited.DataBarColor.Should().Be(new RgbColor(91, 155, 213));
             edited.StopIfTrue.Should().BeTrue("fields the editor does not surface survive an edit");
         });

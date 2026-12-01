@@ -78,6 +78,8 @@ public partial class ConditionalFormatDialog
                 DataBarBorder = _dataBarBorderBox.IsChecked == true,
                 DataBarAxisPosition = AxisPositionToXmlValue(_dataBarAxisPositionBox.SelectedItem as string),
                 DataBarAxisColor = ParseOptionalRgbColor(_dataBarAxisColorBox.Text),
+                DataBarNegativeFillSameAsPositive = _dataBarNegativeFillSameAsPositiveBox.IsChecked == true,
+                DataBarNegativeBorderSameAsPositive = _dataBarNegativeBorderSameAsPositiveBox.IsChecked == true,
                 DataBarNegativeFillColor = ParseOptionalRgbColor(_dataBarNegativeFillColorBox.Text),
                 DataBarNegativeBorderColor = ParseOptionalRgbColor(_dataBarNegativeBorderColorBox.Text)
             },

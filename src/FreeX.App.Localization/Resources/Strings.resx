@@ -9622,6 +9622,9 @@ Do you want to expand the selection to include the adjacent data, or continue wi
   <data name="ConditionalFormatDialog_NegativeBarColorLabel" xml:space="preserve">
     <value>_Negative bar color:</value>
   </data>
+  <data name="ConditionalFormatDialog_NegativeFillSameAsPositive" xml:space="preserve">
+    <value>Same as Positive Value</value>
+  </data>
   <data name="MainWindow_TooltipTitle_AddPen" xml:space="preserve">
     <value>Add Pen</value>
   </data>
@@ -14995,6 +14998,9 @@ A new blank workbook was opened instead.</value>
   </data>
   <data name="ConditionalFormatDialog_NegativeBorderColorLabel" xml:space="preserve">
     <value>Negative _border color:</value>
+  </data>
+  <data name="ConditionalFormatDialog_NegativeBorderSameAsPositive" xml:space="preserve">
+    <value>Same as Positive Value</value>
   </data>
   <data name="MainWindow_TooltipDescription_CreateANewWorksheetWithForecastValuesFromATwoColumnTimelineAndValueRange" xml:space="preserve">
     <value>Create a new worksheet with forecast values from a two-column timeline and value range.</value>
