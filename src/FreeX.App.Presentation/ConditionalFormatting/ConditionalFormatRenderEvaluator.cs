@@ -161,7 +161,9 @@ public sealed class ConditionalFormatRenderEvaluator
                 if (!TryGetNumeric(value, out var numeric))
                     return false;
 
-                var scale = ConditionalFormatEvaluator.EvaluateColorScale(rule, numeric, GetStatistics(rule));
+                TryGetColorScaleThresholds(rule, address, out var min, out var mid, out var max);
+                var scale = ConditionalFormatEvaluator.EvaluateColorScale(
+                    rule, numeric, GetStatistics(rule), min, mid, max);
                 if (scale is null)
                     return false;
 
@@ -300,6 +302,71 @@ public sealed class ConditionalFormatRenderEvaluator
         _statisticsCache[rule] = statistics;
         return statistics;
     }
+
+    private bool TryGetColorScaleThresholds(
+        ConditionalFormat rule,
+        CellAddress address,
+        out double? min,
+        out double? mid,
+        out double? max)
+    {
+        min = null;
+        mid = null;
+        max = null;
+
+        if (_cfContext.ColorScaleThresholds.TryGetValue(rule, out var cached))
+        {
+            min = cached.Min;
+            max = cached.Max;
+            mid = cached.Mid;
+            return true;
+        }
+
+        if (!_cfContext.Aggregates.TryGetValue(rule, out var aggregate))
+            return false;
+
+        if (!TryResolveColorScaleThreshold(
+                rule, address, aggregate, CfThresholdFormulaSlot.ColorScaleMin,
+                rule.MinThresholdType, rule.MinThresholdValue, out var resolvedMin) ||
+            !TryResolveColorScaleThreshold(
+                rule, address, aggregate, CfThresholdFormulaSlot.ColorScaleMax,
+                rule.MaxThresholdType, rule.MaxThresholdValue, out var resolvedMax))
+        {
+            return false;
+        }
+
+        min = resolvedMin;
+        max = resolvedMax;
+        if (rule.UseThreeColorScale &&
+            TryResolveColorScaleThreshold(
+                rule, address, aggregate, CfThresholdFormulaSlot.ColorScaleMid,
+                rule.MidThresholdType, rule.MidThresholdValue, out var resolvedMid))
+        {
+            mid = Math.Clamp(resolvedMid, resolvedMin, resolvedMax);
+        }
+
+        return true;
+    }
+
+    private bool TryResolveColorScaleThreshold(
+        ConditionalFormat rule,
+        CellAddress address,
+        CfAggregateCache aggregate,
+        CfThresholdFormulaSlot slot,
+        CfThresholdType type,
+        string? text,
+        out double value) =>
+        ViewportConditionalFormatEvaluator.TryResolveThreshold(
+            type,
+            text,
+            aggregate,
+            _sheet,
+            _workbook,
+            address,
+            rule.AppliesTo.Start,
+            ViewportConditionalFormatEvaluator.GetStaticThresholdFormulaValue(_cfContext, rule, slot),
+            ViewportConditionalFormatEvaluator.GetThresholdFormula(_cfContext, rule, slot),
+            out value);
 
     private IEnumerable<double> EnumerateNumericValues(ConditionalFormat rule)
     {
