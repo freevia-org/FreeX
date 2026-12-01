@@ -1877,12 +1877,14 @@ public static class ChartLayoutEngine
 
         var filtered = new List<double>();
         var majorIndex = majorTicks.Count > 1 ? 1 : 0;
+        var epsilon = minorTicks.Count > 1
+            ? Math.Abs(minorTicks[0] - minorTicks[1]) * 1e-3
+            : 0;
         for (var index = 0; index < minorTicks.Count; index++)
         {
             var current = minorTicks[index];
-            var epsilon = index == 0 || minorTicks.Count == 1
-                ? 0
-                : Math.Abs(current - minorTicks[index - 1]) * 1e-3;
+            if (index > 0)
+                epsilon = Math.Abs(current - minorTicks[index - 1]) * 1e-3;
             while (majorTicks[majorIndex] < current && majorIndex < majorTicks.Count - 1)
                 majorIndex++;
 
