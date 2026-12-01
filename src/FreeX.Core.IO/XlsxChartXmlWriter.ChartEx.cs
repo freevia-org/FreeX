@@ -117,6 +117,34 @@ internal static partial class XlsxChartXmlWriter
         }
 
         var layout = GetSeriesStripLayout(chart);
+
+        // A Sunburst has one numeric size dimension and may have several category levels. The
+        // ordinary chartEx strip loop interprets every column after the first category as another
+        // series, which flattens a multi-column hierarchy and can make a saved chart reopen with
+        // unrelated rings. Use all leading category strips as one rectangular strDim and the last
+        // strip as the sole numeric size dimension.
+        if (chart.Type == ChartType.Sunburst)
+        {
+            var sunburstCategoryRange = chart.FirstColIsCategories && layout.LastStrip > layout.CategoryStrip
+                ? FormatSunburstCategoryRange(layout, sheet.Name)
+                : null;
+            var valueRange = FormatStripRange(layout, sheet.Name, layout.LastStrip);
+            yield return new XElement(chartExNs + "data",
+                new XAttribute("id", ToChartExDataId(0)),
+                string.IsNullOrWhiteSpace(sunburstCategoryRange)
+                    ? null
+                    : new XElement(chartExNs + "strDim",
+                        new XAttribute("type", "cat"),
+                        new XElement(chartExNs + "f", sunburstCategoryRange)),
+                new XElement(chartExNs + "numDim",
+                    new XAttribute("type", "size"),
+                    new XElement(chartExNs + "f", valueRange),
+                    chart.FirstRowIsHeader
+                        ? new XElement(chartExNs + "nf", FormatStripHeaderCell(layout, sheet.Name, layout.LastStrip))
+                        : null));
+            yield break;
+        }
+
         var hasCategoryStrip = chart.FirstColIsCategories && layout.LastStrip > layout.CategoryStrip;
         var firstValueStrip = hasCategoryStrip ? layout.CategoryStrip + 1 : layout.CategoryStrip;
         var categoryRange = hasCategoryStrip
@@ -143,6 +171,14 @@ internal static partial class XlsxChartXmlWriter
                         : null));
             seriesIndex++;
         }
+    }
+
+    private static string FormatSunburstCategoryRange(ChartSeriesStripLayout layout, string sheetName)
+    {
+        var lastCategoryStrip = layout.LastStrip - 1;
+        return layout.SeriesInRows
+            ? FormatSheetRange(sheetName, layout.CategoryStrip, layout.FirstDataPoint, lastCategoryStrip, layout.LastPoint)
+            : FormatSheetRange(sheetName, layout.FirstDataPoint, layout.CategoryStrip, layout.LastPoint, lastCategoryStrip);
     }
 
     internal static IEnumerable<XElement> BuildChartExSeries(
@@ -381,6 +417,9 @@ internal static partial class XlsxChartXmlWriter
 
     private static uint GetChartExSeriesValueStrip(ChartModel chart, ChartSeriesStripLayout layout, int seriesIndex)
     {
+        if (chart.Type == ChartType.Sunburst)
+            return layout.LastStrip;
+
         var hasCategoryStrip = chart.FirstColIsCategories && layout.LastStrip > layout.CategoryStrip;
         var firstValueStrip = hasCategoryStrip ? layout.CategoryStrip + 1 : layout.CategoryStrip;
         return firstValueStrip + (uint)seriesIndex;

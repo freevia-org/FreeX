@@ -48,6 +48,8 @@ public sealed class ChartSeriesData
 public sealed class ChartDataPlan
 {
     public required IReadOnlyList<string> Categories { get; init; }
+    /// <summary>Category levels aligned by data point, used by hierarchical chart families such as Sunburst.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> CategoryLevels { get; init; } = [];
     public required IReadOnlyList<ChartSeriesData> Series { get; init; }
 }
 
@@ -62,6 +64,8 @@ public sealed class ChartLayoutRequest
 {
     public required ChartModel Chart { get; init; }
     public required IReadOnlyList<string> Categories { get; init; }
+    /// <summary>Category levels aligned by data point, from outermost parent to leaf.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> CategoryLevels { get; init; } = [];
     public required IReadOnlyList<ChartSeriesData> Series { get; init; }
     public required PlotRect PlotArea { get; init; }
     public required ITextMeasurer TextMeasurer { get; init; }
@@ -105,6 +109,7 @@ public sealed class ChartLayoutRequest
         {
             Chart = Chart,
             Categories = Categories,
+            CategoryLevels = CategoryLevels,
             Series = Series,
             PlotArea = PlotArea,
             TextMeasurer = TextMeasurer,

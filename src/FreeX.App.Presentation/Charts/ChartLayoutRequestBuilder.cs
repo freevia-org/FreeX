@@ -81,6 +81,7 @@ public static class ChartLayoutRequestBuilder
             : new ChartDataPlan
             {
                 Categories = request.Categories,
+                CategoryLevels = request.CategoryLevels,
                 Series = request.Series,
             };
 
@@ -188,6 +189,24 @@ public static class ChartLayoutRequestBuilder
         if (dataStartRow > endRow || dataStartCol > endCol)
             return null;
 
+        // A Sunburst source range can contain several category columns followed by one size
+        // column. The ordinary chart extractor treats every column after the first category as a
+        // separate numeric series, which flattens those levels and loses the parent/child shape.
+        // Keep this interpretation local to Sunburst; all other chart families retain their
+        // established row/column extraction policy.
+        if (chart.Type == ChartType.Sunburst && !chart.SeriesInRows && chart.FirstColIsCategories)
+            return BuildSunburstFromRange(
+                chart,
+                cellAccessor,
+                cellValueAccessor,
+                startRow,
+                dataStartRow,
+                endRow,
+                startCol,
+                endCol,
+                plotArea,
+                textMeasurer);
+
         var categories = ExtractCategories(
             chart,
             cellAccessor,
@@ -227,7 +246,60 @@ public static class ChartLayoutRequestBuilder
         {
             Chart = chart,
             Categories = categories,
+            CategoryLevels = [],
             Series = series,
+            PlotArea = plotArea,
+            TextMeasurer = textMeasurer,
+        };
+    }
+
+    private static ChartLayoutRequest BuildSunburstFromRange(
+        ChartModel chart,
+        ChartCellAccessor cellAccessor,
+        ChartCellValueAccessor? cellValueAccessor,
+        uint headerRow,
+        uint dataStartRow,
+        uint endRow,
+        uint firstCategoryColumn,
+        uint endColumn,
+        PlotRect plotArea,
+        ITextMeasurer textMeasurer)
+    {
+        var valueColumn = endColumn;
+        var categoryColumnCount = valueColumn - firstCategoryColumn;
+        var levels = new List<IReadOnlyList<string>>((int)categoryColumnCount);
+        for (var column = firstCategoryColumn; column < valueColumn; column++)
+        {
+            var labels = new List<string>((int)Math.Min(endRow - dataStartRow + 1, int.MaxValue));
+            for (var row = dataStartRow; row <= endRow; row++)
+            {
+                ScalarValue? rawValue = null;
+                double numericValue;
+                string text;
+                var hasValue = cellValueAccessor is not null
+                    ? cellValueAccessor(row, column, out rawValue, out numericValue, out text)
+                    : cellAccessor(row, column, out numericValue, out text);
+                if (cellValueAccessor is null)
+                    rawValue = hasValue ? new NumberValue(numericValue) : null;
+
+                labels.Add(ChartRenderPolicyPlanner.FormatCategoryLabel(chart, rawValue, text));
+            }
+
+            levels.Add(labels);
+        }
+
+        var values = new List<double?>((int)Math.Min(endRow - dataStartRow + 1, int.MaxValue));
+        for (var row = dataStartRow; row <= endRow; row++)
+            values.Add(cellAccessor(row, valueColumn, out var value, out _) ? value : null);
+
+        var leafCategories = levels.Count > 0 ? levels[^1] : [];
+        var seriesName = ResolveSeriesName(chart, cellAccessor, headerRow, valueColumn, 0);
+        return new ChartLayoutRequest
+        {
+            Chart = chart,
+            Categories = leafCategories,
+            CategoryLevels = levels,
+            Series = [new ChartSeriesData { SeriesIndex = 0, Name = seriesName, Values = values }],
             PlotArea = plotArea,
             TextMeasurer = textMeasurer,
         };
@@ -364,6 +436,12 @@ public static class ChartLayoutRequestBuilder
         {
             Chart = chart,
             Categories = usesXValCache ? [] : categories,
+            CategoryLevels = chart.Type == ChartType.Sunburst
+                ? embeddedSeries
+                    .OrderByDescending(item => item.CategoryLevels?.Count ?? 0)
+                    .Select(item => item.CategoryLevels)
+                    .FirstOrDefault(levels => levels is { Count: > 0 }) ?? []
+                : [],
             Series = series,
             PlotArea = plotArea,
             TextMeasurer = textMeasurer,

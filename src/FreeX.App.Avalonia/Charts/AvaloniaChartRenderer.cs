@@ -625,6 +625,7 @@ public sealed class AvaloniaChartRenderer
     private void RenderPie(Canvas canvas, SeriesLayout series)
     {
         var stroke = SolidBrush(0xFF, 0xFF, 0xFF);
+        var sunburstRingCount = series.Slices.Count == 0 ? 1 : series.Slices.Max(slice => slice.RingLevel) + 1;
         foreach (var slice in series.Slices)
         {
             if (slice.Arc.SweepAngleDegrees <= 0 || slice.Arc.OuterRadius <= 0)
@@ -634,12 +635,18 @@ public sealed class AvaloniaChartRenderer
             // Excel) takes priority over the theme-palette-by-index color, matching WPF's
             // ChartRenderer which resolves GetPointFillColor(chart, seriesIndex, pointIndex, theme)
             // before falling back to the palette.
-            var pointFillFormat = ChartStylePlanner.FindPointFillFormat(_chart, series.SeriesIndex, slice.PointIndex);
+            var pointFillFormat = slice.PointIndex >= 0
+                ? ChartStylePlanner.FindPointFillFormat(_chart, series.SeriesIndex, slice.PointIndex)
+                : null;
+            var paletteIndex = slice.PaletteIndex >= 0 ? slice.PaletteIndex : slice.PointIndex;
             IBrush sliceFill = pointFillFormat?.NoFill == true
                 ? Brushes.Transparent
                 : pointFillFormat?.RawFillXml is not null
                     ? BuildPointFillBrush(pointFillFormat) ?? Brushes.Transparent
-                    : BuildPointFillBrush(pointFillFormat) ?? PaletteFill(slice.PointIndex);
+                    : BuildPointFillBrush(pointFillFormat) ??
+                        (_chart.Type == ModelChartType.Sunburst && slice.RingLevel > 0
+                            ? SunburstPaletteFill(paletteIndex, slice.RingLevel, sunburstRingCount)
+                            : PaletteFill(paletteIndex));
 
             var path = new AvaloniaPath
             {
@@ -2277,6 +2284,19 @@ public sealed class AvaloniaChartRenderer
     }
 
     private IBrush PaletteFill(int index) => SolidBrush(ThemePaletteColor(index));
+
+    private IBrush SunburstPaletteFill(int index, int depth, int ringCount)
+    {
+        var color = ThemePaletteColor(index);
+        if (ringCount <= 1 || depth <= 0)
+            return SolidBrush(color);
+
+        var tint = Math.Min(0.55, depth * 0.16);
+        return SolidBrush(new CellColor(
+            (byte)Math.Round(color.R + (255 - color.R) * tint),
+            (byte)Math.Round(color.G + (255 - color.G) * tint),
+            (byte)Math.Round(color.B + (255 - color.B) * tint)));
+    }
 
     private IBrush PieSliceFill(int seriesIndex, int pointIndex)
     {

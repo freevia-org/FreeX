@@ -167,13 +167,19 @@ public sealed record ChartSeriesVerbatimFormulas(
 /// <c>ChartRenderer.BuildEmbeddedCellLookup</c> and
 /// <c>ChartLayoutRequestBuilder.BuildFromEmbeddedData</c>).
 /// </para>
+/// <para>
+/// <see cref="CategoryLevels"/> carries chartEx hierarchical category caches in rendering order
+/// (parent level first, leaf level last). It is populated for Sunburst and remains null for flat
+/// chart families, whose existing <see cref="Categories"/> projection is unchanged.
+/// </para>
 /// </summary>
 public sealed record ChartEmbeddedSeriesData(
     int SeriesIndex,
     string? SeriesName,
     IReadOnlyList<string> Categories,
     IReadOnlyList<double?> Values,
-    IReadOnlyList<double?>? SizeValues = null);
+    IReadOnlyList<double?>? SizeValues = null,
+    IReadOnlyList<IReadOnlyList<string>>? CategoryLevels = null);
 
 public enum ChartBubbleSizeRepresents { Area, Width }
 

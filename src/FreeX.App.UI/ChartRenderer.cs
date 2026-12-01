@@ -372,7 +372,17 @@ public static partial class ChartRenderer
             return BuildTreemapModel(chart, model, cellLookup, categories, dataStartRow, endRow, dataStartCol, theme);
 
         if (chart.Type == ChartType.Sunburst)
-            return BuildSunburstModel(chart, model, cellLookup, categories, dataStartRow, endRow, dataStartCol, theme);
+            return BuildSunburstModel(
+                chart,
+                model,
+                cellLookup,
+                categories,
+                dataPlan?.CategoryLevels ?? [],
+                dataPlan?.Series.FirstOrDefault()?.Values,
+                dataStartRow,
+                endRow,
+                dataStartCol,
+                theme);
 
         if (chart.Type == ChartType.Funnel)
             return BuildFunnelModel(chart, model, cellLookup, categories, dataStartRow, endRow, dataStartCol, theme);

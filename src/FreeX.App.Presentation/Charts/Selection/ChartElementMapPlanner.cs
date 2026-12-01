@@ -496,7 +496,10 @@ public static class ChartElementMapPlanner
             foreach (var bar in series.Bars)
                 Add(bar.PointIndex, new RectHitShape(bar.Rect, 1));
             foreach (var slice in series.Slices)
-                Add(slice.PointIndex, new ArcHitShape(slice.Arc));
+            {
+                if (!slice.IsAggregate && slice.PointIndex >= 0)
+                    Add(slice.PointIndex, new ArcHitShape(slice.Arc));
+            }
             foreach (var bubble in series.Bubbles)
                 Add(bubble.PointIndex, new CirclesHitShape([(bubble.Center, Math.Max(bubble.Radius, 3.0))]));
             foreach (var stock in series.StockElements)

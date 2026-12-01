@@ -143,7 +143,15 @@ public readonly record struct SeriesBar(int PointIndex, double Value, LayoutRect
 }
 
 /// <summary>A laid-out pie/doughnut slice: its arc geometry, value, and share of the total.</summary>
-public readonly record struct SeriesSlice(int PointIndex, double Value, double Fraction, string Label, LayoutArc Arc);
+public readonly record struct SeriesSlice(
+    int PointIndex,
+    double Value,
+    double Fraction,
+    string Label,
+    LayoutArc Arc,
+    int PaletteIndex = -1,
+    int RingLevel = 0,
+    bool IsAggregate = false);
 
 /// <summary>
 /// A laid-out bubble: its center in plot space, the source x/y/size values, and the pixel radius the

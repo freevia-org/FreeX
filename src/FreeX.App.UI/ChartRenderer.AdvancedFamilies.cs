@@ -261,9 +261,16 @@ public static partial class ChartRenderer
         PlotModel model,
         Dictionary<(uint Row, uint Col), DisplayCell> cellLookup,
         List<string> categories,
+        IReadOnlyList<IReadOnlyList<string>> categoryLevels,
+        IReadOnlyList<double?>? plannedValues,
         uint dataStartRow, uint endRow, uint dataStartCol,
         WorkbookTheme theme)
     {
+        if (categoryLevels.Count > 1)
+            return BuildHierarchicalSunburstModel(
+                chart, model, cellLookup, categories, categoryLevels, plannedValues,
+                dataStartRow, endRow, dataStartCol, theme);
+
         var pieSeries = new PieSeries
         {
             StrokeThickness = 1.5,
@@ -279,9 +286,20 @@ public static partial class ChartRenderer
         var points = new List<(int PointIndex, int SliceIndex, string CategoryName, double Value, ChartPointDataLabelFormat? Format, IReadOnlyList<ChartDataLabelRichRun> RichTextRuns, string LabelText)>();
         for (uint r = dataStartRow; r <= endRow; r++)
         {
-            if (!cellLookup.TryGetValue((r, dataStartCol), out var cell)) continue;
-            if (!TryGetChartNumericValue(cell, out var v) || v <= 0) continue;
             var pointIndex = (int)(r - dataStartRow);
+            double v;
+            if (plannedValues is not null && pointIndex < plannedValues.Count)
+            {
+                if (plannedValues[pointIndex] is not { } plannedValue)
+                    continue;
+                v = plannedValue;
+            }
+            else if (!cellLookup.TryGetValue((r, dataStartCol), out var cell) || !TryGetChartNumericValue(cell, out v))
+            {
+                continue;
+            }
+            if (!double.IsFinite(v) || v <= 0) continue;
+
             var label = (int)(r - dataStartRow) < categories.Count
                 ? categories[(int)(r - dataStartRow)]
                 : $"Item {r - dataStartRow + 1}";
@@ -371,6 +389,148 @@ public static partial class ChartRenderer
         }
 
         return model;
+    }
+
+    private static PlotModel BuildHierarchicalSunburstModel(
+        ChartModel chart,
+        PlotModel model,
+        Dictionary<(uint Row, uint Col), DisplayCell> cellLookup,
+        List<string> categories,
+        IReadOnlyList<IReadOnlyList<string>> categoryLevels,
+        IReadOnlyList<double?>? plannedValues,
+        uint dataStartRow,
+        uint endRow,
+        uint dataStartCol,
+        WorkbookTheme theme)
+    {
+        var values = new List<double?>(checked((int)(endRow - dataStartRow + 1)));
+        for (uint row = dataStartRow; row <= endRow; row++)
+        {
+            var index = (int)(row - dataStartRow);
+            if (plannedValues is not null && index < plannedValues.Count)
+                values.Add(plannedValues[index]);
+            else if (cellLookup.TryGetValue((row, dataStartCol), out var cell) && TryGetChartNumericValue(cell, out var value))
+                values.Add(value);
+            else
+                values.Add(null);
+        }
+
+        var rings = SunburstHierarchyPlanner.BuildRings(values, categoryLevels, categories);
+        var palette = BuildExcelSeriesPalette(theme);
+        var seriesDataLabelFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == 0);
+        var richLabels = new List<(PieSeries Series, int SliceIndex, int PointIndex, ChartPointDataLabelFormat? Format, IReadOnlyList<ChartDataLabelRichRun> Runs, string Text)>();
+        for (var depth = 0; depth < rings.Count; depth++)
+        {
+            var innerDiameter = (double)depth / rings.Count;
+            var diameter = (double)(depth + 1) / rings.Count;
+            var pieSeries = new PieSeries
+            {
+                Tag = 0,
+                StrokeThickness = 1.5,
+                Diameter = diameter,
+                InnerDiameter = innerDiameter,
+                StartAngle = 0,
+                AngleSpan = 360,
+                OutsideLabelFormat = "",
+                InsideLabelFormat = "{0}",
+                InsideLabelPosition = 0.5,
+                InsideLabelColor = OxyColors.White,
+            };
+
+            foreach (var node in rings[depth])
+            {
+                var pointFormat = node.PointIndex >= 0
+                    ? chart.PointDataLabelFormats.LastOrDefault(format =>
+                        format.SeriesIndex == 0 && format.PointIndex == node.PointIndex)
+                    : null;
+                var richTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat);
+                var hasCustomText = !string.IsNullOrEmpty(pointFormat?.CustomTextXml);
+                var labelText = hasCustomText
+                    ? ChartDataLabelTextPlanner.FormatDataLabel(chart, "", node.Label, node.Value, pointFormat: pointFormat)
+                    : node.Label;
+                var hasExplicitDeletion = pointFormat?.IsDeleted is not null || seriesDataLabelFormat?.IsDeleted is not null;
+                var suppressLabel = node.PointIndex >= 0 && hasExplicitDeletion &&
+                    !ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, node.PointIndex);
+                var sliceLabel = suppressLabel || richTextRuns.Count > 0 && node.PointIndex >= 0
+                    ? ""
+                    : labelText;
+                var paletteIndex = node.PaletteIndex >= 0 ? node.PaletteIndex : 0;
+                var fill = ResolveSunburstDepthColor(palette[paletteIndex % palette.Count], depth, rings.Count);
+                if (node.PointIndex >= 0 && GetPointFillColor(chart, 0, node.PointIndex, theme) is { } pointFill)
+                    fill = OxyColor.FromRgb(pointFill.R, pointFill.G, pointFill.B);
+                var sliceIndex = pieSeries.Slices.Count;
+                pieSeries.Slices.Add(new PieSlice(sliceLabel, node.Value) { Fill = fill });
+
+                if (node.PointIndex >= 0 && richTextRuns.Count > 0 &&
+                    ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, node.PointIndex) &&
+                    labelText.Length > 0)
+                {
+                    richLabels.Add((pieSeries, sliceIndex, node.PointIndex, pointFormat, richTextRuns, labelText));
+                }
+            }
+
+            model.Series.Add(pieSeries);
+        }
+
+        foreach (var point in richLabels)
+        {
+            var angle = ResolvePieSliceMidAngle(point.Series, point.SliceIndex);
+            var alignment = Math.Cos(angle * Math.PI / 180) > 0
+                ? OxyPlot.HorizontalAlignment.Left
+                : OxyPlot.HorizontalAlignment.Right;
+            var fontSize = point.Format?.FontSize ?? seriesDataLabelFormat?.FontSize ?? point.Series.FontSize;
+            var textColor = ToOxyColor(point.Format?.ResolveTextColor(theme) ?? seriesDataLabelFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme))
+                ?? point.Series.TextColor;
+            var borderColor = ToOxyColor(point.Format?.ResolveBorderColor(theme) ?? seriesDataLabelFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme));
+            var fillColor = ToOxyColor(point.Format?.ResolveFillColor(theme) ?? seriesDataLabelFormat?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme));
+            var manualLayout = point.Format?.Layout is { } layout
+                ? new DataLabelManualLayoutContext(
+                    layout, chart.Width, chart.Height, point.Text, point.Series.Font, fontSize,
+                    point.Series.FontWeight, false, default, point.Runs, alignment,
+                    new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 0))
+                : null;
+
+            model.Annotations.Add(new ManualLayoutTextAnnotation
+            {
+                Layer = AnnotationLayer.AboveSeries,
+                Text = point.Text,
+                RichTextRuns = point.Runs,
+                WorkbookTheme = theme,
+                ScreenAnchor = plotModel => ResolvePieOutsideLabelPosition(
+                    plotModel, point.Series, point.SliceIndex),
+                TextHorizontalAlignment = alignment,
+                TextVerticalAlignment = OxyPlot.VerticalAlignment.Middle,
+                TextColor = textColor,
+                Font = point.Series.Font,
+                FontSize = fontSize,
+                FontWeight = point.Series.FontWeight,
+                ManualLayout = manualLayout,
+                Stroke = borderColor ?? (chart.ShowDataLabelCallouts
+                    ? ToOxyColor(chart.ResolveDataLabelLeaderLineColor(theme)) ?? OxyColors.Gray
+                    : OxyColors.Transparent),
+                StrokeThickness = point.Format?.BorderThickness ?? seriesDataLabelFormat?.BorderThickness ??
+                    (chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
+                Background = fillColor ?? (chart.ShowDataLabelCallouts
+                    ? OxyColor.FromAColor(235, OxyColors.White)
+                    : OxyColors.Transparent),
+                TextRotation = chart.DataLabelAngle,
+                Padding = new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 0),
+            });
+        }
+
+        return model;
+    }
+
+    private static OxyColor ResolveSunburstDepthColor(OxyColor color, int depth, int ringCount)
+    {
+        if (ringCount <= 1 || depth <= 0)
+            return color;
+
+        var tint = Math.Min(0.55, depth * 0.16);
+        return OxyColor.FromRgb(
+            (byte)Math.Round(color.R + (255 - color.R) * tint),
+            (byte)Math.Round(color.G + (255 - color.G) * tint),
+            (byte)Math.Round(color.B + (255 - color.B) * tint));
     }
 
     private static double ResolvePieSliceMidAngle(PieSeries series, int sliceIndex)

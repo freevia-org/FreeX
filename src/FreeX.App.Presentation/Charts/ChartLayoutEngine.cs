@@ -3522,65 +3522,71 @@ public static class ChartLayoutEngine
 
     // ---- Sunburst ------------------------------------------------------------------------
 
-    // Sunburst: doughnut-ring approximation (matching WPF BuildSunburstModel: PieSeries with
-    // InnerDiameter=0.35). Slices are proportional to value; each slice is a LayoutArc with
-    // inner radius set to 35% of the outer radius. Uses PieSlices geometry kind.
+    // Sunburst: each category depth is a concentric ring, with parent totals and child spans
+    // derived from the same source rows. Flat sources retain the existing doughnut-like single ring.
     private static ChartLayout LayoutSunburst(ChartLayoutRequest request)
     {
         var chart = request.Chart;
         var legend = LegendLayoutBuilder.Build(request, out var plot);
 
         var series = request.Series.Count > 0 ? request.Series[0] : null;
-        var values = new List<(int Index, double Value, string Label)>();
-        var total  = 0.0;
-        if (series is not null)
-        {
-            for (var i = 0; i < series.Values.Count; i++)
-            {
-                if (series.Values[i] is not { } v || v <= 0)
-                    continue;
-                var label = i < request.Categories.Count ? request.Categories[i] : $"Item {i + 1}";
-                values.Add((i, v, label));
-                total += v;
-            }
-        }
-
+        var values = series?.Values ?? Array.Empty<double?>();
+        var rings = SunburstHierarchyPlanner.BuildRings(values, request.CategoryLevels, request.Categories);
+        var total = rings.Count > 0 ? rings[0].Sum(node => node.Value) : 0;
         var center      = plot.ToRect().Center;
         var outerRadius = Math.Max(0, Math.Min(plot.Width, plot.Height) / 2.0);
-        // WPF uses InnerDiameter=0.35, so innerRadius = outerRadius * 0.35.
-        var innerRadius = outerRadius * 0.35;
-
-        var slices     = new List<SeriesSlice>(values.Count);
+        var flatInnerRadius = outerRadius * 0.35;
+        var hierarchyRingCount = rings.Count;
+        var hierarchyRingThickness = hierarchyRingCount > 1
+            ? outerRadius / hierarchyRingCount
+            : outerRadius - flatInnerRadius;
+        var slices     = new List<SeriesSlice>(rings.Sum(ring => ring.Count));
         var dataLabels = new List<DataLabelBox>();
-        var angle      = 0.0; // start at 12 o'clock, clockwise
-
-        for (var s = 0; s < values.Count; s++)
+        for (var depth = 0; depth < rings.Count; depth++)
         {
-            var (index, value, label) = values[s];
-            var fraction = total > 0 ? value / total : 0;
-            var sweep    = fraction * 360.0;
-            var arc      = new LayoutArc(center, outerRadius, innerRadius, angle, sweep);
-            slices.Add(new SeriesSlice(index, value, fraction, label, arc));
-
-            var labelSeriesIndex = series?.SeriesIndex ?? 0;
-            var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
-                format.SeriesIndex == labelSeriesIndex && format.PointIndex == index);
-            if (ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, labelSeriesIndex, index) && !string.IsNullOrEmpty(label))
+            var innerRadius = hierarchyRingCount > 1
+                ? hierarchyRingThickness * depth
+                : flatInnerRadius;
+            var ringOuterRadius = hierarchyRingCount > 1
+                ? hierarchyRingThickness * (depth + 1)
+                : outerRadius;
+            var angle = 0.0;
+            foreach (var node in rings[depth])
             {
-                var displayText = pointFormat is null || string.IsNullOrEmpty(pointFormat.CustomTextXml)
-                    ? label
-                    : ChartDataLabelTextPlanner.FormatDataLabel(chart, series?.Name ?? "", label, value, pointFormat: pointFormat);
-                var fontSize = pointFormat?.FontSize ?? chart.DataLabelFontSize;
-                var labelRadius = (outerRadius + innerRadius) / 2.0;
-                var anchor = PolarToPixel(center, angle + sweep / 2, labelRadius);
-                var size   = request.TextMeasurer.Measure(displayText, null, fontSize, false, false);
-                dataLabels.Add(new DataLabelBox(labelSeriesIndex, index, displayText, anchor, CenteredRect(anchor, size))
-                {
-                    RichTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat),
-                });
-            }
+                var fraction = total > 0 ? node.Value / total : 0;
+                var sweep = fraction * 360.0;
+                var arc = new LayoutArc(center, ringOuterRadius, innerRadius, angle, sweep);
+                slices.Add(new SeriesSlice(node.PointIndex, node.Value, fraction, node.Label, arc,
+                    node.PaletteIndex, depth, node.IsAggregate));
 
-            angle += sweep;
+                var labelSeriesIndex = series?.SeriesIndex ?? 0;
+                var pointFormat = node.PointIndex >= 0
+                    ? chart.PointDataLabelFormats.LastOrDefault(format =>
+                        format.SeriesIndex == labelSeriesIndex && format.PointIndex == node.PointIndex)
+                    : null;
+                if (!string.IsNullOrEmpty(node.Label))
+                {
+                    var displayText = pointFormat is null || string.IsNullOrEmpty(pointFormat.CustomTextXml)
+                        ? node.Label
+                        : ChartDataLabelTextPlanner.FormatDataLabel(
+                            chart, series?.Name ?? "", node.Label, node.Value, pointFormat: pointFormat);
+                    var fontSize = pointFormat?.FontSize ?? chart.DataLabelFontSize;
+                    var labelRadius = (ringOuterRadius + innerRadius) / 2.0;
+                    var anchor = PolarToPixel(center, angle + sweep / 2, labelRadius);
+                    var size = request.TextMeasurer.Measure(displayText, null, fontSize, false, false);
+                    dataLabels.Add(new DataLabelBox(
+                        labelSeriesIndex,
+                        node.PointIndex,
+                        displayText,
+                        anchor,
+                        CenteredRect(anchor, size))
+                    {
+                        RichTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat),
+                    });
+                }
+
+                angle += sweep;
+            }
         }
 
         var seriesLayout = new SeriesLayout

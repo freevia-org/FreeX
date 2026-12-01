@@ -429,8 +429,13 @@ public static partial class XlsxChartPartReader
             var valDimension = FindChartExDimension(data, "numDim", dimensionType: null);
             var seriesName = ReadChartExSeriesNameCache(series);
             var categories = ReadChartExStringCacheValues(catDimension);
+            // ChartEx serializes Sunburst levels leaf-first (the first <cx:lvl> is the innermost
+            // category and the last is the top-level branch). The rendering model uses worksheet
+            // order, parent-to-leaf, so reverse the cache levels while retaining the legacy flat
+            // Categories cache as the first/leaf level for its existing consumers.
+            var categoryLevels = ReadChartExStringCacheLevels(catDimension).Reverse().ToList();
             var values = ReadChartExNumericCacheValues(valDimension);
-            result.Add(new ChartEmbeddedSeriesData(i, seriesName, categories, values));
+            result.Add(new ChartEmbeddedSeriesData(i, seriesName, categories, values, CategoryLevels: categoryLevels));
         }
 
         return result.Any(s => s.Values.Count > 0) ? result : null;
@@ -525,6 +530,23 @@ public static partial class XlsxChartPartReader
     {
         if (dimension is null || FirstChildElementByLocalName(dimension, "lvl") is not { } lvl)
             return [];
+
+        return ReadChartExStringCacheLevelValues(lvl);
+    }
+
+    private static IReadOnlyList<IReadOnlyList<string>> ReadChartExStringCacheLevels(XElement? dimension)
+    {
+        if (dimension is null)
+            return [];
+
+        return dimension.Elements()
+            .Where(element => element.Name.LocalName == "lvl")
+            .Select(ReadChartExStringCacheLevelValues)
+            .ToList();
+    }
+
+    private static IReadOnlyList<string> ReadChartExStringCacheLevelValues(XElement lvl)
+    {
 
         var values = new string?[ChartExCachePointCapacity(lvl)];
         foreach (var pt in lvl.Elements().Where(element => element.Name.LocalName == "pt"))
