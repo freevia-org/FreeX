@@ -3861,11 +3861,14 @@ public sealed partial class WorkbookSession : IDisposable
 
             var action = DataValidationService.GetInvalidEntryAction(dv);
             var title = string.IsNullOrWhiteSpace(dv.ErrorTitle) ? "Microsoft Excel" : dv.ErrorTitle;
+            var message = string.IsNullOrWhiteSpace(dv.ErrorMessage)
+                ? "The value you entered is not valid. A user has restricted values that can be entered into this cell."
+                : dv.ErrorMessage;
             if (action == DataValidationInvalidEntryAction.Block)
-                return new DataValidationEntryCheck(DataValidationEntryOutcome.Blocked, msg, title, dv.AlertStyle);
+                return new DataValidationEntryCheck(DataValidationEntryOutcome.Blocked, message, title, dv.AlertStyle);
 
             if (action == DataValidationInvalidEntryAction.AskToContinue)
-                return new DataValidationEntryCheck(DataValidationEntryOutcome.NeedsConfirmation, msg, title, dv.AlertStyle);
+                return new DataValidationEntryCheck(DataValidationEntryOutcome.NeedsConfirmation, message, title, dv.AlertStyle);
 
             // Allow (ShowErrorMessage off) -- only the first violated rule matters for Excel's
             // "first rule wins" behavior, so stop here without blocking.
