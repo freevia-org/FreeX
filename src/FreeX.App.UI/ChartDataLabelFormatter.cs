@@ -14,8 +14,8 @@ public static class ChartDataLabelFormatter
     public static string GetCategory(IReadOnlyList<string> categories, int index) =>
         ChartDataLabelTextPlanner.GetCategory(categories, index);
 
-    public static string FormatDataLabel(ChartModel chart, string seriesName, string categoryName, double value) =>
-        ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value);
+    public static string FormatDataLabel(ChartModel chart, string seriesName, string categoryName, double value, double? bubbleSize = null) =>
+        ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, bubbleSize);
 
     public static string GetPieLabelFormat(ChartModel chart, string seriesName)
     {
@@ -71,6 +71,7 @@ public static class ChartDataLabelFormatter
             && chart.ShowDataLabelValue
             && !chart.ShowDataLabelCategoryName
             && !chart.ShowDataLabelSeriesName
+            && !(chart.Type == ChartType.Bubble && chart.ShowDataLabelBubbleSize)
             && !ShouldRenderPercentageLabels(chart)
             && !IsPercentStackedChart(chart)
             && !RequiresDataLabelAnnotationFormatting(chart);
@@ -79,6 +80,7 @@ public static class ChartDataLabelFormatter
         chart.ShowDataLabels
             && (chart.ShowDataLabelCategoryName
                 || chart.ShowDataLabelSeriesName
+                || chart.Type == ChartType.Bubble && chart.ShowDataLabelBubbleSize
                 || !chart.ShowDataLabelValue
                 || ShouldRenderPercentageLabels(chart)
                 || IsPercentStackedChart(chart)

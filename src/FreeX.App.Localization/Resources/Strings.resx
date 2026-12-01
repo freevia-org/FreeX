@@ -466,6 +466,9 @@
   <data name="ChartDataLabels_Percentage" xml:space="preserve">
     <value>_Percentage</value>
   </data>
+  <data name="ChartDataLabels_BubbleSize" xml:space="preserve">
+    <value>Bubble _size</value>
+  </data>
   <data name="ChartDataLabels_LegendKey" xml:space="preserve">
     <value>Legend _key</value>
   </data>

@@ -10,12 +10,14 @@ namespace FreeX.App.Host;
 
 public sealed class ChartDataLabelsDialog : Window
 {
+    private readonly bool _isBubbleChart;
     private readonly CheckBox _showBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.ShowDataLabels) };
     private readonly CheckBox _valueBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.Value) };
     private readonly CheckBox _legendKeyBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.LegendKey) };
     private readonly CheckBox _categoryBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.CategoryName) };
     private readonly CheckBox _seriesBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.SeriesName) };
     private readonly CheckBox _percentageBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.Percentage) };
+    private readonly CheckBox _bubbleSizeBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.BubbleSize) };
     private readonly CheckBox _calloutsBox = new() { Content = LabelText(ChartDataLabelsDialogFieldId.Callouts) };
     private readonly ComboBox _positionBox = new();
     private readonly ComboBox _separatorBox = new();
@@ -32,6 +34,7 @@ public sealed class ChartDataLabelsDialog : Window
     public ChartDataLabelsDialog(ChartModel chart)
     {
         Result = ChartDataLabelsPlanner.Read(chart);
+        _isBubbleChart = chart.Type == ChartType.Bubble;
         Title = UiText.Get("ChartDataLabels_Title");
         Width = 420;
         Height = 560;
@@ -39,6 +42,7 @@ public sealed class ChartDataLabelsDialog : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         ApplyAutomationIds();
+        _bubbleSizeBox.IsEnabled = _isBubbleChart;
         Content = CreateContent();
         Load(Result);
         Loaded += (_, _) => FocusInitialKeyboardTarget();
@@ -57,6 +61,7 @@ public sealed class ChartDataLabelsDialog : Window
             ChartDialogHelpers.AddCheck(stack, _categoryBox);
             ChartDialogHelpers.AddCheck(stack, _seriesBox);
             ChartDialogHelpers.AddCheck(stack, _percentageBox);
+            ChartDialogHelpers.AddCheck(stack, _bubbleSizeBox);
             ChartDialogHelpers.AddCombo(stack, LabelText(ChartDataLabelsDialogFieldId.Separator), _separatorBox, ChartDataLabelsPlanner.GetSeparatorChoices());
             ChartDialogHelpers.AddCombo(stack, LabelText(ChartDataLabelsDialogFieldId.NumberFormat), _numberFormatBox, ChartDataLabelsPlanner.GetNumberFormatChoices());
             ChartDialogHelpers.AddCheck(stack, _calloutsBox);
@@ -86,6 +91,7 @@ public sealed class ChartDataLabelsDialog : Window
         _categoryBox.IsChecked = result.ShowCategoryName;
         _seriesBox.IsChecked = result.ShowSeriesName;
         _percentageBox.IsChecked = result.ShowPercentage;
+        _bubbleSizeBox.IsChecked = result.ShowBubbleSize;
         _separatorBox.SelectedItem = result.Separator ?? ChartDataLabelSeparator.Comma;
         _numberFormatBox.SelectedItem = result.NumberFormat ?? ChartDataLabelNumberFormat.General;
         _calloutsBox.IsChecked = result.ShowCallouts ?? false;
@@ -116,6 +122,7 @@ public sealed class ChartDataLabelsDialog : Window
                 _borderThicknessBox.Text,
                 _fontSizeBox.Text,
                 _angleBox.Text,
+                _bubbleSizeBox.IsChecked == true,
                 out var input,
                 out var issue))
         {
@@ -123,7 +130,7 @@ public sealed class ChartDataLabelsDialog : Window
             return;
         }
 
-        Result = input;
+        Result = input with { IsBubbleChart = _isBubbleChart };
         DialogResult = true;
     }
 
@@ -172,6 +179,7 @@ public sealed class ChartDataLabelsDialog : Window
         System.Windows.Automation.AutomationProperties.SetAutomationId(_categoryBox, Field(ChartDataLabelsDialogFieldId.CategoryName).AutomationId);
         System.Windows.Automation.AutomationProperties.SetAutomationId(_seriesBox, Field(ChartDataLabelsDialogFieldId.SeriesName).AutomationId);
         System.Windows.Automation.AutomationProperties.SetAutomationId(_percentageBox, Field(ChartDataLabelsDialogFieldId.Percentage).AutomationId);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_bubbleSizeBox, Field(ChartDataLabelsDialogFieldId.BubbleSize).AutomationId);
         System.Windows.Automation.AutomationProperties.SetAutomationId(_separatorBox, Field(ChartDataLabelsDialogFieldId.Separator).AutomationId);
         System.Windows.Automation.AutomationProperties.SetAutomationId(_numberFormatBox, Field(ChartDataLabelsDialogFieldId.NumberFormat).AutomationId);
         System.Windows.Automation.AutomationProperties.SetAutomationId(_calloutsBox, Field(ChartDataLabelsDialogFieldId.Callouts).AutomationId);

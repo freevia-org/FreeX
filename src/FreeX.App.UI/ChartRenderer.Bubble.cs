@@ -102,7 +102,7 @@ public static partial class ChartRenderer
                 if (seriesTrendPoints is not null)
                     seriesTrendPoints.Add(new DataPoint(x, y));
                 if (ShouldUseAnnotationLabels(chart))
-                    AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, fallbackIndex, ChartDataLabelTextPlanner.GetCategory(categories, fallbackIndex), x, y, y);
+                    AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, fallbackIndex, ChartDataLabelTextPlanner.GetCategory(categories, fallbackIndex), x, y, y, bubbleSize: rawSize);
             }
 
             model.Series.Add(series);

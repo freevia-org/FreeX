@@ -52,7 +52,7 @@ public static class PrintChartTextOverlayPlanner
 
     private readonly record struct PrintedChartSeries(string Name, int Index, IReadOnlyList<PrintedChartPoint> Points);
 
-    private readonly record struct PrintedChartPoint(string Category, int Index, double Value);
+    private readonly record struct PrintedChartPoint(string Category, int Index, double Value, double? BubbleSize = null);
 
     private readonly record struct PrintedChartValueRange(double Minimum, double Maximum);
 
@@ -355,7 +355,12 @@ public static class PrintChartTextOverlayPlanner
                 var category = pointIndex < categories.Count
                     ? categories[pointIndex]
                     : (pointIndex + 1).ToString(CultureInfo.InvariantCulture);
-                points.Add(new PrintedChartPoint(category, pointIndex, value));
+                double? bubbleSize = null;
+                if (chart.Type == ChartType.Bubble)
+                    bubbleSize = cellLookup.TryGetValue((row, column + 1), out var sizeCell) && TryGetNumericValue(sizeCell, out var size)
+                        ? size
+                        : 1;
+                points.Add(new PrintedChartPoint(category, pointIndex, value, bubbleSize));
             }
 
             if (points.Count == 0)
@@ -781,7 +786,7 @@ public static class PrintChartTextOverlayPlanner
                 if (labelCount++ >= MaxDataLabelOverlays)
                     return;
 
-                var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, item.Name, point.Category, point.Value);
+                var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, item.Name, point.Category, point.Value, point.BubbleSize);
                 var bounded = BoundOverlayText(text, 86, fontSize, measureText);
                 if (bounded.Length == 0)
                     continue;

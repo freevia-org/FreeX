@@ -25,6 +25,7 @@ public enum ChartDataLabelsDialogFieldId
     CategoryName,
     SeriesName,
     Percentage,
+    BubbleSize,
     Separator,
     NumberFormat,
     Callouts,
@@ -69,7 +70,9 @@ public readonly record struct ChartDataLabelsInput(
     CellColor? TextColor = null,
     double? BorderThickness = null,
     double? FontSize = null,
-    double? Angle = null);
+    double? Angle = null,
+    bool ShowBubbleSize = false,
+    bool IsBubbleChart = false);
 
 /// <summary>A semantic validation failure for the "Data Labels" dialog input.</summary>
 public enum ChartDataLabelsValidationIssue
@@ -140,6 +143,7 @@ public static class ChartDataLabelsPlanner
         new(ChartDataLabelsDialogFieldId.CategoryName, ChartDataLabelsDialogControlKind.CheckBox, "ChartDataLabels_CategoryName", "ChartDataLabelsCategoryCheck"),
         new(ChartDataLabelsDialogFieldId.SeriesName, ChartDataLabelsDialogControlKind.CheckBox, "ChartDataLabels_SeriesName", "ChartDataLabelsSeriesCheck"),
         new(ChartDataLabelsDialogFieldId.Percentage, ChartDataLabelsDialogControlKind.CheckBox, "ChartDataLabels_Percentage", "ChartDataLabelsPercentageCheck"),
+        new(ChartDataLabelsDialogFieldId.BubbleSize, ChartDataLabelsDialogControlKind.CheckBox, "ChartDataLabels_BubbleSize", "ChartDataLabelsBubbleSizeCheck"),
         new(ChartDataLabelsDialogFieldId.Separator, ChartDataLabelsDialogControlKind.ComboBox, "ChartDataLabels_SeparatorLabel", "ChartDataLabelsSeparatorCombo"),
         new(ChartDataLabelsDialogFieldId.NumberFormat, ChartDataLabelsDialogControlKind.ComboBox, "ChartDataLabels_NumberFormatLabel", "ChartDataLabelsNumberFormatCombo"),
         new(ChartDataLabelsDialogFieldId.Callouts, ChartDataLabelsDialogControlKind.CheckBox, "ChartDataLabels_Callouts", "ChartDataLabelsCalloutsCheck"),
@@ -218,7 +222,9 @@ public static class ChartDataLabelsPlanner
             chart.DataLabelTextColor,
             chart.DataLabelBorderThickness,
             chart.DataLabelFontSize,
-            chart.DataLabelAngle));
+            chart.DataLabelAngle,
+            chart.ShowDataLabelBubbleSize,
+            chart.Type == ChartType.Bubble));
 
     /// <summary>
     /// Normalizes result/default state for the data-label dialog: unknown enum values fall back to
@@ -278,7 +284,8 @@ public static class ChartDataLabelsPlanner
 
         var showValue = normalized.ShowValue;
         var anyValueSelected = showValue || normalized.ShowCategoryName || normalized.ShowSeriesName
-            || normalized.ShowPercentage || normalized.ShowLegendKey;
+            || normalized.ShowPercentage || normalized.ShowLegendKey
+            || normalized.IsBubbleChart && normalized.ShowBubbleSize;
         if (normalized.ShowDataLabels && !anyValueSelected)
             showValue = true;
 
@@ -286,6 +293,7 @@ public static class ChartDataLabelsPlanner
             ShowDataLabels: normalized.ShowDataLabels,
             DataLabelPosition: normalized.Position,
             ShowDataLabelValue: showValue,
+            ShowDataLabelBubbleSize: normalized.ShowBubbleSize,
             ShowDataLabelCategoryName: normalized.ShowCategoryName,
             ShowDataLabelSeriesName: normalized.ShowSeriesName,
             ShowDataLabelPercentage: normalized.ShowPercentage,
@@ -318,6 +326,47 @@ public static class ChartDataLabelsPlanner
         string? borderThicknessText,
         string? fontSizeText,
         string? angleText,
+        out ChartDataLabelsInput input,
+        out ChartDataLabelsParseIssue issue)
+        => TryParseDialogInput(
+            showDataLabels,
+            selectedPosition,
+            showValue,
+            showLegendKey,
+            showCategoryName,
+            showSeriesName,
+            showPercentage,
+            selectedSeparator,
+            selectedNumberFormat,
+            showCallouts,
+            fillColorText,
+            borderColorText,
+            textColorText,
+            borderThicknessText,
+            fontSizeText,
+            angleText,
+            showBubbleSize: false,
+            out input,
+            out issue);
+
+    public static bool TryParseDialogInput(
+        bool showDataLabels,
+        ChartDataLabelPosition? selectedPosition,
+        bool showValue,
+        bool showLegendKey,
+        bool showCategoryName,
+        bool showSeriesName,
+        bool showPercentage,
+        ChartDataLabelSeparator? selectedSeparator,
+        ChartDataLabelNumberFormat? selectedNumberFormat,
+        bool showCallouts,
+        string? fillColorText,
+        string? borderColorText,
+        string? textColorText,
+        string? borderThicknessText,
+        string? fontSizeText,
+        string? angleText,
+        bool showBubbleSize,
         out ChartDataLabelsInput input,
         out ChartDataLabelsParseIssue issue)
     {
@@ -393,7 +442,8 @@ public static class ChartDataLabelsPlanner
             textColor,
             borderThickness,
             fontSize,
-            angle);
+            angle,
+            showBubbleSize);
 
         if (ValidateIssue(input) is { } validationIssue)
         {

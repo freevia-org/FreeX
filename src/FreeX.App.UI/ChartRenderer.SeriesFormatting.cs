@@ -577,7 +577,8 @@ public static partial class ChartRenderer
         double x,
         double y,
         double value,
-        OxyPlot.VerticalAlignment? verticalAlignmentOverride = null)
+        OxyPlot.VerticalAlignment? verticalAlignmentOverride = null,
+        double? bubbleSize = null)
     {
         var pointFormat = pointDataLabelFormats.Get(seriesIndex, pointIndex);
         var textColor = pointFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme);
@@ -588,7 +589,7 @@ public static partial class ChartRenderer
         var leaderLineColor = chart.ResolveDataLabelLeaderLineColor(theme);
         model.Annotations.Add(new TextAnnotation
         {
-            Text = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value),
+            Text = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, bubbleSize),
             TextPosition = new DataPoint(x, y),
             TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
             // Outside/above labels sit beyond the end of the value: above a positive point, below a negative one.

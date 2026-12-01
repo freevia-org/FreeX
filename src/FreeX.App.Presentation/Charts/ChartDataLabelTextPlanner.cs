@@ -29,26 +29,29 @@ public static class ChartDataLabelTextPlanner
         ChartModel chart,
         string seriesName,
         string categoryName,
-        double value)
+        double value,
+        double? bubbleSize = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
 
         var hasSeriesName = chart.ShowDataLabelSeriesName && !string.IsNullOrWhiteSpace(seriesName);
         var hasCategoryName = chart.ShowDataLabelCategoryName && !string.IsNullOrWhiteSpace(categoryName);
-        var hasValue = chart.ShowDataLabelValue || (!hasSeriesName && !hasCategoryName);
-        var valueText = hasValue ? FormatLabelValue(chart, value) : "";
+        var hasBubbleSize = chart.Type == ChartType.Bubble
+            && chart.ShowDataLabelBubbleSize
+            && bubbleSize is not null;
+        var hasValue = chart.ShowDataLabelValue || (!hasSeriesName && !hasCategoryName && !hasBubbleSize);
         var separator = GetDataLabelSeparatorText(chart.DataLabelSeparator);
+        var parts = new List<string>(4);
+        if (hasSeriesName)
+            parts.Add(seriesName);
+        if (hasCategoryName)
+            parts.Add(categoryName);
+        if (hasValue)
+            parts.Add(FormatLabelValue(chart, value));
+        if (hasBubbleSize)
+            parts.Add(FormatAxisValue(chart.DataLabelNumberFormat, bubbleSize!.Value));
 
-        return (hasSeriesName, hasCategoryName, hasValue) switch
-        {
-            (true, true, true) => $"{seriesName}{separator}{categoryName}{separator}{valueText}",
-            (true, true, false) => $"{seriesName}{separator}{categoryName}",
-            (true, false, true) => $"{seriesName}{separator}{valueText}",
-            (true, false, false) => seriesName,
-            (false, true, true) => $"{categoryName}{separator}{valueText}",
-            (false, true, false) => categoryName,
-            _ => valueText
-        };
+        return string.Join(separator, parts);
     }
 
     public static string FormatPieDataLabel(

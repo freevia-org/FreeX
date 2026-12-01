@@ -38,7 +38,7 @@ public sealed partial class MainWindow
             return;
 
         var current = ChartDataLabelsPlanner.Read(chart);
-        var result = await ShowChartDataLabelsDialogAsync(current);
+        var result = await ShowChartDataLabelsDialogAsync(current, chart.Type == ChartType.Bubble);
         if (result is not { } edited)
             return;
 
@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         ApplyChartLayout(command, chart, ChartDataLabelsPlanner.Plan(edited));
     }
 
-    private async Task<ChartDataLabelsInput?> ShowChartDataLabelsDialogAsync(ChartDataLabelsInput current)
+    private async Task<ChartDataLabelsInput?> ShowChartDataLabelsDialogAsync(ChartDataLabelsInput current, bool isBubbleChart)
     {
         var state = ChartDataLabelsPlanner.Normalize(current);
 
@@ -76,6 +76,8 @@ public sealed partial class MainWindow
         var categoryCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.CategoryName, state.ShowCategoryName);
         var seriesCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.SeriesName, state.ShowSeriesName);
         var percentCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.Percentage, state.ShowPercentage);
+        var bubbleSizeCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.BubbleSize, state.ShowBubbleSize);
+        bubbleSizeCheck.IsEnabled = isBubbleChart;
         var calloutsCheck = MakeDescriptorCheck(ChartDataLabelsDialogFieldId.Callouts, state.ShowCallouts ?? false);
 
         var fillEditor = MakeColorEditor(ChartDataLabelsDialogFieldId.FillColor, state.FillColor);
@@ -124,6 +126,7 @@ public sealed partial class MainWindow
                     borderThicknessBox.Text,
                     fontSizeBox.Text,
                     angleBox.Text,
+                    bubbleSizeCheck.IsChecked == true,
                     out var input,
                     out var issue))
             {
@@ -131,7 +134,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            dialog.Close((ChartDataLabelsInput?)input);
+            dialog.Close((ChartDataLabelsInput?)(input with { IsBubbleChart = isBubbleChart }));
         };
         cancelButton.Click += (_, _) => dialog.Close((ChartDataLabelsInput?)null);
 
@@ -147,6 +150,7 @@ public sealed partial class MainWindow
                 categoryCheck,
                 seriesCheck,
                 percentCheck,
+                bubbleSizeCheck,
                 MakeDescriptorLabel(ChartDataLabelsDialogFieldId.Separator),
                 separatorCombo,
                 MakeDescriptorLabel(ChartDataLabelsDialogFieldId.NumberFormat),
