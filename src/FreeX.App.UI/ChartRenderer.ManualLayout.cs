@@ -51,11 +51,11 @@ public static partial class ChartRenderer
                     var fontSize = run.FontSize ?? defaultFontSize;
                     if (run.Baseline is > 0 or < 0)
                         fontSize *= 0.67;
-                    var size = renderContext.MeasureText(
-                        parts[index],
-                        run.FontName ?? defaultFont,
-                        fontSize,
-                        run.Bold == true ? 700 : run.Bold == false ? 400 : defaultFontWeight);
+                    var fontFamily = run.FontName ?? defaultFont;
+                    var fontWeight = run.Bold == true ? 700 : run.Bold == false ? 400 : defaultFontWeight;
+                    var size = renderContext is WpfChartRenderContext wpfContext
+                        ? wpfContext.MeasureStyledText(parts[index], fontFamily, fontSize, fontWeight, run.Italic == true)
+                        : renderContext.MeasureText(parts[index], fontFamily, fontSize, fontWeight);
                     lines[^1].Add(new RichTextFragment(run, parts[index], size));
                 }
 
@@ -210,16 +210,36 @@ public static partial class ChartRenderer
                     var runPoint = new ScreenPoint(
                         textLeft + directionX * advance - directionY * lineOffset,
                         textTop + directionY * advance + directionX * lineOffset + baselineOffset);
-                    rc.DrawText(
-                        runPoint,
-                        fragment.Text,
-                        oxyColor,
-                        run.FontName ?? Font,
-                        renderedSize,
-                        run.Bold == true ? 700 : run.Bold == false ? 400 : FontWeight,
-                        TextRotation,
-                        OxyPlot.HorizontalAlignment.Left,
-                        OxyPlot.VerticalAlignment.Top);
+                    var fontFamily = run.FontName ?? Font;
+                    var fontWeight = run.Bold == true ? 700 : run.Bold == false ? 400 : FontWeight;
+                    if (rc is WpfChartRenderContext wpfContext)
+                    {
+                        wpfContext.DrawStyledText(
+                            runPoint,
+                            fragment.Text,
+                            oxyColor,
+                            fontFamily,
+                            renderedSize,
+                            fontWeight,
+                            TextRotation,
+                            OxyPlot.HorizontalAlignment.Left,
+                            OxyPlot.VerticalAlignment.Top,
+                            null,
+                            run.Italic == true);
+                    }
+                    else
+                    {
+                        rc.DrawText(
+                            runPoint,
+                            fragment.Text,
+                            oxyColor,
+                            fontFamily,
+                            renderedSize,
+                            fontWeight,
+                            TextRotation,
+                            OxyPlot.HorizontalAlignment.Left,
+                            OxyPlot.VerticalAlignment.Top);
+                    }
 
                     if (run.Underline == true)
                     {

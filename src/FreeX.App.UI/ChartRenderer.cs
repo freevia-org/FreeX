@@ -60,15 +60,15 @@ public static partial class ChartRenderer
     }
 
     /// <summary>
-    /// Exports the plot through OxyPlot's <see cref="PngExporter"/> on a short-lived STA worker thread.
-    /// <see cref="PngExporter"/> lays out and rasterizes a throw-away WPF <c>Canvas</c>; when it runs
+    /// Exports the plot through the rich-text-aware WPF PNG exporter on a short-lived STA worker thread.
+    /// The exporter lays out and rasterizes a throw-away WPF <c>Canvas</c>; when it runs
     /// re-entrantly inside the UI thread's own render pass (the grid draws charts from
     /// <c>OnRender</c>) the nested layout/render is a no-op and the export comes back blank, which
     /// used to push every grid chart onto the simplified direct fallback (no trendlines, error
     /// bars or bubbles). A thread with its own dispatcher is never inside a render pass. The returned
     /// bitmap is frozen, so it is safe to hand back to the caller's thread.
     /// </summary>
-    internal static BitmapSource ExportPlotModelBitmap(PlotModel model, PngExporter exporter)
+    internal static BitmapSource ExportPlotModelBitmap(PlotModel model, IExporter exporter)
     {
         BitmapSource? result = null;
         Exception? failure = null;
@@ -105,7 +105,7 @@ public static partial class ChartRenderer
         return result!;
     }
 
-    internal static PngExporter CreateExporter(ChartModel chart, double normalizedScale) =>
+    internal static WpfChartPngExporter CreateExporter(ChartModel chart, double normalizedScale) =>
         new()
         {
             Width = Math.Max(1, (int)Math.Ceiling(chart.Width * normalizedScale)),
