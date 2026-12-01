@@ -270,6 +270,7 @@ public static class WorkbookKeyboardShortcutCatalog
         C(KeyboardCommandShortcut.SelectAllPrecedents, WorkbookShortcutKey.OemOpenBrackets, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.SelectAllDependents, WorkbookShortcutKey.OemCloseBrackets, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.SelectRowDifferences, WorkbookShortcutKey.Oem5, FreeKeyModifiers.Control),
+        C(KeyboardCommandShortcut.SelectCellsWithComments, WorkbookShortcutKey.O, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.ClearSelectionAndEdit, WorkbookShortcutKey.Back),
         C(KeyboardCommandShortcut.ClearSelectionAndEdit, WorkbookShortcutKey.Back, FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.CloseWorkbook, WorkbookShortcutKey.F4, FreeKeyModifiers.Control),
