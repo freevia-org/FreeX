@@ -312,7 +312,7 @@ public sealed class ConditionalFormatRenderEvaluator
         return ordered;
     }
 
-    private static ConditionalFormatStylePlan ExtractStyle(
+    private ConditionalFormatStylePlan ExtractStyle(
         CellStyle style,
         out bool? decidedBold,
         out bool? decidedItalic,
@@ -329,9 +329,15 @@ public sealed class ConditionalFormatRenderEvaluator
         decidedUnderline = EffectiveToggle(style.DxfUnderline, style.Underline);
         decidedStrikethrough = EffectiveToggle(style.DxfStrikethrough, style.Strikethrough);
 
+        var fontColor = style.DxfFontColor.HasValue ||
+            style.FontThemeColor is not null ||
+            style.FontColor != CellColor.Black
+                ? style.ResolveFontColor(_workbook.Theme)
+                : (CellColor?)null;
+
         return new(
             style.FillColor,
-            style.FontColor != CellColor.Black ? style.FontColor : null,
+            fontColor,
             decidedBold,
             decidedItalic,
             decidedUnderline,
