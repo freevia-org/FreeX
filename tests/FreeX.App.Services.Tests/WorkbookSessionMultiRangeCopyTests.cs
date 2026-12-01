@@ -7,7 +7,7 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionMultiRangeCopyTests
 {
     [Fact]
-    public void TryCopySelectedRangeText_SameRowAreas_ProducesSideBySideBlock()
+    public void TryCopySelectedRangeText_SameRowAreas_PreservesBoundingRangeGap()
     {
         var (session, sheet) = CreateSeededSession();
         // A1:A2 and C1:C2 — same rows, gap at column B.
@@ -18,11 +18,13 @@ public sealed class WorkbookSessionMultiRangeCopyTests
         var result = session.TryCopySelectedRangeText();
 
         result.Success.Should().BeTrue();
-        result.Text.Should().Be("a1\tc1\r\na2\tc2");
+        result.Text.Should().Be("a1\tb1\tc1\r\na2\t\tc2");
+        result.Range.Should().Be(new GridRange(Cell(sheet, 1, 1), Cell(sheet, 2, 3)));
+        result.Viewport.Should().NotBeNull();
     }
 
     [Fact]
-    public void TryCopySelectedRangeText_SameColumnAreas_ProducesStackedBlock()
+    public void TryCopySelectedRangeText_SameColumnAreas_PreservesBoundingRangeGap()
     {
         var (session, sheet) = CreateSeededSession();
         // A1:B1 and A3:B3 — same columns, gap at row 2.
@@ -33,7 +35,9 @@ public sealed class WorkbookSessionMultiRangeCopyTests
         var result = session.TryCopySelectedRangeText();
 
         result.Success.Should().BeTrue();
-        result.Text.Should().Be("a1\tb1\r\na3\tb3");
+        result.Text.Should().Be("a1\tb1\r\n\t\r\na3\tb3");
+        result.Range.Should().Be(new GridRange(Cell(sheet, 1, 1), Cell(sheet, 3, 2)));
+        result.Viewport.Should().NotBeNull();
     }
 
     [Fact]

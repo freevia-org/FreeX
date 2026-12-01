@@ -73,8 +73,9 @@ public static class ClipboardRichContentSnapshot
         ArgumentNullException.ThrowIfNull(source);
 
         var snapshot = new Sheet(source.Id, source.Name);
-        bool InCopiedArea(CellAddress address) =>
-            range.Contains(address) || (areas is not null && areas.Any(area => area.Contains(address)));
+        bool InCopiedArea(CellAddress address) => areas is { Count: > 1 }
+            ? areas.Any(area => area.Contains(address))
+            : range.Contains(address);
 
         foreach (var (address, runs) in source.RichTextRuns)
         {

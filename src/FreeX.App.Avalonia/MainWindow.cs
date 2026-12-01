@@ -497,6 +497,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // (main grid key handler), and on committing an ordinary cell edit (CommitFormulaBox /
     // CommitEditAcrossSelection), mirroring the WPF host's ClearClipboardVisualState call sites.
     private GridRange? _clipboardMarqueeRange;
+    private IReadOnlyList<GridRange>? _clipboardMarqueeRanges;
     private bool _clipboardMarqueeIsCut;
     private bool _activeSelectionHasTopEdge;
     private bool _activeSelectionHasLeftEdge;
@@ -10910,50 +10911,52 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         int headerOffset,
         double zoomFactor)
     {
-        if (_clipboardMarqueeRange is not { } range)
+        if (_clipboardMarqueeRange is not { } primaryRange)
             return;
 
-        // The marquee only belongs on the sheet the range was copied/cut from -- Excel hides the
-        // marching ants while any other sheet is active. _clipboardMarqueeRange is not cleared on
-        // a sheet switch, so without this check a same-numbered range (e.g. A1:B2) on an unrelated
-        // sheet would draw a marquee for cells that were never copied there (matching the WPF
-        // host's identical ActiveSheetId guard in RenderMarchingAnts).
-        if (range.Start.Sheet != _session.ActiveSheet.Id || range.End.Sheet != _session.ActiveSheet.Id)
-            return;
-
-        if (!TryResolveVisibleSelectionGridSpan(
-                range,
-                rowMetrics,
-                colMetrics,
-                out var rowIndex,
-                out var rowSpan,
-                out var colIndex,
-                out var colSpan,
-                out _,
-                out _,
-                out _,
-                out _))
+        IReadOnlyList<GridRange> ranges = _clipboardMarqueeRanges is { Count: > 1 } copiedRanges
+            ? copiedRanges
+            : [primaryRange];
+        foreach (var range in ranges)
         {
-            return;
+            // Excel hides clipboard outlines on any sheet other than the copied source sheet.
+            if (range.Start.Sheet != _session.ActiveSheet.Id || range.End.Sheet != _session.ActiveSheet.Id)
+                continue;
+
+            if (!TryResolveVisibleSelectionGridSpan(
+                    range,
+                    rowMetrics,
+                    colMetrics,
+                    out var rowIndex,
+                    out var rowSpan,
+                    out var colIndex,
+                    out var colSpan,
+                    out _,
+                    out _,
+                    out _,
+                    out _))
+            {
+                continue;
+            }
+
+            var thickness = Math.Max(1.5, 1.5 * zoomFactor);
+            var marquee = new AvaloniaRectangle
+            {
+                Stroke = ClipboardMarqueeBrush,
+                StrokeThickness = thickness,
+                StrokeDashArray = new AvaloniaList<double>([4, 3]),
+                IsHitTestVisible = false,
+                ClipToBounds = false,
+                ZIndex = 90,
+            };
+            AutomationProperties.SetAutomationId(marquee,
+                _clipboardMarqueeIsCut ? "WorksheetClipboardCutMarquee" : "WorksheetClipboardCopyMarquee");
+            AvaloniaGrid.SetRow(marquee, rowIndex + headerOffset);
+            AvaloniaGrid.SetRowSpan(marquee, rowSpan);
+            AvaloniaGrid.SetColumn(marquee, colIndex + headerOffset);
+            AvaloniaGrid.SetColumnSpan(marquee, colSpan);
+            grid.Children.Add(marquee);
         }
-
-        var thickness = Math.Max(1.5, 1.5 * zoomFactor);
-        var marquee = new AvaloniaRectangle
-        {
-            Stroke = ClipboardMarqueeBrush,
-            StrokeThickness = thickness,
-            StrokeDashArray = new AvaloniaList<double>([4, 3]),
-            IsHitTestVisible = false,
-            ClipToBounds = false,
-            ZIndex = 90,
-        };
-        AutomationProperties.SetAutomationId(marquee,
-            _clipboardMarqueeIsCut ? "WorksheetClipboardCutMarquee" : "WorksheetClipboardCopyMarquee");
-        AvaloniaGrid.SetRow(marquee, rowIndex + headerOffset);
-        AvaloniaGrid.SetRowSpan(marquee, rowSpan);
-        AvaloniaGrid.SetColumn(marquee, colIndex + headerOffset);
-        AvaloniaGrid.SetColumnSpan(marquee, colSpan);
-        grid.Children.Add(marquee);
     }
 
     /// <summary>
@@ -26678,31 +26681,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        // Place plain text AND an HTML table fragment on the OS clipboard together, matching real
-        // Excel and the WPF host's M7 CF_HTML export: destinations that understand HTML (LibreOffice
-        // Writer/Calc, browsers, Word/Outlook) pick up bold/fill/merges/number-format display styling
-        // instead of only flattened TSV text. Only single-range selections build the HTML fragment
-        // (mirroring TryCopySelectedRangeText's own single-range Viewport/SelectedRange usage) —
-        // multi-area selections keep the existing plain-text-only behavior.
-        PlatformClipboardContent clipboardContent;
-        if (_session.SelectedRanges.Count > 1)
-        {
-            clipboardContent = new PlatformClipboardContent(Text: copiedText);
-        }
-        else
-        {
-            // R14-clipboard-formats-deep-1: _session.Viewport only materializes the on-screen scroll
-            // position and truncates any part of the selection scrolled out of view. Prefer the
-            // full-range viewport TryCopySelectedRangeText() built for the same range (falling back to
-            // the on-screen one only if a result somehow carries none) so the CF_HTML fragment always
-            // reflects the complete selection, matching the plain-text payload it is paired with.
-            clipboardContent = BuildClipboardTextAndHtmlContent(
-                copiedText,
-                copyResult.Viewport ?? _session.Viewport,
-                _session.ActiveSheet,
-                _session.SelectedRange,
-                _session.Workbook.Theme);
-        }
+        // Multi-area copy serializes its bounding rectangle so external paste keeps the same blank
+        // gaps as WPF/Excel. Use that exact range and full-range viewport for HTML/CSV as well.
+        // R14-clipboard-formats-deep-1: the on-screen viewport may truncate a scrolled selection.
+        var clipboardContent = BuildClipboardTextAndHtmlContent(
+            copiedText,
+            copyResult.Viewport ?? _session.Viewport,
+            _session.ActiveSheet,
+            copyResult.Range ?? _session.SelectedRange,
+            _session.Workbook.Theme);
 
         // Match WPF and Excel's normal range-copy contract: image-only destinations must receive
         // a picture flavor alongside Text/HTML/CSV. Shared Presentation owns the bounded grid plan;
@@ -26725,7 +26712,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!write.IsSuccess)
             throw new InvalidOperationException(write.ErrorMessage);
 
-        SetClipboardMarquee(_session.SelectedRange, isCut: false);
+        SetClipboardMarquee(_session.SelectedRange, isCut: false, ranges: _session.SelectedRanges);
         RefreshShell(UiText.Format("MainLoc_CopiedX", rangeReference));
     }
 
@@ -26753,9 +26740,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// SheetGrid.ClipboardRange/ClipboardIsCut dependency properties are the single source of truth
     /// there.
     /// </summary>
-    private void SetClipboardMarquee(GridRange? range, bool isCut)
+    private void SetClipboardMarquee(
+        GridRange? range,
+        bool isCut,
+        IReadOnlyList<GridRange>? ranges = null)
     {
         _clipboardMarqueeRange = range;
+        _clipboardMarqueeRanges = ranges is { Count: > 1 } ? ranges.ToArray() : null;
         _clipboardMarqueeIsCut = isCut;
     }
 

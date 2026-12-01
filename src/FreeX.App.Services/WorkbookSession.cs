@@ -3959,12 +3959,14 @@ public sealed partial class WorkbookSession : IDisposable
                 return WorkbookClipboardTextResult.Failed(
                     ClipboardFeedbackPlanner.MultiRangeSelectionUnsupported(isCut: false).FallbackText);
 
-            var blockText = SerializeMultiRangeCopy(layout);
-            // The combined block is copied as concatenated values through the text path; clear any
-            // FreeX-owned single-range clipboard so paste does not reuse a stale payload whose
-            // formula/format rebasing would not match the gap-collapsed block.
-            _workbookClipboardSession.Clear();
-            return WorkbookClipboardTextResult.Succeeded(blockText);
+            var multiAreaRange = GetMultiRangeBoundingRange(layout.OrderedAreas);
+            var multiAreaViewport = BuildFullRangeViewportForClipboard(multiAreaRange);
+            var multiAreaText = ClipboardSerializer.Serialize(multiAreaViewport, multiAreaRange);
+            var multiAreaSnapshot = _workbookClipboardSession.Capture(
+                CaptureInternalClipboard(multiAreaRange, multiAreaText, isCut: false, multiAreaViewport, layout.OrderedAreas),
+                owner: this);
+            return WorkbookClipboardTextResult.Succeeded(
+                multiAreaText, multiAreaViewport, multiAreaSnapshot.Marker, multiAreaRange);
         }
 
         // R14-clipboard-formats-deep-1: Viewport only materializes the on-screen scroll position
@@ -3998,7 +4000,7 @@ public sealed partial class WorkbookSession : IDisposable
         var snapshot = _workbookClipboardSession.Capture(
             CaptureInternalClipboard(copyRange, text, isCut: false, fullRangeViewport),
             owner: this);
-        return WorkbookClipboardTextResult.Succeeded(text, fullRangeViewport, snapshot.Marker);
+        return WorkbookClipboardTextResult.Succeeded(text, fullRangeViewport, snapshot.Marker, copyRange);
     }
 
     public string CutSelectedRangeText()
@@ -4035,7 +4037,7 @@ public sealed partial class WorkbookSession : IDisposable
         var snapshot = _workbookClipboardSession.Capture(
             CaptureInternalClipboard(copyRange, text, isCut: true, fullRangeViewport),
             owner: this);
-        return WorkbookClipboardTextResult.Succeeded(text, fullRangeViewport, snapshot.Marker);
+        return WorkbookClipboardTextResult.Succeeded(text, fullRangeViewport, snapshot.Marker, copyRange);
     }
 
     /// <summary>
@@ -7818,113 +7820,54 @@ public sealed partial class WorkbookSession : IDisposable
         return result;
     }
 
-    private string SerializeMultiRangeCopy(MultiRangeCopyLayout layout)
+    private static GridRange GetMultiRangeBoundingRange(IReadOnlyList<GridRange> areas)
     {
-        var lookup = new Dictionary<(uint Row, uint Col), DisplayCell>(Viewport.Cells.Count);
-        foreach (var cell in Viewport.Cells)
-            lookup[(cell.Row, cell.Col)] = cell;
-
-        var areas = layout.OrderedAreas;
-        var sheet = areas[0].Start.Sheet;
-
-        uint blockRows;
-        uint blockColumns;
-        if (layout.Orientation == MultiRangeCopyOrientation.SideBySideColumns)
+        var first = areas[0];
+        var minRow = first.Start.Row;
+        var minColumn = first.Start.Col;
+        var maxRow = first.End.Row;
+        var maxColumn = first.End.Col;
+        for (var index = 1; index < areas.Count; index++)
         {
-            blockRows = areas[0].End.Row - areas[0].Start.Row + 1;
-            blockColumns = 0;
-            foreach (var area in areas)
-                blockColumns += area.End.Col - area.Start.Col + 1;
-        }
-        else
-        {
-            blockColumns = areas[0].End.Col - areas[0].Start.Col + 1;
-            blockRows = 0;
-            foreach (var area in areas)
-                blockRows += area.End.Row - area.Start.Row + 1;
+            var area = areas[index];
+            minRow = Math.Min(minRow, area.Start.Row);
+            minColumn = Math.Min(minColumn, area.Start.Col);
+            maxRow = Math.Max(maxRow, area.End.Row);
+            maxColumn = Math.Max(maxColumn, area.End.Col);
         }
 
-        var blockCells = new List<DisplayCell>(checked((int)((long)blockRows * blockColumns)));
-        for (uint blockRow = 0; blockRow < blockRows; blockRow++)
-        {
-            for (uint blockColumn = 0; blockColumn < blockColumns; blockColumn++)
-            {
-                var (sourceRow, sourceColumn) = MapBlockToSource(layout, blockRow, blockColumn);
-                if (lookup.TryGetValue((sourceRow, sourceColumn), out var displayCell))
-                    blockCells.Add(displayCell with { Row = blockRow, Col = blockColumn });
-                else
-                    blockCells.Add(new DisplayCell(blockRow, blockColumn, null, string.Empty, null, default, null));
-            }
-        }
-
-        var blockViewport = Viewport with { Cells = blockCells };
-        var blockRange = new GridRange(
-            new CellAddress(sheet, 0, 0),
-            new CellAddress(sheet, blockRows - 1, blockColumns - 1));
-        return ClipboardSerializer.Serialize(blockViewport, blockRange);
+        return new GridRange(
+            new CellAddress(first.Start.Sheet, minRow, minColumn),
+            new CellAddress(first.Start.Sheet, maxRow, maxColumn));
     }
 
-    private static (uint Row, uint Col) MapBlockToSource(
-        MultiRangeCopyLayout layout,
-        uint blockRow,
-        uint blockColumn)
-    {
-        var areas = layout.OrderedAreas;
-        if (layout.Orientation == MultiRangeCopyOrientation.SideBySideColumns)
-        {
-            var sourceRow = areas[0].Start.Row + blockRow;
-            uint cursor = 0;
-            foreach (var area in areas)
-            {
-                var width = area.End.Col - area.Start.Col + 1;
-                if (blockColumn < cursor + width)
-                    return (sourceRow, area.Start.Col + (blockColumn - cursor));
-                cursor += width;
-            }
-
-            return (sourceRow, areas[^1].End.Col);
-        }
-
-        var sourceColumn = areas[0].Start.Col + blockColumn;
-        uint rowCursor = 0;
-        foreach (var area in areas)
-        {
-            var height = area.End.Row - area.Start.Row + 1;
-            if (blockRow < rowCursor + height)
-                return (area.Start.Row + (blockRow - rowCursor), sourceColumn);
-            rowCursor += height;
-        }
-
-        return (areas[^1].End.Row, sourceColumn);
-    }
-
-    private WorkbookClipboardSnapshot CaptureInternalClipboard(GridRange range, string text, bool isCut, ViewportModel viewport)
+    private WorkbookClipboardSnapshot CaptureInternalClipboard(
+        GridRange range,
+        string text,
+        bool isCut,
+        ViewportModel viewport,
+        IReadOnlyList<GridRange>? sourceAreas = null)
     {
         var sheet = Workbook.GetSheet(range.Start.Sheet);
         var cells = new List<(CellAddress Source, Cell Cell)>();
         var pictureCells = CapturePictureCells(range, sheet, viewport);
-        for (var r = range.Start.Row; r <= range.End.Row; r++)
+        IReadOnlyList<GridRange> areas = sourceAreas is { Count: > 1 } ? sourceAreas : [range];
+        foreach (var area in areas)
         {
-            // Matches the WPF host's MainWindow.ClipboardCommands.ExecuteCopy: real Excel implicitly
-            // restricts copying a FILTERED range to its VISIBLE rows only -- rows hidden by AutoFilter
-            // are never reproduced at the paste destination -- but never applies this restriction to a
-            // plain manually-hidden or group-collapsed row (those DO get copied). Sheet's own
-            // IsRowFilterHidden (as opposed to the broader IsRowEffectivelyHidden, which folds every
-            // hiding mechanism together) exists precisely to preserve that distinction. Skipping the
-            // row here leaves its addresses absent from `cells`, exactly like the "gap" cells between
-            // disjoint multi-area copies elsewhere -- PasteCommandFactory's internal-paste path already
-            // never writes to a destination cell whose source address is missing from this list.
-            // Without this guard, same-instance copy/paste (and Cut, which shares this method) silently
-            // resurrected filtered-out rows into the paste destination, misaligning every later row --
-            // the WPF host already guards this; only the Avalonia path was missing it.
-            if (sheet is not null && sheet.IsRowFilterHidden(r))
-                continue;
-
-            for (var c = range.Start.Col; c <= range.End.Col; c++)
+            for (var r = area.Start.Row; r <= area.End.Row; r++)
             {
-                var address = new CellAddress(range.Start.Sheet, r, c);
-                var cell = sheet?.GetCell(address)?.Clone() ?? Cell.FromValue(BlankValue.Instance);
-                cells.Add((address, cell));
+                // Excel copies only visible rows from a filtered range, but preserves ordinary hidden
+                // and outline-collapsed rows. Missing source addresses also preserve the gaps between
+                // the copied areas when PasteCommandFactory rebases cells against SourceRange.
+                if (sheet is not null && sheet.IsRowFilterHidden(r))
+                    continue;
+
+                for (var c = area.Start.Col; c <= area.End.Col; c++)
+                {
+                    var address = new CellAddress(range.Start.Sheet, r, c);
+                    var cell = sheet?.GetCell(address)?.Clone() ?? Cell.FromValue(BlankValue.Instance);
+                    cells.Add((address, cell));
+                }
             }
         }
 
@@ -7934,7 +7877,8 @@ public sealed partial class WorkbookSession : IDisposable
             pictureCells,
             text,
             isCut,
-            SourceSheet: sheet is null ? null : ClipboardRichContentSnapshot.Capture(sheet, range),
+            SourceAreas: sourceAreas is { Count: > 1 } ? sourceAreas : null,
+            SourceSheet: sheet is null ? null : ClipboardRichContentSnapshot.Capture(sheet, range, sourceAreas),
             SourceWorkbook: Workbook);
     }
 
@@ -8615,7 +8559,8 @@ public sealed record WorkbookClipboardTextResult(
     string? Text,
     string? ErrorMessage,
     ViewportModel? Viewport = null,
-    string? ClipboardMarker = null)
+    string? ClipboardMarker = null,
+    GridRange? Range = null)
 {
     /// <summary>
     /// Succeeds with the full-range viewport (see <c>WorkbookSession.BuildFullRangeViewportForClipboard</c>)
@@ -8627,8 +8572,9 @@ public sealed record WorkbookClipboardTextResult(
     public static WorkbookClipboardTextResult Succeeded(
         string text,
         ViewportModel viewport,
-        string? clipboardMarker = null) =>
-        new(true, text, null, viewport, clipboardMarker);
+        string? clipboardMarker = null,
+        GridRange? range = null) =>
+        new(true, text, null, viewport, clipboardMarker, range);
 
     public static WorkbookClipboardTextResult Succeeded(string text) =>
         new(true, text, null);

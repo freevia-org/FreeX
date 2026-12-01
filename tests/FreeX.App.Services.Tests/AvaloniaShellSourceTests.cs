@@ -1988,13 +1988,10 @@ public sealed class AvaloniaShellSourceTests
         // P47 — parity with real Excel and the WPF host's M7 CF_HTML export), via a DataTransfer
         // instead of the plain SetTextAsync used by Cut (which does not need HTML — Excel's own
         // Cut clipboard payload is plain-text-only in practice for this shell's parity target).
-        source.Should().Contain("PlatformClipboardContent clipboardContent;");
-        // R14-clipboard-formats-deep-1: the on-screen _session.Viewport truncates any part of the
-        // selection scrolled out of view, so the CF_HTML fragment must be built from the full-range
-        // viewport TryCopySelectedRangeText() already constructed for the same range (falling back to
-        // the on-screen Viewport only if a result somehow carries none), mirroring the WPF host's P41
-        // fix (MainWindow.BuildFullRangeViewportForClipboard).
-        source.Should().Contain("BuildClipboardTextAndHtmlContent(");
+        // The text and rich formats share the exact copied range. Multi-area copy uses its bounding
+        // rectangle so the external payload preserves blank gaps, matching the WPF host.
+        source.Should().Contain("var clipboardContent = BuildClipboardTextAndHtmlContent(");
+        source.Should().Contain("copyResult.Range ?? _session.SelectedRange");
         source.Should().Contain("await _platformClipboard.WriteAsync(clipboardContent)");
         source.Should().Contain("await _platformClipboard.ReadTextAsync()");
         source.Should().Contain("_session.ShouldPreferExternalClipboardImage(text)");
