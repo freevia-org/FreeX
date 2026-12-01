@@ -46,6 +46,10 @@ public partial class DataValidationDialog : Window
     {
         _requestRangeSelection = requestRangeSelection;
         InitializeComponent();
+        PromptTitleBox.MaxLength = DataValidationDialogPlanner.PromptTitleMaxLength;
+        PromptMessageBox.MaxLength = DataValidationDialogPlanner.PromptMessageMaxLength;
+        ErrorTitleBox.MaxLength = DataValidationDialogPlanner.ErrorTitleMaxLength;
+        ErrorMessageBox.MaxLength = DataValidationDialogPlanner.ErrorMessageMaxLength;
         TypeCombo.ItemsSource = DataValidationDialogPlanner.CreateTypeChoices(UiText.Get)
             .Select(choice => new ComboBoxItem
             {

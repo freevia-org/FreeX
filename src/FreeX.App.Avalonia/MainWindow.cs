@@ -25780,6 +25780,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var promptTitleBox = new TextBox
         {
             MinWidth = 240,
+            MaxLength = DataValidationDialogPlanner.PromptTitleMaxLength,
         };
         AutomationProperties.SetName(
             promptTitleBox,
@@ -25790,6 +25791,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var promptMessageBox = new TextBox
         {
             AcceptsReturn = true,
+            MaxLength = DataValidationDialogPlanner.PromptMessageMaxLength,
             MinHeight = 54,
             MinWidth = 240,
             TextWrapping = TextWrapping.Wrap,
@@ -25825,6 +25827,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var errorTitleBox = new TextBox
         {
             MinWidth = 240,
+            MaxLength = DataValidationDialogPlanner.ErrorTitleMaxLength,
         };
         AutomationProperties.SetName(
             errorTitleBox,
@@ -25835,6 +25838,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var errorMessageBox = new TextBox
         {
             AcceptsReturn = true,
+            MaxLength = DataValidationDialogPlanner.ErrorMessageMaxLength,
             MinHeight = 54,
             MinWidth = 240,
             TextWrapping = TextWrapping.Wrap,

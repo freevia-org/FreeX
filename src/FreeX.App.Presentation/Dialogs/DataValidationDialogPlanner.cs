@@ -83,6 +83,11 @@ public sealed record DataValidationRuleEditorInput
 
 public static class DataValidationDialogPlanner
 {
+    public const int PromptTitleMaxLength = 32;
+    public const int PromptMessageMaxLength = 255;
+    public const int ErrorTitleMaxLength = 32;
+    public const int ErrorMessageMaxLength = 225;
+
     private static readonly (DvType Type, string ResourceKey)[] TypeChoiceDescriptors =
     [
         (DvType.Any, "DataValidation_AnyValue"),
