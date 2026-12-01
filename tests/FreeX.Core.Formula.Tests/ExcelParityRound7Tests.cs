@@ -155,7 +155,7 @@ public class ExcelParityRound7Tests
     [InlineData("=EDATE(0,0)", 0)]
     [InlineData("=EOMONTH(0,0)", 31)]
     [InlineData("=EOMONTH(2958465,0)", 2958465)]
-    [InlineData("=WORKDAY(DATE(2020,1,1),-10.9)", 43816)]
+    [InlineData("=WORKDAY(DATE(2020,1,1),-10.9)", 43817)]
     [InlineData("=WORKDAY.INTL(DATE(2020,1,4),0,\"1111111\")", 43834)]
     [InlineData("=NETWORKDAYS.INTL(DATE(2020,1,1),DATE(2020,1,31),\"1111111\")", 0)]
     [InlineData("=DAYS360(59,61)", 3)]

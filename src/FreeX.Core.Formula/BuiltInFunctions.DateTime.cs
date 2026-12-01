@@ -793,8 +793,9 @@ public static partial class BuiltInFunctions
     {
         double rawDays = ToNumber(daysValue);
         if (!double.IsFinite(rawDays)) return ErrorValue.Num;
-        if (rawDays < int.MinValue + 1 || rawDays > int.MaxValue) return ErrorValue.Num;
-        return WorkdayScalar(startDate, (int)Math.Floor(rawDays), holidays, uses1904DateSystem);
+        double truncatedDays = Math.Truncate(rawDays);
+        if (truncatedDays < int.MinValue || truncatedDays > int.MaxValue) return ErrorValue.Num;
+        return WorkdayScalar(startDate, (int)truncatedDays, holidays, uses1904DateSystem);
     }
 
     private static ScalarValue WorkdayScalar(ScalarValue startDate, int days, HashSet<double> holidays, bool uses1904DateSystem)
