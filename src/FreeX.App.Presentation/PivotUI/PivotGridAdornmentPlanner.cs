@@ -37,24 +37,21 @@ public readonly record struct PivotRowLabelAdornment(
 /// <summary>
 /// Portable, in-memory expand/collapse state for pivot row/column field items -- R92-app-pivot-drilldown-5-1.
 /// Collapse applies at the (pivot table, source field, item value) level, matching Excel/OOXML's own
-/// item "e" (expanded) attribute semantics: collapsing an item value (e.g. "East") hides every
+/// item "d" (expanded) attribute semantics: collapsing an item value (e.g. "East") hides every
 /// occurrence of that value's descendant rows across the whole field, not just one specific parent
 /// occurrence. A shell host owns one instance per open workbook/session and passes it to
 /// <see cref="PivotGridAdornmentPlanner.BuildRowLabelAdornments"/> so the drawn +/- glyph
 /// (<see cref="PivotRowLabelAdornment.IsExpanded"/>) reflects the user's actual collapse choice
 /// instead of always claiming "expanded".
 ///
-/// SCOPE (R92-app-pivot-drilldown-5-1 is a partial fix -- see round notes): this state is
-/// session-only. It is not yet:
+/// SCOPE (R92-app-pivot-drilldown-5-1 is a partial fix -- see round notes): this helper remains
+/// session-only and is not yet synchronized with <see cref="PivotFieldModel.ItemStates"/>. It is not yet:
 /// <list type="bullet">
-/// <item>parsed from an opened .xlsx's <c>&lt;item e="0"/&gt;</c> attribute (<c>XlsxPivotTableReader</c>),</item>
-/// <item>written back out on save (<c>XlsxPivotTableWriter</c>), or</item>
 /// <item>wired to a click handler (<c>GridView.Input.cs</c>/<c>GridView.HitTesting.cs</c> have no hit-test
 /// for <see cref="PivotRowLabelAdornment.ShowExpandCollapseButton"/> yet).</item>
 /// </list>
-/// Nor does collapsing an item hide its descendant rows at pivot-refresh time (<c>PivotTableRefreshService</c>) --
-/// this state only changes what the adornment glyph/planner reports, matching this fix's scope: the
-/// adornment/state model in the portable planner, not the full round-trip or interactive drill-down.
+/// Collapsing an item also does not yet hide its descendant rows at pivot-refresh time
+/// (<c>PivotTableRefreshService</c>); this helper still changes only the glyph/planner state.
 /// </summary>
 public sealed class PivotCollapseState
 {

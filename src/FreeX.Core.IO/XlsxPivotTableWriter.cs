@@ -659,6 +659,11 @@ internal static partial class XlsxPivotTableWriter
         int fieldIndex,
         XNamespace workbookNs)
     {
+        var itemStatesByIndex = metadataField?.ItemStates?
+            .Where(state => state.ItemIndex >= 0)
+            .GroupBy(state => state.ItemIndex)
+            .ToDictionary(group => group.Key, group => group.Last());
+
         if (metadataField?.SelectedItems is { } selectedItems &&
             pivotCache is not null &&
             fieldIndex >= 0 &&
@@ -666,18 +671,50 @@ internal static partial class XlsxPivotTableWriter
             pivotCache.Fields[fieldIndex].SharedItems is { Count: > 0 } sharedItems)
         {
             var selectedSet = new HashSet<string>(selectedItems, StringComparer.Ordinal);
-            var items = new List<XElement>(sharedItems.Count + 1);
-            for (var rawIndex = 0; rawIndex < sharedItems.Count; rawIndex++)
+            var itemCount = Math.Max(sharedItems.Count, itemStatesByIndex?.Keys.Max() + 1 ?? 0);
+            var items = new List<XElement>(itemCount + 1);
+            for (var rawIndex = 0; rawIndex < itemCount; rawIndex++)
             {
-                var isHidden = !selectedSet.Contains(sharedItems[rawIndex]);
+                PivotFieldItemState? itemState = null;
+                if (itemStatesByIndex is not null)
+                    itemStatesByIndex.TryGetValue(rawIndex, out itemState);
+                var isHidden = rawIndex < sharedItems.Count && !selectedSet.Contains(sharedItems[rawIndex]);
                 items.Add(new XElement(
                     workbookNs + "item",
                     new XAttribute("x", rawIndex.ToString(CultureInfo.InvariantCulture)),
-                    isHidden ? new XAttribute("hidden", "1") : null));
+                    isHidden ? new XAttribute("hidden", "1") : null,
+                    ToOptionalBoolAttribute("d", itemState?.Expanded),
+                    ToOptionalBoolAttribute("sd", itemState?.HideDetails)));
             }
 
             items.Add(new XElement(workbookNs + "item", new XAttribute("t", "default")));
 
+            return new XElement(
+                workbookNs + "items",
+                new XAttribute("count", items.Count.ToString(CultureInfo.InvariantCulture)),
+                items);
+        }
+
+        if (itemStatesByIndex is { Count: > 0 })
+        {
+            var sharedItemCount = pivotCache is not null &&
+                                  fieldIndex >= 0 &&
+                                  fieldIndex < pivotCache.Fields.Count
+                ? pivotCache.Fields[fieldIndex].SharedItems?.Count ?? 0
+                : 0;
+            var itemCount = Math.Max(sharedItemCount, itemStatesByIndex.Keys.Max() + 1);
+            var items = new List<XElement>(itemCount + 1);
+            for (var itemIndex = 0; itemIndex < itemCount; itemIndex++)
+            {
+                itemStatesByIndex.TryGetValue(itemIndex, out var itemState);
+                items.Add(new XElement(
+                    workbookNs + "item",
+                    new XAttribute("x", itemIndex.ToString(CultureInfo.InvariantCulture)),
+                    ToOptionalBoolAttribute("d", itemState?.Expanded),
+                    ToOptionalBoolAttribute("sd", itemState?.HideDetails)));
+            }
+
+            items.Add(new XElement(workbookNs + "item", new XAttribute("t", "default")));
             return new XElement(
                 workbookNs + "items",
                 new XAttribute("count", items.Count.ToString(CultureInfo.InvariantCulture)),

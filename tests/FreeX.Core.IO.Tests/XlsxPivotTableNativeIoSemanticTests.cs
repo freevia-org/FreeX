@@ -176,6 +176,148 @@ public sealed class XlsxPivotTableNativeIoSemanticTests
         rowField.GroupInterval.Should().Be(1);
     }
 
+    [Fact]
+    public void LoadSave_PivotFieldItemExpansionFlags_RoundTripIndependently()
+    {
+        using var package = CreatePivotWorkbookPackage(PivotCacheSourceType.WorksheetRange);
+        XlsxPackageTestHelper.PatchPackageXml(package, "xl/pivotTables/pivotTable1.xml", document =>
+        {
+            var pivotField = document.Root!
+                .Element(WorkbookNs + "pivotFields")!
+                .Elements(WorkbookNs + "pivotField")
+                .First();
+            var items = pivotField.Element(WorkbookNs + "items")!;
+            items.RemoveNodes();
+            items.SetAttributeValue("count", "4");
+            items.Add(
+                new XElement(WorkbookNs + "item", new XAttribute("x", "0"), new XAttribute("d", "0"), new XAttribute("sd", "1")),
+                new XElement(WorkbookNs + "item", new XAttribute("x", "1"), new XAttribute("d", "1"), new XAttribute("sd", "0")),
+                new XElement(WorkbookNs + "item", new XAttribute("x", "2")),
+                new XElement(WorkbookNs + "item", new XAttribute("t", "default")));
+        });
+
+        var adapter = new XlsxFileAdapter();
+        var loaded = adapter.Load(package);
+        var pivot = loaded.GetSheetAt(0).PivotTables.Single();
+        var field = pivot.PageFields.Single();
+        field.ItemStates.Should().BeEquivalentTo(
+            new PivotFieldItemState[]
+            {
+                new(0, false, true),
+                new(1, true, false)
+            },
+            options => options.WithStrictOrdering());
+
+        // Change just the second item's two independent flags, retaining the explicit absence on item 2.
+        pivot.PageFields[0] = field with
+        {
+            ItemStates =
+            [
+                new PivotFieldItemState(0, false, true),
+                new PivotFieldItemState(1, false, true),
+                new PivotFieldItemState(2)
+            ]
+        };
+        using var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+
+        var itemsAfterSave = ReadPivotItems(saved, 0);
+        itemsAfterSave[0].Attribute("d")!.Value.Should().Be("0");
+        itemsAfterSave[0].Attribute("sd")!.Value.Should().Be("1");
+        itemsAfterSave[1].Attribute("d")!.Value.Should().Be("0");
+        itemsAfterSave[1].Attribute("sd")!.Value.Should().Be("1");
+        itemsAfterSave[2].Attribute("d").Should().BeNull();
+        itemsAfterSave[2].Attribute("sd").Should().BeNull();
+
+        saved.Position = 0;
+        var reloaded = adapter.Load(saved).GetSheetAt(0).PivotTables.Single().PageFields.Single();
+        reloaded.ItemStates.Should().BeEquivalentTo(
+            new PivotFieldItemState[]
+            {
+                new(0, false, true),
+                new(1, false, true)
+            },
+            options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public void Save_NewPivotFieldItemExpansionFlags_WritesNativeItemAttributes()
+    {
+        var workbook = CreatePivotWorkbook(PivotCacheSourceType.WorksheetRange);
+        var pivot = workbook.GetSheetAt(0).PivotTables.Single();
+        pivot.PageFields[0] = pivot.PageFields[0] with
+        {
+            ItemStates =
+            [
+                new PivotFieldItemState(0, Expanded: false, HideDetails: true),
+                new PivotFieldItemState(1, Expanded: true, HideDetails: false)
+            ]
+        };
+
+        using var saved = XlsxPackageTestHelper.SaveWorkbook(workbook);
+        var items = ReadPivotItems(saved, 0);
+        items[0].Attribute("d")!.Value.Should().Be("0");
+        items[0].Attribute("sd")!.Value.Should().Be("1");
+        items[1].Attribute("d")!.Value.Should().Be("1");
+        items[1].Attribute("sd")!.Value.Should().Be("0");
+    }
+
+    [Fact]
+    public void Save_UnchangedPivotItemFlags_PreservesSourceXmlBytes()
+    {
+        using var package = CreatePivotWorkbookPackage(PivotCacheSourceType.WorksheetRange);
+        XlsxPackageTestHelper.PatchPackageXml(package, "xl/pivotTables/pivotTable1.xml", document =>
+        {
+            var items = document.Root!
+                .Element(WorkbookNs + "pivotFields")!
+                .Elements(WorkbookNs + "pivotField")
+                .First()
+                .Element(WorkbookNs + "items")!;
+            items.RemoveNodes();
+            items.SetAttributeValue("count", "4");
+            items.Add(
+                new XElement(WorkbookNs + "item", new XAttribute("x", "0"), new XAttribute("d", "true"), new XAttribute("sd", "false")),
+                new XElement(WorkbookNs + "item", new XAttribute("x", "1")),
+                new XElement(WorkbookNs + "item", new XAttribute("x", "2")),
+                new XElement(WorkbookNs + "item", new XAttribute("t", "default")));
+        });
+        var sourcePartBytes = ReadPivotEntryBytes(package);
+        package.Position = 0;
+
+        var adapter = new XlsxFileAdapter();
+        var loaded = adapter.Load(package);
+        var sheet = loaded.GetSheetAt(0);
+        sheet.SetCell(new CellAddress(sheet.Id, 20, 20), new NumberValue(1));
+        using var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+
+        ReadPivotEntryBytes(saved).Should().Equal(sourcePartBytes,
+            "an unrelated worksheet edit must not rewrite preserved item-flag markup when the model value is unchanged");
+    }
+
+    private static List<XElement> ReadPivotItems(MemoryStream package, int fieldIndex)
+    {
+        var document = XlsxPackageTestHelper.ReadPackageXml(package, "xl/pivotTables/pivotTable1.xml");
+        return document.Root!
+            .Element(WorkbookNs + "pivotFields")!
+            .Elements(WorkbookNs + "pivotField")
+            .ElementAt(fieldIndex)
+            .Element(WorkbookNs + "items")!
+            .Elements(WorkbookNs + "item")
+            .Where(item => XlsxXmlAttributeReader.ReadIntAttribute(item, "x") is not null)
+            .ToList();
+    }
+
+    private static byte[] ReadPivotEntryBytes(MemoryStream package)
+    {
+        package.Position = 0;
+        using var archive = new System.IO.Compression.ZipArchive(package, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true);
+        using var entry = archive.GetEntry("xl/pivotTables/pivotTable1.xml")!.Open();
+        using var buffer = new MemoryStream();
+        entry.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
     private static MemoryStream CreatePivotWorkbookPackage(PivotCacheSourceType sourceType) =>
         XlsxPackageTestHelper.SaveWorkbook(CreatePivotWorkbook(sourceType));
 
