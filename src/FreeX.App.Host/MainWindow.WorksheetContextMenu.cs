@@ -75,7 +75,8 @@ public partial class MainWindow
 
         var itemCommand = PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(_workbook, sheet, address);
         var fieldCommand = PivotGridAdornmentPlanner.BuildExpandEntireFieldCommandAtCell(_workbook, sheet, address);
-        if (itemCommand is null && fieldCommand is null)
+        var collapseFieldCommand = PivotGridAdornmentPlanner.BuildCollapseEntireFieldCommandAtCell(_workbook, sheet, address);
+        if (itemCommand is null && fieldCommand is null && collapseFieldCommand is null)
             return;
 
         var pivotMenu = menu.Items.OfType<MenuItem>().FirstOrDefault(item =>
@@ -90,6 +91,13 @@ public partial class MainWindow
             var expandFieldItem = new MenuItem { Header = UiText.Get("MainWindow_Content_ExpandEntireField") };
             expandFieldItem.Click += (_, _) => OnPivotRowLabelExpandEntireFieldRequested(address);
             pivotMenu.Items.Insert(insertionIndex++, expandFieldItem);
+        }
+
+        if (collapseFieldCommand is not null)
+        {
+            var collapseFieldItem = new MenuItem { Header = UiText.Get("MainWindow_Content_CollapseEntireField") };
+            collapseFieldItem.Click += (_, _) => OnPivotRowLabelCollapseEntireFieldRequested(address);
+            pivotMenu.Items.Insert(insertionIndex++, collapseFieldItem);
         }
 
         if (itemCommand is not null)

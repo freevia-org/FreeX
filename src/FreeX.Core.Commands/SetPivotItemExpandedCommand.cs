@@ -156,3 +156,83 @@ public sealed class ExpandPivotFieldCommand : IWorkbookCommand
         _applied = false;
     }
 }
+
+/// <summary>Collapses every known item in one PivotTable row field.</summary>
+public sealed class CollapsePivotFieldCommand : IWorkbookCommand
+{
+    private readonly SheetId _sheetId;
+    private readonly string _pivotTableName;
+    private readonly int _sourceFieldIndex;
+    private readonly IReadOnlyList<string> _itemValues;
+    private IReadOnlyList<string>? _previousCollapsedItems;
+    private int _rowFieldIndex = -1;
+    private bool _applied;
+
+    public CollapsePivotFieldCommand(
+        SheetId sheetId,
+        string pivotTableName,
+        int sourceFieldIndex,
+        IReadOnlyList<string> itemValues)
+    {
+        ArgumentNullException.ThrowIfNull(itemValues);
+        _sheetId = sheetId;
+        _pivotTableName = pivotTableName;
+        _sourceFieldIndex = sourceFieldIndex;
+        _itemValues = itemValues
+            .Where(static value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public string Label => "Collapse Pivot Field";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        var sheet = ctx.GetSheet(_sheetId);
+        if (CommandGuards.RejectIfProtectedWithoutPermission(
+                sheet, SheetProtectionPermission.UsePivotTableReports) is { } protectedOutcome)
+        {
+            return protectedOutcome;
+        }
+
+        if (!CommandGuards.TryFindPivotTable(sheet, _pivotTableName, out var pivotTable))
+            return CommandGuards.RejectPivotTableNotFound();
+
+        _rowFieldIndex = pivotTable.RowFields.FindIndex(field => field.SourceFieldIndex == _sourceFieldIndex);
+        if (_rowFieldIndex < 0)
+            return new CommandOutcome(false, "PivotTable row field was not found.");
+        if (_itemValues.Count == 0)
+            return new CommandOutcome(false, "PivotTable field items could not be enumerated.");
+
+        var field = pivotTable.RowFields[_rowFieldIndex];
+        var current = field.CollapsedItems ?? [];
+        if (_itemValues.All(value => current.Contains(value, StringComparer.OrdinalIgnoreCase)))
+            return new CommandOutcome(true, IsNoOp: true);
+
+        _previousCollapsedItems = field.CollapsedItems?.ToArray();
+        pivotTable.RowFields[_rowFieldIndex] = field with { CollapsedItems = _itemValues };
+        _applied = true;
+        return new CommandOutcome(true, AffectedCells: [pivotTable.TargetRange.Start]);
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (!_applied)
+            return;
+
+        var sheet = ctx.GetSheet(_sheetId);
+        if (CommandGuards.TryFindPivotTable(sheet, _pivotTableName, out var pivotTable) &&
+            _rowFieldIndex >= 0 && _rowFieldIndex < pivotTable.RowFields.Count &&
+            pivotTable.RowFields[_rowFieldIndex].SourceFieldIndex == _sourceFieldIndex)
+        {
+            pivotTable.RowFields[_rowFieldIndex] = pivotTable.RowFields[_rowFieldIndex] with
+            {
+                CollapsedItems = _previousCollapsedItems
+            };
+        }
+
+        _previousCollapsedItems = null;
+        _rowFieldIndex = -1;
+        _applied = false;
+    }
+}

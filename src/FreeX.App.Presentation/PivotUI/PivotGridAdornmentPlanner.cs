@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using FreeX.App.Presentation.SlicerTimeline;
 
 namespace FreeX.App.Presentation.PivotUI;
 
@@ -397,6 +398,89 @@ public static class PivotGridAdornmentPlanner
         }
 
         return null;
+    }
+
+    /// <summary>Builds an undoable command to collapse all items in the row field at a label cell.</summary>
+    public static CollapsePivotFieldCommand? BuildCollapseEntireFieldCommandAtCell(
+        Workbook workbook, Sheet sheet, CellAddress cell)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+
+        foreach (var pivotTable in sheet.PivotTables)
+        {
+            var visibleRange = GetVisiblePivotRange(pivotTable);
+            var dataStartRow = visibleRange.Start.Row + (uint)Math.Max(1, pivotTable.FirstDataRow);
+            if (visibleRange.Start.Sheet != cell.Sheet ||
+                cell.Row < dataStartRow || cell.Row > visibleRange.End.Row ||
+                cell.Col < visibleRange.Start.Col || cell.Col > visibleRange.End.Col ||
+                !TryGetRowLabel(sheet, pivotTable, cell, out _))
+            {
+                continue;
+            }
+
+            var fieldLevel = pivotTable.ReportLayout == PivotReportLayout.Compact
+                ? GetCompactFieldLevel(pivotTable, GetIndentLevel(workbook, sheet, cell))
+                : (int)(cell.Col - visibleRange.Start.Col);
+            if (fieldLevel < 0 || fieldLevel >= pivotTable.RowFields.Count)
+                return null;
+
+            var field = pivotTable.RowFields[fieldLevel];
+            var itemValues = ReadCompletePivotFieldItems(workbook, pivotTable, field.SourceFieldIndex);
+            if (itemValues is not { Count: > 0 } values ||
+                values.All(value => field.CollapsedItems?.Contains(value, StringComparer.OrdinalIgnoreCase) == true))
+            {
+                return null;
+            }
+
+            return new CollapsePivotFieldCommand(sheet.Id, pivotTable.Name, field.SourceFieldIndex, values);
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<string>? ReadCompletePivotFieldItems(
+        Workbook workbook,
+        PivotTableModel pivotTable,
+        int sourceFieldIndex)
+    {
+        if (sourceFieldIndex < 0)
+            return null;
+
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache is not null && sourceFieldIndex < cache.Fields.Count)
+        {
+            var cacheField = cache.Fields[sourceFieldIndex];
+            if (cacheField.GroupItems is { } groupItems)
+                return groupItems.Count > 0 ? groupItems.ToArray() : null;
+
+            if (cacheField.Grouping != PivotFieldGrouping.None)
+                return null;
+
+            if (cacheField.SharedItems is { Count: > 0 } sharedItems)
+            {
+                return Enumerable.Range(0, sharedItems.Count)
+                    .Select(index => PivotSharedItemCaptionResolver.Resolve(cacheField, index))
+                    .Where(static value => !string.IsNullOrWhiteSpace(value))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+        }
+
+        var sourceSheet = workbook.GetSheet(pivotTable.SourceRange.Start.Sheet);
+        if (sourceSheet is null ||
+            pivotTable.SourceRange.End.Row < pivotTable.SourceRange.Start.Row ||
+            pivotTable.SourceRange.End.Col < pivotTable.SourceRange.Start.Col ||
+            sourceFieldIndex > pivotTable.SourceRange.End.Col - pivotTable.SourceRange.Start.Col)
+        {
+            return null;
+        }
+
+        return PivotFieldItemsReader.ReadItems(
+            sourceSheet,
+            pivotTable,
+            sourceFieldIndex,
+            value => SpreadsheetDisplayFormatter.FormatCellValue(value).Trim());
     }
 
     /// <summary>Rebuilds derived pivot-hidden rows from the open workbook's collapse state.</summary>

@@ -11998,7 +11998,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _session.Workbook, _session.ActiveSheet, address);
         var fieldCommand = PivotGridAdornmentPlanner.BuildExpandEntireFieldCommandAtCell(
             _session.Workbook, _session.ActiveSheet, address);
-        if (itemCommand is null && fieldCommand is null)
+        var collapseFieldCommand = PivotGridAdornmentPlanner.BuildCollapseEntireFieldCommandAtCell(
+            _session.Workbook, _session.ActiveSheet, address);
+        if (itemCommand is null && fieldCommand is null && collapseFieldCommand is null)
             return;
 
         var pivotMenu = menu.Items.OfType<MenuItem>().FirstOrDefault(item =>
@@ -12013,6 +12015,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var expandFieldItem = new MenuItem { Header = UiText.Get("MainWindow_Content_ExpandEntireField") };
             expandFieldItem.Click += (_, _) => ExpandPivotRowField(address);
             pivotMenu.Items.Insert(insertionIndex++, expandFieldItem);
+        }
+
+        if (collapseFieldCommand is not null)
+        {
+            var collapseFieldItem = new MenuItem { Header = UiText.Get("MainWindow_Content_CollapseEntireField") };
+            collapseFieldItem.Click += (_, _) => CollapsePivotRowField(address);
+            pivotMenu.Items.Insert(insertionIndex++, collapseFieldItem);
         }
 
         if (itemCommand is not null)
@@ -12033,6 +12042,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ExpandPivotRowField(CellAddress address)
     {
         if (PivotGridAdornmentPlanner.BuildExpandEntireFieldCommandAtCell(
+                _session.Workbook, _session.ActiveSheet, address) is not { } command)
+        {
+            return;
+        }
+
+        var result = _session.ExecuteCommandPreservingSelection(command);
+        if (!result.Success)
+        {
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_EditHistoryUnavailable"));
+            return;
+        }
+        if (!result.IsNoOp)
+            RefreshShell(UiText.Get("MainLoc_Ready"));
+    }
+
+    private void CollapsePivotRowField(CellAddress address)
+    {
+        if (PivotGridAdornmentPlanner.BuildCollapseEntireFieldCommandAtCell(
                 _session.Workbook, _session.ActiveSheet, address) is not { } command)
         {
             return;
