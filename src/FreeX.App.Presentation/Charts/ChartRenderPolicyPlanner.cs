@@ -464,11 +464,22 @@ public static class ChartRenderPolicyPlanner
     /// <summary>Interpolates the shared blue-to-gold surface-chart palette.</summary>
     public static CellColor ResolveSurfaceCellColor(double value, double minimum, double maximum)
     {
-        var t = maximum <= minimum ? 0.5 : Math.Clamp((value - minimum) / (maximum - minimum), 0, 1);
+        var t = maximum <= minimum || !double.IsFinite(value)
+            ? 0.5
+            : NormalizeFiniteRange(value, minimum, maximum);
         return new CellColor(
             (byte)Math.Round(68 + ((255 - 68) * t)),
             (byte)Math.Round(114 + ((192 - 114) * t)),
             (byte)Math.Round(196 - (196 * t)));
+    }
+
+    private static double NormalizeFiniteRange(double value, double minimum, double maximum)
+    {
+        var range = maximum - minimum;
+        var fraction = double.IsFinite(range)
+            ? (value - minimum) / range
+            : (value * 0.5 - minimum * 0.5) / (maximum * 0.5 - minimum * 0.5);
+        return double.IsFinite(fraction) ? Math.Clamp(fraction, 0, 1) : 0.5;
     }
 
     /// <summary>Resolves a waterfall column colour from a theme's series palette (accent 1/2/3).</summary>

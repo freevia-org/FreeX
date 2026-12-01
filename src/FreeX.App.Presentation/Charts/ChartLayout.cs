@@ -267,6 +267,9 @@ public sealed record SeriesLayout
     /// <summary>For surface/heatmap series, the laid-out grid cells (row × col, each pre-colored). Empty otherwise.</summary>
     public IReadOnlyList<SurfaceCell> SurfaceCells { get; init; } = [];
 
+    /// <summary>Projected, depth-sorted quadrilateral facets for a 3-D surface series.</summary>
+    public IReadOnlyList<SurfaceFacet> SurfaceFacets { get; init; } = [];
+
     /// <summary>
     /// The trendline overlay for this series, when the chart requests one and the fit is defined;
     /// otherwise null. Additive: existing series have no trendline.
@@ -300,6 +303,31 @@ public sealed record SeriesLayout
 /// z-value, its pixel rectangle, and the pre-computed gradient fill color.
 /// </summary>
 public readonly record struct SurfaceCell(int Row, int Col, double Value, LayoutRect Rect, CellColor FillColor);
+
+/// <summary>A colored quadrilateral in a projected 3-D surface mesh, in normalized plot coordinates.</summary>
+public readonly record struct SurfaceFacet(
+    LayoutPoint A,
+    LayoutPoint B,
+    LayoutPoint C,
+    LayoutPoint D,
+    CellColor FillColor,
+    double Depth = 0);
+
+/// <summary>A series label and its projected location along a 3-D surface depth axis.</summary>
+public readonly record struct ProjectedSurfaceAxisLabel(string Text, LayoutPoint Position);
+
+/// <summary>A projected chart-frame or gridline segment in normalized plot coordinates.</summary>
+public readonly record struct SurfaceLineSegment(LayoutPoint Start, LayoutPoint End);
+
+public enum SurfaceWallKind
+{
+    Floor,
+    Side,
+    Back,
+}
+
+/// <summary>A projected quadrilateral for one of the chart's 3-D floor or walls.</summary>
+public readonly record struct SurfaceWall(SurfaceWallKind Kind, LayoutPoint A, LayoutPoint B, LayoutPoint C, LayoutPoint D);
 
 /// <summary>
 /// One laid-out error-bar whisker for a single plotted point: the center line's two pixel endpoints
@@ -393,6 +421,17 @@ public sealed class ChartLayout
 
     public AxisLayout? CategoryAxis { get; init; }
     public AxisLayout? ValueAxis { get; init; }
+
+    /// <summary>Projected series-axis labels along the front edge of a 3-D surface chart.</summary>
+    public IReadOnlyList<ProjectedSurfaceAxisLabel> SurfaceSeriesAxisLabels { get; init; } = [];
+
+    /// <summary>Projected category and value-axis labels for a 3-D surface chart.</summary>
+    public IReadOnlyList<ProjectedSurfaceAxisLabel> SurfaceCategoryAxisLabels { get; init; } = [];
+    public IReadOnlyList<ProjectedSurfaceAxisLabel> SurfaceValueAxisLabels { get; init; } = [];
+    public IReadOnlyList<SurfaceLineSegment> SurfaceCategoryGridLines { get; init; } = [];
+    public IReadOnlyList<SurfaceLineSegment> SurfaceValueGridLines { get; init; } = [];
+    public IReadOnlyList<SurfaceLineSegment> SurfaceAxisLines { get; init; } = [];
+    public IReadOnlyList<SurfaceWall> SurfaceWalls { get; init; } = [];
 
     /// <summary>
     /// The secondary value axis for combo charts, when the chart enables one and at least one series

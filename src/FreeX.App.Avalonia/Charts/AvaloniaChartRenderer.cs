@@ -120,18 +120,27 @@ public sealed class AvaloniaChartRenderer
         if (!isPie)
             AddPlotBackground(canvas, layout.PlotArea);
 
-        // Fix 1: Gridlines — draw before axes so the axis line draws on top.
-        RenderGridlines(canvas, layout.ValueAxis, layout.PlotArea, isValueAxis: true);
-        RenderGridlines(canvas, layout.CategoryAxis, layout.PlotArea, isValueAxis: false);
+        var isThreeDSurface = layout.Type == ModelChartType.ThreeDSurface;
+        if (isThreeDSurface)
+        {
+            RenderSurfaceWalls(canvas, layout);
+            RenderSurfaceGridLines(canvas, layout);
+        }
+        else
+        {
+            // Fix 1: Gridlines — draw before axes so the axis line draws on top.
+            RenderGridlines(canvas, layout.ValueAxis, layout.PlotArea, isValueAxis: true);
+            RenderGridlines(canvas, layout.CategoryAxis, layout.PlotArea, isValueAxis: false);
 
-        RenderAxis(canvas, layout.ValueAxis, isValueAxis: true);
-        RenderAxis(canvas, layout.CategoryAxis, isValueAxis: false);
+            RenderAxis(canvas, layout.ValueAxis, isValueAxis: true);
+            RenderAxis(canvas, layout.CategoryAxis, isValueAxis: false);
+        }
 
         // Fix 3: Secondary axis — render right-side axis when present.
         // CE1: Do NOT draw gridlines for the secondary value axis — only the primary value axis
         // paints major gridlines, matching WPF (AddSecondaryAxisIfRequested sets MajorGridlineStyle=None)
         // and Excel default. The secondary axis still draws its ticks, labels, and axis line.
-        if (layout.SecondaryValueAxis is not null)
+        if (layout.SecondaryValueAxis is not null && !isThreeDSurface)
         {
             RenderAxis(canvas, layout.SecondaryValueAxis, isValueAxis: true);
         }
@@ -154,7 +163,11 @@ public sealed class AvaloniaChartRenderer
         if (layout.Radar is { } radar)
             RenderRadarGrid(canvas, radar);
         foreach (var series in layout.Series)
-            RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount, stockCategorySpacing);
+            RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount, layout.PlotArea, stockCategorySpacing);
+
+        if (isThreeDSurface)
+            RenderSurfaceAxisLines(canvas, layout);
+        RenderSurfaceAxisLabels(canvas, layout);
 
         RenderLegend(canvas, layout.Legend);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
@@ -304,8 +317,9 @@ public sealed class AvaloniaChartRenderer
         Canvas canvas,
         SeriesLayout series,
         IReadOnlyList<DataLabelBox> extraLabels,
-        int barSeriesCount = 0,
-        double stockCategorySpacing = 0)
+        int barSeriesCount,
+        LayoutRect plotArea,
+        double stockCategorySpacing)
     {
         switch (series.Kind)
         {
@@ -341,7 +355,7 @@ public sealed class AvaloniaChartRenderer
                 RenderTreemapTiles(canvas, series, extraLabels);
                 break;
             case SeriesGeometryKind.SurfaceCells:
-                RenderSurfaceCells(canvas, series);
+                RenderSurfaceCells(canvas, series, plotArea);
                 break;
         }
 
@@ -1943,8 +1957,127 @@ public sealed class AvaloniaChartRenderer
 
     // ── Surface / heatmap cells ──────────────────────────────────────────────
 
-    private static void RenderSurfaceCells(Canvas canvas, SeriesLayout series)
+    private void RenderSurfaceWalls(Canvas canvas, ChartLayout layout)
     {
+        foreach (var wall in layout.SurfaceWalls)
+        {
+            var format = wall.Kind switch
+            {
+                SurfaceWallKind.Floor => _chart.FloorFormat,
+                SurfaceWallKind.Side => _chart.SideWallFormat,
+                SurfaceWallKind.Back => _chart.BackWallFormat,
+                _ => null,
+            };
+            if (format is null)
+                continue;
+
+            var fillColor = format.FillThemeColor?.Resolve(_theme) ?? format.FillColor;
+            var borderColor = format.BorderThemeColor?.Resolve(_theme) ?? format.BorderColor;
+            var polygon = new AvaloniaPolygon
+            {
+                Fill = fillColor is { } fill ? SolidBrush(fill) : Brushes.Transparent,
+                Stroke = borderColor is { } border ? SolidBrush(border) : null,
+                StrokeThickness = borderColor is not null ? Math.Max(0, format.BorderThickness ?? 1) : 0,
+                Points = new Points
+                {
+                    Project(wall.A),
+                    Project(wall.B),
+                    Project(wall.C),
+                    Project(wall.D),
+                },
+            };
+            canvas.Children.Add(polygon);
+
+            AvaloniaPoint Project(LayoutPoint point) => new(
+                layout.PlotArea.Left + point.X * layout.PlotArea.Width,
+                layout.PlotArea.Top + point.Y * layout.PlotArea.Height);
+        }
+    }
+
+    private void RenderSurfaceGridLines(Canvas canvas, ChartLayout layout)
+    {
+        var categoryColor = _chart.XAxisMajorGridlineColor ?? new CellColor(0xDC, 0xDC, 0xDC);
+        var valueColor = _chart.YAxisMajorGridlineColor ?? new CellColor(0xDC, 0xDC, 0xDC);
+        AddSurfaceLines(canvas, layout.SurfaceCategoryGridLines, layout.PlotArea, SolidBrush(categoryColor), _chart.XAxisGridlineThickness);
+        AddSurfaceLines(canvas, layout.SurfaceValueGridLines, layout.PlotArea, SolidBrush(valueColor), _chart.YAxisGridlineThickness);
+    }
+
+    private static void RenderSurfaceAxisLines(Canvas canvas, ChartLayout layout) =>
+        AddSurfaceLines(canvas, layout.SurfaceAxisLines, layout.PlotArea, AxisBrush, 1);
+
+    private static void AddSurfaceLines(
+        Canvas canvas,
+        IReadOnlyList<SurfaceLineSegment> segments,
+        LayoutRect plotArea,
+        IBrush stroke,
+        double thickness)
+    {
+        if (thickness <= 0)
+            return;
+
+        foreach (var segment in segments)
+        {
+            canvas.Children.Add(new Line
+            {
+                StartPoint = new AvaloniaPoint(plotArea.Left + segment.Start.X * plotArea.Width, plotArea.Top + segment.Start.Y * plotArea.Height),
+                EndPoint = new AvaloniaPoint(plotArea.Left + segment.End.X * plotArea.Width, plotArea.Top + segment.End.Y * plotArea.Height),
+                Stroke = stroke,
+                StrokeThickness = thickness,
+            });
+        }
+    }
+
+    private static void RenderSurfaceAxisLabels(Canvas canvas, ChartLayout layout)
+    {
+        if (layout.SurfaceSeriesAxisLabels.Count == 0 &&
+            layout.SurfaceCategoryAxisLabels.Count == 0 &&
+            layout.SurfaceValueAxisLabels.Count == 0)
+            return;
+
+        foreach (var axisLabel in layout.SurfaceCategoryAxisLabels
+                     .Concat(layout.SurfaceValueAxisLabels)
+                     .Concat(layout.SurfaceSeriesAxisLabels))
+        {
+            var label = new TextBlock
+            {
+                Text = axisLabel.Text,
+                FontSize = AxisLabelFontSize,
+                Foreground = AxisLabelBrush,
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                TextWrapping = TextWrapping.NoWrap,
+            };
+            label.Measure(Size.Infinity);
+            var width = label.DesiredSize.Width;
+            var height = label.DesiredSize.Height;
+            var x = layout.PlotArea.Left + axisLabel.Position.X * layout.PlotArea.Width;
+            var y = layout.PlotArea.Top + axisLabel.Position.Y * layout.PlotArea.Height;
+            Canvas.SetLeft(label, x - width / 2);
+            Canvas.SetTop(label, y - height / 2);
+            canvas.Children.Add(label);
+        }
+    }
+
+    private static void RenderSurfaceCells(Canvas canvas, SeriesLayout series, LayoutRect plotArea)
+    {
+        foreach (var facet in series.SurfaceFacets)
+        {
+            var polygon = new AvaloniaPolygon
+            {
+                Fill = SolidBrush(facet.FillColor),
+                Stroke = SolidBrush(0x88, 0x88, 0x88),
+                StrokeThickness = 0.5,
+                Points = new Points
+                {
+                    new(plotArea.Left + facet.A.X * plotArea.Width, plotArea.Top + facet.A.Y * plotArea.Height),
+                    new(plotArea.Left + facet.B.X * plotArea.Width, plotArea.Top + facet.B.Y * plotArea.Height),
+                    new(plotArea.Left + facet.C.X * plotArea.Width, plotArea.Top + facet.C.Y * plotArea.Height),
+                    new(plotArea.Left + facet.D.X * plotArea.Width, plotArea.Top + facet.D.Y * plotArea.Height),
+                }
+            };
+            canvas.Children.Add(polygon);
+        }
+
         foreach (var cell in series.SurfaceCells)
         {
             if (cell.Rect.Width <= 0 || cell.Rect.Height <= 0)
