@@ -17,7 +17,17 @@ public static partial class BuiltInFunctions
         if (digitsValue is ErrorValue digitsError) return digitsError;
         var rawDigits = ToNumber(digitsValue);
         if (!double.IsFinite(rawDigits)) return ErrorValue.Num;
-        return RoundScalar(value, (int)Math.Truncate(rawDigits));
+        return RoundScalar(value, TruncateRoundingDigits(rawDigits));
+    }
+
+    // Keep positive counts above Excel's 15-digit precision limit in the existing unchanged-value
+    // path without narrowing a potentially enormous double to int first.
+    private static int TruncateRoundingDigits(double rawDigits)
+    {
+        var truncated = Math.Truncate(rawDigits);
+        if (truncated > 15) return 16;
+        if (truncated < int.MinValue) return int.MinValue;
+        return (int)truncated;
     }
 
     private static ScalarValue RoundScalar(ScalarValue value, int digits)
@@ -187,7 +197,7 @@ public static partial class BuiltInFunctions
         if (digitsValue is ErrorValue digitsError) return digitsError;
         var rawDigits = ToNumber(digitsValue);
         if (!double.IsFinite(rawDigits)) return ErrorValue.Num;
-        return RounddownScalar(value, (int)Math.Truncate(rawDigits));
+        return RounddownScalar(value, TruncateRoundingDigits(rawDigits));
     }
 
     private static ScalarValue RounddownScalar(ScalarValue value, int digits)
@@ -211,7 +221,7 @@ public static partial class BuiltInFunctions
         if (digitsValue is ErrorValue digitsError) return digitsError;
         var rawDigits = ToNumber(digitsValue);
         if (!double.IsFinite(rawDigits)) return ErrorValue.Num;
-        return RoundupScalar(value, (int)Math.Truncate(rawDigits));
+        return RoundupScalar(value, TruncateRoundingDigits(rawDigits));
     }
 
     private static ScalarValue RoundupScalar(ScalarValue value, int digits)
@@ -236,7 +246,7 @@ public static partial class BuiltInFunctions
         if (digitsValue is ErrorValue digitsError) return digitsError;
         var rawDigits = ToNumber(digitsValue);
         if (!double.IsFinite(rawDigits)) return ErrorValue.Num;
-        return TruncScalar(value, (int)Math.Truncate(rawDigits));
+        return TruncScalar(value, TruncateRoundingDigits(rawDigits));
     }
 
     private static ScalarValue TruncScalar(ScalarValue value, int digits) =>
