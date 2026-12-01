@@ -1075,7 +1075,10 @@ public partial class MainWindow
             switch (selectionShortcut)
             {
                 case KeyboardSelectionShortcut.SelectAll:
-                    SelectAll();
+                    // Excel uses Ctrl+Shift+Space as a stepped cell-selection shortcut: on a
+                    // populated sheet it selects the current region first, then expands to the
+                    // whole sheet. Keep this in sync with Ctrl+A's existing selection behavior.
+                    SelectCurrentRegionOrAll();
                     break;
                 case KeyboardSelectionShortcut.SelectCurrentRegion:
                     SelectCurrentRegionOnly();

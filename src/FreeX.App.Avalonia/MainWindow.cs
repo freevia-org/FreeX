@@ -28799,7 +28799,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
             {
                 e.Handled = true;
-                SelectAllCells();
+                SelectCurrentRegionOrAll();
                 return;
             }
 

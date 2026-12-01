@@ -107,7 +107,7 @@ public static class InteractiveValidationInventory
         Shortcut("shortcut.navigation.commit-backward", "Navigation", "WorksheetEditing", "Shift+Enter / Shift+Tab", "Commits entry and moves up or left.", ["Shift+Tab"]),
 
         Shortcut("shortcut.selection.current-region-or-sheet", "Selection", "WorksheetSelection", "Ctrl+A", "Selects the current region first, then the whole sheet."),
-        Shortcut("shortcut.selection.whole-sheet", "Selection", "WorksheetSelection", "Ctrl+Shift+Space", "Selects the whole worksheet."),
+        Shortcut("shortcut.selection.whole-sheet", "Selection", "WorksheetSelection", "Ctrl+Shift+Space", "Selects the current region first, then the whole worksheet."),
         Shortcut("shortcut.selection.current-region", "Selection", "WorksheetSelection", "Ctrl+Shift+*", "Selects the current data region."),
         Shortcut("shortcut.selection.column-or-row", "Selection", "WorksheetSelection", "Ctrl+Space / Shift+Space", "Selects the current columns or rows.", ["Shift+Space"]),
         Shortcut("shortcut.selection.visible-cells", "Selection", "WorksheetSelection", "Alt+;", "Restricts the current selection to visible cells."),
