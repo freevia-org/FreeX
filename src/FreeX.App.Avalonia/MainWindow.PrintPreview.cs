@@ -2161,6 +2161,15 @@ public sealed partial class MainWindow
             return;
 
         var font = instruction.Font;
+        TextDecorationCollection? decorations = null;
+        if (font.Underline || font.Strikethrough)
+        {
+            decorations = new TextDecorationCollection();
+            if (font.Underline)
+                decorations.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
+            if (font.Strikethrough)
+                decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
+        }
         var text = new SelectableTextBlock
         {
             Text = instruction.Text,
@@ -2170,6 +2179,7 @@ public sealed partial class MainWindow
             FontSize = font.FontSize > 0 ? font.FontSize : 9,
             FontWeight = font.Bold ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = font.Italic ? FontStyle.Italic : FontStyle.Normal,
+            TextDecorations = decorations,
             Foreground = PreviewBrush(font.Color),
             Width = Math.Max(0, instruction.Width),
             TextAlignment = ToTextAlignment(instruction.Alignment),

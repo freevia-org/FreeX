@@ -343,8 +343,9 @@ public static class WorkbookPdfContentBuilder
                 // PageContentRenderModelBuilder.ApplyConditionalFontDelta) and FontColor replaces the
                 // resolved base color outright when the CF rule set one.
                 var cfStyle = cell.ConditionalStyle;
-                var effectiveBold = cell.IsTitle || style.Bold || (cfStyle?.Bold ?? false);
-                var effectiveItalic = cfStyle?.Italic ?? false;
+                var effectiveBold = cell.IsTitle || (cfStyle?.Bold ?? style.Bold);
+                var effectiveItalic = cfStyle?.Italic ?? style.Italic;
+                var effectiveStrikethrough = cfStyle?.Strikethrough ?? style.Strikethrough;
                 var textScale = effectiveScaleRatio;
                 var fontSize  = Math.Clamp(style.FontSize, 7, 10) * textScale;
                 var fontFace  = ToPdfFontFace(effectiveBold, effectiveItalic);
@@ -408,6 +409,9 @@ public static class WorkbookPdfContentBuilder
                     fontColor,
                     displayText,
                     style.ResolveEffectiveFontName(workbook.Theme)));
+                if (effectiveStrikethrough && textWidth > 0)
+                    ops.Add(new PdfLine(textX, baseline + (fontSize * 0.32), textX + textWidth,
+                        baseline + (fontSize * 0.32), fontColor, Math.Max(0.35, fontSize / 18)));
             }
         }
 
@@ -770,8 +774,9 @@ public static class WorkbookPdfContentBuilder
             // path above.
             var legacyCfStyle = cell.ConditionalStyle;
             var fontSize = Math.Clamp(style.FontSize, 7, 10);
-            var effectiveBold = cell.IsTitle || style.Bold || (legacyCfStyle?.Bold ?? false);
-            var effectiveItalic = legacyCfStyle?.Italic ?? false;
+            var effectiveBold = cell.IsTitle || (legacyCfStyle?.Bold ?? style.Bold);
+            var effectiveItalic = legacyCfStyle?.Italic ?? style.Italic;
+            var effectiveStrikethrough = legacyCfStyle?.Strikethrough ?? style.Strikethrough;
             var fontFace = ToPdfFontFace(effectiveBold, effectiveItalic);
             var fontColor = ToPdfColor(legacyCfStyle?.FontColor ?? style.ResolveFontColor(workbook.Theme));
             var displayText = PdfWinAnsiTextCapability.Truncate(cell.DisplayText, options.MaximumCellTextLength);
@@ -799,14 +804,18 @@ public static class WorkbookPdfContentBuilder
                 HorizontalAlignment.Fill => x + 4,
                 _ => x + 4 + iconGutterPt
             };
+            var baseline = y + Math.Max(7, options.RowHeightPoints - 14);
             ops.Add(new PdfText(
                 textX,
-                y + Math.Max(7, options.RowHeightPoints - 14),
+                baseline,
                 fontSize,
                 fontFace,
                 fontColor,
                 displayText,
                 style.ResolveEffectiveFontName(workbook.Theme)));
+            if (effectiveStrikethrough && textWidth > 0)
+                ops.Add(new PdfLine(textX, baseline + (fontSize * 0.32), textX + textWidth,
+                    baseline + (fontSize * 0.32), fontColor, Math.Max(0.35, fontSize / 18)));
         }
 
         foreach (var cellBounds in validationCircleCellBounds)

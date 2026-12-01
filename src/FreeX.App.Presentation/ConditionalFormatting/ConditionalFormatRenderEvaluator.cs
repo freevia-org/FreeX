@@ -10,14 +10,15 @@ namespace FreeX.App.Presentation.ConditionalFormatting;
 public readonly record struct ConditionalFormatStylePlan(
     CellColor? FillColor,
     CellColor? FontColor,
-    bool Bold,
-    bool Italic,
-    bool Underline,
+    bool? Bold,
+    bool? Italic,
+    bool? Underline,
     string? NumberFormat,
     CellBorder BorderTop,
     CellBorder BorderRight,
     CellBorder BorderBottom,
-    CellBorder BorderLeft);
+    CellBorder BorderLeft,
+    bool? Strikethrough = null);
 
 /// <summary>Renderer-neutral conditional-format result for one worksheet cell.</summary>
 public readonly record struct ConditionalFormatCellPlan(
@@ -72,16 +73,17 @@ public sealed class ConditionalFormatRenderEvaluator
         DataBarLayout? dataBar = null;
         IconSetResult? iconSet = null;
 
-        // Bold/Italic/Underline use "first (highest-priority) rule that explicitly decided this
+        // Bold/Italic/Underline/Strikethrough use "first (highest-priority) rule that explicitly decided this
         // attribute wins" -- the same tri-state semantics ViewportConditionalFormatEvaluator.
         // StackDifferentialStyle applies via its DxfBold/DxfItalic/DxfUnderline-aware EffectiveToggle
         // -- instead of naive OR-across-all-matching-rules, which would let a lower-priority rule's
         // explicit "on" silently override a higher-priority rule's explicit "off". Tracked separately
-        // from `style` because ConditionalFormatStylePlan's Bold/Italic/Underline fields are plain
-        // bool and can't themselves distinguish "explicitly off" from "not decided by this rule".
+        // retained as tri-state values in ConditionalFormatStylePlan so explicit false remains
+        // distinct from an attribute no conditional format decided.
         bool? decidedBold = null;
         bool? decidedItalic = null;
         bool? decidedUnderline = null;
+        bool? decidedStrikethrough = null;
 
         for (var i = 0; i < _rulesByPriority.Count; i++)
         {
@@ -91,13 +93,15 @@ public sealed class ConditionalFormatRenderEvaluator
 
             var conditionMet = EvaluateRule(
                 rule, address, value, out var ruleStyle, out var ruleDataBar, out var ruleIconSet,
-                out var ruleDecidedBold, out var ruleDecidedItalic, out var ruleDecidedUnderline);
+                out var ruleDecidedBold, out var ruleDecidedItalic, out var ruleDecidedUnderline,
+                out var ruleDecidedStrikethrough);
 
             if (ruleStyle is { } matchedStyle)
                 style = style is { } accumulated ? StackStyle(accumulated, matchedStyle) : matchedStyle;
             decidedBold ??= ruleDecidedBold;
             decidedItalic ??= ruleDecidedItalic;
             decidedUnderline ??= ruleDecidedUnderline;
+            decidedStrikethrough ??= ruleDecidedStrikethrough;
             if (dataBar is null && ruleDataBar is { } matchedDataBar)
                 dataBar = matchedDataBar;
             if (iconSet is null && ruleIconSet is { } matchedIconSet)
@@ -107,16 +111,16 @@ public sealed class ConditionalFormatRenderEvaluator
                 break;
         }
 
-        // Materialize the tri-state Bold/Italic/Underline decision onto the style plan once, here --
-        // an attribute no rule ever explicitly decided defaults to false, matching prior behavior for
-        // cells with no matching dxf font override.
+        // Materialize the first explicit font-toggle decision onto the style plan. Keep null when no
+        // matched rule decided an attribute so print/PDF renderers preserve the base cell formatting.
         if (style is { } finalStyle)
         {
             style = finalStyle with
             {
-                Bold = decidedBold ?? false,
-                Italic = decidedItalic ?? false,
-                Underline = decidedUnderline ?? false,
+                Bold = decidedBold,
+                Italic = decidedItalic,
+                Underline = decidedUnderline,
+                Strikethrough = decidedStrikethrough,
             };
         }
 
@@ -132,7 +136,8 @@ public sealed class ConditionalFormatRenderEvaluator
         out IconSetResult? iconSet,
         out bool? decidedBold,
         out bool? decidedItalic,
-        out bool? decidedUnderline)
+        out bool? decidedUnderline,
+        out bool? decidedStrikethrough)
     {
         style = null;
         dataBar = null;
@@ -140,6 +145,7 @@ public sealed class ConditionalFormatRenderEvaluator
         decidedBold = null;
         decidedItalic = null;
         decidedUnderline = null;
+        decidedStrikethrough = null;
 
         switch (rule.RuleType)
         {
@@ -155,9 +161,9 @@ public sealed class ConditionalFormatRenderEvaluator
                 style = new ConditionalFormatStylePlan(
                     scale.Value.Fill.ToCellColor(),
                     null,
-                    false,
-                    false,
-                    false,
+                    null,
+                    null,
+                    null,
                     null,
                     default,
                     default,
@@ -174,7 +180,7 @@ public sealed class ConditionalFormatRenderEvaluator
                 }
 
                 if (rule.FormatIfTrue is { } formatIfTrue)
-                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline);
+                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline, out decidedStrikethrough);
                 return true;
             }
             case CfRuleType.AboveAverage:
@@ -186,7 +192,7 @@ public sealed class ConditionalFormatRenderEvaluator
                 }
 
                 if (rule.FormatIfTrue is { } formatIfTrue)
-                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline);
+                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline, out decidedStrikethrough);
                 return true;
             }
             case CfRuleType.DataBar:
@@ -235,7 +241,7 @@ public sealed class ConditionalFormatRenderEvaluator
                     return false;
 
                 if (rule.FormatIfTrue is { } formatIfTrue)
-                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline);
+                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline, out decidedStrikethrough);
                 return true;
             }
             default:
@@ -310,7 +316,8 @@ public sealed class ConditionalFormatRenderEvaluator
         CellStyle style,
         out bool? decidedBold,
         out bool? decidedItalic,
-        out bool? decidedUnderline)
+        out bool? decidedUnderline,
+        out bool? decidedStrikethrough)
     {
         // Resolve the dxf's tri-state Bold/Italic/Underline decision exactly like
         // ViewportConditionalFormatEvaluator.EffectiveToggle: style.DxfBold/DxfItalic/DxfUnderline
@@ -320,13 +327,14 @@ public sealed class ConditionalFormatRenderEvaluator
         decidedBold = EffectiveToggle(style.DxfBold, style.Bold);
         decidedItalic = EffectiveToggle(style.DxfItalic, style.Italic);
         decidedUnderline = EffectiveToggle(style.DxfUnderline, style.Underline);
+        decidedStrikethrough = EffectiveToggle(style.DxfStrikethrough, style.Strikethrough);
 
         return new(
             style.FillColor,
             style.FontColor != CellColor.Black ? style.FontColor : null,
-            decidedBold ?? false,
-            decidedItalic ?? false,
-            decidedUnderline ?? false,
+            decidedBold,
+            decidedItalic,
+            decidedUnderline,
             // Mirrors ViewportConditionalFormatEvaluator.MergeStyles: a dxf number format only counts
             // as an override when it's explicitly set to something other than "General".
             !string.IsNullOrEmpty(style.NumberFormat) &&
@@ -336,7 +344,8 @@ public sealed class ConditionalFormatRenderEvaluator
             style.BorderTop,
             style.BorderRight,
             style.BorderBottom,
-            style.BorderLeft);
+            style.BorderLeft,
+            decidedStrikethrough);
     }
 
     /// <summary>
@@ -353,14 +362,9 @@ public sealed class ConditionalFormatRenderEvaluator
         new(
             accumulated.FillColor ?? next.FillColor,
             accumulated.FontColor ?? next.FontColor,
-            // Bold/Italic/Underline here are provisional placeholders: Evaluate() overwrites them
-            // unconditionally after the rule loop using its own decidedBold/decidedItalic/
-            // decidedUnderline tri-state accumulation (first rule to explicitly decide wins), because
-            // this struct's plain bool fields can't carry "explicitly off" through the stack on their
-            // own. Do not rely on the values produced here.
-            false,
-            false,
-            false,
+            accumulated.Bold ?? next.Bold,
+            accumulated.Italic ?? next.Italic,
+            accumulated.Underline ?? next.Underline,
             // First matching (highest-priority) rule that specifies a number format wins, matching
             // ViewportConditionalFormatEvaluator.StackDifferentialStyle's "first matching rule wins"
             // semantics for the on-screen grid.
@@ -368,7 +372,8 @@ public sealed class ConditionalFormatRenderEvaluator
             accumulated.BorderTop.Style != BorderStyle.None ? accumulated.BorderTop : next.BorderTop,
             accumulated.BorderRight.Style != BorderStyle.None ? accumulated.BorderRight : next.BorderRight,
             accumulated.BorderBottom.Style != BorderStyle.None ? accumulated.BorderBottom : next.BorderBottom,
-            accumulated.BorderLeft.Style != BorderStyle.None ? accumulated.BorderLeft : next.BorderLeft);
+            accumulated.BorderLeft.Style != BorderStyle.None ? accumulated.BorderLeft : next.BorderLeft,
+            accumulated.Strikethrough ?? next.Strikethrough);
 
     private static bool TryGetNumeric(ScalarValue value, out double result)
     {

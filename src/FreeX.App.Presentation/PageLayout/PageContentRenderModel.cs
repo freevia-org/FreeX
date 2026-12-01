@@ -46,7 +46,9 @@ public readonly record struct PageTextFont(
     double FontSize,
     bool Bold,
     bool Italic,
-    PresentationRgb Color);
+    PresentationRgb Color,
+    bool Underline = false,
+    bool Strikethrough = false);
 
 /// <summary>Horizontal placement of a run within its block.</summary>
 public enum PageTextAlignment

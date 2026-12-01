@@ -1041,12 +1041,15 @@ public static class PageContentRenderModelBuilder
     }
 
     private static PageTextFont ApplyConditionalFontDelta(PageTextFont baseFont, ConditionalFormatStylePlan? delta) =>
-        delta is { } d && (d.FontColor.HasValue || d.Bold || d.Italic)
+        delta is { } d && (d.FontColor.HasValue || d.Bold.HasValue || d.Italic.HasValue ||
+            d.Underline.HasValue || d.Strikethrough.HasValue)
             ? baseFont with
             {
-                Bold = baseFont.Bold || d.Bold,
-                Italic = baseFont.Italic || d.Italic,
-                Color = d.FontColor is { } color ? PresentationRgb.FromCellColor(color) : baseFont.Color
+                Bold = d.Bold ?? baseFont.Bold,
+                Italic = d.Italic ?? baseFont.Italic,
+                Color = d.FontColor is { } color ? PresentationRgb.FromCellColor(color) : baseFont.Color,
+                Underline = d.Underline ?? baseFont.Underline,
+                Strikethrough = d.Strikethrough ?? baseFont.Strikethrough
             }
             : baseFont;
 
@@ -1082,7 +1085,9 @@ public static class PageContentRenderModelBuilder
             style.FontSize,
             style.Bold,
             style.Italic,
-            PresentationRgb.FromCellColor(style.ResolveFontColor(theme)));
+            PresentationRgb.FromCellColor(style.ResolveFontColor(theme)),
+            style.Underline,
+            style.Strikethrough);
 
     private static PageTextAlignment ResolveAlignment(CellStyle style, Cell? cell) =>
         style.HorizontalAlignment switch
