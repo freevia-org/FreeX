@@ -550,6 +550,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private IBrush? _inlineCellEditorForeground;
     private CellAddress? _inlineCellEditAddress;
     private string? _inlineCellEditText;
+    private bool _inlineCellEditEnteredViaEditKey = true;
     private int? _inlineCellEditSelectionStart;
     private int? _inlineCellEditSelectionEnd;
     private int? _pendingInlineCellCaretIndex;
@@ -10007,7 +10008,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var formulaRangeEntryActive = IsFormulaRangeEntryActive(editor.Text);
-        // Avalonia's in-cell overlay is entered by F2/double-click, so it is always Excel's Edit mode.
+        // Plain text entered from Ready mode uses Excel's Enter mode: a plain arrow commits the
+        // value and moves the selection. F2/double-click starts Edit mode, where arrows move the caret.
         var intent = _formulaRangeEditingSession.PlanEditKey(
             FormulaBarAvaloniaInputAdapter.ToFormulaEditorKey(args.Key),
             FormulaEditorKey.None,
@@ -10018,7 +10020,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             editor.Text,
             _session.FormulaEditAddress is not null,
             FormulaEditorSurfaceKind.Inline,
-            true,
+            _inlineCellEditEnteredViaEditKey,
             MoveSelectionAfterEnter,
             AfterEnterDirection);
 
@@ -10121,11 +10123,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
     }
 
-    private void BeginInlineCellEdit(CellAddress address, string editText, int caretIndex)
+    private void BeginInlineCellEdit(CellAddress address, string editText, int caretIndex, bool enteredViaEditKey = true)
     {
         ClearSelectedDrawingObject();
         _inlineCellEditAddress = address;
         _inlineCellEditText = editText;
+        _inlineCellEditEnteredViaEditKey = enteredViaEditKey;
         var safeCaretIndex = Math.Clamp(caretIndex, 0, editText.Length);
         _inlineCellEditSelectionStart = safeCaretIndex;
         _inlineCellEditSelectionEnd = safeCaretIndex;
@@ -10216,6 +10219,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _inlineCellEditorForeground = null;
         _inlineCellEditAddress = null;
         _inlineCellEditText = null;
+        _inlineCellEditEnteredViaEditKey = true;
         _inlineCellEditSelectionStart = null;
         _inlineCellEditSelectionEnd = null;
         _pendingInlineCellCaretIndex = null;
@@ -29612,7 +29616,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         // Ready-mode typing replaces the cell through the inline editor, as on WPF. A hidden
         // formula bar cannot receive focus; starting there loses subsequent native text packets.
-        BeginInlineCellEdit(_session.ActiveCell, e.Text, e.Text.Length);
+        BeginInlineCellEdit(_session.ActiveCell, e.Text, e.Text.Length, enteredViaEditKey: false);
         e.Handled = true;
     }
 
