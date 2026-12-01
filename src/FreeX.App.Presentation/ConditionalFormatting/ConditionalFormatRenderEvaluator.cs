@@ -211,7 +211,8 @@ public sealed class ConditionalFormatRenderEvaluator
 
                 // A finite numeric value matches even when invalid thresholds produce no bar. This
                 // matters for StopIfTrue and mirrors the interactive evaluator.
-                dataBar = ConditionalFormatEvaluator.EvaluateDataBar(rule, numeric, GetStatistics(rule));
+                TryGetDataBarThresholds(rule, address, out var min, out var max);
+                dataBar = ConditionalFormatEvaluator.EvaluateDataBar(rule, numeric, GetStatistics(rule), min, max);
                 if (dataBar is { } resolvedDataBar && IsRightToLeftDataBar(rule))
                 {
                     // The screen evaluator mirrors data-bar fractions for an explicit RTL rule or
@@ -233,7 +234,9 @@ public sealed class ConditionalFormatRenderEvaluator
                 if (!TryGetNumeric(value, out var numeric))
                     return false;
 
-                iconSet = ConditionalFormatEvaluator.EvaluateIconSet(rule, numeric, GetStatistics(rule));
+                TryGetIconSetThresholds(rule, address, out var thresholdOverrides);
+                iconSet = ConditionalFormatEvaluator.EvaluateIconSet(
+                    rule, numeric, GetStatistics(rule), thresholdOverrides);
                 if (iconSet is { } resolved && rule.IconOverrides.Count == resolved.IconCount)
                 {
                     // The grid resolves per-bucket custom icons after applying reverse order. The
@@ -325,10 +328,10 @@ public sealed class ConditionalFormatRenderEvaluator
         if (!_cfContext.Aggregates.TryGetValue(rule, out var aggregate))
             return false;
 
-        if (!TryResolveColorScaleThreshold(
+        if (!TryResolveRenderThreshold(
                 rule, address, aggregate, CfThresholdFormulaSlot.ColorScaleMin,
                 rule.MinThresholdType, rule.MinThresholdValue, out var resolvedMin) ||
-            !TryResolveColorScaleThreshold(
+            !TryResolveRenderThreshold(
                 rule, address, aggregate, CfThresholdFormulaSlot.ColorScaleMax,
                 rule.MaxThresholdType, rule.MaxThresholdValue, out var resolvedMax))
         {
@@ -338,7 +341,7 @@ public sealed class ConditionalFormatRenderEvaluator
         min = resolvedMin;
         max = resolvedMax;
         if (rule.UseThreeColorScale &&
-            TryResolveColorScaleThreshold(
+            TryResolveRenderThreshold(
                 rule, address, aggregate, CfThresholdFormulaSlot.ColorScaleMid,
                 rule.MidThresholdType, rule.MidThresholdValue, out var resolvedMid))
         {
@@ -348,14 +351,79 @@ public sealed class ConditionalFormatRenderEvaluator
         return true;
     }
 
-    private bool TryResolveColorScaleThreshold(
+    private bool TryGetDataBarThresholds(
+        ConditionalFormat rule,
+        CellAddress address,
+        out double? min,
+        out double? max)
+    {
+        min = null;
+        max = null;
+        if (!_cfContext.Aggregates.TryGetValue(rule, out var aggregate) ||
+            !TryResolveRenderThreshold(
+                rule, address, aggregate, CfThresholdFormulaSlot.DataBarMin,
+                rule.DataBarMinThresholdType, rule.DataBarMinThresholdValue, out var resolvedMin) ||
+            !TryResolveRenderThreshold(
+                rule, address, aggregate, CfThresholdFormulaSlot.DataBarMax,
+                rule.DataBarMaxThresholdType, rule.DataBarMaxThresholdValue, out var resolvedMax))
+        {
+            return false;
+        }
+
+        min = resolvedMin;
+        max = resolvedMax;
+        return true;
+    }
+
+    private bool TryGetIconSetThresholds(
+        ConditionalFormat rule,
+        CellAddress address,
+        out IReadOnlyList<double>? thresholds)
+    {
+        thresholds = null;
+        if (_cfContext.IconSetThresholds.TryGetValue(rule, out var cached))
+        {
+            thresholds = cached.Values;
+            return true;
+        }
+
+        var iconCount = ConditionalFormatEvaluationMath.GetIconSetCount(rule.IconSetStyle);
+        var thresholdStartIndex = ConditionalFormatEvaluationMath.GetIconSetThresholdStartIndex(
+            rule.IconSetThresholds.Count,
+            iconCount);
+        var thresholdCount = iconCount - 1;
+        if (rule.IconSetThresholds.Count - thresholdStartIndex < thresholdCount ||
+            !_cfContext.Aggregates.TryGetValue(rule, out var aggregate))
+        {
+            return false;
+        }
+
+        var resolvedThresholds = new double[thresholdCount];
+        for (var i = 0; i < thresholdCount; i++)
+        {
+            var sourceIndex = thresholdStartIndex + i;
+            var threshold = rule.IconSetThresholds[sourceIndex];
+            if (!TryResolveRenderThreshold(
+                    rule, address, aggregate, CfThresholdFormulaSlot.IconSet,
+                    threshold.Type, threshold.Value, out resolvedThresholds[i], sourceIndex))
+            {
+                return false;
+            }
+        }
+
+        thresholds = resolvedThresholds;
+        return true;
+    }
+
+    private bool TryResolveRenderThreshold(
         ConditionalFormat rule,
         CellAddress address,
         CfAggregateCache aggregate,
         CfThresholdFormulaSlot slot,
         CfThresholdType type,
         string? text,
-        out double value) =>
+        out double value,
+        int index = -1) =>
         ViewportConditionalFormatEvaluator.TryResolveThreshold(
             type,
             text,
@@ -364,8 +432,8 @@ public sealed class ConditionalFormatRenderEvaluator
             _workbook,
             address,
             rule.AppliesTo.Start,
-            ViewportConditionalFormatEvaluator.GetStaticThresholdFormulaValue(_cfContext, rule, slot),
-            ViewportConditionalFormatEvaluator.GetThresholdFormula(_cfContext, rule, slot),
+            ViewportConditionalFormatEvaluator.GetStaticThresholdFormulaValue(_cfContext, rule, slot, index),
+            ViewportConditionalFormatEvaluator.GetThresholdFormula(_cfContext, rule, slot, index),
             out value);
 
     private IEnumerable<double> EnumerateNumericValues(ConditionalFormat rule)
