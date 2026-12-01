@@ -455,7 +455,25 @@ public static class PivotGridAdornmentPlanner
                 return groupItems.Count > 0 ? groupItems.ToArray() : null;
 
             if (cacheField.Grouping != PivotFieldGrouping.None)
-                return null;
+            {
+                if (cacheField.SharedItems is not { Count: > 0 } groupedSourceItems)
+                    return null;
+
+                var groupedCaptions = new List<string>(groupedSourceItems.Count + (cacheField.ContainsBlank ? 1 : 0));
+                for (var index = 0; index < groupedSourceItems.Count; index++)
+                {
+                    if (!PivotTableRefreshService.TryResolveCachedFieldItemCaption(cacheField, index, out var caption))
+                        return null;
+                    groupedCaptions.Add(caption);
+                }
+
+                if (cacheField.ContainsBlank)
+                    groupedCaptions.Add("(blank)");
+                return groupedCaptions
+                    .Where(static value => !string.IsNullOrWhiteSpace(value))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
 
             if (cacheField.SharedItems is { Count: > 0 } sharedItems)
             {

@@ -17,6 +17,65 @@ public static partial class PivotTableRefreshService
         return GroupKeyText(value, field.Grouping, field.GroupStart, field.GroupEnd, field.GroupInterval);
     }
 
+    /// <summary>
+    /// Resolves one raw shared item through the refresh grouping rules. Returns false when the cache
+    /// does not preserve enough type information to produce an exact member caption.
+    /// </summary>
+    public static bool TryResolveCachedFieldItemCaption(
+        PivotCacheFieldModel field,
+        int itemIndex,
+        out string caption)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        caption = string.Empty;
+        if (field.SharedItems is not { } sharedItems || itemIndex < 0 || itemIndex >= sharedItems.Count)
+            return false;
+
+        var raw = sharedItems[itemIndex];
+        var kind = field.SharedItemKinds is { } kinds && itemIndex < kinds.Count
+            ? kinds[itemIndex]
+            : (char?)null;
+
+        if (kind is null && field.ContainsMixedTypes)
+            return false;
+
+        ScalarValue value;
+        if (kind == 'd' || (kind is null && field.ContainsDate && !field.ContainsNumber))
+        {
+            if (!DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date))
+                return false;
+            value = DateTimeValue.FromDateTime(date);
+        }
+        else if (kind == 'n' || (kind is null && field.ContainsNumber && !field.ContainsDate && !field.ContainsString))
+        {
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                return false;
+            value = field.ContainsDate && !field.ContainsNumber
+                ? new DateTimeValue(number)
+                : new NumberValue(number);
+        }
+        else if (kind == 'b')
+        {
+            if (bool.TryParse(raw, out var boolean))
+                value = new BoolValue(boolean);
+            else if (raw is "1" or "0")
+                value = new BoolValue(raw == "1");
+            else
+                return false;
+        }
+        else if (kind == 's' || kind is null || kind == 'e')
+        {
+            value = new TextValue(raw);
+        }
+        else
+        {
+            return false;
+        }
+
+        caption = ResolveFieldItemCaption(value, field);
+        return true;
+    }
+
     // Pivot source filtering, sorting, grouping, and scalar coercion helpers.
     private static bool MatchesFieldSelections(IReadOnlyList<ScalarValue> row, IReadOnlyList<PivotFieldModel> fields)
     {
