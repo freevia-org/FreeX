@@ -1864,7 +1864,19 @@ public partial class MainWindow
 
     private void SelectSheetTabForKeyboardContextMenu(SheetId tabId)
     {
-        SelectSingleSheetTab(tabId);
+        // A tab already inside the selected sheet group keeps that group active when opening its
+        // context menu, matching the mouse route and Avalonia. Selecting a tab outside the group
+        // still changes the active sheet and collapses the group.
+        if (_groupedSheetIds.Count > 1 && _groupedSheetIds.Contains(tabId))
+        {
+            _currentSheetId = tabId;
+            _sheetGroupAnchor = tabId;
+        }
+        else
+        {
+            SelectSingleSheetTab(tabId);
+        }
+
         UpdateViewport();
         RefreshSheetTabs();
     }
