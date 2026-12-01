@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
+using Free.Shared.Drawing;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
@@ -235,6 +236,194 @@ public static class ChartDataLabelTextPlanner
         (format.ShowValue is not null || format.ShowCategoryName is not null || format.ShowSeriesName is not null ||
          format.ShowPercentage is not null || format.ShowBubbleSize is not null || format.ShowLegendKey is not null ||
          !string.IsNullOrEmpty(format.CustomTextXml));
+
+    public static IReadOnlyList<ChartDataLabelRichRun> ReadCustomDataLabelTextRuns(ChartPointDataLabelFormat? format)
+    {
+        if (string.IsNullOrWhiteSpace(format?.CustomTextXml))
+            return [];
+
+        XElement root;
+        try
+        {
+            root = XElement.Parse(format.CustomTextXml, LoadOptions.None);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return [];
+        }
+
+        var paragraphs = root.DescendantsAndSelf(DrawingNs + "p").ToList();
+        if (paragraphs.Count == 0)
+            return [];
+
+        var result = new List<ChartDataLabelRichRun>();
+        foreach (var (paragraph, paragraphIndex) in paragraphs.Select((value, index) => (value, index)))
+        {
+            if (paragraphIndex > 0)
+                result.Add(new ChartDataLabelRichRun(Environment.NewLine));
+
+            var defaults = paragraph.Element(DrawingNs + "pPr")?.Element(DrawingNs + "defRPr");
+            foreach (var child in paragraph.Elements())
+            {
+                if (child.Name == DrawingNs + "r" || child.Name == DrawingNs + "fld")
+                {
+                    var text = string.Concat(child.Elements(DrawingNs + "t").Select(element => element.Value));
+                    if (text.Length > 0)
+                        result.Add(ReadRichTextRun(text, child.Element(DrawingNs + "rPr"), defaults));
+                }
+                else if (child.Name == DrawingNs + "br")
+                {
+                    result.Add(ReadRichTextRun(Environment.NewLine, child.Element(DrawingNs + "rPr"), defaults));
+                }
+                else if (child.Name == DrawingNs + "tab")
+                {
+                    result.Add(ReadRichTextRun("\t", child.Element(DrawingNs + "rPr"), defaults));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static ChartDataLabelRichRun ReadRichTextRun(string text, XElement? runProperties, XElement? defaults)
+    {
+        var properties = runProperties ?? defaults;
+        var solidFill = properties?.Element(DrawingNs + "solidFill");
+        var (color, themeColor, colorOpacity) = ReadRichTextColor(solidFill)
+            ?? ReadRichTextColor(defaults?.Element(DrawingNs + "solidFill"))
+            ?? (null, null, null);
+        var typeface = properties?.Element(DrawingNs + "latin")?.Attribute("typeface")?.Value
+            ?? defaults?.Element(DrawingNs + "latin")?.Attribute("typeface")?.Value;
+
+        return new ChartDataLabelRichRun(
+            text,
+            string.IsNullOrWhiteSpace(typeface) || typeface == "+mn-lt" || typeface == "+mj-lt" ? null : typeface,
+            ReadPositiveDouble(properties?.Attribute("sz")?.Value ?? defaults?.Attribute("sz")?.Value, 100),
+            ReadDrawingBoolean(properties?.Attribute("b")?.Value ?? defaults?.Attribute("b")?.Value),
+            ReadDrawingBoolean(properties?.Attribute("i")?.Value ?? defaults?.Attribute("i")?.Value),
+            ReadUnderline(properties?.Attribute("u")?.Value ?? defaults?.Attribute("u")?.Value),
+            ReadStrikethrough(properties?.Attribute("strike")?.Value ?? defaults?.Attribute("strike")?.Value),
+            color,
+            themeColor,
+            int.TryParse(properties?.Attribute("baseline")?.Value ?? defaults?.Attribute("baseline")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseline)
+                ? baseline
+                : null,
+            colorOpacity);
+    }
+
+    private static (CellColor? Color, WorkbookThemeColorReference? ThemeColor, double? Opacity)? ReadRichTextColor(XElement? solidFill)
+    {
+        var color = solidFill?.Elements().FirstOrDefault(element =>
+            element.Name == DrawingNs + "srgbClr" || element.Name == DrawingNs + "schemeClr");
+        if (color?.Name == DrawingNs + "srgbClr" &&
+            color.Attribute("val")?.Value is { } rgbText &&
+            rgbText.Length == 6 &&
+            uint.TryParse(rgbText, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
+        {
+            var transformed = new DrawingMlRgbColor((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+            var opacity = 1d;
+            foreach (var transform in color.Elements())
+            {
+                var name = transform.Name.LocalName;
+                var hasValue = name is "alpha" or "alphaMod" or "alphaOff" or "lumMod" or "lumOff" or "tint" or "shade";
+                var value = 0d;
+                if (hasValue && !TryReadRichColorTransform(transform, out value))
+                    return null;
+
+                switch (name)
+                {
+                    case "alpha": opacity = value; break;
+                    case "alphaMod": opacity *= value; break;
+                    case "alphaOff": opacity += value; break;
+                    case "comp": transformed = DrawingMlColorTransform.ApplyComplement(transformed); break;
+                    case "gray": transformed = DrawingMlColorTransform.ApplyGrayscale(transformed); break;
+                    case "inv": transformed = DrawingMlColorTransform.ApplyInverse(transformed); break;
+                    case "gamma": transformed = DrawingMlColorTransform.ApplySrgbGamma(transformed, inverse: false); break;
+                    case "invGamma": transformed = DrawingMlColorTransform.ApplySrgbGamma(transformed, inverse: true); break;
+                    case "lumMod": transformed = DrawingMlColorTransform.ApplyLuminance(transformed, value, 0); break;
+                    case "lumOff": transformed = DrawingMlColorTransform.ApplyLuminance(transformed, 1, value); break;
+                    case "tint": transformed = DrawingMlColorTransform.ApplyTint(transformed, value); break;
+                    case "shade": transformed = DrawingMlColorTransform.ApplyShade(transformed, value); break;
+                    default: return null;
+                }
+            }
+
+            return (new CellColor(transformed.R, transformed.G, transformed.B), null, Math.Clamp(opacity, 0, 1));
+        }
+
+        if (color?.Name != DrawingNs + "schemeClr" || color.Attribute("val")?.Value is not { } role)
+            return null;
+
+        var slot = role switch
+        {
+            "dk1" or "tx1" => WorkbookThemeColorSlot.Dark1,
+            "lt1" or "bg1" => WorkbookThemeColorSlot.Light1,
+            "dk2" or "tx2" => WorkbookThemeColorSlot.Dark2,
+            "lt2" or "bg2" => WorkbookThemeColorSlot.Light2,
+            "accent1" => WorkbookThemeColorSlot.Accent1,
+            "accent2" => WorkbookThemeColorSlot.Accent2,
+            "accent3" => WorkbookThemeColorSlot.Accent3,
+            "accent4" => WorkbookThemeColorSlot.Accent4,
+            "accent5" => WorkbookThemeColorSlot.Accent5,
+            "accent6" => WorkbookThemeColorSlot.Accent6,
+            "hlink" => WorkbookThemeColorSlot.Hyperlink,
+            "folHlink" => WorkbookThemeColorSlot.FollowedHyperlink,
+            _ => (WorkbookThemeColorSlot?)null,
+        };
+        if (slot is not { } themeSlot)
+            return null;
+
+        var themeOpacity = 1d;
+        foreach (var transform in color.Elements())
+        {
+            if (transform.Name.LocalName is "alpha" or "alphaMod" or "alphaOff")
+            {
+                if (!TryReadRichColorTransform(transform, out var value))
+                    return null;
+                themeOpacity = transform.Name.LocalName switch
+                {
+                    "alpha" => value,
+                    "alphaMod" => themeOpacity * value,
+                    _ => themeOpacity + value,
+                };
+                continue;
+            }
+
+            // WorkbookThemeColorReference models tint and complement transforms. Other DrawingML
+            // transforms require resolving against the active workbook theme before the run is
+            // created, so leave those unsupported here instead of silently showing the wrong color.
+            return null;
+        }
+
+        return (null, new WorkbookThemeColorReference(themeSlot), Math.Clamp(themeOpacity, 0, 1));
+    }
+
+    private static bool TryReadRichColorTransform(XElement transform, out double value)
+    {
+        value = 0;
+        return double.TryParse(transform.Attribute("val")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var raw)
+            && (value = raw / 100000d) >= 0
+            && value <= 1;
+    }
+
+    private static double? ReadPositiveDouble(string? text, double divisor) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > 0
+            ? value / divisor
+            : null;
+
+    private static bool? ReadDrawingBoolean(string? text) =>
+        text switch
+        {
+            "1" or "true" => true,
+            "0" or "false" => false,
+            _ => null,
+        };
+
+    private static bool? ReadUnderline(string? text) =>
+        text is null ? null : !string.Equals(text, "none", StringComparison.OrdinalIgnoreCase);
+
+    private static bool? ReadStrikethrough(string? text) =>
+        text is null ? null : !string.Equals(text, "noStrike", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryReadCustomDataLabelText(ChartPointDataLabelFormat? format, out string text)
     {

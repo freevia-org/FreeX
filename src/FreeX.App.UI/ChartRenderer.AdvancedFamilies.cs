@@ -159,7 +159,7 @@ public static partial class ChartRenderer
         uint dataStartRow, uint endRow, uint dataStartCol,
         WorkbookTheme theme)
     {
-        var values = new List<(string Label, double Value)>();
+        var values = new List<(int PointIndex, string Label, double Value)>();
         var total = 0.0;
         for (uint r = dataStartRow; r <= endRow; r++)
         {
@@ -169,7 +169,7 @@ public static partial class ChartRenderer
                 var label = (int)(r - dataStartRow) < categories.Count
                     ? categories[(int)(r - dataStartRow)]
                     : $"Item {r - dataStartRow + 1}";
-                values.Add((label, v));
+                values.Add(((int)(r - dataStartRow), label, v));
                 total += v;
             }
         }
@@ -193,16 +193,60 @@ public static partial class ChartRenderer
                 Stroke = OxyColors.White,
                 StrokeThickness = 2
             });
-            // Label in the center of each tile
-            model.Annotations.Add(new TextAnnotation
+            // Label in the center of each tile. Point custom labels may carry styled DrawingML runs.
+            var pointIndex = values[i].PointIndex;
+            var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                format.SeriesIndex == 0 && format.PointIndex == pointIndex);
+            if (pointFormat?.IsDeleted != true)
             {
-                Text = values[i].Label,
-                TextPosition = new DataPoint(x + w / 2, 0.5),
-                TextColor = OxyColors.White,
-                FontSize = 10,
-                Stroke = OxyColors.Transparent,
-                Background = OxyColors.Undefined
-            });
+                var label = pointFormat is null || string.IsNullOrEmpty(pointFormat.CustomTextXml)
+                    ? values[i].Label
+                    : ChartDataLabelTextPlanner.FormatDataLabel(chart, "", values[i].Label, values[i].Value, pointFormat: pointFormat);
+                var runs = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat);
+                if (runs.Count == 0)
+                {
+                    model.Annotations.Add(new TextAnnotation
+                    {
+                        Text = label,
+                        TextPosition = new DataPoint(x + w / 2, 0.5),
+                        TextColor = ToOxyColor(pointFormat?.ResolveTextColor(theme)) ?? OxyColors.White,
+                        FontSize = pointFormat?.FontSize ?? 10,
+                        Stroke = OxyColors.Transparent,
+                        Background = OxyColors.Undefined
+                    });
+                }
+                else
+                {
+                    var fontSize = pointFormat?.FontSize ?? 10;
+                    var textPosition = new DataPoint(x + w / 2, 0.5);
+                    model.Annotations.Add(new ManualLayoutTextAnnotation
+                    {
+                        Text = label,
+                        RichTextRuns = runs,
+                        WorkbookTheme = theme,
+                        FontSize = fontSize,
+                        TextColor = ToOxyColor(pointFormat?.ResolveTextColor(theme)) ?? OxyColors.White,
+                        TextPosition = textPosition,
+                        TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
+                        TextVerticalAlignment = OxyPlot.VerticalAlignment.Middle,
+                        Stroke = OxyColors.Transparent,
+                        Background = OxyColors.Undefined,
+                        ManualLayout = pointFormat?.Layout is { } layout
+                            ? new DataLabelManualLayoutContext(
+                                layout,
+                                chart.Width,
+                                chart.Height,
+                                label,
+                                null,
+                                fontSize,
+                                400,
+                                false,
+                                default,
+                                runs)
+                            : null,
+                    });
+                }
+            }
             x += w;
         }
 

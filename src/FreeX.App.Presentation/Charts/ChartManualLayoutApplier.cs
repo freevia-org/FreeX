@@ -40,7 +40,10 @@ internal static class ChartManualLayoutApplier
                 box.Text,
                 new LayoutPoint(box.Anchor.X + dx, box.Anchor.Y + dy),
                 target,
-                box.ShowLegendKey);
+                box.ShowLegendKey)
+            {
+                RichTextRuns = box.RichTextRuns,
+            };
         }
 
         return moved is null

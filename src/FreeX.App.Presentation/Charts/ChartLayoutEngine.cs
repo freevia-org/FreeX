@@ -415,7 +415,18 @@ public static class ChartLayoutEngine
                     var labelPosition = pointFormat?.Position ?? seriesFormat?.Position ?? chart.DataLabelPosition;
                     var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
                     if (!string.IsNullOrEmpty(text) || showLegendKey)
-                        dataLabels.Add(BuildPieDataLabel(request, arc, series.SeriesIndex, index, text, showLegendKey, labelPosition, fontSize));
+                        dataLabels.Add(BuildPieDataLabel(
+                            request,
+                            arc,
+                            series.SeriesIndex,
+                            index,
+                            text,
+                            showLegendKey,
+                            labelPosition,
+                            fontSize) with
+                        {
+                            RichTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat),
+                        });
                 }
 
                 angle += sweep;
@@ -2502,7 +2513,10 @@ public static class ChartLayoutEngine
             };
         }
 
-        dataLabels.Add(new DataLabelBox(series.SeriesIndex, pointIndex, text, anchor, CenteredRect(anchor, size), showLegendKey));
+        dataLabels.Add(new DataLabelBox(series.SeriesIndex, pointIndex, text, anchor, CenteredRect(anchor, size), showLegendKey)
+        {
+            RichTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat),
+        });
     }
 
     // ---- Shared geometry helpers ----------------------------------------------------------
@@ -3219,11 +3233,24 @@ public static class ChartLayoutEngine
         var dataLabels = new List<DataLabelBox>(items.Count);
         for (var i = 0; i < items.Count; i++)
         {
-            var (_, _, label) = items[i];
+            var (pointIndex, value, categoryLabel) = items[i];
             var bar = bars[i];
+            var labelSeriesIndex = series?.SeriesIndex ?? 0;
+            var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                format.SeriesIndex == labelSeriesIndex && format.PointIndex == pointIndex);
+            if (pointFormat?.IsDeleted == true)
+                continue;
+
+            var label = pointFormat is null || string.IsNullOrEmpty(pointFormat.CustomTextXml)
+                ? categoryLabel
+                : ChartDataLabelTextPlanner.FormatDataLabel(chart, series?.Name ?? "", categoryLabel, value, pointFormat: pointFormat);
+            var fontSize = pointFormat?.FontSize ?? chart.DataLabelFontSize;
             var anchor = bar.Rect.Center;
-            var size = request.TextMeasurer.Measure(label, null, 10, false, false);
-            dataLabels.Add(new DataLabelBox(0, bars[i].PointIndex, label, anchor, CenteredRect(anchor, size)));
+            var size = request.TextMeasurer.Measure(label, null, fontSize, false, false);
+            dataLabels.Add(new DataLabelBox(labelSeriesIndex, bar.PointIndex, label, anchor, CenteredRect(anchor, size))
+            {
+                RichTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat),
+            });
         }
 
         var seriesLayout = new SeriesLayout
@@ -3518,12 +3545,22 @@ public static class ChartLayoutEngine
             var arc      = new LayoutArc(center, outerRadius, innerRadius, angle, sweep);
             slices.Add(new SeriesSlice(index, value, fraction, label, arc));
 
-            if (chart.ShowDataLabels && !string.IsNullOrEmpty(label))
+            var labelSeriesIndex = series?.SeriesIndex ?? 0;
+            var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                format.SeriesIndex == labelSeriesIndex && format.PointIndex == index);
+            if (ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, labelSeriesIndex, index) && !string.IsNullOrEmpty(label))
             {
+                var displayText = pointFormat is null || string.IsNullOrEmpty(pointFormat.CustomTextXml)
+                    ? label
+                    : ChartDataLabelTextPlanner.FormatDataLabel(chart, series?.Name ?? "", label, value, pointFormat: pointFormat);
+                var fontSize = pointFormat?.FontSize ?? chart.DataLabelFontSize;
                 var labelRadius = (outerRadius + innerRadius) / 2.0;
                 var anchor = PolarToPixel(center, angle + sweep / 2, labelRadius);
-                var size   = request.TextMeasurer.Measure(label, null, chart.DataLabelFontSize, false, false);
-                dataLabels.Add(new DataLabelBox(0, index, label, anchor, CenteredRect(anchor, size)));
+                var size   = request.TextMeasurer.Measure(displayText, null, fontSize, false, false);
+                dataLabels.Add(new DataLabelBox(labelSeriesIndex, index, displayText, anchor, CenteredRect(anchor, size))
+                {
+                    RichTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat),
+                });
             }
 
             angle += sweep;

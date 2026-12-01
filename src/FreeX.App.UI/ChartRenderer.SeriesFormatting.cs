@@ -377,6 +377,7 @@ public static partial class ChartRenderer
                 positiveValue / total,
                 seriesFormat,
                 pointFormat);
+            var richTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat);
             var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
             var textOffset = showLegendKey ? new ScreenVector(8, 0) : default;
             var manualLayout = new DataLabelManualLayoutContext(
@@ -388,7 +389,8 @@ public static partial class ChartRenderer
                 fontSize,
                 400,
                 showLegendKey,
-                textOffset);
+                textOffset,
+                richTextRuns);
 
             if (showLegendKey)
             {
@@ -412,6 +414,8 @@ public static partial class ChartRenderer
                 XAxisKey = PieAnnotationXAxisKey,
                 YAxisKey = PieAnnotationYAxisKey,
                 Text = labelText,
+                RichTextRuns = richTextRuns,
+                WorkbookTheme = theme,
                 TextPosition = position,
                 TextHorizontalAlignment = showLegendKey ? OxyPlot.HorizontalAlignment.Left : OxyPlot.HorizontalAlignment.Center,
                 TextVerticalAlignment = OxyPlot.VerticalAlignment.Middle,
@@ -660,6 +664,7 @@ public static partial class ChartRenderer
         var labelPosition = pointFormat?.Position ?? seriesFormat?.Position ?? chart.DataLabelPosition;
         var showLegendKey = ChartDataLabelTextPlanner.ShouldShowLegendKey(chart, seriesIndex, pointIndex);
         var labelText = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, bubbleSize, showBubbleSize, seriesFormat, pointFormat);
+        var richTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat);
         var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
         var labelHorizontalOffset = labelPosition switch
         {
@@ -682,7 +687,8 @@ public static partial class ChartRenderer
             fontSize,
             400,
             showLegendKey,
-            textOffset);
+            textOffset,
+            richTextRuns);
         if (showLegendKey)
         {
             var palette = ChartStylePlanner.BuildExcelSeriesPalette(theme);
@@ -721,6 +727,8 @@ public static partial class ChartRenderer
             // primary scale even though the series itself is plotted against SecondaryY.
             YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null,
             Text = labelText,
+            RichTextRuns = richTextRuns,
+            WorkbookTheme = theme,
             TextPosition = new DataPoint(x, y),
             TextHorizontalAlignment = showLegendKey
                 ? labelPosition == ChartDataLabelPosition.Left ? OxyPlot.HorizontalAlignment.Right : OxyPlot.HorizontalAlignment.Left

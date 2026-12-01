@@ -406,7 +406,25 @@ public readonly record struct DataLabelBox(
     string Text,
     LayoutPoint Anchor,
     LayoutRect Bounds,
-    bool ShowLegendKey = false);
+    bool ShowLegendKey = false)
+{
+    /// <summary>Optional rich runs from an Excel custom point-label override.</summary>
+    public IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns { get; init; }
+}
+
+/// <summary>One styled text run inside an Excel custom point data label.</summary>
+public sealed record ChartDataLabelRichRun(
+    string Text,
+    string? FontName = null,
+    double? FontSize = null,
+    bool? Bold = null,
+    bool? Italic = null,
+    bool? Underline = null,
+    bool? Strikethrough = null,
+    CellColor? Color = null,
+    WorkbookThemeColorReference? ThemeColor = null,
+    int? Baseline = null,
+    double? ColorOpacity = null);
 
 /// <summary>
 /// The complete portable layout for a chart: the plot rectangle actually used, the axes, the

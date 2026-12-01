@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -2178,12 +2179,54 @@ public sealed class AvaloniaChartRenderer
             {
                 var label = new TextBlock
                 {
-                    Text = box.Text,
+                    Text = box.RichTextRuns is { Count: > 0 } ? null : box.Text,
                     FontSize = fontSize,
                     Foreground = textBrush,
                     TextAlignment = TextAlignment.Center,
                     Width = Math.Max(0, box.Bounds.Width - legendKeyWidth),
                 };
+                if (box.RichTextRuns is { Count: > 0 } richRuns)
+                {
+                    foreach (var richRun in richRuns)
+                    {
+                        var runFontSize = richRun.FontSize ?? fontSize;
+                        if (richRun.Baseline is > 0 or < 0)
+                            runFontSize *= 0.67;
+                        var run = new Run(richRun.Text)
+                        {
+                            FontSize = runFontSize,
+                            FontWeight = richRun.Bold == true ? FontWeight.Bold : FontWeight.Normal,
+                            FontStyle = richRun.Italic == true ? FontStyle.Italic : FontStyle.Normal,
+                            Foreground = (richRun.Color ?? richRun.ThemeColor?.Resolve(_theme)) is { } color
+                                ? SolidBrush(
+                                    color.R,
+                                    color.G,
+                                    color.B,
+                                    (byte)Math.Clamp(Math.Round((richRun.ColorOpacity ?? 1) * 255), 0, 255))
+                                : textBrush,
+                            BaselineAlignment = richRun.Baseline switch
+                            {
+                                > 0 => BaselineAlignment.Superscript,
+                                < 0 => BaselineAlignment.Subscript,
+                                _ => BaselineAlignment.Baseline,
+                            },
+                        };
+                        if (richRun.FontName is { Length: > 0 } fontName)
+                            run.FontFamily = new FontFamily(fontName);
+
+                        if (richRun.Underline == true || richRun.Strikethrough == true)
+                        {
+                            var decorations = new TextDecorationCollection();
+                            if (richRun.Underline == true)
+                                decorations.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
+                            if (richRun.Strikethrough == true)
+                                decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
+                            run.TextDecorations = decorations;
+                        }
+
+                        label.Inlines!.Add(run);
+                    }
+                }
                 Canvas.SetLeft(label, box.Bounds.Left + legendKeyWidth);
                 Canvas.SetTop(label, box.Bounds.Top);
                 canvas.Children.Add(label);

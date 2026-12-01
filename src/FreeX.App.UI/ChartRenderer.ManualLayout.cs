@@ -26,7 +26,50 @@ public static partial class ChartRenderer
         double FontSize,
         double FontWeight,
         bool ShowLegendKey,
-        ScreenVector TextOffset);
+        ScreenVector TextOffset,
+        IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns = null);
+
+    private sealed record RichTextFragment(ChartDataLabelRichRun Run, string Text, OxySize Size);
+
+    private sealed record RichTextLine(IReadOnlyList<RichTextFragment> Fragments, double Width, double Height);
+
+    private static IReadOnlyList<RichTextLine> MeasureRichTextLines(
+        IReadOnlyList<ChartDataLabelRichRun> runs,
+        IRenderContext renderContext,
+        string? defaultFont,
+        double defaultFontSize,
+        double defaultFontWeight)
+    {
+        var lines = new List<List<RichTextFragment>> { new() };
+        foreach (var run in runs)
+        {
+            var parts = run.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+            for (var index = 0; index < parts.Length; index++)
+            {
+                if (parts[index].Length > 0)
+                {
+                    var fontSize = run.FontSize ?? defaultFontSize;
+                    if (run.Baseline is > 0 or < 0)
+                        fontSize *= 0.67;
+                    var size = renderContext.MeasureText(
+                        parts[index],
+                        run.FontName ?? defaultFont,
+                        fontSize,
+                        run.Bold == true ? 700 : run.Bold == false ? 400 : defaultFontWeight);
+                    lines[^1].Add(new RichTextFragment(run, parts[index], size));
+                }
+
+                if (index < parts.Length - 1)
+                    lines.Add([]);
+            }
+        }
+
+        var fallbackHeight = renderContext.MeasureText("M", defaultFont, defaultFontSize, defaultFontWeight).Height;
+        return lines.Select(line => new RichTextLine(
+            line,
+            line.Sum(fragment => fragment.Size.Width),
+            line.Count == 0 ? fallbackHeight : line.Max(fragment => fragment.Size.Height))).ToArray();
+    }
 
     private static ScreenVector ResolveDataLabelManualLayoutOffset(
         DataLabelManualLayoutContext? context,
@@ -36,9 +79,12 @@ public static partial class ChartRenderer
         if (context?.Layout is null || !(context.ChartWidth > 0) || !(context.ChartHeight > 0))
             return default;
 
-        var measured = context.Text.Length == 0
-            ? new OxySize(0, 0)
-            : renderContext.MeasureText(context.Text, context.Font, context.FontSize, context.FontWeight);
+        var measured = context.RichTextRuns is { Count: > 0 } runs
+            ? MeasureRichTextLines(runs, renderContext, context.Font, context.FontSize, context.FontWeight)
+                .Aggregate(new OxySize(0, 0), (size, line) => new OxySize(Math.Max(size.Width, line.Width), size.Height + line.Height))
+            : context.Text.Length == 0
+                ? new OxySize(0, 0)
+                : renderContext.MeasureText(context.Text, context.Font, context.FontSize, context.FontWeight);
         var width = measured.Width + (context.ShowLegendKey ? 12 : 0);
         var height = Math.Max(measured.Height, context.ShowLegendKey ? 8 : 0);
         var centerX = anchor.X + context.TextOffset.X;
@@ -61,9 +107,17 @@ public static partial class ChartRenderer
     private sealed class ManualLayoutTextAnnotation : TextAnnotation
     {
         public DataLabelManualLayoutContext? ManualLayout { get; init; }
+        public IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns { get; init; }
+        public WorkbookTheme? WorkbookTheme { get; init; }
 
         public override void Render(IRenderContext rc)
         {
+            if (RichTextRuns is { Count: > 0 } runs)
+            {
+                RenderRichText(rc, runs);
+                return;
+            }
+
             var originalOffset = Offset;
             if (ManualLayout is not null)
             {
@@ -79,6 +133,118 @@ public static partial class ChartRenderer
             finally
             {
                 Offset = originalOffset;
+            }
+        }
+
+        private void RenderRichText(IRenderContext rc, IReadOnlyList<ChartDataLabelRichRun> runs)
+        {
+            var lines = MeasureRichTextLines(runs, rc, Font, FontSize, FontWeight);
+            var textWidth = lines.Max(line => line.Width);
+            var textHeight = lines.Sum(line => line.Height);
+            if (!(textWidth > 0) || !(textHeight > 0))
+                return;
+
+            var anchor = Transform(TextPosition);
+            var originalOffset = Offset;
+            var layoutOffset = ResolveDataLabelManualLayoutOffset(ManualLayout, rc, anchor);
+            var outerWidth = textWidth + Padding.Left + Padding.Right;
+            var outerHeight = textHeight + Padding.Top + Padding.Bottom;
+            var horizontalOffset = TextHorizontalAlignment switch
+            {
+                OxyPlot.HorizontalAlignment.Center => outerWidth / 2,
+                OxyPlot.HorizontalAlignment.Right => outerWidth,
+                _ => 0,
+            };
+            var verticalOffset = TextVerticalAlignment switch
+            {
+                OxyPlot.VerticalAlignment.Middle => outerHeight / 2,
+                OxyPlot.VerticalAlignment.Bottom => outerHeight,
+                _ => 0,
+            };
+            var outerLeft = anchor.X + originalOffset.X + layoutOffset.X - horizontalOffset;
+            var outerTop = anchor.Y + originalOffset.Y + layoutOffset.Y - verticalOffset;
+            var textLeft = outerLeft + Padding.Left;
+            var textTop = outerTop + Padding.Top;
+            var bounds = new OxyRect(outerLeft, outerTop, outerWidth, outerHeight);
+            if ((!Background.IsUndefined() && Background.A > 0) ||
+                (!Stroke.IsUndefined() && StrokeThickness > 0))
+            {
+                rc.DrawRectangle(
+                    bounds,
+                    Background,
+                    Stroke,
+                    StrokeThickness,
+                    EdgeRenderingMode.Automatic);
+            }
+
+            var angle = TextRotation * Math.PI / 180.0;
+            var directionX = Math.Cos(angle);
+            var directionY = Math.Sin(angle);
+            var lineOffset = 0d;
+            foreach (var line in lines)
+            {
+                var horizontalLineOffset = TextHorizontalAlignment switch
+                {
+                    OxyPlot.HorizontalAlignment.Center => (textWidth - line.Width) / 2,
+                    OxyPlot.HorizontalAlignment.Right => textWidth - line.Width,
+                    _ => 0,
+                };
+                var advance = horizontalLineOffset;
+                foreach (var fragment in line.Fragments)
+                {
+                    var run = fragment.Run;
+                    var fontSize = run.FontSize ?? FontSize;
+                    var renderedSize = run.Baseline is > 0 or < 0 ? fontSize * 0.67 : fontSize;
+                    var baselineOffset = run.Baseline switch
+                    {
+                        > 0 => -fontSize * 0.25,
+                        < 0 => fontSize * 0.14,
+                        _ => 0,
+                    };
+                    var color = run.Color ?? run.ThemeColor?.Resolve(WorkbookTheme ?? FreeX.Core.Model.WorkbookTheme.Office);
+                    var oxyColor = color is { } resolvedColor
+                    ? OxyColor.FromAColor(
+                        (byte)Math.Clamp(Math.Round((run.ColorOpacity ?? 1) * 255), 0, 255),
+                        OxyColor.FromRgb(resolvedColor.R, resolvedColor.G, resolvedColor.B))
+                        : TextColor;
+                    var runPoint = new ScreenPoint(
+                        textLeft + directionX * advance - directionY * lineOffset,
+                        textTop + directionY * advance + directionX * lineOffset + baselineOffset);
+                    rc.DrawText(
+                        runPoint,
+                        fragment.Text,
+                        oxyColor,
+                        run.FontName ?? Font,
+                        renderedSize,
+                        run.Bold == true ? 700 : run.Bold == false ? 400 : FontWeight,
+                        TextRotation,
+                        OxyPlot.HorizontalAlignment.Left,
+                        OxyPlot.VerticalAlignment.Top);
+
+                    if (run.Underline == true)
+                    {
+                        var lineY = fragment.Size.Height * 0.9;
+                        var start = new ScreenPoint(runPoint.X - directionY * lineY, runPoint.Y + directionX * lineY);
+                        var end = new ScreenPoint(
+                            start.X + directionX * fragment.Size.Width,
+                            start.Y + directionY * fragment.Size.Width);
+                        rc.DrawLine([start, end], oxyColor, Math.Max(0.7, renderedSize / 14), EdgeRenderingMode.Automatic);
+                    }
+
+                    if (run.Strikethrough == true)
+                    {
+                        var lineY = fragment.Size.Height * 0.55;
+                        var start = new ScreenPoint(runPoint.X - directionY * lineY, runPoint.Y + directionX * lineY);
+                        var end = new ScreenPoint(
+                            start.X + directionX * fragment.Size.Width,
+                            start.Y + directionY * fragment.Size.Width);
+                        rc.DrawLine([start, end], oxyColor, Math.Max(0.7, renderedSize / 14), EdgeRenderingMode.Automatic);
+                    }
+
+                    advance += fragment.Size.Width;
+                }
+
+                lineOffset += line.Height;
             }
         }
     }
