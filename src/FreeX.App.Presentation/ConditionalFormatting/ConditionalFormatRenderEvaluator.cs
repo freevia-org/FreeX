@@ -72,6 +72,7 @@ public sealed class ConditionalFormatRenderEvaluator
         ConditionalFormatStylePlan? style = null;
         DataBarLayout? dataBar = null;
         IconSetResult? iconSet = null;
+        var iconSetResolved = false;
 
         // Bold/Italic/Underline/Strikethrough use "first (highest-priority) rule that explicitly decided this
         // attribute wins" -- the same tri-state semantics ViewportConditionalFormatEvaluator.
@@ -104,8 +105,14 @@ public sealed class ConditionalFormatRenderEvaluator
             decidedStrikethrough ??= ruleDecidedStrikethrough;
             if (dataBar is null && ruleDataBar is { } matchedDataBar)
                 dataBar = matchedDataBar;
-            if (iconSet is null && ruleIconSet is { } matchedIconSet)
-                iconSet = matchedIconSet;
+            // The first applicable icon-set rule decides the icon slot even when its resolved
+            // bucket is intentionally empty (No Cell Icon) or has an unusable threshold. Otherwise
+            // a lower-priority icon rule could leak through when the interactive grid shows none.
+            if (!iconSetResolved && rule.RuleType == CfRuleType.IconSet && conditionMet)
+            {
+                iconSet = ruleIconSet;
+                iconSetResolved = true;
+            }
 
             if (conditionMet && rule.StopIfTrue)
                 break;
@@ -211,6 +218,27 @@ public sealed class ConditionalFormatRenderEvaluator
                     return false;
 
                 iconSet = ConditionalFormatEvaluator.EvaluateIconSet(rule, numeric, GetStatistics(rule));
+                if (iconSet is { } resolved && rule.IconOverrides.Count == resolved.IconCount)
+                {
+                    // The grid resolves per-bucket custom icons after applying reverse order. The
+                    // shared evaluator has already reversed BucketIndex, so the same bucket index
+                    // selects the override. "NoIcons" is a deliberate empty result, not a fallback
+                    // to the rule's original glyph.
+                    var iconOverride = rule.IconOverrides[resolved.BucketIndex];
+                    if (string.Equals(iconOverride.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase))
+                    {
+                        iconSet = null;
+                    }
+                    else
+                    {
+                        var overrideCount = ConditionalFormatEvaluationMath.GetIconSetCount(iconOverride.IconSet);
+                        iconSet = new IconSetResult(
+                            iconOverride.IconSet,
+                            iconOverride.IconId,
+                            overrideCount,
+                            resolved.ShowValue);
+                    }
+                }
                 return true;
             }
             // Formula, Top10, Duplicate/Unique Values, the four text rules, DateOccurring, and
@@ -329,6 +357,9 @@ public sealed class ConditionalFormatRenderEvaluator
         decidedUnderline = EffectiveToggle(style.DxfUnderline, style.Underline);
         decidedStrikethrough = EffectiveToggle(style.DxfStrikethrough, style.Strikethrough);
 
+        var fillColor = style.FillColor.HasValue || style.FillThemeColor is not null
+            ? style.ResolveFillColor(_workbook.Theme)
+            : (CellColor?)null;
         var fontColor = style.DxfFontColor.HasValue ||
             style.FontThemeColor is not null ||
             style.FontColor != CellColor.Black
@@ -336,7 +367,7 @@ public sealed class ConditionalFormatRenderEvaluator
                 : (CellColor?)null;
 
         return new(
-            style.FillColor,
+            fillColor,
             fontColor,
             decidedBold,
             decidedItalic,
