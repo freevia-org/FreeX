@@ -9,6 +9,33 @@ namespace FreeX.App.Presentation.Charts;
 /// </summary>
 public static class ChartDataLabelTextPlanner
 {
+    public sealed class BubbleSizeOverrideLookup
+    {
+        private readonly Dictionary<int, bool> _seriesOverrides = [];
+        private readonly Dictionary<(int SeriesIndex, int PointIndex), bool> _pointOverrides = [];
+
+        public BubbleSizeOverrideLookup(ChartModel chart)
+        {
+            ArgumentNullException.ThrowIfNull(chart);
+            foreach (var format in chart.SeriesDataLabelFormats)
+            {
+                if (format.ShowBubbleSize is { } showBubbleSize)
+                    _seriesOverrides[format.SeriesIndex] = showBubbleSize;
+            }
+
+            foreach (var format in chart.PointDataLabelFormats)
+            {
+                if (format.ShowBubbleSize is { } showBubbleSize)
+                    _pointOverrides[(format.SeriesIndex, format.PointIndex)] = showBubbleSize;
+            }
+        }
+
+        public bool? Get(int seriesIndex, int pointIndex) =>
+            _pointOverrides.TryGetValue((seriesIndex, pointIndex), out var pointOverride)
+                ? pointOverride
+                : _seriesOverrides.TryGetValue(seriesIndex, out var seriesOverride) ? seriesOverride : null;
+    }
+
     public static bool ShouldRenderPercentageLabels(ChartModel chart)
     {
         ArgumentNullException.ThrowIfNull(chart);
@@ -30,14 +57,15 @@ public static class ChartDataLabelTextPlanner
         string seriesName,
         string categoryName,
         double value,
-        double? bubbleSize = null)
+        double? bubbleSize = null,
+        bool? showBubbleSizeOverride = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
 
         var hasSeriesName = chart.ShowDataLabelSeriesName && !string.IsNullOrWhiteSpace(seriesName);
         var hasCategoryName = chart.ShowDataLabelCategoryName && !string.IsNullOrWhiteSpace(categoryName);
         var hasBubbleSize = chart.Type == ChartType.Bubble
-            && chart.ShowDataLabelBubbleSize
+            && (showBubbleSizeOverride ?? chart.ShowDataLabelBubbleSize)
             && bubbleSize is not null;
         var hasValue = chart.ShowDataLabelValue || (!hasSeriesName && !hasCategoryName && !hasBubbleSize);
         var separator = GetDataLabelSeparatorText(chart.DataLabelSeparator);

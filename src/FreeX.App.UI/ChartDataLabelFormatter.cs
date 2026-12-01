@@ -14,8 +14,14 @@ public static class ChartDataLabelFormatter
     public static string GetCategory(IReadOnlyList<string> categories, int index) =>
         ChartDataLabelTextPlanner.GetCategory(categories, index);
 
-    public static string FormatDataLabel(ChartModel chart, string seriesName, string categoryName, double value, double? bubbleSize = null) =>
-        ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, bubbleSize);
+    public static string FormatDataLabel(
+        ChartModel chart,
+        string seriesName,
+        string categoryName,
+        double value,
+        double? bubbleSize = null,
+        bool? showBubbleSizeOverride = null) =>
+        ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, bubbleSize, showBubbleSizeOverride);
 
     public static string GetPieLabelFormat(ChartModel chart, string seriesName)
     {
@@ -71,7 +77,7 @@ public static class ChartDataLabelFormatter
             && chart.ShowDataLabelValue
             && !chart.ShowDataLabelCategoryName
             && !chart.ShowDataLabelSeriesName
-            && !(chart.Type == ChartType.Bubble && chart.ShowDataLabelBubbleSize)
+            && !(chart.Type == ChartType.Bubble && HasBubbleSizeLabelSettings(chart))
             && !ShouldRenderPercentageLabels(chart)
             && !IsPercentStackedChart(chart)
             && !RequiresDataLabelAnnotationFormatting(chart);
@@ -80,11 +86,16 @@ public static class ChartDataLabelFormatter
         chart.ShowDataLabels
             && (chart.ShowDataLabelCategoryName
                 || chart.ShowDataLabelSeriesName
-                || chart.Type == ChartType.Bubble && chart.ShowDataLabelBubbleSize
+                || chart.Type == ChartType.Bubble && HasBubbleSizeLabelSettings(chart)
                 || !chart.ShowDataLabelValue
                 || ShouldRenderPercentageLabels(chart)
                 || IsPercentStackedChart(chart)
                 || RequiresDataLabelAnnotationFormatting(chart));
+
+    private static bool HasBubbleSizeLabelSettings(ChartModel chart) =>
+        chart.ShowDataLabelBubbleSize
+        || chart.SeriesDataLabelFormats.Any(format => format.ShowBubbleSize is not null)
+        || chart.PointDataLabelFormats.Any(format => format.ShowBubbleSize is not null);
 
     public static string FormatLabelValue(ChartModel chart, double value) =>
         ChartDataLabelTextPlanner.FormatLabelValue(chart, value);

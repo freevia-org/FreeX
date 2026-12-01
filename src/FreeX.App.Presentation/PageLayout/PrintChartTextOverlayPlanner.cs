@@ -778,6 +778,7 @@ public static class PrintChartTextOverlayPlanner
         var pointCount = Math.Max(1, series.Max(item => item.Points.Count == 0 ? 0 : item.Points.Max(point => point.Index) + 1));
         var seriesCount = Math.Max(1, series.Count);
         var labelCount = 0;
+        var bubbleSizeOverrides = new ChartDataLabelTextPlanner.BubbleSizeOverrideLookup(chart);
         foreach (var item in series)
         {
             var offset = (item.Index - (seriesCount - 1) / 2.0) * Math.Min(10, plotRect.Width / Math.Max(1, pointCount * seriesCount + 1));
@@ -786,7 +787,8 @@ public static class PrintChartTextOverlayPlanner
                 if (labelCount++ >= MaxDataLabelOverlays)
                     return;
 
-                var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, item.Name, point.Category, point.Value, point.BubbleSize);
+                var showBubbleSize = bubbleSizeOverrides.Get(item.Index, point.Index);
+                var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, item.Name, point.Category, point.Value, point.BubbleSize, showBubbleSize);
                 var bounded = BoundOverlayText(text, 86, fontSize, measureText);
                 if (bounded.Length == 0)
                     continue;

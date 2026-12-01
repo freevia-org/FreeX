@@ -1203,6 +1203,7 @@ public static class ChartLayoutEngine
 
         var seriesLayouts = new List<SeriesLayout>(request.Series.Count);
         var dataLabels = new List<DataLabelBox>();
+        var bubbleSizeOverrides = new ChartDataLabelTextPlanner.BubbleSizeOverrideLookup(chart);
         foreach (var series in request.Series)
         {
             var bubbles = new List<SeriesBubble>();
@@ -1221,7 +1222,15 @@ public static class ChartLayoutEngine
                     maxSize,
                     chart.BubbleSizeRepresents) * scale;
                 bubbles.Add(new SeriesBubble(i, x, y, rawSize, center, radius));
-                AddCartesianDataLabel(request, dataLabels, series, i, y, center, bubbleSize: rawSize);
+                AddCartesianDataLabel(
+                    request,
+                    dataLabels,
+                    series,
+                    i,
+                    y,
+                    center,
+                    bubbleSize: rawSize,
+                    showBubbleSizeOverride: bubbleSizeOverrides.Get(series.SeriesIndex, i));
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -2383,14 +2392,15 @@ public static class ChartLayoutEngine
         double value,
         LayoutPoint anchor,
         double outsideDirection = 0,
-        double? bubbleSize = null)
+        double? bubbleSize = null,
+        bool? showBubbleSizeOverride = null)
     {
         var chart = request.Chart;
         if (!chart.ShowDataLabels)
             return;
 
         var category = pointIndex < request.Categories.Count ? request.Categories[pointIndex] : "";
-        var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, series.Name ?? "", category, value, bubbleSize);
+        var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, series.Name ?? "", category, value, bubbleSize, showBubbleSizeOverride);
         if (string.IsNullOrEmpty(text))
             return;
 
