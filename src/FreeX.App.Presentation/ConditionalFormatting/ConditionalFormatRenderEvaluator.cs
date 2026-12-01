@@ -210,6 +210,20 @@ public sealed class ConditionalFormatRenderEvaluator
                 // A finite numeric value matches even when invalid thresholds produce no bar. This
                 // matters for StopIfTrue and mirrors the interactive evaluator.
                 dataBar = ConditionalFormatEvaluator.EvaluateDataBar(rule, numeric, GetStatistics(rule));
+                if (dataBar is { } resolvedDataBar && IsRightToLeftDataBar(rule))
+                {
+                    // The screen evaluator mirrors data-bar fractions for an explicit RTL rule or
+                    // Context on an RTL-authored sheet. Print/PDF use the same normalized fractions,
+                    // so mirror the resolved geometry before it enters the renderer-neutral model.
+                    dataBar = resolvedDataBar with
+                    {
+                        StartFraction = 1d - resolvedDataBar.EndFraction,
+                        EndFraction = 1d - resolvedDataBar.StartFraction,
+                        AxisFraction = resolvedDataBar.AxisFraction is > 0d and < 1d
+                            ? 1d - resolvedDataBar.AxisFraction
+                            : resolvedDataBar.AxisFraction,
+                    };
+                }
                 return true;
             }
             case CfRuleType.IconSet:
@@ -392,6 +406,10 @@ public sealed class ConditionalFormatRenderEvaluator
     /// </summary>
     private static bool? EffectiveToggle(bool? dxfValue, bool plainValue) =>
         dxfValue ?? (plainValue ? true : null);
+
+    private bool IsRightToLeftDataBar(ConditionalFormat rule) =>
+        string.Equals(rule.DataBarDirection, "rightToLeft", StringComparison.OrdinalIgnoreCase) ||
+        (_sheet.IsRightToLeft && !string.Equals(rule.DataBarDirection, "leftToRight", StringComparison.OrdinalIgnoreCase));
 
     private static ConditionalFormatStylePlan StackStyle(
         ConditionalFormatStylePlan accumulated,

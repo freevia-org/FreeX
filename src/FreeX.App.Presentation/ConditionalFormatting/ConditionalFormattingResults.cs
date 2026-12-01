@@ -2,10 +2,10 @@ namespace FreeX.App.Presentation.ConditionalFormatting;
 
 /// <summary>
 /// Portable layout for a data-bar fill within a single cell. Fractions are normalized to
-/// [0, 1] of the cell's drawable content width. <see cref="StartFraction"/> is the left edge
-/// of the bar and <see cref="EndFraction"/> the right edge; for a positive value anchored at
-/// the left axis the start is the axis position and the end extends rightward, while a negative
-/// value extends leftward from the axis. Renderers turn these into pixels.
+/// [0, 1] of the cell's drawable content width after resolving the rule direction.
+/// <see cref="StartFraction"/> is the left edge of the bar and <see cref="EndFraction"/> the
+/// right edge. For left-to-right bars, positive values extend rightward from the axis and negative
+/// values extend leftward; right-to-left rules mirror those fractions. Renderers turn them into pixels.
 /// </summary>
 public readonly record struct DataBarLayout(
     double StartFraction,
