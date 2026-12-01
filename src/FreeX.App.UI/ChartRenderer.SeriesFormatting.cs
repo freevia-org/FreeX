@@ -380,6 +380,8 @@ public static partial class ChartRenderer
             var richTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat);
             var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
             var textOffset = showLegendKey ? new ScreenVector(8, 0) : default;
+            // Shared pie-label bounds are centered on the slice anchor; the separate text/key
+            // offsets below affect painting, not the origin used to resolve a saved layout.
             var manualLayout = new DataLabelManualLayoutContext(
                 pointFormat?.Layout,
                 chart.Width,
@@ -389,7 +391,7 @@ public static partial class ChartRenderer
                 fontSize,
                 400,
                 showLegendKey,
-                textOffset,
+                default,
                 richTextRuns);
 
             if (showLegendKey)
