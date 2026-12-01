@@ -375,8 +375,9 @@ public static class PivotGridAdornmentPlanner
         foreach (var pivotTable in sheet.PivotTables)
         {
             var visibleRange = GetVisiblePivotRange(pivotTable);
+            var dataStartRow = visibleRange.Start.Row + (uint)Math.Max(1, pivotTable.FirstDataRow);
             if (visibleRange.Start.Sheet != cell.Sheet ||
-                cell.Row < visibleRange.Start.Row || cell.Row > visibleRange.End.Row ||
+                cell.Row < dataStartRow || cell.Row > visibleRange.End.Row ||
                 cell.Col < visibleRange.Start.Col || cell.Col > visibleRange.End.Col ||
                 !TryGetRowLabel(sheet, pivotTable, cell, out _))
             {
