@@ -29,6 +29,42 @@ public partial class FormatCellsDialog
     private static int DecimalPlacesForFormat(string? format) =>
         FormatCellsNumberFormatPlanner.DecimalPlacesForFormat(format);
 
+    private static int NegativeIndexForFormat(string? format)
+    {
+        if (string.IsNullOrWhiteSpace(format))
+            return 0;
+
+        var sections = format.Split(';');
+        if (sections.Length < 2)
+            return 0;
+
+        var negativeSection = sections[1];
+        var hasRed = negativeSection.Contains("[Red]", StringComparison.OrdinalIgnoreCase);
+        var hasParentheses = negativeSection.Contains('(') && negativeSection.Contains(')');
+        return (hasRed, hasParentheses) switch
+        {
+            (false, false) => 0,
+            (true, false) => 1,
+            (false, true) => 2,
+            (true, true) => 3,
+        };
+    }
+
+    private static string? SymbolForFormat(string? format)
+    {
+        if (string.IsNullOrWhiteSpace(format))
+            return null;
+
+        foreach (var symbol in new[] { "$", "€", "£", "¥", "EUR", "GBP", "JPY" })
+        {
+            if (format.Contains(symbol, StringComparison.Ordinal)
+                && FormatCellsNumberFormatPlanner.Symbols.Contains(symbol))
+                return symbol;
+        }
+
+        return null;
+    }
+
     internal static string PreviewForFormat(string? text) =>
         FormatCellsNumberFormatPlanner.PreviewForFormat(text);
 

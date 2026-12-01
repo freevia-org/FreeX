@@ -101,12 +101,17 @@ public partial class FormatCellsDialog : Window
 
     private void Populate(CellStyle s)
     {
+        _syncingNumberControls = true;
         PopulateFillPalettes();
         NumberCategoryList.ItemsSource = FormatCellsNumberFormatPlanner.Categories;
-        NumberSymbolCombo.ItemsSource = FormatCellsNumberFormatPlanner.Symbols;
-        NumberSymbolCombo.SelectedIndex = 0;
+        var symbols = FormatCellsNumberFormatPlanner.Symbols;
+        NumberSymbolCombo.ItemsSource = symbols;
+        var seededSymbol = SymbolForFormat(s.NumberFormat);
+        NumberSymbolCombo.SelectedItem = seededSymbol is not null && symbols.Contains(seededSymbol)
+            ? seededSymbol
+            : symbols.FirstOrDefault(symbol => symbol == "$") ?? symbols.FirstOrDefault();
         NumberNegativeNumbersList.ItemsSource = FormatCellsNumberFormatPlanner.NegativeOptions;
-        NumberNegativeNumbersList.SelectedIndex = 0;
+        NumberNegativeNumbersList.SelectedIndex = NegativeIndexForFormat(s.NumberFormat);
         NumberDecimalPlacesBox.Text = DecimalPlacesForFormat(s.NumberFormat).ToString();
         var option = FindNumberFormatOption(s.NumberFormat);
         if (option is not null)
@@ -119,6 +124,7 @@ public partial class FormatCellsDialog : Window
             NumberCategoryList.SelectedItem = "Custom";
             NumberFormatCombo.Text = s.NumberFormat;
         }
+        _syncingNumberControls = false;
         UpdateNumberControlAvailability();
         UpdateNumberPreview();
 
@@ -211,6 +217,13 @@ public partial class FormatCellsDialog : Window
     {
         if (NumberCategoryList.SelectedItem is not string category)
             return;
+
+        if (!_syncingNumberControls)
+        {
+            NumberNegativeNumbersList.SelectedIndex = 0;
+            NumberSymbolCombo.SelectedItem = FormatCellsNumberFormatPlanner.Symbols.FirstOrDefault(symbol => symbol == "$")
+                ?? FormatCellsNumberFormatPlanner.Symbols.FirstOrDefault();
+        }
 
         var labels = FormatCellsNumberFormatPlanner.LabelsForCategory(category);
 
