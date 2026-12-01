@@ -251,18 +251,14 @@ public sealed partial class OrderedHeaderFooterDocxTests
         var document = new TextDocument(); document.Blocks.Add(new Paragraph("Body"));
         if (legacyHeader) document.Header = new HeaderFooter { Table = table };
         else document.Blocks.Add(table);
-        var folder = Path.Combine(Path.GetTempPath(), "freew-structural-controls-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        try
-        {
-            var existing = Path.Combine(folder, "existing.docx"); var absent = Path.Combine(folder, "absent.docx");
-            byte[] sentinel = [1, 3, 5, 7]; File.WriteAllBytes(existing, sentinel);
-            Action overwrite = () => DocxWriter.Write(document, existing);
-            overwrite.Should().Throw<NotSupportedException>(); File.ReadAllBytes(existing).Should().Equal(sentinel);
-            Action create = () => DocxWriter.Write(document, absent);
-            create.Should().Throw<NotSupportedException>(); File.Exists(absent).Should().BeFalse();
-        }
-        finally { Directory.Delete(folder, recursive: true); }
+        using var temporaryDirectory = new TestTemporaryDirectory("freew-structural-controls-");
+        var existing = Path.Combine(temporaryDirectory.Path, "existing.docx");
+        var absent = Path.Combine(temporaryDirectory.Path, "absent.docx");
+        byte[] sentinel = [1, 3, 5, 7]; File.WriteAllBytes(existing, sentinel);
+        Action overwrite = () => DocxWriter.Write(document, existing);
+        overwrite.Should().Throw<NotSupportedException>(); File.ReadAllBytes(existing).Should().Equal(sentinel);
+        Action create = () => DocxWriter.Write(document, absent);
+        create.Should().Throw<NotSupportedException>(); File.Exists(absent).Should().BeFalse();
     }
 
     private static void AssertStructuralSchema(TextDocument document)

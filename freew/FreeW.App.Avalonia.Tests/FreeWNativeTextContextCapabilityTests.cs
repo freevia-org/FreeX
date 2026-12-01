@@ -144,7 +144,8 @@ public sealed class FreeWNativeTextContextCapabilityTests
 
     private sealed class PackageFixture : IDisposable
     {
-        private string RootDirectory { get; } = Path.Combine(Path.GetTempPath(), "freew-native-context-" + Guid.NewGuid().ToString("N"));
+        private readonly TestTemporaryDirectory _temporaryDirectory = new("freew-native-context-");
+        private string RootDirectory => _temporaryDirectory.Path;
         public string DirectoryPath { get; }
         public string LibraryPath => Path.Combine(DirectoryPath, FreeWNativeTextContextCapability.LibraryFileName);
         public string ManifestPath { get; }
@@ -184,6 +185,6 @@ public sealed class FreeWNativeTextContextCapabilityTests
         }
 
         public void WriteManifest() => File.WriteAllText(ManifestPath, JsonSerializer.Serialize(Manifest));
-        public void Dispose() => Directory.Delete(RootDirectory, recursive: true);
+        public void Dispose() => _temporaryDirectory.Dispose();
     }
 }
