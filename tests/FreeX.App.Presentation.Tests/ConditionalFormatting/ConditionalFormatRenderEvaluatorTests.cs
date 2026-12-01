@@ -219,6 +219,69 @@ public sealed class ConditionalFormatRenderEvaluatorTests
         result.IconSet.Value.BucketIndex.Should().Be(1);
     }
 
+    [Fact]
+    public void Evaluate_ResolvesRelativeFormulaThresholdsForColorScalesDataBarsAndIconSets()
+    {
+        var sheet = CreateSheet(out var workbook);
+        var first = At(sheet, 1, 1);
+        var target = At(sheet, 2, 1);
+        var last = At(sheet, 3, 1);
+        var range = new GridRange(first, last);
+        sheet.SetCell(first, new NumberValue(0));
+        sheet.SetCell(target, new NumberValue(50));
+        sheet.SetCell(last, new NumberValue(100));
+        // Threshold formulas are relative to the top-left applies-to cell (A1), so resolving them
+        // for A2 must read B2/B3 and C2/C3 rather than reusing A1's threshold values.
+        sheet.SetCell(At(sheet, 2, 2), new NumberValue(20));
+        sheet.SetCell(At(sheet, 3, 2), new NumberValue(80));
+        sheet.SetCell(At(sheet, 2, 3), new NumberValue(60));
+        sheet.SetCell(At(sheet, 3, 3), new NumberValue(90));
+
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.ColorScale,
+            Priority = 1,
+            AppliesTo = range,
+            MinColor = new RgbColor(0, 0, 0),
+            MaxColor = new RgbColor(255, 255, 255),
+            MinThresholdType = CfThresholdType.Formula,
+            MinThresholdValue = "B1",
+            MaxThresholdType = CfThresholdType.Formula,
+            MaxThresholdValue = "B2",
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.DataBar,
+            Priority = 2,
+            AppliesTo = range,
+            DataBarMinThresholdType = CfThresholdType.Formula,
+            DataBarMinThresholdValue = "B1",
+            DataBarMaxThresholdType = CfThresholdType.Formula,
+            DataBarMaxThresholdValue = "B2",
+        });
+        var iconSet = new ConditionalFormat
+        {
+            RuleType = CfRuleType.IconSet,
+            Priority = 3,
+            AppliesTo = range,
+            IconSetStyle = "3TrafficLights1",
+        };
+        iconSet.IconSetThresholds.Add(new CfThresholdModel(CfThresholdType.Formula, "C1"));
+        iconSet.IconSetThresholds.Add(new CfThresholdModel(CfThresholdType.Formula, "C2"));
+        sheet.ConditionalFormats.Add(iconSet);
+
+        var result = new ConditionalFormatRenderEvaluator(sheet, workbook).Evaluate(target, sheet.GetValue(target));
+
+        result.Style!.Value.FillColor.Should().Be(new CellColor(128, 128, 128),
+            "the color-scale formulas resolve to B2=20 and B3=80 at A2");
+        result.DataBar.Should().NotBeNull();
+        result.DataBar!.Value.EndFraction.Should().BeApproximately(0.5, 1e-9,
+            "the data-bar formulas resolve to the same per-cell range");
+        result.IconSet.Should().NotBeNull();
+        result.IconSet!.Value.BucketIndex.Should().Be(0,
+            "A2 is below the relative formula thresholds C2=60 and C3=90; aggregate interpolation would choose bucket 1");
+    }
+
     private static ConditionalFormat CellValueRule(
         CellAddress address,
         int priority,
