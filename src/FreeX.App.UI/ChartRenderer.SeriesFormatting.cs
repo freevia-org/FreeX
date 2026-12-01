@@ -22,7 +22,12 @@ public static partial class ChartRenderer
     /// </summary>
     private const double DotMarkerSizeScale = 0.45;
 
-    private sealed record PieDataLabelPoint(string CategoryName, double Value);
+    private sealed record PieDataLabelPoint(
+        int PointIndex,
+        string CategoryName,
+        double Value,
+        OxyColor Fill,
+        ChartSeriesFillPlan? FillPlan);
 
     private readonly struct ChartPointDataLabelFormatLookup
     {
@@ -306,6 +311,11 @@ public static partial class ChartRenderer
 
     private static bool ShouldUseNativePieLabels(ChartModel chart) =>
         chart.ShowDataLabels
+            && chart.SeriesDataLabelFormats.Count == 0
+            && chart.PointDataLabelFormats.Count == 0
+            && !chart.ShowDataLabelLegendKey
+            && !chart.SeriesDataLabelFormats.Any(format => format.SeriesIndex == 0 && format.ShowLegendKey == true)
+            && !chart.PointDataLabelFormats.Any(format => format.SeriesIndex == 0 && format.ShowLegendKey == true)
             && chart.DataLabelFillColor is null
             && chart.DataLabelFillThemeColor is null
             && chart.DataLabelBorderColor is null
@@ -321,7 +331,7 @@ public static partial class ChartRenderer
         string seriesName,
         IReadOnlyList<PieDataLabelPoint> points)
     {
-        if (ShouldUseNativePieLabels(chart) || !chart.ShowDataLabels || points.Count == 0)
+        if (ShouldUseNativePieLabels(chart) || points.Count == 0)
             return;
 
         var total = 0d;
@@ -350,26 +360,72 @@ public static partial class ChartRenderer
             var midAngle = accumulatedAngle + sweep / 2.0;
             accumulatedAngle += sweep;
 
-            var value = ChartDataLabelTextPlanner.ShouldRenderPercentageLabels(chart)
-                ? positiveValue / total
-                : point.Value;
-            var position = GetPieDataLabelPosition(chart.DataLabelPosition, midAngle);
-            model.Annotations.Add(new TextAnnotation
+            if (!ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, point.PointIndex))
+                continue;
+
+            var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == 0);
+            var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                format.SeriesIndex == 0 && format.PointIndex == point.PointIndex);
+            var showLegendKey = ChartDataLabelTextPlanner.ShouldShowLegendKey(chart, 0, point.PointIndex);
+            var labelPosition = pointFormat?.Position ?? seriesFormat?.Position ?? chart.DataLabelPosition;
+            var position = GetPieDataLabelPosition(labelPosition, midAngle);
+            var labelText = ChartDataLabelTextPlanner.FormatPieDataLabel(
+                chart,
+                seriesName,
+                point.CategoryName,
+                point.Value,
+                positiveValue / total,
+                seriesFormat,
+                pointFormat);
+            var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
+            var textOffset = showLegendKey ? new ScreenVector(8, 0) : default;
+            var manualLayout = new DataLabelManualLayoutContext(
+                pointFormat?.Layout,
+                chart.Width,
+                chart.Height,
+                labelText,
+                null,
+                fontSize,
+                400,
+                showLegendKey,
+                textOffset);
+
+            if (showLegendKey)
+            {
+                model.Annotations.Add(new ChartDataLabelLegendKeyAnnotation
+                {
+                    XAxisKey = PieAnnotationXAxisKey,
+                    YAxisKey = PieAnnotationYAxisKey,
+                    TextPosition = position,
+                    Color = point.Fill,
+                    FillPlan = point.FillPlan,
+                    OffsetX = labelText.Length == 0 ? 0 : -5,
+                    ManualLayout = manualLayout,
+                });
+            }
+
+            if (labelText.Length == 0)
+                continue;
+
+            model.Annotations.Add(new ManualLayoutTextAnnotation
             {
                 XAxisKey = PieAnnotationXAxisKey,
                 YAxisKey = PieAnnotationYAxisKey,
-                Text = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, point.CategoryName, value),
+                Text = labelText,
                 TextPosition = position,
-                TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
+                TextHorizontalAlignment = showLegendKey ? OxyPlot.HorizontalAlignment.Left : OxyPlot.HorizontalAlignment.Center,
                 TextVerticalAlignment = OxyPlot.VerticalAlignment.Middle,
-                TextColor = ToOxyColor(textColor) ?? OxyColors.Automatic,
-                FontSize = chart.DataLabelFontSize,
-                Stroke = ToOxyColor(borderColor)
+                Offset = textOffset,
+                TextColor = ToOxyColor(pointFormat?.ResolveTextColor(theme) ?? seriesFormat?.ResolveTextColor(theme) ?? textColor) ?? OxyColors.Automatic,
+                FontSize = fontSize,
+                ManualLayout = manualLayout,
+                Stroke = ToOxyColor(pointFormat?.ResolveBorderColor(theme) ?? seriesFormat?.ResolveBorderColor(theme) ?? borderColor)
                     ?? (chart.ShowDataLabelCallouts ? ToOxyColor(leaderLineColor) ?? OxyColors.Gray : OxyColors.Transparent),
-                StrokeThickness = chart.DataLabelBorderThickness > 0
+                StrokeThickness = pointFormat?.BorderThickness ?? seriesFormat?.BorderThickness ?? (chart.DataLabelBorderThickness > 0
                     ? chart.DataLabelBorderThickness
-                    : chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0,
-                Background = ToOxyColor(fillColor) ?? (chart.ShowDataLabelCallouts ? OxyColor.FromAColor(235, OxyColors.White) : OxyColors.Transparent),
+                    : chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
+                Background = ToOxyColor(pointFormat?.ResolveFillColor(theme) ?? seriesFormat?.ResolveFillColor(theme) ?? fillColor)
+                    ?? (chart.ShowDataLabelCallouts ? OxyColor.FromAColor(235, OxyColors.White) : OxyColors.Transparent),
                 TextRotation = chart.DataLabelAngle,
                 Padding = new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 2)
             });
@@ -591,36 +647,133 @@ public static partial class ChartRenderer
         double? bubbleSize = null)
     {
         var pointFormat = pointDataLabelFormats.Get(seriesIndex, pointIndex);
+        var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == seriesIndex);
+        if (!ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, seriesIndex, pointIndex))
+            return;
         var seriesBubbleSizeOverride = chart.SeriesDataLabelFormats
             .LastOrDefault(format => format.SeriesIndex == seriesIndex && format.ShowBubbleSize is not null)
             ?.ShowBubbleSize;
         var showBubbleSize = pointFormat?.ShowBubbleSize ?? seriesBubbleSizeOverride;
-        var textColor = pointFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme);
-        var borderColor = pointFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme);
-        var fillColor = pointFormat?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme);
+        var textColor = pointFormat?.ResolveTextColor(theme) ?? seriesFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme);
+        var borderColor = pointFormat?.ResolveBorderColor(theme) ?? seriesFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme);
+        var fillColor = pointFormat?.ResolveFillColor(theme) ?? seriesFormat?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme);
+        var labelPosition = pointFormat?.Position ?? seriesFormat?.Position ?? chart.DataLabelPosition;
+        var showLegendKey = ChartDataLabelTextPlanner.ShouldShowLegendKey(chart, seriesIndex, pointIndex);
+        var labelText = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, bubbleSize, showBubbleSize, seriesFormat, pointFormat);
+        var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
+        var labelHorizontalOffset = labelPosition switch
+        {
+            ChartDataLabelPosition.Left => -10,
+            _ => 10,
+        };
+        var keyHorizontalOffset = labelPosition switch
+        {
+            ChartDataLabelPosition.Left => -17,
+            ChartDataLabelPosition.Right => 3,
+            _ => 0,
+        };
+        var textOffset = showLegendKey ? new ScreenVector(labelHorizontalOffset, 0) : default;
+        var manualLayout = new DataLabelManualLayoutContext(
+            pointFormat?.Layout,
+            chart.Width,
+            chart.Height,
+            labelText,
+            null,
+            fontSize,
+            400,
+            showLegendKey,
+            textOffset);
+        if (showLegendKey)
+        {
+            var palette = ChartStylePlanner.BuildExcelSeriesPalette(theme);
+            var seriesPaint = ChartStylePlanner.ResolveSeriesPaint(chart, seriesIndex, theme, palette);
+            var lineLike = chart.Type is ChartType.Line or ChartType.Scatter or ChartType.Bubble or ChartType.Radar or ChartType.Stock or ChartType.ThreeDLine
+                || ChartRenderPolicyPlanner.IsComboLineSeries(chart, seriesIndex)
+                || ChartRenderPolicyPlanner.IsComboScatterSeries(chart, seriesIndex);
+            var keyColor = ToOxyColor(lineLike ? seriesPaint.StrokeColor : seriesPaint.FillColor) ?? OxyColors.Gray;
+            var keyVerticalOffset = labelText.Length == 0 ? 0 : labelPosition switch
+            {
+                ChartDataLabelPosition.Top or ChartDataLabelPosition.OutsideEnd => -Math.Max(3, (pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize) * 0.4),
+                ChartDataLabelPosition.Bottom => Math.Max(3, (pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize) * 0.4),
+                _ => 0,
+            };
+            model.Annotations.Add(new ChartDataLabelLegendKeyAnnotation
+            {
+                TextPosition = new DataPoint(x, y),
+                XAxisKey = null,
+                YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null,
+                Color = keyColor,
+                OffsetX = labelText.Length == 0 ? 0 : keyHorizontalOffset,
+                OffsetY = keyVerticalOffset,
+                ManualLayout = manualLayout,
+            });
+        }
+
+        if (labelText.Length == 0)
+            return;
         // R88-render-chart-labels-legend-5-3: same leader-line fallback as the pie annotation path
         // -- consume the parsed leader-line color/thickness instead of a hardcoded gray/1pt.
         var leaderLineColor = chart.ResolveDataLabelLeaderLineColor(theme);
-        model.Annotations.Add(new TextAnnotation
+        model.Annotations.Add(new ManualLayoutTextAnnotation
         {
-            Text = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value, bubbleSize, showBubbleSize),
+            // Combo series on the secondary value axis store raw secondary-axis coordinates.
+            // Without the matching annotation axis key, OxyPlot projects the label through the
+            // primary scale even though the series itself is plotted against SecondaryY.
+            YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null,
+            Text = labelText,
             TextPosition = new DataPoint(x, y),
-            TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
+            TextHorizontalAlignment = showLegendKey
+                ? labelPosition == ChartDataLabelPosition.Left ? OxyPlot.HorizontalAlignment.Right : OxyPlot.HorizontalAlignment.Left
+                : labelPosition switch
+                {
+                    ChartDataLabelPosition.Left => OxyPlot.HorizontalAlignment.Right,
+                    ChartDataLabelPosition.Right => OxyPlot.HorizontalAlignment.Left,
+                    _ => OxyPlot.HorizontalAlignment.Center,
+                },
             // Outside/above labels sit beyond the end of the value: above a positive point, below a negative one.
             TextVerticalAlignment = verticalAlignmentOverride
-                ?? ((chart.DataLabelPosition == ChartDataLabelPosition.InsideEnd) == (value >= 0 || chart.Type != ChartType.Column)
-                    ? OxyPlot.VerticalAlignment.Top
-                    : OxyPlot.VerticalAlignment.Bottom),
+                ?? (labelPosition switch
+                {
+                    ChartDataLabelPosition.Center => OxyPlot.VerticalAlignment.Middle,
+                    ChartDataLabelPosition.Top or ChartDataLabelPosition.OutsideEnd => OxyPlot.VerticalAlignment.Bottom,
+                    ChartDataLabelPosition.Bottom => OxyPlot.VerticalAlignment.Top,
+                    _ => (labelPosition == ChartDataLabelPosition.InsideEnd) == (value >= 0 || chart.Type != ChartType.Column)
+                        ? OxyPlot.VerticalAlignment.Top
+                        : OxyPlot.VerticalAlignment.Bottom
+                }),
             TextColor = ToOxyColor(textColor) ?? OxyColors.Automatic,
-            FontSize = pointFormat?.FontSize ?? chart.DataLabelFontSize,
+            Offset = textOffset,
+            FontSize = fontSize,
+            ManualLayout = manualLayout,
             Stroke = ToOxyColor(borderColor)
                 ?? (chart.ShowDataLabelCallouts ? ToOxyColor(leaderLineColor) ?? OxyColors.Gray : OxyColors.Transparent),
             StrokeThickness = pointFormat?.BorderThickness
+                ?? seriesFormat?.BorderThickness
                 ?? (chart.DataLabelBorderThickness > 0 ? chart.DataLabelBorderThickness : chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
             Background = ToOxyColor(fillColor) ?? (chart.ShowDataLabelCallouts ? OxyColor.FromAColor(235, OxyColors.White) : OxyColors.Transparent),
             TextRotation = chart.DataLabelAngle,
             Padding = new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 2)
         });
+    }
+
+    private sealed class ChartDataLabelLegendKeyAnnotation : Annotation
+    {
+        public DataPoint TextPosition { get; init; }
+        public OxyColor Color { get; init; }
+        public ChartSeriesFillPlan? FillPlan { get; init; }
+        public DataLabelManualLayoutContext? ManualLayout { get; init; }
+        public double OffsetX { get; init; }
+        public double OffsetY { get; init; }
+
+        public override void Render(IRenderContext rc)
+        {
+            var anchor = Transform(TextPosition);
+            var delta = ResolveDataLabelManualLayoutOffset(ManualLayout, rc, anchor);
+            const double size = 6;
+            var rectangle = new OxyRect(anchor.X + delta.X + OffsetX - size / 2, anchor.Y + delta.Y + OffsetY - size / 2, size, size);
+            var context = FillPlan is null ? rc : new PieFillRenderContext(rc, [], FillPlan);
+            context.DrawRectangle(rectangle, Color, OxyColors.Undefined, 0, EdgeRenderingMode.Automatic);
+        }
     }
 
     private static OxyColor? ToOxyColor(CellColor? color) =>

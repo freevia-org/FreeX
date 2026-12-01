@@ -398,11 +398,24 @@ public static class ChartLayoutEngine
                 var arc = new LayoutArc(sliceCenter, ringOuterRadius, ringInnerRadius, angle, sweep);
                 slices.Add(new SeriesSlice(index, value, fraction, label, arc));
 
-                if (chart.ShowDataLabels)
+                if (ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, series.SeriesIndex, index))
                 {
-                    var text = ChartDataLabelTextPlanner.FormatPieDataLabel(chart, series.Name ?? "", label, value, fraction);
-                    if (!string.IsNullOrEmpty(text))
-                        dataLabels.Add(BuildPieDataLabel(request, arc, index, text));
+                    var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == series.SeriesIndex);
+                    var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                        format.SeriesIndex == series.SeriesIndex && format.PointIndex == index);
+                    var text = ChartDataLabelTextPlanner.FormatPieDataLabel(
+                        chart,
+                        series.Name ?? "",
+                        label,
+                        value,
+                        fraction,
+                        seriesFormat,
+                        pointFormat);
+                    var showLegendKey = ChartDataLabelTextPlanner.ShouldShowLegendKey(chart, series.SeriesIndex, index);
+                    var labelPosition = pointFormat?.Position ?? seriesFormat?.Position ?? chart.DataLabelPosition;
+                    var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
+                    if (!string.IsNullOrEmpty(text) || showLegendKey)
+                        dataLabels.Add(BuildPieDataLabel(request, arc, series.SeriesIndex, index, text, showLegendKey, labelPosition, fontSize));
                 }
 
                 angle += sweep;
@@ -439,17 +452,28 @@ public static class ChartLayoutEngine
         };
     }
 
-    private static DataLabelBox BuildPieDataLabel(ChartLayoutRequest request, LayoutArc arc, int index, string text)
+    private static DataLabelBox BuildPieDataLabel(
+        ChartLayoutRequest request,
+        LayoutArc arc,
+        int seriesIndex,
+        int pointIndex,
+        string text,
+        bool showLegendKey,
+        ChartDataLabelPosition position,
+        double fontSize)
     {
         var chart = request.Chart;
         // Inside-end / center labels sit at a fraction of the radius; outside-end sits just past it.
         var radiusFraction = ChartRenderPolicyPlanner.ResolvePieLabelRadiusFraction(
-            chart.DataLabelPosition);
+            position);
         var labelRadius = arc.OuterRadius * radiusFraction;
         var anchor = PolarToPixel(arc.Center, arc.MidAngleDegrees, labelRadius);
-        var size = request.TextMeasurer.Measure(text, null, chart.DataLabelFontSize, false, false);
+        var measured = request.TextMeasurer.Measure(text, null, fontSize, false, false);
+        var size = new TextSize(
+            measured.Width + (showLegendKey ? 12 : 0),
+            Math.Max(measured.Height, showLegendKey ? 8 : 0));
         var bounds = CenteredRect(anchor, size);
-        return new DataLabelBox(0, index, text, anchor, bounds);
+        return new DataLabelBox(seriesIndex, pointIndex, text, anchor, bounds, showLegendKey);
     }
 
     // ---- Column / Line / Area (shared category-X, value-Y layout) -------------------------
@@ -723,7 +747,15 @@ public static class ChartLayoutEngine
             var rect = LayoutRect.FromCorners(x0, yLow, x1, yHigh);
             bars.Add(new SeriesBar(i, v, rect));
 
-            AddCartesianDataLabel(request, dataLabels, series, i, v, new LayoutPoint(rect.Center.X, valueScale.Transform(v)), outsideDirection: v >= 0 ? -1 : 1);
+            AddCartesianDataLabel(
+                request,
+                dataLabels,
+                series,
+                i,
+                v,
+                new LayoutPoint(rect.Center.X, valueScale.Transform(v)),
+                outsideDirection: v >= 0 ? -1 : 1,
+                baseAnchor: new LayoutPoint(rect.Center.X, valueScale.Transform(0)));
         }
 
         return new SeriesLayout
@@ -1077,7 +1109,8 @@ public static class ChartLayoutEngine
                     series,
                     i,
                     raw,
-                    isStacked ? rect.Center : new LayoutPoint(valueScale.Transform(raw), rect.Center.Y));
+                    isStacked ? rect.Center : new LayoutPoint(valueScale.Transform(raw), rect.Center.Y),
+                    baseAnchor: isStacked ? null : new LayoutPoint(valueScale.Transform(0), rect.Center.Y));
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -2393,27 +2426,83 @@ public static class ChartLayoutEngine
         LayoutPoint anchor,
         double outsideDirection = 0,
         double? bubbleSize = null,
-        bool? showBubbleSizeOverride = null)
+        bool? showBubbleSizeOverride = null,
+        LayoutPoint? baseAnchor = null)
     {
         var chart = request.Chart;
-        if (!chart.ShowDataLabels)
+        if (!ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, series.SeriesIndex, pointIndex))
             return;
 
         var category = pointIndex < request.Categories.Count ? request.Categories[pointIndex] : "";
-        var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, series.Name ?? "", category, value, bubbleSize, showBubbleSizeOverride);
-        if (string.IsNullOrEmpty(text))
+        var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == series.SeriesIndex);
+        var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+            format.SeriesIndex == series.SeriesIndex && format.PointIndex == pointIndex);
+        var showLegendKey = ChartDataLabelTextPlanner.ShouldShowLegendKey(chart, series.SeriesIndex, pointIndex);
+        var text = ChartDataLabelTextPlanner.FormatDataLabel(
+            chart, series.Name ?? "", category, value, bubbleSize, showBubbleSizeOverride, seriesFormat, pointFormat);
+        if (string.IsNullOrEmpty(text) && !showLegendKey)
             return;
 
-        var size = request.TextMeasurer.Measure(text, null, chart.DataLabelFontSize, false, false);
-        if (outsideDirection != 0 && chart.DataLabelPosition is ChartDataLabelPosition.BestFit or ChartDataLabelPosition.OutsideEnd or ChartDataLabelPosition.InsideEnd)
+        var position = pointFormat?.Position ?? seriesFormat?.Position ?? chart.DataLabelPosition;
+        var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
+        var textSize = request.TextMeasurer.Measure(text, null, fontSize, false, false);
+        var size = new TextSize(
+            textSize.Width + (showLegendKey ? 12 : 0),
+            Math.Max(textSize.Height, showLegendKey ? 8 : 0));
+        if (position == ChartDataLabelPosition.Center && baseAnchor is { } centerBase)
+        {
+            anchor = new LayoutPoint((anchor.X + centerBase.X) / 2.0, (anchor.Y + centerBase.Y) / 2.0);
+        }
+        else if ((position is ChartDataLabelPosition.InsideEnd or ChartDataLabelPosition.OutsideEnd) && baseAnchor is { } endBase)
+        {
+            var dx = anchor.X - endBase.X;
+            var dy = anchor.Y - endBase.Y;
+            var length = Math.Sqrt(dx * dx + dy * dy);
+            if (length > 0)
+            {
+                var horizontal = Math.Abs(dx) >= Math.Abs(dy);
+                var halfLabel = horizontal ? size.Width / 2.0 : size.Height / 2.0;
+                var outward = position == ChartDataLabelPosition.OutsideEnd ? 1 : -1;
+                anchor = new LayoutPoint(
+                    anchor.X + (dx / length * (halfLabel + 2.0) * outward),
+                    anchor.Y + (dy / length * (halfLabel + 2.0) * outward));
+            }
+        }
+        else if (position == ChartDataLabelPosition.InsideBase && baseAnchor is { } insideBase)
+        {
+            var dx = anchor.X - insideBase.X;
+            var dy = anchor.Y - insideBase.Y;
+            var length = Math.Sqrt(dx * dx + dy * dy);
+            if (length > 0)
+            {
+                var halfLabel = Math.Abs(dx) >= Math.Abs(dy) ? size.Width / 2.0 : size.Height / 2.0;
+                anchor = new LayoutPoint(
+                    insideBase.X + (dx / length * (halfLabel + 2.0)),
+                    insideBase.Y + (dy / length * (halfLabel + 2.0)));
+            }
+        }
+        else if (outsideDirection != 0 && position is ChartDataLabelPosition.BestFit or ChartDataLabelPosition.OutsideEnd or ChartDataLabelPosition.InsideEnd)
         {
             // Excel parks an end label beside the bar end (outside by default, inside for InsideEnd)
             // instead of centring it on the bar's edge.
-            var inward = chart.DataLabelPosition == ChartDataLabelPosition.InsideEnd ? -1 : 1;
+            var inward = position == ChartDataLabelPosition.InsideEnd ? -1 : 1;
             anchor = new LayoutPoint(anchor.X, anchor.Y + (outsideDirection * inward * ((size.Height / 2.0) + 2.0)));
         }
+        else
+        {
+            var horizontalOffset = (size.Width / 2.0) + 2.0;
+            var verticalOffset = (size.Height / 2.0) + 2.0;
+            anchor = position switch
+            {
+                ChartDataLabelPosition.Left => new LayoutPoint(anchor.X - horizontalOffset, anchor.Y),
+                ChartDataLabelPosition.Right => new LayoutPoint(anchor.X + horizontalOffset, anchor.Y),
+                ChartDataLabelPosition.Top or ChartDataLabelPosition.OutsideEnd => new LayoutPoint(anchor.X, anchor.Y - verticalOffset),
+                ChartDataLabelPosition.Bottom => new LayoutPoint(anchor.X, anchor.Y + verticalOffset),
+                _ => anchor,
+            };
+        }
 
-        dataLabels.Add(new DataLabelBox(series.SeriesIndex, pointIndex, text, anchor, CenteredRect(anchor, size)));
+        dataLabels.Add(new DataLabelBox(series.SeriesIndex, pointIndex, text, anchor, CenteredRect(anchor, size), showLegendKey));
     }
 
     // ---- Shared geometry helpers ----------------------------------------------------------

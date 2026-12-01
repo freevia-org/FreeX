@@ -119,7 +119,7 @@ public static partial class ChartRenderer
                 else
                     negativeBases[i] = end;
                 // RectangleBarSeries draws no native labels, so every stacked column label is an annotation.
-                if (chart.ShowDataLabels)
+                if (chart.ShowDataLabels || ChartDataLabelTextPlanner.HasVisibleSeriesDataLabelOverrides(chart))
                 {
                     var centered = StackedLabelsAreCentered(chart);
                     AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, i, ChartDataLabelTextPlanner.GetCategory(categories, i), x, centered ? (start + end) / 2 : end, GetStackedLabelValue(chart, normalizeToPercent, value, displayValue), centered ? OxyPlot.VerticalAlignment.Middle : null);
@@ -222,7 +222,7 @@ public static partial class ChartRenderer
                     positiveBases[i] = end;
                 else
                     negativeBases[i] = end;
-                if (chart.ShowDataLabels)
+                if (chart.ShowDataLabels || ChartDataLabelTextPlanner.HasVisibleSeriesDataLabelOverrides(chart))
                 {
                     var centered = StackedLabelsAreCentered(chart);
                     AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, i, ChartDataLabelTextPlanner.GetCategory(categories, i), centered ? (start + end) / 2 : end, i, GetStackedLabelValue(chart, normalizeToPercent, value, displayValue), centered ? OxyPlot.VerticalAlignment.Middle : null);

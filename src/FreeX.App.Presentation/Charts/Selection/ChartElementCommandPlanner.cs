@@ -151,7 +151,11 @@ public static class ChartElementCommandPlanner
                     ? Layout(new ChartLayoutOptions(ShowXAxisMajorGridlines: false))
                     : Layout(new ChartLayoutOptions(ShowYAxisMajorGridlines: false));
             case ChartElementKind.DataLabels:
-                return chart.ShowDataLabels ? Layout(new ChartLayoutOptions(ShowDataLabels: false)) : ChartElementDeletePlan.None;
+                return element.SeriesIndex >= 0
+                    ? ChartFormatPanePlanner.PlanDeleteSeriesDataLabels(chart, element.SeriesIndex) is { } seriesLabels
+                        ? Layout(seriesLabels)
+                        : ChartElementDeletePlan.None
+                    : chart.ShowDataLabels ? Layout(new ChartLayoutOptions(ShowDataLabels: false)) : ChartElementDeletePlan.None;
             case ChartElementKind.Series:
             // Excel: Delete on a selected data point removes the point's entire series (the worksheet cells
             // are untouched); only the point's data label can be deleted on its own.

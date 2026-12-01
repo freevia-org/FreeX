@@ -81,6 +81,7 @@ internal static class XlsxChartDataLabelReader
         var groups = FindAllPlotChartElements(plotArea);
         if (groups.Count == 0)
             return;
+        var seriesIndexesByGroup = ReadPlotGroupSeriesIndexes(groups);
 
         var dataLabels = groups[0].Element(ChartNs + "dLbls");
         if (dataLabels is not null)
@@ -126,7 +127,7 @@ internal static class XlsxChartDataLabelReader
             ApplyDataLabelLeaderLineProperties(dataLabels.Element(ChartNs + "leaderLines")?.Element(ChartNs + "spPr"), chart);
         }
 
-        PromoteSeriesOnlyDataLabels(groups, chart);
+        PromoteSeriesOnlyDataLabels(seriesIndexesByGroup, chart);
 
         // Combo charts (bar+line, etc.) write one native plot-chart-type group per series subset.
         // Only the first group's <c:dLbls> is modeled above as chart-wide scalars; a later group
@@ -141,6 +142,25 @@ internal static class XlsxChartDataLabelReader
 
             chart.AdditionalPlotGroupDataLabels.Add(
                 new ChartPlotGroupDataLabelsXml(groupIndex, groupDataLabels.ToString(SaveOptions.DisableFormatting)));
+
+            // A plot group's <c:dLbls> supplies defaults for every series in that group. Materialize
+            // those defaults into the existing per-series format model so renderers and the Format
+            // pane can resolve the secondary/other group's labels without changing chart-wide
+            // settings that belong to group zero. Explicit <c:ser>/<c:dLbls> values are already in
+            // SeriesDataLabelFormats and override these group defaults field-by-field.
+            foreach (var seriesIndex in seriesIndexesByGroup[groupIndex])
+            {
+                var groupFormat = ReadSeriesDataLabelFormat(groupDataLabels, seriesIndex);
+                if (!HasSeriesDataLabelMetadata(groupFormat))
+                    continue;
+
+                var existing = chart.SeriesDataLabelFormats.FirstOrDefault(format => format.SeriesIndex == seriesIndex);
+                var effective = existing is null
+                    ? groupFormat
+                    : MergeSeriesDataLabelFormat(groupFormat, existing);
+                chart.SeriesDataLabelFormats.RemoveAll(format => format.SeriesIndex == seriesIndex);
+                chart.SeriesDataLabelFormats.Add(effective);
+            }
         }
     }
 
@@ -150,9 +170,9 @@ internal static class XlsxChartDataLabelReader
     /// without promotion every such chart lost its labels. Promote the first visible series' flags to the
     /// chart-wide settings and suppress the series that declared no visible labels.
     /// </summary>
-    private static void PromoteSeriesOnlyDataLabels(List<XElement> groups, ChartModel chart)
+    private static void PromoteSeriesOnlyDataLabels(IReadOnlyList<IReadOnlyList<int>> seriesIndexesByGroup, ChartModel chart)
     {
-        if (chart.ShowDataLabels || chart.SeriesDataLabelFormats.Count == 0)
+        if (chart.ShowDataLabels || seriesIndexesByGroup.Count == 0 || chart.SeriesDataLabelFormats.Count == 0)
             return;
 
         static bool IsVisible(ChartSeriesDataLabelFormat f) =>
@@ -160,7 +180,11 @@ internal static class XlsxChartDataLabelReader
             (f.ShowValue == true || f.ShowCategoryName == true || f.ShowSeriesName == true ||
              f.ShowPercentage == true || f.ShowBubbleSize == true || f.ShowLegendKey == true);
 
-        var first = chart.SeriesDataLabelFormats.OrderBy(f => f.SeriesIndex).FirstOrDefault(IsVisible);
+        var firstGroupSeries = seriesIndexesByGroup[0].ToHashSet();
+        var first = chart.SeriesDataLabelFormats
+            .Where(format => firstGroupSeries.Contains(format.SeriesIndex))
+            .OrderBy(format => format.SeriesIndex)
+            .FirstOrDefault(IsVisible);
         if (first is null)
             return;
 
@@ -175,8 +199,7 @@ internal static class XlsxChartDataLabelReader
         if (first.Position is { } position)
             chart.DataLabelPosition = position;
 
-        var seriesCount = groups.Sum(group => group.Elements(ChartNs + "ser").Count());
-        for (var index = 0; index < seriesCount; index++)
+        foreach (var index in seriesIndexesByGroup[0])
         {
             var existing = chart.SeriesDataLabelFormats.FirstOrDefault(f => f.SeriesIndex == index);
             if (existing is not null && IsVisible(existing))
@@ -186,6 +209,48 @@ internal static class XlsxChartDataLabelReader
             chart.SeriesDataLabelFormats.Add((existing ?? new ChartSeriesDataLabelFormat(index)) with { IsDeleted = true });
         }
     }
+
+    private static IReadOnlyList<IReadOnlyList<int>> ReadPlotGroupSeriesIndexes(IReadOnlyList<XElement> groups)
+    {
+        var result = new List<IReadOnlyList<int>>(groups.Count);
+        foreach (var group in groups)
+        {
+            var indexes = new List<int>();
+            // Match the chart-family readers, which reset their ordinal fallback inside each plot
+            // group. Valid OOXML carries c:idx, but this keeps tolerated files without it aligned
+            // with the series indexes used by the chart model.
+            var fallbackSeriesIndex = 0;
+            foreach (var series in group.Elements(ChartNs + "ser"))
+                indexes.Add(XlsxChartSeriesRangeReader.ReadSeriesIndex(series, fallbackSeriesIndex++));
+            result.Add(indexes);
+        }
+
+        return result;
+    }
+
+    private static ChartSeriesDataLabelFormat MergeSeriesDataLabelFormat(
+        ChartSeriesDataLabelFormat groupDefaults,
+        ChartSeriesDataLabelFormat seriesOverrides) => new(
+        seriesOverrides.SeriesIndex,
+        seriesOverrides.FillColor ?? groupDefaults.FillColor,
+        seriesOverrides.BorderColor ?? groupDefaults.BorderColor,
+        seriesOverrides.BorderThickness ?? groupDefaults.BorderThickness,
+        seriesOverrides.TextColor ?? groupDefaults.TextColor,
+        seriesOverrides.FontSize ?? groupDefaults.FontSize,
+        seriesOverrides.FillThemeColor ?? groupDefaults.FillThemeColor,
+        seriesOverrides.BorderThemeColor ?? groupDefaults.BorderThemeColor,
+        seriesOverrides.TextThemeColor ?? groupDefaults.TextThemeColor,
+        seriesOverrides.IsDeleted ?? groupDefaults.IsDeleted,
+        seriesOverrides.Position ?? groupDefaults.Position,
+        seriesOverrides.ShowValue ?? groupDefaults.ShowValue,
+        seriesOverrides.ShowCategoryName ?? groupDefaults.ShowCategoryName,
+        seriesOverrides.ShowSeriesName ?? groupDefaults.ShowSeriesName,
+        seriesOverrides.ShowLegendKey ?? groupDefaults.ShowLegendKey,
+        seriesOverrides.ShowPercentage ?? groupDefaults.ShowPercentage,
+        seriesOverrides.ShowBubbleSize ?? groupDefaults.ShowBubbleSize,
+        seriesOverrides.NumberFormatCode ?? groupDefaults.NumberFormatCode,
+        seriesOverrides.NumberFormatSourceLinked ?? groupDefaults.NumberFormatSourceLinked,
+        seriesOverrides.SeparatorText ?? groupDefaults.SeparatorText);
 
     public static void ApplyPointDataLabels(XElement series, int seriesIndex, ChartModel chart)
     {

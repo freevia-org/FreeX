@@ -125,17 +125,6 @@ public static partial class ChartRenderer
     internal static PlotModel? BuildPlotModel(ChartModel chart, ViewportModel viewport) =>
         BuildPlotModel(chart, viewport, WorkbookTheme.Office);
 
-    /// <summary>
-    /// True when the pie/doughnut slice at <paramref name="sliceIndex"/> (series 0 -- the only
-    /// series a pie ever plots) should render exploded. Honors BOTH the legacy scalar
-    /// <see cref="ChartModel.ExplodedSliceIndex"/> (single-slice explosion) AND every entry in
-    /// <see cref="ChartModel.ExplodedSlices"/> (per-point <c>&lt;c:dPt&gt;/&lt;c:explosion&gt;</c>
-    /// overrides), so a chart where several slices are individually exploded renders ALL of them
-    /// exploded rather than collapsing to just the first.
-    /// </summary>
-    private static bool IsPieSliceExploded(ChartModel chart, int sliceIndex) =>
-        ChartRenderPolicyPlanner.IsPieSliceExploded(chart, 0, sliceIndex);
-
     internal static PlotModel? BuildPlotModel(ChartModel chart, ViewportModel viewport, WorkbookTheme theme)
     {
         if (!ChartTypeSupport.IsRenderable(chart.Type))
@@ -233,15 +222,16 @@ public static partial class ChartRenderer
             {
                 if (!cellLookup.TryGetValue((r, dataStartCol), out var cell)) continue;
                 if (!TryGetChartNumericValue(cell, out var v)) continue;
-                var label = categories.Count > (int)(r - dataStartRow) ? categories[(int)(r - dataStartRow)] : "";
+                var pointIndex = (int)(r - dataStartRow);
+                var label = categories.Count > pointIndex ? categories[pointIndex] : "";
                 var sliceIndex = pieSeries.Slices.Count;
                 var slice = new PieSlice(label, v)
                 {
-                    IsExploded = IsPieSliceExploded(chart, sliceIndex)
+                    IsExploded = ChartRenderPolicyPlanner.IsPieSliceExploded(chart, 0, pointIndex)
                 };
                 // Per-point fill (from <c:dPt> in chart XML) takes highest priority;
                 // fall back to series-level fill, then palette.
-                var pointFillFormat = ChartStylePlanner.FindPointFillFormat(chart, 0, sliceIndex);
+                var pointFillFormat = ChartStylePlanner.FindPointFillFormat(chart, 0, pointIndex);
                 var pointFill = pointFillFormat?.ResolveFillColor(theme);
                 if (pointFillFormat?.NoFill == true)
                 {
@@ -266,10 +256,10 @@ public static partial class ChartRenderer
                 else
                 {
                     pieSeries.AddPointFillPlan(null);
-                    slice.Fill = piePalette[sliceIndex % piePalette.Count];
+                    slice.Fill = piePalette[pointIndex % piePalette.Count];
                 }
                 pieSeries.Slices.Add(slice);
-                pieLabelPoints.Add(new PieDataLabelPoint(label, v));
+                pieLabelPoints.Add(new PieDataLabelPoint(pointIndex, label, v, slice.Fill, pieSeries.GetPointFillPlan(sliceIndex)));
             }
             model.Series.Add(pieSeries);
             AddPieDataLabelAnnotations(model, chart, theme, pieSeriesName, pieLabelPoints);
@@ -481,6 +471,19 @@ public static partial class ChartRenderer
                                 ? dateCategoryPositions[scatterPointIndex]
                                 : scatterPointIndex;
                             AddScatterPoint(scatterSeries, new ScatterPoint(scatterX, v), scatterPointIndex);
+                            if (ShouldUseAnnotationLabels(chart) || ShouldUseNativeValueLabels(chart))
+                                AddDataLabelAnnotation(
+                                    model,
+                                    chart,
+                                    theme,
+                                    pointDataLabelFormats,
+                                    seriesName,
+                                    seriesIndex,
+                                    scatterPointIndex,
+                                    ChartDataLabelTextPlanner.GetCategory(categories, scatterPointIndex),
+                                    scatterX,
+                                    v,
+                                    v);
                         }
                     }
                     model.Series.Add(scatterSeries);

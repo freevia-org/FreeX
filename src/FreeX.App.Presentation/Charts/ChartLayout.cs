@@ -405,7 +405,8 @@ public readonly record struct DataLabelBox(
     int PointIndex,
     string Text,
     LayoutPoint Anchor,
-    LayoutRect Bounds);
+    LayoutRect Bounds,
+    bool ShowLegendKey = false);
 
 /// <summary>
 /// The complete portable layout for a chart: the plot rectangle actually used, the axes, the

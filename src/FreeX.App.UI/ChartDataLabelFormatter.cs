@@ -74,18 +74,25 @@ public static class ChartDataLabelFormatter
 
     public static bool ShouldUseNativeValueLabels(ChartModel chart) =>
         chart.ShowDataLabels
+            && chart.SeriesDataLabelFormats.Count == 0
+            && chart.PointDataLabelFormats.Count == 0
             && chart.ShowDataLabelValue
             && !chart.ShowDataLabelCategoryName
             && !chart.ShowDataLabelSeriesName
+            && !chart.ShowDataLabelLegendKey
             && !(chart.Type == ChartType.Bubble && HasBubbleSizeLabelSettings(chart))
             && !ShouldRenderPercentageLabels(chart)
             && !IsPercentStackedChart(chart)
             && !RequiresDataLabelAnnotationFormatting(chart);
 
     public static bool ShouldUseAnnotationLabels(ChartModel chart) =>
-        chart.ShowDataLabels
-            && (chart.ShowDataLabelCategoryName
+        ChartDataLabelTextPlanner.HasVisibleSeriesDataLabelOverrides(chart)
+            || chart.ShowDataLabels
+            && (chart.SeriesDataLabelFormats.Count > 0
+                || chart.PointDataLabelFormats.Count > 0
+                || chart.ShowDataLabelCategoryName
                 || chart.ShowDataLabelSeriesName
+                || chart.ShowDataLabelLegendKey
                 || chart.Type == ChartType.Bubble && HasBubbleSizeLabelSettings(chart)
                 || !chart.ShowDataLabelValue
                 || ShouldRenderPercentageLabels(chart)

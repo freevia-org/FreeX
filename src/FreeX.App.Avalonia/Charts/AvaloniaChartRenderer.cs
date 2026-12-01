@@ -2103,24 +2103,60 @@ public sealed class AvaloniaChartRenderer
         if (labels.Count == 0)
             return;
 
-        var fontSize = _chart.DataLabelFontSize > 0 ? _chart.DataLabelFontSize : DefaultDataLabelFontSize;
-        IBrush textBrush = _chart.ResolveDataLabelTextColor(_theme) is { } dlTextColor
-            ? SolidBrush(dlTextColor)
-            : DefaultDataLabelBrush;
-
-        // Resolve optional fill/border for label boxes.
-        IBrush? dlFill = _chart.ResolveDataLabelFillColor(_theme) is { } dlFillColor
-            ? SolidBrush(dlFillColor)
-            : null;
-        IBrush? dlBorder = _chart.ResolveDataLabelBorderColor(_theme) is { } dlBorderColor
-            ? SolidBrush(dlBorderColor)
-            : null;
-        double dlBorderThickness = _chart.DataLabelBorderThickness;
-
         foreach (var box in labels)
         {
-            if (string.IsNullOrEmpty(box.Text))
+            if (string.IsNullOrEmpty(box.Text) && !box.ShowLegendKey)
                 continue;
+
+            var pointFormat = _chart.PointDataLabelFormats.LastOrDefault(format =>
+                format.SeriesIndex == box.SeriesIndex && format.PointIndex == box.PointIndex);
+            var seriesFormat = _chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == box.SeriesIndex);
+            var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? _chart.DataLabelFontSize;
+            if (!(fontSize > 0))
+                fontSize = DefaultDataLabelFontSize;
+            IBrush textBrush = pointFormat?.ResolveTextColor(_theme) is { } pointTextColor
+                ? SolidBrush(pointTextColor)
+                : seriesFormat?.ResolveTextColor(_theme) is { } seriesTextColor
+                    ? SolidBrush(seriesTextColor)
+                    : _chart.ResolveDataLabelTextColor(_theme) is { } dlTextColor
+                        ? SolidBrush(dlTextColor)
+                        : DefaultDataLabelBrush;
+
+            // Resolve optional fill/border from the most specific authored label scope.
+            var fillColor = pointFormat?.ResolveFillColor(_theme)
+                ?? seriesFormat?.ResolveFillColor(_theme)
+                ?? _chart.ResolveDataLabelFillColor(_theme);
+            var borderColor = pointFormat?.ResolveBorderColor(_theme)
+                ?? seriesFormat?.ResolveBorderColor(_theme)
+                ?? _chart.ResolveDataLabelBorderColor(_theme);
+            IBrush? dlFill = fillColor is { } resolvedFill ? SolidBrush(resolvedFill) : null;
+            IBrush? dlBorder = borderColor is { } resolvedBorder ? SolidBrush(resolvedBorder) : null;
+            var dlBorderThickness = pointFormat?.BorderThickness
+                ?? seriesFormat?.BorderThickness
+                ?? _chart.DataLabelBorderThickness;
+
+            var legendKeyWidth = box.ShowLegendKey ? 12.0 : 0.0;
+            if (box.ShowLegendKey)
+            {
+                var isPieSlice = _chart.Type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut;
+                var lineLike = _chart.Type is ChartType.Line or ChartType.Scatter or ChartType.Bubble or ChartType.Radar or ChartType.Stock or ChartType.ThreeDLine
+                    || ChartRenderPolicyPlanner.IsComboLineSeries(_chart, box.SeriesIndex)
+                    || ChartRenderPolicyPlanner.IsComboScatterSeries(_chart, box.SeriesIndex);
+                var legendKey = isPieSlice
+                    ? PieSliceFill(box.SeriesIndex, box.PointIndex)
+                    : lineLike ? SeriesStroke(box.SeriesIndex) : SeriesFill(box.SeriesIndex);
+                var key = new AvaloniaRectangle
+                {
+                    Width = 6,
+                    Height = 6,
+                    Fill = legendKey,
+                    Stroke = legendKey,
+                    StrokeThickness = 0.5,
+                };
+                Canvas.SetLeft(key, box.Bounds.Left + 2);
+                Canvas.SetTop(key, box.Bounds.Top + Math.Max(0, (box.Bounds.Height - 6) / 2));
+                canvas.Children.Add(key);
+            }
 
             // Draw label background box when fill or border is set.
             if (dlFill is not null || (dlBorder is not null && dlBorderThickness > 0))
@@ -2138,16 +2174,20 @@ public sealed class AvaloniaChartRenderer
                 canvas.Children.Add(bg);
             }
 
-            var label = new TextBlock
+            if (!string.IsNullOrEmpty(box.Text))
             {
-                Text = box.Text,
-                FontSize = fontSize,
-                Foreground = textBrush,
-                TextAlignment = TextAlignment.Center,
-            };
-            Canvas.SetLeft(label, box.Bounds.Left);
-            Canvas.SetTop(label, box.Bounds.Top);
-            canvas.Children.Add(label);
+                var label = new TextBlock
+                {
+                    Text = box.Text,
+                    FontSize = fontSize,
+                    Foreground = textBrush,
+                    TextAlignment = TextAlignment.Center,
+                    Width = Math.Max(0, box.Bounds.Width - legendKeyWidth),
+                };
+                Canvas.SetLeft(label, box.Bounds.Left + legendKeyWidth);
+                Canvas.SetTop(label, box.Bounds.Top);
+                canvas.Children.Add(label);
+            }
         }
     }
 
@@ -2194,6 +2234,16 @@ public sealed class AvaloniaChartRenderer
     }
 
     private IBrush PaletteFill(int index) => SolidBrush(ThemePaletteColor(index));
+
+    private IBrush PieSliceFill(int seriesIndex, int pointIndex)
+    {
+        var format = ChartStylePlanner.FindPointFillFormat(_chart, seriesIndex, pointIndex);
+        if (format?.NoFill == true)
+            return Brushes.Transparent;
+        if (format?.RawFillXml is not null)
+            return BuildPointFillBrush(format) ?? Brushes.Transparent;
+        return BuildPointFillBrush(format) ?? PaletteFill(pointIndex);
+    }
 
     private ChartSeriesFormat? FindSeriesFormat(int seriesIndex) =>
         ChartStylePlanner.FindSeriesFormat(_chart, seriesIndex);

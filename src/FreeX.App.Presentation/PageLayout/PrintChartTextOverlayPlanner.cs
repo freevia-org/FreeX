@@ -770,11 +770,11 @@ public static class PrintChartTextOverlayPlanner
         IReadOnlyList<PrintedChartSeries> series,
         PrintChartTextMeasure measureText)
     {
-        if (!chart.ShowDataLabels || chart.ShowDataLabelPercentage)
+        if ((!chart.ShowDataLabels && !ChartDataLabelTextPlanner.HasVisibleSeriesDataLabelOverrides(chart)) ||
+            chart.ShowDataLabelPercentage)
             return;
 
-        var fontSize = NormalizeFontSize(chart.DataLabelFontSize, chart.ChartDefaultFontSize);
-        var color = ResolveDataLabelOverlayColor(chart, workbookTheme);
+        var defaultFontSize = NormalizeFontSize(chart.DataLabelFontSize, chart.ChartDefaultFontSize);
         var pointCount = Math.Max(1, series.Max(item => item.Points.Count == 0 ? 0 : item.Points.Max(point => point.Index) + 1));
         var seriesCount = Math.Max(1, series.Count);
         var labelCount = 0;
@@ -787,8 +787,26 @@ public static class PrintChartTextOverlayPlanner
                 if (labelCount++ >= MaxDataLabelOverlays)
                     return;
 
+                if (!ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, item.Index, point.Index))
+                    continue;
+
+                var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                    format.SeriesIndex == item.Index && format.PointIndex == point.Index);
+                var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == item.Index);
+                var fontSize = NormalizeFontSize(
+                    pointFormat?.FontSize ?? seriesFormat?.FontSize ?? defaultFontSize,
+                    chart.ChartDefaultFontSize);
+                var color = ResolveDataLabelOverlayColor(chart, workbookTheme, seriesFormat, pointFormat);
                 var showBubbleSize = bubbleSizeOverrides.Get(item.Index, point.Index);
-                var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, item.Name, point.Category, point.Value, point.BubbleSize, showBubbleSize);
+                var text = ChartDataLabelTextPlanner.FormatDataLabel(
+                    chart,
+                    item.Name,
+                    point.Category,
+                    point.Value,
+                    point.BubbleSize,
+                    showBubbleSize,
+                    seriesFormat,
+                    pointFormat);
                 var bounded = BoundOverlayText(text, 86, fontSize, measureText);
                 if (bounded.Length == 0)
                     continue;
@@ -819,7 +837,7 @@ public static class PrintChartTextOverlayPlanner
         PrintedChartSeries pieSeries,
         PrintChartTextMeasure measureText)
     {
-        if (!chart.ShowDataLabels)
+        if (!chart.ShowDataLabels && !ChartDataLabelTextPlanner.HasVisibleSeriesDataLabelOverrides(chart))
             return;
 
         var total = 0d;
@@ -828,8 +846,7 @@ public static class PrintChartTextOverlayPlanner
         if (total <= 0)
             return;
 
-        var fontSize = NormalizeFontSize(chart.DataLabelFontSize, chart.ChartDefaultFontSize);
-        var color = ResolveDataLabelOverlayColor(chart, workbookTheme);
+        var defaultFontSize = NormalizeFontSize(chart.DataLabelFontSize, chart.ChartDefaultFontSize);
         var maxWidth = Math.Max(42, Math.Min(110, plotRect.Width * 0.42));
         var accumulatedAngle = chart.FirstSliceAngle;
         var labelCount = 0;
@@ -838,15 +855,30 @@ public static class PrintChartTextOverlayPlanner
             if (labelCount++ >= MaxDataLabelOverlays)
                 return;
 
+            if (!ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, pieSeries.Index, point.Index))
+                continue;
+
+            var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                format.SeriesIndex == pieSeries.Index && format.PointIndex == point.Index);
+            var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == pieSeries.Index);
+            var fontSize = NormalizeFontSize(
+                pointFormat?.FontSize ?? seriesFormat?.FontSize ?? defaultFontSize,
+                chart.ChartDefaultFontSize);
+            var color = ResolveDataLabelOverlayColor(chart, workbookTheme, seriesFormat, pointFormat);
+
             var positiveValue = Math.Max(0, point.Value);
             var sweep = positiveValue / total * 360.0;
             var midAngle = accumulatedAngle + sweep / 2.0;
             accumulatedAngle += sweep;
 
-            var value = ChartDataLabelTextPlanner.ShouldRenderPercentageLabels(chart)
-                ? point.Value / total
-                : point.Value;
-            var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, pieSeries.Name, point.Category, value);
+            var text = ChartDataLabelTextPlanner.FormatPieDataLabel(
+                chart,
+                pieSeries.Name,
+                point.Category,
+                point.Value,
+                positiveValue / total,
+                seriesFormat,
+                pointFormat);
             var bounded = BoundOverlayText(text, maxWidth, fontSize, measureText);
             if (bounded.Length == 0)
                 continue;
@@ -1034,8 +1066,14 @@ public static class PrintChartTextOverlayPlanner
             chart.ResolveYAxisLabelTextColor(workbookTheme) ??
             ResolveDefaultOverlayColor(chart, workbookTheme));
 
-    private static PresentationRgb ResolveDataLabelOverlayColor(ChartModel chart, WorkbookTheme workbookTheme) =>
+    private static PresentationRgb ResolveDataLabelOverlayColor(
+        ChartModel chart,
+        WorkbookTheme workbookTheme,
+        ChartSeriesDataLabelFormat? seriesFormat = null,
+        ChartPointDataLabelFormat? pointFormat = null) =>
         ToPresentationColor(
+            pointFormat?.ResolveTextColor(workbookTheme) ??
+            seriesFormat?.ResolveTextColor(workbookTheme) ??
             chart.ResolveDataLabelTextColor(workbookTheme) ??
             ResolveDefaultOverlayColor(chart, workbookTheme));
 

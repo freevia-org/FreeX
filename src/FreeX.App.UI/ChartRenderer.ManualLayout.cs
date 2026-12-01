@@ -17,6 +17,72 @@ namespace FreeX.App.UI;
 /// </summary>
 public static partial class ChartRenderer
 {
+    private sealed record DataLabelManualLayoutContext(
+        ChartManualLayoutModel? Layout,
+        double ChartWidth,
+        double ChartHeight,
+        string Text,
+        string? Font,
+        double FontSize,
+        double FontWeight,
+        bool ShowLegendKey,
+        ScreenVector TextOffset);
+
+    private static ScreenVector ResolveDataLabelManualLayoutOffset(
+        DataLabelManualLayoutContext? context,
+        IRenderContext renderContext,
+        ScreenPoint anchor)
+    {
+        if (context?.Layout is null || !(context.ChartWidth > 0) || !(context.ChartHeight > 0))
+            return default;
+
+        var measured = context.Text.Length == 0
+            ? new OxySize(0, 0)
+            : renderContext.MeasureText(context.Text, context.Font, context.FontSize, context.FontWeight);
+        var width = measured.Width + (context.ShowLegendKey ? 12 : 0);
+        var height = Math.Max(measured.Height, context.ShowLegendKey ? 8 : 0);
+        var centerX = anchor.X + context.TextOffset.X;
+        var centerY = anchor.Y + context.TextOffset.Y;
+        var automatic = new LayoutRect(centerX - width / 2, centerY - height / 2, width, height);
+        if (!ChartManualLayoutGeometry.TryResolveRect(
+                context.Layout,
+                context.ChartWidth,
+                context.ChartHeight,
+                automatic,
+                out var target))
+        {
+            return default;
+        }
+
+        target = ChartManualLayoutGeometry.ClampInside(target, context.ChartWidth, context.ChartHeight);
+        return new ScreenVector(target.Left - automatic.Left, target.Top - automatic.Top);
+    }
+
+    private sealed class ManualLayoutTextAnnotation : TextAnnotation
+    {
+        public DataLabelManualLayoutContext? ManualLayout { get; init; }
+
+        public override void Render(IRenderContext rc)
+        {
+            var originalOffset = Offset;
+            if (ManualLayout is not null)
+            {
+                var anchor = Transform(TextPosition);
+                var delta = ResolveDataLabelManualLayoutOffset(ManualLayout, rc, anchor);
+                Offset = new ScreenVector(originalOffset.X + delta.X, originalOffset.Y + delta.Y);
+            }
+
+            try
+            {
+                base.Render(rc);
+            }
+            finally
+            {
+                Offset = originalOffset;
+            }
+        }
+    }
+
     /// <summary>Applies the chart's manual layouts to <paramref name="model"/> rendered at <paramref name="scale"/> pixels per chart pixel.</summary>
     internal static void ApplyManualLayouts(PlotModel model, ChartModel chart, double scale)
     {

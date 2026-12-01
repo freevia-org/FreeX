@@ -65,6 +65,7 @@ public static class ChartFormatPanePlanner
     public const string RowShowValue = "showValue";
     public const string RowShowCategory = "showCategory";
     public const string RowShowSeries = "showSeries";
+    public const string RowShowLegendKey = "showLegendKey";
     public const string RowShowPercentage = "showPercentage";
     public const string RowLabelPosition = "labelPosition";
     public const string RowShowLabels = "showLabels";
@@ -150,7 +151,7 @@ public static class ChartFormatPanePlanner
                 AddAxisRows(rows, chart, element);
                 break;
             case ChartElementKind.DataLabels:
-                AddDataLabelRows(rows, chart);
+                AddDataLabelRows(rows, chart, element);
                 break;
             case ChartElementKind.Series:
                 AddSeriesRows(rows, chart, element);
@@ -238,19 +239,44 @@ public static class ChartFormatPanePlanner
             case RowLegendOverlay:
                 return new ChartLayoutOptions(LegendOverlay: on);
             case RowShowDataLabels:
+                if (element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0)
+                    return PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format =>
+                    {
+                        if (!on)
+                            return format with { IsDeleted = true };
+
+                        var enabled = format with { IsDeleted = null };
+                        return HasAnyVisibleLabelComponent(chart, enabled)
+                            ? enabled
+                            : enabled with { ShowValue = true };
+                    });
                 return new ChartLayoutOptions(ShowDataLabels: on);
             case RowShowValue:
-                return new ChartLayoutOptions(ShowDataLabelValue: on);
+                return element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0
+                    ? PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format => format with { ShowValue = on, IsDeleted = null })
+                    : new ChartLayoutOptions(ShowDataLabelValue: on);
             case RowShowCategory:
-                return new ChartLayoutOptions(ShowDataLabelCategoryName: on);
+                return element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0
+                    ? PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format => format with { ShowCategoryName = on, IsDeleted = null })
+                    : new ChartLayoutOptions(ShowDataLabelCategoryName: on);
             case RowShowSeries:
-                return new ChartLayoutOptions(ShowDataLabelSeriesName: on);
+                return element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0
+                    ? PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format => format with { ShowSeriesName = on, IsDeleted = null })
+                    : new ChartLayoutOptions(ShowDataLabelSeriesName: on);
+            case RowShowLegendKey:
+                return element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0
+                    ? PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format => format with { ShowLegendKey = on, IsDeleted = null })
+                    : new ChartLayoutOptions(ShowDataLabelLegendKey: on);
             case RowShowPercentage:
-                return new ChartLayoutOptions(ShowDataLabelPercentage: on);
+                return element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0
+                    ? PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format => format with { ShowPercentage = on, IsDeleted = null })
+                    : new ChartLayoutOptions(ShowDataLabelPercentage: on);
             case RowLabelPosition:
-                return Enum.TryParse<ChartDataLabelPosition>(value, out var labelPosition)
-                    ? new ChartLayoutOptions(DataLabelPosition: labelPosition)
-                    : null;
+                if (!Enum.TryParse<ChartDataLabelPosition>(value, out var labelPosition))
+                    return null;
+                return element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0
+                    ? PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format => format with { Position = labelPosition })
+                    : new ChartLayoutOptions(DataLabelPosition: labelPosition);
             case RowBorderThickness:
                 return TryNumber(value, 0, 10, out var thickness) ? new ChartLayoutOptions(PlotAreaBorderThickness: thickness) : null;
             case RowThreeDRotationX:
@@ -479,21 +505,80 @@ public static class ChartFormatPanePlanner
         rows.Add(Number(RowThreeDPerspective, "ChartFormatPane_3DPerspective", Math.Clamp(view?.Perspective ?? 0, 0, 100)));
     }
 
-    private static void AddDataLabelRows(List<ChartFormatPaneRow> rows, ChartModel chart)
+    private static void AddDataLabelRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element)
     {
-        rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels", chart.ShowDataLabels));
-        rows.Add(Toggle(RowShowValue, "ChartFormatPane_LabelValue", chart.ShowDataLabelValue));
-        rows.Add(Toggle(RowShowCategory, "ChartFormatPane_LabelCategory", chart.ShowDataLabelCategoryName));
-        rows.Add(Toggle(RowShowSeries, "ChartFormatPane_LabelSeries", chart.ShowDataLabelSeriesName));
+        var format = element.SeriesIndex >= 0
+            ? chart.SeriesDataLabelFormats.FirstOrDefault(candidate => candidate.SeriesIndex == element.SeriesIndex)
+            : null;
+        rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels", IsSeriesDataLabelsVisible(chart, format)));
+        rows.Add(Toggle(RowShowValue, "ChartFormatPane_LabelValue", format?.ShowValue ?? chart.ShowDataLabelValue));
+        rows.Add(Toggle(RowShowCategory, "ChartFormatPane_LabelCategory", format?.ShowCategoryName ?? chart.ShowDataLabelCategoryName));
+        rows.Add(Toggle(RowShowSeries, "ChartFormatPane_LabelSeries", format?.ShowSeriesName ?? chart.ShowDataLabelSeriesName));
+        rows.Add(Toggle(RowShowLegendKey, "ChartDataLabels_LegendKey", format?.ShowLegendKey ?? chart.ShowDataLabelLegendKey));
         if (ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
-            rows.Add(Toggle(RowShowPercentage, "ChartFormatPane_LabelPercentage", chart.ShowDataLabelPercentage));
+            rows.Add(Toggle(RowShowPercentage, "ChartFormatPane_LabelPercentage", format?.ShowPercentage ?? chart.ShowDataLabelPercentage));
         rows.Add(new ChartFormatPaneRow(
             RowLabelPosition,
             "ChartFormatPane_LabelPosition",
             ChartFormatRowKind.Choice,
-            chart.DataLabelPosition.ToString(),
+            (format?.Position ?? chart.DataLabelPosition).ToString(),
             LabelPositionChoices));
     }
+
+    /// <summary>Plans a series-scoped data-label removal without changing the chart-wide defaults.</summary>
+    public static ChartLayoutOptions? PlanDeleteSeriesDataLabels(ChartModel chart, int seriesIndex)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (seriesIndex < 0)
+            return null;
+
+        var format = chart.SeriesDataLabelFormats.FirstOrDefault(candidate => candidate.SeriesIndex == seriesIndex);
+        if (!IsSeriesDataLabelsVisible(chart, format))
+            return null;
+
+        return PlanSeriesDataLabelFormat(chart, seriesIndex, current => current with { IsDeleted = true });
+    }
+
+    private static ChartLayoutOptions PlanSeriesDataLabelFormat(
+        ChartModel chart,
+        int seriesIndex,
+        Func<ChartSeriesDataLabelFormat, ChartSeriesDataLabelFormat> update)
+    {
+        var formats = chart.SeriesDataLabelFormats.ToList();
+        var index = formats.FindIndex(format => format.SeriesIndex == seriesIndex);
+        var current = index >= 0 ? formats[index] : new ChartSeriesDataLabelFormat(seriesIndex);
+        var updated = update(current);
+        if (index >= 0)
+            formats[index] = updated;
+        else
+            formats.Add(updated);
+        return new ChartLayoutOptions(SeriesDataLabelFormats: formats);
+    }
+
+    private static bool IsSeriesDataLabelsVisible(ChartModel chart, ChartSeriesDataLabelFormat? format)
+    {
+        if (format?.IsDeleted == true)
+            return false;
+
+        return HasAnyVisibleLabelComponent(chart, format) ||
+            (format is null || !HasSeriesVisibilityOverrides(format)) && chart.ShowDataLabels;
+    }
+
+    private static bool HasAnyVisibleLabelComponent(ChartModel chart, ChartSeriesDataLabelFormat? format) =>
+        (format?.ShowValue ?? chart.ShowDataLabelValue) ||
+        (format?.ShowCategoryName ?? chart.ShowDataLabelCategoryName) ||
+        (format?.ShowSeriesName ?? chart.ShowDataLabelSeriesName) ||
+        (format?.ShowPercentage ?? chart.ShowDataLabelPercentage) ||
+        (format?.ShowBubbleSize ?? chart.ShowDataLabelBubbleSize) ||
+        (format?.ShowLegendKey ?? chart.ShowDataLabelLegendKey);
+
+    private static bool HasSeriesVisibilityOverrides(ChartSeriesDataLabelFormat format) =>
+        format.ShowValue is not null ||
+        format.ShowCategoryName is not null ||
+        format.ShowSeriesName is not null ||
+        format.ShowPercentage is not null ||
+        format.ShowBubbleSize is not null ||
+        format.ShowLegendKey is not null;
 
     private static readonly IReadOnlyList<ChartFormatPaneChoice> LegendChoices =
     [

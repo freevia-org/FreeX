@@ -39,7 +39,8 @@ internal static class ChartManualLayoutApplier
                 box.PointIndex,
                 box.Text,
                 new LayoutPoint(box.Anchor.X + dx, box.Anchor.Y + dy),
-                target);
+                target,
+                box.ShowLegendKey);
         }
 
         return moved is null
