@@ -250,17 +250,12 @@ public sealed partial class OrderedHeaderFooterDocxTests
 
         save.Should().Throw<HeaderFooterIntegrityException>();
         target.Operations.Should().BeEmpty();
-        var directory = Path.Combine(Path.GetTempPath(), "freew-late-source-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var path = Path.Combine(directory, "existing.docx");
-            File.WriteAllBytes(path, [4, 3, 2, 1]);
-            var savePath = () => DocxWriter.Write(document, path);
-            savePath.Should().Throw<HeaderFooterIntegrityException>();
-            File.ReadAllBytes(path).Should().Equal(4, 3, 2, 1);
-        }
-        finally { Directory.Delete(directory, recursive: true); }
+        using var temporaryDirectory = new TestTemporaryDirectory("freew-late-source-");
+        var path = Path.Combine(temporaryDirectory.Path, "existing.docx");
+        File.WriteAllBytes(path, [4, 3, 2, 1]);
+        var savePath = () => DocxWriter.Write(document, path);
+        savePath.Should().Throw<HeaderFooterIntegrityException>();
+        File.ReadAllBytes(path).Should().Equal(4, 3, 2, 1);
     }
 
     [Fact]
@@ -269,17 +264,12 @@ public sealed partial class OrderedHeaderFooterDocxTests
         using var input = SourcePackage(OpaqueContent(), SourceGraph());
         var document = PreservingAdapter().Load(input);
         document.Header!.Paragraphs.Add(new Paragraph("source"));
-        var directory = Path.Combine(Path.GetTempPath(), "freew-source-path-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var path = Path.Combine(directory, "existing.docx");
-            File.WriteAllBytes(path, [1, 2, 3, 4]);
-            var save = () => DocxWriter.Write(document, path);
-            save.Should().Throw<HeaderFooterIntegrityException>();
-            File.ReadAllBytes(path).Should().Equal(1, 2, 3, 4);
-        }
-        finally { Directory.Delete(directory, recursive: true); }
+        using var temporaryDirectory = new TestTemporaryDirectory("freew-source-path-");
+        var path = Path.Combine(temporaryDirectory.Path, "existing.docx");
+        File.WriteAllBytes(path, [1, 2, 3, 4]);
+        var save = () => DocxWriter.Write(document, path);
+        save.Should().Throw<HeaderFooterIntegrityException>();
+        File.ReadAllBytes(path).Should().Equal(1, 2, 3, 4);
     }
 
     [Theory]

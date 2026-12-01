@@ -37,20 +37,15 @@ public sealed partial class OrderedHeaderFooterDocxTests
         var story = HeaderFooter.FromOrderedBlocks(new Block[] { new Paragraph("header") });
         var document = new TextDocument { Header = story };
         document.Blocks.Add(new Paragraph("body"));
-        var directory = Path.Combine(Path.GetTempPath(), "freew-ordered-docx-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var path = Path.Combine(directory, "source.docx");
-            DocxWriter.Write(document, path);
-            var original = File.ReadAllBytes(path);
-            story.Paragraphs.Clear();
+        using var temporaryDirectory = new TestTemporaryDirectory("freew-ordered-docx-");
+        var path = Path.Combine(temporaryDirectory.Path, "source.docx");
+        DocxWriter.Write(document, path);
+        var original = File.ReadAllBytes(path);
+        story.Paragraphs.Clear();
 
-            Action save = () => DocxWriter.Write(document, path);
-            save.Should().Throw<HeaderFooterIntegrityException>();
-            SHA256.HashData(File.ReadAllBytes(path)).Should().Equal(SHA256.HashData(original));
-        }
-        finally { Directory.Delete(directory, recursive: true); }
+        Action save = () => DocxWriter.Write(document, path);
+        save.Should().Throw<HeaderFooterIntegrityException>();
+        SHA256.HashData(File.ReadAllBytes(path)).Should().Equal(SHA256.HashData(original));
     }
 
     [Fact]

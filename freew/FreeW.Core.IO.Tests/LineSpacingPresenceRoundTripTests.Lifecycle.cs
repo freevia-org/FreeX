@@ -156,16 +156,12 @@ public sealed partial class LineSpacingPresenceRoundTripTests
         var sentinel = new byte[] { 11, 22, 33 };
         if (filePath)
         {
-            var directory = Path.Combine(Path.GetTempPath(), "freew-default-source-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(directory); var path = Path.Combine(directory, "control.docx");
-            try
-            {
-                File.WriteAllBytes(path, sentinel);
-                Action save = () => DocxWriter.Write(document, path);
-                save.Should().Throw<InvalidDataException>().WithMessage("*preserved document-default property*");
-                File.ReadAllBytes(path).Should().Equal(sentinel);
-            }
-            finally { Directory.Delete(directory, true); }
+            using var temporaryDirectory = new TestTemporaryDirectory("freew-default-source-");
+            var path = Path.Combine(temporaryDirectory.Path, "control.docx");
+            File.WriteAllBytes(path, sentinel);
+            Action save = () => DocxWriter.Write(document, path);
+            save.Should().Throw<InvalidDataException>().WithMessage("*preserved document-default property*");
+            File.ReadAllBytes(path).Should().Equal(sentinel);
         }
         else
         {

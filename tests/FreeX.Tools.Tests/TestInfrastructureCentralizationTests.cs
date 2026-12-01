@@ -66,6 +66,8 @@ public sealed class TestInfrastructureCentralizationTests
     private static readonly IReadOnlyDictionary<string, string> DirectoryDeleteAllowList =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["freew/FreeW.App.Avalonia.Tests/FreeWNativeTextContextCapabilityTests.cs"] =
+                "deletes the fixture Resources directory to test a missing native-package manifest directory; fixture cleanup uses TestTemporaryDirectory",
             ["freep/FreeP.App.Host.Tests/R139_ExportPdfFeedbackPortCrossThreadTests.cs"] =
                 "file-system port adapter that forwards DeleteDirectory to the real file system",
             ["freep/FreeP.App.Presentation.Tests/PresentationFileCommandSessionTests.cs"] =
