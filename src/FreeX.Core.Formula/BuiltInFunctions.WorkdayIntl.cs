@@ -101,6 +101,9 @@ public static partial class BuiltInFunctions
         if (args.Count > 3 && args[3] is ErrorValue e3) return e3;
         var (mask, maskErr) = ParseWeekendMask(args.Count > 2 ? args[2] : BlankValue.Instance);
         if (maskErr is not null) return maskErr;
+        // Excel rejects the all-days-weekend string for WORKDAY.INTL even when days is zero.
+        // NETWORKDAYS.INTL intentionally keeps the distinct documented behavior of returning 0.
+        if (mask!.All(m => m)) return ErrorValue.Value;
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         if (!TryCollectHolidays(args.Count > 3 ? args[3] : null, uses1904DateSystem, out var holidays, out var holidayError))
             return holidayError!;
@@ -124,10 +127,6 @@ public static partial class BuiltInFunctions
         double truncatedDays = Math.Truncate(rawDays);
         if (truncatedDays < int.MinValue || truncatedDays > int.MaxValue) return ErrorValue.Num;
         int days = (int)truncatedDays;
-        // Every day a weekend ("1111111"): NETWORKDAYS.INTL is 0 and WORKDAY.INTL with 0 days is the start date, but
-        // a non-zero day count can never be satisfied (#VALUE!).
-        if (days != 0 && mask.All(m => m)) return ErrorValue.Value;
-
         int sign = days < 0 ? -1 : 1;
         int remaining = Math.Abs(days);
         while (remaining > 0)

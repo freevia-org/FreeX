@@ -157,7 +157,6 @@ public class ExcelParityRound7Tests
     [InlineData("=EOMONTH(2958465,0)", 2958465)]
     [InlineData("=WORKDAY(DATE(2020,1,1),-10.9)", 43817)]
     [InlineData("=WORKDAY.INTL(DATE(2020,1,1),-10.9,1)", 43817)]
-    [InlineData("=WORKDAY.INTL(DATE(2020,1,4),0,\"1111111\")", 43834)]
     [InlineData("=NETWORKDAYS.INTL(DATE(2020,1,1),DATE(2020,1,31),\"1111111\")", 0)]
     [InlineData("=DAYS360(59,61)", 3)]
     [InlineData("=DAYS360(DATE(2019,2,28),DATE(2019,2,28))", -2)]
@@ -165,6 +164,12 @@ public class ExcelParityRound7Tests
     public void DateTimeFunctions_MatchExcel(string formula, double expected)
     {
         Num(Eval(formula)).Should().BeApproximately(expected, 1e-9);
+    }
+
+    [Fact]
+    public void WorkdayIntl_AllDaysWeekendStringIsInvalidEvenWithZeroDays()
+    {
+        Eval("=WORKDAY.INTL(DATE(2020,1,4),0,\"1111111\")").Should().Be(ErrorValue.Value);
     }
 
     [Theory]
