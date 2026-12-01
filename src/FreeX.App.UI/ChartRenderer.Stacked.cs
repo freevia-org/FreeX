@@ -87,12 +87,14 @@ public static partial class ChartRenderer
                 continue;
             }
 
-            var series = new RectangleBarSeries
+            var series = new SeriesFillRectangleBarSeries
             {
+                ChartSeriesIndex = seriesIndex,
                 Title = IsLegendEntryDeleted(chart, seriesIndex) ? "" : seriesName,
                 LabelFormatString = ChartDataLabelFormatter.GetNativeValueLabelFormat(chart, 4)
             };
-            ApplyRectangleBarFormat(series, GetSeriesFormat(chart, seriesIndex), theme);
+            var seriesFormat = GetSeriesFormat(chart, seriesIndex);
+            ApplyRectangleBarFormat(series, seriesFormat, theme);
             ApplyNativeDataLabelStyle(series, chart, theme);
 
             var i = 0;
@@ -105,7 +107,13 @@ public static partial class ChartRenderer
                 var start = displayValue >= 0 ? positiveBases[i] : negativeBases[i];
                 var end = start + displayValue;
                 var x = dateCategoryPositions is not null && i < dateCategoryPositions.Length ? dateCategoryPositions[i] : i;
-                series.Items.Add(new RectangleBarItem(x - stackedHalfWidth, Math.Min(start, end), x + stackedHalfWidth, Math.Max(start, end)));
+                var item = new RectangleBarItem(x - stackedHalfWidth, Math.Min(start, end), x + stackedHalfWidth, Math.Max(start, end));
+                if (GetPointFillColor(chart, seriesIndex, i, theme) is { } pointFill)
+                    item.Color = OxyColor.FromRgb(pointFill.R, pointFill.G, pointFill.B);
+                if (ResolveInvertIfNegativeItemColor(seriesFormat, value) is { } invertedFill)
+                    item.Color = invertedFill;
+                series.Items.Add(item);
+                series.SourcePointIndexes.Add(i);
                 if (displayValue >= 0)
                     positiveBases[i] = end;
                 else
@@ -184,12 +192,14 @@ public static partial class ChartRenderer
                 continue;
             }
 
-            var series = new RectangleBarSeries
+            var series = new SeriesFillRectangleBarSeries
             {
+                ChartSeriesIndex = seriesIndex,
                 Title = IsLegendEntryDeleted(chart, seriesIndex) ? "" : seriesName,
                 LabelFormatString = ChartDataLabelFormatter.GetNativeValueLabelFormat(chart, 4)
             };
-            ApplyRectangleBarFormat(series, GetSeriesFormat(chart, seriesIndex), theme);
+            var seriesFormat = GetSeriesFormat(chart, seriesIndex);
+            ApplyRectangleBarFormat(series, seriesFormat, theme);
             ApplyNativeDataLabelStyle(series, chart, theme);
 
             var i = 0;
@@ -201,7 +211,13 @@ public static partial class ChartRenderer
                 var displayValue = NormalizeStackedValue(value, i, positiveTotals, negativeTotals);
                 var start = displayValue >= 0 ? positiveBases[i] : negativeBases[i];
                 var end = start + displayValue;
-                series.Items.Add(new RectangleBarItem(Math.Min(start, end), i - stackedHalfWidth, Math.Max(start, end), i + stackedHalfWidth));
+                var item = new RectangleBarItem(Math.Min(start, end), i - stackedHalfWidth, Math.Max(start, end), i + stackedHalfWidth);
+                if (GetPointFillColor(chart, seriesIndex, i, theme) is { } pointFill)
+                    item.Color = OxyColor.FromRgb(pointFill.R, pointFill.G, pointFill.B);
+                if (ResolveInvertIfNegativeItemColor(seriesFormat, value) is { } invertedFill)
+                    item.Color = invertedFill;
+                series.Items.Add(item);
+                series.SourcePointIndexes.Add(i);
                 if (displayValue >= 0)
                     positiveBases[i] = end;
                 else

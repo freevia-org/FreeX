@@ -2,6 +2,12 @@ namespace Free.Shared.Drawing;
 
 public static class DrawingMlColorTransform
 {
+    public static DrawingMlRgbColor FromHsl(double hueTurns, double saturation, double luminance) =>
+        HlsToRgb(NormalizeHue(hueTurns), Math.Clamp(luminance, 0.0, 1.0), Math.Clamp(saturation, 0.0, 1.0));
+
+    public static DrawingMlRgbColor FromScRgb(double red, double green, double blue) =>
+        new(EncodeSrgb(red), EncodeSrgb(green), EncodeSrgb(blue));
+
     public static DrawingMlRgbColor Apply(
         DrawingMlRgbColor baseColor,
         double lumMod = 1.0,
@@ -58,6 +64,76 @@ public static class DrawingMlColorTransform
         RgbToHls(baseColor, out var h, out var l, out var s);
         h = Math.Clamp(h * hueModFraction, 0.0, 1.0);
         return HlsToRgb(h, l, s);
+    }
+
+    public static DrawingMlRgbColor ApplyHueValue(DrawingMlRgbColor baseColor, double hueFraction)
+    {
+        RgbToHls(baseColor, out _, out var l, out var s);
+        return HlsToRgb(NormalizeHue(hueFraction), l, s);
+    }
+
+    public static DrawingMlRgbColor ApplyHueOffset(DrawingMlRgbColor baseColor, double hueOffsetFraction)
+    {
+        RgbToHls(baseColor, out var h, out var l, out var s);
+        return HlsToRgb(NormalizeHue(h + hueOffsetFraction), l, s);
+    }
+
+    public static DrawingMlRgbColor ApplySaturationValue(DrawingMlRgbColor baseColor, double saturation)
+    {
+        RgbToHls(baseColor, out var h, out var l, out _);
+        return HlsToRgb(h, l, Math.Clamp(saturation, 0.0, 1.0));
+    }
+
+    public static DrawingMlRgbColor ApplySaturationOffset(DrawingMlRgbColor baseColor, double saturationOffset)
+    {
+        RgbToHls(baseColor, out var h, out var l, out var s);
+        return HlsToRgb(h, l, Math.Clamp(s + saturationOffset, 0.0, 1.0));
+    }
+
+    public static DrawingMlRgbColor ApplyLuminanceValue(DrawingMlRgbColor baseColor, double luminance)
+    {
+        RgbToHls(baseColor, out var h, out _, out var s);
+        return HlsToRgb(h, Math.Clamp(luminance, 0.0, 1.0), s);
+    }
+
+    public static DrawingMlRgbColor ApplyComplement(DrawingMlRgbColor baseColor) => ApplyHueOffset(baseColor, 0.5);
+
+    public static DrawingMlRgbColor ApplyGrayscale(DrawingMlRgbColor baseColor)
+    {
+        // Approximate grayscale with coefficients observed in LibreOffice's OOXML renderer; Excel
+        // uses the same DrawingML transform name, but coefficient parity remains unverified.
+        var gray = ClampByte(baseColor.R * 0.22 + baseColor.G * 0.72 + baseColor.B * 0.06);
+        return new DrawingMlRgbColor(gray, gray, gray);
+    }
+
+    public static DrawingMlRgbColor ApplyInverse(DrawingMlRgbColor baseColor) =>
+        new((byte)(255 - baseColor.R), (byte)(255 - baseColor.G), (byte)(255 - baseColor.B));
+
+    public static DrawingMlRgbColor ApplySrgbGamma(DrawingMlRgbColor baseColor, bool inverse) =>
+        new(ApplySrgbGamma(baseColor.R, inverse), ApplySrgbGamma(baseColor.G, inverse), ApplySrgbGamma(baseColor.B, inverse));
+
+    private static double NormalizeHue(double hue)
+    {
+        hue %= 1.0;
+        return hue < 0 ? hue + 1.0 : hue;
+    }
+
+    private static byte ApplySrgbGamma(byte channel, bool inverse)
+    {
+        var value = channel / 255.0;
+        var transformed = inverse
+            ? value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4)
+            : value <= 0.0031308 ? value * 12.92 : 1.055 * Math.Pow(value, 1.0 / 2.4) - 0.055;
+        return ClampByte(transformed * 255.0);
+    }
+
+    private static byte EncodeSrgb(double linearValue)
+    {
+        var value = Math.Clamp(linearValue, 0.0, 1.0);
+        var encoded = value <= 0.0031308
+            ? value * 12.92
+            : 1.055 * Math.Pow(value, 1.0 / 2.4) - 0.055;
+        return ClampByte(encoded * 255.0);
     }
 
     public static DrawingMlRgbColor ApplyTint(DrawingMlRgbColor baseColor, double tintFraction)

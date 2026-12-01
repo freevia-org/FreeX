@@ -417,14 +417,17 @@ public sealed class ChartSurfaceFormatModel
 }
 
 /// <summary>
-/// Per-data-point fill color override for pie/doughnut slices, read from
-/// <c>&lt;c:dPt&gt;</c> elements with explicit <c>&lt;c:spPr&gt;</c> fills in the chart XML.
+/// Per-data-point fill override read from a chart's <c>&lt;c:dPt&gt;</c> shape properties.
+/// Solid colors are resolved directly; no-fill and gradient/pattern DrawingML are preserved
+/// separately so renderers can apply the authored override without falling through to a series fill.
 /// </summary>
 public sealed record ChartPointFillFormat(
     int SeriesIndex,
     int PointIndex,
     CellColor? FillColor = null,
-    WorkbookThemeColorReference? FillThemeColor = null)
+    WorkbookThemeColorReference? FillThemeColor = null,
+    bool NoFill = false,
+    string? RawFillXml = null)
 {
     public CellColor? ResolveFillColor(WorkbookTheme theme) =>
         FillThemeColor?.Resolve(theme) ?? FillColor;
@@ -457,7 +460,9 @@ public sealed record ChartPointMarkerFormat(
     WorkbookThemeColorReference? FillThemeColor = null,
     CellColor? BorderColor = null,
     WorkbookThemeColorReference? BorderThemeColor = null,
-    double? BorderThickness = null)
+    double? BorderThickness = null,
+    bool NoFill = false,
+    string? RawFillXml = null)
 {
     public CellColor? ResolveFillColor(WorkbookTheme theme) =>
         FillThemeColor?.Resolve(theme) ?? FillColor;

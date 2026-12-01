@@ -216,22 +216,39 @@ internal static class XlsxChartSeriesFormatReader
             }
 
             var spPr = dPt.Element(ChartNs + "spPr");
+            var noFill = spPr?.Element(DrawingNs + "noFill") is not null;
             var solidFill = spPr?.Element(DrawingNs + "solidFill");
+            CellColor? fillColor = null;
+            WorkbookThemeColorReference? fillThemeColor = null;
             if (solidFill is not null)
             {
-                CellColor? fillColor = null;
-                WorkbookThemeColorReference? fillThemeColor = null;
                 if (XlsxDrawingColorReader.TryReadThemeColorReference(solidFill, DrawingNs, out var themeColor))
                     fillThemeColor = themeColor;
                 else if (XlsxDrawingColorReader.TryReadConcreteColor(solidFill, DrawingNs, out var color))
                     fillColor = color;
 
-                if (fillColor is not null || fillThemeColor is not null)
-                {
-                    chart.PointFillColors.RemoveAll(existing =>
-                        existing.SeriesIndex == seriesIndex && existing.PointIndex == pointIndex);
-                    chart.PointFillColors.Add(new ChartPointFillFormat(seriesIndex, pointIndex, fillColor, fillThemeColor));
-                }
+            }
+
+            // Preserve data-point fills that are not solid colors. Keeping this direct DrawingML
+            // child lets rendering support gradients/patterns and prevents a save from silently
+            // replacing an authored point fill with the series or palette color. Picture fills
+            // need chart-part relationship/media handling and remain outside this path.
+            var rawFillXml = solidFill is null && !noFill
+                ? spPr?.Elements().FirstOrDefault(element =>
+                    element.Name == DrawingNs + "gradFill" || element.Name == DrawingNs + "pattFill")
+                    ?.ToString(SaveOptions.DisableFormatting)
+                : null;
+            if (noFill || fillColor is not null || fillThemeColor is not null || rawFillXml is not null)
+            {
+                chart.PointFillColors.RemoveAll(existing =>
+                    existing.SeriesIndex == seriesIndex && existing.PointIndex == pointIndex);
+                chart.PointFillColors.Add(new ChartPointFillFormat(
+                    seriesIndex,
+                    pointIndex,
+                    fillColor,
+                    fillThemeColor,
+                    NoFill: noFill,
+                    RawFillXml: rawFillXml));
             }
 
             // R82-io-chart-series-5-3: a dPt's own <c:marker> (Format Data Point > Marker Options)
@@ -260,13 +277,19 @@ internal static class XlsxChartSeriesFormatReader
             markerSize = Math.Clamp(size, 1, 30);
 
         var markerShapeProperties = marker.Element(ChartNs + "spPr");
+        var noFill = markerShapeProperties?.Element(DrawingNs + "noFill") is not null;
         CellColor? fillColor = null;
         WorkbookThemeColorReference? fillThemeColor = null;
         var markerFill = markerShapeProperties?.Element(DrawingNs + "solidFill");
-        if (markerFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(markerFill, DrawingNs, out var markerThemeColor))
+        if (!noFill && markerFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(markerFill, DrawingNs, out var markerThemeColor))
             fillThemeColor = markerThemeColor;
-        else if (markerFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(markerFill, DrawingNs, out var markerColor))
+        else if (!noFill && markerFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(markerFill, DrawingNs, out var markerColor))
             fillColor = markerColor;
+        var rawFillXml = markerFill is null && !noFill
+            ? markerShapeProperties?.Elements().FirstOrDefault(element =>
+                element.Name == DrawingNs + "gradFill" || element.Name == DrawingNs + "pattFill")
+                ?.ToString(SaveOptions.DisableFormatting)
+            : null;
 
         var markerLine = markerShapeProperties?.Element(DrawingNs + "ln");
         CellColor? borderColor = null;
@@ -285,6 +308,8 @@ internal static class XlsxChartSeriesFormatReader
             markerSize is null &&
             fillColor is null &&
             fillThemeColor is null &&
+            !noFill &&
+            rawFillXml is null &&
             borderColor is null &&
             borderThemeColor is null &&
             borderThickness is null)
@@ -303,7 +328,9 @@ internal static class XlsxChartSeriesFormatReader
             FillThemeColor: fillThemeColor,
             BorderColor: borderColor,
             BorderThemeColor: borderThemeColor,
-            BorderThickness: borderThickness));
+            BorderThickness: borderThickness,
+            NoFill: noFill,
+            RawFillXml: rawFillXml));
     }
 
     private static ChartMarkerStyle FromXlsxMarkerStyle(string? value) =>

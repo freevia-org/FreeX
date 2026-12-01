@@ -138,12 +138,23 @@ public static class ChartStylePlanner
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(theme);
 
+        var format = FindPointFillFormat(chart, seriesIndex, pointIndex);
+        return format is null || format.NoFill || format.RawFillXml is not null
+            ? null
+            : format.ResolveFillColor(theme);
+    }
+
+    /// <summary>Returns the authored point fill, including explicit no-fill and complex raw DrawingML fills.</summary>
+    public static ChartPointFillFormat? FindPointFillFormat(ChartModel chart, int seriesIndex, int pointIndex)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+
         var formats = chart.PointFillColors;
         for (var i = formats.Count - 1; i >= 0; i--)
         {
             var format = formats[i];
             if (format.SeriesIndex == seriesIndex && format.PointIndex == pointIndex)
-                return format.ResolveFillColor(theme);
+                return format;
         }
 
         return null;
@@ -171,8 +182,10 @@ public static class ChartStylePlanner
         ArgumentNullException.ThrowIfNull(theme);
         ArgumentNullException.ThrowIfNull(palette);
 
-        if (ResolvePointFillColor(chart, seriesIndex, pointIndex, theme) is { } explicitFill)
-            return explicitFill;
+        if (FindPointFillFormat(chart, seriesIndex, pointIndex) is { } pointFill)
+            return pointFill.NoFill || pointFill.RawFillXml is not null
+                ? null
+                : pointFill.ResolveFillColor(theme);
 
         if (chart.VaryColorsByPoint != true || plottedSeriesCount != 1)
             return null;

@@ -143,6 +143,9 @@ public sealed class AvaloniaChartRenderer
             RenderAxisTitle(canvas, layout.SecondaryValueAxis, layout.PlotArea, isSecondary: true);
 
         var isTreemap = layout.Type == ModelChartType.Treemap;
+        var stockCategorySpacing = layout.CategoryAxis is { } categoryAxis
+            ? Math.Abs(categoryAxis.Scale.Transform(1) - categoryAxis.Scale.Transform(0))
+            : 0;
         // Excel only applies "Vary colors by point" (c:varyColors) to bar/column charts when there
         // is exactly one plotted series (see ChartStylePlanner.ResolveVaryColorsPointFill) — count
         // the actual bar/column series in this layout (combo line/scatter overlays are laid out
@@ -151,7 +154,7 @@ public sealed class AvaloniaChartRenderer
         if (layout.Radar is { } radar)
             RenderRadarGrid(canvas, radar);
         foreach (var series in layout.Series)
-            RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount);
+            RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount, stockCategorySpacing);
 
         RenderLegend(canvas, layout.Legend);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
@@ -297,7 +300,12 @@ public sealed class AvaloniaChartRenderer
 
     // ── Series ──────────────────────────────────────────────────────────────
 
-    private void RenderSeries(Canvas canvas, SeriesLayout series, IReadOnlyList<DataLabelBox> extraLabels, int barSeriesCount = 0)
+    private void RenderSeries(
+        Canvas canvas,
+        SeriesLayout series,
+        IReadOnlyList<DataLabelBox> extraLabels,
+        int barSeriesCount = 0,
+        double stockCategorySpacing = 0)
     {
         switch (series.Kind)
         {
@@ -324,7 +332,7 @@ public sealed class AvaloniaChartRenderer
                 RenderRadar(canvas, series);
                 break;
             case SeriesGeometryKind.StockBars:
-                RenderStock(canvas, series);
+                RenderStock(canvas, series, stockCategorySpacing);
                 break;
             case SeriesGeometryKind.BoxWhiskers:
                 RenderBoxWhiskers(canvas, series);
@@ -352,6 +360,12 @@ public sealed class AvaloniaChartRenderer
     {
         // Fix 7: NoFill / NoLine — transparent helper/invisible bars.
         var paint = ChartStylePlanner.ResolveBarPaint(_chart, series.SeriesIndex, _theme, ThemePalette);
+        var seriesFormat = ChartStylePlanner.FindSeriesFormat(_chart, series.SeriesIndex);
+        var seriesFillBrush = seriesFormat?.NoFill == true
+            ? null
+            : ChartSeriesFillPlanner.Plan(seriesFormat?.RawFillXml, _theme) is { } fillPlan
+                ? ChartSeriesFillBrush.Build(fillPlan)
+                : null;
         var stroke = paint.StrokeColor is { } strokeColor ? SolidBrush(strokeColor) : null;
         var barStrokeThickness = paint.StrokeThickness;
         if (_chart.Type == ModelChartType.Waterfall)
@@ -375,21 +389,34 @@ public sealed class AvaloniaChartRenderer
             if (bar.Rect.Width <= 0 && bar.Rect.Height <= 0)
                 continue;
 
+            var pointFillFormat = ChartStylePlanner.FindPointFillFormat(_chart, series.SeriesIndex, bar.PointIndex);
+            var pointFillBrush = BuildPointFillBrush(pointFillFormat);
+
             // Per-bar fill override: an explicit per-point <c:dPt> fill or (for a single-series
             // chart) "Vary colors by point" takes priority over the series-level fill; waterfall's
             // increase/decrease/total coloring also arrives via FillColorOverride.
-            var varyColorsFill = ChartStylePlanner.ResolveVaryColorsPointFill(
-                _chart, series.SeriesIndex, bar.PointIndex, barSeriesCount, _theme, ThemePalette);
+            var varyColorsFill = pointFillFormat is null
+                ? ChartStylePlanner.ResolveVaryColorsPointFill(
+                    _chart, series.SeriesIndex, bar.PointIndex, barSeriesCount, _theme, ThemePalette)
+                : null;
             CellColor? waterfallColor = bar.WaterfallKind is { } waterfallKind
                 ? ChartRenderPolicyPlanner.ResolveWaterfallBarColor(waterfallKind, ThemePalette)
                 : null;
-            CellColor? barColor = waterfallColor
-                ?? bar.FillColorOverride
-                ?? varyColorsFill
-                ?? paint.FillColor;
-            IBrush barFill = barColor is { } resolvedColor
-                ? SolidBrush(resolvedColor)
-                : Brushes.Transparent;
+            var explicitBarFill = waterfallColor ?? bar.FillColorOverride ?? varyColorsFill;
+            CellColor? barColor = pointFillFormat?.NoFill == true
+                ? null
+                : pointFillFormat?.ResolveFillColor(_theme) ?? explicitBarFill ?? paint.FillColor;
+            IBrush barFill = pointFillFormat?.NoFill == true
+                ? Brushes.Transparent
+                : pointFillFormat?.RawFillXml is not null
+                    ? pointFillBrush ?? Brushes.Transparent
+                    : pointFillBrush
+                        ?? (explicitBarFill is { } explicitColor
+                            ? SolidBrush(explicitColor)
+                        : seriesFormat?.RawFillXml is not null
+                            ? seriesFillBrush ?? Brushes.Transparent
+                            : seriesFillBrush
+                                ?? (barColor is { } resolvedColor ? SolidBrush(resolvedColor) : Brushes.Transparent));
 
             // The shared layout deliberately preserves the ordinary front-face rectangle geometry.
             // Paint only the Office-style depth facets here, in the host that owns pixel geometry,
@@ -592,9 +619,12 @@ public sealed class AvaloniaChartRenderer
             // Excel) takes priority over the theme-palette-by-index color, matching WPF's
             // ChartRenderer which resolves GetPointFillColor(chart, seriesIndex, pointIndex, theme)
             // before falling back to the palette.
-            IBrush sliceFill = ChartStylePlanner.ResolvePointFillColor(_chart, series.SeriesIndex, slice.PointIndex, _theme) is { } overrideColor
-                ? SolidBrush(overrideColor)
-                : PaletteFill(slice.PointIndex);
+            var pointFillFormat = ChartStylePlanner.FindPointFillFormat(_chart, series.SeriesIndex, slice.PointIndex);
+            IBrush sliceFill = pointFillFormat?.NoFill == true
+                ? Brushes.Transparent
+                : pointFillFormat?.RawFillXml is not null
+                    ? BuildPointFillBrush(pointFillFormat) ?? Brushes.Transparent
+                    : BuildPointFillBrush(pointFillFormat) ?? PaletteFill(slice.PointIndex);
 
             var path = new AvaloniaPath
             {
@@ -717,7 +747,7 @@ public sealed class AvaloniaChartRenderer
         AddMarkers(canvas, series.Points, series.SeriesIndex, SeriesFill(series.SeriesIndex), stroke, format?.MarkerStyle ?? ChartMarkerStyle.Circle);
     }
 
-    private void RenderStock(Canvas canvas, SeriesLayout series)
+    private void RenderStock(Canvas canvas, SeriesLayout series, double categorySpacing)
     {
         // Excel draws stock charts in neutral greys, not the series colour: up bars white, down bars dark
         // grey, both outlined (and the high-low line drawn) in tx1 65% unless the chart authors its own
@@ -730,6 +760,15 @@ public sealed class AvaloniaChartRenderer
         var upFill = SolidBrush(Resolve(_chart.UpBarFillThemeColor, _chart.UpBarFillColor) ?? new CellColor(0xFF, 0xFF, 0xFF));
         var downFill = SolidBrush(Resolve(_chart.DownBarFillThemeColor, _chart.DownBarFillColor) ?? new CellColor(0x40, 0x40, 0x40));
         const double tickLength = 4;
+        var candleWidthRatio = _chart.UpDownBarGapWidth is { } gapWidth
+            ? Math.Clamp(100.0 / (100.0 + Math.Max(0, gapWidth)), 0.05, 0.95)
+            : 0.55;
+        var categorySlotWidth = double.IsFinite(categorySpacing) && categorySpacing > 0
+            ? categorySpacing
+            : tickLength * 2;
+        var maximumCandleWidth = categorySlotWidth * 0.95;
+        var minimumCandleWidth = Math.Min(0.5, maximumCandleWidth);
+        var candleWidth = Math.Clamp(categorySlotWidth * candleWidthRatio, minimumCandleWidth, maximumCandleWidth);
 
         foreach (var element in series.StockElements)
         {
@@ -749,13 +788,13 @@ public sealed class AvaloniaChartRenderer
                 var bottom = Math.Max(element.OpenY, element.CloseY);
                 var box = new AvaloniaRectangle
                 {
-                    Width = tickLength * 2,
+                    Width = candleWidth,
                     Height = Math.Max(1, bottom - top),
                     Fill = element.IsUp ? upFill : downFill,
                     Stroke = stroke,
                     StrokeThickness = 1,
                 };
-                Canvas.SetLeft(box, element.X - tickLength);
+                Canvas.SetLeft(box, element.X - (candleWidth / 2));
                 Canvas.SetTop(box, top);
                 canvas.Children.Add(box);
             }
@@ -1104,9 +1143,15 @@ public sealed class AvaloniaChartRenderer
             if (style == ChartMarkerStyle.None)
                 continue;
 
-            var pointFill = pointFormat?.ResolveFillColor(_theme) is { } fillOverride
-                ? SolidBrush(fillOverride)
-                : fill;
+            var pointFill = pointFormat?.NoFill == true
+                ? Brushes.Transparent
+                : pointFormat?.RawFillXml is { } rawFillXml
+                    ? ChartSeriesFillPlanner.Plan(rawFillXml, _theme) is { } fillPlan
+                        ? ChartSeriesFillBrush.Build(fillPlan) ?? Brushes.Transparent
+                        : Brushes.Transparent
+                    : pointFormat?.ResolveFillColor(_theme) is { } fillOverride
+                        ? SolidBrush(fillOverride)
+                        : fill;
             var pointStroke = pointFormat?.ResolveBorderColor(_theme) is { } borderOverride
                 ? SolidBrush(borderOverride)
                 : stroke;
@@ -1854,11 +1899,16 @@ public sealed class AvaloniaChartRenderer
             }
 
             var entryFormat = isPie || entry.WaterfallKind is not null ? null : FindSeriesFormat(entry.SeriesIndex);
+            var complexSeriesFill = !isPie && entry.WaterfallKind is null && _chart.VaryColorsByPoint != true &&
+                entryFormat?.NoFill != true &&
+                ChartSeriesFillPlanner.Plan(entryFormat?.RawFillXml, _theme) is { } legendFillPlan
+                    ? ChartSeriesFillBrush.Build(legendFillPlan)
+                    : null;
             IBrush swatchFill = entry.WaterfallKind is { } legendWaterfallKind
                 ? SolidBrush(ChartRenderPolicyPlanner.ResolveWaterfallBarColor(legendWaterfallKind, ThemePalette))
                 : entryFormat?.NoFill == true
                     ? Brushes.Transparent
-                    : isPie ? PaletteFill(entry.SeriesIndex) : SeriesFill(entry.SeriesIndex);
+                    : complexSeriesFill ?? (isPie ? PaletteFill(entry.SeriesIndex) : SeriesFill(entry.SeriesIndex));
 
             var swatch = new AvaloniaRectangle
             {
@@ -1972,8 +2022,36 @@ public sealed class AvaloniaChartRenderer
 
     private IBrush SeriesFill(int seriesIndex, byte alpha = 0xFF)
     {
+        var format = FindSeriesFormat(seriesIndex);
+        if (format?.NoFill == true)
+            return Brushes.Transparent;
+
+        if (format?.RawFillXml is { } rawFillXml)
+        {
+            var fillPlan = ChartSeriesFillPlanner.Plan(rawFillXml, _theme);
+            return fillPlan is not null
+                ? ChartSeriesFillBrush.Build(fillPlan, alpha / (double)byte.MaxValue) ?? Brushes.Transparent
+                : Brushes.Transparent;
+        }
+
         var color = ChartStylePlanner.ResolveSeriesPaint(_chart, seriesIndex, _theme, ThemePalette).FillColor;
         return SolidBrush(color.R, color.G, color.B, alpha);
+    }
+
+    private IBrush? BuildPointFillBrush(ChartPointFillFormat? format)
+    {
+        if (format is null || format.NoFill)
+            return null;
+
+        if (ChartSeriesFillPlanner.Plan(format.RawFillXml, _theme) is { } fillPlan &&
+            ChartSeriesFillBrush.Build(fillPlan) is { } complexFill)
+        {
+            return complexFill;
+        }
+
+        return format.ResolveFillColor(_theme) is { } color
+            ? SolidBrush(color)
+            : null;
     }
 
     private IBrush SeriesStroke(int seriesIndex)

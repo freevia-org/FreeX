@@ -204,7 +204,7 @@ public static partial class ChartRenderer
             var pieSeriesName = chart.FirstRowIsHeader && cellLookup.TryGetValue((startRow, dataStartCol), out var pieHeader)
                 ? pieHeader.DisplayText
                 : "Series 1";
-            var pieSeries = new PieSeries
+            var pieSeries = new ComplexFillPieSeries
             {
                 StrokeThickness = 1.0,
                 InnerDiameter = chart.Type == ChartType.Doughnut ? chart.DoughnutHoleSize : 0,
@@ -241,13 +241,33 @@ public static partial class ChartRenderer
                 };
                 // Per-point fill (from <c:dPt> in chart XML) takes highest priority;
                 // fall back to series-level fill, then palette.
-                var pointFill = GetPointFillColor(chart, 0, sliceIndex, theme);
-                if (pointFill is { } perPointFill)
+                var pointFillFormat = ChartStylePlanner.FindPointFillFormat(chart, 0, sliceIndex);
+                var pointFill = pointFillFormat?.ResolveFillColor(theme);
+                if (pointFillFormat?.NoFill == true)
+                {
+                    pieSeries.AddPointFillPlan(null);
+                    slice.Fill = OxyColors.Transparent;
+                }
+                else if (pointFillFormat?.RawFillXml is { } rawFillXml)
+                {
+                    pieSeries.AddPointFillPlan(ChartSeriesFillPlanner.Plan(rawFillXml, theme));
+                    slice.Fill = OxyColors.Transparent;
+                }
+                else if (pointFill is { } perPointFill)
+                {
+                    pieSeries.AddPointFillPlan(null);
                     slice.Fill = OxyColor.FromRgb(perPointFill.R, perPointFill.G, perPointFill.B);
+                }
                 else if (pieFormat?.ResolveFillColor(theme) is { } fill)
+                {
+                    pieSeries.AddPointFillPlan(null);
                     slice.Fill = ApplyFillAlpha(OxyColor.FromRgb(fill.R, fill.G, fill.B), pieFormat?.FillAlpha);
+                }
                 else
+                {
+                    pieSeries.AddPointFillPlan(null);
                     slice.Fill = piePalette[sliceIndex % piePalette.Count];
+                }
                 pieSeries.Slices.Add(slice);
                 pieLabelPoints.Add(new PieDataLabelPoint(label, v));
             }
@@ -271,6 +291,7 @@ public static partial class ChartRenderer
             }
 
             var stackedColumnModel = BuildStackedColumnModel(chart, model, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, chart.Type == ChartType.PercentStackedColumn, theme, pointDataLabelFormats);
+            ApplySeriesImageFills(stackedColumnModel, chart, theme);
             AddStackedSeriesLines(stackedColumnModel, chart, theme, isBar: false);
             ApplyAxisBounds(stackedColumnModel, chart, theme);
             AddChartDataTableAnnotations(stackedColumnModel, chart, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, theme);
@@ -287,6 +308,7 @@ public static partial class ChartRenderer
             }
 
             var stackedBarModel = BuildStackedBarModel(chart, model, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, chart.Type == ChartType.PercentStackedBar, theme, pointDataLabelFormats);
+            ApplySeriesImageFills(stackedBarModel, chart, theme);
             AddStackedSeriesLines(stackedBarModel, chart, theme, isBar: true);
             ApplyAxisBounds(stackedBarModel, chart, theme);
             AddChartDataTableAnnotations(stackedBarModel, chart, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, theme);
@@ -442,14 +464,13 @@ public static partial class ChartRenderer
 
                 if (IsComboScatterSeries(chart, seriesIndex))
                 {
-                    var scatterSeries = new ScatterSeries
-                    {
-                        Title = seriesName,
-                        MarkerType = MarkerType.Circle,
-                        MarkerSize = 4,
-                        YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null
-                    };
-                    ApplyScatterFormat(scatterSeries, GetSeriesFormat(chart, seriesIndex), theme);
+                    var scatterSeriesFormat = GetSeriesFormat(chart, seriesIndex);
+                    var scatterSeries = CreatePointFormattedScatterSeries(chart, seriesIndex, scatterSeriesFormat, theme);
+                    scatterSeries.Title = seriesName;
+                    scatterSeries.MarkerType = MarkerType.Circle;
+                    scatterSeries.MarkerSize = 4;
+                    scatterSeries.YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null;
+                    ApplyScatterFormat(scatterSeries, scatterSeriesFormat, theme);
                     var scatterPointIndex = 0;
                     for (uint r = dataStartRow; r <= endRow; r++, scatterPointIndex++)
                     {
@@ -459,7 +480,7 @@ public static partial class ChartRenderer
                             var scatterX = dateCategoryPositions is not null && scatterPointIndex < dateCategoryPositions.Length
                                 ? dateCategoryPositions[scatterPointIndex]
                                 : scatterPointIndex;
-                            scatterSeries.Points.Add(new ScatterPoint(scatterX, v));
+                            AddScatterPoint(scatterSeries, new ScatterPoint(scatterX, v), scatterPointIndex);
                         }
                     }
                     model.Series.Add(scatterSeries);
@@ -498,8 +519,9 @@ public static partial class ChartRenderer
                     continue;
                 }
 
-                var series = new RectangleBarSeries
+                var series = new SeriesFillRectangleBarSeries
                 {
+                    ChartSeriesIndex = seriesIndex,
                     // When the chart XML marks this series' legend entry as deleted
                     // (e.g. bullet-chart helper series "Max Invisible", "Max Outline"),
                     // suppress the legend entry by leaving the title blank.
@@ -526,6 +548,10 @@ public static partial class ChartRenderer
                         && TryGetChartNumericValue(cell, out var v))
                     {
                         var columnBarItem = new RectangleBarItem(x + clusterLeft, Math.Min(0, v), x + clusterRight, Math.Max(0, v));
+                        if (GetPointFillColor(chart, seriesIndex, i, theme) is { } pointFill)
+                        {
+                            columnBarItem.Color = OxyColor.FromRgb(pointFill.R, pointFill.G, pointFill.B);
+                        }
                         // "Vary colors by point" (c:varyColors) only applies when this is the
                         // chart's sole plotted series — matching Excel, which otherwise needs one
                         // color per series for the legend to make sense.
@@ -542,6 +568,7 @@ public static partial class ChartRenderer
                             columnBarItem.Color = invertColor;
                         }
                         series.Items.Add(columnBarItem);
+                        series.SourcePointIndexes.Add(i);
                         trendPoints?.Add(new DataPoint(x, v));
                         barCategoryValues.Add(v);
                         // OxyPlot's RectangleBarSeries never draws its own LabelFormatString, so plain value
@@ -577,8 +604,9 @@ public static partial class ChartRenderer
                     model.Axes.Add(new LinearAxis { Position = AxisPosition.Bottom, Title = chart.XAxisTitle });
                 }
 
-                var series = new BarSeries
+                var series = new SeriesFillBarSeries
                 {
+                    ChartSeriesIndex = seriesIndex,
                     Title = IsLegendEntryDeleted(chart, seriesIndex) ? "" : seriesName,
                     LabelFormatString = ChartDataLabelFormatter.GetNativeValueLabelFormat(chart, 0),
                     LabelPlacement = ToOxyLabelPlacement(chart.DataLabelPosition)
@@ -592,7 +620,14 @@ public static partial class ChartRenderer
                     if (cellLookup.TryGetValue((r, col), out var cell)
                         && TryGetChartNumericValue(cell, out var v))
                     {
-                        var barItem = new BarItem { Value = v };
+                        // Keep the source category slot when blank cells are omitted from this
+                        // series. BarSeries otherwise infers the slot from Items index and moves
+                        // every later point left/up to fill the gap.
+                        var barItem = new BarItem { Value = v, CategoryIndex = i };
+                        if (GetPointFillColor(chart, seriesIndex, i, theme) is { } pointFill)
+                        {
+                            barItem.Color = OxyColor.FromRgb(pointFill.R, pointFill.G, pointFill.B);
+                        }
                         if (chart.VaryColorsByPoint == true &&
                             ChartStylePlanner.ResolveVaryColorsPointFill(chart, seriesIndex, i, barChartSeriesCount, theme, varyColorsPalette ??= ChartStylePlanner.BuildExcelSeriesPalette(theme)) is { } varyColor)
                         {
@@ -607,7 +642,7 @@ public static partial class ChartRenderer
                         && cellLookup.TryGetValue((r, col), out cell)
                         && IsChartBlank(cell))
                     {
-                        series.Items.Add(new BarItem { Value = 0 });
+                        series.Items.Add(new BarItem { Value = 0, CategoryIndex = i });
                         trendPoints?.Add(new DataPoint(i, 0));
                         if (ShouldUseAnnotationLabels(chart))
                             AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, i, ChartDataLabelTextPlanner.GetCategory(categories, i), 0, i, 0);
@@ -692,7 +727,8 @@ public static partial class ChartRenderer
                     AddSecondaryAxisIfRequested(model, chart);
                 }
 
-                var series = new ConnectedScatterSeries
+                var scatterSeriesFormat = GetSeriesFormat(chart, seriesIndex);
+                var series = new ConnectedScatterSeries(chart, seriesIndex, scatterSeriesFormat, theme)
                 {
                     Title = seriesName,
                     MarkerType = MarkerType.Circle,
@@ -700,7 +736,7 @@ public static partial class ChartRenderer
                     LabelMargin = ToLabelMargin(chart.DataLabelPosition),
                     YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null
                 };
-                ApplyScatterFormat(series, GetSeriesFormat(chart, seriesIndex), theme);
+                ApplyScatterFormat(series, scatterSeriesFormat, theme);
                 ApplyNativeDataLabelStyle(series, chart, theme);
                 var xCol = chart.FirstColIsCategories ? startCol : dataStartCol;
                 var trendPoints = chart.HasTrendline(seriesIndex) ? new List<DataPoint>() : null;
@@ -713,7 +749,7 @@ public static partial class ChartRenderer
                     if (cellLookup.TryGetValue((r, col), out var yCell)
                         && TryGetChartNumericValue(yCell, out var y))
                     {
-                        series.Points.Add(new ScatterPoint(x, y));
+                        AddScatterPoint(series, new ScatterPoint(x, y), (int)(r - dataStartRow));
                         trendPoints?.Add(new DataPoint(x, y));
                         if (ShouldUseAnnotationLabels(chart))
                             AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, (int)(r - dataStartRow), ChartDataLabelTextPlanner.GetCategory(categories, (int)(r - dataStartRow)), x, y, y);
@@ -784,6 +820,8 @@ public static partial class ChartRenderer
                 categoryOrigin: chart.Type == ChartType.Scatter || hasDateCategoryAxis ? 0 : 1);
         ApplyAxisBounds(model, chart, theme);
         AddChartDataTableAnnotations(model, chart, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, theme);
+
+        ApplySeriesImageFills(model, chart, theme);
 
         return model;
     }
@@ -1023,14 +1061,15 @@ public static partial class ChartRenderer
 
     private static LineSeries CreateLineSeries(ChartModel chart, string title, int seriesIndex, WorkbookTheme theme)
     {
-        var series = new LineSeries
-        {
-            Title = IsLegendEntryDeleted(chart, seriesIndex) ? "" : title,
-            LabelFormatString = ChartDataLabelFormatter.GetNativeValueLabelFormat(chart, 1),
-            LabelMargin = ToLabelMargin(chart.DataLabelPosition),
-            YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null
-        };
-        ApplyLineFormat(series, GetSeriesFormat(chart, seriesIndex), theme);
+        var seriesFormat = GetSeriesFormat(chart, seriesIndex);
+        LineSeries series = chart.PointMarkerFormats.Any(format => format.SeriesIndex == seriesIndex)
+            ? new PerPointMarkerLineSeries(chart, seriesIndex, seriesFormat, theme)
+            : new LineSeries();
+        series.Title = IsLegendEntryDeleted(chart, seriesIndex) ? "" : title;
+        series.LabelFormatString = ChartDataLabelFormatter.GetNativeValueLabelFormat(chart, 1);
+        series.LabelMargin = ToLabelMargin(chart.DataLabelPosition);
+        series.YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null;
+        ApplyLineFormat(series, seriesFormat, theme);
         ApplyNativeDataLabelStyle(series, chart, theme);
         return series;
     }

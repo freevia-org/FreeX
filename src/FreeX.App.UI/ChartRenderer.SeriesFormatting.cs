@@ -389,19 +389,24 @@ public static partial class ChartRenderer
             return;
 
         AddPieAnnotationAxes(model);
-        foreach (var slice in pieSeries.Slices)
+        for (var pointIndex = 0; pointIndex < pieSeries.Slices.Count; pointIndex++)
         {
-            model.Series.Add(new ScatterSeries
-            {
-                Title = slice.Label,
-                XAxisKey = PieAnnotationXAxisKey,
-                YAxisKey = PieAnnotationYAxisKey,
-                MarkerType = MarkerType.Square,
-                MarkerSize = PieLegendMarkerHalfSize,
-                MarkerFill = slice.Fill,
-                MarkerStroke = OxyColors.Transparent,
-                MarkerStrokeThickness = 0
-            });
+            var slice = pieSeries.Slices[pointIndex];
+            var fillPlan = pieSeries is ComplexFillPieSeries complexFillPieSeries
+                ? complexFillPieSeries.GetPointFillPlan(pointIndex)
+                : null;
+            var series = fillPlan is null
+                ? new ScatterSeries()
+                : new ComplexFillPieLegendSeries(fillPlan);
+            series.Title = slice.Label;
+            series.XAxisKey = PieAnnotationXAxisKey;
+            series.YAxisKey = PieAnnotationYAxisKey;
+            series.MarkerType = MarkerType.Square;
+            series.MarkerSize = PieLegendMarkerHalfSize;
+            series.MarkerFill = slice.Fill;
+            series.MarkerStroke = OxyColors.Transparent;
+            series.MarkerStrokeThickness = 0;
+            model.Series.Add(series);
         }
     }
 
@@ -508,8 +513,13 @@ public static partial class ChartRenderer
     /// marker, like Excel's "Scatter with Straight Lines and Markers") — the line itself is drawn by a
     /// polyline annotation, which OxyPlot does not include in the legend.
     /// </summary>
-    private sealed class ConnectedScatterSeries : ScatterSeries
+    private sealed class ConnectedScatterSeries : PerPointMarkerScatterSeries
     {
+        public ConnectedScatterSeries(ChartModel chart, int seriesIndex, ChartSeriesFormat? format, WorkbookTheme theme)
+            : base(chart, seriesIndex, format, theme)
+        {
+        }
+
         public OxyColor? LegendLineColor { get; set; }
 
         public double LegendLineThickness { get; set; } = 2;
@@ -732,7 +742,7 @@ public static partial class ChartRenderer
             if (TryGetChartNumericValue(cell, out var v))
             {
                 var point = new DataPoint(x, v);
-                series.Points.Add(point);
+                AddLinePoint(series, point, i);
                 trendPoints?.Add(point);
                 continue;
             }
@@ -749,16 +759,24 @@ public static partial class ChartRenderer
             if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
             {
                 var point = new DataPoint(x, 0);
-                series.Points.Add(point);
+                AddLinePoint(series, point, i);
                 trendPoints?.Add(point);
             }
             else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Gap)
             {
-                series.Points.Add(new DataPoint(x, double.NaN));
+                AddLinePoint(series, new DataPoint(x, double.NaN), i);
             }
         }
 
         capturedTrendPoints = trendPoints;
+    }
+
+    private static void AddLinePoint(LineSeries series, DataPoint point, int sourcePointIndex)
+    {
+        if (series is PerPointMarkerLineSeries pointMarkerSeries)
+            pointMarkerSeries.AddPoint(point, sourcePointIndex);
+        else
+            series.Points.Add(point);
     }
 
     private static void AddSecondaryAxisIfRequested(PlotModel model, ChartModel chart)

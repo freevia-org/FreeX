@@ -244,11 +244,14 @@ internal static partial class XlsxChartXmlWriter
         CellColor? borderColor,
         double? borderThickness,
         bool noFill = false,
-        bool noLine = false)
+        bool noLine = false,
+        string? rawFillXml = null)
     {
         var fill = noFill
             ? new XElement(drawingNs + "noFill")
-            : ToSolidFill(fillThemeColor, fillColor, drawingNs);
+            : rawFillXml is { Length: > 0 }
+                ? XElement.Parse(rawFillXml)
+                : ToSolidFill(fillThemeColor, fillColor, drawingNs);
 
         XElement? line;
         if (noLine)

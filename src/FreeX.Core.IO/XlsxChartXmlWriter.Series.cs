@@ -1257,7 +1257,9 @@ internal static partial class XlsxChartXmlWriter
             format.FillColor,
             format.BorderThemeColor,
             format.BorderColor,
-            format.BorderThickness);
+            format.BorderThickness,
+            noFill: format.NoFill,
+            rawFillXml: format.RawFillXml);
         if (format.MarkerStyle is null && format.MarkerSize is null && shapeProperties is null)
             return null;
 
@@ -1282,7 +1284,20 @@ internal static partial class XlsxChartXmlWriter
         if (point is null)
             return null;
 
-        var fill = ToSolidFill(point.FillThemeColor, point.FillColor, drawingNs);
+        XElement? fill;
+        if (point.NoFill)
+        {
+            fill = new XElement(drawingNs + "noFill");
+        }
+        else if (point.RawFillXml is { Length: > 0 } rawFillXml)
+        {
+            fill = XElement.Parse(rawFillXml);
+        }
+        else
+        {
+            fill = ToSolidFill(point.FillThemeColor, point.FillColor, drawingNs);
+        }
+
         return fill is null ? null : new XElement(chartNs + "spPr", fill);
     }
 

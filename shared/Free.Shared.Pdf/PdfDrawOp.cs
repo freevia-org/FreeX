@@ -66,7 +66,8 @@ public sealed record PdfPatternFill(
     PdfColor Background,
     double UnitScale = 1)
 {
-    public DrawingMlPatternFillRecipe Recipe => DrawingMlPatternFillPlanner.RecipeFor(ToSharedFamily(Kind));
+    public DrawingMlPatternFillRecipe? PresetRecipe { get; init; }
+    public DrawingMlPatternFillRecipe Recipe => PresetRecipe ?? DrawingMlPatternFillPlanner.RecipeFor(ToSharedFamily(Kind));
     public double TileWidth => Recipe.TileWidth * UnitScale;
     public double TileHeight => Recipe.TileHeight * UnitScale;
     public double StrokeWidth => Recipe.Primitives.OfType<DrawingMlPatternFillLine>().FirstOrDefault()?.StrokeWidth * UnitScale ?? UnitScale;
@@ -80,7 +81,8 @@ public sealed record PdfPatternFill(
         if (!double.IsFinite(unitScale) || unitScale <= 0)
             unitScale = 1;
 
-        var kind = DrawingMlPatternFillPlanner.Classify(preset) switch
+        var recipe = DrawingMlPatternFillPlanner.Plan(preset);
+        var kind = recipe.Family switch
         {
             DrawingMlPatternFillFamily.Horizontal => PdfPatternKind.Horizontal,
             DrawingMlPatternFillFamily.Vertical => PdfPatternKind.Vertical,
@@ -92,7 +94,7 @@ public sealed record PdfPatternFill(
             _ => PdfPatternKind.DiagonalCross,
         };
 
-        return new PdfPatternFill(kind, foreground, background, unitScale);
+        return new PdfPatternFill(kind, foreground, background, unitScale) { PresetRecipe = recipe };
     }
 
     private static DrawingMlPatternFillFamily ToSharedFamily(PdfPatternKind kind) => kind switch
