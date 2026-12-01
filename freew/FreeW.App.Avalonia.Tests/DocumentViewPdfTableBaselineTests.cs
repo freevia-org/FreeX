@@ -90,7 +90,7 @@ public sealed class DocumentViewPdfTableBaselineTests(ITestOutputHelper output)
         for (var index = 0; index < 14; index++)
         {
             var row = index == 0 ? table.Rows[0] : new TableRow();
-            if (index != 0) { row.Cells.Add(new TableCell()); table.Rows.Add(row); }
+            if (index != 0) { var cell = new TableCell(); cell.Paragraphs.Add(new Paragraph()); row.Cells.Add(cell); table.Rows.Add(row); }
             row.HeightPt = 36;
             var paragraph = row.Cells[0].Paragraphs[0];
             paragraph.Formatting = paragraph.Formatting with { ListKind = ListKind.Number };
