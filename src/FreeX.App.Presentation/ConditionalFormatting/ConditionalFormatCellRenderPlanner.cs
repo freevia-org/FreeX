@@ -80,7 +80,15 @@ public static class ConditionalFormatCellRenderPlanner
             new RgbColor(resolved.FillColor.R, resolved.FillColor.G, resolved.FillColor.B),
             resolved.Gradient,
             resolved.Border,
-            resolved.ShowValue));
+            resolved.ShowValue,
+            resolved.IsNegative,
+            resolved.AxisFraction,
+            AxisColor: resolved.AxisColor is { } axisColor
+                ? new RgbColor(axisColor.R, axisColor.G, axisColor.B)
+                : null,
+            BorderColor: resolved.BorderColor is { } borderColor
+                ? new RgbColor(borderColor.R, borderColor.G, borderColor.B)
+                : null));
     }
 
     public static CfIconRenderInstruction? PlanIcon(ConditionalFormatIcon? icon)

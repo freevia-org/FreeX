@@ -304,7 +304,7 @@ public static class WorkbookPdfContentBuilder
             // gap was already fixed (R72).
             var iconGutterPt = 0.0;
             if (!bw && cell.DataBar is { } dataBar)
-                DrawConditionalDataBar(ops, dataBar, x, y, w, h);
+                DrawConditionalDataBar(ops, dataBar, x, y, w, h, fill ?? new CellColor(255, 255, 255));
             if (!bw && cell.IconSet is { } iconSet)
                 iconGutterPt = DrawConditionalIconSet(ops, iconSet, x, y, w, h, isEffectivelyRightToLeft);
 
@@ -765,7 +765,9 @@ public static class WorkbookPdfContentBuilder
             // so it must not silently drop them either.
             var iconGutterPt = 0.0;
             if (cell.DataBar is { } dataBar)
-                DrawConditionalDataBar(ops, dataBar, x, y, columnWidth, options.RowHeightPoints);
+                DrawConditionalDataBar(
+                    ops, dataBar, x, y, columnWidth, options.RowHeightPoints,
+                    fill ?? new CellColor(255, 255, 255));
             if (cell.IconSet is { } iconSet)
                 iconGutterPt = DrawConditionalIconSet(ops, iconSet, x, y, columnWidth, options.RowHeightPoints, isEffectivelyRightToLeft);
 
@@ -2651,7 +2653,14 @@ public static class WorkbookPdfContentBuilder
     // at each call site.
 
     /// <summary>Draws one cell's data bar into its cell rect, or does nothing if it would be empty.</summary>
-    private static void DrawConditionalDataBar(List<PdfDrawOp> ops, DataBarLayout dataBar, double x, double y, double w, double h)
+    private static void DrawConditionalDataBar(
+        List<PdfDrawOp> ops,
+        DataBarLayout dataBar,
+        double x,
+        double y,
+        double w,
+        double h,
+        CellColor cellFill)
     {
         if (ConditionalDataBarLayoutPlanner.Plan(dataBar.StartFraction, dataBar.EndFraction) is not { } bar)
             return;
@@ -2666,8 +2675,60 @@ public static class WorkbookPdfContentBuilder
 
         var barX = x + hInsetPt + (bar.Start * innerWidth);
         var barY = y + vInsetPt;
-        ops.Add(new PdfFillRect(barX, barY, barWidth, innerHeight, ToPdfColor(dataBar.FillColor)));
+        var fillColor = ToPdfColor(dataBar.FillColor);
+        if (dataBar.Gradient)
+        {
+            // PDF gradient stops are opaque RGB. Composite the grid's 90/255-alpha stop against
+            // the effective cell fill so the exported bar retains the same light-to-solid fade.
+            var light = Blend(
+                dataBar.FillColor,
+                PresentationRgb.FromCellColor(cellFill),
+                90d / 255d);
+            var start = dataBar.IsNegative ? fillColor : ToPdfColor(light);
+            var end = dataBar.IsNegative ? ToPdfColor(light) : fillColor;
+            var gradient = new PdfLinearGradient(
+                barX,
+                barY,
+                barX + barWidth,
+                barY,
+                [new PdfGradientStop(0, start), new PdfGradientStop(1, end)]);
+            ops.Add(new PdfFillRectLinearGradient(barX, barY, barWidth, innerHeight, gradient, fillColor));
+        }
+        else
+        {
+            ops.Add(new PdfFillRect(barX, barY, barWidth, innerHeight, fillColor));
+        }
+
+        if (dataBar.Border)
+            ops.Add(new PdfStrokeRect(
+                barX,
+                barY,
+                barWidth,
+                innerHeight,
+                ToPdfColor(dataBar.BorderColor ?? dataBar.FillColor),
+                0.75 * PixelToPointRatio));
+
+        if (dataBar.AxisFraction is > 0d and < 1d)
+        {
+            var axisX = x + hInsetPt + (innerWidth * dataBar.AxisFraction);
+            ops.Add(new PdfLine(
+                axisX,
+                barY,
+                axisX,
+                barY + innerHeight,
+                ToPdfColor(dataBar.AxisColor ?? new PresentationRgb(0, 0, 0)),
+                PixelToPointRatio));
+        }
     }
+
+    private static PresentationRgb Blend(PresentationRgb foreground, PresentationRgb background, double opacity) =>
+        new(
+            BlendChannel(foreground.R, background.R, opacity),
+            BlendChannel(foreground.G, background.G, opacity),
+            BlendChannel(foreground.B, background.B, opacity));
+
+    private static byte BlendChannel(byte foreground, byte background, double amount) =>
+        (byte)Math.Clamp((int)Math.Round(foreground * amount + background * (1d - amount)), 0, 255);
 
     /// <summary>
     /// Draws one cell's icon-set glyph into its cell rect, returning the point-space text gutter width

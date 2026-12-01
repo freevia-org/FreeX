@@ -15,7 +15,9 @@ public readonly record struct DataBarLayout(
     PresentationRgb FillColor,
     bool Gradient,
     bool Border,
-    bool ShowValue)
+    bool ShowValue,
+    PresentationRgb? BorderColor = null,
+    PresentationRgb? AxisColor = null)
 {
     /// <summary>Signed extent of the bar (<see cref="EndFraction"/> − <see cref="StartFraction"/>), always ≥ 0.</summary>
     public double Length => EndFraction - StartFraction;

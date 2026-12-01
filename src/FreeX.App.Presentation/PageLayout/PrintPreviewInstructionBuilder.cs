@@ -295,7 +295,7 @@ public static class PrintPreviewInstructionBuilder
         foreach (var cell in layout.Cells)
         {
             if (cell.DataBar is { } dataBar)
-                AddDataBar(instructions, dataBar, cell.Bounds);
+                AddDataBar(instructions, dataBar, cell.Bounds, cell.Fill ?? CfDataBarDefaultCellFill);
             if (cell.IconSet is { } iconSet)
                 AddIconSet(instructions, iconSet, cell.Bounds);
         }
@@ -397,6 +397,7 @@ public static class PrintPreviewInstructionBuilder
 
     /// <summary>Opaque white, used for the icon glyphs' white overlay strokes/fills.</summary>
     private static readonly PresentationRgb CfIconWhite = new(255, 255, 255);
+    private static readonly PresentationRgb CfDataBarDefaultCellFill = new(255, 255, 255);
 
     /// <summary>
     /// Draws one cell's data bar into its cell rect, reusing the same portable
@@ -404,7 +405,11 @@ public static class PrintPreviewInstructionBuilder
     /// with (R96-render-cf-databar-iconset-1) so the preview bar matches the PDF bar exactly. Does
     /// nothing if the bar would be empty.
     /// </summary>
-    private static void AddDataBar(List<PrintPreviewPaintInstruction> instructions, DataBarLayout dataBar, LayoutRect bounds)
+    private static void AddDataBar(
+        List<PrintPreviewPaintInstruction> instructions,
+        DataBarLayout dataBar,
+        LayoutRect bounds,
+        PresentationRgb cellFill)
     {
         if (ConditionalDataBarLayoutPlanner.Plan(dataBar.StartFraction, dataBar.EndFraction) is not { } bar)
             return;
@@ -417,9 +422,60 @@ public static class PrintPreviewInstructionBuilder
 
         var barLeft = bounds.Left + bar.HorizontalInset + (bar.Start * innerWidth);
         var barTop = bounds.Top + bar.VerticalInset;
-        instructions.Add(PrintPreviewPaintInstruction.Rectangle(
-            new LayoutRect(barLeft, barTop, barWidth, innerHeight), dataBar.FillColor));
+        var barBounds = new LayoutRect(barLeft, barTop, barWidth, innerHeight);
+        if (dataBar.Gradient)
+        {
+            // The preview instruction model uses opaque RGB. Composite the same 90/255-alpha
+            // gradient stop used by the interactive grid against the cell's printed fill, then
+            // split the bar into narrow rectangles to retain the fade without a platform brush.
+            const int segments = 20;
+            var light = Blend(dataBar.FillColor, cellFill, 90d / 255d);
+            var start = dataBar.IsNegative ? dataBar.FillColor : light;
+            var end = dataBar.IsNegative ? light : dataBar.FillColor;
+            for (var index = 0; index < segments; index++)
+            {
+                var left = barLeft + barWidth * index / segments;
+                var right = barLeft + barWidth * (index + 1) / segments;
+                var midpoint = (index + 0.5d) / segments;
+                instructions.Add(PrintPreviewPaintInstruction.Rectangle(
+                    new LayoutRect(left, barTop, right - left, innerHeight),
+                    Interpolate(start, end, midpoint)));
+            }
+        }
+        else
+        {
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(barBounds, dataBar.FillColor));
+        }
+
+        if (dataBar.Border)
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(
+                barBounds, null, dataBar.BorderColor ?? dataBar.FillColor, 0.75));
+
+        if (dataBar.AxisFraction is > 0d and < 1d)
+        {
+            var axisX = bounds.Left + bar.HorizontalInset + (innerWidth * dataBar.AxisFraction);
+            instructions.Add(PrintPreviewPaintInstruction.Line(
+                new LayoutPoint(axisX, barTop),
+                new LayoutPoint(axisX, barTop + innerHeight),
+                dataBar.AxisColor ?? new PresentationRgb(0, 0, 0),
+                1));
+        }
     }
+
+    private static PresentationRgb Blend(PresentationRgb foreground, PresentationRgb background, double opacity) =>
+        new(
+            BlendChannel(foreground.R, background.R, opacity),
+            BlendChannel(foreground.G, background.G, opacity),
+            BlendChannel(foreground.B, background.B, opacity));
+
+    private static PresentationRgb Interpolate(PresentationRgb start, PresentationRgb end, double amount) =>
+        new(
+            BlendChannel(end.R, start.R, amount),
+            BlendChannel(end.G, start.G, amount),
+            BlendChannel(end.B, start.B, amount));
+
+    private static byte BlendChannel(byte foreground, byte background, double amount) =>
+        (byte)Math.Clamp((int)Math.Round(foreground * amount + background * (1d - amount)), 0, 255);
 
     /// <summary>
     /// Draws one cell's icon-set glyph into its cell rect, reusing the same portable

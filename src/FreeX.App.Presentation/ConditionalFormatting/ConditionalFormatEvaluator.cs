@@ -103,7 +103,11 @@ public static class ConditionalFormatEvaluator
                 var length = (minLength + (maxLength - minLength) * t) * (1 - axisFraction);
                 if (length <= 0)
                     return null;
-                return new DataBarLayout(axisFraction, axisFraction + length, axisFraction, IsNegative: false, fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue);
+                return new DataBarLayout(
+                    axisFraction, axisFraction + length, axisFraction, IsNegative: false,
+                    fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue,
+                    rule.DataBarBorderColor is { } positiveBorder ? PresentationRgb.FromRgbColor(positiveBorder) : null,
+                    rule.DataBarAxisColor is { } positiveAxis ? PresentationRgb.FromRgbColor(positiveAxis) : null);
             }
             else
             {
@@ -115,7 +119,12 @@ public static class ConditionalFormatEvaluator
                 var length = (minLength + (maxLength - minLength) * t) * axisFraction;
                 if (length <= 0)
                     return null;
-                return new DataBarLayout(axisFraction - length, axisFraction, axisFraction, IsNegative: true, negativeFill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue);
+                var negativeBorderColor = rule.DataBarNegativeBorderColor ?? rule.DataBarBorderColor;
+                return new DataBarLayout(
+                    axisFraction - length, axisFraction, axisFraction, IsNegative: true,
+                    negativeFill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue,
+                    negativeBorderColor is { } negativeBorder ? PresentationRgb.FromRgbColor(negativeBorder) : null,
+                    rule.DataBarAxisColor is { } negativeAxis ? PresentationRgb.FromRgbColor(negativeAxis) : null);
             }
         }
 
@@ -125,7 +134,11 @@ public static class ConditionalFormatEvaluator
         if (barLength <= 0)
             return null;
 
-        return new DataBarLayout(0d, Math.Clamp(barLength, 0d, 1d), 0d, IsNegative: false, fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue);
+        return new DataBarLayout(
+            0d, Math.Clamp(barLength, 0d, 1d), 0d, IsNegative: false,
+            fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue,
+            rule.DataBarBorderColor is { } leftBorder ? PresentationRgb.FromRgbColor(leftBorder) : null,
+            rule.DataBarAxisColor is { } leftAxis ? PresentationRgb.FromRgbColor(leftAxis) : null);
     }
 
     // ── Color scales ─────────────────────────────────────────────────────────
