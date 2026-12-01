@@ -148,6 +148,8 @@ public static partial class BuiltInFunctions
         Add(UnitCategory.Area, "yd2", 0.836127);
         Add(UnitCategory.Area, "yd^2", 0.836127);
         Add(UnitCategory.Area, "ha", 10000);
+        // The Excel-compatible Morgen unit uses the conventional 2,500 m² value.
+        Add(UnitCategory.Area, "Morgen", 2500);
         Add(UnitCategory.Area, "us_acre", 4046.8726099);
         Add(UnitCategory.Area, "uk_acre", 4046.8564224);
 
