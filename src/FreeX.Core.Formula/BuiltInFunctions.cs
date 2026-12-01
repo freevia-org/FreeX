@@ -170,7 +170,7 @@ public static partial class BuiltInFunctions
         ["SHEETS"]      = (SheetsFunc, 0, 1),
 
         // Text
-        ["TEXTJOIN"]    = (Textjoin, 3, 255),
+        ["TEXTJOIN"]    = (Textjoin, 3, 254),
         ["TEXTBEFORE"]  = (Textbefore, 2, 6),
         ["TEXTAFTER"]   = (Textafter, 2, 6),
         ["TEXTSPLIT"]   = (Textsplit, 2, 6),

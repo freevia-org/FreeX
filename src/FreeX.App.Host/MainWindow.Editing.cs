@@ -1058,8 +1058,7 @@ public partial class MainWindow
         var editNavigationCurrent = _formulaEditCell ?? selectedRange.Value.Start;
         var wpfModifiers = Keyboard.Modifiers;
         var modifiers = FormulaBarWpfInputAdapter.ToFormulaEditorModifiers(wpfModifiers);
-        var pageSize = Math.Max(1, (SheetGrid.Viewport?.RowMetrics.Count ?? 25) - 1);
-        var colPageSize = Math.Max(1, (SheetGrid.Viewport?.ColMetrics.Count ?? 12) - 1);
+        var (pageSize, colPageSize) = GetFormulaRangeEntryPageSize();
 
         var formulaReferenceNavigation = formulaRangeEntryActive
             ? _formulaRangeEditingSession.PlanKeyboardNavigation(
@@ -1327,6 +1326,20 @@ public partial class MainWindow
             ApplyFormulaEditStatusBarPlan(statusBarPlan);
     }
 
+    private (int Rows, int Columns) GetFormulaRangeEntryPageSize()
+    {
+        if (SheetGrid.Viewport is not { } viewport)
+            return (24, 11);
+
+        // Page navigation follows the scrolling pane, just like ordinary worksheet navigation.
+        // Frozen rows and columns remain visible but do not consume the page that moves underneath
+        // them; use this window's effective freeze state rather than the shared sheet defaults.
+        var viewState = GetEffectiveViewState(_workbook.GetSheet(_currentSheetId));
+        return (
+            Math.Max(1, WorkbookViewportScrollPlanner.CountVisibleScrollableRows(viewport, viewState.FrozenRows) - 1),
+            Math.Max(1, WorkbookViewportScrollPlanner.CountVisibleScrollableColumns(viewport, viewState.FrozenCols) - 1));
+    }
+
     internal void FormulaBar_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         // R154-M3-formula-bar-escape-local-first: mirrors the window-level guard added for the
@@ -1400,8 +1413,7 @@ public partial class MainWindow
                     _selectionCursor)
                 : selectedRange.Start;
             var editNavigationCurrent = _formulaEditCell ?? selectedRange.Start;
-            int pageSize = Math.Max(1, (SheetGrid.Viewport?.RowMetrics.Count ?? 25) - 1);
-            int colPageSize = Math.Max(1, (SheetGrid.Viewport?.ColMetrics.Count ?? 12) - 1);
+            var (pageSize, colPageSize) = GetFormulaRangeEntryPageSize();
             var wpfModifiers = e.KeyboardDevice.Modifiers;
             var modifiers = FormulaBarWpfInputAdapter.ToFormulaEditorModifiers(wpfModifiers);
             var formulaReferenceNavigation = formulaRangeEntryActive
