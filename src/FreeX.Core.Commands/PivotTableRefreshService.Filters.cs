@@ -6,6 +6,17 @@ namespace FreeX.Core.Commands;
 
 public static partial class PivotTableRefreshService
 {
+    /// <summary>
+    /// Resolves the caption used for one cached item in a PivotTable field filter list. This delegates
+    /// to the same grouping-key formatter used by refresh so menu values and row labels stay identical.
+    /// </summary>
+    public static string ResolveFieldItemCaption(ScalarValue value, PivotCacheFieldModel field)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(field);
+        return GroupKeyText(value, field.Grouping, field.GroupStart, field.GroupEnd, field.GroupInterval);
+    }
+
     // Pivot source filtering, sorting, grouping, and scalar coercion helpers.
     private static bool MatchesFieldSelections(IReadOnlyList<ScalarValue> row, IReadOnlyList<PivotFieldModel> fields)
     {

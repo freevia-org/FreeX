@@ -1,5 +1,8 @@
+using System.Globalization;
+
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.SlicerTimeline;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PivotUI;
@@ -120,11 +123,13 @@ public static class PivotSourceContext
                 .ToArray();
         }
 
-        if (field.Grouping != PivotFieldGrouping.None || field.SharedItems is not { Count: > 0 } sharedItems)
+        if (field.SharedItems is not { Count: > 0 } sharedItems)
             return null;
 
         var items = Enumerable.Range(0, sharedItems.Count)
-            .Select(index => PivotSharedItemCaptionResolver.Resolve(field, index))
+            .Select(index => field.Grouping == PivotFieldGrouping.None
+                ? PivotSharedItemCaptionResolver.Resolve(field, index)
+                : PivotTableRefreshService.ResolveFieldItemCaption(ReadCachedScalar(field, index), field))
             .Where(static value => !string.IsNullOrWhiteSpace(value))
             .ToList();
         if (field.ContainsBlank && !items.Contains("(blank)", StringComparer.OrdinalIgnoreCase))
@@ -134,6 +139,41 @@ public static class PivotSourceContext
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(static value => value, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
+    }
+
+    private static ScalarValue ReadCachedScalar(PivotCacheFieldModel field, int itemIndex)
+    {
+        var raw = field.SharedItems![itemIndex];
+        var kind = field.SharedItemKinds is { } kinds && itemIndex < kinds.Count
+            ? kinds[itemIndex]
+            : (char?)null;
+
+        if (kind == 'd' && DateTime.TryParse(
+                raw,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var date))
+        {
+            return DateTimeValue.FromDateTime(date);
+        }
+
+        if ((kind == 'n' || kind is null) &&
+            double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+        {
+            return field.ContainsDate && !field.ContainsNumber
+                ? new DateTimeValue(number)
+                : new NumberValue(number);
+        }
+
+        if (kind == 'b')
+        {
+            if (bool.TryParse(raw, out var boolean))
+                return new BoolValue(boolean);
+            if (raw is "1" or "0")
+                return new BoolValue(raw == "1");
+        }
+
+        return new TextValue(raw);
     }
 
     private static bool RangeContains(GridRange range, CellAddress addr) =>
