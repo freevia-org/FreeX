@@ -58,11 +58,15 @@ internal sealed class AvaloniaWorkbookWindowRegistry
     internal IReadOnlyList<WorkbookWindowArrangementTarget<MainWindow>> PlanVisibleArrangement(
         WorkbookWindowArrangement arrangement,
         double workAreaWidth,
-        double workAreaHeight) =>
+        double workAreaHeight,
+        WorkbookId? restrictToDocumentId = null) =>
         _core.PlanVisibleArrangement(
             (ShellWindowArrangement)arrangement,
             workAreaWidth,
-            workAreaHeight);
+            workAreaHeight,
+            restrictToDocumentId is { } documentId
+                ? window => window.DocumentId == documentId
+                : null);
 
     internal void Register(MainWindow window)
     {

@@ -121,6 +121,7 @@ public static class FreeXRibbonCommandIds
     public const string ViewArrangeHorizontal = "view.arrange.horizontal";
     public const string ViewArrangeVertical = "view.arrange.vertical";
     public const string ViewArrangeCascade = "view.arrange.cascade";
+    public const string ViewArrangeActiveWorkbookOnly = "view.arrange.activeWorkbookOnly";
     public const string ViewFreezePanes = "view.freezePanes";
     public const string ViewFreezeAtSelection = "view.freezePanes.selection";
     public const string ViewFreezeTopRow = "view.freezePanes.topRow";

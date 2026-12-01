@@ -145,6 +145,7 @@ public partial class MainWindow
             ["Calculation"] = new(static (owner, sender, eventArgs) => owner.CellStyleCalculationMenuItem_Click(sender, eventArgs), nameof(CellStyleCalculationMenuItem_Click)),
             ["Calculation Options"] = new(static (owner, sender, eventArgs) => owner.CalcOptionsBtn_Click(sender, eventArgs), nameof(CalcOptionsBtn_Click)),
             [FreeXRibbonCommandIds.ViewArrangeCascade] = new(static (owner, sender, eventArgs) => owner.ArrangeAllMenuItem_Click(sender, eventArgs), nameof(ArrangeAllMenuItem_Click)),
+            [FreeXRibbonCommandIds.ViewArrangeActiveWorkbookOnly] = new(static (owner, sender, eventArgs) => owner.ArrangeActiveWorkbookOnlyMenuItem_Click(sender, eventArgs), nameof(ArrangeActiveWorkbookOnlyMenuItem_Click)),
             ["Category Name"] = new(static (owner, sender, eventArgs) => owner.ChartDataLabelCategoryBtn_Click(sender, eventArgs), nameof(ChartDataLabelCategoryBtn_Click)),
             ["Cell Styles"] = new(static (owner, sender, eventArgs) => owner.CellStylesBtn_Click(sender, eventArgs), nameof(CellStylesBtn_Click)),
             ["Center"] = new(static (owner, sender, eventArgs) => owner.AlignCenterBtn_Click(sender, eventArgs), nameof(AlignCenterBtn_Click)),

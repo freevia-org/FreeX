@@ -184,7 +184,8 @@ public sealed partial class MainWindow : Window
         var targets = WindowRegistry.PlanVisibleArrangement(
             arrangement,
             AvaloniaWindowBoundsTranslator.PixelsToDips(workArea.Width, scaling),
-            AvaloniaWindowBoundsTranslator.PixelsToDips(workArea.Height, scaling));
+            AvaloniaWindowBoundsTranslator.PixelsToDips(workArea.Height, scaling),
+            _arrangeOnlyActiveWorkbook ? DocumentId : null);
         if (targets.Count == 0)
         {
             RefreshShell(UiText.Get("WTA_ArrangeAll_NoWindows"));
@@ -220,6 +221,8 @@ public sealed partial class MainWindow : Window
 
         RefreshShell(UiText.Format("WTA_ArrangeAll_Arranged", targets.Count, ArrangementDisplayName(arrangement)));
     }
+
+    private void ToggleArrangeActiveWorkbookOnly() => _arrangeOnlyActiveWorkbook = !_arrangeOnlyActiveWorkbook;
 
     private static string ArrangementDisplayName(WorkbookWindowArrangement arrangement) => arrangement switch
     {

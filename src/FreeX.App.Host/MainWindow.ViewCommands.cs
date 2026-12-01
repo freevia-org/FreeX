@@ -192,7 +192,18 @@ public partial class MainWindow
             return;
 
         foreach (var item in menu.Items.OfType<MenuItem>())
-            item.IsChecked = ArrangeAllMenuPlanner.IsChecked(item.Tag, _workbook.WindowArrangement);
+        {
+            if (string.Equals(item.Tag as string, "Windows of active workbook", StringComparison.Ordinal))
+                item.IsChecked = _arrangeOnlyActiveWorkbook;
+            else
+                item.IsChecked = ArrangeAllMenuPlanner.IsChecked(item.Tag, _workbook.WindowArrangement);
+        }
+    }
+
+    private void ArrangeActiveWorkbookOnlyMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item)
+            _arrangeOnlyActiveWorkbook = item.IsChecked;
     }
 
     private void ArrangeAllMenuItem_Click(object sender, RoutedEventArgs e)
@@ -206,7 +217,11 @@ public partial class MainWindow
             return;
 
         var workArea = SystemParameters.WorkArea;
-        _windowRegistry?.ArrangeVisibleWindows(arrangement, workArea.Width, workArea.Height);
+        _windowRegistry?.ArrangeVisibleWindows(
+            arrangement,
+            workArea.Width,
+            workArea.Height,
+            _arrangeOnlyActiveWorkbook ? _workbook.Id : null);
         RefreshViewWindowCommandState();
     }
 

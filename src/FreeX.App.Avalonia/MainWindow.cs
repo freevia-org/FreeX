@@ -499,6 +499,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private GridRange? _clipboardMarqueeRange;
     private IReadOnlyList<GridRange>? _clipboardMarqueeRanges;
     private bool _clipboardMarqueeIsCut;
+    private bool _arrangeOnlyActiveWorkbook;
     private bool _activeSelectionHasTopEdge;
     private bool _activeSelectionHasLeftEdge;
     private bool _activeSelectionHasBottomEdge;
@@ -1219,6 +1220,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     [FreeXRibbonCommandIds.ViewArrangeHorizontal] = () => ArrangeAllWindows(WorkbookWindowArrangement.Horizontal),
                     [FreeXRibbonCommandIds.ViewArrangeVertical] = () => ArrangeAllWindows(WorkbookWindowArrangement.Vertical),
                     [FreeXRibbonCommandIds.ViewArrangeCascade] = () => ArrangeAllWindows(WorkbookWindowArrangement.Cascade),
+                    [FreeXRibbonCommandIds.ViewArrangeActiveWorkbookOnly] = ToggleArrangeActiveWorkbookOnly,
                     ["Hide"] = HideActiveWindow,
                     // View ▸ Window ▸ Side by Side + Synchronous Scrolling.
                     ["View Side by Side"] = ToggleViewSideBySide,
@@ -1624,6 +1626,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     [FreeXRibbonCommandIds.ViewArrangeHorizontal] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Horizontal),
                     [FreeXRibbonCommandIds.ViewArrangeVertical] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Vertical),
                     [FreeXRibbonCommandIds.ViewArrangeCascade] = () => GetArrangeAllRibbonState(WorkbookWindowArrangement.Cascade),
+                    [FreeXRibbonCommandIds.ViewArrangeActiveWorkbookOnly] = () => new RibbonCommandState(IsChecked: _arrangeOnlyActiveWorkbook),
                     ["Hide"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.CanHide(this)),
                     ["Unhide"] = () => new RibbonCommandState(IsEnabled: WindowRegistry.HiddenWindows.Count > 0),
                     ["Gridlines"] = () => GetWorkbookViewRibbonState().GetCommandState("Gridlines"),

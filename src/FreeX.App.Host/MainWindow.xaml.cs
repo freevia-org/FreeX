@@ -53,6 +53,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
     private WorkbookSession _session;
     private bool _workbookSessionDisposed;
+    private bool _arrangeOnlyActiveWorkbook;
     private readonly StandaloneAltKeyTipTracker _standaloneAltKeyTipTracker = new();
     private ContextMenu? _activeRibbonKeyTipMenu;
     private ItemsControl? _activeRibbonKeyTipItemsControl;
