@@ -27,7 +27,9 @@ public static partial class ChartRenderer
         double FontWeight,
         bool ShowLegendKey,
         ScreenVector TextOffset,
-        IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns = null);
+        IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns = null,
+        OxyPlot.HorizontalAlignment? TextAlignment = null,
+        OxyThickness TextPadding = default);
 
     private sealed record RichTextFragment(ChartDataLabelRichRun Run, string Text, OxySize Size);
 
@@ -85,9 +87,15 @@ public static partial class ChartRenderer
             : context.Text.Length == 0
                 ? new OxySize(0, 0)
                 : renderContext.MeasureText(context.Text, context.Font, context.FontSize, context.FontWeight);
-        var width = measured.Width + (context.ShowLegendKey ? 12 : 0);
-        var height = Math.Max(measured.Height, context.ShowLegendKey ? 8 : 0);
-        var centerX = anchor.X + context.TextOffset.X;
+        var width = measured.Width + (context.ShowLegendKey ? 12 : 0) + context.TextPadding.Left + context.TextPadding.Right;
+        var height = Math.Max(measured.Height, context.ShowLegendKey ? 8 : 0) + context.TextPadding.Top + context.TextPadding.Bottom;
+        var alignmentCenterOffset = context.TextAlignment switch
+        {
+            OxyPlot.HorizontalAlignment.Left => width / 2,
+            OxyPlot.HorizontalAlignment.Right => -width / 2,
+            _ => 0,
+        };
+        var centerX = anchor.X + context.TextOffset.X + alignmentCenterOffset;
         var centerY = anchor.Y + context.TextOffset.Y;
         var automatic = new LayoutRect(centerX - width / 2, centerY - height / 2, width, height);
         if (!ChartManualLayoutGeometry.TryResolveRect(
@@ -109,6 +117,7 @@ public static partial class ChartRenderer
         public DataLabelManualLayoutContext? ManualLayout { get; init; }
         public IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns { get; init; }
         public WorkbookTheme? WorkbookTheme { get; init; }
+        public Func<PlotModel, ScreenPoint>? ScreenAnchor { get; init; }
 
         public override void Render(IRenderContext rc)
         {
@@ -121,7 +130,7 @@ public static partial class ChartRenderer
             var originalOffset = Offset;
             if (ManualLayout is not null)
             {
-                var anchor = Transform(TextPosition);
+                var anchor = ResolveAnchor();
                 var delta = ResolveDataLabelManualLayoutOffset(ManualLayout, rc, anchor);
                 Offset = new ScreenVector(originalOffset.X + delta.X, originalOffset.Y + delta.Y);
             }
@@ -144,7 +153,7 @@ public static partial class ChartRenderer
             if (!(textWidth > 0) || !(textHeight > 0))
                 return;
 
-            var anchor = Transform(TextPosition);
+            var anchor = ResolveAnchor();
             var originalOffset = Offset;
             var layoutOffset = ResolveDataLabelManualLayoutOffset(ManualLayout, rc, anchor);
             var outerWidth = textWidth + Padding.Left + Padding.Right;
@@ -267,6 +276,11 @@ public static partial class ChartRenderer
                 lineOffset += line.Height;
             }
         }
+
+        private ScreenPoint ResolveAnchor() =>
+            ScreenAnchor is not null && PlotModel is { } plotModel
+                ? ScreenAnchor(plotModel)
+                : Transform(TextPosition);
     }
 
     /// <summary>Applies the chart's manual layouts to <paramref name="model"/> rendered at <paramref name="scale"/> pixels per chart pixel.</summary>

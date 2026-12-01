@@ -275,22 +275,140 @@ public static partial class ChartRenderer
         };
 
         var sunburstPalette = BuildExcelSeriesPalette(theme);
+        var seriesDataLabelFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == 0);
+        var points = new List<(int PointIndex, int SliceIndex, string CategoryName, double Value, ChartPointDataLabelFormat? Format, IReadOnlyList<ChartDataLabelRichRun> RichTextRuns, string LabelText)>();
         for (uint r = dataStartRow; r <= endRow; r++)
         {
             if (!cellLookup.TryGetValue((r, dataStartCol), out var cell)) continue;
             if (!TryGetChartNumericValue(cell, out var v) || v <= 0) continue;
+            var pointIndex = (int)(r - dataStartRow);
             var label = (int)(r - dataStartRow) < categories.Count
                 ? categories[(int)(r - dataStartRow)]
                 : $"Item {r - dataStartRow + 1}";
             var sliceIndex = pieSeries.Slices.Count;
-            pieSeries.Slices.Add(new PieSlice(label, v)
+            var pointFormat = chart.PointDataLabelFormats.LastOrDefault(format =>
+                format.SeriesIndex == 0 && format.PointIndex == pointIndex);
+            var richTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat);
+            var hasCustomText = !string.IsNullOrEmpty(pointFormat?.CustomTextXml);
+            var labelText = hasCustomText
+                ? ChartDataLabelTextPlanner.FormatDataLabel(chart, "", label, v, pointFormat: pointFormat)
+                : label;
+            var hasExplicitDeletion = pointFormat?.IsDeleted is not null || seriesDataLabelFormat?.IsDeleted is not null;
+            var suppressLabel = hasExplicitDeletion && !ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, pointIndex);
+            var sliceLabel = suppressLabel
+                ? ""
+                : richTextRuns.Count > 0 || hasCustomText && !ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, pointIndex)
+                    ? ""
+                    : hasCustomText ? labelText : label;
+            pieSeries.Slices.Add(new PieSlice(sliceLabel, v)
             {
                 Fill = sunburstPalette[sliceIndex % sunburstPalette.Count]
             });
+            points.Add((pointIndex, sliceIndex, label, v, pointFormat, richTextRuns, labelText));
         }
 
         model.Series.Add(pieSeries);
+        foreach (var point in points)
+        {
+            if (point.RichTextRuns.Count == 0 ||
+                !ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, point.PointIndex) ||
+                point.LabelText.Length == 0)
+            {
+                continue;
+            }
+
+            var midAngle = ResolvePieSliceMidAngle(pieSeries, point.SliceIndex);
+            var alignment = Math.Cos(midAngle * Math.PI / 180) > 0
+                ? OxyPlot.HorizontalAlignment.Left
+                : OxyPlot.HorizontalAlignment.Right;
+            var pointFormat = point.Format;
+            var fontSize = pointFormat?.FontSize ?? seriesDataLabelFormat?.FontSize ?? pieSeries.FontSize;
+            var textColor = ToOxyColor(pointFormat?.ResolveTextColor(theme) ?? seriesDataLabelFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme))
+                ?? pieSeries.TextColor;
+            var borderColor = ToOxyColor(pointFormat?.ResolveBorderColor(theme) ?? seriesDataLabelFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme));
+            var fillColor = ToOxyColor(pointFormat?.ResolveFillColor(theme) ?? seriesDataLabelFormat?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme));
+            var manualLayout = pointFormat?.Layout is { } layout
+                ? new DataLabelManualLayoutContext(
+                    layout,
+                    chart.Width,
+                    chart.Height,
+                    point.LabelText,
+                    pieSeries.Font,
+                    fontSize,
+                    pieSeries.FontWeight,
+                    false,
+                    default,
+                    point.RichTextRuns,
+                    alignment,
+                    new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 0))
+                : null;
+
+            model.Annotations.Add(new ManualLayoutTextAnnotation
+            {
+                Layer = AnnotationLayer.AboveSeries,
+                Text = point.LabelText,
+                RichTextRuns = point.RichTextRuns,
+                WorkbookTheme = theme,
+                ScreenAnchor = plotModel => ResolvePieOutsideLabelPosition(plotModel, pieSeries, point.SliceIndex),
+                TextHorizontalAlignment = alignment,
+                TextVerticalAlignment = OxyPlot.VerticalAlignment.Middle,
+                TextColor = textColor,
+                Font = pieSeries.Font,
+                FontSize = fontSize,
+                FontWeight = pieSeries.FontWeight,
+                ManualLayout = manualLayout,
+                Stroke = borderColor ?? (chart.ShowDataLabelCallouts
+                    ? ToOxyColor(chart.ResolveDataLabelLeaderLineColor(theme)) ?? OxyColors.Gray
+                    : OxyColors.Transparent),
+                StrokeThickness = pointFormat?.BorderThickness ?? seriesDataLabelFormat?.BorderThickness ??
+                    (chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
+                Background = fillColor ?? (chart.ShowDataLabelCallouts
+                    ? OxyColor.FromAColor(235, OxyColors.White)
+                    : OxyColors.Transparent),
+                TextRotation = chart.DataLabelAngle,
+                Padding = new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 0),
+            });
+        }
+
         return model;
+    }
+
+    private static double ResolvePieSliceMidAngle(PieSeries series, int sliceIndex)
+    {
+        var total = series.Slices.Sum(slice => slice.Value);
+        if (!(total > 0) || sliceIndex < 0 || sliceIndex >= series.Slices.Count)
+            return series.StartAngle;
+
+        var angle = series.StartAngle;
+        for (var index = 0; index < sliceIndex; index++)
+            angle += series.Slices[index].Value / total * series.AngleSpan;
+
+        return angle + series.Slices[sliceIndex].Value / total * series.AngleSpan / 2;
+    }
+
+    private static ScreenPoint ResolvePieOutsideLabelPosition(PlotModel model, PieSeries series, int sliceIndex)
+    {
+        var plotArea = model.PlotArea;
+        if (!(plotArea.Width > 0) || !(plotArea.Height > 0) || sliceIndex < 0 || sliceIndex >= series.Slices.Count)
+            return new ScreenPoint(plotArea.Left + plotArea.Width / 2, plotArea.Top + plotArea.Height / 2);
+
+        var angle = ResolvePieSliceMidAngle(series, sliceIndex);
+        var radians = angle * Math.PI / 180;
+        var directionX = Math.Cos(radians);
+        var directionY = Math.Sin(radians);
+        var radius = Math.Min(plotArea.Width, plotArea.Height) / 2;
+        var outerRadius = radius * (series.Diameter - series.ExplodedDistance);
+        var explodedRadius = series.Slices[sliceIndex].IsExploded ? series.ExplodedDistance * radius : 0;
+        var center = new ScreenPoint(
+            (plotArea.Left + plotArea.Right) / 2 + explodedRadius * directionX,
+            (plotArea.Top + plotArea.Bottom) / 2 + explodedRadius * directionY);
+        var tickStart = new ScreenPoint(center.X + (outerRadius + series.TickDistance) * directionX,
+            center.Y + (outerRadius + series.TickDistance) * directionY);
+        var tickEnd = new ScreenPoint(tickStart.X + series.TickRadialLength * directionX,
+            tickStart.Y + series.TickRadialLength * directionY);
+        var side = Math.Sign(directionX);
+        var horizontalEnd = new ScreenPoint(tickEnd.X + series.TickHorizontalLength * side, tickEnd.Y);
+        return new ScreenPoint(horizontalEnd.X + series.TickLabelDistance * side, horizontalEnd.Y);
     }
 
     internal static PlotModel BuildFunnelModel(
