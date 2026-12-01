@@ -187,10 +187,9 @@ public sealed class R169_SettingsPathParityTests
 
     private sealed class TempSandbox : IDisposable
     {
-        private readonly string _root =
-            System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                "FreeW.R169SettingsPath-" + System.IO.Path.GetRandomFileName());
+        private readonly TestTemporaryDirectory _temporaryDirectory = new("FreeW.R169SettingsPath-");
+
+        private string _root => _temporaryDirectory.Path;
 
         public string Path(params string[] segments)
         {
@@ -200,21 +199,6 @@ public sealed class R169_SettingsPathParityTests
             return System.IO.Path.Combine(combined);
         }
 
-        public void Dispose()
-        {
-            try
-            {
-                if (Directory.Exists(_root))
-                    Directory.Delete(_root, recursive: true);
-            }
-            catch (IOException)
-            {
-                // Best-effort cleanup only.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Best-effort cleanup only.
-            }
-        }
+        public void Dispose() => _temporaryDirectory.Dispose();
     }
 }

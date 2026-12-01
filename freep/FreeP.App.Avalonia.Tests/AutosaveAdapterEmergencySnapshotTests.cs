@@ -58,8 +58,8 @@ public sealed class AutosaveAdapterEmergencySnapshotTests
     [Fact]
     public async Task TryEmergencySnapshots_WritesASnapshotForADirtyWindow()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
         AutosaveAdapter? adapter = null;
         const string snapshotId = "freep-avalonia-emergency-dirty-test";
         try
@@ -93,7 +93,6 @@ public sealed class AutosaveAdapterEmergencySnapshotTests
         finally
         {
             adapter?.Dispose();
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
         }
     }
 
@@ -101,8 +100,8 @@ public sealed class AutosaveAdapterEmergencySnapshotTests
     [Fact]
     public async Task TryEmergencySnapshots_SkipsACleanWindow()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
         AutosaveAdapter? adapter = null;
         try
         {
@@ -121,7 +120,6 @@ public sealed class AutosaveAdapterEmergencySnapshotTests
         finally
         {
             adapter?.Dispose();
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
         }
     }
 
@@ -138,8 +136,8 @@ public sealed class AutosaveAdapterEmergencySnapshotTests
     [Fact(Timeout = 20_000)]
     public async Task TryEmergencySnapshot_UsingRealPorts_DoesNotDeadlockWhenReentrantOnTheUiThread()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
         AutosaveAdapter? adapter = null;
         try
         {
@@ -168,7 +166,6 @@ public sealed class AutosaveAdapterEmergencySnapshotTests
         finally
         {
             adapter?.Dispose();
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
         }
     }
 

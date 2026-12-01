@@ -79,99 +79,92 @@ public sealed class R172_RecoveryExternalWriteGuardTests
     [Fact]
     public async Task RecoverUnsavedDocuments_ThenSave_PromptsAndRefusesWhenOriginalChangedOnDisk()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        var originalPath = Path.Combine(dir, "Report.docx");
+        DocxWriter.Write(DocumentWithText("Original content"), originalPath);
+        // Back-date the write time so the external write performed below is guaranteed to
+        // observe a strictly later timestamp even on filesystems with coarse write-time
+        // resolution.
+        File.SetLastWriteTimeUtc(originalPath, DateTime.UtcNow.AddMinutes(-5));
+
+        WriteCandidate(store, "snap-guard", "Report.docx", originalPath, DocumentWithText("RECOVERED SNAPSHOT TEXT"));
+
+        var promptCount = 0;
+        FreeWDocumentFileWorkflow? capturedWorkflow = null;
+
+        RecoveryPromptDialog.TestResponder = _ => true;
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-            var originalPath = Path.Combine(dir, "Report.docx");
-            DocxWriter.Write(DocumentWithText("Original content"), originalPath);
-            // Back-date the write time so the external write performed below is guaranteed to
-            // observe a strictly later timestamp even on filesystems with coarse write-time
-            // resolution.
-            File.SetLastWriteTimeUtc(originalPath, DateTime.UtcNow.AddMinutes(-5));
-
-            WriteCandidate(store, "snap-guard", "Report.docx", originalPath, DocumentWithText("RECOVERED SNAPSHOT TEXT"));
-
-            var promptCount = 0;
-            FreeWDocumentFileWorkflow? capturedWorkflow = null;
-
-            RecoveryPromptDialog.TestResponder = _ => true;
-            try
+            var ran = await OnUiThread(async () =>
             {
-                var ran = await OnUiThread(async () =>
-                {
-                    var editor = new DocumentView();
-                    editor.LoadDocument(TextDocument.CreateEmpty());
-                    var workflow = NewWorkflow(dir);
-                    var documentFileWorkflow = new FreeWDocumentFileWorkflow(
-                        workflow,
-                        new DocumentPersistenceWorkflow(),
-                        new FreeWDocumentFilePorts(
-                            GetDocument: () => editor.Document,
-                            LoadDocumentAsync: (document, _) =>
-                            {
-                                editor.LoadDocument(document);
-                                return ValueTask.CompletedTask;
-                            },
-                            ConfirmExternallyModifiedOverwriteAsync: (_, _) =>
-                            {
-                                promptCount++;
-                                return new ValueTask<bool>(false); // decline the overwrite
-                            }));
-                    capturedWorkflow = documentFileWorkflow;
+                var editor = new DocumentView();
+                editor.LoadDocument(TextDocument.CreateEmpty());
+                var workflow = NewWorkflow(dir);
+                var documentFileWorkflow = new FreeWDocumentFileWorkflow(
+                    workflow,
+                    new DocumentPersistenceWorkflow(),
+                    new FreeWDocumentFilePorts(
+                        GetDocument: () => editor.Document,
+                        LoadDocumentAsync: (document, _) =>
+                        {
+                            editor.LoadDocument(document);
+                            return ValueTask.CompletedTask;
+                        },
+                        ConfirmExternallyModifiedOverwriteAsync: (_, _) =>
+                        {
+                            promptCount++;
+                            return new ValueTask<bool>(false); // decline the overwrite
+                        }));
+                capturedWorkflow = documentFileWorkflow;
 
-                    var adapter = new AutosaveAdapter(
-                        editor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        confirmDiscardOrSaveAsync: () => Task.FromResult(true),
-                        documentFileWorkflow: documentFileWorkflow);
+                var adapter = new AutosaveAdapter(
+                    editor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    confirmDiscardOrSaveAsync: () => Task.FromResult(true),
+                    documentFileWorkflow: documentFileWorkflow);
 
-                    var owner = new Window();
-                    await adapter.RecoverUnsavedDocumentsAsync(owner);
+                var owner = new Window();
+                await adapter.RecoverUnsavedDocumentsAsync(owner);
 
-                    editor.PlainText.Should().Contain("RECOVERED SNAPSHOT TEXT",
-                        "recovery must actually load the snapshot into the current window's editor");
-                    workflow.CurrentPath.Should().Be(originalPath);
-                });
+                editor.PlainText.Should().Contain("RECOVERED SNAPSHOT TEXT",
+                    "recovery must actually load the snapshot into the current window's editor");
+                workflow.CurrentPath.Should().Be(originalPath);
+            });
 
-                if (!ran)
-                    return; // no headless drawing backend in this environment
+            if (!ran)
+                return; // no headless drawing backend in this environment
 
-                // Simulate "another program changed the original file while FreeW was crashed/relaunching".
-                await Task.Delay(50);
-                File.WriteAllText(originalPath, "external writer content");
-                File.SetLastWriteTimeUtc(originalPath, DateTime.UtcNow);
+            // Simulate "another program changed the original file while FreeW was crashed/relaunching".
+            await Task.Delay(50);
+            File.WriteAllText(originalPath, "external writer content");
+            File.SetLastWriteTimeUtc(originalPath, DateTime.UtcNow);
 
-                var saveRan = await OnUiThread(async () =>
-                {
-                    var result = await capturedWorkflow!.SavePathAsync(originalPath);
-
-                    promptCount.Should().Be(
-                        1,
-                        "the guard must ask before overwriting a file that changed on disk since recovery -- " +
-                        "before the fix the recovery path never re-armed it, so no prompt was ever raised");
-                    result.Succeeded.Should().BeFalse(
-                        "declining the overwrite prompt must refuse the save, not silently proceed");
-                    result.Outcome.Should().Be(DocumentFileExecutionOutcome.ExternalWriteConflict);
-                });
-
-                if (!saveRan)
-                    return;
-
-                File.ReadAllText(originalPath).Should().Be(
-                    "external writer content",
-                    "a declined overwrite must leave the externally-written content on disk untouched");
-            }
-            finally
+            var saveRan = await OnUiThread(async () =>
             {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+                var result = await capturedWorkflow!.SavePathAsync(originalPath);
+
+                promptCount.Should().Be(
+                    1,
+                    "the guard must ask before overwriting a file that changed on disk since recovery -- " +
+                    "before the fix the recovery path never re-armed it, so no prompt was ever raised");
+                result.Succeeded.Should().BeFalse(
+                    "declining the overwrite prompt must refuse the save, not silently proceed");
+                result.Outcome.Should().Be(DocumentFileExecutionOutcome.ExternalWriteConflict);
+            });
+
+            if (!saveRan)
+                return;
+
+            File.ReadAllText(originalPath).Should().Be(
+                "external writer content",
+                "a declined overwrite must leave the externally-written content on disk untouched");
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 
@@ -183,77 +176,70 @@ public sealed class R172_RecoveryExternalWriteGuardTests
     [Fact]
     public async Task RecoverUnsavedDocuments_ThenSave_SavesWithoutPromptWhenOriginalUnchanged()
     {
-        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-        Directory.CreateDirectory(dir);
+        using var temporaryDirectory = new TestTemporaryDirectory();
+        var dir = temporaryDirectory.Path;
+        var store = new AutosaveSnapshotStore(dir);
+        var originalPath = Path.Combine(dir, "Report.docx");
+        DocxWriter.Write(DocumentWithText("Original content"), originalPath);
+
+        WriteCandidate(store, "snap-clean", "Report.docx", originalPath, DocumentWithText("RECOVERED SNAPSHOT TEXT"));
+
+        var promptCount = 0;
+        FreeWDocumentFileWorkflow? capturedWorkflow = null;
+
+        RecoveryPromptDialog.TestResponder = _ => true;
         try
         {
-            var store = new AutosaveSnapshotStore(dir);
-            var originalPath = Path.Combine(dir, "Report.docx");
-            DocxWriter.Write(DocumentWithText("Original content"), originalPath);
-
-            WriteCandidate(store, "snap-clean", "Report.docx", originalPath, DocumentWithText("RECOVERED SNAPSHOT TEXT"));
-
-            var promptCount = 0;
-            FreeWDocumentFileWorkflow? capturedWorkflow = null;
-
-            RecoveryPromptDialog.TestResponder = _ => true;
-            try
+            var ran = await OnUiThread(async () =>
             {
-                var ran = await OnUiThread(async () =>
-                {
-                    var editor = new DocumentView();
-                    editor.LoadDocument(TextDocument.CreateEmpty());
-                    var workflow = NewWorkflow(dir);
-                    var documentFileWorkflow = new FreeWDocumentFileWorkflow(
-                        workflow,
-                        new DocumentPersistenceWorkflow(),
-                        new FreeWDocumentFilePorts(
-                            GetDocument: () => editor.Document,
-                            LoadDocumentAsync: (document, _) =>
-                            {
-                                editor.LoadDocument(document);
-                                return ValueTask.CompletedTask;
-                            },
-                            ConfirmExternallyModifiedOverwriteAsync: (_, _) =>
-                            {
-                                promptCount++;
-                                return new ValueTask<bool>(true);
-                            }));
-                    capturedWorkflow = documentFileWorkflow;
+                var editor = new DocumentView();
+                editor.LoadDocument(TextDocument.CreateEmpty());
+                var workflow = NewWorkflow(dir);
+                var documentFileWorkflow = new FreeWDocumentFileWorkflow(
+                    workflow,
+                    new DocumentPersistenceWorkflow(),
+                    new FreeWDocumentFilePorts(
+                        GetDocument: () => editor.Document,
+                        LoadDocumentAsync: (document, _) =>
+                        {
+                            editor.LoadDocument(document);
+                            return ValueTask.CompletedTask;
+                        },
+                        ConfirmExternallyModifiedOverwriteAsync: (_, _) =>
+                        {
+                            promptCount++;
+                            return new ValueTask<bool>(true);
+                        }));
+                capturedWorkflow = documentFileWorkflow;
 
-                    var adapter = new AutosaveAdapter(
-                        editor,
-                        workflow,
-                        sessionFactory: ports => new FreeWAutosaveSession(ports, store),
-                        confirmDiscardOrSaveAsync: () => Task.FromResult(true),
-                        documentFileWorkflow: documentFileWorkflow);
+                var adapter = new AutosaveAdapter(
+                    editor,
+                    workflow,
+                    sessionFactory: ports => new FreeWAutosaveSession(ports, store),
+                    confirmDiscardOrSaveAsync: () => Task.FromResult(true),
+                    documentFileWorkflow: documentFileWorkflow);
 
-                    var owner = new Window();
-                    await adapter.RecoverUnsavedDocumentsAsync(owner);
-                });
+                var owner = new Window();
+                await adapter.RecoverUnsavedDocumentsAsync(owner);
+            });
 
-                if (!ran)
-                    return;
+            if (!ran)
+                return;
 
-                var saveRan = await OnUiThread(async () =>
-                {
-                    var result = await capturedWorkflow!.SavePathAsync(originalPath);
-
-                    promptCount.Should().Be(0, "no external change occurred, so the guard must not prompt");
-                    result.Succeeded.Should().BeTrue();
-                });
-
-                if (!saveRan)
-                    return;
-            }
-            finally
+            var saveRan = await OnUiThread(async () =>
             {
-                RecoveryPromptDialog.TestResponder = null;
-            }
+                var result = await capturedWorkflow!.SavePathAsync(originalPath);
+
+                promptCount.Should().Be(0, "no external change occurred, so the guard must not prompt");
+                result.Succeeded.Should().BeTrue();
+            });
+
+            if (!saveRan)
+                return;
         }
         finally
         {
-            try { Directory.Delete(dir, recursive: true); } catch { /* best-effort */ }
+            RecoveryPromptDialog.TestResponder = null;
         }
     }
 }

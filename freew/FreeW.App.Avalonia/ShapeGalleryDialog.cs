@@ -96,7 +96,11 @@ internal sealed class ShapeGalleryDialog : FreeWDialogWindow
             Fill = item.IsLine ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x38, 0x44, 0x72, 0xC4)),
         };
         if (PresetShapeCatalog.BuildThumbnail(item) is { } outline)
-            path.Data = CustomShapePathAvaloniaAdapter.Build(outline, new Rect(0, 0, width, height), isFilled: true);
+            path.Data = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                global::FreeW.App.Presentation.DocumentView.CustomShapePathPlanner.BuildShapeGeometry(
+                    outline,
+                    new global::FreeW.App.Presentation.DocumentView.CustomShapePathBounds(0, 0, width, height)),
+                global::Avalonia.Media.FillRule.EvenOdd) ?? new StreamGeometry();
         return path;
     }
 

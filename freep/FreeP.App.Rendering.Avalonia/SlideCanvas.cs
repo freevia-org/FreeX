@@ -408,9 +408,7 @@ public sealed partial class SlideCanvas : Control
             new PixelSize(Math.Max(1, (int)Math.Ceiling(width)), Math.Max(1, (int)Math.Ceiling(height))),
             new Vector(96, 96));
         bitmap.Render(source);
-        var plan = _viewColorModeState.Mode == PresentationViewColorMode.BlackAndWhite
-            ? new PictureColorEffectPlan(Grayscale: false, BiLevelThreshold: 0.5, Brightness: null, Contrast: null)
-            : new PictureColorEffectPlan(Grayscale: true, BiLevelThreshold: null, Brightness: null, Contrast: null);
+        var plan = PresentationViewColorModePlanner.BuildColorEffectPlan(_viewColorModeState.Mode);
         using var processed = ApplyColorEffectsAvalonia(bitmap, plan);
         destination.DrawImage((IImage?)processed ?? bitmap, new Rect(0, 0, width, height));
     }
@@ -524,21 +522,13 @@ public sealed partial class SlideCanvas : Control
         double slideWidthDip,
         double slideHeightDip)
     {
-        var rulerInset = _viewShowState.ShowRulers
-            ? PresentationRulerTickPlanner.RulerThickness
-            : 0;
-        var plan = PresentationViewZoomPlanner.PlanStageTransform(
-            Math.Max(0, renderW - rulerInset),
-            Math.Max(0, renderH - rulerInset),
+        return PresentationViewZoomPlanner.PlanViewTransform(
+            renderW,
+            renderH,
             slideWidthDip,
             slideHeightDip,
-            _viewZoomState);
-        return new SlideTransformCore(
-            plan.Scale,
-            plan.OffsetX + rulerInset,
-            plan.OffsetY + rulerInset,
-            plan.SlideWidthDip,
-            plan.SlideHeightDip);
+            _viewZoomState,
+            _viewShowState.ShowRulers);
     }
 
     private static void RenderCommand(DrawingContext dc, SlideRenderExecutionCommand command)

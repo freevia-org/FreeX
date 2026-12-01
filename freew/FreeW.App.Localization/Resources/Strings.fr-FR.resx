@@ -611,6 +611,9 @@
   <data name="FreeW_FindReplace_Option_MatchSuffix" xml:space="preserve"><value>Suffixe</value></data>
   <data name="FreeW_FindReplace_Option_IgnorePunctuation" xml:space="preserve"><value>Ignorer les caract&#xE8;res de ponctuation</value></data>
   <data name="FreeW_FindReplace_Option_IgnoreWhiteSpace" xml:space="preserve"><value>Ignorer les espaces</value></data>
+  <data name="FreeW_FindReplace_Option_SoundsLike" xml:space="preserve"><value>Prononciation (anglais)</value></data>
+  <data name="FreeW_FindReplace_Option_FindAllWordForms" xml:space="preserve"><value>Toutes les formes du mot (anglais)</value></data>
+  <data name="FreeW_FindReplace_Special_ColumnBreak" xml:space="preserve"><value>Saut de colonne</value></data>
   <data name="FreeW_FindReplace_Format_Button" xml:space="preserve"><value>Format&#x2026;</value></data>
   <data name="FreeW_FindReplace_NoFormatting_Button" xml:space="preserve"><value>Sans attributs</value></data>
   <data name="FreeW_FindReplace_Format_Summary_Format" xml:space="preserve"><value>Format&#xA0;: {0}</value></data>
@@ -629,6 +632,13 @@
   <data name="FreeW_FindReplace_Special_OptionalHyphen" xml:space="preserve"><value>Trait d'union conditionnel</value></data>
   <data name="FreeW_FindReplace_Special_WhiteSpace" xml:space="preserve"><value>Espace</value></data>
   <data name="FreeW_FindReplace_Special_EmDash" xml:space="preserve"><value>Tiret cadratin</value></data>
+  <data name="FreeW_FindReplace_Special_ClipboardContents" xml:space="preserve"><value>Contenu du Presse-papiers</value></data>
+  <data name="FreeW_FindReplace_Special_CommentMark" xml:space="preserve"><value>Marque de commentaire</value></data>
+  <data name="FreeW_FindReplace_Special_EndnoteMark" xml:space="preserve"><value>Marque de note de fin</value></data>
+  <data name="FreeW_FindReplace_Special_Field" xml:space="preserve"><value>Champ</value></data>
+  <data name="FreeW_FindReplace_Special_FootnoteMark" xml:space="preserve"><value>Marque de note de bas de page</value></data>
+  <data name="FreeW_FindReplace_Special_Graphic" xml:space="preserve"><value>Graphique</value></data>
+  <data name="FreeW_FindReplace_Special_SectionBreak" xml:space="preserve"><value>Saut de section</value></data>
   <data name="FreeW_FindReplace_Special_EnDash" xml:space="preserve"><value>Tiret demi-cadratin</value></data>
   <data name="FreeW_FindReplace_Special_FindWhatText" xml:space="preserve"><value>Texte recherch&#xE9;</value></data>
   <data name="FreeW_FindReplace_Special_BeginningOfWord" xml:space="preserve"><value>D&#xE9;but de mot</value></data>
@@ -672,6 +682,7 @@
   <data name="FreeW_FindReplace_Story_Endnote_Format" xml:space="preserve"><value>la note de fin {0}</value></data>
   <data name="FreeW_FindReplace_Story_Comment_Format" xml:space="preserve"><value>le commentaire {0}</value></data>
   <data name="FreeW_FindReplace_Story_TextBox_Format" xml:space="preserve"><value>la zone de texte {0}</value></data>
+  <data name="FreeW_FindReplace_Story_NestedTable" xml:space="preserve"><value>un tableau imbriqué dans un tableau</value></data>
   <data name="StyleDefinition_NewTitle" xml:space="preserve"><value>Créer un style à partir de la mise en forme</value></data>
   <data name="StyleDefinition_ModifyTitle" xml:space="preserve"><value>Modifier le style</value></data>
   <data name="StyleDefinition_PropertiesGroup" xml:space="preserve"><value>Propriétés</value></data>

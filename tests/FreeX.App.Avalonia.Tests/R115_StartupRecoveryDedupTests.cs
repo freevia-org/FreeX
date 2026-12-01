@@ -46,7 +46,8 @@ public sealed class R115_StartupRecoveryDedupTests
     {
         await Session.Dispatch(async () =>
         {
-            var tempDir = CreateTempRecoveryDirectory();
+            using var temporaryDirectory = new TestTemporaryDirectory("FreeX.R115.Recovery.");
+            var tempDir = temporaryDirectory.Path;
             var mainWindow = new MainWindow([]);
             try
             {
@@ -103,7 +104,6 @@ public sealed class R115_StartupRecoveryDedupTests
             {
                 mainWindow.AllowCloseWithoutDirtyPromptForParityCapture();
                 mainWindow.Close();
-                TryDeleteDirectory(tempDir);
             }
 
             return true;
@@ -122,7 +122,8 @@ public sealed class R115_StartupRecoveryDedupTests
     {
         await Session.Dispatch(async () =>
         {
-            var tempDir = CreateTempRecoveryDirectory();
+            using var temporaryDirectory = new TestTemporaryDirectory("FreeX.R115.Recovery.");
+            var tempDir = temporaryDirectory.Path;
             var mainWindow = new MainWindow([]);
             try
             {
@@ -162,7 +163,6 @@ public sealed class R115_StartupRecoveryDedupTests
             {
                 mainWindow.AllowCloseWithoutDirtyPromptForParityCapture();
                 mainWindow.Close();
-                TryDeleteDirectory(tempDir);
             }
 
             return true;
@@ -184,18 +184,6 @@ public sealed class R115_StartupRecoveryDedupTests
     {
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-    }
-
-    private static string CreateTempRecoveryDirectory()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "FreeX.R115.Recovery." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
-    private static void TryDeleteDirectory(string dir)
-    {
-        try { Directory.Delete(dir, recursive: true); } catch { /* best-effort cleanup */ }
     }
 
     /// <summary>

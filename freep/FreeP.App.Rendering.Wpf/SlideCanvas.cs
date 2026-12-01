@@ -458,9 +458,7 @@ public sealed partial class SlideCanvas : FrameworkElement
             96,
             PixelFormats.Pbgra32);
         bitmap.Render(visual);
-        var plan = _viewColorModeState.Mode == PresentationViewColorMode.BlackAndWhite
-            ? new PictureColorEffectPlan(Grayscale: false, BiLevelThreshold: 0.5, Brightness: null, Contrast: null)
-            : new PictureColorEffectPlan(Grayscale: true, BiLevelThreshold: null, Brightness: null, Contrast: null);
+        var plan = PresentationViewColorModePlanner.BuildColorEffectPlan(_viewColorModeState.Mode);
         destination.DrawImage(ApplyColorEffectsWpf(bitmap, plan), new Rect(0, 0, width, height));
     }
 
@@ -599,19 +597,17 @@ public sealed partial class SlideCanvas : FrameworkElement
         double slideWidthDip,
         double slideHeightDip)
     {
-        var rulerInset = _viewShowState.ShowRulers
-            ? PresentationRulerTickPlanner.RulerThickness
-            : 0;
-        var plan = PresentationViewZoomPlanner.PlanStageTransform(
-            Math.Max(0, renderW - rulerInset),
-            Math.Max(0, renderH - rulerInset),
+        var plan = PresentationViewZoomPlanner.PlanViewTransform(
+            renderW,
+            renderH,
             slideWidthDip,
             slideHeightDip,
-            _viewZoomState);
+            _viewZoomState,
+            _viewShowState.ShowRulers);
         return new SlideTransform(
             plan.Scale,
-            plan.OffsetX + rulerInset,
-            plan.OffsetY + rulerInset,
+            plan.OffsetX,
+            plan.OffsetY,
             plan.SlideWidthDip,
             plan.SlideHeightDip);
     }

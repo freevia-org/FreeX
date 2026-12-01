@@ -28,15 +28,11 @@ public sealed class BackstageTemplateGalleryTests : IDisposable
     private static readonly BackstageVisualKit Kit =
         new(Color.FromRgb(0x2B, 0x57, 0x9A), tileWidth: 150, tileHeight: 190);
 
-    private readonly string _tempDir = Path.Combine(
-        Path.GetTempPath(), "FreeW.BackstageTemplateGalleryTests-" + Guid.NewGuid().ToString("N"));
+    private readonly TestTemporaryDirectory _temporaryDirectory = new("FreeW.BackstageTemplateGalleryTests-");
 
-    public BackstageTemplateGalleryTests() => Directory.CreateDirectory(_tempDir);
+    private string _tempDir => _temporaryDirectory.Path;
 
-    public void Dispose()
-    {
-        try { Directory.Delete(_tempDir, recursive: true); } catch { /* best-effort */ }
-    }
+    public void Dispose() => _temporaryDirectory.Dispose();
 
     [StaFact]
     public void Renderer_DrawsATileWithMiniaturePerTemplateAndInvokesIt()

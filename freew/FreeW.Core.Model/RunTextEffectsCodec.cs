@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
+using Free.Shared.Opc;
 
 namespace FreeW.Core.Model;
 
@@ -415,7 +416,7 @@ public static class RunTextEffectsCodec
                 GradientKind = TextGradientKind.Linear,
                 Stops = stops,
                 LinearAngle = angle,
-                LinearScaled = linear.Attribute(W14 + "scaled")?.Value is "1" or "true",
+                LinearScaled = OoxmlBooleanLexical.IsTrue(linear.Attribute(W14 + "scaled")?.Value),
             };
         }
 

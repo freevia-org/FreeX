@@ -10,8 +10,7 @@ public sealed partial class MainWindow
     private void UpdateWorksheetAutomation(
         AvaloniaGrid surface,
         IReadOnlyList<RowMetric> rowMetrics,
-        IReadOnlyList<ColMetric> colMetrics,
-        Dictionary<(uint Row, uint Col), DisplayCell> cellsByAddress)
+        IReadOnlyList<ColMetric> colMetrics)
     {
         var viewport = _session.Viewport;
         var sheet = _session.ActiveSheet;
@@ -40,10 +39,23 @@ public sealed partial class MainWindow
         // The automation surface describes logical coordinates, including the cells hidden
         // beneath a rendered merged span. Its data must come from this viewport's literal cells,
         // never from the substitute anchor that the visual renderer uses for merged content.
-        var coordinates = new List<(uint Row, uint Column)>(rowSlots.Count * columnSlots.Count);
-        foreach (var row in rowSlots.Keys)
-            foreach (var column in columnSlots.Keys)
-                coordinates.Add((row, column));
+        // Logical UIA axes follow WPF GridView's main-first, distinct split metric order.
+        // Physical slot maps above remain renderer-owned and may cover only a subset of
+        // this Cartesian product. A valid logical item need not have a visible slot.
+        var rows = viewport.RowMetrics.Select(metric => metric.Row)
+            .Concat(viewport.SplitPanes?.TopRows?.Select(metric => metric.Row) ?? [])
+            .Concat(viewport.SplitPanes?.BottomLeftRows?.Select(metric => metric.Row) ?? [])
+            .Distinct().ToArray();
+        var columns = viewport.ColMetrics.Select(metric => metric.Col)
+            .Concat(viewport.SplitPanes?.LeftColumns?.Select(metric => metric.Col) ?? [])
+            .Concat(viewport.SplitPanes?.TopRightColumns?.Select(metric => metric.Col) ?? [])
+            .Distinct().ToArray();
+        var logicalRows = rows.ToHashSet();
+        var logicalColumns = columns.ToHashSet();
+        var literalCells = new Dictionary<(uint Row, uint Col), DisplayCell>();
+        // Match WPF's lookup precedence when independent pane snapshots overlap.
+        foreach (var cell in viewport.Cells.Concat(viewport.SplitPanes?.Cells ?? []))
+            literalCells.TryAdd((cell.Row, cell.Col), cell);
 
         var sheetId = sheet.Id;
         var active = _session.ActiveCell;
@@ -92,7 +104,8 @@ public sealed partial class MainWindow
             }
             var bounds = inViewport ? new Rect(x, y, width, height) : default;
             var cell = default(DisplayCell);
-            var hasCell = inViewport && cellsByAddress.TryGetValue((row, column), out cell);
+            var hasCell = logicalRows.Contains(row) && logicalColumns.Contains(column) &&
+                literalCells.TryGetValue((row, column), out cell);
             var value = hasCell ? cell.DisplayText : "";
             var comment = hasCell && cell.HasComment ? cell.CommentDisplay : null;
             var metadata = new CellAnnouncementMetadata(
@@ -113,6 +126,6 @@ public sealed partial class MainWindow
                 bounds);
         }
 
-        _sheetGridHost.UpdateAutomationViewport(surface, coordinates, ReadCell);
+        _sheetGridHost.UpdateAutomationViewport(surface, rows, columns, ReadCell);
     }
 }

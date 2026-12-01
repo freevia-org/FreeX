@@ -33,16 +33,16 @@ public sealed class SisterAutosaveRecoveryAdoptionTests
                 new AutosaveRecoveryPlan(candidate, "Quarterly"),
                 2,
                 AutosaveRecoveryPromptMode.StartupQuotedDisplayName)
-            .Prompt.Should().Be(
-                "FreeP found unsaved changes to \"Quarterly\" from a previous session (2 unsaved presentations found). Recover this one?");
+            .Prompt.Should().StartWith(
+                "FreeP found unsaved changes to \"Quarterly\" from a previous session (2 unsaved presentations found). Recover this one? (Last autosaved: ");
 
         FreeWAutosaveProfile.Recovery
             .CreateOffer(
                 new AutosaveRecoveryPlan(candidate, "Draft"),
                 2,
                 AutosaveRecoveryPromptMode.Manual)
-            .Prompt.Should().Be(
-                "Recover unsaved changes to Draft? (2 unsaved documents found.)");
+            .Prompt.Should().StartWith(
+                "Recover unsaved changes to Draft? (2 unsaved documents found.) (Last autosaved: ");
 
         FreePAutosaveProfile.Recovery.UnnamedItemFallback.Should().Be("a presentation");
         FreeWAutosaveProfile.Recovery.UnnamedItemFallback.Should().Be("a document");
@@ -57,9 +57,11 @@ public sealed class SisterAutosaveRecoveryAdoptionTests
         presentationText.Title.Should().Be("FreeP - Recover");
         presentationText.NoDocumentsMessage.Should().Be("No unsaved presentations were found.");
         presentationText.FailureMessageFormat.Should().Be("Could not recover the presentation.\n\n{0}");
+        presentationText.DirtyGateAction.Should().Be("recovering an unsaved presentation");
         documentText.Title.Should().Be("FreeW - Recover");
         documentText.NoDocumentsMessage.Should().Be("No unsaved documents were found.");
         documentText.FailureMessageFormat.Should().Be("Could not recover the document.\n\n{0}");
+        documentText.DirtyGateAction.Should().Be("recovering an unsaved document");
 
         FreePAutosaveProfile.ResolveBackstageLabel().Should().Be("Recover Unsaved Presentations");
         FreePAutosaveProfile.RequiredResourceKeys.Should().Contain("Autosave_Recovery_Backstage_Label");

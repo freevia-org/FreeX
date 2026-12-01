@@ -222,7 +222,7 @@ public sealed class SlideCanvasGeometryPlannerTests
             source.Should().Contain("CanvasGestureRouter _gestureRouter");
             source.Should().Contain("_gestureRouter.PreviewPointer(");
             source.Should().Contain("ApplyPreviewPlan(");
-            source.Should().Contain("CanvasGesturePreviewProjector.Project(");
+            source.Should().NotContain("CanvasGesturePreviewProjector.Project(");
             source.Should().Contain("ToGesturePoint(");
             source.Should().NotContain("CanvasGesturePlanner.CaptureMoveState");
             source.Should().NotContain("CanvasGesturePlanner.PlanMove");
@@ -308,7 +308,7 @@ public sealed class SlideCanvasGeometryPlannerTests
                 .And.NotContain("if (w / h > ratio)");
         }
 
-        avaloniaCanvas.Should().Contain("PresentationViewZoomPlanner.PlanStageTransform");
+        avaloniaCanvas.Should().Contain("PresentationViewZoomPlanner.PlanViewTransform(");
         avaloniaCanvas.Should().NotContain("Math.Min(renderW / _slideWidthDip");
     }
 

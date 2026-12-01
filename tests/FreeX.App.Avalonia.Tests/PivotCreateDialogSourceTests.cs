@@ -19,6 +19,34 @@ public sealed class PivotCreateDialogSourceTests
     }
 
     [Fact]
+    public void InsertPivotTableDialog_OnlyDisablesLocationTextBox_LikeWpf()
+    {
+        // WPF PivotTableDialog disables only the Location text box; the "..." picker keeps the
+        // normal enabled button face (#DDDDDD / #707070), not the dimmed disabled face.
+        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.PivotCreate.cs"));
+
+        source.Should().Contain("var destinationPicker = new Button { Content = \"...\" };");
+        source.Should().NotContain("destinationPicker.IsEnabled");
+        source.Should().NotContain("destinationPicker = new Button { Content = \"...\", IsEnabled = false }");
+        source.Should().Contain("destinationBox.IsEnabled = useExistingWorksheet;");
+    }
+
+    [Fact]
+    public void DisabledCombo_KeepsWpfBlackSelectionTextAndGreyArrow()
+    {
+        // Measured on the WPF PivotSortOptions "Value field" combo: face #F0F0F0, frame #D9D9D9,
+        // selection text #000000; only the drop-down arrow greys.
+        var styles = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "DialogControlStyles.cs"));
+        var chrome = File.ReadAllText(RepoFile("shared", "Free.Shared.Shell.Avalonia", "AvaloniaCompactDialogChrome.cs"));
+
+        styles.Should().Contain("ComboBoxDisabledInk = new ImmutableSolidColorBrush(Color.FromRgb(0x00, 0x00, 0x00))");
+        styles.Should().Contain("ComboBoxDisabledInk)");
+        styles.Should().Contain("DisabledGlyphForeground = GrayText");
+        chrome.Should().Contain("public IBrush? DisabledGlyphForeground { get; init; }");
+        chrome.Should().Contain("DefaultComboBoxPalette?.DisabledGlyphForeground is { } disabledGlyph");
+    }
+
+    [Fact]
     public void StandardPivotActions_RouteThroughSharedApplicationSession()
     {
         var rendererSource = string.Join(

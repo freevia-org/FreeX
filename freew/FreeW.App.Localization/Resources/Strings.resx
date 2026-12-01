@@ -613,6 +613,18 @@
   <data name="Autosave_Recovery_Skip_Button" xml:space="preserve"><value>Skip</value></data>
   <data name="Autosave_Recovery_None_Message" xml:space="preserve"><value>No unsaved documents were found.</value></data>
   <data name="Autosave_Recovery_Failure_Message_Format" xml:space="preserve"><value>Could not recover the document.&#xA;&#xA;{0}</value></data>
+  <data name="Autosave_Recovery_DirtyGate_Action" xml:space="preserve"><value>recovering an unsaved document</value></data>
+  <data name="SaveChanges_Prompt_Message_Format" xml:space="preserve"><value>Do you want to save changes to {0} before {1}?</value></data>
+  <data name="SaveChanges_Prompt_Message_Quoted_Format" xml:space="preserve"><value>Do you want to save changes to "{0}" before {1}?</value></data>
+  <data name="SaveChanges_Prompt_Save_Button" xml:space="preserve"><value>Save</value></data>
+  <data name="SaveChanges_Prompt_DontSave_Button" xml:space="preserve"><value>Don't save</value></data>
+  <data name="SaveChanges_Prompt_Cancel_Button" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Autosave_Recovery_Prompt_Startup" xml:space="preserve"><value>FreeW found unsaved changes to {0} from a previous session. Recover them? (Last autosaved: {2})</value></data>
+  <data name="Autosave_Recovery_Prompt_Startup_Multiple" xml:space="preserve"><value>FreeW found unsaved changes to {0} from a previous session ({1} unsaved documents found). Recover this one? (Last autosaved: {2})</value></data>
+  <data name="Autosave_Recovery_Prompt_StartupQuotedDisplayName" xml:space="preserve"><value>FreeW found unsaved changes to "{0}" from a previous session. Recover them? (Last autosaved: {2})</value></data>
+  <data name="Autosave_Recovery_Prompt_StartupQuotedDisplayName_Multiple" xml:space="preserve"><value>FreeW found unsaved changes to "{0}" from a previous session ({1} unsaved documents found). Recover this one? (Last autosaved: {2})</value></data>
+  <data name="Autosave_Recovery_Prompt_Manual" xml:space="preserve"><value>Recover unsaved changes to {0}? (Last autosaved: {2})</value></data>
+  <data name="Autosave_Recovery_Prompt_Manual_Multiple" xml:space="preserve"><value>Recover unsaved changes to {0}? ({1} unsaved documents found.) (Last autosaved: {2})</value></data>
   <data name="QuickParts_Save_Title" xml:space="preserve"><value>Save to Quick Parts</value></data>
   <data name="QuickParts_Name_Label" xml:space="preserve"><value>Name:</value></data>
   <data name="QuickParts_EmptySelection_Message" xml:space="preserve"><value>Select some text first, then choose Save Selection to Quick Parts.</value></data>
@@ -1089,6 +1101,9 @@
   <data name="FreeW_FindReplace_Option_MatchSuffix" xml:space="preserve"><value>Match suffix</value></data>
   <data name="FreeW_FindReplace_Option_IgnorePunctuation" xml:space="preserve"><value>Ignore punctuation characters</value></data>
   <data name="FreeW_FindReplace_Option_IgnoreWhiteSpace" xml:space="preserve"><value>Ignore white-space characters</value></data>
+  <data name="FreeW_FindReplace_Option_SoundsLike" xml:space="preserve"><value>Sounds like (English)</value></data>
+  <data name="FreeW_FindReplace_Option_FindAllWordForms" xml:space="preserve"><value>Find all word forms (English)</value></data>
+  <data name="FreeW_FindReplace_Special_ColumnBreak" xml:space="preserve"><value>Column Break</value></data>
   <data name="FreeW_FindReplace_Format_Button" xml:space="preserve"><value>Format&#x2026;</value></data>
   <data name="FreeW_FindReplace_NoFormatting_Button" xml:space="preserve"><value>No Formatting</value></data>
   <data name="FreeW_FindReplace_Format_Summary_Format" xml:space="preserve"><value>Format: {0}</value></data>
@@ -1107,6 +1122,13 @@
   <data name="FreeW_FindReplace_Special_OptionalHyphen" xml:space="preserve"><value>Optional Hyphen</value></data>
   <data name="FreeW_FindReplace_Special_WhiteSpace" xml:space="preserve"><value>White Space</value></data>
   <data name="FreeW_FindReplace_Special_EmDash" xml:space="preserve"><value>Em Dash</value></data>
+  <data name="FreeW_FindReplace_Special_ClipboardContents" xml:space="preserve"><value>Clipboard Contents</value></data>
+  <data name="FreeW_FindReplace_Special_CommentMark" xml:space="preserve"><value>Comment Mark</value></data>
+  <data name="FreeW_FindReplace_Special_EndnoteMark" xml:space="preserve"><value>Endnote Mark</value></data>
+  <data name="FreeW_FindReplace_Special_Field" xml:space="preserve"><value>Field</value></data>
+  <data name="FreeW_FindReplace_Special_FootnoteMark" xml:space="preserve"><value>Footnote Mark</value></data>
+  <data name="FreeW_FindReplace_Special_Graphic" xml:space="preserve"><value>Graphic</value></data>
+  <data name="FreeW_FindReplace_Special_SectionBreak" xml:space="preserve"><value>Section Break</value></data>
   <data name="FreeW_FindReplace_Special_EnDash" xml:space="preserve"><value>En Dash</value></data>
   <data name="FreeW_FindReplace_Special_FindWhatText" xml:space="preserve"><value>Find What Text</value></data>
   <data name="FreeW_FindReplace_Special_BeginningOfWord" xml:space="preserve"><value>Beginning of Word</value></data>
@@ -1150,6 +1172,7 @@
   <data name="FreeW_FindReplace_Story_Endnote_Format" xml:space="preserve"><value>endnote {0}</value></data>
   <data name="FreeW_FindReplace_Story_Comment_Format" xml:space="preserve"><value>comment {0}</value></data>
   <data name="FreeW_FindReplace_Story_TextBox_Format" xml:space="preserve"><value>text box {0}</value></data>
+  <data name="FreeW_FindReplace_Story_NestedTable" xml:space="preserve"><value>a table nested in a table</value></data>
   <data name="StyleDefinition_NewTitle" xml:space="preserve"><value>Create New Style from Formatting</value></data>
   <data name="StyleDefinition_ModifyTitle" xml:space="preserve"><value>Modify Style</value></data>
   <data name="StyleDefinition_PropertiesGroup" xml:space="preserve"><value>Properties</value></data>

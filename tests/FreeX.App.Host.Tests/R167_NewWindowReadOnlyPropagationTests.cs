@@ -142,70 +142,63 @@ public sealed class R167_NewWindowReadOnlyPropagationTests
     public void NewWindowSibling_InheritsSourceWindowsReadOnlySession_SoDirectSaveNeverOverwritesTheFile() =>
         StaTestRunner.Run(() =>
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            Directory.CreateDirectory(tempDir);
+            using var temporaryDirectory = new TestTemporaryDirectory();
+            var tempDir = temporaryDirectory.Path;
             var protectedPath = Path.Combine(tempDir, "Protected.fxjson");
             var originalBytes = "ORIGINAL-PROTECTED-CONTENT"u8.ToArray();
             File.WriteAllBytes(protectedPath, originalBytes);
 
+            var workbook = new Workbook("Book1");
+            workbook.AddSheet("Sheet1");
+            var workbookRef = new WorkbookRef { Current = workbook };
+            var registry = new WorkbookWindowRegistry();
+            var documentState = new WorkbookDocumentState();
+            var adapters = new IFileAdapter[] { new TestFileAdapter(extension: ".fxjson") };
+
+            var primary = CreateWindow(workbookRef, registry, documentState, adapters);
+            primary.Show();
+            primary.Activate();
+            PumpDispatcher();
+
+            // Step 1: the primary window's Read-Only-Recommended / write-reservation-password
+            // decision, exactly as ApplyWorkbookReadOnlyOpenPolicy would have set it on open.
+            MarkReadOnly(primary);
+            IsReadOnly(primary).Should().BeTrue("test setup sanity check");
+
+            // Step 2: View > New Window -- the same wiring ViewNewWindowBtn_Click performs
+            // (SetNewWindowSourceHint before Show/Loaded triggers AdoptSharedWorkbook).
+            var secondary = CreateWindow(workbookRef, registry, documentState, adapters);
+            secondary.SetNewWindowSourceHint(primary);
+            secondary.Show();
+            secondary.Activate();
+            PumpDispatcher();
+
             try
             {
-                var workbook = new Workbook("Book1");
-                workbook.AddSheet("Sheet1");
-                var workbookRef = new WorkbookRef { Current = workbook };
-                var registry = new WorkbookWindowRegistry();
-                var documentState = new WorkbookDocumentState();
-                var adapters = new IFileAdapter[] { new TestFileAdapter(extension: ".fxjson") };
+                registry.Count.Should().Be(2);
+                secondary.DocumentId.Should().Be(primary.DocumentId, "New Window siblings share the same document");
 
-                var primary = CreateWindow(workbookRef, registry, documentState, adapters);
-                primary.Show();
-                primary.Activate();
-                PumpDispatcher();
+                IsReadOnly(secondary).Should().BeTrue(
+                    "AdoptSharedWorkbook must propagate the originating window's read-only " +
+                    "decision into the sibling's own _workbookReadOnlySession");
 
-                // Step 1: the primary window's Read-Only-Recommended / write-reservation-password
-                // decision, exactly as ApplyWorkbookReadOnlyOpenPolicy would have set it on open.
-                MarkReadOnly(primary);
-                IsReadOnly(primary).Should().BeTrue("test setup sanity check");
+                ResolveExistingSaveTarget(secondary).Should().BeNull(
+                    "a read-only sibling must never resolve back to the protected file's own path");
 
-                // Step 2: View > New Window -- the same wiring ViewNewWindowBtn_Click performs
-                // (SetNewWindowSourceHint before Show/Loaded triggers AdoptSharedWorkbook).
-                var secondary = CreateWindow(workbookRef, registry, documentState, adapters);
-                secondary.SetNewWindowSourceHint(primary);
-                secondary.Show();
-                secondary.Activate();
-                PumpDispatcher();
+                // Step 3: attempt to save from the NEW (sibling) window.
+                SetCurrentFilePath(secondary, protectedPath);
+                var bytesAfter = AttemptSaveAndReadFileBytes(secondary, protectedPath, out var directOverwriteInvoked);
 
-                try
-                {
-                    registry.Count.Should().Be(2);
-                    secondary.DocumentId.Should().Be(primary.DocumentId, "New Window siblings share the same document");
-
-                    IsReadOnly(secondary).Should().BeTrue(
-                        "AdoptSharedWorkbook must propagate the originating window's read-only " +
-                        "decision into the sibling's own _workbookReadOnlySession");
-
-                    ResolveExistingSaveTarget(secondary).Should().BeNull(
-                        "a read-only sibling must never resolve back to the protected file's own path");
-
-                    // Step 3: attempt to save from the NEW (sibling) window.
-                    SetCurrentFilePath(secondary, protectedPath);
-                    var bytesAfter = AttemptSaveAndReadFileBytes(secondary, protectedPath, out var directOverwriteInvoked);
-
-                    directOverwriteInvoked.Should().BeFalse(
-                        "the sibling's save must fall through to Save-As, never the direct-overwrite branch");
-                    bytesAfter.Should().Equal(originalBytes,
-                        "the protected file on disk must be byte-for-byte unchanged after the sibling's save attempt");
-                }
-                finally
-                {
-                    MainWindowTestCleanup.CloseWithoutSavePrompt(secondary);
-                    MainWindowTestCleanup.CloseWithoutSavePrompt(primary);
-                    PumpDispatcher();
-                }
+                directOverwriteInvoked.Should().BeFalse(
+                    "the sibling's save must fall through to Save-As, never the direct-overwrite branch");
+                bytesAfter.Should().Equal(originalBytes,
+                    "the protected file on disk must be byte-for-byte unchanged after the sibling's save attempt");
             }
             finally
             {
-                TryDeleteDirectory(tempDir);
+                MainWindowTestCleanup.CloseWithoutSavePrompt(secondary);
+                MainWindowTestCleanup.CloseWithoutSavePrompt(primary);
+                PumpDispatcher();
             }
         });
 
@@ -264,69 +257,46 @@ public sealed class R167_NewWindowReadOnlyPropagationTests
     public void NewWindowSibling_OfAnEditableDocument_StillResolvesDirectSaveNormally() =>
         StaTestRunner.Run(() =>
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
-            Directory.CreateDirectory(tempDir);
+            using var temporaryDirectory = new TestTemporaryDirectory();
+            var tempDir = temporaryDirectory.Path;
             var editablePath = Path.Combine(tempDir, "Editable.fxjson");
             File.WriteAllBytes(editablePath, "ORIGINAL-EDITABLE-CONTENT"u8.ToArray());
 
+            var workbook = new Workbook("Book1");
+            workbook.AddSheet("Sheet1");
+            var workbookRef = new WorkbookRef { Current = workbook };
+            var registry = new WorkbookWindowRegistry();
+            var documentState = new WorkbookDocumentState();
+            var adapters = new IFileAdapter[] { new TestFileAdapter(extension: ".fxjson") };
+
+            var primary = CreateWindow(workbookRef, registry, documentState, adapters);
+            primary.Show();
+            primary.Activate();
+            PumpDispatcher();
+            // Deliberately NOT marked read-only -- an ordinary, unprotected workbook.
+
+            var secondary = CreateWindow(workbookRef, registry, documentState, adapters);
+            secondary.SetNewWindowSourceHint(primary);
+            secondary.Show();
+            secondary.Activate();
+            PumpDispatcher();
+
             try
             {
-                var workbook = new Workbook("Book1");
-                workbook.AddSheet("Sheet1");
-                var workbookRef = new WorkbookRef { Current = workbook };
-                var registry = new WorkbookWindowRegistry();
-                var documentState = new WorkbookDocumentState();
-                var adapters = new IFileAdapter[] { new TestFileAdapter(extension: ".fxjson") };
+                IsReadOnly(secondary).Should().BeFalse(
+                    "an editable source window must not force its sibling read-only");
 
-                var primary = CreateWindow(workbookRef, registry, documentState, adapters);
-                primary.Show();
-                primary.Activate();
-                PumpDispatcher();
-                // Deliberately NOT marked read-only -- an ordinary, unprotected workbook.
-
-                var secondary = CreateWindow(workbookRef, registry, documentState, adapters);
-                secondary.SetNewWindowSourceHint(primary);
-                secondary.Show();
-                secondary.Activate();
-                PumpDispatcher();
-
-                try
-                {
-                    IsReadOnly(secondary).Should().BeFalse(
-                        "an editable source window must not force its sibling read-only");
-
-                    SetCurrentFilePath(secondary, editablePath);
-                    var target = ResolveExistingSaveTarget(secondary);
-                    target.Should().NotBeNull(
-                        "an ordinary (non-protected) sibling must still resolve its existing path for a direct save");
-                    target!.Path.Should().Be(editablePath);
-                }
-                finally
-                {
-                    MainWindowTestCleanup.CloseWithoutSavePrompt(secondary);
-                    MainWindowTestCleanup.CloseWithoutSavePrompt(primary);
-                    PumpDispatcher();
-                }
+                SetCurrentFilePath(secondary, editablePath);
+                var target = ResolveExistingSaveTarget(secondary);
+                target.Should().NotBeNull(
+                    "an ordinary (non-protected) sibling must still resolve its existing path for a direct save");
+                target!.Path.Should().Be(editablePath);
             }
             finally
             {
-                TryDeleteDirectory(tempDir);
+                MainWindowTestCleanup.CloseWithoutSavePrompt(secondary);
+                MainWindowTestCleanup.CloseWithoutSavePrompt(primary);
+                PumpDispatcher();
             }
         });
-
-    private static void TryDeleteDirectory(string path)
-    {
-        const int attempts = 50;
-        for (var attempt = 1; Directory.Exists(path); attempt++)
-        {
-            try
-            {
-                Directory.Delete(path, recursive: true);
-            }
-            catch (IOException) when (attempt < attempts)
-            {
-                Thread.Sleep(100);
-            }
-        }
-    }
 }

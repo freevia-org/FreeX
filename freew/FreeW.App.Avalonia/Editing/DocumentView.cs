@@ -759,55 +759,163 @@ public sealed partial class DocumentView : Control
     public bool FindNext(string query) => FindNext(query, new FindReplaceSearchOptions());
 
     public bool FindNext(string query, FindReplaceSearchOptions options) =>
-        FindNext(query, options, headerFooterResume: null);
+        FindNext(new FindReplaceSearchRequest(query, options));
 
     /// <summary>
-    /// <paramref name="headerFooterResume"/> lets Replace All continue a header/footer slot past
-    /// the text it just wrote there. Interactive Find Next always passes null and keeps its
-    /// existing behaviour of re-landing on the first remaining match in the slot.
+    /// Selects the next match of a full request (term, options and Find what formatting) after the caret,
+    /// wrapping around the body and falling back to the default header/footer. The search is the shared
+    /// planner's (<c>FindReplaceDialogPlanner.FindNextMatch</c>); this host only turns the located match into a selection.
     /// </summary>
-    /// <summary>
-    /// Searches ONLY the default header/footer, for Replace All once the body story is finished.
-    /// </summary>
-    private bool FindNextHeaderFooterOnly(
-        string query,
-        FindReplaceSearchOptions options,
-        (bool IsFooter, int ParagraphIndex, int Offset)? headerFooterResume)
+    internal bool FindNext(FindReplaceSearchRequest request)
     {
-        if (string.IsNullOrEmpty(query))
-            return false;
-        if (FindReplaceDialogPlanner.FindNextHeaderFooterMatch(
-                _doc, query, options, headerFooterResume) is not { } hit)
+        ArgumentNullException.ThrowIfNull(request);
+
+        // The caret may be parked on a graphic or comment mark a previous Find Next selected: it has no
+        // text extent, so the search resumes after that object, not after the offset it sits at.
+        var resumeAfterMarkRun = CurrentFindMarkMatch() is { } onMark
+            ? onMark.MarkEndRunIndex ?? -1
+            : -1;
+
+        // The walk the WPF host makes: the body from the caret, the matches in tables nested in a table
+        // cell (this surface does not lay them out, so they cannot hold a caret; the shared body planner
+        // walks them in the model), the default header/footer, then the body from its top.
+        FindReplaceMatch? Stage(
+            FindReplaceWalkStage stage,
+            int block,
+            int offset,
+            (int Row, int Col, int ParagraphIndex, int Offset)? cell,
+            (bool IsFooter, int ParagraphIndex, int Offset)? headerFooter,
+            int markRun) =>
+            FindReplaceDialogPlanner.FindNextMatch(_doc, request, block, offset, cell, headerFooter, markRun, stage);
+
+        FindNestedMatch = null;
+        FindReplaceMatch? hit;
+        FindReplaceNestedMatch? nested = null;
+        var headerFooterPosition = CurrentFindReplaceHeaderFooterPosition();
+        if (CurrentFindNested(request) is { } walk)
+        {
+            // Find Next is on a nested-table match already: on past it, then the stories and the body.
+            nested = FindReplaceBodyPlanner.FindNextNested(_doc, request, walk.Resume);
+            hit = nested is not null
+                ? null
+                : Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1)
+                    ?? Stage(FindReplaceWalkStage.Body, 0, 0, null, null, -1);
+            nested ??= hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
+        }
+        else if (headerFooterPosition is not null)
+        {
+            hit = Stage(FindReplaceWalkStage.HeaderFooter, _caret.Block, _caret.Offset, null, headerFooterPosition, resumeAfterMarkRun)
+                ?? Stage(FindReplaceWalkStage.Body, 0, 0, null, null, -1);
+            nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
+            hit ??= nested is null ? Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1) : null;
+        }
+        else
+        {
+            var cell = CurrentFindReplaceTableCellPosition();
+            hit = Stage(FindReplaceWalkStage.Body, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun);
+            nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
+            hit ??= nested is null
+                ? Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1)
+                    ?? Stage(FindReplaceWalkStage.WrappedBody, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun)
+                : null;
+        }
+
+        if (nested is { } reached)
+        {
+            ShowFindNestedMatch(request, reached, reached.End);
+            return true;
+        }
+
+        _findNested = null;
+        if (hit is not { } found)
             return false;
 
-        SelectFindReplaceMatch(hit);
-        InvalidateVisual();
-        return true;
-    }
-
-    private bool FindNext(
-        string query,
-        FindReplaceSearchOptions options,
-        (bool IsFooter, int ParagraphIndex, int Offset)? headerFooterResume)
-    {
-        if (string.IsNullOrEmpty(query))
-            return false;
-        if (FindReplaceDialogPlanner.FindNextMatch(
-                _doc,
-                query,
-                options,
-                _caret.Block,
-                _caret.Offset,
-                CurrentFindReplaceTableCellPosition(),
-                headerFooterResume) is not { } hit)
-            return false;
-
-        SelectFindReplaceMatch(hit);
+        SelectFindReplaceMatch(found);
         Focus();
         InvalidateVisual();
         ScrollToCaretRequested?.Invoke();
         return true;
     }
+
+    /// <summary>
+    /// Where a Find Next that landed in a table nested in a table cell stands: the request it answered, what
+    /// it found, where the walk resumes (past the match, or past the text a Replace wrote) and the caret as it
+    /// was left. The match is not selected (the caret stays where it was), so any caret move or edit ends it.
+    /// </summary>
+    private sealed record FindNestedState(
+        FindReplaceSearchRequest Request,
+        FindReplaceNestedMatch Match,
+        FindReplaceNestedPosition Resume,
+        FindMarkCaretState Caret);
+
+    private FindNestedState? _findNested;
+
+    /// <summary>
+    /// The nested-table match the last Find Next / Replace reported (the dialog says where it is in its
+    /// status line), or null when it landed anywhere else or found nothing.
+    /// </summary>
+    internal FindReplaceNestedMatch? FindNestedMatch { get; private set; }
+
+    private FindNestedState? CurrentFindNested(FindReplaceSearchRequest request) =>
+        _findNested is { } state && Equals(state.Request, request) && state.Caret == CaptureFindMarkCaret()
+            ? state
+            : null;
+
+    private void ShowFindNestedMatch(
+        FindReplaceSearchRequest request,
+        FindReplaceNestedMatch match,
+        FindReplaceNestedPosition resume)
+    {
+        _findNested = new FindNestedState(request, match, resume, CaptureFindMarkCaret());
+        FindNestedMatch = match;
+
+        // This surface does not lay a nested table out (its text is model-only here), so no caret or
+        // selection can sit in it: the cue is the cell of the top-level table that holds it, brought into
+        // view and shaded until the caret moves or the document is edited.
+        if (_laidOutWidth < 0)
+            Relayout(FallbackWidth);
+        Focus();
+        InvalidateVisual();
+        ScrollToCaretRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// The cell of the top-level table that holds the nested table the last Find Next reached, in control
+    /// coordinates, while that cue is live (the caret has not moved and the document has not been edited).
+    /// </summary>
+    internal Rect? FindNestedCueRect()
+    {
+        if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
+            || state.Caret != CaptureFindMarkCaret()
+            || match.Block < 0
+            || match.Block >= _doc.Blocks.Count
+            || _doc.Blocks[match.Block] is not Table table
+            || path[0].Row < 0
+            || path[0].Row >= table.Rows.Count)
+        {
+            return null;
+        }
+
+        foreach (var projected in TableGridProjection.ProjectRow(table.Rows[path[0].Row]))
+        {
+            if (projected.CellIndex != path[0].Cell)
+                continue;
+
+            foreach (var hit in _cellHits)
+            {
+                if (hit.Block == match.Block && hit.Row == path[0].Row && hit.Col == projected.StartColumn)
+                    return hit.Rect;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Where the scroll viewer brings the view to after Find Next: the nested-table cue, else the caret.</summary>
+    internal double ScrollTargetTop => FindNestedCueRect() is { } cue ? cue.Y : CaretTop;
+
+    /// <summary>The left edge counterpart of <see cref="ScrollTargetTop"/>.</summary>
+    internal double ScrollTargetLeft => FindNestedCueRect() is { } cue ? cue.X : CaretLeft;
 
     /// <summary>
     /// The table-cell position Find Next should resume from when the caret is currently sitting inside a
@@ -819,6 +927,26 @@ public sealed partial class DocumentView : Control
         _cellCaret is { } cc && cc.TableBlock == _caret.Block
             ? (cc.Row, cc.Col, cc.ParaIdx, cc.Offset)
             : null;
+
+    /// <summary>
+    /// The header/footer position Find Next should resume from when the caret is in the document's default
+    /// header or footer (the only slots a hit can be selected in): the slot, the paragraph, and the end of
+    /// the selection there (the caret when nothing is selected), so a match already selected is stepped
+    /// past. Null when the caret is in the body or in any other header/footer slot.
+    /// </summary>
+    private (bool IsFooter, int ParagraphIndex, int Offset)? CurrentFindReplaceHeaderFooterPosition()
+    {
+        if (_hfCaret is not { Target: { UseFinalSectionStore: true } target } caret
+            || target.Slot is not (HeaderFooterSlotKind.Header or HeaderFooterSlotKind.Footer))
+        {
+            return null;
+        }
+
+        var end = _hfSelectionAnchor is { } anchor && SameHfStory(anchor.Target, target)
+            ? Math.Max(anchor.Offset, caret.Offset)
+            : caret.Offset;
+        return (target.Slot == HeaderFooterSlotKind.Footer, target.ParaIdx, end);
+    }
 
     /// <summary>
     /// Selects a Find/Replace hit: a plain body-text match moves the ordinary block/offset caret and
@@ -836,6 +964,84 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void SelectFindReplaceMatch(FindReplaceMatch hit)
     {
+        PlaceFindReplaceSelection(hit);
+        if (!hit.IsMarkOnly)
+        {
+            _findMark = null;
+            return;
+        }
+
+        // A graphic or a comment mark has no text extent, so the selection above is a caret parked at the
+        // offset the object sits at. What makes it "the match" is this record: which object (by run index)
+        // and the exact caret state it was parked with, which any edit or caret move invalidates.
+        _findMark = new FindMarkState(hit, CaptureFindMarkCaret());
+        if (!hit.IsInHeaderFooter && !hit.IsInTableCell)
+            SelectFoundInlineDrawingObject(hit);
+    }
+
+    /// <summary>
+    /// The text-less object (graphic or comment mark) the caret was last parked on by Find Next, or null
+    /// when the caret has moved, the selection has changed or an edit has happened since.
+    /// </summary>
+    private FindReplaceMatch? CurrentFindMarkMatch()
+    {
+        if (_findMark is not { } state)
+            return null;
+        if (state.Caret != CaptureFindMarkCaret())
+        {
+            _findMark = null;
+            return null;
+        }
+
+        return state.Match;
+    }
+
+    private FindMarkCaretState CaptureFindMarkCaret() =>
+        new(_caret, _selectionAnchor, _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor);
+
+    /// <summary>
+    /// A chart, WordArt or SmartArt that Find Next landed on is also selected as a drawing object, like a
+    /// click on it, so the match is visible and Delete removes it. Other inline graphics (a picture, a
+    /// shape) have no inline-object selection in this editor, so for them the parked caret is the cue.
+    /// </summary>
+    private void SelectFoundInlineDrawingObject(FindReplaceMatch hit)
+    {
+        if (hit.Block < 0
+            || hit.Block >= _doc.Blocks.Count
+            || _doc.Blocks[hit.Block] is not Paragraph paragraph
+            || hit.MarkRunIndex is not { } runIndex
+            || runIndex < 0
+            || runIndex >= paragraph.Runs.Count)
+        {
+            return;
+        }
+
+        var run = paragraph.Runs[runIndex];
+        var kind = run.Chart is { IsFloating: false }
+            ? "Chart"
+            : run.WordArt is { IsFloating: false }
+                ? "WordArt"
+                : run.SmartArt is { IsFloating: false }
+                    ? "SmartArt"
+                    : null;
+        if (kind is not null)
+            RefreshSelectedInlineObjectRect(hit.Block, runIndex, kind);
+    }
+
+    private readonly record struct FindMarkCaretState(
+        DocPosition Caret,
+        DocPosition? Anchor,
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellCaret,
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellAnchor,
+        (HfTarget Target, int Offset)? HfCaret,
+        (HfTarget Target, int Offset)? HfAnchor);
+
+    private sealed record FindMarkState(FindReplaceMatch Match, FindMarkCaretState Caret);
+
+    private FindMarkState? _findMark;
+
+    private void PlaceFindReplaceSelection(FindReplaceMatch hit)
+    {
         if (hit.IsInHeaderFooter)
         {
             var target = new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true,
@@ -846,11 +1052,18 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        // Find Next left the header/footer for the body (the search wrapped, or walked on past it): the
+        // header/footer caret must stop being the live one, or the next Find Next would resume there.
+        if (_hfCaret is not null)
+            ExitHeaderFooterCaret();
+
         if (hit.IsInTableCell)
         {
             var anchor = (TableBlock: hit.Block, Row: hit.TableRow!.Value, Col: hit.TableCol!.Value,
                 ParaIdx: hit.TableParagraphIndex!.Value, Offset: hit.Start);
-            var caret = anchor with { Offset = hit.Start + hit.Length };
+            var caret = hit.IsSpanning
+                ? anchor with { ParaIdx = hit.EndParagraphIndex!.Value, Offset = hit.EndOffset!.Value }
+                : anchor with { Offset = hit.Start + hit.Length };
             _cellAnchor = anchor;
             _cellCaret = caret;
             _selectionAnchor = new DocPosition(hit.Block, FindCellGlyphOffset(
@@ -863,7 +1076,9 @@ public sealed partial class DocumentView : Control
         _cellCaret = null;
         _cellAnchor = null;
         _selectionAnchor = new DocPosition(hit.Block, hit.Start);
-        _caret = new DocPosition(hit.Block, hit.Start + hit.Length);
+        _caret = hit.IsSpanning
+            ? new DocPosition(hit.EndBlock!.Value, hit.EndOffset!.Value)
+            : new DocPosition(hit.Block, hit.Start + hit.Length);
     }
 
     /// <summary>
@@ -981,217 +1196,451 @@ public sealed partial class DocumentView : Control
     public bool IsHeadingCollapsed(int blockIndex) => _outlineCollapse.IsCollapsed(blockIndex);
 
     /// <summary>If the current selection equals <paramref name="query"/>, replace it; then select the next match.</summary>
-    public bool ReplaceNext(string query, string replacement)
-    {
-        if (string.IsNullOrEmpty(query))
-            return false;
-        if (!IsEditingLocked && string.Equals(SelectedText, query, StringComparison.OrdinalIgnoreCase))
-        {
-            var originalMatchText = SelectedText;
-            ReplaceSelectionWith(replacement);
-            SkipTrackedLeftoverMatch(originalMatchText);
-        }
-        return FindNext(query);
-    }
+    public bool ReplaceNext(string query, string replacement) =>
+        ReplaceNext(query, replacement, new FindReplaceSearchOptions());
 
     public bool ReplaceNext(
         string query,
         string replacement,
-        FindReplaceSearchOptions options)
+        FindReplaceSearchOptions options) =>
+        ReplaceNext(new FindReplaceReplaceRequest(query, replacement, options));
+
+    /// <summary>
+    /// Replace for a full request: when the selection is exactly one match (formatting included) it is
+    /// replaced -- expanding the replacement's special codes and applying Replace with formatting as the
+    /// WPF dialog does -- and the search then moves on to the next match.
+    /// </summary>
+    internal bool ReplaceNext(FindReplaceReplaceRequest request)
     {
-        if (string.IsNullOrEmpty(query))
+        ArgumentNullException.ThrowIfNull(request);
+        var search = request.ToSearchRequest();
+        if (search.ToCriteria().IsEmpty)
             return false;
 
-        if (!IsEditingLocked && FindReplaceDialogPlanner.MatchesExactly(SelectedText, query, options))
+        if (!IsEditingLocked && CurrentFindNested(search) is { } nested)
+            ReplaceNestedFindMatch(request, nested);
+        else if (!IsEditingLocked && SelectionIsFindMatch(search))
+            ReplaceSelectedFindMatch(request);
+
+        return FindNext(search);
+    }
+
+    /// <summary>
+    /// Replaces the nested-table match Find Next reported through the shared body planner (the edit Replace
+    /// All makes to it, one undo step) and sets the walk to resume past what was written.
+    /// </summary>
+    private void ReplaceNestedFindMatch(FindReplaceReplaceRequest request, FindNestedState reported)
+    {
+        var search = request.ToSearchRequest();
+        var match = reported.Match;
+        var start = new FindReplaceNestedPosition(match.Block, match.Flow, match.HayStart);
+        if (FindReplaceBodyPlanner.FindNextNested(_doc, search, start) is not { } current
+            || current.Block != match.Block
+            || current.Flow != match.Flow
+            || current.HayStart != match.HayStart
+            || current.HayLength != match.HayLength)
         {
-            var originalMatchText = SelectedText;
-            ReplaceSelectionWith(replacement);
-            SkipTrackedLeftoverMatch(originalMatchText);
+            return;
         }
 
-        return FindNext(query, options);
+        var tracked = TrackChangesEnabled
+            ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
+            : null;
+        var plan = FindReplaceDialogPlanner.PlanReplacement(request, current.MatchedText);
+        var command = FindReplaceBodyPlanner.PlanReplaceNested(_doc, request, current, tracked);
+        var resume = current.HayStart + current.HayLength;
+        if (command.ReplacedCount > 0)
+        {
+            _bus.Execute(command);
+
+            // Untracked the written text replaces the match; tracked the struck-through original stays in
+            // the haystack (masked) next to it.
+            if (plan.ReplacesText)
+                resume = current.HayStart + plan.Text.Length + (tracked is null ? 0 : current.HayLength);
+        }
+
+        // The edit ended the cue; the walk carries on from past what was written.
+        _findNested = new FindNestedState(
+            search, current, new FindReplaceNestedPosition(current.Block, current.Flow, resume), CaptureFindMarkCaret());
+    }
+
+    private bool SelectionIsFindMatch(FindReplaceSearchRequest search) =>
+        CurrentFindMarkMatch() is { } mark
+            ? FindReplaceDialogPlanner.IsMatchAt(_doc, search, mark)
+            : CurrentSelectionAsFindMatch() is { IsSpanning: true } spanning
+            ? FindReplaceDialogPlanner.IsMatchAt(_doc, search, spanning)
+            : search.Format is null
+                ? FindReplaceDialogPlanner.MatchesExactly(SelectedText, search.Term, search.Options)
+                : CurrentSelectionAsFindMatch() is { } selected
+                    && FindReplaceDialogPlanner.IsMatchAt(_doc, search, selected);
+
+    private void ReplaceSelectedFindMatch(FindReplaceReplaceRequest request)
+    {
+        var original = SelectedText;
+        var plan = FindReplaceDialogPlanner.PlanReplacement(request, original);
+        var needsPlanner = plan.Format is not null || plan.InsertsParagraphMark || plan.InsertsBreak || !plan.ReplacesText;
+
+        // The caret is parked on a graphic or a comment mark Find Next selected: the match has no text to
+        // rewrite, so the shared planners consume the object by its run index, as Replace All does.
+        if (CurrentFindMarkMatch() is { } markMatch)
+        {
+            _findMark = null;
+            if (markMatch.IsInHeaderFooter)
+                ReplaceHeaderFooterMatchThroughPlanner(request, markMatch);
+            else
+                ReplaceLocatedBodyMatchThroughPlanner(request, markMatch, plan, original);
+            return;
+        }
+
+        // A match that runs across paragraph marks, or one in a table cell or the header/footer whose
+        // replacement carries formatting, a paragraph mark, or keeps the found text and only reformats
+        // it, is the same shared planners' job as the body's and Replace All's.
+        if (CurrentSelectionAsFindMatch() is { } located
+            && (located.IsSpanning || (needsPlanner &&(located.IsInTableCell || located.IsInHeaderFooter))))
+        {
+            if (located.IsInHeaderFooter)
+                ReplaceHeaderFooterMatchThroughPlanner(request, located);
+            else
+                ReplaceLocatedBodyMatchThroughPlanner(request, located, plan, original);
+            return;
+        }
+
+        // A body match whose replacement carries formatting, a paragraph mark, or keeps the found text and
+        // only reformats it is the shared body planner's job (one match, restricted to the selection).
+        if (CurrentBodySelectionAsFindMatch() is { } body
+            && (plan.Format is not null || plan.InsertsParagraphMark || plan.InsertsBreak || !plan.ReplacesText))
+        {
+            ReplaceBodyMatchThroughPlanner(request, body, plan, original);
+            return;
+        }
+
+        // Plain text replacements (a table cell's or the header/footer's included, whose formatted ones
+        // went to the planners above) are rewritten in place.
+        if (plan.ReplacesText && !plan.InsertsParagraphMark && !plan.InsertsBreak)
+        {
+            ReplaceSelectionWith(plan.Text);
+            SkipTrackedLeftoverMatch(original);
+        }
+    }
+
+    /// <summary>The number of PlainText characters a replacement piece writes (a manual break is a run, not text).</summary>
+    private static int WrittenTextLength(string piece) =>
+        piece.Count(c => c != FindSpecialCodes.ManualPageBreak && c != FindSpecialCodes.ColumnBreak);
+
+    private void ReplaceBodyMatchThroughPlanner(
+        FindReplaceReplaceRequest request,
+        FindReplaceMatch match,
+        FindReplaceReplacementPlan plan,
+        string original)
+    {
+        var tracked = TrackChangesEnabled
+            ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
+            : null;
+        var range = new DocumentTextRange(
+            new DocumentTextPosition(match.Block, match.Start),
+            new DocumentTextPosition(match.Block, match.Start + match.Length));
+        var command = FindReplaceBodyPlanner.PlanReplaceAll(_doc, request, tracked, range);
+        if (command.ReplacedCount == 0)
+            return;
+
+        _bus.Execute(command);
+
+        // Park the caret just after what was written so the next search continues from there.
+        var block = match.Block;
+        int offset;
+        if (!plan.ReplacesText)
+        {
+            offset = match.Start + match.Length;
+        }
+        else
+        {
+            var pieces = plan.Text.Split(FindSpecialCodes.ParagraphMark);
+            block += pieces.Length - 1;
+            offset = pieces.Length == 1
+                ? match.Start + WrittenTextLength(pieces[0])
+                : WrittenTextLength(pieces[^1]);
+        }
+
+        _caret = new DocPosition(block, offset);
+        ClampCaret();
+        if (tracked is not null && plan.ReplacesText)
+            SkipTrackedLeftoverMatch(original);
+    }
+
+    /// <summary>
+    /// Replaces a located match that is a table-cell span or runs across paragraph marks through the
+    /// shared body planner (<see cref="FindReplaceBodyPlanner.PlanReplaceMatch"/>), so the written text,
+    /// Replace-with formatting and tracked revisions are exactly what Replace All produces for it, and
+    /// parks the caret just after what was written.
+    /// </summary>
+    private void ReplaceLocatedBodyMatchThroughPlanner(
+        FindReplaceReplaceRequest request,
+        FindReplaceMatch match,
+        FindReplaceReplacementPlan plan,
+        string original)
+    {
+        var tracked = TrackChangesEnabled
+            ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
+            : null;
+        var command = FindReplaceBodyPlanner.PlanReplaceMatch(_doc, request, match, tracked);
+        if (command.ReplacedCount == 0)
+            return;
+
+        _bus.Execute(command);
+
+        // Where the caret belongs afterwards, as a paragraph index (a body block or a cell paragraph)
+        // and a plain-text offset: after the written text, or after the kept text when only reformatted.
+        var firstParagraph = match.IsInTableCell ? match.TableParagraphIndex!.Value : match.Block;
+        int paragraph;
+        int offset;
+        if (!plan.ReplacesText)
+        {
+            paragraph = match.IsInTableCell
+                ? match.EndParagraphIndex ?? firstParagraph
+                : match.EndBlock ?? match.Block;
+            offset = match.EndOffset ?? match.Start + match.Length;
+        }
+        else
+        {
+            var pieces = plan.Text.Split(FindSpecialCodes.ParagraphMark);
+            paragraph = firstParagraph + pieces.Length - 1;
+            offset = pieces.Length == 1
+                ? match.Start + WrittenTextLength(pieces[0])
+                : WrittenTextLength(pieces[^1]);
+        }
+
+        if (!match.IsInTableCell)
+        {
+            _caret = new DocPosition(paragraph, offset);
+            ClampCaret();
+        }
+        else
+        {
+            // Drop every stale cell address, lay the edited table out again, then park a collapsed cell
+            // caret so the next search resumes from here rather than from the table's first cell.
+            _caret = new DocPosition(match.Block, 0);
+            ClampCaret();
+            Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
+            var cell = (TableBlock: match.Block, Row: match.TableRow!.Value, Col: match.TableCol!.Value,
+                ParaIdx: paragraph, Offset: offset);
+            _cellAnchor = cell;
+            _cellCaret = cell;
+            var glyph = FindCellGlyphOffset(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, cell.Offset);
+            _selectionAnchor = _caret = new DocPosition(match.Block, glyph);
+        }
+
+        if (tracked is not null && plan.ReplacesText && !match.IsSpanning)
+            SkipTrackedLeftoverMatch(original);
+    }
+
+    /// <summary>
+    /// Replaces the match the header/footer caret has selected through the shared story planner
+    /// (<see cref="FindReplaceStoryPlanner.PlanReplacementAt"/>), the same edit Replace All makes there,
+    /// formatting included, and parks the header/footer caret just after the written text.
+    /// </summary>
+    private void ReplaceHeaderFooterMatchThroughPlanner(
+        FindReplaceReplaceRequest request,
+        FindReplaceMatch match)
+    {
+        if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph)
+            return;
+
+        var tracked = TrackChangesEnabled
+            ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
+            : null;
+        if (FindReplaceStoryPlanner.PlanReplacementAt(
+                _doc, paragraph, match.Start, match.Length, request, tracked, match.MarkRunIndex ?? -1)
+            is not { Command: { } command } replacement)
+        {
+            return;
+        }
+
+        _bus.Execute(command);
+
+        // A paragraph with graphics or note/comment marks is searched in a projected haystack, so the
+        // story planner's resume offset indexes that, not PlainText.
+        var resumeOffset = replacement.Resume().Offset;
+        var criteria = request.ToCriteria();
+        if (FindReplaceBodyPlanner.HasObjectMarks(paragraph, criteria))
+            resumeOffset = FindReplaceBodyPlanner.HaystackToPlain(_doc, paragraph, criteria, resumeOffset);
+        PlaceCaretInHeaderFooter(caret.Target, Math.Min(resumeOffset, paragraph.PlainText.Length));
+    }
+
+    /// <summary>The current body selection as a Find/Replace location, when it lies in one paragraph.</summary>
+    private FindReplaceMatch? CurrentBodySelectionAsFindMatch()
+    {
+        if (_hfCaret is not null
+            || HasCellTextSelection()
+            || NormalizedSelection() is not { } selection
+            || selection.Start.Block != selection.End.Block
+            || selection.Start.Block >= _doc.Blocks.Count
+            || _doc.Blocks[selection.Start.Block] is not Paragraph)
+        {
+            return null;
+        }
+
+        return new FindReplaceMatch(
+            selection.Start.Block,
+            selection.Start.Offset,
+            selection.End.Offset - selection.Start.Offset);
+    }
+
+    /// <summary>
+    /// The current selection as a Find/Replace location -- a paragraph span, a span inside one table-cell
+    /// paragraph, or a span inside one paragraph of the default header/footer -- or null when the
+    /// selection is none of those (so it cannot be one match).
+    /// </summary>
+    private FindReplaceMatch? CurrentSelectionAsFindMatch()
+    {
+        if (_hfCaret is { } caret)
+        {
+            if (NormalizedHfSelection() is not { } range
+                || range.Start.ParagraphIndex != range.End.ParagraphIndex
+                || !caret.Target.UseFinalSectionStore
+                || caret.Target.Slot is not (HeaderFooterSlotKind.Header or HeaderFooterSlotKind.Footer))
+            {
+                return null;
+            }
+
+            return new FindReplaceMatch(
+                -1,
+                range.Start.Offset,
+                range.End.Offset - range.Start.Offset,
+                HeaderFooterIsFooter: caret.Target.Slot == HeaderFooterSlotKind.Footer,
+                HeaderFooterParagraphIndex: range.Start.ParagraphIndex);
+        }
+
+        if (HasCellTextSelection())
+        {
+            if (_cellAnchor is not { } a
+                || _cellCaret is not { } c
+                || a.TableBlock != c.TableBlock
+                || a.Row != c.Row
+                || a.Col != c.Col)
+            {
+                return null;
+            }
+
+            if (a.ParaIdx == c.ParaIdx)
+            {
+                return new FindReplaceMatch(
+                    a.TableBlock,
+                    Math.Min(a.Offset, c.Offset),
+                    Math.Abs(a.Offset - c.Offset),
+                    a.Row,
+                    a.Col,
+                    a.ParaIdx);
+            }
+
+            // Several paragraphs of one cell: a candidate for a match that runs across paragraph marks.
+            var (from, to) = CompareCellEndpoints(a, c) <= 0 ? (a, c) : (c, a);
+            return new FindReplaceMatch(
+                from.TableBlock,
+                from.Offset,
+                Math.Max(1, SelectedText.Length),
+                from.Row,
+                from.Col,
+                from.ParaIdx,
+                EndParagraphIndex: to.ParaIdx,
+                EndOffset: to.Offset);
+        }
+
+        if (_hfCaret is null
+            && NormalizedSelection() is { } span
+            && span.Start.Block != span.End.Block
+            && span.End.Block < _doc.Blocks.Count
+            && Enumerable.Range(span.Start.Block, span.End.Block - span.Start.Block + 1)
+                .All(block => _doc.Blocks[block] is Paragraph))
+        {
+            return new FindReplaceMatch(
+                span.Start.Block,
+                span.Start.Offset,
+                Math.Max(1, SelectedText.Length),
+                EndBlock: span.End.Block,
+                EndOffset: span.End.Offset);
+        }
+
+        return CurrentBodySelectionAsFindMatch();
     }
 
     /// <summary>
     /// Replace every occurrence of <paramref name="query"/>, restricted to the current body-text selection
     /// when one is active before the call (matching Word and the WPF shell's
-    /// WpfFindReplaceCommandHost.ReplaceAll); otherwise every occurrence from the document start. A cell-text
-    /// selection is not honored as a restriction here -- there is no scoped Replace All for table cells, so
-    /// that case keeps its historical whole-document behavior. Returns the count.
+    /// WpfFindReplaceCommandHost.ReplaceAll); otherwise every occurrence in the body and in every other
+    /// story. A cell-text selection is not honored as a restriction here -- there is no scoped Replace All
+    /// for table cells, so that case keeps its historical whole-document behavior. Returns the count.
     /// </summary>
     public int ReplaceAll(string query, string replacement) =>
-        ReplaceAllCore(query, replacement, options: null);
+        ReplaceAll(query, replacement, new FindReplaceSearchOptions());
 
     public int ReplaceAll(
         string query,
         string replacement,
         FindReplaceSearchOptions options) =>
-        ReplaceAllCore(query, replacement, options);
+        ReplaceAll(new FindReplaceReplaceRequest(query, replacement, options)).ReplacementCount;
 
-    private int ReplaceAllCore(string query, string replacement, FindReplaceSearchOptions? options)
+    /// <summary>
+    /// Story-wide Replace All, planned by the same portable planners the WPF host runs
+    /// (<see cref="FindReplaceBodyPlanner.PlanReplaceAll"/> for the body, then
+    /// <see cref="FindReplaceStoryPlanner.ReplaceAll"/> for headers/footers, notes, comments and text
+    /// boxes), honoring the request's find/replace formatting. The body edit and the story edits form one
+    /// undo entry. When a body selection is active the operation stays inside it, as in Word.
+    /// </summary>
+    internal FindReplaceAllExecutionResult ReplaceAll(FindReplaceReplaceRequest request)
     {
-        if (string.IsNullOrEmpty(query) || IsEditingLocked)
-            return 0;
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.ToCriteria().IsEmpty || IsEditingLocked)
+            return new FindReplaceAllExecutionResult(0);
 
         var priorSelection = NormalizedSelection();
         var restrictToSelection = priorSelection is not null && !HasCellTextSelection();
-        var limit = restrictToSelection ? priorSelection!.Value.End : default;
+        var selection = restrictToSelection ? CurrentBodyTextRange() : (DocumentTextRange?)null;
+        var tracked = TrackChangesEnabled
+            ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
+            : null;
 
-        _caret = restrictToSelection ? priorSelection!.Value.Start : new DocPosition(FirstEditableBlock(), 0);
-        _selectionAnchor = _caret;
         var count = 0;
-        // Word (and the WPF shell's FindReplaceDialog.ReplaceAll, which wraps its own loop in
-        // BeginUndoGroup/CommitUndoGroup("Replace All")) undoes a whole Replace All as one Ctrl+Z. Each
-        // ReplaceSelectionWith call below eventually reaches DocumentCommandBus.Execute, which pushes a
-        // standalone undo-stack entry per call whenever no group is open -- so without this outer group,
-        // an N-match Replace All became N separate undo entries here. ownsUndoGroup guards against the
-        // (currently unreached, but the rest of this file always guards it this way) case of being called
-        // while an outer caller already has a group open.
-        // r176/r177: a header/footer match had no resume position -- FindInDefaultHeaderFooter
-        // rescanned each paragraph from offset 0, and the planner justified that by assuming
-        // "each replacement removes that occurrence". That fails whenever the replacement
-        // CONTAINS the search term (Confidential -> Strictly Confidential): the term is recreated
-        // and the next find returns it again. r176 stopped the resulting runaway with a
-        // forward-progress guard that BROKE the loop, which fixed the corruption but silently
-        // abandoned every slot after the offending one -- a header that tripped it left the
-        // FOOTER unreplaced with no indication. r177 gives the walk the resume position it was
-        // missing instead, so the loop simply moves past what it just wrote and carries on into
-        // the next slot. No guard, and nothing is skipped.
-        (bool IsFooter, int ParagraphIndex, int Offset)? headerFooterResume = null;
         var ownsUndoGroup = !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
             _bus.BeginUndoGroup();
         try
         {
-            // Once the body story wraps, it is finished -- but the header and footer have not been
-            // visited yet. FindNextMatch only falls through to them when the body yields NO match at
-            // all, so before r177 a document whose body contained the term had its header/footer
-            // occurrences silently skipped and the reported count was short by that many. Switch to
-            // the header/footer-only walk at that point instead of ending the operation.
-            var bodyExhausted = false;
-            while (count < 10000)
-            {
-                var searchFrom = _caret;
-                bool found;
-                if (bodyExhausted)
-                {
-                    found = FindNextHeaderFooterOnly(query, options ?? new FindReplaceSearchOptions(), headerFooterResume);
-                    if (!found)
-                        break;
-                }
-                else
-                {
-                    found = FindNext(query, options ?? new FindReplaceSearchOptions(), headerFooterResume);
-                    if (!found || HasWrappedAround(searchFrom))
-                    {
-                        // Body finished (or never matched). Hand off to the header/footer walk; only
-                        // stop for real once that also comes up empty.
-                        //
-                        // r178: NOT when the operation is restricted to a selection. A selection is a
-                        // body concept -- SelectFindReplaceMatch clears _selectionAnchor for a
-                        // header/footer hit, so the restrict check below can never fire for one, and
-                        // the r177 handoff therefore replaced header and footer text that lay far
-                        // outside the range the user had selected. Replace All in a selection must
-                        // stay inside it.
-                        if (restrictToSelection)
-                            break;
+            var body = FindReplaceBodyPlanner.PlanReplaceAll(_doc, request, tracked, selection);
+            _bus.Execute(body);
+            count += body.ReplacedCount;
 
-                        bodyExhausted = true;
-                        found = FindNextHeaderFooterOnly(query, options ?? new FindReplaceSearchOptions(), headerFooterResume);
-                        if (!found)
-                            break;
-                    }
-                }
-
-                // A header/footer Find Next hit (see SelectFindReplaceMatch) routes through the separate
-                // _hfCaret/_hfSelectionAnchor model and leaves _selectionAnchor null -- so matchStart is
-                // nullable here, unlike before this was reachable. restrictToSelection is already a
-                // body-selection-only concept (a cell-text selection isn't honored as a restriction either,
-                // per the remarks above), so a header/footer hit is simply never restricted and never
-                // contributes to the shifting `limit` below; it just gets replaced and counted like any
-                // other match.
-                if (_hfSelectionAnchor is { } headerFooterMatch)
-                {
-                    // r178: a header/footer hit can never lie inside a BODY selection, and
-                    // SelectFindReplaceMatch clears _selectionAnchor for one -- so the
-                    // restrict-to-selection check further down (which reads _selectionAnchor)
-                    // silently skips these hits entirely. Reject them here instead, or Replace All
-                    // "within the selection" rewrites header and footer text far outside the range
-                    // the user highlighted. Reachable by the ordinary FindNext fallback as well as
-                    // by the body-exhausted handoff, so the check has to live here rather than at
-                    // the handoff alone.
-                    if (restrictToSelection)
-                        break;
-
-                    // Resume the next search just past what this replacement is about to write,
-                    // in this slot and paragraph. Later paragraphs in the slot, and the other
-                    // slot, are still searched in full (see FindInDefaultHeaderFooter).
-                    headerFooterResume = (
-                        headerFooterMatch.Target.Slot == HeaderFooterSlotKind.Footer,
-                        headerFooterMatch.Target.ParaIdx,
-                        headerFooterMatch.Offset + replacement.Length);
-                }
-
-                var matchStart = _selectionAnchor;
-                if (restrictToSelection && matchStart is { } restrictAnchor && Compare(restrictAnchor, limit) >= 0)
-                    break;
-
-                // The match's block never changes under ReplaceSelectionWith (it only rewrites text within a
-                // single paragraph), so a replacement before the selection's end offset, in that same block,
-                // shifts the end offset by however much the paragraph's character count actually changed --
-                // measured from the live model rather than assumed from replacement.Length - match.Length, so
-                // this stays correct even under Track Changes (where a "replace" leaves the struck-through
-                // original text in place and only inserts the replacement, a different length delta than a
-                // literal swap). Otherwise the selection boundary would drift out of sync with the edited text
-                // as later matches are located and replaced.
-                var lengthBefore = restrictToSelection && matchStart is { } lengthAnchor
-                    && limit.Block == lengthAnchor.Block
-                    && _doc.Blocks[lengthAnchor.Block] is Paragraph beforeParagraph
-                    ? beforeParagraph.PlainText.Length
-                    : (int?)null;
-
-                var originalMatchText = SelectedText;
-                ReplaceSelectionWith(replacement);
-                SkipTrackedLeftoverMatch(originalMatchText);
-
-                if (lengthBefore is { } before && matchStart is { } shiftAnchor
-                    && _doc.Blocks[shiftAnchor.Block] is Paragraph afterParagraph)
-                    limit = limit with { Offset = limit.Offset + (afterParagraph.PlainText.Length - before) };
-
-                count++;
-            }
+            // Every story outside the body. Skipped when the operation is restricted to a selection:
+            // a selection is a body concept, and reaching outside it would rewrite text far from what
+            // the user highlighted.
+            if (!restrictToSelection)
+                count += FindReplaceStoryPlanner.ReplaceAll(_doc, request, _bus.Execute, tracked);
         }
         catch
         {
-            // r177: Replace All is one operation to the user, so a failure partway must leave the
-            // document as it found it rather than half-replaced. This used to fall into the finally
-            // below and COMMIT whatever had been applied -- undoable, but still a partial replacement
-            // the user never asked for. The WPF sibling had the worse version of the same bug (it
-            // abandoned the group, leaving the partial edit in the document and absent from the undo
-            // stack); both shells now roll back.
-            if (ownsUndoGroup)
+            // Replace All is one operation to the user: a failure partway must leave the document as it
+            // found it rather than half-replaced.
+            if (ownsUndoGroup && _bus.IsUndoGroupOpen)
                 _bus.RollbackUndoGroup();
             throw;
         }
         finally
         {
             // CommitUndoGroup no-ops (pushes nothing) when nothing was collected, e.g. a zero-match
-            // Replace All -- safe to call unconditionally. The catch above has already closed the
-            // group on the throwing path, and IsUndoGroupOpen guards the double-close.
+            // Replace All. The catch above has already closed the group on the throwing path.
             if (ownsUndoGroup && _bus.IsUndoGroupOpen)
                 _bus.CommitUndoGroup("Replace All");
         }
 
+        // The body may have gained or lost paragraphs, so the old caret address can be stale: park it at
+        // the selection start (or the first editable block) and let ClampCaret drop every cell caret.
+        _hfCaret = null;
+        _hfSelectionAnchor = null;
+        _caret = restrictToSelection
+            ? priorSelection!.Value.Start
+            : new DocPosition(FirstEditableBlock(), 0);
+        ClampCaret();
         InvalidateVisual();
-        return count;
-    }
-
-    private bool HasWrappedAround(DocPosition searchFrom)
-    {
-        if (_selectionAnchor is not { } anchor)
-            return false;
-        return anchor.Block < searchFrom.Block
-            || (anchor.Block == searchFrom.Block && anchor.Offset < searchFrom.Offset);
+        return new FindReplaceAllExecutionResult(count, restrictToSelection);
     }
 
     private void ReplaceSelectionWith(string replacement)
@@ -12150,6 +12599,11 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        // Find Next landed in a table nested in a cell (a table this surface does not lay out): shade the
+        // top-level cell that holds it until the caret moves or the document is edited.
+        if (FindNestedCueRect() is { } nestedFindCue)
+            context.FillRectangle(CellBlockSelectionBrush, nestedFindCue);
+
         // AV-TAB: draw tab leader spans (dots/dashes/underline) before the glyph text.
         foreach (var (x1, x2, spanY, lineH, leader, spanFmt) in _tabLeaderSpans)
         {
@@ -13200,7 +13654,12 @@ public sealed partial class DocumentView : Control
             if (sd.CustomGeo is { } cg && cg.Segments.Count > 0)
             {
                 // Freeform custom geometry: build a StreamGeometry from the 21600×21600 grid segments.
-                var geo = CustomShapePathAvaloniaAdapter.Build(cg, rect, sd.FillBrush is not null);
+                var geo = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                    CustomShapePathPlanner.BuildShapeGeometry(
+                        cg,
+                        new CustomShapePathBounds(rect.X, rect.Y, rect.Width, rect.Height),
+                        filled: sd.FillBrush is not null),
+                    global::Avalonia.Media.FillRule.EvenOdd) ?? new StreamGeometry();
                 context.DrawGeometry(sd.FillBrush, sd.OutlinePen, geo);
             }
             else
@@ -13345,7 +13804,10 @@ public sealed partial class DocumentView : Control
     {
         if (sd.CustomGeo is { } cg && cg.Segments.Count > 0)
         {
-            var geo = CustomShapePathAvaloniaAdapter.Build(cg, rect, isFilled: true);
+            var geo = global::Free.Shared.Drawing.Avalonia.AvaloniaShapeGeometryAdapter.ToGeometry(
+                CustomShapePathPlanner.BuildShapeGeometry(
+                    cg, new CustomShapePathBounds(rect.X, rect.Y, rect.Width, rect.Height)),
+                global::Avalonia.Media.FillRule.EvenOdd) ?? new StreamGeometry();
 
             context.DrawGeometry(brush, null, geo);
             return;
@@ -25359,8 +25821,8 @@ public sealed partial class DocumentView : Control
 
     /// <summary>
     /// Plain text currently selected inside a table cell (see <see cref="_cellAnchor"/>/<see cref="_cellCaret"/>),
-    /// e.g. a match <see cref="SelectFindReplaceMatch"/> just located. Only handles a same-paragraph
-    /// selection -- the only shape Find/Replace ever produces; a cross-paragraph/cross-cell block
+    /// e.g. a match <see cref="SelectFindReplaceMatch"/> just located. Handles a selection inside one
+    /// cell (one paragraph, or several when a match ran across paragraph marks); a cross-cell block
     /// selection is a different concept surfaced separately via <see cref="SelectedCellRange"/>.
     /// </summary>
     private string CellTextSelectionText()
@@ -25369,8 +25831,26 @@ public sealed partial class DocumentView : Control
             return string.Empty;
 
         var (start, end) = CompareCellEndpoints(anchor, caret) <= 0 ? (anchor, caret) : (caret, anchor);
-        if (start.Row != end.Row || start.Col != end.Col || start.ParaIdx != end.ParaIdx)
+        if (start.Row != end.Row || start.Col != end.Col)
             return string.Empty;
+
+        if (start.ParaIdx != end.ParaIdx)
+        {
+            // Paragraphs of one cell (a Find match that runs across paragraph marks): the rest of the
+            // first, any whole ones between, and the head of the last, one line break between each.
+            var parts = new List<string>();
+            for (var index = start.ParaIdx; index <= end.ParaIdx; index++)
+            {
+                if (GetCellParagraph(start.TableBlock, start.Row, start.Col, index)?.PlainText is not { } paragraphText)
+                    return string.Empty;
+
+                var first = index == start.ParaIdx ? Math.Clamp(start.Offset, 0, paragraphText.Length) : 0;
+                var last = index == end.ParaIdx ? Math.Clamp(end.Offset, 0, paragraphText.Length) : paragraphText.Length;
+                parts.Add(last > first ? paragraphText[first..last] : string.Empty);
+            }
+
+            return string.Join('\n', parts);
+        }
 
         var para = GetCellParagraph(start.TableBlock, start.Row, start.Col, start.ParaIdx);
         if (para is null)
@@ -26380,6 +26860,8 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        // An edit ends the nested-table cue (and the walk Find Next had on it).
+        _findNested = null;
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
         DocumentChanged?.Invoke();

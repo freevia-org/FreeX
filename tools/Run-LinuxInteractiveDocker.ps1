@@ -64,17 +64,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "ToolScriptSupport.ps1")
-$normalizedRepoRoot = (Resolve-ToolExistingPath -Path $repoRoot).TrimEnd(
-    [IO.Path]::DirectorySeparatorChar,
-    [IO.Path]::AltDirectorySeparatorChar)
-if (Test-ToolIsWindows) { $normalizedRepoRoot = $normalizedRepoRoot.ToLowerInvariant() }
-$workspaceHasher = [Security.Cryptography.SHA256]::Create()
-try {
-    $workspaceHashBytes = $workspaceHasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($normalizedRepoRoot))
-    $workspaceKey = -join ($workspaceHashBytes[0..5] | ForEach-Object { $_.ToString("x2") })
-} finally {
-    $workspaceHasher.Dispose()
-}
+$workspaceKey = Get-ToolWorkspaceKey -RepoRoot $repoRoot
 $dockerContext = Join-Path $PSScriptRoot "LinuxInteractiveDocker"
 $resolvedOutputRoot = if ([IO.Path]::IsPathRooted($OutputDir)) {
     [IO.Path]::GetFullPath($OutputDir)

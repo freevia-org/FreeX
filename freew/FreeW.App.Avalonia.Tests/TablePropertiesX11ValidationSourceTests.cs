@@ -48,8 +48,10 @@ public sealed class TablePropertiesX11ValidationSourceTests
         var runner = File.ReadAllText(RepoFile("tools/Run-FreeWTablePropertiesX11Validation.ps1"));
         var dockerRunner = File.ReadAllText(RepoFile("tools/Run-LinuxInteractiveDocker.ps1"));
 
-        runner.Should().Contain("Host = \"Validation\"");
-        runner.Should().Contain("--table-properties-x11-validation");
+        runner.Should().Contain("\"-Host\", \"Validation\"");
+        runner.Should().Contain("--table-properties-x11-validation=/work/table-properties-result.json");
+        runner.Should().Contain("Start-PhysicalValidationRunnerSession");
+        runner.Should().Contain("Stop-PhysicalValidationRunnerSessionSafely");
         runner.Should().NotContain("FREEW_TABLE_PROPERTIES_X11_SEED");
         runner.Should().NotContain("FREEW_TABLE_PROPERTIES_X11_RESULT");
         dockerRunner.Should().Contain("freew/TestSupport/Validation.Avalonia/FreeW.Validation.Avalonia.csproj");

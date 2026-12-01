@@ -12,7 +12,9 @@ public enum FindReplaceOptionKind
     MatchPrefix,
     MatchSuffix,
     IgnorePunctuation,
-    IgnoreWhiteSpace
+    IgnoreWhiteSpace,
+    SoundsLike,
+    FindAllWordForms
 }
 
 public enum FindReplaceDialogFieldKind
@@ -101,10 +103,12 @@ public readonly record struct FindReplaceSearchOptions(
     bool MatchPrefix = false,
     bool MatchSuffix = false,
     bool IgnorePunctuation = false,
-    bool IgnoreWhiteSpace = false)
+    bool IgnoreWhiteSpace = false,
+    bool SoundsLike = false,
+    bool FindAllWordForms = false)
 {
     public TextSearchOptions ToTextSearchOptions() =>
-        new(MatchCase, WholeWord, UseWildcards, MatchPrefix, MatchSuffix, IgnorePunctuation, IgnoreWhiteSpace);
+        new(MatchCase, WholeWord, UseWildcards, MatchPrefix, MatchSuffix, IgnorePunctuation, IgnoreWhiteSpace, SoundsLike, FindAllWordForms);
 }
 
 /// <summary>
@@ -119,12 +123,17 @@ public sealed record FindReplaceSearchRequest(
     public FindCriteria ToCriteria() => new(Term, Options.ToTextSearchOptions(), Format);
 }
 
+/// <param name="ClipboardText">
+/// Reads the clipboard's text for the <c>^c</c> (Clipboard Contents) code of Replace with; the host
+/// supplies it so the shared engine has no clipboard dependency. Null leaves <c>^c</c> literal.
+/// </param>
 public sealed record FindReplaceReplaceRequest(
     string Term,
     string Replacement,
     FindReplaceSearchOptions Options,
     FindFormat? FindFormat = null,
-    FindFormat? ReplaceFormat = null)
+    FindFormat? ReplaceFormat = null,
+    Func<string?>? ClipboardText = null)
 {
     public FindReplaceSearchRequest ToSearchRequest() => new(Term, Options, FindFormat);
 
@@ -142,6 +151,13 @@ public sealed record FindReplaceReplaceRequest(
 public readonly record struct FindReplaceReplacementPlan(bool ReplacesText, string Text, FindFormat? Format)
 {
     public bool InsertsParagraphMark => ReplacesText && Text.Contains(FindSpecialCodes.ParagraphMark);
+
+    /// <summary>
+    /// True when the replacement writes a manual page break (<c>^m</c>) or a column break (<c>^n</c>).
+    /// Those are runs of the model rather than text, so only the shared body planner can write them.
+    /// </summary>
+    public bool InsertsBreak =>
+        ReplacesText && Text.AsSpan().IndexOfAny(FindSpecialCodes.ManualPageBreak, FindSpecialCodes.ColumnBreak) >= 0;
 }
 
 /// <summary>
@@ -201,10 +217,53 @@ public readonly record struct FindReplaceMatch(
     int? TableCol = null,
     int? TableParagraphIndex = null,
     bool? HeaderFooterIsFooter = null,
-    int? HeaderFooterParagraphIndex = null)
+    int? HeaderFooterParagraphIndex = null,
+    int? EndBlock = null,
+    int? EndParagraphIndex = null,
+    int? EndOffset = null,
+    int? MarkRunIndex = null,
+    int? MarkEndRunIndex = null)
 {
     public bool IsInTableCell => TableRow is not null;
     public bool IsInHeaderFooter => HeaderFooterIsFooter is not null;
+
+    /// <summary>
+    /// True for a match that covers only objects with no <see cref="Paragraph.PlainText"/> of their own (an
+    /// inline graphic, a comment mark): <see cref="Length"/> is then zero, <see cref="Start"/> is the
+    /// offset the objects sit at, and <see cref="MarkRunIndex"/> / <see cref="MarkEndRunIndex"/> are the
+    /// indexes in the paragraph's <see cref="Paragraph.Runs"/> of the first and last object it covers --
+    /// the only thing that tells two marks at one offset apart. A host that cannot give an object a
+    /// text extent selects it by those indexes.
+    /// </summary>
+    public bool IsMarkOnly => MarkRunIndex is not null;
+
+    /// <summary>
+    /// True when the match runs across one or more paragraph marks (Word's <c>^p</c>). It then starts at
+    /// <see cref="Start"/> in the paragraph addressed by <see cref="Block"/> (and, in a table cell,
+    /// <see cref="TableParagraphIndex"/>) and ends at <see cref="EndOffset"/> in the paragraph addressed by
+    /// <see cref="EndBlock"/> (a body match) or <see cref="EndParagraphIndex"/> (a match inside one cell).
+    /// <see cref="Length"/> is then the matched length counting each paragraph mark as one character; it is
+    /// at least 1 and is not an offset into any one paragraph.
+    /// </summary>
+    public bool IsSpanning => EndOffset is not null;
+}
+
+/// <summary>
+/// One match inside a paragraph, as a span over its <see cref="Paragraph.PlainText"/>. A span of length
+/// zero covers only objects with no text (see <see cref="FindReplaceMatch.IsMarkOnly"/>); it is addressed
+/// by <see cref="MarkRun"/> / <see cref="MarkEndRun"/>, the indexes of the first and last object run.
+/// </summary>
+internal readonly record struct FindSpan(int Start, int Length, int MarkRun = -1, int MarkEndRun = -1)
+{
+    public bool IsMarkOnly => Length == 0 && MarkRun >= 0;
+
+    public static implicit operator FindSpan((int Start, int Length) span) => new(span.Start, span.Length);
+
+    public void Deconstruct(out int start, out int length)
+    {
+        start = Start;
+        length = Length;
+    }
 }
 
 public enum FindReplaceGoToTargetKind
@@ -265,7 +324,9 @@ public static class FindReplaceDialogPlanner
         new(FindReplaceOptionKind.MatchPrefix, "Match prefix", "FindReplaceMatchPrefixCheckBox"),
         new(FindReplaceOptionKind.MatchSuffix, "Match suffix", "FindReplaceMatchSuffixCheckBox"),
         new(FindReplaceOptionKind.IgnorePunctuation, "Ignore punctuation characters", "FindReplaceIgnorePunctuationCheckBox"),
-        new(FindReplaceOptionKind.IgnoreWhiteSpace, "Ignore white-space characters", "FindReplaceIgnoreWhiteSpaceCheckBox")
+        new(FindReplaceOptionKind.IgnoreWhiteSpace, "Ignore white-space characters", "FindReplaceIgnoreWhiteSpaceCheckBox"),
+        new(FindReplaceOptionKind.SoundsLike, "Sounds like (English)", "FindReplaceSoundsLikeCheckBox"),
+        new(FindReplaceOptionKind.FindAllWordForms, "Find all word forms (English)", "FindReplaceFindAllWordFormsCheckBox")
     ];
 
     public const string FormatButtonAutomationId = "FindReplaceFormatButton";
@@ -286,6 +347,8 @@ public static class FindReplaceDialogPlanner
             FindReplaceOptionKind.MatchSuffix => text.Get(FindReplaceTextId.OptionMatchSuffix),
             FindReplaceOptionKind.IgnorePunctuation => text.Get(FindReplaceTextId.OptionIgnorePunctuation),
             FindReplaceOptionKind.IgnoreWhiteSpace => text.Get(FindReplaceTextId.OptionIgnoreWhiteSpace),
+            FindReplaceOptionKind.SoundsLike => text.Get(FindReplaceTextId.OptionSoundsLike),
+            FindReplaceOptionKind.FindAllWordForms => text.Get(FindReplaceTextId.OptionFindAllWordForms),
             _ => LabelFor(kind),
         };
     }
@@ -294,18 +357,26 @@ public static class FindReplaceDialogPlanner
     [
         (FindReplaceTextId.SpecialParagraphMark, "^p", true, true),
         (FindReplaceTextId.SpecialTabCharacter, "^t", true, true),
+        (FindReplaceTextId.SpecialCommentMark, "^a", true, false),
         (FindReplaceTextId.SpecialAnyCharacter, "^?", true, false),
         (FindReplaceTextId.SpecialAnyDigit, "^#", true, false),
         (FindReplaceTextId.SpecialAnyLetter, "^$", true, false),
         (FindReplaceTextId.SpecialCaretCharacter, "^^", true, true),
+        (FindReplaceTextId.SpecialColumnBreak, "^n", true, true),
         (FindReplaceTextId.SpecialEmDash, "^+", true, true),
         (FindReplaceTextId.SpecialEnDash, "^=", true, true),
+        (FindReplaceTextId.SpecialEndnoteMark, "^e", true, false),
+        (FindReplaceTextId.SpecialField, "^d", true, false),
+        (FindReplaceTextId.SpecialFootnoteMark, "^f", true, false),
+        (FindReplaceTextId.SpecialGraphic, "^g", true, false),
+        (FindReplaceTextId.SpecialClipboardContents, "^c", false, true),
         (FindReplaceTextId.SpecialFindWhatText, "^&", false, true),
         (FindReplaceTextId.SpecialManualLineBreak, "^l", true, true),
-        (FindReplaceTextId.SpecialManualPageBreak, "^m", true, false),
+        (FindReplaceTextId.SpecialManualPageBreak, "^m", true, true),
         (FindReplaceTextId.SpecialNonbreakingHyphen, "^~", true, true),
         (FindReplaceTextId.SpecialNonbreakingSpace, "^s", true, true),
         (FindReplaceTextId.SpecialOptionalHyphen, "^-", true, true),
+        (FindReplaceTextId.SpecialSectionBreak, "^b", true, false),
         (FindReplaceTextId.SpecialWhiteSpace, "^w", true, false),
     ];
 
@@ -388,22 +459,56 @@ public static class FindReplaceDialogPlanner
     /// <summary>
     /// Wildcards disable every option except Match case, exactly as Word greys them out: a wildcard
     /// pattern expresses word boundaries itself (&lt; and &gt;) and matches punctuation literally.
+    /// Sounds like and Find all word forms are mutually exclusive with wildcards and with each other,
+    /// and (they compare whole words, case-insensitively) disable every other option.
     /// </summary>
-    public static bool IsOptionEnabled(FindReplaceOptionKind kind, FindReplaceSearchOptions options) =>
-        kind is FindReplaceOptionKind.MatchCase or FindReplaceOptionKind.UseWildcards
-        || !options.UseWildcards;
+    public static bool IsOptionEnabled(FindReplaceOptionKind kind, FindReplaceSearchOptions options)
+    {
+        var wordSearch = options.SoundsLike || options.FindAllWordForms;
+        return kind switch
+        {
+            FindReplaceOptionKind.MatchCase => !wordSearch,
+            FindReplaceOptionKind.UseWildcards => !wordSearch,
+            FindReplaceOptionKind.SoundsLike => !options.UseWildcards && !options.FindAllWordForms,
+            FindReplaceOptionKind.FindAllWordForms => !options.UseWildcards && !options.SoundsLike,
+            _ => !options.UseWildcards && !wordSearch,
+        };
+    }
 
-    public static FindReplaceSearchOptions NormalizeOptions(FindReplaceSearchOptions options) =>
-        options.UseWildcards
-            ? options with
+    public static FindReplaceSearchOptions NormalizeOptions(FindReplaceSearchOptions options)
+    {
+        // Conflicts resolve in the order the controls grey each other out: wildcards win, then
+        // Sounds like over Find all word forms.
+        if (options.UseWildcards)
+        {
+            return options with
             {
                 WholeWord = false,
                 MatchPrefix = false,
                 MatchSuffix = false,
                 IgnorePunctuation = false,
                 IgnoreWhiteSpace = false,
-            }
-            : options;
+                SoundsLike = false,
+                FindAllWordForms = false,
+            };
+        }
+
+        if (options.SoundsLike || options.FindAllWordForms)
+        {
+            return options with
+            {
+                MatchCase = false,
+                WholeWord = false,
+                MatchPrefix = false,
+                MatchSuffix = false,
+                IgnorePunctuation = false,
+                IgnoreWhiteSpace = false,
+                FindAllWordForms = !options.SoundsLike && options.FindAllWordForms,
+            };
+        }
+
+        return options;
+    }
 
     public static IReadOnlyList<FindReplaceGoToTarget> BuildGoToTargets(TextDocument document)
     {
@@ -463,7 +568,9 @@ public static class FindReplaceDialogPlanner
             && !effective.MatchPrefix
             && !effective.MatchSuffix
             && !effective.IgnorePunctuation
-            && !effective.IgnoreWhiteSpace;
+            && !effective.IgnoreWhiteSpace
+            && !effective.SoundsLike
+            && !effective.FindAllWordForms;
     }
 
     public static bool TryCreateSearchRequest(
@@ -607,7 +714,7 @@ public static class FindReplaceDialogPlanner
             ? new FindReplaceReplacementPlan(ReplacesText: false, foundText ?? string.Empty, format)
             : new FindReplaceReplacementPlan(
                 ReplacesText: true,
-                FindSpecialCodes.ExpandReplacement(request.Replacement, foundText),
+                FindSpecialCodes.ExpandReplacement(request.Replacement, foundText, request.ClipboardText),
                 format);
     }
 
@@ -704,6 +811,46 @@ public static class FindReplaceDialogPlanner
         return TextSearch.FindAll(text, term, NormalizeOptions(options).ToTextSearchOptions());
     }
 
+    /// <summary>
+    /// A body paragraph's matches as spans over its PlainText. A paragraph that holds an object mark
+    /// (a note or comment reference, an inline graphic, a field under <c>^d</c>) is searched in the
+    /// projected haystack Replace All uses, so Find Next agrees with it; any other is searched as text.
+    /// </summary>
+    private static IEnumerable<FindSpan> ParagraphMatches(
+        TextDocument document,
+        Paragraph paragraph,
+        string? term,
+        FindReplaceSearchOptions options)
+    {
+        if (string.IsNullOrEmpty(term))
+            return [];
+
+        var normalized = NormalizeOptions(options);
+        var criteria = new FindCriteria(term, normalized.ToTextSearchOptions(), null);
+        return FindReplaceBodyPlanner.HasObjectMarks(paragraph, criteria)
+            ? ObjectParagraphSpans(document, paragraph, criteria)
+            : EnumerateMatches(paragraph.PlainText, term, options).Select(match => (FindSpan)match);
+    }
+
+    /// <summary>
+    /// A paragraph that holds object marks, searched in the projected haystack Replace All uses: its
+    /// matches as PlainText spans, plus the matches that cover only text-less objects (a graphic, a
+    /// comment mark) as zero-length spans addressed by run index.
+    /// </summary>
+    private static List<FindSpan> ObjectParagraphSpans(TextDocument document, Paragraph paragraph, FindCriteria criteria)
+    {
+        var spans = new List<FindSpan>();
+        foreach (var match in FindReplaceBodyPlanner.MatchParagraph(document, paragraph, criteria, out _))
+        {
+            if (match.PlainLength > 0)
+                spans.Add(new FindSpan(match.PlainStart, match.PlainLength));
+            else if (match.FirstMarkRunIndex >= 0)
+                spans.Add(new FindSpan(match.PlainStart, 0, match.FirstMarkRunIndex, match.LastMarkRunIndex));
+        }
+
+        return spans;
+    }
+
     public static bool MatchesExactly(
         string? text,
         string? term,
@@ -719,6 +866,16 @@ public static class FindReplaceDialogPlanner
     /// the caret is currently positioned in one -- pass <paramref name="fromTableCell"/> (row, column,
     /// paragraph-in-cell index, and text offset within that paragraph) so the walk continues from that
     /// exact cell position instead of restarting the owning table from its first cell every call.
+    /// <paramref name="resumeAfterMarkRun"/> says the caret sits on a text-less object (see
+    /// <see cref="FindReplaceMatch.IsMarkOnly"/>) whose last run index is that: the matches that cover only
+    /// objects at the starting offset, up to and including that run, have been visited already and are not
+    /// reported again (several objects can sit at one offset, so the offset alone cannot say which).
+    /// The walk is the one the WPF host makes: the rest of the body from the caret, then the default
+    /// header/footer, then the body again from its top. When the caret is itself in the default
+    /// header/footer, pass its position as <paramref name="resumeHeaderFooterFrom"/> (the offset is where
+    /// the search resumes, <paramref name="resumeAfterMarkRun"/> then names a text-less object there): the
+    /// walk continues through the header and footer, then the body from its top, then the header/footer
+    /// from its top, so repeated calls step through every match.
     /// </summary>
     public static FindReplaceMatch? FindNextMatch(
         TextDocument document,
@@ -727,86 +884,411 @@ public static class FindReplaceDialogPlanner
         int fromBlock,
         int fromOffset,
         (int Row, int Col, int ParagraphIndex, int Offset)? fromTableCell = null,
-        (bool IsFooter, int ParagraphIndex, int Offset)? resumeHeaderFooterFrom = null)
+        (bool IsFooter, int ParagraphIndex, int Offset)? resumeHeaderFooterFrom = null,
+        int resumeAfterMarkRun = -1,
+        FindReplaceWalkStage stage = FindReplaceWalkStage.Full)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (string.IsNullOrEmpty(term) || document.Blocks.Count == 0)
+        if (string.IsNullOrEmpty(term))
             return null;
 
-        var startBlock = Math.Clamp(fromBlock, 0, document.Blocks.Count - 1);
-        for (var step = 0; step < document.Blocks.Count; step++)
+        return FindNextMatchCore(
+            document,
+            paragraph => ParagraphMatches(document, paragraph, term, options),
+            FindReplaceBodyPlanner.FindParagraphSpanningMatches(
+                document, new FindReplaceSearchRequest(term, NormalizeOptions(options))),
+            fromBlock,
+            fromOffset,
+            fromTableCell,
+            resumeHeaderFooterFrom,
+            resumeAfterMarkRun,
+            stage);
+    }
+
+    /// <summary>
+    /// The term-and-options <c>FindNextMatch</c> overload for a full request: honors the request's find formatting (Word's Find what formatting, including a
+    /// formatting-only search with an empty term). A request without formatting walks exactly as the
+    /// term-and-options overload does.
+    /// </summary>
+    public static FindReplaceMatch? FindNextMatch(
+        TextDocument document,
+        FindReplaceSearchRequest request,
+        int fromBlock,
+        int fromOffset,
+        (int Row, int Col, int ParagraphIndex, int Offset)? fromTableCell = null,
+        (bool IsFooter, int ParagraphIndex, int Offset)? resumeHeaderFooterFrom = null,
+        int resumeAfterMarkRun = -1,
+        FindReplaceWalkStage stage = FindReplaceWalkStage.Full)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Format is null)
         {
-            var blockIndex = (startBlock + step) % document.Blocks.Count;
+            return FindNextMatch(
+                document, request.Term, request.Options, fromBlock, fromOffset, fromTableCell,
+                resumeHeaderFooterFrom, resumeAfterMarkRun, stage);
+        }
+
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty)
+            return null;
+
+        return FindNextMatchCore(
+            document,
+            paragraph => FormattedTextSearch.FindAll(document, paragraph, criteria).Select(match => (FindSpan)match),
+            FindReplaceBodyPlanner.FindParagraphSpanningMatches(
+                document, request with { Options = NormalizeOptions(request.Options) }),
+            fromBlock,
+            fromOffset,
+            fromTableCell,
+            resumeHeaderFooterFrom,
+            resumeAfterMarkRun,
+            stage);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="location"/> (a paragraph, table-cell or header/footer span such as the
+    /// current selection) is exactly one match of <paramref name="request"/>, formatting included. This is
+    /// what Replace asks before replacing the selection instead of searching on.
+    /// </summary>
+    public static bool IsMatchAt(TextDocument document, FindReplaceSearchRequest request, FindReplaceMatch location)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var criteria = request.ToCriteria();
+        if (location.IsSpanning)
+        {
+            // A selection that runs across paragraph marks is a match only when the flow's own
+            // projection finds exactly that span (the same matches Replace All would visit).
+            return !criteria.IsEmpty
+                && FindReplaceBodyPlanner
+                    .FindParagraphSpanningMatches(document, request with { Options = NormalizeOptions(request.Options) })
+                    .Any(match =>
+                        match.Block == location.Block
+                        && match.Start == location.Start
+                        && match.TableRow == location.TableRow
+                        && match.TableCol == location.TableCol
+                        && match.TableParagraphIndex == location.TableParagraphIndex
+                        && match.EndBlock == location.EndBlock
+                        && match.EndParagraphIndex == location.EndParagraphIndex
+                        && match.EndOffset == location.EndOffset);
+        }
+
+        if (criteria.IsEmpty
+            || (location.Length <= 0 && !location.IsMarkOnly)
+            || ResolveParagraph(document, location) is not { } paragraph)
+        {
+            return false;
+        }
+
+        var matches = request.Format is null
+            ? ParagraphMatches(document, paragraph, request.Term, request.Options)
+            : FormattedTextSearch.FindAll(document, paragraph, criteria).Select(match => (FindSpan)match);
+        return matches.Any(match =>
+            match.Start == location.Start
+            && match.Length == location.Length
+            && (!location.IsMarkOnly || match.MarkRun == location.MarkRunIndex));
+    }
+
+    internal static Paragraph? ResolveParagraph(TextDocument document, FindReplaceMatch location)
+    {
+        if (location.IsInHeaderFooter)
+        {
+            var slot = location.HeaderFooterIsFooter == true ? document.Footer : document.Header;
+            return slot is not null
+                && location.HeaderFooterParagraphIndex is { } index
+                && index >= 0
+                && index < slot.Paragraphs.Count
+                    ? slot.Paragraphs[index]
+                    : null;
+        }
+
+        if (location.Block < 0 || location.Block >= document.Blocks.Count)
+            return null;
+
+        if (location.IsInTableCell)
+        {
+            if (document.Blocks[location.Block] is not Table table
+                || location.TableRow is not { } row
+                || row < 0
+                || row >= table.Rows.Count
+                || TableGridProjection.At(table.Rows[row], location.TableCol!.Value) is not { } projected
+                || location.TableParagraphIndex is not { } paragraphIndex
+                || paragraphIndex < 0
+                || paragraphIndex >= projected.Cell.Paragraphs.Count)
+            {
+                return null;
+            }
+
+            return projected.Cell.Paragraphs[paragraphIndex];
+        }
+
+        return document.Blocks[location.Block] as Paragraph;
+    }
+
+    /// <summary>
+    /// The first body-paragraph match starting at an accepted offset: the paragraph's own matches and any
+    /// match that starts in it and runs on across paragraph marks (see <see cref="FindReplaceMatch.IsSpanning"/>).
+    /// When both start at the same offset the longer, spanning one wins.
+    /// </summary>
+    private static FindReplaceMatch? FirstBodyMatch(
+        int blockIndex,
+        Paragraph paragraph,
+        Func<Paragraph, IEnumerable<FindSpan>> matchesIn,
+        IReadOnlyList<FindReplaceMatch> spanning,
+        Func<FindSpan, bool> accepts)
+    {
+        FindReplaceMatch? best = null;
+        foreach (var found in matchesIn(paragraph))
+        {
+            if ((found.Length > 0 || found.IsMarkOnly) && accepts(found))
+            {
+                best = found.IsMarkOnly
+                    ? new FindReplaceMatch(blockIndex, found.Start, 0, MarkRunIndex: found.MarkRun, MarkEndRunIndex: found.MarkEndRun)
+                    : new FindReplaceMatch(blockIndex, found.Start, found.Length);
+                break;
+            }
+        }
+
+        foreach (var span in spanning)
+        {
+            if (span.IsInTableCell || span.Block != blockIndex || !accepts(new FindSpan(span.Start, span.Length)))
+                continue;
+
+            if (best is not { } current || span.Start <= current.Start)
+                best = span;
+            break;
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Whether a span lies at or after the position (<paramref name="startAt"/>, with the objects up to run
+    /// <paramref name="visitedThroughMarkRun"/> already visited): a match that covers only objects at
+    /// exactly that offset counts as after it only when its run is past the visited ones.
+    /// </summary>
+    private static bool IsAtOrAfter(FindSpan span, int startAt, int visitedThroughMarkRun) =>
+        span.Start > startAt
+        || (span.Start == startAt && !(span.IsMarkOnly && span.MarkRun <= visitedThroughMarkRun));
+
+    private static FindReplaceMatch? FindNextMatchCore(
+        TextDocument document,
+        Func<Paragraph, IEnumerable<FindSpan>> matchesIn,
+        IReadOnlyList<FindReplaceMatch> spanning,
+        int fromBlock,
+        int fromOffset,
+        (int Row, int Col, int ParagraphIndex, int Offset)? fromTableCell,
+        (bool IsFooter, int ParagraphIndex, int Offset)? resumeHeaderFooterFrom,
+        int resumeAfterMarkRun,
+        FindReplaceWalkStage stage = FindReplaceWalkStage.Full)
+    {
+        // A host that walks more than the body and the header/footer (the matches in nested tables sit
+        // between the two) composes the walk itself, one stage at a time.
+        if (stage != FindReplaceWalkStage.Full)
+        {
+            return stage switch
+            {
+                FindReplaceWalkStage.Body => document.Blocks.Count == 0
+                    ? null
+                    : FindNextBodyMatchCore(
+                        document,
+                        matchesIn,
+                        spanning,
+                        Math.Clamp(fromBlock, 0, document.Blocks.Count - 1),
+                        fromOffset,
+                        fromTableCell,
+                        resumeAfterMarkRun),
+                FindReplaceWalkStage.HeaderFooter => FindInDefaultHeaderFooter(
+                    document, matchesIn, resumeHeaderFooterFrom, resumeAfterMarkRun),
+                _ => document.Blocks.Count == 0
+                    ? null
+                    : FindWrappedBodyMatchCore(
+                        document,
+                        matchesIn,
+                        spanning,
+                        Math.Clamp(fromBlock, 0, document.Blocks.Count - 1),
+                        fromOffset,
+                        fromTableCell,
+                        resumeAfterMarkRun),
+            };
+        }
+
+        // The caret is in the default header/footer: continue there from it (header, then footer), then
+        // the body from its top, then the header/footer from its top -- the order the WPF host walks its
+        // stories, wrapping back to the first match.
+        if (resumeHeaderFooterFrom is not null)
+        {
+            return FindInDefaultHeaderFooter(document, matchesIn, resumeHeaderFooterFrom, resumeAfterMarkRun)
+                ?? FindNextBodyMatchCore(document, matchesIn, spanning, 0, 0, null, -1)
+                ?? FindInDefaultHeaderFooter(document, matchesIn);
+        }
+
+        if (document.Blocks.Count == 0)
+            return FindInDefaultHeaderFooter(document, matchesIn);
+
+        // The caret is in the body: the rest of the body from it, then the header/footer, then the body
+        // again from its top up to the caret (the wrap).
+        var startBlock = Math.Clamp(fromBlock, 0, document.Blocks.Count - 1);
+        for (var blockIndex = startBlock; blockIndex < document.Blocks.Count; blockIndex++)
+        {
+            var step = blockIndex - startBlock;
             var block = document.Blocks[blockIndex];
 
             if (block is Paragraph paragraph)
             {
                 var startAt = step == 0 ? Math.Clamp(fromOffset, 0, paragraph.PlainText.Length) : 0;
-                var match = EnumerateMatches(paragraph.PlainText, term, options)
-                    .FirstOrDefault(item => item.Start >= startAt);
-                if (match.Length > 0)
-                    return new FindReplaceMatch(blockIndex, match.Start, match.Length);
+                var visited = step == 0 ? resumeAfterMarkRun : -1;
+                if (FirstBodyMatch(
+                        blockIndex, paragraph, matchesIn, spanning, span => IsAtOrAfter(span, startAt, visited)) is { } hit)
+                {
+                    return hit;
+                }
+
                 continue;
             }
 
             if (block is Table table)
             {
                 var startCell = step == 0 ? fromTableCell : null;
-                var tableMatch = EnumerateTableMatches(table, term, options)
-                    .FirstOrDefault(item => IsTableMatchAtOrAfter(item, startCell));
-                if (tableMatch.Length > 0)
-                    return new FindReplaceMatch(
-                        blockIndex, tableMatch.Start, tableMatch.Length,
-                        tableMatch.Row, tableMatch.Col, tableMatch.ParagraphIndex);
+                var visited = step == 0 ? resumeAfterMarkRun : -1;
+                if (EnumerateTableMatches(table, blockIndex, matchesIn, spanning)
+                        .Cast<TableTextMatch?>()
+                        .FirstOrDefault(item => IsTableMatchAtOrAfter(item!.Value, startCell, visited)) is { } tableMatch)
+                {
+                    return tableMatch.ToMatch(blockIndex);
+                }
+            }
+        }
+
+        // See freew-find-replace F1: Find Next used to only ever walk document.Blocks, so a term that
+        // existed only in a header/footer was reported "not found". The default header/footer is now the
+        // next story after the body, before the search wraps back to the top of the body.
+        if (FindInDefaultHeaderFooter(document, matchesIn) is { } story)
+            return story;
+
+        return FindWrappedBodyMatchCore(
+            document, matchesIn, spanning, startBlock, fromOffset, fromTableCell, resumeAfterMarkRun);
+    }
+
+    /// <summary>
+    /// The wrap of the body walk: the matches from the top of the body up to where the walk started
+    /// (<paramref name="startBlock"/>, <paramref name="fromOffset"/>, <paramref name="fromTableCell"/>),
+    /// including those in the starting block that precede the starting offset.
+    /// </summary>
+    private static FindReplaceMatch? FindWrappedBodyMatchCore(
+        TextDocument document,
+        Func<Paragraph, IEnumerable<FindSpan>> matchesIn,
+        IReadOnlyList<FindReplaceMatch> spanning,
+        int startBlock,
+        int fromOffset,
+        (int Row, int Col, int ParagraphIndex, int Offset)? fromTableCell,
+        int resumeAfterMarkRun)
+    {
+        for (var blockIndex = 0; blockIndex < startBlock; blockIndex++)
+        {
+            var block = document.Blocks[blockIndex];
+            if (block is Paragraph paragraph)
+            {
+                if (FirstBodyMatch(blockIndex, paragraph, matchesIn, spanning, _ => true) is { } hit)
+                    return hit;
+            }
+            else if (block is Table table
+                && EnumerateTableMatches(table, blockIndex, matchesIn, spanning)
+                    .Cast<TableTextMatch?>()
+                    .FirstOrDefault() is { } tableMatch)
+            {
+                return tableMatch.ToMatch(blockIndex);
             }
         }
 
         if (startBlock >= 0 && document.Blocks[startBlock] is Paragraph startParagraph)
         {
             var startAt = Math.Clamp(fromOffset, 0, startParagraph.PlainText.Length);
-            var match = EnumerateMatches(startParagraph.PlainText, term, options)
-                .FirstOrDefault(item => item.Start < startAt);
-            if (match.Length > 0)
-                return new FindReplaceMatch(startBlock, match.Start, match.Length);
+            if (FirstBodyMatch(
+                    startBlock,
+                    startParagraph,
+                    matchesIn,
+                    spanning,
+                    span => !IsAtOrAfter(span, startAt, resumeAfterMarkRun)) is { } wrapped)
+            {
+                return wrapped;
+            }
         }
         else if (startBlock >= 0 && document.Blocks[startBlock] is Table startTable && fromTableCell is not null)
         {
-            var wrapMatch = EnumerateTableMatches(startTable, term, options)
-                .FirstOrDefault(item => IsTableMatchBefore(item, fromTableCell.Value));
-            if (wrapMatch.Length > 0)
-                return new FindReplaceMatch(
-                    startBlock, wrapMatch.Start, wrapMatch.Length,
-                    wrapMatch.Row, wrapMatch.Col, wrapMatch.ParagraphIndex);
+            if (EnumerateTableMatches(startTable, startBlock, matchesIn, spanning)
+                    .Cast<TableTextMatch?>()
+                    .FirstOrDefault(item => !IsTableMatchAtOrAfter(item!.Value, fromTableCell, resumeAfterMarkRun)) is { } wrapMatch)
+            {
+                return wrapMatch.ToMatch(startBlock);
+            }
         }
 
-        // The whole body (and, when applicable, the table it wrapped through) has now been searched with
-        // no hit. Fall back to the document's default header/footer -- see freew-find-replace F1: Find
-        // Next used to only ever walk document.Blocks, so a term that existed only in a header/footer was
-        // reported "not found" even though CountMatches/DocumentContains (fixed for headers/footers by an
-        // earlier round, see the TextDocumentStoryTraversal.HeadersFooters walk in CountMatches below) had
-        // already proven it was there. See FindInDefaultHeaderFooter's remarks for this fallback's scope.
-        return FindInDefaultHeaderFooter(document, term, options, resumeHeaderFooterFrom);
+        return null;
     }
 
     /// <summary>
-    /// Best-effort Find Next fallback into the document's default header/footer
+    /// The first body match at or after a position, then (wrapping) any before it, for the walk that
+    /// restarts the body from its top after the header/footer. <paramref name="fromBlock"/> is clamped.
+    /// </summary>
+    private static FindReplaceMatch? FindNextBodyMatchCore(
+        TextDocument document,
+        Func<Paragraph, IEnumerable<FindSpan>> matchesIn,
+        IReadOnlyList<FindReplaceMatch> spanning,
+        int fromBlock,
+        int fromOffset,
+        (int Row, int Col, int ParagraphIndex, int Offset)? fromTableCell,
+        int resumeAfterMarkRun)
+    {
+        for (var blockIndex = Math.Clamp(fromBlock, 0, Math.Max(0, document.Blocks.Count - 1));
+             blockIndex < document.Blocks.Count;
+             blockIndex++)
+        {
+            var step = blockIndex - fromBlock;
+            var block = document.Blocks[blockIndex];
+            if (block is Paragraph paragraph)
+            {
+                var startAt = step == 0 ? Math.Clamp(fromOffset, 0, paragraph.PlainText.Length) : 0;
+                var visited = step == 0 ? resumeAfterMarkRun : -1;
+                if (FirstBodyMatch(
+                        blockIndex, paragraph, matchesIn, spanning, span => IsAtOrAfter(span, startAt, visited)) is { } hit)
+                {
+                    return hit;
+                }
+            }
+            else if (block is Table table
+                && EnumerateTableMatches(table, blockIndex, matchesIn, spanning)
+                    .Cast<TableTextMatch?>()
+                    .FirstOrDefault(item => IsTableMatchAtOrAfter(
+                        item!.Value, step == 0 ? fromTableCell : null, step == 0 ? resumeAfterMarkRun : -1)) is { } tableMatch)
+            {
+                return tableMatch.ToMatch(blockIndex);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Find Next into the document's default header/footer
     /// (<see cref="TextDocument.Header"/>/<see cref="TextDocument.Footer"/>, i.e. the final section's
-    /// default slot) once the whole body has been searched with no hit. This is deliberately the ONLY
-    /// header/footer slot covered: it is the only one
+    /// default slot), the story after the body. This is deliberately the ONLY header/footer slot covered:
+    /// it is the only one
     /// <c>FreeW.App.Avalonia.Editing.DocumentView.PlaceCaretInHeaderFooter</c> -- the sole production
     /// consumer of a <see cref="FindReplaceMatch.IsInHeaderFooter"/> hit -- can place a caret in today.
     /// EvenHeader/EvenFooter/FirstHeader/FirstFooter, other sections' headers/footers, footnotes, endnotes,
     /// and text-box content remain outside Find Next's reach (see freew-find-replace F1 remarks) until
-    /// those shells grow a way to select text there too. Always returns the FIRST remaining match, header
-    /// before footer -- there is no "resume from a header/footer position" concept, so repeated Find Next
-    /// clicks re-land on the same hit until it is replaced or the caret leaves some other way (matching
-    /// how Replace All -- which just keeps calling Find Next until a call returns null -- still terminates:
-    /// each replacement removes that occurrence, so the next call finds the next one or nothing).
+    /// those shells grow a way to select text there too. Without a resume point it returns the FIRST
+    /// match, header before footer; with one (the caret is already in the slot) it returns the next match
+    /// after that position, the objects up to <c>visitedThroughMarkRun</c> at that offset counting as
+    /// visited, so repeated Find Next steps through every match in the slot.
     /// </summary>
     /// <summary>
     /// Header/footer-only Find Next, for callers that have already exhausted the body story.
-    /// <see cref="FindNextMatch"/> reaches the header/footer only when the body yields NO match
-    /// at all, because the body walk wraps and reports its own first match again. Replace All has
+    /// <see cref="FindNextMatch"/> walks body, then header/footer, then the body again, so it would
+    /// report a body match once the header/footer is done. Replace All has
     /// to be able to say "the body is finished, continue into the header and footer" explicitly --
     /// without this, a document whose body contained the search term had its header and footer
     /// occurrences silently skipped, and the count reported to the user was short by that many.
@@ -820,14 +1302,18 @@ public static class FindReplaceDialogPlanner
         ArgumentNullException.ThrowIfNull(document);
         if (string.IsNullOrEmpty(term))
             return null;
-        return FindInDefaultHeaderFooter(document, term, NormalizeOptions(options), resumeFrom);
+        var normalized = NormalizeOptions(options);
+        return FindInDefaultHeaderFooter(
+            document,
+            paragraph => EnumerateMatches(paragraph.PlainText, term, normalized).Select(match => (FindSpan)match),
+            resumeFrom);
     }
 
     private static FindReplaceMatch? FindInDefaultHeaderFooter(
         TextDocument document,
-        string term,
-        FindReplaceSearchOptions options,
-        (bool IsFooter, int ParagraphIndex, int Offset)? resumeFrom = null)
+        Func<Paragraph, IEnumerable<FindSpan>> matchesIn,
+        (bool IsFooter, int ParagraphIndex, int Offset)? resumeFrom = null,
+        int visitedThroughMarkRun = -1)
     {
         // r177: when a resume point is supplied, the slot it names is searched from that offset
         // and the OTHER slot is still searched in full. Without this the header could never be
@@ -842,24 +1328,24 @@ public static class FindReplaceDialogPlanner
         if (resumeFrom is not { IsFooter: true })
         {
             var header = resumeFrom is { IsFooter: false } h
-                ? FindInHeaderFooterSlot(document.Header, false, term, options, h.ParagraphIndex, h.Offset)
-                : FindInHeaderFooterSlot(document.Header, false, term, options);
+                ? FindInHeaderFooterSlot(document.Header, false, matchesIn, h.ParagraphIndex, h.Offset, visitedThroughMarkRun)
+                : FindInHeaderFooterSlot(document.Header, false, matchesIn);
             if (header is not null)
                 return header;
         }
 
         return resumeFrom is { IsFooter: true } f
-            ? FindInHeaderFooterSlot(document.Footer, true, term, options, f.ParagraphIndex, f.Offset)
-            : FindInHeaderFooterSlot(document.Footer, true, term, options);
+            ? FindInHeaderFooterSlot(document.Footer, true, matchesIn, f.ParagraphIndex, f.Offset, visitedThroughMarkRun)
+            : FindInHeaderFooterSlot(document.Footer, true, matchesIn);
     }
 
     private static FindReplaceMatch? FindInHeaderFooterSlot(
         HeaderFooter? headerFooter,
         bool isFooter,
-        string term,
-        FindReplaceSearchOptions options,
+        Func<Paragraph, IEnumerable<FindSpan>> matchesIn,
         int fromParagraphIndex = 0,
-        int fromOffset = 0)
+        int fromOffset = 0,
+        int visitedThroughMarkRun = -1)
     {
         if (headerFooter is null)
             return null;
@@ -867,13 +1353,24 @@ public static class FindReplaceDialogPlanner
         for (var paraIdx = Math.Max(0, fromParagraphIndex); paraIdx < headerFooter.Paragraphs.Count; paraIdx++)
         {
             // Only the paragraph the resume point names starts partway in; every later paragraph
-            // in the slot is searched from its beginning, as it has not been visited yet.
-            var minOffset = paraIdx == fromParagraphIndex ? Math.Max(0, fromOffset) : 0;
-            var match = EnumerateMatches(headerFooter.Paragraphs[paraIdx].PlainText, term, options)
-                .FirstOrDefault(candidate => candidate.Start >= minOffset);
-            if (match.Length > 0)
-                return new FindReplaceMatch(-1, match.Start, match.Length,
-                    HeaderFooterIsFooter: isFooter, HeaderFooterParagraphIndex: paraIdx);
+            // in the slot is searched from its beginning, as it has not been visited yet. Within it the
+            // objects up to run visitedThroughMarkRun at exactly that offset have been visited too.
+            var startsHere = paraIdx == fromParagraphIndex;
+            var minOffset = startsHere ? Math.Max(0, fromOffset) : 0;
+            var visited = startsHere ? visitedThroughMarkRun : -1;
+            var match = matchesIn(headerFooter.Paragraphs[paraIdx])
+                .Cast<FindSpan?>()
+                .FirstOrDefault(candidate => IsAtOrAfter(candidate!.Value, minOffset, visited)
+                    && (candidate.Value.Length > 0 || candidate.Value.IsMarkOnly));
+            if (match is { } found)
+            {
+                return found.IsMarkOnly
+                    ? new FindReplaceMatch(-1, found.Start, 0,
+                        HeaderFooterIsFooter: isFooter, HeaderFooterParagraphIndex: paraIdx,
+                        MarkRunIndex: found.MarkRun, MarkEndRunIndex: found.MarkEndRun)
+                    : new FindReplaceMatch(-1, found.Start, found.Length,
+                        HeaderFooterIsFooter: isFooter, HeaderFooterParagraphIndex: paraIdx);
+            }
         }
         return null;
     }
@@ -918,10 +1415,26 @@ public static class FindReplaceDialogPlanner
     }
 
     private static int CountStoryMatches(TextDocument document, FindCriteria criteria) =>
-        DocumentStories.Enumerate(document)
-            .Sum(story => FormattedTextSearch.FindAll(document, story.Paragraph, criteria).Count);
+        FindReplaceStoryPlanner.CountMatches(document, criteria);
 
-    private readonly record struct TableTextMatch(int Row, int Col, int ParagraphIndex, int Start, int Length);
+    private readonly record struct TableTextMatch(
+        int Row,
+        int Col,
+        int ParagraphIndex,
+        int Start,
+        int Length,
+        int? EndParagraphIndex = null,
+        int? EndOffset = null,
+        int MarkRun = -1,
+        int MarkEndRun = -1)
+    {
+        public bool IsMarkOnly => Length == 0 && MarkRun >= 0;
+
+        public FindReplaceMatch ToMatch(int blockIndex) =>
+            IsMarkOnly
+                ? new(blockIndex, Start, 0, Row, Col, ParagraphIndex, MarkRunIndex: MarkRun, MarkEndRunIndex: MarkEndRun)
+                : new(blockIndex, Start, Length, Row, Col, ParagraphIndex, EndParagraphIndex: EndParagraphIndex, EndOffset: EndOffset);
+    }
 
     /// <summary>
     /// Walks a table's cells in row-major, then-column order (matching how a reader/Find Next would
@@ -933,8 +1446,9 @@ public static class FindReplaceDialogPlanner
     /// </summary>
     private static IEnumerable<TableTextMatch> EnumerateTableMatches(
         Table table,
-        string term,
-        FindReplaceSearchOptions options)
+        int blockIndex,
+        Func<Paragraph, IEnumerable<FindSpan>> matchesIn,
+        IReadOnlyList<FindReplaceMatch> spanning)
     {
         for (var row = 0; row < table.Rows.Count; row++)
         {
@@ -953,8 +1467,30 @@ public static class FindReplaceDialogPlanner
                 var paragraphs = projected.Cell.Paragraphs;
                 for (var paraIdx = 0; paraIdx < paragraphs.Count; paraIdx++)
                 {
-                    foreach (var (start, length) in EnumerateMatches(paragraphs[paraIdx].PlainText, term, options))
-                        yield return new TableTextMatch(row, projected.StartColumn, paraIdx, start, length);
+                    var inParagraph = matchesIn(paragraphs[paraIdx])
+                        .Where(match => match.Length > 0 || match.IsMarkOnly)
+                        .Select(match => new TableTextMatch(
+                            row,
+                            projected.StartColumn,
+                            paraIdx,
+                            match.Start,
+                            match.Length,
+                            MarkRun: match.MarkRun,
+                            MarkEndRun: match.MarkEndRun));
+                    var startColumn = projected.StartColumn;
+                    var index = paraIdx;
+                    var running = spanning
+                        .Where(span => span.IsInTableCell
+                            && span.Block == blockIndex
+                            && span.TableRow == row
+                            && span.TableCol == startColumn
+                            && span.TableParagraphIndex == index)
+                        .Select(span => new TableTextMatch(
+                            row, startColumn, index, span.Start, span.Length, span.EndParagraphIndex, span.EndOffset));
+
+                    // A match that runs on across paragraph marks sits among the paragraph's own by start.
+                    foreach (var match in inParagraph.Concat(running).OrderBy(match => match.Start))
+                        yield return match;
                 }
             }
         }
@@ -962,24 +1498,15 @@ public static class FindReplaceDialogPlanner
 
     private static bool IsTableMatchAtOrAfter(
         TableTextMatch match,
-        (int Row, int Col, int ParagraphIndex, int Offset)? from)
+        (int Row, int Col, int ParagraphIndex, int Offset)? from,
+        int visitedThroughMarkRun)
     {
         if (from is not { } f)
             return true;
         if (match.Row != f.Row) return match.Row > f.Row;
         if (match.Col != f.Col) return match.Col > f.Col;
         if (match.ParagraphIndex != f.ParagraphIndex) return match.ParagraphIndex > f.ParagraphIndex;
-        return match.Start >= f.Offset;
-    }
-
-    private static bool IsTableMatchBefore(
-        TableTextMatch match,
-        (int Row, int Col, int ParagraphIndex, int Offset) from)
-    {
-        if (match.Row != from.Row) return match.Row < from.Row;
-        if (match.Col != from.Col) return match.Col < from.Col;
-        if (match.ParagraphIndex != from.ParagraphIndex) return match.ParagraphIndex < from.ParagraphIndex;
-        return match.Start < from.Offset;
+        return IsAtOrAfter(new FindSpan(match.Start, match.Length, match.MarkRun, match.MarkEndRun), f.Offset, visitedThroughMarkRun);
     }
 
     private static bool TryValidateSearchTerm(

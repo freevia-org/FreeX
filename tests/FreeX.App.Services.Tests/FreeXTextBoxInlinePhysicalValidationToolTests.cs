@@ -16,8 +16,9 @@ public sealed class FreeXTextBoxInlinePhysicalValidationToolTests
             "tools", "LinuxInteractiveDocker", "validate-freex-textbox-inline-edit-physical.py");
 
         runner.Should().Contain("Run-LinuxInteractiveDocker.ps1");
-        runner.Should().Contain("Host = \"Validation\"");
+        runner.Should().Contain("Start-PhysicalValidationRunnerSession");
         runner.Should().Contain("FREEX_TEXTBOX_INLINE_PHYSICAL_RESULT=/work/freex-textbox-inline-physical.json");
+        runner.Should().Contain("\"-Host\", \"Validation\"");
         runner.Should().Contain("docker cp $probePath");
         runner.Should().Contain("docker cp $schemaPath \"${container}:/work/freex-textbox-inline-edit-physical.schema.json\"");
         runner.Should().Contain("docker cp $validatorPath \"${container}:/work/validate-freex-textbox-inline-edit-physical.py\"");
@@ -30,7 +31,9 @@ public sealed class FreeXTextBoxInlinePhysicalValidationToolTests
         runner.Should().Contain("/work/freex-textbox-inline-edit-physical/results.json");
         runner.Should().NotContain("python3 -c");
         runner.Should().NotContain("$schemaValidationCode");
-        runner.Should().Contain("$runnerPath -Action Stop -App FreeX -Host Validation -Port $Port");
+        runner.Should().Contain("Stop-PhysicalValidationRunnerSessionSafely -RunnerPath $runnerPath");
+        runner.Should().Contain("-App FreeX -Port $Port");
+        runner.Should().NotContain("-Action Stop");
         runner.Should().NotContain("build-server shutdown");
         interactiveRunner.Should().Contain(
             "Project = \"tools/FreeX.ParityCapture.Avalonia/FreeX.ParityCapture.Avalonia.csproj\"");

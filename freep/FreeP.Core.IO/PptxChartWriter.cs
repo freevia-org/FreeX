@@ -329,7 +329,7 @@ internal static class PptxChartWriter
                     new XAttribute("formatCode", "General"),
                     values.Select((value, index) =>
                         new XElement(cx + "pt", new XAttribute("idx", index),
-                            (value ?? 0).ToString("G", CultureInfo.InvariantCulture))))));
+                            DrawingMlChartCache.FormatNumber(value ?? 0))))));
 
         var series = new XElement(cx + "series",
             new XAttribute("layoutId", "waterfall"),
@@ -773,7 +773,7 @@ internal static class PptxChartWriter
             ReplaceChartExPoints(
                 seriesValues[index],
                 chart.Series[index].Values,
-                value => value?.ToString("G", CultureInfo.InvariantCulture));
+                value => value is double number ? DrawingMlChartCache.FormatNumber(number) : null);
 
             var valueElement = series[index].Element(cx + "tx")?.Element(cx + "txData")?.Element(cx + "v");
             if (valueElement is not null)
@@ -954,9 +954,9 @@ internal static class PptxChartWriter
         if (position.IsExtreme)
             value = new XElement(cx + "extremeValue");
         else if (position.Number is double number)
-            value = new XElement(cx + "number", new XAttribute("val", number.ToString("G", CultureInfo.InvariantCulture)));
+            value = new XElement(cx + "number", new XAttribute("val", DrawingMlChartCache.FormatNumber(number)));
         else if (position.Percent is double percent)
-            value = new XElement(cx + "percent", new XAttribute("val", percent.ToString("G", CultureInfo.InvariantCulture)));
+            value = new XElement(cx + "percent", new XAttribute("val", DrawingMlChartCache.FormatNumber(percent)));
         else
             return;
 
