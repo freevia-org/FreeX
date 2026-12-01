@@ -570,7 +570,9 @@ internal static partial class ViewportConditionalFormatEvaluator
                             cf.DataBarShowValue,
                             IsNegative: false,
                             AxisFraction: axisFraction,
-                            NegativeFillColor: cf.DataBarNegativeFillColor,
+                            NegativeFillColor: cf.DataBarNegativeFillSameAsPositive
+                                ? cf.DataBarColor
+                                : cf.DataBarNegativeFillColor,
                             AxisColor: cf.DataBarAxisColor,
                             BorderColor: cf.DataBarBorderColor));
                 }
@@ -590,13 +592,16 @@ internal static partial class ViewportConditionalFormatEvaluator
                         return null;
                     }
 
-                    // Excel's "automatic" negative data-bar fill (no explicit negativeFillColor set
-                    // on the rule) is a solid red, not the positive-bar color -- only an explicit
-                    // negativeFillColor overrides it.
-                    var negColor = cf.DataBarNegativeFillColor ?? ExcelAutomaticNegativeDataBarColor;
+                    // Excel's automatic negative data-bar fill is solid red. An explicit negative
+                    // color overrides it unless the user selected "Same as Positive Value".
+                    var negColor = cf.DataBarNegativeFillSameAsPositive
+                        ? cf.DataBarColor
+                        : cf.DataBarNegativeFillColor ?? ExcelAutomaticNegativeDataBarColor;
                     // For negative bars use the negative border color when available, otherwise fall
                     // back to the positive border color.
-                    var negBorderColor = cf.DataBarNegativeBorderColor ?? cf.DataBarBorderColor;
+                    var negBorderColor = cf.DataBarNegativeBorderSameAsPositive
+                        ? cf.DataBarBorderColor
+                        : cf.DataBarNegativeBorderColor ?? cf.DataBarBorderColor;
                     return MirrorDataBarIfRightToLeft(
                         isRightToLeftBar,
                         new ConditionalFormatDataBar(
@@ -608,7 +613,9 @@ internal static partial class ViewportConditionalFormatEvaluator
                             cf.DataBarShowValue,
                             IsNegative: true,
                             AxisFraction: axisFraction,
-                            NegativeFillColor: cf.DataBarNegativeFillColor,
+                            NegativeFillColor: cf.DataBarNegativeFillSameAsPositive
+                                ? cf.DataBarColor
+                                : cf.DataBarNegativeFillColor,
                             AxisColor: cf.DataBarAxisColor,
                             BorderColor: negBorderColor));
                 }

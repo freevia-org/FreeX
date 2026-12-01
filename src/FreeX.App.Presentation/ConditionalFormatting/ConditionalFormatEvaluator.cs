@@ -93,9 +93,11 @@ public static class ConditionalFormatEvaluator
             // ever reached when min < 0 <= max (see the outer condition), guaranteeing
             // max - min > 0 there.
             var axisFraction = axisAtMiddle ? 0.5d : (0 - min) / (max - min);
-            var negativeFill = rule.DataBarNegativeFillColor.HasValue
-                ? PresentationRgb.FromRgbColor(rule.DataBarNegativeFillColor.Value)
-                : PresentationRgb.FromRgbColor(ExcelAutomaticNegativeDataBarColor);
+            var negativeFill = rule.DataBarNegativeFillSameAsPositive
+                ? fill
+                : rule.DataBarNegativeFillColor.HasValue
+                    ? PresentationRgb.FromRgbColor(rule.DataBarNegativeFillColor.Value)
+                    : PresentationRgb.FromRgbColor(ExcelAutomaticNegativeDataBarColor);
 
             if (cellValue >= 0)
             {
@@ -119,7 +121,9 @@ public static class ConditionalFormatEvaluator
                 var length = (minLength + (maxLength - minLength) * t) * axisFraction;
                 if (length <= 0)
                     return null;
-                var negativeBorderColor = rule.DataBarNegativeBorderColor ?? rule.DataBarBorderColor;
+                var negativeBorderColor = rule.DataBarNegativeBorderSameAsPositive
+                    ? rule.DataBarBorderColor
+                    : rule.DataBarNegativeBorderColor ?? rule.DataBarBorderColor;
                 return new DataBarLayout(
                     axisFraction - length, axisFraction, axisFraction, IsNegative: true,
                     negativeFill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue,
