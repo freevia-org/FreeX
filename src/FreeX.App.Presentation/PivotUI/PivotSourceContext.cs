@@ -88,12 +88,52 @@ public static class PivotSourceContext
         ArgumentNullException.ThrowIfNull(fallbackSheet);
         ArgumentNullException.ThrowIfNull(pivotTable);
 
+        if (TryReadCachedItems(workbook, pivotTable, sourceFieldIndex) is { } cachedItems)
+            return cachedItems;
+
         var sourceSheet = workbook.GetSheet(pivotTable.SourceRange.Start.Sheet) ?? fallbackSheet;
         return PivotFieldItemsReader.ReadItems(
             sourceSheet,
             pivotTable,
             sourceFieldIndex,
             value => SpreadsheetDisplayFormatter.FormatCellValue(value).Trim());
+    }
+
+    private static IReadOnlyList<string>? TryReadCachedItems(
+        Workbook workbook,
+        PivotTableModel pivotTable,
+        int sourceFieldIndex)
+    {
+        if (sourceFieldIndex < 0)
+            return null;
+
+        var cache = workbook.PivotCaches.FirstOrDefault(candidate => candidate.CacheId == pivotTable.CacheId);
+        if (cache is null || sourceFieldIndex >= cache.Fields.Count)
+            return null;
+
+        var field = cache.Fields[sourceFieldIndex];
+        if (field.GroupItems is { Count: > 0 } groupItems)
+        {
+            return groupItems
+                .Where(static value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+
+        if (field.Grouping != PivotFieldGrouping.None || field.SharedItems is not { Count: > 0 } sharedItems)
+            return null;
+
+        var items = Enumerable.Range(0, sharedItems.Count)
+            .Select(index => PivotSharedItemCaptionResolver.Resolve(field, index))
+            .Where(static value => !string.IsNullOrWhiteSpace(value))
+            .ToList();
+        if (field.ContainsBlank && !items.Contains("(blank)", StringComparer.OrdinalIgnoreCase))
+            items.Add("(blank)");
+
+        return items
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(static value => value, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
     }
 
     private static bool RangeContains(GridRange range, CellAddress addr) =>
