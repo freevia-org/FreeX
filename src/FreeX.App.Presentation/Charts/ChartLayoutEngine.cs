@@ -1566,8 +1566,10 @@ public static class ChartLayoutEngine
         var showMinorGridlines = isXAxis ? chart.ShowXAxisMinorGridlines : chart.ShowYAxisMinorGridlines;
         var minorTickStyle = isXAxis ? chart.XAxisMinorTickStyle : chart.YAxisMinorTickStyle;
         var minorUnit = isXAxis ? chart.XAxisMinorUnit : chart.YAxisMinorUnit;
-        var minorTicks = (showMinorGridlines || minorTickStyle != ChartAxisTickStyle.None) && !scale.IsLogarithmic
-            ? BuildMinorTickValues(scale, minorUnit)
+        var minorTicks = (showMinorGridlines || minorTickStyle != ChartAxisTickStyle.None)
+            ? scale.IsLogarithmic
+                ? BuildLogMinorTickValues(scale)
+                : BuildMinorTickValues(scale, minorUnit)
             : null;
 
         return new AxisLayout
@@ -1604,6 +1606,68 @@ public static class ChartLayoutEngine
         }
 
         return ticks;
+    }
+
+    /// <summary>
+    /// Enumerates the conventional minor positions between powers on a logarithmic axis. For an
+    /// integer base, these are the intermediate multiples within each power interval (2..9 for
+    /// base 10); for a fractional base, use its geometric midpoint. Explicit linear minor units do
+    /// not define subdivisions on a logarithmic axis.
+    /// </summary>
+    private static List<AxisTick> BuildLogMinorTickValues(AxisScale scale)
+    {
+        var ticks = new List<AxisTick>();
+        var logBase = scale.LogBase;
+        if (!double.IsFinite(scale.Minimum) || !double.IsFinite(scale.Maximum) ||
+            !double.IsFinite(logBase) || scale.Minimum <= 0 || scale.Maximum <= scale.Minimum || logBase <= 1)
+        {
+            return ticks;
+        }
+
+        var logMinimum = Math.Log(scale.Minimum, logBase);
+        var logMaximum = Math.Log(scale.Maximum, logBase);
+        if (!double.IsFinite(logMinimum) || !double.IsFinite(logMaximum))
+            return ticks;
+        // Avoid returning a misleading partial set for bases so close to one that their powers
+        // exceed the practical exponent range supported by this bounded layout enumerator.
+        if (logMinimum < -1100 || logMaximum > 1024)
+            return ticks;
+
+        var integerBase = Math.Round(logBase);
+        var hasIntegerBase = integerBase >= 3 && integerBase <= 1000 && Math.Abs(logBase - integerBase) < 1e-10;
+        var subdivisionCount = hasIntegerBase ? (int)integerBase - 2 : 1;
+        const int maximumTicks = 4096;
+        var powerCount = Math.Max(1, Math.Ceiling(logMaximum) - Math.Floor(logMinimum));
+        var subdivisionStride = Math.Max(1, (int)Math.Ceiling((powerCount * subdivisionCount) / maximumTicks));
+        var firstPower = (int)Math.Floor(logMinimum);
+        var lastPower = (int)Math.Ceiling(logMaximum) - 1;
+
+        for (var exponent = firstPower; exponent <= lastPower && ticks.Count < maximumTicks; exponent++)
+        {
+            var power = Math.Pow(logBase, exponent);
+            if (!double.IsFinite(power) || power <= 0)
+                continue;
+
+            if (hasIntegerBase)
+            {
+                for (var multiple = 2; multiple < (int)integerBase && ticks.Count < maximumTicks; multiple += subdivisionStride)
+                    AddLogMinorTick(ticks, scale, power * multiple);
+            }
+            else
+            {
+                AddLogMinorTick(ticks, scale, Math.Pow(logBase, exponent + 0.5));
+            }
+        }
+
+        return ticks;
+    }
+
+    private static void AddLogMinorTick(List<AxisTick> ticks, AxisScale scale, double value)
+    {
+        if (!double.IsFinite(value) || value <= scale.Minimum || value >= scale.Maximum)
+            return;
+
+        ticks.Add(new AxisTick(value, scale.Transform(value), ""));
     }
 
     /// <summary>

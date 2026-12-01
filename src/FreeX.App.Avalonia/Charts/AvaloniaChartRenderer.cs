@@ -1593,11 +1593,9 @@ public sealed class AvaloniaChartRenderer
             }
         }
 
-        // R90-render-chart-axis-titles-5-1: minor tick marks. AxisLayout.MinorTicks is only populated
-        // when the chart requests minor gridlines for this axis (ChartLayoutEngine.BuildValueAxisLayout
-        // gates it on ShowXAxisMinorGridlines/ShowYAxisMinorGridlines) -- a genuine portable-layout gap
-        // for the case of minor tick marks requested WITHOUT minor gridlines, which this renderer alone
-        // cannot close. When minor-tick positions ARE available, honor the configured minor style here.
+        // R90-render-chart-axis-titles-5-1: minor tick marks. Shared layout supplies positions when
+        // either minor gridlines or minor ticks are requested, including logarithmic-axis subdivisions.
+        // Keep tick rendering independent of the minor-gridline visibility setting.
         if (axis.MinorTicks is { Count: > 0 } minorTicks)
         {
             foreach (var tick in minorTicks)
