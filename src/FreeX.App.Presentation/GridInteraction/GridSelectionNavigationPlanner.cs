@@ -27,6 +27,36 @@ public readonly record struct GridSelectionEditCommitMove(CellAddress Target, bo
 public static class GridSelectionNavigationPlanner
 {
     /// <summary>
+    /// Plans Excel's Ctrl+Alt+Right/Left move to the next/previous area of a noncontiguous
+    /// selection. The active cell moves to the first cell of the target area while the complete
+    /// selection remains intact; moving beyond either end is a no-op.
+    /// </summary>
+    public static GridSelectionCyclePlan? PlanMoveToAdjacentArea(
+        IReadOnlyList<GridRange>? selectedAreas,
+        CellAddress current,
+        bool forward)
+    {
+        if (selectedAreas is not { Count: > 1 })
+            return null;
+
+        var sourceAreaIndex = FindContainingAreaIndex(selectedAreas, current);
+        if (sourceAreaIndex < 0)
+            return null;
+
+        var targetAreaIndex = sourceAreaIndex + (forward ? 1 : -1);
+        if ((uint)targetAreaIndex >= (uint)selectedAreas.Count)
+            return null;
+
+        return new GridSelectionCyclePlan(
+            selectedAreas[targetAreaIndex].Start,
+            sourceAreaIndex,
+            targetAreaIndex,
+            WrappedWithinArea: false,
+            MovedToAnotherArea: true,
+            WrappedAcrossSelection: false);
+    }
+
+    /// <summary>
     /// R139-freex-cell-editing-edit-commit-collapses-range-selection: Enter/Tab (and their Shift
     /// variants) that commit an in-cell/formula-bar edit must CYCLE the active cell within a
     /// pre-existing multi-cell selection -- wrapping at the far end back to the start -- exactly

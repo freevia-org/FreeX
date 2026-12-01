@@ -1143,6 +1143,22 @@ public partial class MainWindow
         UpdateCommentPreview(addr);
     }
 
+    private void MoveToAdjacentSelectedArea(bool forward)
+    {
+        if (HasSelectedDrawingObject() || SheetGrid.ActiveCell is not { } activeCell)
+            return;
+
+        var plan = GridSelectionNavigationPlanner.PlanMoveToAdjacentArea(
+            SheetGrid.SelectedRanges,
+            activeCell,
+            forward);
+        if (plan is not { } move)
+            return;
+
+        MoveActiveCellWithinSelection(move.Target);
+        EnsureCellVisible(move.Target);
+    }
+
     private void CycleSelectionCorner()
     {
         if (SheetGrid.SelectedRange is not { } range)

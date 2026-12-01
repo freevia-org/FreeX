@@ -256,6 +256,12 @@ public sealed partial class MainWindow
             case KeyboardCommandShortcut.CreateTable:
                 await InsertTableFromSelectionAsync();
                 break;
+            case KeyboardCommandShortcut.MoveToNextSelectedArea:
+                MoveToAdjacentSelectedArea(forward: true);
+                break;
+            case KeyboardCommandShortcut.MoveToPreviousSelectedArea:
+                MoveToAdjacentSelectedArea(forward: false);
+                break;
             case KeyboardCommandShortcut.InsertCurrentDate:
                 InsertCurrentDateOrTime(insertTime: false);
                 break;

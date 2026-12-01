@@ -26782,6 +26782,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(range)));
     }
 
+    private void MoveToAdjacentSelectedArea(bool forward)
+    {
+        if (HasSelectedDrawingObject())
+            return;
+
+        var plan = GridSelectionNavigationPlanner.PlanMoveToAdjacentArea(
+            _session.SelectedRanges,
+            _session.ActiveCell,
+            forward);
+        if (plan is not { } move)
+            return;
+
+        _session.MoveActiveCellWithinSelection(move.Target);
+        RefreshShell(UiText.Get("MainLoc_Ready"));
+    }
+
     private void SelectAllCells()
     {
         if (_isOpening || _isSaving)

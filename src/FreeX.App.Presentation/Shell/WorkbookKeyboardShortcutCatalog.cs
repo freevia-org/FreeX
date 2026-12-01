@@ -56,6 +56,8 @@ public enum KeyboardCommandShortcut
     Cut,
     Paste,
     SelectCurrentRegionOrAll,
+    MoveToNextSelectedArea,
+    MoveToPreviousSelectedArea,
     Undo,
     Redo,
     CreateTable,
@@ -221,6 +223,8 @@ public static class WorkbookKeyboardShortcutCatalog
     [
         C(KeyboardCommandShortcut.CreateTable, WorkbookShortcutKey.T, FreeKeyModifiers.Control),
         C(KeyboardCommandShortcut.CreateTable, WorkbookShortcutKey.L, FreeKeyModifiers.Control),
+        C(KeyboardCommandShortcut.MoveToNextSelectedArea, WorkbookShortcutKey.Right, FreeKeyModifiers.Control | FreeKeyModifiers.Alt),
+        C(KeyboardCommandShortcut.MoveToPreviousSelectedArea, WorkbookShortcutKey.Left, FreeKeyModifiers.Control | FreeKeyModifiers.Alt),
         C(KeyboardCommandShortcut.InsertCurrentDate, WorkbookShortcutKey.OemSemicolon, FreeKeyModifiers.Control),
         C(KeyboardCommandShortcut.InsertCurrentTime, WorkbookShortcutKey.OemSemicolon, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
         C(KeyboardCommandShortcut.ToggleOutlineSymbols, WorkbookShortcutKey.D8, FreeKeyModifiers.Control),

@@ -18,6 +18,8 @@ public partial class MainWindow
         RegisterPortableKeyboardCommand(KeyboardCommandShortcut.Cut, WorkbookShortcutRoute.Cut);
         RegisterPortableKeyboardCommand(KeyboardCommandShortcut.Paste, WorkbookShortcutRoute.Paste);
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectCurrentRegionOrAll, (_, _) => SelectCurrentRegionOrAll());
+        _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.MoveToNextSelectedArea, (_, _) => MoveToAdjacentSelectedArea(forward: true));
+        _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.MoveToPreviousSelectedArea, (_, _) => MoveToAdjacentSelectedArea(forward: false));
         RegisterPortableKeyboardCommand(KeyboardCommandShortcut.Undo, WorkbookShortcutRoute.Undo);
         RegisterPortableKeyboardCommand(KeyboardCommandShortcut.Redo, WorkbookShortcutRoute.Redo);
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.CreateTable, TableBtn_Click);

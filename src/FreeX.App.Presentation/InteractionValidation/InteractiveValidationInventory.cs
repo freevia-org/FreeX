@@ -114,6 +114,7 @@ public static class InteractiveValidationInventory
         Shortcut("shortcut.selection.notes-comments", "Selection", "WorksheetSelection", "Ctrl+Shift+O", "Selects cells containing notes or comments in the current selection."),
         Shortcut("shortcut.selection.extend-or-add-mode", "Selection", "WorksheetSelection", "F8 / Shift+F8", "Toggles Extend Selection or Add to Selection mode.", ["Shift+F8"]),
         Shortcut("shortcut.selection.cycle-active-corner", "Selection", "WorksheetSelection", "Ctrl+.", "Cycles the active corner of the selection clockwise."),
+        Shortcut("shortcut.selection.next-area", "Selection", "WorksheetSelection", "Ctrl+Alt+Right / Ctrl+Alt+Left", "Moves to the next or previous area in a noncontiguous selection."),
 
         Shortcut("shortcut.editing.cell-editor", "Editing", "WorksheetEditing", "F2", "Enters cell edit mode."),
         Shortcut("shortcut.editing.clear-contents", "Editing", "WorksheetEditing", "Delete", "Clears the selected cells' contents."),
