@@ -7,8 +7,11 @@ internal static class XlsxDrawingColorTint
 {
     private const int PercentageScale = 100000;
 
-    public static void ApplyTo(XElement colorElement, double tint, XNamespace drawingNs)
+    public static void ApplyTo(XElement colorElement, double tint, XNamespace drawingNs, bool complement = false, bool complementBeforeTint = false)
     {
+        if (complement && complementBeforeTint)
+            colorElement.Add(new XElement(drawingNs + "comp"));
+
         if (tint > 0)
         {
             colorElement.Add(
@@ -21,6 +24,9 @@ internal static class XlsxDrawingColorTint
                 drawingNs + "lumMod",
                 new XAttribute("val", ToPercentage(1 + tint))));
         }
+
+        if (complement && !complementBeforeTint)
+            colorElement.Add(new XElement(drawingNs + "comp"));
     }
 
     public static double ReadFrom(XElement schemeColor, XNamespace drawingNs)
@@ -43,6 +49,22 @@ internal static class XlsxDrawingColorTint
             return Math.Round(-(1 - shade.Value), 6);
 
         return 0;
+    }
+
+    public static bool ReadComplement(XElement schemeColor, XNamespace drawingNs) =>
+        schemeColor.Element(drawingNs + "comp") is not null;
+
+    public static bool ReadComplementBeforeTint(XElement schemeColor, XNamespace drawingNs)
+    {
+        var children = schemeColor.Elements().ToList();
+        var complementIndex = children.FindIndex(element => element.Name == drawingNs + "comp");
+        if (complementIndex < 0)
+            return false;
+
+        var firstLuminanceIndex = children.FindIndex(element =>
+            element.Name == drawingNs + "lumMod" || element.Name == drawingNs + "lumOff" ||
+            element.Name == drawingNs + "tint" || element.Name == drawingNs + "shade");
+        return firstLuminanceIndex >= 0 && complementIndex < firstLuminanceIndex;
     }
 
     private static int ToPercentage(double value) =>

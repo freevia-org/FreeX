@@ -26,7 +26,7 @@ internal static class XlsxDrawingColorWriter
         {
             var colorElement = new XElement(drawingNs + "schemeClr",
                 new XAttribute("val", ToSchemeColorValue(theme.Slot)));
-            XlsxDrawingColorTint.ApplyTo(colorElement, theme.Tint, drawingNs);
+            XlsxDrawingColorTint.ApplyTo(colorElement, theme.Tint, drawingNs, theme.Complement, theme.ComplementBeforeTint);
             return colorElement;
         }
 

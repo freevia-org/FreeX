@@ -583,6 +583,8 @@ internal class ThemeColorReferenceDto
 {
     public WorkbookThemeColorSlot Slot { get; set; }
     public double Tint { get; set; }
+    public bool Complement { get; set; }
+    public bool ComplementBeforeTint { get; set; }
 }
 
 internal class ArrowheadDto

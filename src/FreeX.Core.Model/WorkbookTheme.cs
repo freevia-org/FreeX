@@ -599,11 +599,13 @@ public sealed record WorkbookThemeEffectDefaults(
 
 public readonly record struct WorkbookThemeColorReference(
     WorkbookThemeColorSlot Slot,
-    double Tint = 0)
+    double Tint = 0,
+    bool Complement = false,
+    bool ComplementBeforeTint = false)
 {
     public CellColor Resolve(WorkbookTheme theme)
     {
         ArgumentNullException.ThrowIfNull(theme);
-        return theme.ResolveColor(Slot, Tint);
+        return WorkbookThemeTint.Apply(theme.GetColor(Slot), Tint, Complement, ComplementBeforeTint);
     }
 }

@@ -582,6 +582,10 @@ public sealed partial class XlsxFileAdapter
         WriteFingerprintNumber(stream, (int)value.Slot);
         WriteFingerprintToken(stream, ",");
         WriteFingerprintNumber(stream, value.Tint);
+        WriteFingerprintToken(stream, ",");
+        WriteFingerprintNumber(stream, value.Complement ? 1 : 0);
+        WriteFingerprintToken(stream, ",");
+        WriteFingerprintNumber(stream, value.ComplementBeforeTint ? 1 : 0);
     }
 
     private static void WriteFingerprintBorder(Stream stream, CellBorder border)

@@ -346,13 +346,19 @@ public sealed partial class NativeJsonAdapter
             hash.Add(obj.FontColor);
             hash.Add(obj.FontThemeColor?.Slot);
             hash.Add(obj.FontThemeColor?.Tint);
+            hash.Add(obj.FontThemeColor?.Complement);
+            hash.Add(obj.FontThemeColor?.ComplementBeforeTint);
             hash.Add(obj.FillColor);
             hash.Add(obj.FillThemeColor?.Slot);
             hash.Add(obj.FillThemeColor?.Tint);
+            hash.Add(obj.FillThemeColor?.Complement);
+            hash.Add(obj.FillThemeColor?.ComplementBeforeTint);
             hash.Add(obj.FillPatternStyle);
             hash.Add(obj.FillPatternColor);
             hash.Add(obj.FillPatternThemeColor?.Slot);
             hash.Add(obj.FillPatternThemeColor?.Tint);
+            hash.Add(obj.FillPatternThemeColor?.Complement);
+            hash.Add(obj.FillPatternThemeColor?.ComplementBeforeTint);
             hash.Add(GetGradientFillDtoHashCode(obj.GradientFill));
             AddBorderHash(ref hash, obj.BorderTop);
             AddBorderHash(ref hash, obj.BorderRight);
@@ -417,11 +423,14 @@ public sealed partial class NativeJsonAdapter
         }
 
         private static bool ThemeColorRefEquals(ThemeColorReferenceDto? x, ThemeColorReferenceDto? y) =>
-            ReferenceEquals(x, y) || (x is not null && y is not null && x.Slot == y.Slot && x.Tint == y.Tint);
+            ReferenceEquals(x, y) || (x is not null && y is not null && x.Slot == y.Slot && x.Tint == y.Tint
+                && x.Complement == y.Complement && x.ComplementBeforeTint == y.ComplementBeforeTint);
 
         private static bool BorderEquals(CellBorderDto? x, CellBorderDto? y) =>
             ReferenceEquals(x, y) || (x is not null && y is not null && x.Style == y.Style && x.Color == y.Color
-                && x.ThemeColor?.Slot == y.ThemeColor?.Slot && x.ThemeColor?.Tint == y.ThemeColor?.Tint);
+                && x.ThemeColor?.Slot == y.ThemeColor?.Slot && x.ThemeColor?.Tint == y.ThemeColor?.Tint
+                && x.ThemeColor?.Complement == y.ThemeColor?.Complement
+                && x.ThemeColor?.ComplementBeforeTint == y.ThemeColor?.ComplementBeforeTint);
 
         private static void AddBorderHash(ref HashCode hash, CellBorderDto? border)
         {
@@ -435,6 +444,8 @@ public sealed partial class NativeJsonAdapter
             hash.Add(border.Color);
             hash.Add(border.ThemeColor?.Slot);
             hash.Add(border.ThemeColor?.Tint);
+            hash.Add(border.ThemeColor?.Complement);
+            hash.Add(border.ThemeColor?.ComplementBeforeTint);
         }
 
         private static bool DictionaryEquals(IReadOnlyDictionary<string, string>? x, IReadOnlyDictionary<string, string>? y)

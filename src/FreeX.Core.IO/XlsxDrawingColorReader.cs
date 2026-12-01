@@ -16,7 +16,11 @@ public static class XlsxDrawingColorReader
         if (!TryMapSchemeColor(value, out var slot))
             return false;
 
-        reference = new WorkbookThemeColorReference(slot, XlsxDrawingColorTint.ReadFrom(schemeColor!, drawingNs));
+        reference = new WorkbookThemeColorReference(
+            slot,
+            XlsxDrawingColorTint.ReadFrom(schemeColor!, drawingNs),
+            XlsxDrawingColorTint.ReadComplement(schemeColor!, drawingNs),
+            XlsxDrawingColorTint.ReadComplementBeforeTint(schemeColor!, drawingNs));
         return true;
     }
 
