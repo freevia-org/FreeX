@@ -31,7 +31,12 @@ public static partial class BuiltInFunctions
         Add(UnitCategory.Weight, "ng", 1e-9);
         Add(UnitCategory.Weight, "sg", 14593.903);
         Add(UnitCategory.Weight, "cwt", 45359.237);
+        Add(UnitCategory.Weight, "shweight", 45359.237);
         Add(UnitCategory.Weight, "uk_cwt", 50802.345);
+        Add(UnitCategory.Weight, "lcwt", 50802.345);
+        Add(UnitCategory.Weight, "hweight", 50802.345);
+        Add(UnitCategory.Weight, "LTON", 1016046.91);
+        Add(UnitCategory.Weight, "brton", 1016046.91);
         Add(UnitCategory.Weight, "u", 1.66053886e-24);
 
         // Distance (base = meter)
@@ -79,6 +84,7 @@ public static partial class BuiltInFunctions
         // Force (base = N)
         Add(UnitCategory.Force, "N", 1);
         Add(UnitCategory.Force, "dyn", 1e-5);
+        Add(UnitCategory.Force, "dy", 1e-5);
         Add(UnitCategory.Force, "lbf", 4.44822);
         Add(UnitCategory.Force, "pond", 0.00980665);
 
@@ -89,15 +95,21 @@ public static partial class BuiltInFunctions
         Add(UnitCategory.Energy, "c", 4.184);
         Add(UnitCategory.Energy, "cal", 4.1868);
         Add(UnitCategory.Energy, "eV", 1.60218e-19);
+        Add(UnitCategory.Energy, "ev", 1.60218e-19);
         Add(UnitCategory.Energy, "HPh", 2684519.54);
+        Add(UnitCategory.Energy, "hh", 2684519.54);
         Add(UnitCategory.Energy, "Wh", 3600);
+        Add(UnitCategory.Energy, "wh", 3600);
         Add(UnitCategory.Energy, "flb", 1.35582);
         Add(UnitCategory.Energy, "BTU", 1055.056);
+        Add(UnitCategory.Energy, "btu", 1055.056);
 
         // Power (base = W)
         Add(UnitCategory.Power, "W", 1);
+        Add(UnitCategory.Power, "w", 1);
         Add(UnitCategory.Power, "kW", 1000);
         Add(UnitCategory.Power, "HP", 745.69987);
+        Add(UnitCategory.Power, "h", 745.69987);
         Add(UnitCategory.Power, "PS", 735.49875);
 
         // Temperature (special — base = K, with offsets handled separately)
@@ -130,6 +142,7 @@ public static partial class BuiltInFunctions
 
         // Volume (base = liter)
         Add(UnitCategory.Volume, "l", 1);
+        Add(UnitCategory.Volume, "lt", 1);
         Add(UnitCategory.Volume, "L", 1);
         Add(UnitCategory.Volume, "tsp", 0.00492892);
         Add(UnitCategory.Volume, "tspm", 0.005);
@@ -137,6 +150,7 @@ public static partial class BuiltInFunctions
         Add(UnitCategory.Volume, "oz", 0.0295735);
         Add(UnitCategory.Volume, "cup", 0.236588);
         Add(UnitCategory.Volume, "pt", 0.473176);
+        Add(UnitCategory.Volume, "us_pt", 0.473176);
         Add(UnitCategory.Volume, "qt", 0.946353);
         Add(UnitCategory.Volume, "gal", 3.785412);
         Add(UnitCategory.Volume, "uk_pt", 0.568261);
@@ -160,7 +174,9 @@ public static partial class BuiltInFunctions
 
         // Speed (base = m/s)
         Add(UnitCategory.Speed, "m/s", 1);
+        Add(UnitCategory.Speed, "m/sec", 1);
         Add(UnitCategory.Speed, "m/h", 1.0 / 3600);
+        Add(UnitCategory.Speed, "m/hr", 1.0 / 3600);
         Add(UnitCategory.Speed, "mph", 0.44704);
         Add(UnitCategory.Speed, "kn", 0.514444);
         Add(UnitCategory.Speed, "admkn", 6080.0 * 0.3048 / 3600);
