@@ -391,7 +391,7 @@ public static class InteractiveValidationInventory
         "shortcut.data.dropdown" => [K("Alt+Down", DataValidationListOrFilterHeader, "ArrowDown", Alt, ShortcutInteractionKind.ContextualKeyGesture)],
         "shortcut.data.outline-group" => [K("Alt+Shift+Right", WorksheetSelection, "ArrowRight", AltShift), K("Alt+Shift+Left", WorksheetSelection, "ArrowLeft", AltShift)],
 
-        "shortcut.sheet-tabs.activate" => [K("Ctrl+Page Up", SheetTabs, "PageUp", Ctrl), K("Ctrl+Page Down", SheetTabs, "PageDown", Ctrl)],
+        "shortcut.sheet-tabs.activate" => [K("Ctrl+Page Up", SheetTabs, "PageUp", Ctrl), K("Ctrl+Page Down", SheetTabs, "PageDown", Ctrl), K("Ctrl+Alt+Page Up", SheetTabs, "PageUp", CtrlAlt), K("Ctrl+Alt+Page Down", SheetTabs, "PageDown", CtrlAlt)],
         "shortcut.sheet-tabs.group" => [K("Ctrl+Shift+Page Up", SheetTabs, "PageUp", CtrlShift), K("Ctrl+Shift+Page Down", SheetTabs, "PageDown", CtrlShift)],
         "shortcut.sheet-tabs.insert" => [K("Shift+F11", SheetTabs, "F11", Shift), K("Alt+Shift+F1", SheetTabs, "F1", AltShift)],
 

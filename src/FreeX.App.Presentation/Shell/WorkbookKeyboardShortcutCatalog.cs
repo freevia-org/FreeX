@@ -371,6 +371,12 @@ public static class WorkbookKeyboardShortcutCatalog
             new WorkbookShortcutChord(WorkbookShortcutKey.PageDown, FreeKeyModifiers.Control),
             new WorkbookShortcutChord(WorkbookShortcutKey.PageDown, FreeKeyModifiers.Meta)),
         new(
+            WorkbookShortcutRoute.ActivatePreviousSheet,
+            new WorkbookShortcutChord(WorkbookShortcutKey.PageUp, FreeKeyModifiers.Control | FreeKeyModifiers.Alt)),
+        new(
+            WorkbookShortcutRoute.ActivateNextSheet,
+            new WorkbookShortcutChord(WorkbookShortcutKey.PageDown, FreeKeyModifiers.Control | FreeKeyModifiers.Alt)),
+        new(
             WorkbookShortcutRoute.SelectPreviousSheetGroup,
             new WorkbookShortcutChord(WorkbookShortcutKey.PageUp, FreeKeyModifiers.Control | FreeKeyModifiers.Shift),
             new WorkbookShortcutChord(WorkbookShortcutKey.PageUp, FreeKeyModifiers.Meta | FreeKeyModifiers.Shift)),
