@@ -72,7 +72,12 @@ public static partial class PivotTableRefreshService
     /// step (R118) runs regardless of this flag, so a slicer stays in sync however cache.Fields' shared
     /// items grew.
     /// </param>
-    public static void Refresh(Workbook workbook, Sheet targetSheet, PivotTableModel pivotTable, bool rescanCacheSharedItems = false)
+    public static void Refresh(
+        Workbook workbook,
+        Sheet targetSheet,
+        PivotTableModel pivotTable,
+        bool rescanCacheSharedItems = false,
+        bool forceApplyPivotStyle = false)
     {
         var sourceSheet = workbook.GetSheet(pivotTable.SourceRange.Start.Sheet);
         if (sourceSheet is null || pivotTable.DataFields.Count == 0)
@@ -231,7 +236,7 @@ public static partial class PivotTableRefreshService
                 workbook,
                 targetSheet,
                 pivotTable,
-                preserveExistingVisualStyles: pivotTable.PreserveFormattingOnUpdate);
+                preserveExistingVisualStyles: pivotTable.PreserveFormattingOnUpdate && !forceApplyPivotStyle);
             ApplyMergedRowLabels(workbook, targetSheet, pivotTable);
             pivotTable.LastRenderedRange = footprint.ToGridRange() ??
                 new GridRange(pivotTable.TargetRange.Start, pivotTable.TargetRange.Start);

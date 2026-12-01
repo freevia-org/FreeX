@@ -160,6 +160,7 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
         _snapshot = PivotOptionsSnapshot.Capture(pivotTable, cache);
         _targetSnapshot = AddPivotTableCommand.Snapshot(sheet, pivotTable.LastRenderedRange ?? pivotTable.TargetRange);
 
+        var forceApplyPivotStyle = !string.Equals(pivotTable.StyleName, _styleName, StringComparison.OrdinalIgnoreCase);
         pivotTable.ShowRowGrandTotals = _showRowGrandTotals;
         pivotTable.ShowColumnGrandTotals = _showColumnGrandTotals;
         pivotTable.ShowSubtotals = _showSubtotals;
@@ -233,7 +234,11 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
         // PivotTableRefreshService.GrowthGuard.cs.
         var snapshot = _snapshot;
         if (PivotTableCommandRefreshTransaction.RefreshGuarded(
-                ctx.Workbook, sheet, pivotTable, () => snapshot!.Restore(pivotTable, cache)) is { } failure)
+                ctx.Workbook,
+                sheet,
+                pivotTable,
+                () => snapshot!.Restore(pivotTable, cache),
+                forceApplyPivotStyle: forceApplyPivotStyle) is { } failure)
         {
             _snapshot = null;
             _targetSnapshot = null;

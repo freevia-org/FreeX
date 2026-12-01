@@ -9,28 +9,32 @@ internal static class PivotTableCommandRefreshTransaction
         Sheet sheet,
         PivotTableModel pivotTable,
         Action restorePivotState,
-        bool rescanCacheSharedItems = false) =>
-        RefreshGuardedCore(workbook, sheet, pivotTable, restorePivotState, rescanCacheSharedItems);
+        bool rescanCacheSharedItems = false,
+        bool forceApplyPivotStyle = false) =>
+        RefreshGuardedCore(workbook, sheet, pivotTable, restorePivotState, rescanCacheSharedItems, forceApplyPivotStyle);
 
     internal static CommandOutcome? RefreshGuarded(
         Workbook workbook,
         Sheet sheet,
         PivotTableModel pivotTable,
         IPivotTableCommandStateSnapshot pivotState,
-        bool rescanCacheSharedItems = false) =>
+        bool rescanCacheSharedItems = false,
+        bool forceApplyPivotStyle = false) =>
         RefreshGuardedCore(
             workbook,
             sheet,
             pivotTable,
             () => pivotState.Restore(pivotTable),
-            rescanCacheSharedItems);
+            rescanCacheSharedItems,
+            forceApplyPivotStyle);
 
     private static CommandOutcome? RefreshGuardedCore(
         Workbook workbook,
         Sheet sheet,
         PivotTableModel pivotTable,
         Action restorePivotState,
-        bool rescanCacheSharedItems)
+        bool rescanCacheSharedItems,
+        bool forceApplyPivotStyle)
     {
         var baseline = PivotTableRefreshService.CaptureGrowthGuardBaseline(sheet, pivotTable);
         var failure = PivotTableRefreshService.RefreshGuarded(
@@ -39,7 +43,8 @@ internal static class PivotTableCommandRefreshTransaction
             pivotTable,
             baseline,
             restorePivotState,
-            rescanCacheSharedItems);
+            rescanCacheSharedItems,
+            forceApplyPivotStyle);
         if (failure is not null)
             return failure;
 

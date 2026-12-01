@@ -121,9 +121,10 @@ public static partial class PivotTableRefreshService
         PivotTableModel pivotTable,
         GrowthGuardBaseline baseline,
         Action restorePivotState,
-        bool rescanCacheSharedItems = false)
+        bool rescanCacheSharedItems = false,
+        bool forceApplyPivotStyle = false)
     {
-        Refresh(workbook, sheet, pivotTable, rescanCacheSharedItems);
+        Refresh(workbook, sheet, pivotTable, rescanCacheSharedItems, forceApplyPivotStyle);
 
         var newFootprint = pivotTable.LastRenderedRange ?? baseline.OldFootprint;
         if (FindGrowthConflict(baseline.OldFootprint, newFootprint, baseline.BeforeOccupied) is null)
