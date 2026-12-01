@@ -18661,8 +18661,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         borderPreview.Child = borderPreviewGrid;
 
-        CellColor SelectedBorderLineColor() =>
-            (borderColorBox.SelectedItem as FormatCellsColorChoice)?.Color ?? CellColor.Black;
+        CellColor SelectedBorderLineColor()
+        {
+            // While the shared RGB field is being edited, preview its valid draft without
+            // changing the selected palette item. Enter/LostFocus remain the commit points.
+            if (borderColorTextBox.IsFocused)
+                return TryParseRgb(borderColorTextBox.Text, out var draftColor) ? draftColor : CellColor.Black;
+
+            return (borderColorBox.SelectedItem as FormatCellsColorChoice)?.Color ?? CellColor.Black;
+        }
         BorderStyle SelectedBorderLineStyle() =>
             borderStyleBox.SelectedItem is FormatCellsNullableChoice<BorderStyle> { Value: { } style }
                 ? style
@@ -18869,6 +18876,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         borderRightColorBox.SelectionChanged += (_, _) => RenderBorderPreview();
         borderStyleBox.SelectionChanged += (_, _) => RenderBorderPreview();
         borderColorBox.SelectionChanged += (_, _) => RenderBorderPreview();
+        borderColorTextBox.TextChanged += (_, _) => RenderBorderPreview();
 
         // Seed the per-edge controls from the active cell's current borders (matching the WPF host) so
         // opening Format Cells shows the existing borders. Guarded by borderSyncing so the two-way
