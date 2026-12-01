@@ -1064,6 +1064,19 @@ public partial class FunctionLibraryTests
     [Fact] public void Lcm_NegativeArgument_ReturnsNumError() =>
         _eval.Evaluate("=LCM(-4,6)", MakeSheet()).Should().Be(ErrorValue.Num);
 
+    [Fact] public void Lcm_ZeroDoesNotHideLaterNegativeArgument() =>
+        _eval.Evaluate("=LCM(0,-4,6)", MakeSheet()).Should().Be(ErrorValue.Num);
+
+    [Fact] public void Lcm_ReferencedZeroDoesNotHideLaterNegativeValue() =>
+        _eval.Evaluate("=LCM(A1:A3)", MakeSheet(
+            (1, 1, new NumberValue(0)),
+            (2, 1, new NumberValue(-4)),
+            (3, 1, new NumberValue(6))))
+            .Should().Be(ErrorValue.Num);
+
+    [Fact] public void Lcm_ZeroArgumentStillReturnsZero() =>
+        _eval.Evaluate("=LCM(4,0,6)", MakeSheet()).Should().Be(new NumberValue(0));
+
     [Fact] public void Lcm_ResultAtOrAbove2Pow53_ReturnsNumError() =>
         _eval.Evaluate("=LCM(100000000,100000001)", MakeSheet()).Should().Be(ErrorValue.Num);
 

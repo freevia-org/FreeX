@@ -284,7 +284,12 @@ public static partial class BuiltInFunctions
                 {
                     if (!double.IsFinite(value) || value < 0 || value > long.MaxValue) return ErrorValue.Num;
                     long referencedNumber = (long)value;
-                    if (referencedNumber == 0) return new NumberValue(0);
+                    if (referencedNumber == 0)
+                    {
+                        result = 0;
+                        continue;
+                    }
+                    if (result == 0) continue;
                     long referencedGcd = GcdCalc(result, referencedNumber);
                     if (result / referencedGcd > long.MaxValue / referencedNumber) return ErrorValue.Num;
                     result = result / referencedGcd * referencedNumber;
@@ -296,7 +301,12 @@ public static partial class BuiltInFunctions
             double d = ToNumber(a);
             if (!double.IsFinite(d) || d < 0 || d > long.MaxValue) return ErrorValue.Num;
             long n = (long)d;
-            if (n == 0) return new NumberValue(0);
+            if (n == 0)
+            {
+                result = 0;
+                continue;
+            }
+            if (result == 0) continue;
             long g = GcdCalc(result, n);
             // Check overflow before multiplying
             if (result / g > long.MaxValue / n) return ErrorValue.Num;
