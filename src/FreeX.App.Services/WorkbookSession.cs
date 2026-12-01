@@ -1389,7 +1389,10 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>Error text of a Go To Special search that matched no cells.</summary>
     public const string GoToSpecialNoCellsFoundMessage = "No cells found.";
 
-    public WorkbookGoToSpecialResult GoToSpecial(GoToSpecialKind kind, GoToSpecialOptions? options = null)
+    public WorkbookGoToSpecialResult GoToSpecial(
+        GoToSpecialKind kind,
+        GoToSpecialOptions? options = null,
+        bool useSelectedRangeOnly = false)
     {
         // CurrentRegion/Precedents/Dependents trace relationships from the user's true active
         // cell/selection, not the (possibly auto-expanded-to-used-range) content search range;
@@ -1397,7 +1400,7 @@ public sealed partial class WorkbookSession : IDisposable
         // cell (or cells) the user actually selected. Mirrors the WPF host's
         // SelectGoToSpecialMatches guard.
         var trueSelection = SelectedRange;
-        var searchRange = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
+        var searchRange = useSelectedRangeOnly || kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
             ? trueSelection
             : ResolveGoToSpecialSearchRange();
         var matches = GoToSpecialService.Find(Workbook, ActiveSheet, searchRange, kind, ActiveCell, options);

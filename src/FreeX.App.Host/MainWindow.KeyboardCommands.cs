@@ -103,7 +103,7 @@ public partial class MainWindow
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectDirectDependents, (_, _) => SelectFormulaAuditCells(selectDependents: true, includeTransitive: false));
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectAllPrecedents, (_, _) => SelectFormulaAuditCells(selectDependents: false, includeTransitive: true));
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectAllDependents, (_, _) => SelectFormulaAuditCells(selectDependents: true, includeTransitive: true));
-        _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectRowDifferences, (_, _) => SelectGoToSpecialMatches(GoToSpecialKind.RowDifferences, showEmptyMessage: true));
+        _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectRowDifferences, (_, _) => SelectRowDifferencesFromCurrentSelection());
         _keyboardCommandDispatcher.Register(KeyboardCommandShortcut.SelectCellsWithComments, (_, _) => SelectGoToSpecialMatches(GoToSpecialKind.Comments, showEmptyMessage: true));
         // R129-model-drawing-f2-1: F2 must no-op, not open the underlying active cell for edit,
         // while a picture/shape/text box/chart is genuinely selected -- same family as the

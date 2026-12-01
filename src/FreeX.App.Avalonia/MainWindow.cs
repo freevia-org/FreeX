@@ -16292,13 +16292,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             DispatcherPriority.Background);
     }
 
-    private bool SelectGoToSpecial(GoToSpecialKind kind, GoToSpecialOptions? options = null)
+    private bool SelectGoToSpecial(
+        GoToSpecialKind kind,
+        GoToSpecialOptions? options = null,
+        bool useSelectedRangeOnly = false)
     {
         if (!TryCommitPendingFormulaEdit())
             return false;
 
         ClearSelectedDrawingObject();
-        var result = _session.GoToSpecial(kind, options);
+        var result = _session.GoToSpecial(kind, options, useSelectedRangeOnly);
         if (!result.Success && result.ErrorMessage == WorkbookSession.GoToSpecialNoCellsFoundMessage)
         {
             // WPF reports an empty Go To Special search in an owned information message box

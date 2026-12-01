@@ -336,6 +336,18 @@ public partial class MainWindow
     internal void SelectGoToSpecialMatches(GoToSpecialKind kind, bool showEmptyMessage)
         => SelectGoToSpecialMatches(kind, null, showEmptyMessage);
 
+    private void SelectRowDifferencesFromCurrentSelection()
+    {
+        var sheet = _workbook.GetSheet(_currentSheetId);
+        if (sheet is null)
+            return;
+
+        var selectedRange = SheetGrid.SelectedRange;
+        var activeCell = SheetGrid.ActiveCell ?? selectedRange?.Start ?? new CellAddress(_currentSheetId, 1, 1);
+        var searchRange = selectedRange ?? new GridRange(activeCell, activeCell);
+        SelectGoToSpecialMatches(GoToSpecialKind.RowDifferences, null, showEmptyMessage: true, sheet, searchRange);
+    }
+
     private void SelectGoToSpecialMatches(GoToSpecialKind kind, GoToSpecialOptions? options, bool showEmptyMessage)
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
