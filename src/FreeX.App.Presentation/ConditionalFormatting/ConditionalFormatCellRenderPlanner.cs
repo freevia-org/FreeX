@@ -13,7 +13,8 @@ public readonly record struct CfDataBarRenderInstruction(
     bool IsNegative = false,
     double AxisFraction = 0d,
     PresentationRgb? AxisColor = null,
-    PresentationRgb? BorderColor = null)
+    PresentationRgb? BorderColor = null,
+    bool ShowValue = true)
 {
     public double FractionWidth => EndFraction - StartFraction;
 }
@@ -54,7 +55,8 @@ public static class ConditionalFormatCellRenderPlanner
             bar.IsNegative,
             bar.AxisFraction,
             bar.AxisColor is { } axisColor ? PresentationRgb.FromRgbColor(axisColor) : null,
-            bar.BorderColor is { } borderColor ? PresentationRgb.FromRgbColor(borderColor) : null);
+            bar.BorderColor is { } borderColor ? PresentationRgb.FromRgbColor(borderColor) : null,
+            bar.ShowValue);
     }
 
     public static CfDataBarRenderInstruction? PlanDataBar(

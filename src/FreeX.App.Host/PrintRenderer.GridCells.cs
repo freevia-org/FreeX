@@ -265,6 +265,11 @@ public static partial class PrintRenderer
                     textRect = iconLayout.TextRect;
                 }
 
+                // Excel's Show Bar Only option hides printed cell text too; the bar itself was
+                // already drawn above. Keep any icon overlay while suppressing only the value run.
+                if (cell.ConditionalDataBar is { ShowValue: false })
+                    continue;
+
                 if (string.IsNullOrEmpty(cell.DisplayText))
                 {
                     continue;

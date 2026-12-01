@@ -320,7 +320,7 @@ public static class PrintPreviewInstructionBuilder
         // so preview instructions normalize cell runs to that renderer-compatible alignment.
         foreach (var cell in layout.Cells)
         {
-            if (!string.IsNullOrEmpty(cell.Text))
+            if (cell.DataBar is not { ShowValue: false } && !string.IsNullOrEmpty(cell.Text))
                 instructions.Add(PrintPreviewPaintInstruction.TextRun(
                     cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left));
         }

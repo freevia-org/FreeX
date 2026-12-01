@@ -319,7 +319,7 @@ public static class WorkbookPdfContentBuilder
                     ops, sparkline, sparklineSeries, x, y, w, h, axisScalePlan);
             }
 
-            if (!string.IsNullOrEmpty(cell.DisplayText))
+            if (cell.DataBar is not { ShowValue: false } && !string.IsNullOrEmpty(cell.DisplayText))
             {
                 // Font size honors the sheet's Scale%/Fit-to-pages ratio in both directions (shrink AND
                 // grow, matching the grid geometry above) -- Excel's Page Setup scaling shrinks/grows
@@ -763,7 +763,7 @@ public static class WorkbookPdfContentBuilder
             if (cell.IconSet is { } iconSet)
                 iconGutterPt = DrawConditionalIconSet(ops, iconSet, x, y, columnWidth, options.RowHeightPoints, isEffectivelyRightToLeft);
 
-            if (string.IsNullOrEmpty(cell.DisplayText))
+            if (cell.DataBar is { ShowValue: false } || string.IsNullOrEmpty(cell.DisplayText))
                 continue;
 
             // freex-conditional-format-F1: same CF Bold/Italic/FontColor override as the page-setup-aware

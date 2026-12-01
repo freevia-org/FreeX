@@ -12317,7 +12317,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // GridView.Rendering.cs skip-draw-text behavior (R79-render-cf-icon-showonly-5-2). Without
         // this, the text still rendered on top of the icon gutter area since only the gutter
         // spacing (not the text itself) was conditioned on ShowValue.
-        if (conditionalIcon is not { ShowValue: false })
+        if (conditionalIcon is not { ShowValue: false } && conditionalDataBar is not { ShowValue: false })
             content.Children.Add(textBlock);
 
         if (conditionalIcon is { } iconGlyph)

@@ -336,6 +336,11 @@ public partial class GridView
             textClipRect = AdjustConditionalIconTextClipRect(layout.TextClipRect, rect);
         }
 
+        // Excel's Data Bar > Show Bar Only suppresses the value text while keeping the bar overlay.
+        // The split-pane bar is painted in the earlier background pass, so only the text pass stops here.
+        if (cell.ConditionalDataBar is { ShowValue: false })
+            return;
+
         var hAlign = style?.HorizontalAlignment ?? CellHAlign.General;
         var isNumeric = cell.RawValue is NumberValue or DateTimeValue;
         var wrapText = style?.WrapText == true;
@@ -847,6 +852,10 @@ public partial class GridView
                 rect = iconLayout.TextRect;
                 renderWidth = rect.Width;
             }
+
+            // Excel's Data Bar > Show Bar Only keeps the bar but hides the number in the cell.
+            if (cell.ConditionalDataBar is { ShowValue: false })
+                continue;
 
             var hAlign   = style?.HorizontalAlignment ?? CellHAlign.General;
             bool isNumeric = cell.RawValue is NumberValue or DateTimeValue;
