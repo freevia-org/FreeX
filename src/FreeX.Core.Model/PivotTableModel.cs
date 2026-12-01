@@ -565,7 +565,9 @@ public enum PivotShowValuesAs
     Index,
     PercentOfParentRowTotal,
     PercentOfParentColumnTotal,
-    PercentOfParentTotal
+    PercentOfParentTotal,
+    /// <summary>Excel's "% Of": the value as a fraction of the base item's value (ST_ShowDataAs "percent").</summary>
+    PercentOf
 }
 
 public sealed record PivotCalculatedFieldModel(

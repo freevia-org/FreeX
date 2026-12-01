@@ -32,15 +32,79 @@ public static class TextToColumnsValueConverter
             // then date-like-text, then boolean, then text fallback chain. Number is tried before
             // date so an ordinary/grouped numeric literal is never misread as a date.
             TextToColumnsColumnFormat.General when TryParseNumber(text, advancedOptions, out var generalNumber) => new NumberValue(generalNumber),
+            TextToColumnsColumnFormat.General when TryParseDecoratedNumber(text, advancedOptions, out var decoratedNumber) => new NumberValue(decoratedNumber),
+            TextToColumnsColumnFormat.General when ExcelErrorCodes.Contains(text.Trim()) => new ErrorValue(text.Trim().ToUpperInvariant()),
             TextToColumnsColumnFormat.General when ExcelDateEntryParser.TryParseCurrentCulture(
                 text,
-                allowTimeOnly: false,
+                allowTimeOnly: true,
                 out var generalDate) => new DateTimeValue(generalDate.ToOADate()),
             TextToColumnsColumnFormat.General when IsBooleanText(text, out var generalBool) => new BoolValue(generalBool),
+            // A date column whose text does not fit the chosen order (a "1/2/2024" under YMD) falls back
+            // to the ordinary General recognition, as Excel does, instead of staying text.
+            _ when columnFormat != TextToColumnsColumnFormat.Skip && ExcelDateEntryParser.TryParseCurrentCulture(
+                text,
+                allowTimeOnly: true,
+                out var fallbackDate) => new DateTimeValue(fallbackDate.ToOADate()),
             _ when TryParseNumber(text, advancedOptions, out var number) => new NumberValue(number),
             _ when IsBooleanText(text, out var value) => new BoolValue(value),
             _ => new TextValue(text)
         };
+
+    private static readonly HashSet<string> ExcelErrorCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NAME?", "#NUM!", "#NULL!",
+    };
+
+    /// <summary>
+    /// Numbers Excel's General conversion accepts with decoration: a percentage ("10%" is 0.1), a
+    /// currency amount ("$5", "$1,234.50") and an accounting negative ("(5)" is -5).
+    /// </summary>
+    private static bool TryParseDecoratedNumber(string text, TextToColumnsAdvancedOptions? advancedOptions, out double number)
+    {
+        number = default;
+        var trimmed = text.Trim();
+        if (trimmed.Length < 2)
+            return false;
+
+        if (trimmed.StartsWith('(') && trimmed.EndsWith(')'))
+        {
+            if (TryParseDecoratedNumber(trimmed[1..^1], advancedOptions, out var inner) || TryParseNumber(trimmed[1..^1], advancedOptions, out inner))
+            {
+                number = -inner;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (trimmed.EndsWith('%'))
+        {
+            if (TryParseNumber(trimmed[..^1], advancedOptions, out var percent))
+            {
+                number = percent / 100d;
+                return true;
+            }
+
+            return false;
+        }
+
+        var symbol = CultureInfo.CurrentCulture.NumberFormat.CurrencySymbol;
+        foreach (var candidate in new[] { "$", symbol })
+        {
+            if (candidate.Length > 0 && trimmed.StartsWith(candidate, StringComparison.Ordinal))
+                return TryParseNumber(trimmed[candidate.Length..], advancedOptions, out number);
+            if (trimmed.StartsWith('-') && trimmed.Length > 1 && trimmed[1..].StartsWith(candidate, StringComparison.Ordinal) && candidate.Length > 0)
+            {
+                if (TryParseNumber(trimmed[(1 + candidate.Length)..], advancedOptions, out var negative))
+                {
+                    number = -negative;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     private static bool IsBooleanText(string text, out bool value)
     {

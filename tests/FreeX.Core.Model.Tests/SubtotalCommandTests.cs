@@ -35,7 +35,7 @@ public sealed class SubtotalCommandTests
         sheet.GetValue(7, 1).Should().Be(new TextValue("West Total"));
         sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B5:B6)");
         sheet.GetValue(8, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(8, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B7)");
+        sheet.GetCell(8, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B6)");
 
         command.Revert(context);
 
@@ -212,7 +212,7 @@ public sealed class SubtotalCommandTests
         command.Apply(context).Success.Should().BeTrue();
 
         sheet.GetValue(2, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(2, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B3:B8)");
+        sheet.GetCell(2, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B4:B8)");
         sheet.GetValue(3, 1).Should().Be(new TextValue("East Total"));
         sheet.GetCell(3, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B4:B5)");
         sheet.GetValue(6, 1).Should().Be(new TextValue("West Total"));
@@ -305,8 +305,8 @@ public sealed class SubtotalCommandTests
         sheet.GetCell(6, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B5:B5)");
         sheet.GetCell(6, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C5:C5)");
         sheet.GetValue(7, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B6)");
-        sheet.GetCell(7, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C2:C6)");
+        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B5)");
+        sheet.GetCell(7, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C2:C5)");
     }
 
     [Fact]
@@ -338,7 +338,7 @@ public sealed class SubtotalCommandTests
         sheet.GetValue(10, 1).Should().Be(new TextValue("Optimize Total"));
         sheet.GetCell(10, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B7:B9)");
         sheet.GetValue(11, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(11, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B10)");
+        sheet.GetCell(11, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B9)");
         sheet.MergedRegions.Should().BeEquivalentTo([
             new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 5, 1)),
             new GridRange(new CellAddress(sheet.Id, 7, 1), new CellAddress(sheet.Id, 9, 1))

@@ -126,7 +126,8 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
             _range,
             _groupByColumnOffset,
             _pageBreakBetweenGroups,
-            _summaryBelowData);
+            _summaryBelowData,
+            _functionNumber);
         var affected = new List<CellAddress>();
 
         return ApplyPlan(ctx, sheet, plan, affected);

@@ -247,7 +247,8 @@ public static class PivotValueFieldPlanner
             or PivotShowValuesAs.PercentDifferenceFrom
             or PivotShowValuesAs.RankSmallest
             or PivotShowValuesAs.RankLargest
-            or PivotShowValuesAs.PercentOfParentTotal;
+            or PivotShowValuesAs.PercentOfParentTotal
+            or PivotShowValuesAs.PercentOf;
 
     public static int? ResolveBaseFieldIndex(PivotShowValuesAs showValuesAs, int selectedIndex) =>
         ShowValuesAsRequiresBaseField(showValuesAs) && selectedIndex > 0
@@ -270,7 +271,7 @@ public static class PivotValueFieldPlanner
         if (baseFieldIndex is null)
             return PivotShowValuesAsValidationError.MissingBaseField;
 
-        if (showValuesAs is PivotShowValuesAs.DifferenceFrom or PivotShowValuesAs.PercentDifferenceFrom &&
+        if (showValuesAs is PivotShowValuesAs.DifferenceFrom or PivotShowValuesAs.PercentDifferenceFrom or PivotShowValuesAs.PercentOf &&
             string.IsNullOrWhiteSpace(baseItem))
         {
             return PivotShowValuesAsValidationError.MissingBaseItem;
