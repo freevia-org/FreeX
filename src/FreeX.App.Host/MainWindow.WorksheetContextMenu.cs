@@ -70,26 +70,40 @@ public partial class MainWindow
     private void AddPivotRowExpandCollapseMenuItem(ContextMenu menu, CellAddress address)
     {
         var sheet = _workbook.GetSheet(address.Sheet);
-        if (sheet is null ||
-            PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(_workbook, sheet, address) is not { } command)
-        {
+        if (sheet is null)
             return;
-        }
 
-        var isExpand = string.Equals(command.Label, "Expand Pivot Item", StringComparison.Ordinal);
+        var itemCommand = PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(_workbook, sheet, address);
+        var fieldCommand = PivotGridAdornmentPlanner.BuildExpandEntireFieldCommandAtCell(_workbook, sheet, address);
+        if (itemCommand is null && fieldCommand is null)
+            return;
+
         var pivotMenu = menu.Items.OfType<MenuItem>().FirstOrDefault(item =>
             item.Header is string header &&
             string.Equals(header.Replace("_", "", StringComparison.Ordinal), "PivotTable", StringComparison.OrdinalIgnoreCase));
         if (pivotMenu is null)
             return;
 
-        pivotMenu.Items.Insert(0, new Separator());
-        var expandCollapseItem = new MenuItem
+        var insertionIndex = 0;
+        if (fieldCommand is not null)
         {
-            Header = UiText.Get(isExpand ? "MainWindow_Content_Expand" : "MainWindow_Content_Collapse")
-        };
-        expandCollapseItem.Click += (_, _) => OnPivotRowLabelExpandCollapseRequested(address);
-        pivotMenu.Items.Insert(0, expandCollapseItem);
+            var expandFieldItem = new MenuItem { Header = UiText.Get("MainWindow_Content_ExpandEntireField") };
+            expandFieldItem.Click += (_, _) => OnPivotRowLabelExpandEntireFieldRequested(address);
+            pivotMenu.Items.Insert(insertionIndex++, expandFieldItem);
+        }
+
+        if (itemCommand is not null)
+        {
+            var isExpand = string.Equals(itemCommand.Label, "Expand Pivot Item", StringComparison.Ordinal);
+            var expandCollapseItem = new MenuItem
+            {
+                Header = UiText.Get(isExpand ? "MainWindow_Content_Expand" : "MainWindow_Content_Collapse")
+            };
+            expandCollapseItem.Click += (_, _) => OnPivotRowLabelExpandCollapseRequested(address);
+            pivotMenu.Items.Insert(insertionIndex++, expandCollapseItem);
+        }
+
+        pivotMenu.Items.Insert(insertionIndex, new Separator());
     }
 
     private void OnWaterfallChartPointContextMenuRequested(ChartModel chart, int pointIndex, System.Windows.Point gridPos)

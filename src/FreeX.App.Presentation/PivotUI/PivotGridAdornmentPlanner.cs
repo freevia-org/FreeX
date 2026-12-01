@@ -365,6 +365,39 @@ public static class PivotGridAdornmentPlanner
         return null;
     }
 
+    /// <summary>Builds an undoable command to expand all items in the row field at a label cell.</summary>
+    public static ExpandPivotFieldCommand? BuildExpandEntireFieldCommandAtCell(
+        Workbook workbook, Sheet sheet, CellAddress cell)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+
+        foreach (var pivotTable in sheet.PivotTables)
+        {
+            var visibleRange = GetVisiblePivotRange(pivotTable);
+            if (visibleRange.Start.Sheet != cell.Sheet ||
+                cell.Row < visibleRange.Start.Row || cell.Row > visibleRange.End.Row ||
+                cell.Col < visibleRange.Start.Col || cell.Col > visibleRange.End.Col ||
+                !TryGetRowLabel(sheet, pivotTable, cell, out _))
+            {
+                continue;
+            }
+
+            var fieldLevel = pivotTable.ReportLayout == PivotReportLayout.Compact
+                ? GetCompactFieldLevel(pivotTable, GetIndentLevel(workbook, sheet, cell))
+                : (int)(cell.Col - visibleRange.Start.Col);
+            if (fieldLevel < 0 || fieldLevel >= pivotTable.RowFields.Count)
+                return null;
+
+            var field = pivotTable.RowFields[fieldLevel];
+            return field.CollapsedItems is { Count: > 0 }
+                ? new ExpandPivotFieldCommand(sheet.Id, pivotTable.Name, field.SourceFieldIndex)
+                : null;
+        }
+
+        return null;
+    }
+
     /// <summary>Rebuilds derived pivot-hidden rows from the open workbook's collapse state.</summary>
     public static void ApplyCollapsedRows(Workbook workbook, Sheet sheet, PivotCollapseState? collapseState = null)
     {

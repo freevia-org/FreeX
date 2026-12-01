@@ -16219,6 +16219,9 @@ Continue saving?</value>
   <data name="MainWindow_Content_Expand" xml:space="preserve">
     <value>Expand</value>
   </data>
+  <data name="MainWindow_Content_ExpandEntireField" xml:space="preserve">
+    <value>Expand Entire Field</value>
+  </data>
   <data name="AdvancedFilter_FilterTheListInPlaceAutomationName" xml:space="preserve">
     <value>Filter the list, in-place</value>
   </data>

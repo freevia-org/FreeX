@@ -11994,11 +11994,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void AddPivotRowExpandCollapseMenuItem(ContextMenu menu, CellAddress address)
     {
-        if (PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(
-                _session.Workbook, _session.ActiveSheet, address) is not { } command)
-        {
+        var itemCommand = PivotGridAdornmentPlanner.BuildExpandCollapseCommandAtCell(
+            _session.Workbook, _session.ActiveSheet, address);
+        var fieldCommand = PivotGridAdornmentPlanner.BuildExpandEntireFieldCommandAtCell(
+            _session.Workbook, _session.ActiveSheet, address);
+        if (itemCommand is null && fieldCommand is null)
             return;
-        }
 
         var pivotMenu = menu.Items.OfType<MenuItem>().FirstOrDefault(item =>
             item.Header is string header &&
@@ -12006,15 +12007,45 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (pivotMenu is null)
             return;
 
-        var isExpand = string.Equals(command.Label, "Expand Pivot Item", StringComparison.Ordinal);
-        var expandCollapseItem = new MenuItem
+        var insertionIndex = 0;
+        if (fieldCommand is not null)
         {
-            Header = UiText.Get(isExpand ? "MainWindow_Content_Expand" : "MainWindow_Content_Collapse")
-        };
-        expandCollapseItem.Click += (_, _) => TogglePivotRowLabelExpandCollapse(address);
-        pivotMenu.Items.Insert(0, expandCollapseItem);
-        pivotMenu.Items.Insert(1, new Separator());
+            var expandFieldItem = new MenuItem { Header = UiText.Get("MainWindow_Content_ExpandEntireField") };
+            expandFieldItem.Click += (_, _) => ExpandPivotRowField(address);
+            pivotMenu.Items.Insert(insertionIndex++, expandFieldItem);
+        }
+
+        if (itemCommand is not null)
+        {
+            var isExpand = string.Equals(itemCommand.Label, "Expand Pivot Item", StringComparison.Ordinal);
+            var expandCollapseItem = new MenuItem
+            {
+                Header = UiText.Get(isExpand ? "MainWindow_Content_Expand" : "MainWindow_Content_Collapse")
+            };
+            expandCollapseItem.Click += (_, _) => TogglePivotRowLabelExpandCollapse(address);
+            pivotMenu.Items.Insert(insertionIndex++, expandCollapseItem);
+        }
+
+        pivotMenu.Items.Insert(insertionIndex, new Separator());
         AvaloniaContextMenuChrome.ApplyItems(pivotMenu.Items, assignKeyTips: true);
+    }
+
+    private void ExpandPivotRowField(CellAddress address)
+    {
+        if (PivotGridAdornmentPlanner.BuildExpandEntireFieldCommandAtCell(
+                _session.Workbook, _session.ActiveSheet, address) is not { } command)
+        {
+            return;
+        }
+
+        var result = _session.ExecuteCommandPreservingSelection(command);
+        if (!result.Success)
+        {
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_EditHistoryUnavailable"));
+            return;
+        }
+        if (!result.IsNoOp)
+            RefreshShell(UiText.Get("MainLoc_Ready"));
     }
 
     // WPF GetWorksheetContextMenuTargetKind: a whole-row or whole-column selection (Ctrl/Shift+Space,
