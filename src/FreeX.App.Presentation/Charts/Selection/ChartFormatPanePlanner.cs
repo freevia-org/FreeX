@@ -270,7 +270,7 @@ public static class ChartFormatPanePlanner
                     ? new ChartLayoutOptions { ThreeDDepthPercent = depthPercent }
                     : null;
             case RowThreeDPerspective:
-                return TryInteger(value, 0, 240, out var perspective)
+                return TryInteger(value, 0, 100, out var perspective)
                     ? new ChartLayoutOptions { ThreeDPerspective = perspective }
                     : null;
             case RowShowLabels:
@@ -476,7 +476,7 @@ public static class ChartFormatPanePlanner
         rows.Add(Number(RowThreeDHeightPercent, "ChartFormatPane_3DHeightPercent", view?.HeightPercent ?? 100));
         rows.Add(Number(RowThreeDRotationY, "ChartFormatPane_3DRotationY", view?.RotationY ?? 20));
         rows.Add(Number(RowThreeDDepthPercent, "ChartFormatPane_3DDepthPercent", view?.DepthPercent ?? 100));
-        rows.Add(Number(RowThreeDPerspective, "ChartFormatPane_3DPerspective", view?.Perspective ?? 0));
+        rows.Add(Number(RowThreeDPerspective, "ChartFormatPane_3DPerspective", Math.Clamp(view?.Perspective ?? 0, 0, 100)));
     }
 
     private static void AddDataLabelRows(List<ChartFormatPaneRow> rows, ChartModel chart)

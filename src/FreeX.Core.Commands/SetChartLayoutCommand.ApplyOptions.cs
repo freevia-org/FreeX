@@ -483,7 +483,7 @@ public sealed partial class SetChartLayoutCommand
         if (options.ThreeDRightAngleAxes is { } rightAngleAxes)
             view.RightAngleAxes = rightAngleAxes;
         if (options.ThreeDPerspective is { } perspective)
-            view.Perspective = Math.Clamp(perspective, 0, 240);
+            view.Perspective = Math.Clamp(perspective, 0, 100);
         chart.ThreeDView = view;
     }
 

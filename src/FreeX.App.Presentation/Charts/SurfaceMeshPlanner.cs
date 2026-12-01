@@ -317,10 +317,10 @@ public static class SurfaceMeshPlanner
             var screenY = z * Math.Cos(rotationX) + rotatedDepth * Math.Sin(rotationX);
             var cameraDepth = z * Math.Sin(rotationX) + rotatedDepth * Math.Cos(rotationX);
 
-            // Excel's RightAngleAxes property applies to 3-D line, column, and bar charts;
-            // it does not apply to 3-D surface charts. Keep rendering the surface's authored
-            // perspective even when that unrelated metadata is present in the view3D node.
-            var perspective = Math.Clamp(view?.Perspective ?? 0, 0, 240) / 240.0 * 0.35;
+            // OOXML defines perspective on the shared 3-D view and ignores it when right-angle axes are set.
+            var perspective = view?.RightAngleAxes == true
+                ? 0
+                : Math.Clamp(view?.Perspective ?? 0, 0, 100) / 100.0 * 0.35;
             var perspectiveScale = perspective == 0 ? 1 : 1 / Math.Max(0.55, 1 - cameraDepth * perspective);
             rotatedX *= perspectiveScale;
             screenY *= perspectiveScale;
