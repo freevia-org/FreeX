@@ -244,25 +244,68 @@ public static partial class PivotTableRefreshService
             return groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
 
         var sort = pivotTable.Sorts[^1];
+        var sortLevel = -1;
+        for (var index = 0; index < rowFields.Count; index++)
+        {
+            if (rowFields[index].SourceFieldIndex == sort.FieldIndex)
+            {
+                sortLevel = index;
+                break;
+            }
+        }
+
+        if (sortLevel < 0)
+            return groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
+
+        var descending = sort.Direction == PivotSortDirection.Descending;
+        var labelComparer = Comparer<string>.Create(PivotKeyComparer.CompareKeyText);
+        Dictionary<string, double>? levelAggregates = null;
+        PivotDataFieldModel? sortDataField = null;
         if (sort.Target == PivotSortTarget.Value &&
-            rowFields.Any(field => field.SourceFieldIndex == sort.FieldIndex) &&
             sort.DataFieldIndex >= 0 &&
             sort.DataFieldIndex < pivotTable.DataFields.Count)
         {
-            var dataField = pivotTable.DataFields[sort.DataFieldIndex];
-            return sort.Direction == PivotSortDirection.Descending
-                ? groups.OrderByDescending(group => Aggregate(group, dataField, pivotTable, headers)).ThenBy(group => group.Key, PivotKeyComparer.Instance).ToList()
-                : groups.OrderBy(group => Aggregate(group, dataField, pivotTable, headers)).ThenBy(group => group.Key, PivotKeyComparer.Instance).ToList();
+            // Excel sorts the items of the chosen row field WITHIN each parent group, by the value of
+            // that item across all of its descendants; the other levels keep their natural order.
+            sortDataField = pivotTable.DataFields[sort.DataFieldIndex];
+            levelAggregates = [];
+            foreach (var prefixGroup in groups.GroupBy(group => string.Join('', group.Key.Values.Take(sortLevel + 1)), StringComparer.CurrentCultureIgnoreCase))
+                levelAggregates[prefixGroup.Key] = Aggregate(prefixGroup.SelectMany(group => group), sortDataField, pivotTable, headers) ?? 0;
         }
 
-        if (!rowFields.Any(field => field.SourceFieldIndex == sort.FieldIndex))
+        int Compare(IGrouping<PivotKey, IReadOnlyList<ScalarValue>> left, IGrouping<PivotKey, IReadOnlyList<ScalarValue>> right)
         {
-            return groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
+            var count = Math.Min(left.Key.Values.Count, right.Key.Values.Count);
+            for (var level = 0; level < count; level++)
+            {
+                int result;
+                if (level == sortLevel && levelAggregates is not null)
+                {
+                    var leftKey = string.Join('', left.Key.Values.Take(level + 1));
+                    var rightKey = string.Join('', right.Key.Values.Take(level + 1));
+                    result = string.Equals(leftKey, rightKey, StringComparison.CurrentCultureIgnoreCase)
+                        ? 0
+                        : levelAggregates[leftKey].CompareTo(levelAggregates[rightKey]);
+                    if (descending)
+                        result = -result;
+                }
+                else
+                {
+                    result = labelComparer.Compare(left.Key.Values[level], right.Key.Values[level]);
+                    if (level == sortLevel && sort.Target == PivotSortTarget.Label && descending)
+                        result = -result;
+                }
+
+                if (result != 0)
+                    return result;
+            }
+
+            return left.Key.Values.Count.CompareTo(right.Key.Values.Count);
         }
 
-        return sort.Direction == PivotSortDirection.Descending
-            ? groups.OrderByDescending(group => group.Key, PivotKeyComparer.Instance).ToList()
-            : groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
+        var sorted = groups.ToList();
+        sorted.Sort(Compare);
+        return sorted;
     }
 
     private static List<PivotKey> ApplySorts(
@@ -497,7 +540,9 @@ public static partial class PivotTableRefreshService
         // interval-sized bucket past the configured end - they fall into a single
         // overflow group labeled ">end", the same way Excel does. Guard end > start so a
         // misconfigured/legacy end value (<= start) doesn't collapse every bucket.
-        if (end.HasValue && end.Value > start && number >= end.Value)
+        // Excel's "Ending at" value itself still belongs to the last interval (the overflow group
+        // only starts above it).
+        if (end.HasValue && end.Value > start && number > end.Value)
             return string.Create(formatProvider, $">{end.Value:0.########}");
 
         // Symmetric with the overflow bucket above: values below the "Starting at" bound
@@ -510,6 +555,10 @@ public static partial class PivotTableRefreshService
             return string.Create(formatProvider, $"<{start:0.########}");
 
         var bucketStart = start + Math.Floor((number - start) / interval) * interval;
+        // A value sitting exactly on the "Ending at" bound that is also an interval boundary
+        // (0-1000 by 250: 1000) closes the last interval instead of opening a new one.
+        if (end.HasValue && end.Value > start && number == end.Value && bucketStart == number)
+            bucketStart -= interval;
 
         // Excel labels integer-interval groups as an inclusive range ("0-9", "10-19", the
         // upper bound is one less than the next bucket's start) but fractional-interval

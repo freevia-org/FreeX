@@ -42,7 +42,44 @@ public sealed partial class PivotTableRefreshServiceTests
     }
 
     [Fact]
-    public void Refresh_CanPlaceOuterRowFieldSubtotalsAtTopOfGroup()
+    public void Refresh_CompactLayoutPlacesOuterRowFieldSubtotalsOnTheGroupHeaderRow()
+    {
+        // Excel (subtotals at top, Compact form): the group's header row carries the subtotal values;
+        // there is no separate "East Total" row.
+        var workbook = new Workbook("PivotRefreshTest");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1",
+            CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"),
+            TargetRange = Range(sheet, "E2", "H10"),
+            ShowSubtotals = true,
+            SubtotalPlacement = PivotSubtotalPlacement.Top,
+            ReportLayout = PivotReportLayout.Compact
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Text(sheet, "E3").Should().Be("East");
+        Number(sheet, "F3").Should().Be(25);
+        Text(sheet, "E4").Should().Be("Q1");
+        Number(sheet, "F4").Should().Be(10);
+        Text(sheet, "E5").Should().Be("Q2");
+        Number(sheet, "F5").Should().Be(15);
+        Text(sheet, "E6").Should().Be("West");
+        Number(sheet, "F6").Should().Be(45);
+        Text(sheet, "E7").Should().Be("Q1");
+        Text(sheet, "E9").Should().Be("Grand Total");
+        Number(sheet, "F9").Should().Be(70);
+    }
+
+    [Fact]
+    public void Refresh_OutlineLayoutGivesEveryGroupItsOwnHeaderRowWithTheSubtotal()
     {
         var workbook = new Workbook("PivotRefreshTest");
         var sheet = workbook.AddSheet("Data");
@@ -55,8 +92,69 @@ public sealed partial class PivotTableRefreshServiceTests
             TargetRange = Range(sheet, "E2", "H10"),
             ShowSubtotals = true,
             SubtotalPlacement = PivotSubtotalPlacement.Top,
-            // R90-render-pivot-layout-5-3: pin the (former) Tabular default -- this test asserts a
-            // per-row-field-column layout (E="East", F="Q1"), not the new Compact default.
+            ReportLayout = PivotReportLayout.Outline
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Text(sheet, "E3").Should().Be("East");
+        sheet.GetValue(Addr(sheet, "F3")).Should().BeOfType<BlankValue>();
+        Number(sheet, "G3").Should().Be(25);
+        sheet.GetValue(Addr(sheet, "E4")).Should().BeOfType<BlankValue>();
+        Text(sheet, "F4").Should().Be("Q1");
+        Number(sheet, "G4").Should().Be(10);
+        Text(sheet, "F5").Should().Be("Q2");
+        Text(sheet, "E6").Should().Be("West");
+        Number(sheet, "G6").Should().Be(45);
+        Text(sheet, "E9").Should().Be("Grand Total");
+        Number(sheet, "G9").Should().Be(70);
+    }
+
+    [Fact]
+    public void Refresh_OutlineLayoutWithoutSubtotalsStillWritesGroupHeaderRows()
+    {
+        var workbook = new Workbook("PivotRefreshTest");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1",
+            CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"),
+            TargetRange = Range(sheet, "E2", "H10"),
+            ShowSubtotals = false,
+            ReportLayout = PivotReportLayout.Outline
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Text(sheet, "E3").Should().Be("East");
+        sheet.GetValue(Addr(sheet, "G3")).Should().BeOfType<BlankValue>();
+        Text(sheet, "F4").Should().Be("Q1");
+        Number(sheet, "G4").Should().Be(10);
+    }
+
+    [Fact]
+    public void Refresh_TabularLayoutKeepsSubtotalsAtTheBottomEvenWhenTopIsRequested()
+    {
+        // Excel only offers "subtotals at top" for Compact and Outline; Tabular form always totals below.
+        var workbook = new Workbook("PivotRefreshTest");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1",
+            CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"),
+            TargetRange = Range(sheet, "E2", "H10"),
+            ShowSubtotals = true,
+            SubtotalPlacement = PivotSubtotalPlacement.Top,
             ReportLayout = PivotReportLayout.Tabular
         };
         pivot.RowFields.Add(new PivotFieldModel(0));
@@ -65,14 +163,12 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Text(sheet, "E3").Should().Be("East Total");
-        Number(sheet, "G3").Should().Be(25);
-        Text(sheet, "E4").Should().Be("East");
-        Text(sheet, "F4").Should().Be("Q1");
-        Text(sheet, "E6").Should().Be("West Total");
-        Number(sheet, "G6").Should().Be(45);
-        Text(sheet, "E7").Should().Be("West");
-        Text(sheet, "F7").Should().Be("Q1");
+        Text(sheet, "E3").Should().Be("East");
+        Text(sheet, "F3").Should().Be("Q1");
+        Text(sheet, "E5").Should().Be("East Total");
+        Number(sheet, "G5").Should().Be(25);
+        Text(sheet, "E8").Should().Be("West Total");
+        Number(sheet, "G8").Should().Be(45);
         Text(sheet, "E9").Should().Be("Grand Total");
         Number(sheet, "G9").Should().Be(70);
     }

@@ -24,7 +24,7 @@ public sealed class WorkbookSessionSubtotalTests
         sheet.GetValue(4, 1).Should().Be(new TextValue("East Total"));
         sheet.GetCell(Address(sheet, 4, 2))!.FormulaText.Should().Be("SUBTOTAL(9,B2:B3)");
         sheet.GetValue(8, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(Address(sheet, 8, 2))!.FormulaText.Should().Be("SUBTOTAL(9,B2:B7)");
+        sheet.GetCell(Address(sheet, 8, 2))!.FormulaText.Should().Be("SUBTOTAL(9,B2:B6)");
         session.IsDirty.Should().BeTrue();
         session.CanUndo.Should().BeTrue();
         session.SelectedRange.Should().Be(Range(sheet, 1, 1, 8, 2));

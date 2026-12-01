@@ -186,7 +186,8 @@ public sealed partial class PivotTableRefreshServiceTests
         Number(sheet, "F3").Should().Be(30);
         Text(sheet, "E4").Should().Be("Q2");
         Number(sheet, "F4").Should().Be(70);
-        Number(sheet, "F5").Should().Be(70);
+        // Excel leaves the grand total of a running total blank.
+        sheet.GetValue(Addr(sheet, "F5")).Should().BeOfType<BlankValue>();
     }
 
     [Fact]
@@ -213,9 +214,10 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "F3").Should().Be(0);
+        // Excel blanks the base item itself and the grand total.
+        sheet.GetValue(Addr(sheet, "F3")).Should().BeOfType<BlankValue>();
         Number(sheet, "F4").Should().Be(10);
-        Number(sheet, "F5").Should().Be(40);
+        sheet.GetValue(Addr(sheet, "F5")).Should().BeOfType<BlankValue>();
     }
 
     [Fact]
@@ -242,9 +244,9 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        Number(sheet, "F3").Should().Be(0);
+        sheet.GetValue(Addr(sheet, "F3")).Should().BeOfType<BlankValue>();
         Number(sheet, "F4").Should().BeApproximately(10d / 30d, 0.0000001);
-        Number(sheet, "F5").Should().BeApproximately(40d / 30d, 0.0000001);
+        sheet.GetValue(Addr(sheet, "F5")).Should().BeOfType<BlankValue>();
     }
 
     [Fact]

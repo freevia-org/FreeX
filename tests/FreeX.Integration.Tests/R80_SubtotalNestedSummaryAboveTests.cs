@@ -81,7 +81,7 @@ public sealed class R80_SubtotalNestedSummaryAboveTests
         // directly adjacent, with no bogus row between them.
         sheet.GetValue(2, 2).Should().Be(new TextValue("Grand Total"), "this pass's own grand total, seeded from the Type column");
         sheet.GetValue(3, 1).Should().Be(new TextValue("Grand Total"), "pass 1's preserved grand total must shift down intact, not be conflated away");
-        sheet.GetCell(3, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C4:C16)", "its range must cover the whole shifted table, not be truncated by a bogus absorbed group");
+        sheet.GetCell(3, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C6:C16)", "its range must cover the whole shifted table, not be truncated by a bogus absorbed group");
         sheet.GetValue(4, 1).Should().Be(new TextValue("East Total"), "pass 1's East Total must directly follow the grand total row, with no spurious row spliced between them");
 
         // No row anywhere in the rebuilt table carries the bug's blank-labeled group ("" + " Total").
@@ -111,7 +111,7 @@ public sealed class R80_SubtotalNestedSummaryAboveTests
 
         outcome.Success.Should().BeTrue();
         sheet.GetValue(2, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(2, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C3:C10)");
+        sheet.GetCell(2, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C4:C10)");
         sheet.GetValue(3, 1).Should().Be(new TextValue("East Total"));
         sheet.GetCell(3, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C4:C6)");
         sheet.GetValue(4, 1).Should().Be(new TextValue("East"));

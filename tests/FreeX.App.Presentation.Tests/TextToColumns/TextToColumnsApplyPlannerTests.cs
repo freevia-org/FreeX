@@ -27,10 +27,10 @@ public sealed class TextToColumnsApplyPlannerTests
         edits.Select(edit => edit.NewCell.Value).Should().Equal(
             new TextValue("East"),
             new NumberValue(42),
-            new TextValue("Open"),
+            new TextValue(" Open"),
             new TextValue("West"),
             new NumberValue(7),
-            new TextValue("Closed"));
+            new TextValue(" Closed"));
     }
 
     [Fact]

@@ -25,6 +25,18 @@ public static class ConsolidationRules
             _ => ""
         };
 
+    /// <summary>
+    /// Excel leaves a consolidated cell empty when no source cell contributed a value to it (for
+    /// Count: no non-empty cell at all), rather than writing 0.
+    /// </summary>
+    public static ScalarValue AggregateOrBlank(IReadOnlyList<double> values, int nonEmptyCount, ConsolidateFunction function) =>
+        (function == ConsolidateFunction.Count ? nonEmptyCount == 0 : values.Count == 0)
+            ? BlankValue.Instance
+            // A sample standard deviation / variance of a single value is #DIV/0! in Excel.
+            : values.Count == 1 && function is ConsolidateFunction.StdDev or ConsolidateFunction.Var
+                ? ErrorValue.DivByZero
+                : new NumberValue(Aggregate(values, nonEmptyCount, function));
+
     public static double Aggregate(IReadOnlyList<double> values, int nonEmptyCount, ConsolidateFunction function)
     {
         ArgumentNullException.ThrowIfNull(values);

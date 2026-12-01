@@ -43,13 +43,14 @@ public sealed class FreeXR14T10Tests
         ToTextMap(avaloniaEdits).Should().BeEquivalentTo(ToTextMap(windowsEdits),
             "the two host shells must realize the identical Text to Columns operation identically");
 
-        // Pin the actual Excel-matching values: leading/trailing whitespace trimmed from every field...
+        // Pin the actual Excel-matching values (verified against Range.TextToColumns): a delimited field
+        // that stays text keeps its leading/trailing spaces ("a, b, c" gives "a", " b", " c")...
         var edits = ToTextMap(avaloniaEdits);
         edits[new CellAddress(sheet.Id, 1, 2)].Should().Be("a");
-        edits[new CellAddress(sheet.Id, 1, 3)].Should().Be("b");
-        edits[new CellAddress(sheet.Id, 1, 4)].Should().Be("c");
+        edits[new CellAddress(sheet.Id, 1, 3)].Should().Be(" b");
+        edits[new CellAddress(sheet.Id, 1, 4)].Should().Be(" c");
         edits[new CellAddress(sheet.Id, 2, 2)].Should().Be("x");
-        edits[new CellAddress(sheet.Id, 2, 3)].Should().Be("y");
+        edits[new CellAddress(sheet.Id, 2, 3)].Should().Be(" y");
 
         // ...and the shorter row's stale trailing cell (D2) is left untouched, not overwritten with a blank.
         avaloniaEdits.Should().NotContain(e => e.Address == new CellAddress(sheet.Id, 2, 4));

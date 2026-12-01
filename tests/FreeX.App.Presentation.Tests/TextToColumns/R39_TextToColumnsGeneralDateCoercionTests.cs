@@ -63,13 +63,14 @@ public sealed class R39_TextToColumnsGeneralDateCoercionTests
     }
 
     [Fact]
-    public void ConvertValue_GeneralColumn_DoesNotOptIntoTimeOnlyParsing()
+    public void ConvertValue_GeneralColumn_ParsesTimeOnlyText()
     {
+        // Verified against real Excel (Range.TextToColumns with General): "12:30" becomes a time.
         using var cultureScope = TestCultureScope.CurrentCulture("en-US");
 
         var result = TextToColumnsValueConverter.ConvertValue("15:30", TextToColumnsColumnFormat.General);
 
-        result.Should().Be(new TextValue("15:30"));
+        result.Should().BeOfType<DateTimeValue>().Which.Value.Should().BeApproximately(15.5 / 24, 1e-9);
     }
 
     [Fact]

@@ -62,6 +62,37 @@ public static partial class PivotTableRefreshService
         if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 1)
             return ReadCompactDetailRowSelection(sheet, pivotTable, outputRow, firstDataRow, rowFields, sourceRows);
 
+        // Outline form: every non-leaf level has its own header row (label in that field's column,
+        // carrying the group's subtotal values); the leaf label sits on the data row in the last column.
+        if (pivotTable.ReportLayout == PivotReportLayout.Outline && rowFields.Count > 1)
+        {
+            var outlineLevel = -1;
+            for (var index = rowFields.Count - 1; index >= 0; index--)
+            {
+                if (sheet.GetCell(outputRow, pivotTable.TargetRange.Start.Col + (uint)index)?.Value is { } cellValue and not BlankValue)
+                {
+                    outlineLevel = index;
+                    if (IsPivotGrandTotalCaption(pivotTable, KeyText(cellValue)))
+                        return new DetailRowSelection([], IsRowGrandTotal: true, IsSubtotal: false);
+                    break;
+                }
+            }
+
+            if (outlineLevel >= 0)
+            {
+                var outlineKeys = new List<string>();
+                for (var index = 0; index <= outlineLevel; index++)
+                {
+                    var key = ReadOutlineKeyAbove(sheet, pivotTable.TargetRange.Start.Col + (uint)index, outputRow, firstDataRow);
+                    if (key is null)
+                        return null;
+                    outlineKeys.Add(key);
+                }
+
+                return new DetailRowSelection(outlineKeys, IsRowGrandTotal: false, IsSubtotal: outlineLevel < rowFields.Count - 1);
+            }
+        }
+
         // A real subtotal row can only exist when WriteSubtotalRow's own gate
         // (pivotTable.ShowSubtotals && rowFields.Count > 1) is satisfied, and even then a genuine
         // subtotal row leaves every row-field column strictly after the caption blank -- it never
@@ -147,6 +178,13 @@ public static partial class PivotTableRefreshService
         if (keys.Count == rowFieldCount)
             return new DetailRowSelection(keys, IsRowGrandTotal: false, IsSubtotal: false);
 
+        // With subtotals at the top, a group's header row carries the group's own values, so the
+        // value-less-header walk above cannot tell headers from detail rows. Rebuild the item path
+        // from the source data instead: each ancestor is the nearest row above whose label is a real
+        // value of the matching row field under the keys already chosen.
+        if (ResolveCompactHierarchicalSelection(sheet, labelColumn, outputRow, firstDataRow, label, rowFields, sourceRows) is { } hierarchical)
+            return hierarchical;
+
         // The upward walk above only ever finds separate per-level header rows -- which the compact
         // MATRIX writer never emits (PivotTableRefreshService.MatrixWriter.cs writes the entire leaf
         // row as ONE cell: string.Join(" ", rowGroup.Key.Values)). Reconstruct the individual
@@ -159,6 +197,71 @@ public static partial class PivotTableRefreshService
         return combined is null
             ? null
             : new DetailRowSelection(combined, IsRowGrandTotal: false, IsSubtotal: false);
+    }
+
+    private static DetailRowSelection? ResolveCompactHierarchicalSelection(
+        Sheet sheet,
+        uint labelColumn,
+        uint outputRow,
+        uint firstDataRow,
+        string label,
+        IReadOnlyList<PivotFieldModel> rowFields,
+        IReadOnlyList<IReadOnlyList<ScalarValue>> sourceRows)
+    {
+        var sourceKeyRows = sourceRows
+            .Select(row => rowFields.Select(field => GroupKeyText(row[field.SourceFieldIndex], field)).ToList())
+            .ToList();
+
+        bool Matches(IReadOnlyList<string> sourceKeys, int firstLevel, IReadOnlyList<string> keys)
+        {
+            for (var index = 0; index < keys.Count; index++)
+            {
+                if (!string.Equals(sourceKeys[firstLevel + index], keys[index], StringComparison.CurrentCultureIgnoreCase))
+                    return false;
+            }
+
+            return true;
+        }
+
+        for (var level = rowFields.Count - 1; level >= 0; level--)
+        {
+            var keys = new List<string> { label };
+            if (!sourceKeyRows.Any(sourceKeys => Matches(sourceKeys, level, keys)))
+                continue;
+
+            var scanRow = outputRow;
+            var resolved = true;
+            for (var ancestor = level - 1; ancestor >= 0 && resolved; ancestor--)
+            {
+                var found = false;
+                while (scanRow > firstDataRow)
+                {
+                    scanRow--;
+                    if (sheet.GetCell(scanRow, labelColumn)?.Value is not { } candidateValue)
+                        continue;
+                    var candidate = KeyText(candidateValue);
+                    var withCandidate = new List<string> { candidate };
+                    withCandidate.AddRange(keys);
+                    if (sourceKeyRows.Any(sourceKeys => Matches(sourceKeys, ancestor, withCandidate)))
+                    {
+                        keys = withCandidate;
+                        found = true;
+                        break;
+                    }
+                }
+
+                resolved = found;
+            }
+
+            if (!resolved)
+                continue;
+
+            return level == rowFields.Count - 1
+                ? new DetailRowSelection(keys, IsRowGrandTotal: false, IsSubtotal: false)
+                : new DetailRowSelection(keys, IsRowGrandTotal: false, IsSubtotal: true);
+        }
+
+        return null;
     }
 
     private static IReadOnlyList<string>? ResolveMatrixCombinedLabel(
@@ -193,6 +296,19 @@ public static partial class PivotTableRefreshService
     {
         var parts = label.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length == rowFieldCount ? parts : null;
+    }
+
+    private static string? ReadOutlineKeyAbove(Sheet sheet, uint column, uint outputRow, uint firstDataRow)
+    {
+        for (var row = outputRow; row >= firstDataRow; row--)
+        {
+            if (sheet.GetCell(row, column)?.Value is { } value and not BlankValue)
+                return KeyText(value);
+            if (row == firstDataRow)
+                break;
+        }
+
+        return null;
     }
 
     private static string? ReadDetailRowKey(

@@ -350,8 +350,8 @@ public static partial class PivotTableRefreshService
         var outputRow = start.Row + (uint)columnFields.Count;
         PivotKey? previousRowKey = null;
         var writeSubtotals = pivotTable.ShowSubtotals && rowFields.Count > 1;
-        var writeBottomSubtotals = writeSubtotals && pivotTable.SubtotalPlacement == PivotSubtotalPlacement.Bottom;
-        var writeTopSubtotals = writeSubtotals && pivotTable.SubtotalPlacement == PivotSubtotalPlacement.Top;
+        var writeBottomSubtotals = writeSubtotals && EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Bottom;
+        var writeTopSubtotals = writeSubtotals && EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Top;
 
         // subtotalLevelCount = rowFields.Count - 1; level 0 = outermost, level N-2 = innermost subtotaled
         var subtotalLevelCount = rowSubtotalLevelCount;
@@ -691,7 +691,7 @@ public static partial class PivotTableRefreshService
                 {
                     SetPivotValueCell(workbook, sheet, new CellAddress(sheet.Id, outputRow, outputColumn), DisplayAggregate(
                         columnRows,
-                        new PivotDisplayContext(visibleRows, visibleRows, columnRows),
+                        new PivotDisplayContext(visibleRows, visibleRows, columnRows, RunningTotalScopeRows: columnRows),
                         dataField,
                         pivotTable,
                         headers),

@@ -397,7 +397,9 @@ public static class FindReplaceService
         // be inverted vs Excel (see Find(), which applies the same prefix before matching).
         var currentText = lookIn switch
         {
-            FindLookIn.Formulas => cell.HasFormula ? "=" + cell.FormulaText : GetDisplayText(cell.Value),
+            FindLookIn.Formulas => cell.HasFormula
+                ? "=" + cell.FormulaText
+                : (workbook is null ? null : FindReplaceSearchPlanner.PercentEntryText(cell, workbook)) ?? GetDisplayText(cell.Value),
             FindLookIn.Values => cell.HasFormula
                 ? null
                 : workbook is not null
@@ -410,7 +412,7 @@ public static class FindReplaceService
         // GetDisplayTextFormatted) -- see the DateTimeValue time-of-day preservation below.
         var usedInvariantDisplayText = lookIn switch
         {
-            FindLookIn.Formulas => !cell.HasFormula,
+            FindLookIn.Formulas => !cell.HasFormula && (workbook is null || FindReplaceSearchPlanner.PercentEntryText(cell, workbook) is null),
             FindLookIn.Values => !cell.HasFormula && workbook is null,
             _ => false
         };

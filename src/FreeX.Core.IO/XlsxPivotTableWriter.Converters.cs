@@ -66,6 +66,7 @@ internal static partial class XlsxPivotTableWriter
             PivotShowValuesAs.RunningTotalIn => "runTotal",
             PivotShowValuesAs.DifferenceFrom => "difference",
             PivotShowValuesAs.PercentDifferenceFrom => "percentDiff",
+            PivotShowValuesAs.PercentOf => "percent",
             PivotShowValuesAs.RankSmallest => "rankAscending",
             PivotShowValuesAs.RankLargest => "rankDescending",
             PivotShowValuesAs.Index => "index",

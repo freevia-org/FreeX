@@ -49,7 +49,7 @@ public static partial class PivotTableRefreshService
 
         // Build top subtotal row lookups for all levels (level k → prefix key of length k+1)
         var topSubtotalRowsByLevel = new Dictionary<PivotKey, List<IReadOnlyList<ScalarValue>>>[subtotalLevelCount];
-        if (pivotTable.ShowSubtotals && rowFields.Count > 1 && pivotTable.SubtotalPlacement == PivotSubtotalPlacement.Top)
+        if (pivotTable.ShowSubtotals && rowFields.Count > 1 && EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Top)
         {
             for (var level = 0; level < subtotalLevelCount; level++)
                 topSubtotalRowsByLevel[level] = prefixRowsByLevel[level];
@@ -149,7 +149,7 @@ public static partial class PivotTableRefreshService
             var groupRows = group.ToList();
             if (pivotTable.ShowSubtotals && rowFields.Count > 1)
             {
-                if (pivotTable.SubtotalPlacement == PivotSubtotalPlacement.Bottom)
+                if (EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Bottom)
                 {
                     // Find the outermost level that changed (smallest k where prefix[k] changed)
                     var breakLevel = subtotalLevelCount; // sentinel: no break
@@ -195,34 +195,15 @@ public static partial class PivotTableRefreshService
                         subtotalRowSets[level].AddRange(groupRows);
                     }
                 }
-                else // Top placement
-                {
-                    // Emit top subtotals for each level that is newly entered (outermost to innermost)
-                    for (var level = 0; level < subtotalLevelCount; level++)
-                    {
-                        var prefixLen = level + 1;
-                        var newKey = new PivotKey(group.Key.Values.Take(prefixLen).ToArray());
-                        if (currentSubtotalKeys[level] is null || !currentSubtotalKeys[level]!.Equals(newKey))
-                        {
-                            currentSubtotalKeys[level] = newKey;
-                            if (topSubtotalRowsByLevel[level].TryGetValue(newKey, out var rowsForSubtotal))
-                            {
-                                var subtotalParentRows = ComputeParentPrefixRows(newKey, prefixRowsByLevel, retainedRows);
-                                subtotalCalculatedItemTotals[level].TryGetValue(newKey, out var calculatedItemAddend);
-                                WriteSubtotalRow(workbook, sheet, pivotTable, headers, start, rowFieldOutputColumns, newKey, rowsForSubtotal, retainedRows, subtotalParentRows, outputRow, calculatedItemAddend);
-                                if (compactRowIndentLevels is not null)
-                                    compactRowIndentLevels[outputRow] = level * indentStep;
-                                outputRow++;
-                            }
-                        }
-                    }
-                }
+                // Top placement: the subtotal values sit on the group's own header row (below).
             }
 
-            if (isCompactMultiRow)
+            var isOutlineMultiRow = pivotTable.ReportLayout == PivotReportLayout.Outline && rowFields.Count > 1;
+            if (isCompactMultiRow || isOutlineMultiRow)
             {
-                // Excel compact layout: emit a separate header row for each non-leaf level
-                // that changed relative to the previous group key.
+                // Excel compact/outline layout: emit a separate header row for each non-leaf level
+                // that changed relative to the previous group key. With subtotals at the top the
+                // header row itself carries that group's subtotal values.
                 var leafIndex = rowFields.Count - 1;
                 var firstChanged = 0;
                 if (compactLastKey is not null)
@@ -238,17 +219,33 @@ public static partial class PivotTableRefreshService
                     }
                 }
 
+                var headerSubtotals = pivotTable.ShowSubtotals && EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Top;
                 // Emit header rows for each non-leaf level [firstChanged .. leafIndex-1] that changed
                 for (var k = firstChanged; k < leafIndex; k++)
                 {
-                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue(group.Key.Values[k]));
-                    compactRowIndentLevels![outputRow] = k * indentStep;
+                    var labelColumn = isCompactMultiRow ? start.Col : start.Col + (uint)k;
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, labelColumn), new TextValue(group.Key.Values[k]));
+                    if (headerSubtotals)
+                    {
+                        var headerKey = new PivotKey(group.Key.Values.Take(k + 1).ToArray());
+                        if (topSubtotalRowsByLevel[k].TryGetValue(headerKey, out var headerRows))
+                        {
+                            subtotalCalculatedItemTotals[k].TryGetValue(headerKey, out var headerAddend);
+                            WriteSubtotalValues(workbook, sheet, pivotTable, headers, start, rowFieldOutputColumns, headerRows, retainedRows,
+                                ComputeParentPrefixRows(headerKey, prefixRowsByLevel, retainedRows), outputRow, headerAddend);
+                        }
+                    }
+
+                    if (compactRowIndentLevels is not null)
+                        compactRowIndentLevels[outputRow] = k * indentStep;
                     outputRow++;
                 }
 
                 // Emit the leaf row (with data values below)
-                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue(group.Key.Values[leafIndex]));
-                compactRowIndentLevels![outputRow] = leafIndex * indentStep;
+                var leafColumn = isCompactMultiRow ? start.Col : start.Col + (uint)leafIndex;
+                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, leafColumn), new TextValue(group.Key.Values[leafIndex]));
+                if (compactRowIndentLevels is not null)
+                    compactRowIndentLevels[outputRow] = leafIndex * indentStep;
                 compactLastKey = group.Key;
             }
             else
@@ -317,7 +314,7 @@ public static partial class PivotTableRefreshService
         // Flush remaining bottom subtotals (innermost to outermost) after the last group
         if (pivotTable.ShowSubtotals &&
             rowFields.Count > 1 &&
-            pivotTable.SubtotalPlacement == PivotSubtotalPlacement.Bottom)
+            EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Bottom)
         {
             for (var level = subtotalLevelCount - 1; level >= 0; level--)
             {
@@ -697,6 +694,29 @@ public static partial class PivotTableRefreshService
             ? ""
             : subtotalKey.Values[^1];
         SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue($"{captionItem} Total"));
+        WriteSubtotalValues(workbook, sheet, pivotTable, headers, start, rowFieldCount, subtotalRows, grandTotalRows, parentRowRows, outputRow, calculatedItemAddend);
+    }
+
+    /// <summary>
+    /// Excel keeps subtotals at the bottom of a group in Tabular form (the "show subtotals at top"
+    /// option only exists for Compact and Outline), so a Top flag is ignored there.
+    /// </summary>
+    private static PivotSubtotalPlacement EffectiveSubtotalPlacement(PivotTableModel pivotTable) =>
+        pivotTable.ReportLayout == PivotReportLayout.Tabular ? PivotSubtotalPlacement.Bottom : pivotTable.SubtotalPlacement;
+
+    private static void WriteSubtotalValues(
+        Workbook workbook,
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        IReadOnlyList<string> headers,
+        CellAddress start,
+        int rowFieldCount,
+        IReadOnlyList<IReadOnlyList<ScalarValue>> subtotalRows,
+        IReadOnlyList<IReadOnlyList<ScalarValue>> grandTotalRows,
+        IEnumerable<IReadOnlyList<ScalarValue>>? parentRowRows,
+        uint outputRow,
+        IReadOnlyList<double>? calculatedItemAddend = null)
+    {
         for (var index = 0; index < pivotTable.DataFields.Count; index++)
             SetPivotValueCell(
                 workbook,

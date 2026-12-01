@@ -20,13 +20,30 @@ internal static class SubtotalPlanBuilder
         GridRange range,
         uint groupByColumnOffset,
         bool pageBreakBetweenGroups,
-        bool summaryBelowData)
+        bool summaryBelowData,
+        int functionNumber = 9)
     {
         var groups = GetGroups(sheet, range, groupByColumnOffset);
+        var caption = FunctionCaption(functionNumber);
         return summaryBelowData
-            ? BuildSummaryBelowPlan(range, groups, pageBreakBetweenGroups)
-            : BuildSummaryAbovePlan(range, groups, pageBreakBetweenGroups);
+            ? BuildSummaryBelowPlan(range, groups, pageBreakBetweenGroups, caption)
+            : BuildSummaryAbovePlan(range, groups, pageBreakBetweenGroups, caption);
     }
+
+    /// <summary>The word Excel puts after the group label ("a Count", "Grand Average"); Sum keeps "Total".</summary>
+    internal static string FunctionCaption(int functionNumber) => (functionNumber % 100) switch
+    {
+        1 => "Average",
+        2 or 3 => "Count",
+        4 => "Max",
+        5 => "Min",
+        6 => "Product",
+        7 => "StdDev",
+        8 => "StdDevp",
+        10 => "Var",
+        11 => "Varp",
+        _ => "Total",
+    };
 
     public static string BuildSubtotalFormula(int functionNumber, uint column, uint formulaStartRow, uint formulaEndRow)
     {
@@ -37,7 +54,8 @@ internal static class SubtotalPlanBuilder
     private static SubtotalPlan BuildSummaryBelowPlan(
         GridRange range,
         IReadOnlyList<GroupSpan> groups,
-        bool pageBreakBetweenGroups)
+        bool pageBreakBetweenGroups,
+        string caption)
     {
         var groupRows = new List<SubtotalInsertionPlan>(groups.Count);
         var pageBreakRows = pageBreakBetweenGroups
@@ -49,7 +67,7 @@ internal static class SubtotalPlanBuilder
             var group = groups[index];
             groupRows.Add(new SubtotalInsertionPlan(
                 group.EndRow + 1,
-                $"{group.Label} Total",
+                $"{group.Label} {caption}",
                 group.StartRow,
                 group.EndRow));
 
@@ -63,9 +81,11 @@ internal static class SubtotalPlanBuilder
         uint grandTotalRow = range.End.Row + (uint)groups.Count + 1;
         var grandTotal = new SubtotalInsertionPlan(
             grandTotalRow,
-            "Grand Total",
+            $"Grand {caption}",
             range.Start.Row + 1,
-            grandTotalRow - 1);
+            // Excel's Grand Total stops at the last data row: above the final group's own subtotal row,
+            // or below it when trailing rows (an empty group-by cell) follow the last group.
+            range.End.Row + (uint)groups.Count - (groups.Count > 0 && groups[^1].EndRow == range.End.Row ? 1u : 0u));
 
         return new SubtotalPlan(groupRows, grandTotal, pageBreakRows);
     }
@@ -73,7 +93,8 @@ internal static class SubtotalPlanBuilder
     private static SubtotalPlan BuildSummaryAbovePlan(
         GridRange range,
         IReadOnlyList<GroupSpan> groups,
-        bool pageBreakBetweenGroups)
+        bool pageBreakBetweenGroups,
+        string caption)
     {
         var groupRows = new List<SubtotalInsertionPlan>(groups.Count);
         for (var index = groups.Count - 1; index >= 0; index--)
@@ -81,7 +102,7 @@ internal static class SubtotalPlanBuilder
             var group = groups[index];
             groupRows.Add(new SubtotalInsertionPlan(
                 group.StartRow,
-                $"{group.Label} Total",
+                $"{group.Label} {caption}",
                 group.StartRow + 1,
                 group.EndRow + 1));
         }
@@ -90,8 +111,9 @@ internal static class SubtotalPlanBuilder
         uint summaryEndRow = range.End.Row + (uint)groups.Count + 1;
         var grandTotal = new SubtotalInsertionPlan(
             summaryRow,
-            "Grand Total",
-            summaryRow + 1,
+            $"Grand {caption}",
+            // Excel starts the grand total below the first group's own subtotal row.
+            summaryRow + 2,
             summaryEndRow);
 
         var pageBreakRows = pageBreakBetweenGroups
@@ -147,16 +169,23 @@ internal static class SubtotalPlanBuilder
                 continue;
 
             var label = FormatLabel(GetGroupValue(sheet, range, row, groupColumn));
-            if (label == currentLabel)
+            if (string.Equals(label, currentLabel, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            groups.Add(new GroupSpan(currentLabel, groupStart, row - 1));
+            AddGroup(groups, new GroupSpan(currentLabel, groupStart, row - 1));
             groupStart = row;
             currentLabel = label;
         }
 
-        groups.Add(new GroupSpan(currentLabel, groupStart, scanEnd));
+        AddGroup(groups, new GroupSpan(currentLabel, groupStart, scanEnd));
         return groups;
+    }
+
+    // Excel gives rows with an empty group-by cell no subtotal of their own.
+    private static void AddGroup(List<GroupSpan> groups, GroupSpan group)
+    {
+        if (group.Label.Length > 0)
+            groups.Add(group);
     }
 
     private static ScalarValue GetGroupValue(Sheet sheet, GridRange range, uint row, uint groupColumn)

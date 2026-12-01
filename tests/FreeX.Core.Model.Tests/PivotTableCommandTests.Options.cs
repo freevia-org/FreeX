@@ -123,7 +123,7 @@ public sealed partial class PivotTableCommandTests
         pivot.PrintExpandCollapseButtons.Should().BeTrue();
         pivot.AltTextTitle.Should().Be("Sales pivot");
         pivot.AltTextDescription.Should().Be("Quarterly sales summary");
-        sheet.GetCell(Addr(sheet, "E4"))!.Value.Should().Be(new TextValue("A Total"));
+        sheet.GetCell(Addr(sheet, "E4"))!.Value.Should().Be(new TextValue("A"));
 
         command.Revert(ctx);
 

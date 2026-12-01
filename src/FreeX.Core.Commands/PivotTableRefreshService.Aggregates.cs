@@ -171,20 +171,33 @@ public static partial class PivotTableRefreshService
         // sets are already equivalent.
         var runningTotalScopeRows = context.RunningTotalScopeRows ?? context.GrandTotalRows;
         if (dataField.ShowValuesAs == PivotShowValuesAs.RunningTotalIn)
+            // Excel leaves the grand-total cells of a running total blank.
             return ReferenceEquals(rows, runningTotalScopeRows)
-                ? value
+                ? null
                 : RunningTotal(rows, runningTotalScopeRows, dataField, pivotTable, headers);
-        if (dataField.ShowValuesAs is PivotShowValuesAs.DifferenceFrom or PivotShowValuesAs.PercentDifferenceFrom)
+        if (dataField.ShowValuesAs is PivotShowValuesAs.DifferenceFrom or PivotShowValuesAs.PercentDifferenceFrom or PivotShowValuesAs.PercentOf)
         {
-            var baseValue = BaseItemAggregate(runningTotalScopeRows, dataField, pivotTable, headers);
+            // Excel blanks the grand totals, and (for Difference / % Difference) the base item itself;
+            // "(previous)" / "(next)" take the neighbouring item as the base, so the first / last
+            // item has none.
+            if (ReferenceEquals(rows, runningTotalScopeRows))
+                return null;
+            if (!TryResolveRelativeBase(rows, runningTotalScopeRows, dataField, pivotTable, headers, out var baseValue, out var isBaseItem))
+                return null;
+            if (isBaseItem && dataField.ShowValuesAs != PivotShowValuesAs.PercentOf)
+                return null;
             var numericValue = value ?? 0;
+            if (dataField.ShowValuesAs == PivotShowValuesAs.PercentOf)
+                return Math.Abs(baseValue) < 0.0000001 ? 0 : numericValue / baseValue;
             var difference = numericValue - baseValue;
             return dataField.ShowValuesAs == PivotShowValuesAs.PercentDifferenceFrom
                 ? Math.Abs(baseValue) < 0.0000001 ? 0 : difference / baseValue
                 : difference;
         }
         if (dataField.ShowValuesAs is PivotShowValuesAs.RankSmallest or PivotShowValuesAs.RankLargest)
-            return RankValue(rows, context.GrandTotalRows, dataField, pivotTable, headers);
+            return ReferenceEquals(rows, runningTotalScopeRows)
+                ? null // Excel leaves the grand total of a rank blank.
+                : RankValue(rows, context.GrandTotalRows, dataField, pivotTable, headers);
         if (dataField.ShowValuesAs == PivotShowValuesAs.Index)
         {
             var grandTotal = AggregateDouble(context.GrandTotalRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
@@ -410,6 +423,65 @@ public static partial class PivotTableRefreshService
             if (field.SourceFieldIndex == sourceFieldIndex)
                 return field;
         return null;
+    }
+
+    /// <summary>
+    /// Resolves the "base item" aggregate for Difference From / % Difference From / % Of: a literal
+    /// base item, or Excel's "(previous)" / "(next)" neighbour of the current item along the base
+    /// field. Returns false when no base exists (the first item for "(previous)", the last for
+    /// "(next)"), which Excel renders blank.
+    /// </summary>
+    private static bool TryResolveRelativeBase(
+        IEnumerable<IReadOnlyList<ScalarValue>> rows,
+        IEnumerable<IReadOnlyList<ScalarValue>> scopeRows,
+        PivotDataFieldModel dataField,
+        PivotTableModel pivotTable,
+        IReadOnlyList<string> headers,
+        out double baseValue,
+        out bool isBaseItem)
+    {
+        baseValue = 0;
+        isBaseItem = false;
+        var baseItem = dataField.BaseItem?.Trim();
+        var relative = string.Equals(baseItem, "(previous)", StringComparison.OrdinalIgnoreCase) ? -1
+            : string.Equals(baseItem, "(next)", StringComparison.OrdinalIgnoreCase) ? 1
+            : 0;
+        if (relative == 0)
+        {
+            baseValue = BaseItemAggregate(scopeRows, dataField, pivotTable, headers);
+            if (dataField.BaseFieldIndex is { } literalIndex && IsValidField(literalIndex, headers.Count) && !string.IsNullOrWhiteSpace(baseItem))
+            {
+                var literalField = FindFieldModel(pivotTable, literalIndex);
+                string LiteralKey(IReadOnlyList<ScalarValue> row) =>
+                    literalField is null ? KeyText(row[literalIndex]) : GroupKeyText(row[literalIndex], literalField);
+                var current = FirstBaseFieldItem(rows, LiteralKey);
+                isBaseItem = current is not null && string.Equals(current, baseItem, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return true;
+        }
+
+        if (dataField.BaseFieldIndex is not { } baseFieldIndex || !IsValidField(baseFieldIndex, headers.Count))
+            return false;
+        var baseField = FindFieldModel(pivotTable, baseFieldIndex);
+        string ItemKey(IReadOnlyList<ScalarValue> row) =>
+            baseField is null ? KeyText(row[baseFieldIndex]) : GroupKeyText(row[baseFieldIndex], baseField);
+        var currentItem = FirstBaseFieldItem(rows, ItemKey);
+        if (currentItem is null)
+            return false;
+        var scopeList = scopeRows as IReadOnlyList<IReadOnlyList<ScalarValue>> ?? scopeRows.ToList();
+        var orderedItems = scopeList
+            .Select(ItemKey)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(Comparer<string>.Create(PivotKeyComparer.CompareKeyText))
+            .ToList();
+        var currentIndex = FindOrdinalIgnoreCaseIndex(orderedItems, currentItem);
+        var baseIndex = currentIndex + relative;
+        if (currentIndex < 0 || baseIndex < 0 || baseIndex >= orderedItems.Count)
+            return false;
+        var baseRows = scopeList.Where(row => string.Equals(ItemKey(row), orderedItems[baseIndex], StringComparison.OrdinalIgnoreCase));
+        baseValue = AggregateDouble(baseRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
+        return true;
     }
 
     private static double BaseItemAggregate(

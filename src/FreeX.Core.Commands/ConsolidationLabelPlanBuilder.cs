@@ -59,6 +59,9 @@ internal static class ConsolidationLabelPlanBuilder
             var rowLabel = useLeftColumnLabels
                 ? ConsolidationRules.LabelText(sourceSheet.GetValue(range.Start.Row + rowOffset, range.Start.Col))
                 : ConsolidationRules.RowPositionLabel(rowOffset - bodyStartRow);
+            // A source row without a label contributes nothing in consolidate-by-category mode.
+            if (useLeftColumnLabels && rowLabel.Length == 0)
+                continue;
             ConsolidationRules.AddUnique(rows, rowLabel);
 
             for (uint colOffset = bodyStartCol; colOffset < range.ColCount; colOffset++)
@@ -66,6 +69,8 @@ internal static class ConsolidationLabelPlanBuilder
                 var colLabel = useTopRowLabels
                     ? ConsolidationRules.LabelText(sourceSheet.GetValue(range.Start.Row, range.Start.Col + colOffset))
                     : ConsolidationRules.ColumnPositionLabel(colOffset - bodyStartCol);
+                if (useTopRowLabels && colLabel.Length == 0)
+                    continue;
                 ConsolidationRules.AddUnique(cols, colLabel);
                 AddCellToBucket(ctx, range, buckets, rowLabel, colLabel, rowOffset, colOffset);
             }
@@ -139,7 +144,7 @@ internal static class ConsolidationLabelPlanBuilder
                         destination.Sheet,
                         destination.Row + columnLabelRowOffset + (uint)rowIndex,
                         destination.Col + rowLabelColumnOffset + (uint)colIndex),
-                    new NumberValue(ConsolidationRules.Aggregate(bucket.Values, bucket.NonEmptyCount, function)),
+                    ConsolidationRules.AggregateOrBlank(bucket.Values, bucket.NonEmptyCount, function),
                     createLinksToSourceData
                         ? ConsolidationRules.CreateSourceLinkFormula(workbook, bucket.SourceAddresses, destination.Sheet, function)
                         : null));

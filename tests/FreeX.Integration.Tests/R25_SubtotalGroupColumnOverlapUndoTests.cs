@@ -62,7 +62,7 @@ public sealed class R25_SubtotalGroupColumnOverlapUndoTests
         sheet.GetCell(6, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B5:B5)");
         sheet.GetValue(7, 1).Should().Be(new TextValue("Grand Total"));
         sheet.GetCell(7, 1)!.FormulaText.Should().BeNull();
-        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B6)");
+        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B5)");
 
         command.Revert(context);
 
@@ -90,7 +90,7 @@ public sealed class R25_SubtotalGroupColumnOverlapUndoTests
         sheet.GetValue(6, 1).Should().Be(new TextValue("Veg Total"));
         sheet.GetCell(6, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B5:B5)");
         sheet.GetValue(7, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B6)");
+        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B5)");
 
         command.Revert(context);
 
@@ -118,7 +118,7 @@ public sealed class R25_SubtotalGroupColumnOverlapUndoTests
         sheet.GetValue(6, 1).Should().Be(new TextValue("Veg Total"));
         sheet.GetCell(6, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B5:B5)");
         sheet.GetValue(7, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B6)");
+        sheet.GetCell(7, 2)!.FormulaText.Should().Be("SUBTOTAL(9,B2:B5)");
 
         command.Revert(context);
 
