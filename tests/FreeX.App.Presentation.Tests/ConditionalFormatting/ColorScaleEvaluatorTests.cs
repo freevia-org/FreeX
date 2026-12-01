@@ -70,6 +70,15 @@ public sealed class ColorScaleEvaluatorTests
     }
 
     [Fact]
+    public void TwoColor_AllValuesEqual_UsesMaxColor()
+    {
+        var stats = ConditionalFormatStatistics.FromValues([5, 5, 5]);
+
+        ConditionalFormatEvaluator.EvaluateColorScale(TwoColorRule(), 5, stats)!.Value.Fill
+            .Should().Be(new PresentationRgb(100, 100, 100));
+    }
+
+    [Fact]
     public void TwoColor_NonNumericInputModeledAsNonFinite_ReturnsNull()
     {
         var stats = ConditionalFormatStatistics.FromValues([0, 100]);
