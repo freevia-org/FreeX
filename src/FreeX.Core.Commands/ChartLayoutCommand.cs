@@ -161,6 +161,19 @@ public sealed record ChartLayoutOptions(
     // itself (from options.LegendPosition being non-null), it does not read this back out of options.
     bool? LegendPositionExplicit = null)
 {
+    /// <summary>When true, restore the complete captured 3-D view snapshot, including null values.</summary>
+    public bool ThreeDViewSnapshot { get; init; }
+
+    /// <summary>Whether the captured 3-D view was absent before the command.</summary>
+    public bool ThreeDViewWasNull { get; init; }
+
+    public int? ThreeDRotationX { get; init; }
+    public int? ThreeDHeightPercent { get; init; }
+    public int? ThreeDRotationY { get; init; }
+    public int? ThreeDDepthPercent { get; init; }
+    public bool? ThreeDRightAngleAxes { get; init; }
+    public int? ThreeDPerspective { get; init; }
+
     /// <summary>The secondary value axis title (null leaves it unchanged; empty clears it). Init-only so the positional constructor stays binary-compatible.</summary>
     public string? SecondaryAxisTitle { get; init; }
 
@@ -417,6 +430,14 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             YAxisLabelTextThemeColor: chart.YAxisLabelTextThemeColor,
             LegendPositionExplicit: chart.LegendPositionExplicit)
         {
+            ThreeDViewSnapshot = true,
+            ThreeDViewWasNull = chart.ThreeDView is null,
+            ThreeDRotationX = chart.ThreeDView?.RotationX,
+            ThreeDHeightPercent = chart.ThreeDView?.HeightPercent,
+            ThreeDRotationY = chart.ThreeDView?.RotationY,
+            ThreeDDepthPercent = chart.ThreeDView?.DepthPercent,
+            ThreeDRightAngleAxes = chart.ThreeDView?.RightAngleAxes,
+            ThreeDPerspective = chart.ThreeDView?.Perspective,
             SecondaryAxisTitle = chart.SecondaryAxisTitle,
             TitleLayout = chart.TitleLayout,
             LegendLayout = chart.LegendLayout,

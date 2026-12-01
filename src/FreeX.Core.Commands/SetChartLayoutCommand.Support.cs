@@ -376,6 +376,20 @@ public sealed partial class SetChartLayoutCommand
         chart.BubbleScale = snapshot.BubbleScale ?? 100;
         chart.ShowNegativeBubbles = snapshot.ShowNegativeBubbles ?? false;
         chart.BubbleSizeRepresents = snapshot.BubbleSizeRepresents ?? ChartBubbleSizeRepresents.Area;
+        if (snapshot.ThreeDViewSnapshot)
+        {
+            chart.ThreeDView = snapshot.ThreeDViewWasNull
+                ? null
+                : new Chart3DViewModel
+                {
+                    RotationX = snapshot.ThreeDRotationX,
+                    HeightPercent = snapshot.ThreeDHeightPercent,
+                    RotationY = snapshot.ThreeDRotationY,
+                    DepthPercent = snapshot.ThreeDDepthPercent,
+                    RightAngleAxes = snapshot.ThreeDRightAngleAxes,
+                    Perspective = snapshot.ThreeDPerspective,
+                };
+        }
     }
 
     private static double NormalizeAngle(double value)
