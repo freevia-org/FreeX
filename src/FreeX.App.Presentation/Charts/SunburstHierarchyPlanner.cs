@@ -30,6 +30,30 @@ public static class SunburstHierarchyPlanner
         if (levels.Count == 0)
             levels = new IReadOnlyList<string>[] { Array.Empty<string>() };
 
+        // Resolve sparse category columns once. Looking backward during recursive grouping would
+        // rescan blank runs for every row, making large Sunburst sources quadratic in row count.
+        var resolvedLabels = new string[levels.Count][];
+        for (var depth = 0; depth < levels.Count; depth++)
+        {
+            var labels = new string[values.Count];
+            string? previousLabel = null;
+            for (var index = 0; index < labels.Length; index++)
+            {
+                var label = index < levels[depth].Count ? levels[depth][index] : string.Empty;
+                if (string.IsNullOrEmpty(label))
+                    label = previousLabel ?? string.Empty;
+                if (string.IsNullOrEmpty(label) && depth == levels.Count - 1 && index < fallbackCategories.Count)
+                    label = fallbackCategories[index];
+                if (!string.IsNullOrEmpty(label))
+                    previousLabel = label;
+                else
+                    label = $"Item {index + 1}";
+
+                labels[index] = label;
+            }
+            resolvedLabels[depth] = labels;
+        }
+
         var rows = new List<int>(values.Count);
         for (var index = 0; index < values.Count; index++)
         {
@@ -47,7 +71,7 @@ public static class SunburstHierarchyPlanner
         {
             foreach (var row in rows)
                 rings[0].Add(new SunburstRingNode(
-                    GetLabel(levels, 0, row, fallbackCategories),
+                    resolvedLabels[0][row],
                     values[row]!.Value,
                     row,
                     row,
@@ -68,7 +92,7 @@ public static class SunburstHierarchyPlanner
             var groupByLabel = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var row in childRows)
             {
-                var label = GetLabel(levels, depth, row, fallbackCategories);
+                var label = resolvedLabels[depth][row];
                 if (!groupByLabel.TryGetValue(label, out var groupIndex))
                 {
                     groupIndex = groups.Count;
@@ -98,33 +122,4 @@ public static class SunburstHierarchyPlanner
         }
     }
 
-    private static string GetLabel(
-        IReadOnlyList<IReadOnlyList<string>> levels,
-        int level,
-        int pointIndex,
-        IReadOnlyList<string> fallbackCategories)
-    {
-        if (level < levels.Count && pointIndex < levels[level].Count)
-        {
-            var label = levels[level][pointIndex];
-            if (!string.IsNullOrEmpty(label))
-                return label;
-
-            // Excel accepts sparse hierarchical source tables: an empty category cell inherits
-            // the preceding category at that level instead of creating an empty chart node.
-            for (var previousIndex = pointIndex - 1; previousIndex >= 0; previousIndex--)
-            {
-                var previousLabel = levels[level][previousIndex];
-                if (!string.IsNullOrEmpty(previousLabel))
-                    return previousLabel;
-            }
-        }
-        if (level == levels.Count - 1 && pointIndex < fallbackCategories.Count)
-        {
-            var fallback = fallbackCategories[pointIndex];
-            if (!string.IsNullOrEmpty(fallback))
-                return fallback;
-        }
-        return $"Item {pointIndex + 1}";
-    }
 }
