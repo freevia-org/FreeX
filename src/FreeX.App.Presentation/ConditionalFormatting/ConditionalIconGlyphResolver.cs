@@ -29,6 +29,8 @@ public enum ConditionalIconGlyphKind
     Star,
     Quarter,
     Box,
+    /// <summary>The x14 3Triangles set: red down triangle, yellow dash, and green up triangle.</summary>
+    TriangleSet,
 }
 
 /// <summary>
@@ -135,7 +137,7 @@ public static class ConditionalIconGlyphResolver
         if (style.Contains("Stars", StringComparison.OrdinalIgnoreCase))
             return CacheStyleTraits(style, ConditionalIconGlyphKind.Star);
         if (style.Contains("Triangles", StringComparison.OrdinalIgnoreCase))
-            return CacheStyleTraits(style, ConditionalIconGlyphKind.Arrow);
+            return CacheStyleTraits(style, ConditionalIconGlyphKind.TriangleSet);
         return CacheStyleTraits(style, ConditionalIconGlyphKind.Arrow);
     }
 

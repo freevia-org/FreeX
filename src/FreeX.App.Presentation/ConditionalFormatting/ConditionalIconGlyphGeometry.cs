@@ -198,6 +198,7 @@ public static class ConditionalIconGlyphGeometry
             ConditionalIconGlyphKind.Star => StarGlyph(iconIndex, iconCount, r),
             ConditionalIconGlyphKind.Quarter => QuarterGlyph(iconIndex, iconCount, r),
             ConditionalIconGlyphKind.Box => new[] { BoxGlyph(iconIndex, iconCount, r) },
+            ConditionalIconGlyphKind.TriangleSet => TriangleSetGlyph(iconIndex, r),
             _ => new[] { CfGlyphOp.Polygon(CfGlyphFill.Icon, CfGlyphStroke.Outline, ArrowPoints(r, iconIndex, iconCount)) },
         };
     }
@@ -581,6 +582,31 @@ public static class ConditionalIconGlyphGeometry
             new LayoutPoint(r.Right, r.Top),
             new LayoutPoint(r.Left + r.Width / 2, r.Bottom),
         };
+
+    private static CfGlyphOp[] TriangleSetGlyph(int iconIndex, RectInfo r)
+    {
+        // Excel's x14 3Triangles set uses descending/worst = red down triangle, middle = yellow
+        // dash, and ascending/best = green up triangle. Bucket reversal is resolved upstream, so
+        // these shapes follow the already-resolved low-to-high icon index.
+        if (iconIndex <= 0)
+        {
+            var down = new RectInfo(r.Left + r.Width * 0.12, r.Top + r.Height * 0.12, r.Width * 0.76, r.Height * 0.76);
+            return [CfGlyphOp.Polygon(CfGlyphFill.Icon, CfGlyphStroke.None, TrianglePoints(down, pointUp: false))];
+        }
+
+        if (iconIndex == 1)
+        {
+            var dash = new LayoutRect(
+                r.Left + r.Width * 0.17,
+                r.Top + r.Height * 0.44,
+                r.Width * 0.66,
+                r.Height * 0.12);
+            return [CfGlyphOp.Box(CfGlyphFill.Icon, CfGlyphStroke.None, dash)];
+        }
+
+        var up = new RectInfo(r.Left + r.Width * 0.12, r.Top + r.Height * 0.12, r.Width * 0.76, r.Height * 0.76);
+        return [CfGlyphOp.Polygon(CfGlyphFill.Icon, CfGlyphStroke.None, TrianglePoints(up, pointUp: true))];
+    }
 
     private static LayoutPoint[] DiamondPoints(RectInfo r) => new[]
     {
