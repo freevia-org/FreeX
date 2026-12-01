@@ -1680,6 +1680,20 @@ public static class ChartLayoutEngine
             return ticks;
         }
 
+        // OxyPlot's LogarithmicAxis delegates dense integer-base ranges to Axis.GetTickValues.
+        // That fallback spaces both major and minor ticks linearly in the original value space.
+        if (ticksPerPower > logBase * 1.5 || !TryBuildLogSubdividedCandidates(logBase, logMinimum, logMaximum, out _))
+        {
+            var majorStep = CalculateOxyLinearTickInterval(scale);
+            var minorStep = CalculateOxyMinorTickInterval(majorStep);
+            var majorValues = CreateOxyLinearTickValues(scale.Minimum, scale.Maximum, majorStep);
+            var minorValues = FilterOxyRedundantMinorTicks(
+                majorValues, CreateOxyLinearTickValues(scale.Minimum, scale.Maximum, minorStep));
+            foreach (var value in minorValues)
+                AddLogMinorTick(ticks, scale, value);
+            return ticks;
+        }
+
         if (ticksPerPower <= integerBase * 1.5 && TryBuildLogSubdividedCandidates(logBase, logMinimum, logMaximum, out var candidates))
         {
             var majorValues = BuildLogMajorTickValues(scale);
@@ -1698,21 +1712,6 @@ public static class ChartLayoutEngine
             if (majorValues.Count > 0)
                 ticks.RemoveAll(tick => IsLogMajorValue(tick.Value, majorValues, logBase));
             return ticks;
-        }
-
-        // Very dense axes and unusually large bases use the regular subdivisions as a bounded
-        // fallback; the WPF LogarithmicAxis switches to linear tick generation in this region.
-        var fallbackSubdivisions = hasIntegerBase ? (int)integerBase - 2 : 1;
-        const int fallbackMaximumTicks = 4096;
-        var fallbackPowerCount = Math.Max(1, Math.Ceiling(logMaximum) - Math.Floor(logMinimum));
-        var fallbackStride = Math.Max(1, (int)Math.Ceiling((fallbackPowerCount * fallbackSubdivisions) / fallbackMaximumTicks));
-        for (var exponent = (int)Math.Floor(logMinimum); exponent <= (int)Math.Ceiling(logMaximum) - 1 && ticks.Count < fallbackMaximumTicks; exponent++)
-        {
-            var power = Math.Pow(logBase, exponent);
-            if (!double.IsFinite(power) || power <= 0)
-                continue;
-            for (var multiple = 2; multiple < (int)integerBase && ticks.Count < fallbackMaximumTicks; multiple += fallbackStride)
-                AddLogMinorTick(ticks, scale, power * multiple);
         }
 
         return ticks;
@@ -1748,11 +1747,14 @@ public static class ChartLayoutEngine
             return BuildLogPowerValues(scale, Math.Ceiling(logMinimum), logMaximum, majorPowerStep, 4096);
         }
 
-        if (ticksPerPower < 2 || ticksPerPower > integerBase * 1.5)
+        if (ticksPerPower < 2)
             return fallback;
 
+        if (ticksPerPower > integerBase * 1.5)
+            return CreateOxyLinearTickValues(scale.Minimum, scale.Maximum, CalculateOxyLinearTickInterval(scale));
+
         if (!TryBuildLogSubdividedCandidates(logBase, logMinimum, logMaximum, out var candidates))
-            return fallback;
+            return CreateOxyLinearTickValues(scale.Minimum, scale.Maximum, CalculateOxyLinearTickInterval(scale));
 
         var desiredStep = 1 / Math.Floor(ticksPerPower);
         var majorCandidates = new List<double>();
@@ -1793,6 +1795,103 @@ public static class ChartLayoutEngine
                 values.Add(value);
         }
         return values.Count > 0 ? values : scale.GetMajorTickValues();
+    }
+
+    /// <summary>
+    /// Mirrors OxyPlot Axis.CalculateActualInterval and CreateTickValues for the dense-range
+    /// LogarithmicAxis fallback. OxyPlot chooses a round interval in value space, even though
+    /// positions are subsequently transformed logarithmically.
+    /// </summary>
+    private static double CalculateOxyLinearTickInterval(AxisScale scale)
+    {
+        var availableSize = Math.Abs(scale.ScreenMax - scale.ScreenMin);
+        var range = Math.Abs(scale.Maximum - scale.Minimum);
+        if (!double.IsFinite(availableSize) || !double.IsFinite(range) || availableSize <= 0 || range <= 0)
+            return 1;
+
+        const double maxIntervalSize = 60;
+        const double minIntervalCount = 2;
+        var maxIntervalCount = availableSize / maxIntervalSize;
+        var interval = Math.Pow(10, Math.Ceiling(Math.Log10(range)));
+        var intervalCandidate = interval;
+        for (var attempt = 0; attempt < 64; attempt++)
+        {
+            var exponent = Math.Ceiling(Math.Log10(intervalCandidate));
+            var mantissa = intervalCandidate / Math.Pow(10, exponent - 1);
+            intervalCandidate = RemoveOxyIntervalNoise(mantissa == 5
+                ? intervalCandidate / 2.5
+                : intervalCandidate / 2.0);
+
+            if (range / interval >= minIntervalCount && range / intervalCandidate > maxIntervalCount)
+                break;
+            if (!double.IsFinite(intervalCandidate) || intervalCandidate <= 0)
+                break;
+            interval = intervalCandidate;
+        }
+
+        return double.IsFinite(interval) && interval > 0 ? interval : range;
+    }
+
+    private static double RemoveOxyIntervalNoise(double value)
+    {
+        var text = value.ToString("e14", System.Globalization.CultureInfo.InvariantCulture);
+        return double.TryParse(text, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var rounded) ? rounded : value;
+    }
+
+    private static double CalculateOxyMinorTickInterval(double majorInterval)
+    {
+        if (!double.IsFinite(majorInterval) || majorInterval <= 0)
+            return 1;
+
+        var logTwo = Math.Log10(2);
+        var fractionalLog = (Math.Log10(majorInterval) + 1000) % 1;
+        return Math.Abs(fractionalLog - logTwo) < 1e-10 ? majorInterval / 4 : majorInterval / 5;
+    }
+
+    private static List<double> CreateOxyLinearTickValues(double from, double to, double step)
+    {
+        var values = new List<double>();
+        if (!double.IsFinite(from) || !double.IsFinite(to) || !double.IsFinite(step) || step <= 0)
+            return values;
+
+        const int maximumTicks = 1000;
+        var epsilon = step * 1e-3;
+        var startValue = Math.Ceiling((from - epsilon) / step) * step;
+        for (var index = 0; index < maximumTicks; index++)
+        {
+            var value = startValue + (index * step);
+            if (value > to + epsilon)
+                break;
+            if (value >= from - epsilon)
+                values.Add(value == 0 ? 0 : value);
+        }
+        return values;
+    }
+
+    private static List<double> FilterOxyRedundantMinorTicks(
+        IReadOnlyList<double> majorTicks, IReadOnlyList<double> minorTicks)
+    {
+        if (majorTicks.Count == 0 || minorTicks.Count == 0)
+            return [.. minorTicks];
+
+        var filtered = new List<double>();
+        var majorIndex = majorTicks.Count > 1 ? 1 : 0;
+        for (var index = 0; index < minorTicks.Count; index++)
+        {
+            var current = minorTicks[index];
+            var epsilon = index == 0 || minorTicks.Count == 1
+                ? 0
+                : Math.Abs(current - minorTicks[index - 1]) * 1e-3;
+            while (majorTicks[majorIndex] < current && majorIndex < majorTicks.Count - 1)
+                majorIndex++;
+
+            var previousMajor = majorTicks[Math.Max(0, majorIndex - 1)];
+            var nextMajor = majorTicks[majorIndex];
+            if (Math.Abs(current - nextMajor) > epsilon && Math.Abs(current - previousMajor) > epsilon)
+                filtered.Add(current);
+        }
+        return filtered;
     }
 
     private static void AddLogPowerTicks(
