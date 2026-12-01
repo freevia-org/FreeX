@@ -242,6 +242,7 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Gcd(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        const double ExcelGcdArgumentLimit = 9_007_199_254_740_992d; // 2^53 is exclusive in Excel.
         long result = 0;
         foreach (var a in args)
         {
@@ -250,14 +251,14 @@ public static partial class BuiltInFunctions
             {
                 if (TryReferencedNumber(referenced, out double value, out var refError))
                 {
-                    if (!double.IsFinite(value) || value < 0 || value > long.MaxValue) return ErrorValue.Num;
+                    if (!double.IsFinite(value) || value < 0 || value >= ExcelGcdArgumentLimit) return ErrorValue.Num;
                     result = GcdCalc(result, (long)value);
                 }
                 else if (refError is not null) return refError;
                 continue;
             }
             double d = ToNumber(a);
-            if (!double.IsFinite(d) || d < 0 || d > long.MaxValue) return ErrorValue.Num;
+            if (!double.IsFinite(d) || d < 0 || d >= ExcelGcdArgumentLimit) return ErrorValue.Num;
             long n = (long)d;
             result = GcdCalc(result, n);
         }
