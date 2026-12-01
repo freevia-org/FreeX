@@ -385,8 +385,10 @@ row. Exact Excel report-filter dropdown widgets and native visual details remain
 PivotTable Options format checkboxes that control update-time width and formatting behavior. They are stored as
 PivotTable state, surfaced through `PivotTableOptionsDialog`, preserved by quick option commands when omitted,
 snapshotted for undo, cloned with the sheet, and round-tripped through OOXML `applyWidthHeightFormats` and
-`preserveFormatting` attributes. The current implementation records and preserves the user intent; full Excel
-refresh-time layout heuristics remain separate from the option-state fidelity.
+`preserveFormatting` attributes. On refresh, when formatting preservation is enabled, FreeX carries existing cell
+style IDs forward at coordinates that remain in the refreshed pivot output, then applies the current PivotStyle
+while retaining existing visual formatting. Newly materialized output cells receive the current PivotStyle. Exact
+Excel behavior for layout changes that move or reclassify cells remains subject to parity review.
 External/OLAP/data-model caches stay excluded from
 execution; their package metadata is retained where covered by XLSX fidelity paths.
 PivotCharts remain normal `ChartModel` instances bound back to `PivotTableModel` by name/cache metadata. The chart model

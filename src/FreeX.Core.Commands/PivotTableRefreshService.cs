@@ -196,6 +196,9 @@ public static partial class PivotTableRefreshService
         }
 
         var columnFields = pivotTable.ColumnFields.ToList();
+        var preservedCellStyles = pivotTable.PreserveFormattingOnUpdate
+            ? CaptureOutputCellStyles(targetSheet, pivotTable.LastRenderedRange ?? pivotTable.TargetRange)
+            : null;
 
         ClearRefreshRanges(targetSheet, pivotTable);
 
@@ -221,7 +224,14 @@ public static partial class PivotTableRefreshService
             else
                 WriteRowPivot(workbook, targetSheet, pivotTable, headers, rows);
 
-            ApplyPivotTableStyle(workbook, targetSheet, pivotTable);
+            if (preservedCellStyles is not null && GetMaterializedOutputRange(targetSheet, pivotTable) is { } refreshedRange)
+                RestoreOutputCellStyles(targetSheet, refreshedRange, preservedCellStyles);
+
+            ApplyPivotTableStyle(
+                workbook,
+                targetSheet,
+                pivotTable,
+                preserveExistingVisualStyles: pivotTable.PreserveFormattingOnUpdate);
             ApplyMergedRowLabels(workbook, targetSheet, pivotTable);
             pivotTable.LastRenderedRange = footprint.ToGridRange() ??
                 new GridRange(pivotTable.TargetRange.Start, pivotTable.TargetRange.Start);
