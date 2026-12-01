@@ -41,16 +41,11 @@ public sealed class R164_AutosaveAdapterPreservesMailMergeTemplateTests : IDispo
     private const string MergeFieldName = "«Name»";
     private const string RecipientCsv = "Name\nAlice\nBob";
 
-    private readonly string _directory =
-        Path.Combine(Path.GetTempPath(), "FreeW.R164AutosaveMailMerge-" + Path.GetRandomFileName());
+    private readonly TestTemporaryDirectory _temporaryDirectory = new("FreeW.R164AutosaveMailMerge-");
 
-    public R164_AutosaveAdapterPreservesMailMergeTemplateTests() =>
-        Directory.CreateDirectory(_directory);
+    private string _directory => _temporaryDirectory.Path;
 
-    public void Dispose()
-    {
-        try { Directory.Delete(_directory, recursive: true); } catch { /* best-effort */ }
-    }
+    public void Dispose() => _temporaryDirectory.Dispose();
 
     // The exact user gesture from the finding: load recipients, click Preview Results (baking the
     // current record's values into the live editor exactly as the ribbon command does), then let an

@@ -33,41 +33,34 @@ public sealed class SisterAppPackagingSmokeTests
     [Fact]
     public void TryRun_ExecutesBodyAndAppliesResultContract()
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"packaging-smoke-{Guid.NewGuid():N}");
+        using var temporaryDirectory = new TestTemporaryDirectory("packaging-smoke-");
+        var directory = temporaryDirectory.Path;
         var reportPath = Path.Combine(directory, "nested", "report.txt");
         using var output = new StringWriter();
         using var error = new StringWriter();
         IReadOnlyList<string>? startupArguments = null;
 
-        try
-        {
-            var handled = SisterAppPackagingSmoke.TryRun(
-                ["document.fx", "--PACKAGING-SMOKE", reportPath, "--other"],
-                output,
-                error,
-                arguments =>
-                {
-                    startupArguments = arguments;
-                    return new SisterAppPackagingSmokeResult(
-                        3,
-                        SisterAppPackagingSmokeOutputTarget.StandardError,
-                        "console failure\n",
-                        "persisted report\n");
-                },
-                out var exitCode);
+        var handled = SisterAppPackagingSmoke.TryRun(
+            ["document.fx", "--PACKAGING-SMOKE", reportPath, "--other"],
+            output,
+            error,
+            arguments =>
+            {
+                startupArguments = arguments;
+                return new SisterAppPackagingSmokeResult(
+                    3,
+                    SisterAppPackagingSmokeOutputTarget.StandardError,
+                    "console failure\n",
+                    "persisted report\n");
+            },
+            out var exitCode);
 
-            handled.Should().BeTrue();
-            startupArguments.Should().Equal("document.fx", reportPath, "--other");
-            exitCode.Should().Be(3);
-            output.ToString().Should().BeEmpty();
-            error.ToString().Should().Be("console failure\n");
-            File.ReadAllText(reportPath).Should().Be("persisted report\n");
-        }
-        finally
-        {
-            if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
-        }
+        handled.Should().BeTrue();
+        startupArguments.Should().Equal("document.fx", reportPath, "--other");
+        exitCode.Should().Be(3);
+        output.ToString().Should().BeEmpty();
+        error.ToString().Should().Be("console failure\n");
+        File.ReadAllText(reportPath).Should().Be("persisted report\n");
     }
 
     [Fact]

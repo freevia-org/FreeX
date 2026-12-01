@@ -36,37 +36,30 @@ public sealed class R160_HtmlEmfSignatureGuardTests
         // Reproduces the r160 finding: first 4 bytes are the EMF record-type prefix (01 00 00 00),
         // but there is no " EMF" marker at offset 40 -- so this is NOT a real EMF, just a file whose
         // opening bytes happen to collide with the loose check the guard used to perform.
-        var directory = Path.Combine(Path.GetTempPath(), "FreeW.R160." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var bytes = new byte[200];
-            bytes[0] = 0x01;
-            bytes[1] = 0x00;
-            bytes[2] = 0x00;
-            bytes[3] = 0x00;
-            // Deliberately NOT the " EMF" marker at offset 40 (leave zeros there).
-            var marker = Encoding.ASCII.GetBytes("PATIENT-RECORD-SECRET-12345");
-            marker.CopyTo(bytes, 60);
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeW.R160.");
+        var directory = temporaryDirectory.Path;
+        var bytes = new byte[200];
+        bytes[0] = 0x01;
+        bytes[1] = 0x00;
+        bytes[2] = 0x00;
+        bytes[3] = 0x00;
+        // Deliberately NOT the " EMF" marker at offset 40 (leave zeros there).
+        var marker = Encoding.ASCII.GetBytes("PATIENT-RECORD-SECRET-12345");
+        marker.CopyTo(bytes, 60);
 
-            var secret = Path.Combine(directory, "secret.dat");
-            File.WriteAllBytes(secret, bytes);
+        var secret = Path.Combine(directory, "secret.dat");
+        File.WriteAllBytes(secret, bytes);
 
-            var document = LoadHtmlReferencing(secret);
+        var document = LoadHtmlReferencing(secret);
 
-            AllImages(document).Should().BeEmpty(
-                "a leading 01 00 00 00 alone is not a real EMF signature -- without the offset-40 "
-                + "\" EMF\" marker that InlineImage.DetectFormat actually requires, this file must "
-                + "not be embedded just because untrusted HTML pointed an <img> at it");
+        AllImages(document).Should().BeEmpty(
+            "a leading 01 00 00 00 alone is not a real EMF signature -- without the offset-40 "
+            + "\" EMF\" marker that InlineImage.DetectFormat actually requires, this file must "
+            + "not be embedded just because untrusted HTML pointed an <img> at it");
 
-            document.PlainText.Should().NotContain(
-                "PATIENT-RECORD-SECRET-12345",
-                "and the disclosed bytes must not reach the document by any other route either");
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        document.PlainText.Should().NotContain(
+            "PATIENT-RECORD-SECRET-12345",
+            "and the disclosed bytes must not reach the document by any other route either");
     }
 
     [Fact]
@@ -74,37 +67,30 @@ public sealed class R160_HtmlEmfSignatureGuardTests
     {
         // The sibling half: a real EMF -- leading 01 00 00 00 AND the " EMF" marker at offset 40 --
         // must keep working, or the fix is just a blanket removal of EMF support.
-        var directory = Path.Combine(Path.GetTempPath(), "FreeW.R160." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var bytes = new byte[48];
-            bytes[0] = 0x01;
-            bytes[1] = 0x00;
-            bytes[2] = 0x00;
-            bytes[3] = 0x00;
-            bytes[40] = 0x20; // ' '
-            bytes[41] = 0x45; // 'E'
-            bytes[42] = 0x4D; // 'M'
-            bytes[43] = 0x46; // 'F'
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeW.R160.");
+        var directory = temporaryDirectory.Path;
+        var bytes = new byte[48];
+        bytes[0] = 0x01;
+        bytes[1] = 0x00;
+        bytes[2] = 0x00;
+        bytes[3] = 0x00;
+        bytes[40] = 0x20; // ' '
+        bytes[41] = 0x45; // 'E'
+        bytes[42] = 0x4D; // 'M'
+        bytes[43] = 0x46; // 'F'
 
-            // Use an unrecognised extension so the resolver falls through to magic-byte detection
-            // (InlineImage.DetectFormat) rather than trusting the (attacker-controlled) extension.
-            var image = Path.Combine(directory, "clip_image001.dat");
-            File.WriteAllBytes(image, bytes);
+        // Use an unrecognised extension so the resolver falls through to magic-byte detection
+        // (InlineImage.DetectFormat) rather than trusting the (attacker-controlled) extension.
+        var image = Path.Combine(directory, "clip_image001.dat");
+        File.WriteAllBytes(image, bytes);
 
-            var document = LoadHtmlReferencing(image);
+        var document = LoadHtmlReferencing(image);
 
-            var images = AllImages(document);
-            images.Should().ContainSingle("a genuine EMF must still be embedded");
-            images[0].Bytes.Should().Equal(bytes);
-            images[0].Format.Should().Be(ImageFormat.Emf,
-                "the resolved format must agree with InlineImage.DetectFormat's own EMF check");
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        var images = AllImages(document);
+        images.Should().ContainSingle("a genuine EMF must still be embedded");
+        images[0].Bytes.Should().Equal(bytes);
+        images[0].Format.Should().Be(ImageFormat.Emf,
+            "the resolved format must agree with InlineImage.DetectFormat's own EMF check");
     }
 
     private static TextDocument LoadHtmlReferencing(string path)

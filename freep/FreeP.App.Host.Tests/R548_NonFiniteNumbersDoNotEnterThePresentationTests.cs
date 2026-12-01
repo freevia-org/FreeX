@@ -16,15 +16,11 @@ namespace FreeP.App.Host.Tests;
 /// </summary>
 public sealed class R548_NonFiniteNumbersDoNotEnterThePresentationTests : IDisposable
 {
-    private readonly string _tempDir =
-        Path.Combine(Path.GetTempPath(), "freep-r548-" + Guid.NewGuid().ToString("N"));
+    private readonly TestTemporaryDirectory _temporaryDirectory = new("freep-r548-");
 
-    public R548_NonFiniteNumbersDoNotEnterThePresentationTests() => Directory.CreateDirectory(_tempDir);
+    private string _tempDir => _temporaryDirectory.Path;
 
-    public void Dispose()
-    {
-        try { Directory.Delete(_tempDir, recursive: true); } catch (IOException) { }
-    }
+    public void Dispose() => _temporaryDirectory.Dispose();
 
     private static Presentation AdjustedArrow()
     {

@@ -518,10 +518,10 @@ public sealed class OleActivationServiceTests : IDisposable
         {
             Plan = plan;
             MaterializeCalls++;
-            var path = Path.Combine(Path.GetTempPath(), $"freep-ole-fake-{Guid.NewGuid():N}", plan.FileName);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var directory = new TestTemporaryDirectory("freep-ole-fake-");
+            var path = Path.Combine(directory.Path, plan.FileName);
             File.WriteAllBytes(path, plan.Payload);
-            return new FakeTempFile(path, () =>
+            return new FakeTempFile(path, directory, () =>
             {
                 Disposed = true;
                 _disposed.TrySetResult();
@@ -532,13 +532,19 @@ public sealed class OleActivationServiceTests : IDisposable
     private sealed class FakeTempFile : IOleActivationTempFile
     {
         private readonly Action _onDispose;
-        public FakeTempFile(string path, Action onDispose) { Path = path; _onDispose = onDispose; }
+        private readonly TestTemporaryDirectory _directory;
+        public FakeTempFile(string path, TestTemporaryDirectory directory, Action onDispose)
+        {
+            Path = path;
+            _directory = directory;
+            _onDispose = onDispose;
+        }
         public string Path { get; }
         public byte[] ReadAllBytes() => File.ReadAllBytes(Path);
         public void Dispose()
         {
             _onDispose();
-            try { Directory.Delete(System.IO.Path.GetDirectoryName(Path)!, true); } catch { }
+            _directory.Dispose();
         }
     }
 

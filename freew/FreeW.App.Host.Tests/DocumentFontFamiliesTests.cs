@@ -22,30 +22,24 @@ public sealed class DocumentFontFamiliesTests
         if (!File.Exists(sourceFont))
             return; // Windows font set without Times New Roman: nothing to copy into the fake cache.
 
-        var root = Path.Combine(Path.GetTempPath(), "freew-cloudfonts-" + Guid.NewGuid().ToString("N"));
+        using var temporaryRoot = new TestTemporaryDirectory("freew-cloudfonts-");
+        var root = temporaryRoot.Path;
         var faceFolder = Path.Combine(root, "Times New Roman");
         Directory.CreateDirectory(faceFolder);
-        try
-        {
-            File.Copy(sourceFont, Path.Combine(faceFolder, "12345.ttf"));
+        File.Copy(sourceFont, Path.Combine(faceFolder, "12345.ttf"));
 
-            var family = DocumentFontFamilies.LoadCloudFamily(root, "Times New Roman");
+        var family = DocumentFontFamilies.LoadCloudFamily(root, "Times New Roman");
 
-            Assert.NotNull(family);
-            Assert.StartsWith("file:///", family!.Source, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("Times New Roman", DocumentFontFamilies.ModelName(family));
-            var typeface = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-            Assert.True(typeface.TryGetGlyphTypeface(out var glyphs));
-            Assert.StartsWith(faceFolder.Replace('\\', '/'), glyphs.FontUri.LocalPath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(family);
+        Assert.StartsWith("file:///", family!.Source, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Times New Roman", DocumentFontFamilies.ModelName(family));
+        var typeface = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        Assert.True(typeface.TryGetGlyphTypeface(out var glyphs));
+        Assert.StartsWith(faceFolder.Replace('\\', '/'), glyphs.FontUri.LocalPath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
-            // A cached file whose family name differs from the folder's is not borrowed.
-            Assert.Null(DocumentFontFamilies.LoadCloudFamily(root, "Not Times"));
-            Assert.Null(DocumentFontFamilies.LoadCloudFamily(Path.Combine(root, "missing"), "Times New Roman"));
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
+        // A cached file whose family name differs from the folder's is not borrowed.
+        Assert.Null(DocumentFontFamilies.LoadCloudFamily(root, "Not Times"));
+        Assert.Null(DocumentFontFamilies.LoadCloudFamily(Path.Combine(root, "missing"), "Times New Roman"));
     }
 
     [StaFact]

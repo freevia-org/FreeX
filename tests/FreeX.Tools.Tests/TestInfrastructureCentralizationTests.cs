@@ -58,6 +58,85 @@ public sealed class TestInfrastructureCentralizationTests
             .And.NotContain("Path.GetTempPath()");
     }
 
+    /// <summary>
+    /// Test files that legitimately call <c>Directory.Delete(</c> without hand-rolling temporary-directory
+    /// cleanup. Every other test file creates and removes its temporary directories through
+    /// <c>TestTemporaryDirectory</c>, which owns the temp root, the random name and the lock-retry cleanup.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> DirectoryDeleteAllowList =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["freep/FreeP.App.Host.Tests/R139_ExportPdfFeedbackPortCrossThreadTests.cs"] =
+                "file-system port adapter that forwards DeleteDirectory to the real file system",
+            ["freep/FreeP.App.Presentation.Tests/PresentationFileCommandSessionTests.cs"] =
+                "file-system port adapter that forwards DeleteDirectory to the real file system",
+            ["tests/Free.Shared.AppServices.Tests/AtomicExportExecutorTests.cs"] =
+                "file-system port adapter that forwards DeleteDirectory to the real file system",
+            ["tests/FreeX.App.Services.Tests/TemporaryResourceLeaseTests.cs"] =
+                "file-system port adapter that forwards DeleteDirectory to the real file system",
+            ["tests/FreeX.App.Avalonia.Tests/BackstageHomePaneRefreshesOnDeferredExistenceProbeTests.cs"] =
+                "removes the per-test product folder under the real ApplicationData root, not a temp directory",
+            ["tests/FreeX.App.Avalonia.Tests/BackstageWpfParityPaneTests.cs"] =
+                "removes the per-test product folder under the real ApplicationData root, not a temp directory",
+            ["tests/FreeX.App.Avalonia.Tests/PrintWorkflowPrinterAvailabilityTests.cs"] =
+                "removes the per-test product folder under the real ApplicationData root, not a temp directory",
+            ["tests/FreeX.App.Avalonia.Tests/RecentFilesFreshAcrossWindowsTests.cs"] =
+                "removes the per-test product folder under the real ApplicationData root, not a temp directory",
+            ["tests/FreeX.App.Host.Tests/R115_SaveGateSiblingWindowRaceTests.cs"] =
+                "needs a 30 second lock-retry window to outlast a parked background save; the shared helper retries for 3 seconds",
+            ["tests/FreeX.Tools.Tests/MacOsPublicPreviewReadinessPreflightTests.cs"] =
+                "deletes an emptied fixture directory as the scenario under test, not as cleanup",
+            ["tests/FreeX.Tools.Tests/TestInfrastructureCentralizationTests.cs"] =
+                "names the call as text in this guard",
+        };
+
+    /// <summary>Matches a call to <c>Directory.Delete</c> however the call is spaced.</summary>
+    private static readonly Regex DirectoryDeleteCall = new(@"Directory\.Delete\s*\(", RegexOptions.Compiled);
+
+    [Fact]
+    public void TestSources_DoNotHandRollTemporaryDirectoryCleanup()
+    {
+        var root = WorkspaceFileLocator.FindWorkspaceRoot();
+        var offenders = new List<string>();
+        var stale = new List<string>();
+        var allowedSeen = new HashSet<string>(StringComparer.Ordinal);
+
+        var scanned = 0;
+        foreach (var file in EnumerateTestSources(root))
+        {
+            scanned++;
+            if (!DirectoryDeleteCall.IsMatch(File.ReadAllText(file)))
+            {
+                continue;
+            }
+
+            var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (DirectoryDeleteAllowList.ContainsKey(relative))
+            {
+                allowedSeen.Add(relative);
+            }
+            else
+            {
+                offenders.Add(relative);
+            }
+        }
+
+        foreach (var allowed in DirectoryDeleteAllowList.Keys)
+        {
+            if (!allowedSeen.Contains(allowed))
+            {
+                stale.Add(allowed);
+            }
+        }
+
+        scanned.Should().BeGreaterThan(500, "the scan must actually reach the test sources, otherwise it passes vacuously");
+        offenders.Should().BeEmpty(
+            "temporary test directories are created and removed through TestTemporaryDirectory "
+            + "(tests/SharedTestInfrastructure); add a genuine non-temp deletion to DirectoryDeleteAllowList with a reason instead");
+        stale.Should().BeEmpty(
+            "every DirectoryDeleteAllowList entry must still call Directory.Delete( - remove entries for files that no longer do");
+    }
+
     private static IEnumerable<string> EnumerateTestSources(string root)
     {
         foreach (var directory in new[] { "tests", "freew", "freep" })
@@ -74,7 +153,9 @@ public sealed class TestInfrastructureCentralizationTests
                 if (relative.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                     || relative.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                     || relative.Contains("SharedTestInfrastructure", StringComparison.Ordinal)
-                    || !relative.Contains("Tests", StringComparison.Ordinal))
+                    || !(relative.Contains("Tests", StringComparison.Ordinal)
+                        || relative.Contains("TestSupport", StringComparison.Ordinal)
+                        || relative.Contains("Fixtures", StringComparison.Ordinal)))
                 {
                     continue;
                 }

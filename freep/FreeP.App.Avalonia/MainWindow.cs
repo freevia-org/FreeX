@@ -716,7 +716,8 @@ public sealed partial class MainWindow : Window,
                 RenderProofingPane: RenderProofingPane,
                 RefreshPaneAccessibilityMetadata: RefreshPaneAccessibilityMetadata)));
         _reviewWorkflowSession = reviewHost.Workflow;
-        _reviewPaneHostCoordinator = reviewHost.PaneCoordinator;        _altTextPaneHostCoordinator = new(
+        _reviewPaneHostCoordinator = reviewHost.PaneCoordinator;
+        _altTextPaneHostCoordinator = new(
             _reviewWorkflowSession,
             _workareaSession.Panes,
             this);
