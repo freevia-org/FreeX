@@ -91,7 +91,6 @@ public static class ChartFormatPanePlanner
     public const string RowThreeDHeightPercent = "threeDHeightPercent";
     public const string RowThreeDRotationY = "threeDRotationY";
     public const string RowThreeDDepthPercent = "threeDDepthPercent";
-    public const string RowThreeDRightAngleAxes = "threeDRightAngleAxes";
     public const string RowThreeDPerspective = "threeDPerspective";
 
     /// <summary>The pane's content for <paramref name="element"/> of <paramref name="chart"/>.</summary>
@@ -270,8 +269,6 @@ public static class ChartFormatPanePlanner
                 return TryInteger(value, 20, 2000, out var depthPercent)
                     ? new ChartLayoutOptions { ThreeDDepthPercent = depthPercent }
                     : null;
-            case RowThreeDRightAngleAxes:
-                return new ChartLayoutOptions { ThreeDRightAngleAxes = on };
             case RowThreeDPerspective:
                 return TryInteger(value, 0, 240, out var perspective)
                     ? new ChartLayoutOptions { ThreeDPerspective = perspective }
@@ -479,7 +476,6 @@ public static class ChartFormatPanePlanner
         rows.Add(Number(RowThreeDHeightPercent, "ChartFormatPane_3DHeightPercent", view?.HeightPercent ?? 100));
         rows.Add(Number(RowThreeDRotationY, "ChartFormatPane_3DRotationY", view?.RotationY ?? 20));
         rows.Add(Number(RowThreeDDepthPercent, "ChartFormatPane_3DDepthPercent", view?.DepthPercent ?? 100));
-        rows.Add(Toggle(RowThreeDRightAngleAxes, "ChartFormatPane_3DRightAngleAxes", view?.RightAngleAxes ?? false));
         rows.Add(Number(RowThreeDPerspective, "ChartFormatPane_3DPerspective", view?.Perspective ?? 0));
     }
 

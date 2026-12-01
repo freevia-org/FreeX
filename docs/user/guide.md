@@ -243,7 +243,7 @@ Home -> Format Painter (paint-brush icon) copies the format of the selected cell
 | Combo | Mixed series using secondary axis |
 | Area | Area, Stacked Area |
 
-Charts not yet supported for authoring/rendering: Filled Map. 3-D Surface charts render as projected, value-colored meshes, use saved view settings, and expose rotation, height, depth, right-angle axes, and perspective in the chart Format pane. Full visual comparison with Excel remains incomplete.
+Charts not yet supported for authoring/rendering: Filled Map. 3-D Surface charts render as projected, value-colored meshes, use saved view settings, and expose elevation, height, rotation, depth, and perspective in the chart Format pane. Full visual comparison with Excel remains incomplete.
 
 ### Chart Tab (Context)
 

@@ -3182,9 +3182,6 @@
   <data name="ChartFormatPane_3DDepthPercent" xml:space="preserve">
     <value>Depth (%)</value>
   </data>
-  <data name="ChartFormatPane_3DRightAngleAxes" xml:space="preserve">
-    <value>Right-angle axes</value>
-  </data>
   <data name="ChartFormatPane_3DPerspective" xml:space="preserve">
     <value>Perspective</value>
   </data>
