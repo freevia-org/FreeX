@@ -3254,7 +3254,9 @@ public static class ChartLayoutEngine
                 chart.BlankDisplayMode,
                 surfaceValueAxisScale!.Minimum,
                 surfaceValueAxisScale.Maximum,
-                chart.ThreeDView)
+                chart.ThreeDView,
+                chart.XAxisReverseOrder,
+                chart.YAxisReverseOrder)
             : [];
         IReadOnlyList<ProjectedSurfaceAxisLabel> surfaceSeriesAxisLabels = isThreeDimensional && seriesCount > 0
             ? Enumerable.Range(0, seriesCount)
@@ -3275,6 +3277,8 @@ public static class ChartLayoutEngine
             if (isThreeDimensional)
             {
                 var category = categoryCount > 1 ? ci / (double)(categoryCount - 1) : 0.5;
+                if (chart.XAxisReverseOrder)
+                    category = 1 - category;
                 surfaceCategoryAxisLabels.Add(new ProjectedSurfaceAxisLabel(
                     label,
                     SurfaceMeshPlanner.ProjectCategoryAxisLabel(category, chart.ThreeDView)));
@@ -3307,6 +3311,8 @@ public static class ChartLayoutEngine
                     ? 0.5
                     : (value - surfaceValueAxisScale.Minimum) / (surfaceValueAxisScale.Maximum - surfaceValueAxisScale.Minimum);
                 fraction = Math.Clamp(fraction, 0, 1);
+                if (chart.YAxisReverseOrder)
+                    fraction = 1 - fraction;
                 var label = !string.IsNullOrEmpty(chart.YAxisNumberFormatCode)
                     ? NumberFormatter.Format(new NumberValue(value), chart.YAxisNumberFormatCode)
                     : ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, value);

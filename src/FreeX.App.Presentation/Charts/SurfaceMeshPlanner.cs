@@ -11,7 +11,9 @@ public static class SurfaceMeshPlanner
         ChartBlankDisplayMode blankDisplayMode = ChartBlankDisplayMode.Gap,
         double? axisMinimum = null,
         double? axisMaximum = null,
-        Chart3DViewModel? view = null)
+        Chart3DViewModel? view = null,
+        bool reverseCategoryOrder = false,
+        bool reverseValueOrder = false)
     {
         ArgumentNullException.ThrowIfNull(values);
         var rowCount = values.Count;
@@ -130,6 +132,8 @@ public static class SurfaceMeshPlanner
         (LayoutPoint Point, double Depth) Project(int row, int column, double value)
         {
             var depth = rowCount == 1 ? 0 : row / (double)(rowCount - 1);
+            if (reverseCategoryOrder)
+                depth = 1 - depth;
             var category = columnCount == 1 ? 0 : column / (double)(columnCount - 1);
             var height = projectionMaximum == projectionMinimum
                 ? 0.5
@@ -139,6 +143,8 @@ public static class SurfaceMeshPlanner
             if (!double.IsFinite(height))
                 height = 0.5;
             height = Math.Clamp(height, 0, 1);
+            if (reverseValueOrder)
+                height = 1 - height;
 
             return ProjectPoint(category, depth, height, view);
         }

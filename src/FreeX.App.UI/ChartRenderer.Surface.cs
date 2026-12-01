@@ -163,10 +163,14 @@ public static partial class ChartRenderer
                 LineJoin = OxyPlot.LineJoin.Round,
                 Layer = layer,
             };
-            line.Points.Add(new DataPoint(segment.Start.X, segment.Start.Y));
-            line.Points.Add(new DataPoint(segment.End.X, segment.End.Y));
+            line.Points.Add(ToOxyPoint(segment.Start));
+            line.Points.Add(ToOxyPoint(segment.End));
             model.Annotations.Add(line);
         }
+
+        // SurfaceMeshPlanner uses top-down normalized coordinates, like the Avalonia Canvas.
+        // OxyPlot's vertical data axis is bottom-up, so convert at the WPF/OxyPlot boundary.
+        static DataPoint ToOxyPoint(LayoutPoint point) => new(point.X, 1 - point.Y);
 
         foreach (var wall in SurfaceMeshPlanner.BuildWalls(chart.ThreeDView))
         {
@@ -189,10 +193,10 @@ public static partial class ChartRenderer
                 StrokeThickness = borderColor is not null ? Math.Max(0, format.BorderThickness ?? 1) : 0,
                 Layer = OxyPlot.Annotations.AnnotationLayer.BelowSeries,
             };
-            polygon.Points.Add(new DataPoint(wall.A.X, wall.A.Y));
-            polygon.Points.Add(new DataPoint(wall.B.X, wall.B.Y));
-            polygon.Points.Add(new DataPoint(wall.C.X, wall.C.Y));
-            polygon.Points.Add(new DataPoint(wall.D.X, wall.D.Y));
+            polygon.Points.Add(ToOxyPoint(wall.A));
+            polygon.Points.Add(ToOxyPoint(wall.B));
+            polygon.Points.Add(ToOxyPoint(wall.C));
+            polygon.Points.Add(ToOxyPoint(wall.D));
             model.Annotations.Add(polygon);
         }
 
@@ -200,7 +204,10 @@ public static partial class ChartRenderer
             AddSurfaceLine(segment, ToOxyColor(chart.XAxisMajorGridlineColor) ?? OxyColor.FromRgb(0xDC, 0xDC, 0xDC), chart.XAxisGridlineThickness, OxyPlot.Annotations.AnnotationLayer.BelowSeries);
         var valueTicks = valueScale.GetMajorTickValues();
         var valueTickHeights = valueTicks
-            .Select(value => axisMaximum == axisMinimum ? 0.5 : (value - axisMinimum) / (axisMaximum - axisMinimum))
+            .Select(value => axisMaximum == axisMinimum
+                ? 0.5
+                : (value - axisMinimum) / (axisMaximum - axisMinimum))
+            .Select(height => chart.YAxisReverseOrder ? 1 - height : height)
             .ToArray();
         foreach (var segment in SurfaceMeshPlanner.BuildValueGridLines(valueTickHeights, chart))
             AddSurfaceLine(segment, ToOxyColor(chart.YAxisMajorGridlineColor) ?? OxyColor.FromRgb(0xDC, 0xDC, 0xDC), chart.YAxisGridlineThickness, OxyPlot.Annotations.AnnotationLayer.BelowSeries);
@@ -210,15 +217,17 @@ public static partial class ChartRenderer
                      chart.BlankDisplayMode,
                      axisMinimum,
                      axisMaximum,
-                     chart.ThreeDView))
+                     chart.ThreeDView,
+                     chart.XAxisReverseOrder,
+                     chart.YAxisReverseOrder))
         {
             var fill = ToOxyColor(facet.FillColor) ?? OxyColors.Transparent;
             model.Annotations.Add(CreateFacet(
                 [
-                    new DataPoint(facet.A.X, facet.A.Y),
-                    new DataPoint(facet.B.X, facet.B.Y),
-                    new DataPoint(facet.C.X, facet.C.Y),
-                    new DataPoint(facet.D.X, facet.D.Y),
+                    ToOxyPoint(facet.A),
+                    ToOxyPoint(facet.B),
+                    ToOxyPoint(facet.C),
+                    ToOxyPoint(facet.D),
                 ],
                 fill,
                 OxyPlot.Annotations.AnnotationLayer.BelowSeries));
@@ -232,7 +241,7 @@ public static partial class ChartRenderer
             model.Annotations.Add(new OxyPlot.Annotations.TextAnnotation
             {
                 Text = text,
-                TextPosition = new DataPoint(position.X, position.Y),
+                TextPosition = ToOxyPoint(position),
                 TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
                 TextVerticalAlignment = OxyPlot.VerticalAlignment.Middle,
                 TextColor = OxyColor.FromRgb(64, 64, 64),
@@ -248,12 +257,16 @@ public static partial class ChartRenderer
         for (var categoryIndex = 0; categoryIndex < categories.Count; categoryIndex++)
         {
             var category = categories.Count > 1 ? categoryIndex / (double)(categories.Count - 1) : 0.5;
+            if (chart.XAxisReverseOrder)
+                category = 1 - category;
             AddAxisText(categories[categoryIndex], SurfaceMeshPlanner.ProjectCategoryAxisLabel(category, chart.ThreeDView));
         }
 
         foreach (var value in valueTicks)
         {
             var fraction = axisMaximum == axisMinimum ? 0.5 : (value - axisMinimum) / (axisMaximum - axisMinimum);
+            if (chart.YAxisReverseOrder)
+                fraction = 1 - fraction;
             var label = FormatValueAxisLabel(chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, value);
             AddAxisText(label, SurfaceMeshPlanner.ProjectValueAxisLabel(fraction, chart.ThreeDView));
         }
