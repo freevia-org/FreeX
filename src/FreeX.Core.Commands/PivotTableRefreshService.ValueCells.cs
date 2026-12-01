@@ -39,6 +39,13 @@ public static partial class PivotTableRefreshService
             return;
         }
 
+        // Excel leaves an intersection that has no source rows at all blank, not 0.
+        if (isEmptyIntersection && dataField.ShowValuesAs == PivotShowValuesAs.None)
+        {
+            SetPivotCell(sheet, address, BlankValue.Instance);
+            return;
+        }
+
         var cell = Cell.FromValue(new NumberValue(value));
         if (pivotTable?.ApplyNumberFormats != false &&
             TryResolveNumberFormat(workbook, dataField, out var formatCode) &&

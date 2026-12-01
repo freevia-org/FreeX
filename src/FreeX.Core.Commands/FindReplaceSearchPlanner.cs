@@ -26,6 +26,30 @@ internal static class FindReplaceSearchPlanner
             yield return sheet;
     }
 
+    /// <summary>
+    /// What Excel's "Look in: Formulas" sees for a percent-formatted constant: the text as entered
+    /// ("50%"), not the stored fraction (0.5). Null when the cell is not such a constant.
+    /// </summary>
+    internal static string? PercentEntryText(Cell cell, Workbook workbook)
+    {
+        if (cell.HasFormula || cell.Value is not NumberValue number)
+            return null;
+        var format = workbook.GetStyle(cell.StyleId).NumberFormat;
+        var quoted = false;
+        var hasPercent = false;
+        foreach (var ch in format)
+        {
+            if (ch == '"')
+                quoted = !quoted;
+            else if (ch == '%' && !quoted)
+                hasPercent = true;
+        }
+
+        return hasPercent
+            ? Math.Round(number.Value * 100d, 12).ToString(CultureInfo.InvariantCulture) + "%"
+            : null;
+    }
+
     public static IEnumerable<SearchText> EnumerateSearchTexts(Sheet sheet, FindLookIn lookIn,
         Workbook? workbook = null,
         bool skipNumberValues = false)
@@ -75,6 +99,10 @@ internal static class FindReplaceSearchPlanner
             if (lookIn == FindLookIn.Formulas && cell.HasFormula)
             {
                 text = cell.FormulaText;
+            }
+            else if (lookIn == FindLookIn.Formulas && workbook is not null && PercentEntryText(cell, workbook) is { } percentText)
+            {
+                text = percentText;
             }
             else if (lookIn == FindLookIn.Values && workbook is not null)
             {

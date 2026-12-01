@@ -183,6 +183,9 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         // text/list series): it becomes a plain copy instead. Ctrl has no effect on formula fills.
         // Auto Fill Options' Copy Cells / Fill Series override Ctrl and the type-dependent defaults.
         var ctrlHeld = Mode is AutofillMode.Default && _ctrlHeld;
+        var naturalMixedSeries = naturalScalarSeries is not null || naturalListSeries is not null || Mode == AutofillMode.CopyCells
+            ? null
+            : TryCreateMixedSeries(sheet, plan);
         var forceCopyOnly = !sourceHasFormula &&
             (Mode == AutofillMode.CopyCells ||
              (ctrlHeld && (naturalScalarSeries is not null || naturalListSeries is not null)));
@@ -195,6 +198,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 : null;
         var scalarSeries = forceCopyOnly ? null : naturalScalarSeries ?? forcedSeries;
         var listSeries = forceCopyOnly ? null : naturalListSeries;
+        var mixedSeries = forceCopyOnly || (ctrlHeld && naturalMixedSeries is not null) ? null : naturalMixedSeries;
 
         var capacity = GetFillCellCapacity();
         _snapshot = new List<(CellAddress Addr, Cell? OldCell, StyleId? OldStyleOnly)>(capacity);
@@ -249,7 +253,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 // bail out to a blank fill when there is NEITHER an edge cell NOR a detected series:
                 // the two series branches below don't dereference sourceCell for their value at all,
                 // and ResolvePatternSourceStyleId already tolerates a null fallback.
-                if (sourceCell is null && scalarSeries is null && listSeries is null)
+                if (sourceCell is null && scalarSeries is null && listSeries is null && sourceLength <= 1)
                 {
                     sheet.ClearCell(addr);
                     ClearAnnotations(sheet, addr);
@@ -262,10 +266,18 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
 
                 Cell newCell;
                 CellAddress annotationSourceAddr;
+                var computedMixedValue = false;
                 if (scalarSeries is not null)
                 {
-                    var (seriesAnchor, seriesStep) = scalarSeries.LineFor(addr);
-                    newCell = Cell.FromValue(scalarSeries.CreateValue(seriesAnchor + seriesStep * offset));
+                    if (scalarSeries.MonthLines is not null)
+                    {
+                        newCell = Cell.FromValue(new DateTimeValue(AddMonthsToSerial(scalarSeries.MonthLineFor(addr), offset)));
+                    }
+                    else
+                    {
+                        var (seriesAnchor, seriesStep) = scalarSeries.LineFor(addr);
+                        newCell = Cell.FromValue(scalarSeries.CreateValue(seriesAnchor + seriesStep * offset));
+                    }
                     newCell.StyleId = ResolvePatternSourceStyleId(sheet, plan, addr, sourceLength, sourceCell);
                     annotationSourceAddr = sourceAddr;
                 }
@@ -291,7 +303,15 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                         continue;
                     }
 
-                    if (!forceCopyOnly && patternSourceCell.HasFormula && patternSourceCell.FormulaText is not null)
+                    ScalarValue? mixedValue = mixedSeries is null || patternSourceCell.HasFormula
+                        ? null
+                        : ValueFromMixedSeries(mixedSeries, plan, addr, patternSourceAddr, sourceLength);
+                    if (mixedValue is not null)
+                    {
+                        newCell = Cell.FromValue(mixedValue);
+                        computedMixedValue = true;
+                    }
+                    else if (patternSourceCell.HasFormula && patternSourceCell.FormulaText is not null)
                     {
                         int rowOffset = (int)addr.Row - (int)patternSourceAddr.Row;
                         int colOffset = (int)addr.Col - (int)patternSourceAddr.Col;
@@ -323,7 +343,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 // rather than copied unchanged. Only the plain pattern-copy branch (no series
                 // detected) reproduces the source cell's exact value, so only it is safe to carry
                 // rich-text runs forward.
-                var copyRichTextRuns = scalarSeries is null && listSeries is null;
+                var copyRichTextRuns = scalarSeries is null && listSeries is null && !computedMixedValue;
                 CopyAnnotations(sheet, annotationSourceAddr, addr, copyRichTextRuns);
             }
         }
@@ -979,13 +999,85 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         // along a single line (the classic 1-column or 1-row case) naturally reduces to exactly
         // one line below.
         var lines = new Dictionary<uint, (double Anchor, double Step)>();
+        var monthLines = new Dictionary<uint, MonthLine>();
+        var allMonthly = values.All(value => value is DateTimeValue);
         foreach (var (lineKey, cells) in EnumerateSeriesLines(plan))
         {
             var numbers = cells.Select(addr => ToSeriesNumber(sheet.GetValue(addr))).ToList();
             lines[lineKey] = FitScalarLine(numbers, plan);
+            if (allMonthly && TryFitMonthLine(numbers, plan) is { } monthLine)
+                monthLines[lineKey] = monthLine;
+            else
+            {
+                // Dates with uneven gaps that are not a month series are repeated, not fitted.
+                if (allMonthly && numbers.Count >= 3 && HasUnevenGaps(numbers))
+                    return null;
+                allMonthly = false;
+            }
         }
 
-        return new ScalarSeries(lines, plan.Axis, createValue);
+        return new ScalarSeries(lines, plan.Axis, createValue) { MonthLines = allMonthly && monthLines.Count > 0 ? monthLines : null };
+    }
+
+    /// <summary>
+    /// Excel continues dates whose seeds sit a whole number of months apart on the same day of the
+    /// month (or both on a month end) month by month instead of by a fixed number of days:
+    /// 1/1, 2/1 -&gt; 3/1, 4/1; 1/31, 2/29 -&gt; 3/31, 4/30; 1/1/2024, 1/1/2025 -&gt; 1/1/2026.
+    /// </summary>
+    private static MonthLine? TryFitMonthLine(IReadOnlyList<double> serials, FillPlan plan)
+    {
+        if (serials.Count < 2)
+            return null;
+        int? monthStep = null;
+        for (var i = 1; i < serials.Count; i++)
+        {
+            if (Math.Abs((serials[i] - Math.Floor(serials[i])) - (serials[0] - Math.Floor(serials[0]))) > 1e-9)
+                return null;
+            var previous = SerialToDate(serials[i - 1]);
+            var current = SerialToDate(serials[i]);
+            if (previous is null || current is null)
+                return null;
+            var months = (current.Value.Year - previous.Value.Year) * 12 + current.Value.Month - previous.Value.Month;
+            var bothMonthEnds = IsMonthEnd(previous.Value) && IsMonthEnd(current.Value);
+            if (months == 0 || (current.Value.Day != previous.Value.Day && !bothMonthEnds))
+                return null;
+            if (monthStep is not null && monthStep != months)
+                return null;
+            monthStep = months;
+        }
+
+        var up = plan.Direction is FillDirection.Up or FillDirection.Left;
+        var anchor = up ? serials[0] : serials[^1];
+        var anchorDate = SerialToDate(anchor)!.Value;
+        var allMonthEnds = serials.All(serial => IsMonthEnd(SerialToDate(serial)!.Value));
+        return new MonthLine(anchor, up ? -monthStep!.Value : monthStep!.Value, allMonthEnds && anchorDate.Day > 27);
+    }
+
+    private static bool HasUnevenGaps(IReadOnlyList<double> serials)
+    {
+        for (var i = 2; i < serials.Count; i++)
+        {
+            if (Math.Abs((serials[i] - serials[i - 1]) - (serials[1] - serials[0])) > 1e-9)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static DateTime? SerialToDate(double serial) =>
+        serial is >= 61 and < 2958465 ? DateTime.FromOADate(Math.Floor(serial)) : null;
+
+    private static bool IsMonthEnd(DateTime date) => date.Day == DateTime.DaysInMonth(date.Year, date.Month);
+
+    private static double AddMonthsToSerial(MonthLine line, int offset)
+    {
+        var anchorDate = SerialToDate(line.Anchor)!.Value;
+        var fraction = line.Anchor - Math.Floor(line.Anchor);
+        var target = new DateTime(anchorDate.Year, anchorDate.Month, 1).AddMonths(line.MonthStep * offset);
+        var day = line.MonthEnd
+            ? DateTime.DaysInMonth(target.Year, target.Month)
+            : Math.Min(anchorDate.Day, DateTime.DaysInMonth(target.Year, target.Month));
+        return new DateTime(target.Year, target.Month, day).ToOADate() + fraction;
     }
 
     private static double ToSeriesNumber(ScalarValue? value) => value switch
@@ -1084,7 +1176,12 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 return null;
         }
 
-        var step = plan.Direction is FillDirection.Up or FillDirection.Left ? -1 : 1;
+        // A lone time-of-day ("9:00") steps by an hour like Excel; a date (or date-time) by a day.
+        var isTimeOfDay = sourceCell?.Value is DateTimeValue { Value: >= 0 and < 1 };
+        var unit = isTimeOfDay ? 1d / 24d : 1d;
+        if (isTimeOfDay)
+            createValue = serial => new DateTimeValue(serial < 0 ? serial - Math.Floor(serial) : serial);
+        var step = plan.Direction is FillDirection.Up or FillDirection.Left ? -unit : unit;
         var lines = new Dictionary<uint, (double Anchor, double Step)> { [0] = (seed, step) };
         return new ScalarSeries(lines, plan.Axis, createValue);
     }
@@ -1113,7 +1210,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         foreach (var (lineKey, cells) in EnumerateSeriesLines(plan))
         {
             var lineValues = cells.Select(addr => ((TextValue)sheet.GetCell(addr)!.Value).Value).ToList();
-            var lineFunc = TryCreateTrailingNumberSeries(lineValues, plan)
+            var lineFunc = TryCreateOrdinalSeries(lineValues, plan)
+                ?? TryCreateTrailingNumberSeries(lineValues, plan)
                 ?? TryCreateBuiltInListSeries(lineValues, plan, _customLists);
             if (lineFunc is null)
                 return null;
@@ -1136,7 +1234,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         if (sourceCell?.Value is not TextValue text)
             return null;
 
-        var lineFunc = TryCreateTrailingNumberSeries([text.Value], plan)
+        var lineFunc = TryCreateOrdinalSeries([text.Value], plan)
+            ?? TryCreateTrailingNumberSeries([text.Value], plan)
             ?? TryCreateBuiltInListSeries([text.Value], plan, _customLists);
         if (lineFunc is null)
             return null;
@@ -1155,6 +1254,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         var width = parsed[0]!.Value.Width;
         if (parsed.Any(part => part!.Value.Prefix != prefix))
             return null;
+        // Only a seed written with leading zeros ("Item 007") keeps its zero padding.
+        var keepsPadding = parsed.Any(part => part!.Value.Number.ToString(System.Globalization.CultureInfo.InvariantCulture).Length < part.Value.Width);
 
         var numbers = parsed.Select(part => (double)part!.Value.Number).ToList();
         // Like the built-in-list path below, this single-sample fallback step is direction-INDEPENDENT
@@ -1168,17 +1269,171 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         var lastNumber = plan.Direction is FillDirection.Up or FillDirection.Left ? numbers[0] : numbers[^1];
         var directedStep = plan.Direction is FillDirection.Up or FillDirection.Left ? -step : step;
 
+        // Excel cycles "Q1".."Q4" / "Qtr 1".."Qtr 4" / "Quarter 1".."Quarter 4" through the four
+        // quarters instead of counting on, and mirrors a trailing number that would go negative
+        // (dragging "Item 1" upward gives Item 0, Item 1, Item 2 ... rather than Item -1).
+        var quarter = IsQuarterPrefix(prefix) && numbers.All(n => n is >= 1 and <= 4);
+
         return offset =>
         {
             var next = (long)Math.Round(lastNumber + directedStep * offset);
+            if (quarter)
+                next = (((next - 1) % 4) + 4) % 4 + 1;
+            else if (next < 0)
+                next = -next;
             var digits = next.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (next >= 0 && digits.Length < width)
+            if (keepsPadding && next >= 0 && digits.Length < width)
                 digits = digits.PadLeft(width, '0');
             // Mirrors PasteCommandFactory.TruncateToExcelCellTextLimit's cap on literal cell text:
             // a fill-handle drag off a seed whose prefix is already near Excel's 32,767-character
             // cell limit must not push the generated series text past it.
             return new TextValue(PasteCommandFactory.TruncateToExcelCellTextLimit(prefix + digits));
         };
+    }
+
+    /// <summary>
+    /// A seed block that is not one coherent series (for example 1, "a" or "Item 1", "x", or a
+    /// number next to a blank cell) is continued by Excel cell by cell: the numbers/dates of the
+    /// block form one linear series that carries on across repeats of the block, a list or
+    /// numbered-text cell advances by one per repeat, and plain text, blanks and formulas just
+    /// repeat. Returns null when no cell of the block would advance.
+    /// </summary>
+    private MixedSeries? TryCreateMixedSeries(Sheet sheet, FillPlan plan)
+    {
+        var sourceLength = plan.Axis == FillAxis.Vertical ? (int)_sourceRange.RowCount : (int)_sourceRange.ColCount;
+        if (sourceLength < 2)
+            return null;
+
+        var lines = new Dictionary<uint, Func<int, int, ScalarValue?>?[]>();
+        var any = false;
+        foreach (var (lineKey, cells) in EnumerateSeriesLines(plan))
+        {
+            var functions = new Func<int, int, ScalarValue?>?[cells.Count];
+            var numeric = new List<(int Index, double Value, bool IsDate)>();
+            for (var i = 0; i < cells.Count; i++)
+            {
+                var cell = sheet.GetCell(cells[i]);
+                if (cell is null || cell.HasFormula)
+                    continue;
+                switch (cell.Value)
+                {
+                    case NumberValue number:
+                        numeric.Add((i, number.Value, false));
+                        break;
+                    case DateTimeValue date:
+                        numeric.Add((i, date.Value, true));
+                        break;
+                    case TextValue text:
+                        var textSeries = TryCreateOrdinalSeries([text.Value], plan)
+                            ?? TryCreateTrailingNumberSeries([text.Value], plan)
+                            ?? TryCreateBuiltInListSeries([text.Value], plan, _customLists);
+                        if (textSeries is not null)
+                        {
+                            functions[i] = (repeat, _) => textSeries(repeat);
+                            any = true;
+                        }
+
+                        break;
+                }
+            }
+
+            // Three or more dates with uneven gaps are repeated as they are, not fitted with a trend.
+            if (numeric.Count >= 3 && numeric.All(item => item.IsDate) && HasUnevenGaps(numeric.Select(item => item.Value).ToList()))
+                numeric.Clear();
+
+            if (numeric.Count > 0)
+            {
+                var values = numeric.Select(item => item.Value).ToList();
+                var count = values.Count;
+                var slope = count >= 2 ? ComputeLinearFitSlope(values) : 1d;
+                var intercept = values.Average() - slope * (count - 1) / 2.0;
+                for (var j = 0; j < count; j++)
+                {
+                    var position = j;
+                    var isDate = numeric[j].IsDate;
+                    functions[numeric[j].Index] = (_, shift) =>
+                    {
+                        var value = intercept + slope * (position + count * shift);
+                        return isDate ? new DateTimeValue(value) : new NumberValue(value);
+                    };
+                }
+
+                any = true;
+            }
+
+            lines[lineKey] = functions;
+        }
+
+        return any ? new MixedSeries(lines, plan.Axis) : null;
+    }
+
+    private ScalarValue? ValueFromMixedSeries(MixedSeries series, FillPlan plan, CellAddress addr, CellAddress patternSource, int sourceLength)
+    {
+        var key = series.Axis == FillAxis.Vertical ? addr.Col : addr.Row;
+        if (!series.Lines.TryGetValue(key, out var functions))
+            functions = series.Lines.Values.First();
+        var addrPosition = plan.Axis == FillAxis.Vertical ? (int)addr.Row : (int)addr.Col;
+        var sourcePosition = plan.Axis == FillAxis.Vertical ? (int)patternSource.Row : (int)patternSource.Col;
+        var start = plan.Axis == FillAxis.Vertical ? (int)_sourceRange.Start.Row : (int)_sourceRange.Start.Col;
+        var index = sourcePosition - start;
+        if (index < 0 || index >= functions.Length || functions[index] is not { } function)
+            return null;
+        var repeat = Math.Abs(addrPosition - sourcePosition) / sourceLength;
+        var shift = plan.Direction is FillDirection.Up or FillDirection.Left ? -repeat : repeat;
+        return function(repeat, shift);
+    }
+
+    private sealed record MixedSeries(IReadOnlyDictionary<uint, Func<int, int, ScalarValue?>?[]> Lines, FillAxis Axis);
+
+    private static bool IsQuarterPrefix(string prefix)
+    {
+        var trimmed = prefix.TrimEnd();
+        if (prefix.Length - trimmed.Length > 1)
+            return false;
+        return trimmed.Equals("Q", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("Qtr", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("Quarter", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// English ordinals ("1st", "2nd", "3rd", "4th" ... "11th", "21st"): Excel continues the
+    /// number and re-derives the suffix (always lower case, so "1ST" is followed by "2nd").
+    /// </summary>
+    private static Func<int, ScalarValue>? TryCreateOrdinalSeries(IReadOnlyList<string> values, FillPlan plan)
+    {
+        var numbers = new List<double>(values.Count);
+        foreach (var value in values)
+        {
+            if (value.Length < 3)
+                return null;
+            var suffix = value[^2..];
+            if (!suffix.Equals("st", StringComparison.OrdinalIgnoreCase) && !suffix.Equals("nd", StringComparison.OrdinalIgnoreCase)
+                && !suffix.Equals("rd", StringComparison.OrdinalIgnoreCase) && !suffix.Equals("th", StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (!long.TryParse(value[..^2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+                return null;
+            numbers.Add(number);
+        }
+
+        var step = numbers.Count >= 2 ? ComputeLinearFitSlope(numbers) : 1;
+        var up = plan.Direction is FillDirection.Up or FillDirection.Left;
+        var lastNumber = up ? numbers[0] : numbers[^1];
+        var directedStep = up ? -step : step;
+        return offset =>
+        {
+            var next = (long)Math.Round(lastNumber + directedStep * offset);
+            if (next < 0)
+                next = -next;
+            return new TextValue(next.ToString(System.Globalization.CultureInfo.InvariantCulture) + OrdinalSuffix(next));
+        };
+    }
+
+    private static string OrdinalSuffix(long number)
+    {
+        var lastTwo = number % 100;
+        if (lastTwo is >= 11 and <= 13)
+            return "th";
+        return (number % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
     }
 
     private static (string Prefix, int Width, long Number)? TrySplitTrailingNumber(string text)
@@ -1268,7 +1523,8 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
     public static Func<int, ScalarValue>? TryCreateAutoFillTextSeries(IReadOnlyList<string> seedValues, IReadOnlyList<IReadOnlyList<string>>? customLists = null)
     {
         var plan = new FillPlan(FillDirection.Down, FillAxis.Vertical);
-        return TryCreateTrailingNumberSeries(seedValues, plan)
+        return TryCreateOrdinalSeries(seedValues, plan)
+            ?? TryCreateTrailingNumberSeries(seedValues, plan)
             ?? TryCreateBuiltInListSeries(seedValues, plan, customLists);
     }
 
@@ -1389,11 +1645,22 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
     /// cases) always resolves to that line via <see cref="LineFor"/>'s fallback, regardless of
     /// which key it happens to be stored under.
     /// </param>
+    private readonly record struct MonthLine(double Anchor, int MonthStep, bool MonthEnd);
+
     private sealed record ScalarSeries(
         IReadOnlyDictionary<uint, (double Anchor, double Step)> Lines,
         FillAxis Axis,
         Func<double, ScalarValue> CreateValue)
     {
+        /// <summary>When set, the series steps by whole months (see <see cref="TryFitMonthLine"/>).</summary>
+        public IReadOnlyDictionary<uint, MonthLine>? MonthLines { get; init; }
+
+        public MonthLine MonthLineFor(CellAddress addr)
+        {
+            var key = Axis == FillAxis.Vertical ? addr.Col : addr.Row;
+            return MonthLines!.TryGetValue(key, out var line) ? line : MonthLines.Values.First();
+        }
+
         public (double Anchor, double Step) LineFor(CellAddress addr)
         {
             var key = Axis == FillAxis.Vertical ? addr.Col : addr.Row;

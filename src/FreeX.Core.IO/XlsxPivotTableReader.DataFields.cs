@@ -50,14 +50,13 @@ internal static partial class XlsxPivotTableReader
             .ToList();
     }
 
-    // Maps CT_DataField's real ST_ShowDataAs tokens (ECMA-376 18.18.72) to PivotShowValuesAs. "percent"
-    // (Excel's "% Of" mode, relative to a single base item with no grand/row/col-total semantics) has no
-    // dedicated model slot yet and intentionally falls through to None, same as an absent/"normal" attribute.
+    // Maps CT_DataField's real ST_ShowDataAs tokens (ECMA-376 18.18.72) to PivotShowValuesAs.
     private static PivotShowValuesAs ReadPivotShowDataAs(string? value) =>
         value?.Trim().ToLowerInvariant() switch
         {
             "difference" => PivotShowValuesAs.DifferenceFrom,
             "percentdiff" => PivotShowValuesAs.PercentDifferenceFrom,
+            "percent" => PivotShowValuesAs.PercentOf,
             "runtotal" => PivotShowValuesAs.RunningTotalIn,
             "percentofrow" => PivotShowValuesAs.PercentOfRowTotal,
             "percentofcol" => PivotShowValuesAs.PercentOfColumnTotal,

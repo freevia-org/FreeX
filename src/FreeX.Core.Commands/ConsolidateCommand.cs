@@ -133,7 +133,7 @@ public sealed class ConsolidateCommand : IWorkbookCommand, IEstimatesMemory
                     _destination.Col + colOffset);
                 _snapshot.Add((destinationAddress, destinationSheet.GetCell(destinationAddress)?.Clone(), destinationSheet.GetStyleOnly(destinationAddress.Row, destinationAddress.Col)));
 
-                var newCell = Cell.FromValue(new NumberValue(ConsolidationRules.Aggregate(values, nonEmptyCount, _function)));
+                var newCell = Cell.FromValue(ConsolidationRules.AggregateOrBlank(values, nonEmptyCount, _function));
                 if (_createLinksToSourceData)
                     newCell.FormulaText = ConsolidationRules.CreateSourceLinkFormula(ctx.Workbook, sourceAddresses, _destination.Sheet, _function);
                 if (destinationSheet.GetCell(destinationAddress) is { } oldCell)

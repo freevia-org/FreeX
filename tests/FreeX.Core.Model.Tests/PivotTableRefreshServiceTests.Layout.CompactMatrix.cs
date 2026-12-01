@@ -36,10 +36,11 @@ public sealed partial class PivotTableRefreshServiceTests
         Text(sheet, "H2").Should().Be("Grand Total");
         Text(sheet, "E3").Should().Be("East Q1");
         Number(sheet, "F3").Should().Be(10);
-        Number(sheet, "G3").Should().Be(0);
+        // An East/Q2 intersection with no source rows is blank in Excel, not 0.
+        sheet.GetValue(Addr(sheet, "G3")).Should().BeOfType<BlankValue>();
         Number(sheet, "H3").Should().Be(10);
         Text(sheet, "E6").Should().Be("West Q2");
-        Number(sheet, "F6").Should().Be(0);
+        sheet.GetValue(Addr(sheet, "F6")).Should().BeOfType<BlankValue>();
         Number(sheet, "G6").Should().Be(25);
         Number(sheet, "H6").Should().Be(25);
     }
