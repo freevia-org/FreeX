@@ -1042,6 +1042,10 @@ public partial class FunctionLibraryTests
     [Fact] public void Gcd_NegativeArgument_ReturnsNumError() =>
         _eval.Evaluate("=GCD(-12,8)", MakeSheet()).Should().Be(ErrorValue.Num);
 
+    [Fact] public void Gcd_ReferencedArgumentAt2Pow53_ReturnsNumError() =>
+        _eval.Evaluate("=GCD(A1)", MakeSheet((1, 1, new NumberValue(9_007_199_254_740_992d))))
+            .Should().Be(ErrorValue.Num);
+
     [Fact] public void Lcm_4_6_Returns12() =>
         _eval.Evaluate("=LCM(4,6)", MakeSheet()).Should().Be(new NumberValue(12));
 
@@ -1059,6 +1063,15 @@ public partial class FunctionLibraryTests
 
     [Fact] public void Lcm_NegativeArgument_ReturnsNumError() =>
         _eval.Evaluate("=LCM(-4,6)", MakeSheet()).Should().Be(ErrorValue.Num);
+
+    [Fact] public void Lcm_ResultAtOrAbove2Pow53_ReturnsNumError() =>
+        _eval.Evaluate("=LCM(100000000,100000001)", MakeSheet()).Should().Be(ErrorValue.Num);
+
+    [Fact] public void Lcm_ReferencedResultAtOrAbove2Pow53_ReturnsNumError() =>
+        _eval.Evaluate("=LCM(A1:A2)", MakeSheet(
+            (1, 1, new NumberValue(100_000_000)),
+            (2, 1, new NumberValue(100_000_001))))
+            .Should().Be(ErrorValue.Num);
 
     [Fact] public void Rounddown_1_29_1_Returns1_2() =>
         _eval.Evaluate("=ROUNDDOWN(1.29,1)", MakeSheet()).Should().Be(new NumberValue(1.2));

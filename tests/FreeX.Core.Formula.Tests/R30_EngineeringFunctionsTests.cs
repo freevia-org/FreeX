@@ -91,6 +91,13 @@ public sealed class R30_EngineeringFunctionsTests
         _eval.Evaluate("=CONVERT(1,\"kg\",\"g\")", MakeSheet()).Should().Be(new NumberValue(1000));
     }
 
+    [Fact]
+    public void Convert_Morgen_ToSquareMeters_UsesExcelCompatibilityFactor()
+    {
+        _eval.Evaluate("=CONVERT(1,\"Morgen\",\"m2\")", MakeSheet())
+            .Should().Be(new NumberValue(2500));
+    }
+
     private static Sheet MakeSheet(params (uint Row, uint Col, ScalarValue Value)[] values)
     {
         var sheet = new Sheet(SheetId.New(), "S");
