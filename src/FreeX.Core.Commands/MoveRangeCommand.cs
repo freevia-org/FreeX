@@ -1292,6 +1292,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         {
             if (sourceRange.Contains(range))
                 workbook.NamedRanges[name] = TranslateRangeToSheet(range, destination.Sheet, rowDelta, colDelta);
+            else if (TryRewritePartiallyMovedNamedRange(workbook, range, sourceRange, destination, out var updated))
+                workbook.NamedRanges[name] = updated;
         }
 
         foreach (var ((name, scopeSheet), range) in workbook.ScopedNamedRanges.ToList())
@@ -1301,7 +1303,108 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 workbook.TryGetScopedNamedRangeMetadata(name, scopeSheet, out var metadata);
                 workbook.DefineNamedRange(name, TranslateRangeToSheet(range, destination.Sheet, rowDelta, colDelta), metadata, scopeSheet);
             }
+            else if (TryRewritePartiallyMovedNamedRange(workbook, range, sourceRange, destination, out var updated))
+            {
+                workbook.TryGetScopedNamedRangeMetadata(name, scopeSheet, out var metadata);
+                workbook.DefineNamedRange(name, updated, metadata, scopeSheet);
+            }
         }
+    }
+
+    /// <summary>
+    /// A range-typed defined name that only PARTLY overlaps the moved block follows the same rules a
+    /// formula reference to that range follows (Excel-verified): a cross-sheet cut that removes a
+    /// whole edge strip of the range shrinks it, and a same-sheet single-cell cut of an endpoint that
+    /// lands farther out along the range's own row/column stretches it. Everything else is left alone.
+    /// </summary>
+    private static bool TryRewritePartiallyMovedNamedRange(
+        Workbook workbook, GridRange range, GridRange sourceRange, CellAddress destination, out GridRange updated)
+    {
+        updated = default;
+        if (range.Start.Sheet != sourceRange.Start.Sheet)
+            return false;
+
+        if (destination.Sheet != sourceRange.Start.Sheet)
+        {
+            if (ShrinkRangeForCrossSheetCut(
+                    range.Start.Row, range.Start.Col, range.End.Row, range.End.Col,
+                    sourceRange.Start.Row, sourceRange.Start.Col, sourceRange.End.Row, sourceRange.End.Col)
+                is not { } shrunk)
+            {
+                return false;
+            }
+
+            updated = new GridRange(
+                new CellAddress(range.Start.Sheet, shrunk.Top, shrunk.Left),
+                new CellAddress(range.Start.Sheet, shrunk.Bottom, shrunk.Right));
+            return true;
+        }
+
+        var sheet = workbook.GetSheet(range.Start.Sheet);
+        if (sheet is null)
+            return false;
+
+        var moveOp = CreateMoveRangeOp(sheet, sourceRange, destination);
+        var text = $"{range.Start.ToA1()}:{range.End.ToA1()}";
+        var rewritten = FormulaRewriter.Rewrite(text, moveOp, sheet.Name);
+        if (rewritten is null)
+            return false;
+
+        try
+        {
+            var ast = new Parser(new Lexer(rewritten).Tokenize()).Parse();
+            if (ast is not RangeRefNode rr || rr.SheetName is not null)
+                return false;
+
+            updated = new GridRange(
+                new CellAddress(sheet.Id, rr.Start.Row, rr.Start.ColumnNumber),
+                new CellAddress(sheet.Id, rr.End.Row, rr.End.ColumnNumber));
+            return !updated.Equals(range);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Excel's rule when a block is cut from a sheet and pasted onto ANOTHER sheet while a range
+    /// reference only partly overlaps it: if the overlap covers the range's full width (or full height)
+    /// and touches its top/bottom (left/right) edge, the reference loses that strip; any other partial
+    /// overlap (an interior strip, a corner, a partial edge) leaves the reference unchanged. Returns
+    /// null when nothing changes (no overlap, full containment, or a non-edge overlap).
+    /// </summary>
+    private static (uint Top, uint Left, uint Bottom, uint Right)? ShrinkRangeForCrossSheetCut(
+        uint rangeTop, uint rangeLeft, uint rangeBottom, uint rangeRight,
+        uint cutTop, uint cutLeft, uint cutBottom, uint cutRight)
+    {
+        var top = Math.Min(rangeTop, rangeBottom);
+        var bottom = Math.Max(rangeTop, rangeBottom);
+        var left = Math.Min(rangeLeft, rangeRight);
+        var right = Math.Max(rangeLeft, rangeRight);
+
+        var overlapTop = Math.Max(top, cutTop);
+        var overlapBottom = Math.Min(bottom, cutBottom);
+        var overlapLeft = Math.Max(left, cutLeft);
+        var overlapRight = Math.Min(right, cutRight);
+        if (overlapTop > overlapBottom || overlapLeft > overlapRight)
+            return null;
+
+        var fullWidth = overlapLeft == left && overlapRight == right;
+        var fullHeight = overlapTop == top && overlapBottom == bottom;
+        if (fullWidth && fullHeight)
+            return null; // fully contained: the whole range moves instead
+
+        if (fullWidth && overlapTop == top)
+            return (overlapBottom + 1, left, bottom, right);
+        if (fullWidth && overlapBottom == bottom)
+            return (top, left, overlapTop - 1, right);
+        if (fullHeight && overlapLeft == left)
+            return (top, overlapRight + 1, bottom, right);
+        if (fullHeight && overlapRight == right)
+            return (top, left, bottom, overlapLeft - 1);
+
+        return null;
     }
 
     /// <summary>
@@ -1693,22 +1796,32 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             };
         }
 
-        if (!startInSource && !endInSource)
+        // Partial overlap. Excel (COM-verified) shrinks the reference when the cut block removes a
+        // whole edge strip of the range (e.g. SUM(E1:E3) after E3 moves to another sheet becomes
+        // SUM(E1:E2)); an interior strip, a corner or a partial edge leaves it unchanged. The
+        // remaining part stays on the source sheet, so a host formula that itself relocates must
+        // qualify it.
+        var shrunk = ShrinkRangeForCrossSheetCut(
+            rr.Start.Row, rr.Start.ColumnNumber, rr.End.Row, rr.End.ColumnNumber,
+            op.SourceStartRow, op.SourceStartCol, op.SourceEndRow, op.SourceEndCol);
+        var sheetName = hostIsMoving && rr.SheetName is null ? op.SourceSheetName : rr.SheetName;
+        if (shrunk is { } part)
         {
-            if (hostIsMoving && rr.SheetName is null)
+            changed = true;
+            return rr with
             {
-                changed = true;
-                return rr with { SheetName = op.SourceSheetName };
-            }
-
-            return rr;
+                Start = rr.Start with { Row = part.Top, ColumnName = CellAddress.NumberToColumnName(part.Left) },
+                End = rr.End with { Row = part.Bottom, ColumnName = CellAddress.NumberToColumnName(part.Right) },
+                SheetName = sheetName
+            };
         }
 
-        // Partial overlap (one endpoint inside the moved range, the other outside): correctly
-        // splitting the range would require rewriting it into two pieces, which real Excel does
-        // support but this rewrite intentionally leaves alone -- a documented limitation matching
-        // the same conservative "leave partial overlaps unchanged" behavior already used elsewhere
-        // in this file (e.g. TranslateFullyContainedRules/-NamedRanges/-ChartDataRanges).
+        if (!string.Equals(sheetName, rr.SheetName, StringComparison.Ordinal))
+        {
+            changed = true;
+            return rr with { SheetName = sheetName };
+        }
+
         return rr;
     }
 
