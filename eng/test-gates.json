@@ -234,6 +234,20 @@
       ]
     },
     {
+      "id": "freew-avalonia-rendering",
+      "costHintMinutes": 2,
+      "app": "FreeW",
+      "gate": "commit",
+      "platforms": ["windows", "linux", "macos"],
+      "impactPaths": [
+        "freew/FreeW.App.Avalonia/**",
+        "freew/FreeW.App.Avalonia.Rendering.Tests/**"
+      ],
+      "projects": [
+        "freew/FreeW.App.Avalonia.Rendering.Tests/FreeW.App.Avalonia.Rendering.Tests.csproj"
+      ]
+    },
+    {
       "id": "freep-core-portable",
       "costHintMinutes": 3,
       "app": "FreeP",

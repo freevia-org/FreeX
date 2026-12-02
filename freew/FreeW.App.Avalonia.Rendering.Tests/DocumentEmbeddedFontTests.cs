@@ -20,10 +20,13 @@ using FreeW.Core.IO;
 using FreeW.Core.Model;
 using DrawingGroup = Avalonia.Media.DrawingGroup;
 
-namespace FreeW.App.Avalonia.Tests;
+[assembly: AvaloniaTestApplication(typeof(FreeW.App.Avalonia.Rendering.Tests.EmbeddedFontSkiaApp))]
+[assembly: Xunit.CollectionBehavior(DisableTestParallelization = true)]
 
-// The ordinary test application deliberately uses dummy headless fonts. These cases need the
-// actual production Skia font manager and shaper, without creating an OS window or installing fonts.
+namespace FreeW.App.Avalonia.Rendering.Tests;
+
+// GlyphRun caches its rendering backend process-wide. Keep this real-Skia assembly separate
+// from the ordinary dummy-headless tests. No OS window or installed font is required.
 public sealed class EmbeddedFontSkiaApp : Application
 {
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<EmbeddedFontSkiaApp>()
@@ -33,7 +36,7 @@ public sealed class EmbeddedFontSkiaApp : Application
 public sealed class DocumentEmbeddedFontTests
 {
     private static readonly HeadlessUnitTestSession Session =
-        HeadlessUnitTestSession.StartNew(typeof(EmbeddedFontSkiaApp));
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
 
     [Theory]
     [InlineData(false, "f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595")]

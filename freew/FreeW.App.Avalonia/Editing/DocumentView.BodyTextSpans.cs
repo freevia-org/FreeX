@@ -701,7 +701,8 @@ public sealed partial class DocumentView
             if (run is ShapedTextRun shaped)
             {
                 var formatting = item.Pieces.FirstOrDefault(piece => position >= piece.Start && position < piece.End)?.Formatting ?? item.Pieces[^1].Formatting;
-                yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width, PdfFamilyForSelectedGlyphs(formatting.FontFamily, shaped.ShapedBuffer.GlyphTypeface), item.Line.Baseline);
+                yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width,
+                    PdfFamilyForSelectedGlyphs(formatting.FontFamily, shaped.ShapedBuffer.GlyphTypeface, retainUnembeddedName: true), item.Line.Baseline);
                 distance += shaped.Size.Width;
             }
             position += run.Length;

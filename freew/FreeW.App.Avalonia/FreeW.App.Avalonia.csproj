@@ -114,6 +114,7 @@
 
   <ItemGroup Condition="'$(FreeWHostTestSupport)' == 'true'">
     <InternalsVisibleTo Include="FreeW.App.Avalonia.Tests" />
+    <InternalsVisibleTo Include="FreeW.App.Avalonia.Rendering.Tests" />
     <!-- Validation smoke tests execute against this host-test variant in the shared test process. -->
     <InternalsVisibleTo Include="FreeW.Validation.Avalonia" />
   </ItemGroup>

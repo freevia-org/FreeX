@@ -46,9 +46,14 @@ public sealed partial class DocumentView : IDisposable
     /// </summary>
     public void Dispose() => ReleaseEmbeddedFonts();
 
-    private string? PdfFamilyForSelectedGlyphs(string? authored, GlyphTypeface selected) =>
-        EmbeddedFonts?.PdfFamily(authored, selected)
-        ?? DocumentFontFamilyResolver.PdfFamilyForSelectedGlyphs(authored, selected.FamilyName);
+    private string? PdfFamilyForSelectedGlyphs(string? authored, GlyphTypeface selected,
+        bool retainUnembeddedName = false)
+    {
+        var scope = EmbeddedFonts;
+        return scope?.PdfFamily(authored, selected)
+            ?? (retainUnembeddedName && scope?.ContainsFamily(authored) != true ? authored
+                : DocumentFontFamilyResolver.PdfFamilyForSelectedGlyphs(authored, selected.FamilyName));
+    }
 
     private string? PdfFontFamilyForFormatting(string text, RunFormatting formatting)
     {
