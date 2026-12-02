@@ -22927,6 +22927,10 @@ public sealed partial class DocumentView : Control
             var table = Table.Create(Math.Max(1, rows), Math.Max(1, columns));
             table.Formatting = TableFormatting.Default with { Borders = true, HeaderRow = true };
             var insertedIndex = _editingSession.InsertBlockAfter(_caret.Block, table);
+            // A native end-table insertion needs an editable body target after its last cell.
+            // This gesture owns both source blocks and the final first-cell caret as one edit.
+            if (insertedIndex == _doc.Blocks.Count - 1)
+                _editingSession.InsertBlockAfter(insertedIndex, new Paragraph());
             _bodyCaretAffinity = null;
             _pendingBodyHitAffinity = null;
             _cellBlockAnchor = null;
