@@ -262,32 +262,39 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
     /// </summary>
     private sealed class DocumentFontCollection(Uri key) : IFontCollection
     {
-        private readonly List<Entry> _entries = [];
-        private FontFamily[] _families = [];
+        // Add is construction-only, before Registration publishes this collection. Every published
+        // state and its arrays stay immutable, so lookup/enumeration can retain a stable snapshot.
+        private sealed record CollectionState(Entry[] Entries, FontFamily[] Families);
+        private static readonly CollectionState Empty = new([], []);
+        private CollectionState _state = Empty;
+
         public Uri Key => key;
-        public int Count => _families.Length;
-        public FontFamily this[int index] => _families[index];
+        public int Count => Volatile.Read(ref _state).Families.Length;
+        public FontFamily this[int index] => Volatile.Read(ref _state).Families[index];
         internal bool Add(string family, PdfFontFace face, GlyphTypeface glyph, byte[] bytes)
         {
-            if (HasFace(family, face)) return false;
-            _entries.Add(new Entry(family, face, glyph, bytes));
-            _families = _entries.Select(item => item.Family).Distinct(StringComparer.OrdinalIgnoreCase)
+            var state = Volatile.Read(ref _state);
+            if (state.Entries.Any(entry => SameFamily(entry.Family, family) && entry.Face == face)) return false;
+            Entry[] entries = [.. state.Entries, new Entry(family, face, glyph, bytes)];
+            var families = entries.Select(item => item.Family).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(name => new FontFamily(Key + "#" + name)).ToArray();
+            Volatile.Write(ref _state, new CollectionState(entries, families));
             return true;
         }
         internal bool HasFace(string family, PdfFontFace face) => Find(family, face) is not null;
-        private Entry? Find(string family, PdfFontFace face) => _entries.FirstOrDefault(entry =>
+        private Entry? Find(string family, PdfFontFace face) => Volatile.Read(ref _state).Entries.FirstOrDefault(entry =>
             SameFamily(entry.Family, family) && entry.Face == face);
-        internal Entry? Find(GlyphTypeface glyph) => _entries.FirstOrDefault(entry => ReferenceEquals(entry.Glyph, glyph));
+        internal Entry? Find(GlyphTypeface glyph) => Volatile.Read(ref _state).Entries.FirstOrDefault(entry => ReferenceEquals(entry.Glyph, glyph));
         internal Stream? Open(string family, PdfFontFace face) => Find(family, face) is { } entry
             ? new MemoryStream(entry.Bytes, writable: false) : null;
         internal Stream? OpenPdfSource(string? source, PdfFontFace face) =>
-            _entries.FirstOrDefault(entry => entry.Face == face && entry.PdfSource == source) is { } found
+            Volatile.Read(ref _state).Entries.FirstOrDefault(entry => entry.Face == face && entry.PdfSource == source) is { } found
                 ? new MemoryStream(found.Bytes, writable: false) : null;
         public bool TryGetGlyphTypeface(string familyName, FontStyle style, FontWeight weight,
             FontStretch stretch, [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
         {
-            glyphTypeface = stretch == FontStretch.Normal ? _entries.FirstOrDefault(entry =>
+            var state = Volatile.Read(ref _state);
+            glyphTypeface = stretch == FontStretch.Normal ? state.Entries.FirstOrDefault(entry =>
                 SameFamily(entry.Family, familyName) && Style(entry.Face) == style && Weight(entry.Face) == weight)?.ForFormatting() : null;
             return glyphTypeface is not null;
         }
@@ -302,15 +309,15 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         { typeface = default; return false; }
         public bool TryGetFamilyTypefaces(string familyName, [NotNullWhen(true)] out IReadOnlyList<Typeface>? familyTypefaces)
         { familyTypefaces = null; return false; }
-        public IEnumerator<FontFamily> GetEnumerator() => ((IEnumerable<FontFamily>)_families).GetEnumerator();
+        public IEnumerator<FontFamily> GetEnumerator() =>
+            ((IEnumerable<FontFamily>)Volatile.Read(ref _state).Families).GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
         public void Dispose()
         {
-            // Drop the collection's strong roots. Escaped glyph/platform fonts are borrowed and
-            // remain owned by their live formatting/render consumers, not this lookup table.
-            foreach (var entry in _entries) entry.RetireShaping();
-            _entries.Clear();
-            _families = [];
+            // Detach lookup roots before native callbacks. Concurrent/reentrant disposal receives
+            // Empty; only the winner retires each entry, without mutating readers' old snapshots.
+            var state = Interlocked.Exchange(ref _state, Empty);
+            foreach (var entry in state.Entries) entry.RetireShaping();
         }
     }
 }
