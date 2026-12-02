@@ -70,12 +70,13 @@ public static partial class DocxReader
         XNamespace compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
         var ignorable = source.Attribute(compatibility + "Ignorable");
         if (ignorable is null) return true;
-        var prefixes = ignorable.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var prefixes = ignorable.Value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         if (prefixes.Length == 0 || prefixes.Distinct(StringComparer.Ordinal).Count() != prefixes.Length) return false;
         foreach (var prefix in prefixes)
         {
             try { System.Xml.XmlConvert.VerifyNCName(prefix); }
             catch (System.Xml.XmlException) { return false; }
+            if (prefix is "xml" or "xmlns" || source.Attribute(XNamespace.Xmlns + prefix) is null) return false;
             var ns = source.GetNamespaceOfPrefix(prefix);
             if (ns is null || ns == XNamespace.None || ns == W || ns == R || ns == XNamespace.Xml || ns == compatibility)
                 return false;

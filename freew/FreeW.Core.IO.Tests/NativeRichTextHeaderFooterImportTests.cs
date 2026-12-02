@@ -192,6 +192,7 @@ public sealed class NativeRichTextHeaderFooterImportTests
         "duplicate-spacing", "field", "drawing", "autofit", "missing-grid", "grid-width-mismatch", "cell-width-mismatch",
         "missing-cell-width", "merged-cell", "nested-table", "used-ignorable-prefix", "unbound-ignorable-prefix",
         "other-compatibility-directive", "alternate-content", "invalid-lock", "unknown-grid-attribute",
+        "duplicate-ignorable-prefix", "reserved-ignorable-prefix", "invalid-ignorable-prefix", "used-ignorable-element",
     }.Select(value => new object[] { value });
 
     [Theory]
@@ -263,6 +264,10 @@ public sealed class NativeRichTextHeaderFooterImportTests
             case "nested-table": table.Descendants(W + "tc").First().AddFirst(new XElement(table)); break;
             case "used-ignorable-prefix": root.SetAttributeValue(XNamespace.Xmlns + "w14", "urn:freew:test:unused:14"); root.SetAttributeValue(Mc + "Ignorable", "w14"); paragraph.SetAttributeValue(XName.Get("future", "urn:freew:test:unused:14"), "1"); break;
             case "unbound-ignorable-prefix": root.SetAttributeValue(Mc + "Ignorable", "unbound"); break;
+            case "duplicate-ignorable-prefix": root.SetAttributeValue(XNamespace.Xmlns + "w14", "urn:freew:test:unused:14"); root.SetAttributeValue(Mc + "Ignorable", "w14 w14"); break;
+            case "reserved-ignorable-prefix": root.SetAttributeValue(Mc + "Ignorable", "xmlns"); break;
+            case "invalid-ignorable-prefix": root.SetAttributeValue(Mc + "Ignorable", "w14:future"); break;
+            case "used-ignorable-element": root.SetAttributeValue(XNamespace.Xmlns + "w14", "urn:freew:test:unused:14"); root.SetAttributeValue(Mc + "Ignorable", "w14"); run.Add(new XElement(XName.Get("future", "urn:freew:test:unused:14"))); break;
             case "other-compatibility-directive": root.SetAttributeValue(XNamespace.Xmlns + "w14", "urn:freew:test:unused:14"); root.SetAttributeValue(Mc + "PreserveElements", "w14:future"); break;
             case "alternate-content": content.Add(new XElement(Mc + "AlternateContent")); break;
             case "invalid-lock": properties.Element(W + "lock")!.SetAttributeValue(W + "val", "futureLock"); break;
