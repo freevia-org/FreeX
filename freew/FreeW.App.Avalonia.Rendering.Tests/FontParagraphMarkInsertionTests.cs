@@ -18,7 +18,12 @@ public sealed class FontParagraphMarkInsertionTests
         {
             var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
             var paragraph = new Paragraph();
-            if (hasEmptyRun) paragraph.Runs.Add(new Run(string.Empty, DocumentEmbeddedFontTests.Formatting()));
+            var initial = DocumentEmbeddedFontTests.Formatting() with
+            {
+                ColorHex = "#7632A4", KerningMinSizePt = 0,
+                TextEffects = new RunTextEffects { Glow = "opaque source glow" },
+            };
+            if (hasEmptyRun) paragraph.Runs.Add(new Run(string.Empty, initial));
             var table = Table.Create(1, 1);
             table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
             document.Blocks.Add(table);
@@ -42,6 +47,12 @@ public sealed class FontParagraphMarkInsertionTests
             var inserted = paragraph.Runs.Single(run => run.Text == "X");
             inserted.Formatting.FontSizePt.Should().Be(20);
             inserted.Formatting.TextEffects.GetContextualAlternates().Should().BeTrue();
+            if (hasEmptyRun)
+                inserted.Formatting.Should().Be(initial with
+                {
+                    FontSizePt = 20,
+                    TextEffects = initial.TextEffects.WithContextualAlternates(true),
+                }, "authoring the empty mark must preserve its existing literal typing format");
             view.Undo(); paragraph.PlainText.Should().BeEmpty();
             paragraph.MarkFormatting.FontSizePt.Should().Be(20);
             view.Redo(); paragraph.Runs.Single(run => run.Text == "X").Formatting.FontSizePt.Should().Be(20);

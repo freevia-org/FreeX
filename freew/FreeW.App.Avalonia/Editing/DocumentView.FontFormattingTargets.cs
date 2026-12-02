@@ -297,7 +297,7 @@ public sealed partial class DocumentView
         else foreach (var span in target.Spans)
         {
             foreach (var format in FontRangeFormats(span.Paragraph, span.Start, span.End)) yield return format;
-            if (span.IncludesMark) yield return span.Paragraph.MarkFormatting ?? RunFormatting.Default;
+            if (span.IncludesMark) yield return FontParagraphMarkSeed(span.Paragraph);
         }
     }
 
@@ -391,12 +391,17 @@ public sealed partial class DocumentView
     {
         foreach (var span in target.Spans.Where(span => span.IncludesMark))
         {
-            var before = span.Paragraph.MarkFormatting;
-            var after = transform(before ?? RunFormatting.Default);
-            if (after != (before ?? RunFormatting.Default))
+            var seed = FontParagraphMarkSeed(span.Paragraph);
+            var after = transform(seed);
+            if (after != seed)
                 yield return new FontParagraphMarkCommand(span.Paragraph, span.Read, after);
         }
     }
+
+    private static RunFormatting FontParagraphMarkSeed(Paragraph paragraph) =>
+        paragraph.MarkFormatting ?? (paragraph.Runs.Count > 0 && paragraph.Runs.All(run =>
+            run.Text.Length == 0 && !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Control is null)
+                ? paragraph.Runs[^1].Formatting : RunFormatting.Default);
 
     private sealed class FontParagraphMarkCommand(Paragraph source, Func<Paragraph?> read, RunFormatting after) : IDocumentCommand
     {
