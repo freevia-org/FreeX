@@ -22889,6 +22889,37 @@ public sealed partial class DocumentView : Control
         });
 
     /// <summary>
+    /// Applies only Advanced values changed from the before-dialog seed. Untouched fields keep
+    /// each selected run's raw value, including null properties that continue to inherit a style.
+    /// The one-argument overload remains the intentional set-all API for other callers.
+    /// </summary>
+    public void ApplyAdvancedFontFormatting(RunFormatting formatting, RunFormatting beforeDialog)
+    {
+        ArgumentNullException.ThrowIfNull(formatting);
+        ArgumentNullException.ThrowIfNull(beforeDialog);
+        var spacingChanged = formatting.CharacterSpacingPt != beforeDialog.CharacterSpacingPt;
+        var kerningChanged = formatting.KerningMinSizePt != beforeDialog.KerningMinSizePt;
+        var positionChanged = formatting.PositionPt != beforeDialog.PositionPt;
+        var ligaturesChanged = formatting.Ligatures != beforeDialog.Ligatures;
+        var stylisticSetChanged = formatting.StylisticSet != beforeDialog.StylisticSet;
+        var numberFormChanged = formatting.NumberForm != beforeDialog.NumberForm;
+        var numberSpacingChanged = formatting.NumberSpacing != beforeDialog.NumberSpacing;
+        if (!(spacingChanged || kerningChanged || positionChanged || ligaturesChanged
+            || stylisticSetChanged || numberFormChanged || numberSpacingChanged))
+            return;
+        ApplyRunFormatting(current => current with
+        {
+            CharacterSpacingPt = spacingChanged ? formatting.CharacterSpacingPt : current.CharacterSpacingPt,
+            KerningMinSizePt = kerningChanged ? formatting.KerningMinSizePt : current.KerningMinSizePt,
+            PositionPt = positionChanged ? formatting.PositionPt : current.PositionPt,
+            Ligatures = ligaturesChanged ? formatting.Ligatures : current.Ligatures,
+            StylisticSet = stylisticSetChanged ? formatting.StylisticSet : current.StylisticSet,
+            NumberForm = numberFormChanged ? formatting.NumberForm : current.NumberForm,
+            NumberSpacing = numberSpacingChanged ? formatting.NumberSpacing : current.NumberSpacing,
+        });
+    }
+
+    /// <summary>
     /// Apply <paramref name="settings"/> to the document's page geometry in a single undoable step
     /// (AV-PAGE). The command snapshots the prior values and restores them on Undo. Triggers a
     /// relayout so the page chrome (size, margins) updates immediately in Print Layout mode.

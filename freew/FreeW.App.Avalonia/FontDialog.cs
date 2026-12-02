@@ -306,10 +306,10 @@ public sealed class FontDialog : FreeWDialogWindow
         ArgumentNullException.ThrowIfNull(result);
 
         var session = FontDialogPlanner.CreateSession(original, CultureInfo.CurrentCulture);
-        ExecuteApplyPlan(editor, session.BuildApplyPlan(result));
+        ExecuteApplyPlan(editor, session.BuildApplyPlan(result), original);
     }
 
-    private static void ExecuteApplyPlan(DocumentView editor, FontDialogApplyPlan plan)
+    private static void ExecuteApplyPlan(DocumentView editor, FontDialogApplyPlan plan, RunFormatting beforeDialog)
     {
         editor.BeginFontUndoGroup();
         try
@@ -334,7 +334,7 @@ public sealed class FontDialog : FreeWDialogWindow
                         editor.SetHighlightColor(setHighlight.ColorHex);
                         break;
                     case FontDialogApplyCommand.ApplyAdvanced applyAdvanced:
-                        editor.ApplyAdvancedFontFormatting(applyAdvanced.Formatting);
+                        editor.ApplyAdvancedFontFormatting(applyAdvanced.Formatting, beforeDialog);
                         break;
                 }
             }
@@ -391,7 +391,7 @@ public sealed class FontDialog : FreeWDialogWindow
         var dialog = new FontDialog(selection);
         var result = await dialog.ShowDialog<FontDialogWorkflowResult?>(owner);
         if (result is not null)
-            ExecuteApplyPlan(editor, dialog._session.BuildApplyPlan(result));
+            ExecuteApplyPlan(editor, dialog._session.BuildApplyPlan(result), selection.Run);
     }
 
     private static void AddField(Panel panel, string label, Control control)
