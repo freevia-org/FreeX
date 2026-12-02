@@ -256,6 +256,26 @@ public sealed class DocumentEmbeddedFontTests
     });
 
     [Fact]
+    public Task ExportSourceTokensAreStableByteBoundAndRejectTheWrongFace() => Run(() =>
+    {
+        using var view = new DocumentView();
+        view.LoadDocument(Document());
+        var text = view.BuildPdfContent().Pages.SelectMany(page => Flatten(page.Ops)).OfType<PdfText>()
+            .First(item => item.Face == PdfFontFace.Regular && item.FontFamily?.StartsWith("fonts:", StringComparison.Ordinal) == true);
+        var token = text.FontFamily!;
+        using var export = view.AcquireEmbeddedFontExport();
+        using var regular = export.Open(token, PdfFontFace.Regular);
+        using var wrongFace = export.Open(token, PdfFontFace.Bold);
+        regular.Should().NotBeNull();
+        Convert.ToHexStringLower(SHA256.HashData(regular!)).Should().Be(Hash(FontBytes(view.Document, false)));
+        wrongFace.Should().BeNull();
+        view.Dispose();
+        var reloaded = view.BuildPdfContent().Pages.SelectMany(page => Flatten(page.Ops)).OfType<PdfText>()
+            .First(item => item.Face == PdfFontFace.Regular && item.FontFamily?.StartsWith("fonts:", StringComparison.Ordinal) == true);
+        reloaded.FontFamily.Should().Be(token);
+    });
+
+    [Fact]
     public Task LazyFormattedTextCanFirstResolveAfterDocumentReplacementAndDisposal() => Run(() =>
     {
         using var view = new DocumentView();

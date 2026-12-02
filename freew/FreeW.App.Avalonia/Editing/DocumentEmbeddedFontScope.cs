@@ -217,7 +217,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         // The layout lookup URI is deliberately view-specific; exported draw-op identity instead
         // follows the exact font bytes, so caller-supplied XPS overlays survive an unchanged reload.
         internal string PdfSource { get; } = "fonts:freew-embedded-face-"
-            + Convert.ToHexStringLower(SHA256.HashData(Bytes)) + "#" + Family;
+            + Convert.ToHexStringLower(SHA256.HashData(Bytes)) + "-" + Face + "#" + Family.Trim().ToUpperInvariant();
         private readonly object _shaperLock = new();
         private ITextShaperTypeface? _shaper;
         private bool _retired;
