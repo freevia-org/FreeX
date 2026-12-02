@@ -138,6 +138,8 @@ public sealed class HeaderFooterGlyphPdfSaveTests
     [InlineData("wrapped-table", true, false)]
     [InlineData("softbreak-control", false, false)]
     [InlineData("softbreak-control", true, true)]
+    [InlineData("table-softbreak-control", false, true)]
+    [InlineData("table-softbreak-control", true, false)]
     [InlineData("legacy-control", false, true)]
     [InlineData("legacy-control", true, false)]
     [InlineData("case", false, false)]
@@ -162,8 +164,8 @@ public sealed class HeaderFooterGlyphPdfSaveTests
             { Alignment = FreeW.Core.Model.TextAlignment.Right, LineRule = LineSpacingRule.Exact, LineHeightPt = 24, SpaceAfterPt = 0 },
         };
         paragraph.Runs.Add(new Run(scenario is "case" or "case-control" or "small-caps" ? "office" : "e\u0301", format));
-        if (scenario == "softbreak-control") paragraph.Runs[0].Text = "e\u0301\ne\u0301";
-        if (scenario is "softbreak-control" or "legacy-control" or "case-control")
+        if (scenario is "softbreak-control" or "table-softbreak-control") paragraph.Runs[0].Text = "e\u0301\ne\u0301";
+        if (scenario is "softbreak-control" or "table-softbreak-control" or "legacy-control" or "case-control")
             paragraph.Runs[0].Control = new ContentControl(ContentControlKind.PlainText, Tag: "shipping-text");
         if (scenario is "case" or "case-control" or "small-caps")
             paragraph.Runs[0].Formatting = format with
@@ -174,7 +176,7 @@ public sealed class HeaderFooterGlyphPdfSaveTests
             paragraph.Runs[0].FieldKind = RunFieldKind.PageNumber;
         }
         HeaderFooter story;
-        if (scenario is "wrapped-table" or "field")
+        if (scenario is "wrapped-table" or "field" or "table-softbreak-control")
         {
             var table = Table.Create(1, 1);
             table.AutoFit = AutoFitMode.Fixed;
@@ -426,17 +428,20 @@ public sealed class HeaderFooterGlyphPdfSaveTests
         }
     }
 
-    [Fact]
-    public Task WrappedHeaderTableKeepsAuthoredBoldClusterGlyphsAcrossStrutMeasurement() => Session.Dispatch(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WrappedHeaderTableKeepsAuthoredBoldClusterGlyphsAcrossStrutMeasurement(bool projectedCase) => Session.Dispatch(() =>
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Blocks.Add(new Paragraph());
-        var format = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" };
+        var format = DocumentEmbeddedFontTests.Formatting() with
+        { ColorHex = "#602B80", AllCaps = projectedCase, LanguageTag = "en-US" };
         var bold = format with { Bold = true, FontSizePt = 18 };
         var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = 100;
         table.DefaultCellMargins = new(3, 5, 3, 5);
         var paragraph = table.Rows[0].Cells[0].Paragraphs.Single(); paragraph.Runs.Clear();
-        paragraph.Runs.Add(new Run("e\u0301 alpha beta ", format));
-        paragraph.Runs.Add(new Run("e\u0301 gamma delta", bold));
+        paragraph.Runs.Add(new Run(projectedCase ? "alpha beta " : "e\u0301 alpha beta ", format));
+        paragraph.Runs.Add(new Run(projectedCase ? "gamma delta" : "e\u0301 gamma delta", bold));
         paragraph.Formatting = ParagraphFormatting.Default with
         { Alignment = FreeW.Core.Model.TextAlignment.Right, LineRule = LineSpacingRule.Exact, LineHeightPt = 24, SpaceAfterPt = 0 };
         document.Header = HeaderFooter.FromOrderedBlocks([table]); document = DocumentEmbeddedFontTests.Reopen(document);
@@ -453,7 +458,7 @@ public sealed class HeaderFooterGlyphPdfSaveTests
         DocumentEmbeddedFontTests.FontHash(normalRun.GlyphTypeface).Should().Be(DocumentEmbeddedFontTests.Hash(before.FontBytes));
         _ = view.Build("Ag", bold).Height;
         var after = Capture();
-        SaveEvidence("wrapped-source-glyph-ownership.json", JsonSerializer.SerializeToUtf8Bytes(new
+        SaveEvidence($"wrapped-source-glyph-ownership-{projectedCase}.json", JsonSerializer.SerializeToUtf8Bytes(new
         {
             before.Text,
             fontSHA256 = DocumentEmbeddedFontTests.Hash(before.FontBytes),
@@ -471,7 +476,7 @@ public sealed class HeaderFooterGlyphPdfSaveTests
             using (GlyphRunDrawing.GlyphRunProperty.Changed.AddClassHandler<GlyphRunDrawing>((node, _) =>
             {
                 if (node.GlyphRun is not { } glyph || glyph.GlyphTypeface.Weight != FontWeight.Bold
-                    || !glyph.Characters.Span.ToString().StartsWith("e\u0301", StringComparison.Ordinal)) return;
+                    || !glyph.Characters.Span.ToString().StartsWith(projectedCase ? "GAMMA" : "e\u0301", StringComparison.Ordinal)) return;
                 glyph.GlyphTypeface.PlatformTypeface.TryGetStream(out var stream).Should().BeTrue();
                 using (stream) using (var copy = new MemoryStream())
                 {
