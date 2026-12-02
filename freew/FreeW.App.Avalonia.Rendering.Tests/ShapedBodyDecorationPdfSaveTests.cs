@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using FluentAssertions.Execution;
+using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
@@ -17,6 +18,7 @@ using UglyToad.PdfPig.Graphics.Colors;
 using UglyToad.PdfPig.Graphics.Core;
 using Xunit.Abstractions;
 using DrawingGroup = Avalonia.Media.DrawingGroup;
+using PdfLine = Free.Shared.Pdf.PdfLine;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
@@ -179,6 +181,97 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
             }
         }, CancellationToken.None);
 
+    [Fact]
+    public Task MixedShapedRunsKeepTheirOwnGlyphThenDecorationPaintOrder() => Session.Dispatch(() =>
+    {
+        const string secondText = "A\u0301gyp";
+        var secondInk = Color.Parse("#1670A0");
+        var document = DocumentEmbeddedFontTests.Document();
+        document.Blocks.Clear();
+        var paragraph = new Paragraph { Formatting = ParagraphFormatting.Default with
+        { SpaceBeforePt = 0, SpaceBeforeIsSet = true, SpaceAfterPt = 0, SpaceAfterIsSet = true } };
+        paragraph.Runs.Add(new Run(SourceText, DocumentEmbeddedFontTests.Formatting() with
+        { Underline = true, ColorHex = "#B0289A", NoProof = true }));
+        paragraph.Runs.Add(new Run(secondText, DocumentEmbeddedFontTests.Formatting() with
+        { FontSizePt = 24, Strikethrough = true, ColorHex = "#1670A0", NoProof = true }));
+        document.Blocks.Add(paragraph);
+        using var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+        view.LoadDocument(document);
+        view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200));
+        var sourceRuns = paragraph.Runs.ToArray();
+        var sourceFormats = sourceRuns.Select(run => run.Formatting).ToArray();
+        var first = Record(view);
+        var second = Record(view, secondText, secondInk);
+        first.Problems.Should().BeEmpty(); second.Problems.Should().BeEmpty();
+        var a = first.Text.Should().ContainSingle().Which;
+        var b = second.Text.Should().ContainSingle().Which;
+        var sourceFont = DocumentEmbeddedFontTests.FontBytes(document, false).ToArray();
+        a.FontHash.Should().Be(DocumentEmbeddedFontTests.Hash(sourceFont)); b.FontHash.Should().Be(a.FontHash);
+        a.Glyphs.Concat(b.Glyphs).Should().OnlyContain(glyph => glyph.GlyphIndex != 0);
+
+        var drawing = new DrawingGroup();
+        using (var context = drawing.Open()) view.Render(context);
+        var paintedOrder = DrawOrder(drawing).ToArray();
+        var content = view.BuildPdfContent();
+        var savedOrder = content.Pages.Should().ContainSingle().Which.Ops.Select(operation => operation switch
+        {
+            PdfText text when text.Text == SourceText || text.Text == secondText => "text:" + text.Text,
+            PdfLine line when line.Color == new PdfColor(Ink.R, Ink.G, Ink.B) => "line:first",
+            PdfLine line when line.Color == new PdfColor(secondInk.R, secondInk.G, secondInk.B) => "line:second",
+            _ => null,
+        }).Where(operation => operation is not null).ToArray();
+        // This order comes from the actual painter, not from assumptions about marker/body
+        // baselines or a synthetic list with all text followed by all decorations.
+        paintedOrder.Should().ContainInOrder("text:" + SourceText, "line:first", "text:" + secondText, "line:second");
+        savedOrder.Should().Equal(paintedOrder);
+        using var outputPdf = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, outputPdf).Backend.Should().Be(PdfExportBackend.Skia);
+        SaveBytes("mixed-owner-order.pdf", outputPdf.ToArray());
+        using var pdf = PdfDocument.Open(outputPdf.ToArray());
+        var page = pdf.GetPage(1);
+        SelectableText(page).Should().Be(SourceText + secondText);
+        GeneratedPdfGlyphUse.Read(pdf, 1).Sum(run => run.EmbeddedProgramGids.Length)
+            .Should().Be(a.Glyphs.Length + b.Glyphs.Length, "no owner may emit duplicate glyph text");
+        AssertStrokes(first, Ink); AssertStrokes(second, secondInk);
+        paragraph.Runs.Should().Equal(sourceRuns);
+        for (var index = 0; index < sourceRuns.Length; index++) sourceRuns[index].Formatting.Should().BeSameAs(sourceFormats[index]);
+        paragraph.PlainText.Should().Be(SourceText + secondText);
+        DocumentEmbeddedFontTests.FontBytes(document, false).Should().Equal(sourceFont);
+
+        void AssertStrokes(Recording recording, Color color)
+        {
+            var paper = recording.Paper.Should().ContainSingle(rect =>
+                Math.Abs(rect.Width - document.Page.WidthPt * DipPerPoint) < 0.001
+                && Math.Abs(rect.Height - document.Page.HeightPt * DipPerPoint) < 0.001).Which;
+            var expected = recording.Strokes.OrderBy(line => line.Left).ToArray();
+            var actual = SavedStrokes(page, color).OrderBy(line => line.Left).ToArray();
+            actual.Should().HaveCount(expected.Length);
+            foreach (var (paint, saved) in expected.Zip(actual))
+            {
+                saved.Left.Should().BeApproximately((paint.Left - paper.Left) / DipPerPoint, 0.02);
+                saved.Right.Should().BeApproximately((paint.Right - paper.Left) / DipPerPoint, 0.02);
+                saved.Y.Should().BeApproximately(document.Page.HeightPt - (paint.Y - paper.Top) / DipPerPoint, 0.02);
+                saved.Thickness.Should().BeApproximately(paint.Thickness / DipPerPoint, 0.02);
+                saved.Cap.Should().Be(paint.Cap);
+            }
+        }
+
+        IEnumerable<string> DrawOrder(DrawingGroup group)
+        {
+            foreach (var child in group.Children)
+                if (child is DrawingGroup nested)
+                    foreach (var item in DrawOrder(nested)) yield return item;
+                else if (child is GlyphRunDrawing { GlyphRun: { } glyph }
+                    && glyph.Characters.Span.ToString() is var text && (text == SourceText || text == secondText))
+                    yield return "text:" + text;
+                else if (child is GeometryDrawing { Brush: null, Pen.Brush: ISolidColorBrush brush })
+                {
+                    if (brush.Color == Ink) yield return "line:first";
+                    else if (brush.Color == secondInk) yield return "line:second";
+                }
+        }
+    }, CancellationToken.None);
+
     private static void AssertSavedGlyphs(PdfDocument pdf, Page page, PaintedText painted, byte[] sourceFont,
         Point pageOrigin, double pageHeight)
     {
@@ -215,7 +308,7 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
         double EmSize, Point Baseline, Matrix Transform);
     private sealed record Recording(Stroke[] Strokes, PaintedText[] Text, Rect[] Paper, string[] Problems);
 
-    private static Recording Record(DocumentView view)
+    private static Recording Record(DocumentView view, string textToRecord = SourceText, Color? strokeInk = null)
     {
         var group = new DrawingGroup();
         using (var context = group.Open()) view.Render(context);
@@ -230,7 +323,7 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
             foreach (var child in drawing.Children)
             {
                 if (child is DrawingGroup nested) Visit(nested, transform);
-                else if (child is GlyphRunDrawing { GlyphRun: { } glyph } && glyph.Characters.Span.ToString() == SourceText)
+                else if (child is GlyphRunDrawing { GlyphRun: { } glyph } && glyph.Characters.Span.ToString() == textToRecord)
                     text.Add(new(glyph.Characters.Span.ToString(), glyph.GlyphTypeface.FamilyName,
                         DocumentEmbeddedFontTests.FontHash(glyph.GlyphTypeface), glyph.GlyphInfos.ToArray(),
                         glyph.FontRenderingEmSize, glyph.BaselineOrigin, transform));
@@ -239,7 +332,7 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
                     if (shape.Brush is ISolidColorBrush brush && brush.Color == Colors.White)
                         paper.Add(geometry.Bounds.TransformToAABB(transform));
                     var pen = shape.Pen;
-                    if (shape.Brush is not null || pen is null || pen.Brush is not ISolidColorBrush ink || ink.Color != Ink) continue;
+                    if (shape.Brush is not null || pen is null || pen.Brush is not ISolidColorBrush ink || ink.Color != (strokeInk ?? Ink)) continue;
                     // DrawLineCore records PlatformGeometry, not necessarily public LineGeometry.
                     // A horizontal path's geometric bounds are its centerline, excluding the pen.
                     if (Math.Abs(geometry.Bounds.Height) > 0.001 || geometry.Bounds.Width <= 0
@@ -258,11 +351,11 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
         }
     }
 
-    private static IEnumerable<Stroke> SavedStrokes(Page page)
+    private static IEnumerable<Stroke> SavedStrokes(Page page, Color? ink = null)
     {
         // Pinned PdfPig1.7.0-custom-5: PdfPath is List<PdfSubpath>; LineWidth is decimal,
         // and Line.From/To are the public parsed path centerlines in PDF page coordinates.
-        foreach (var path in page.ExperimentalAccess.Paths.Where(path => path.IsStroked && IsInk(path.StrokeColor)))
+        foreach (var path in page.ExperimentalAccess.Paths.Where(path => path.IsStroked && IsInk(path.StrokeColor, ink)))
         {
             path.IsFilled.Should().BeFalse();
             (path.LineDashPattern?.Array.Count ?? 0).Should().Be(0);
@@ -283,12 +376,13 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
         }
     }
 
-    private static bool IsInk(IColor? color)
+    private static bool IsInk(IColor? color, Color? expected = null)
     {
         if (color is null) return false;
         var (red, green, blue) = color.ToRGBValues();
-        return Math.Abs(red - Ink.R / 255d) < 0.002 && Math.Abs(green - Ink.G / 255d) < 0.002
-            && Math.Abs(blue - Ink.B / 255d) < 0.002;
+        var ink = expected ?? Ink;
+        return Math.Abs(red - ink.R / 255d) < 0.002 && Math.Abs(green - ink.G / 255d) < 0.002
+            && Math.Abs(blue - ink.B / 255d) < 0.002;
     }
 
     private static void SaveBytes(string name, byte[] bytes)

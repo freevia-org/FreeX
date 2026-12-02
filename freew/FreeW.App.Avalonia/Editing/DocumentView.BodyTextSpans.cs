@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
@@ -867,9 +868,26 @@ public sealed partial class DocumentView
             var origin = BodyTextOrigin(item);
             var page = PageIndexFromPageSpaceY(origin.Y + 0.01);
             if (page < 0) continue;
-            while (pages.Count <= page) pages.Add([]);
-            foreach (var span in shapedFonts is null ? BodyPdfSpans(item) : BodyPdfSpansForSave(item, shapedFonts))
+            var spans = (shapedFonts is null ? BodyPdfSpans(item) : BodyPdfSpansForSave(item, shapedFonts)).ToArray();
+            Dictionary<int, ImmutableArray<BodyPdfPaintedStroke>> afterSpan = [];
+            if (item.Pieces.Any(piece =>
+                {
+                    var display = BodyDisplayFormatting(piece.Formatting, piece.Link);
+                    return display.Underline || display.Strikethrough;
+                }))
             {
+                // Validate and copy the whole retained line before adding any of its ops.
+                // An unsupported drawing must fail before the PDF writer touches its target;
+                // retaining guessed or partial decorations would silently change the content.
+                if (!TryCopyBodyPdfDecorations(item, origin, out var owners, out var unsupported))
+                    throw new NotSupportedException($"Shaped body PDF decorations cannot be preserved: {unsupported}");
+                if (!TryAssociateBodyPdfDecorations(spans, owners, out afterSpan))
+                    throw new NotSupportedException("Shaped body PDF text and retained decoration ownership do not agree.");
+            }
+            while (pages.Count <= page) pages.Add([]);
+            for (var spanIndex = 0; spanIndex < spans.Length; spanIndex++)
+            {
+                var span = spans[spanIndex];
                 var x = origin.X + span.X;
                 var sourceOffset = span.Start;
                 var text = span.Text;
@@ -896,12 +914,16 @@ public sealed partial class DocumentView
                 pages[page].Add(new PdfText(xPt,
                     yPt - span.BaselineFromLineTopDip / PxPerPoint,
                     size, face, ParseColor(formatting.ColorHex), text, span.FontFamily) { Shaping = span.Shaping });
-                if (formatting.Underline)
-                    pages[page].Add(new PdfLine(xPt, yPt - item.AdvanceHeight * 0.82 / PxPerPoint,
-                        xPt + widthPt, yPt - item.AdvanceHeight * 0.82 / PxPerPoint, ParseColor(formatting.ColorHex), Math.Max(0.5, size / 14)));
-                if (formatting.Strikethrough)
-                    pages[page].Add(new PdfLine(xPt, yPt - item.AdvanceHeight * 0.5 / PxPerPoint,
-                        xPt + widthPt, yPt - item.AdvanceHeight * 0.5 / PxPerPoint, ParseColor(formatting.ColorHex), Math.Max(0.5, size / 14)));
+                // A tracked source run can own multiple PDF spans. Paint its actual strokes
+                // only after its last glyph span, before the next retained run's glyphs.
+                if (afterSpan.TryGetValue(spanIndex, out var strokes))
+                    foreach (var stroke in strokes)
+                        pages[page].Add(new PdfLine(
+                            (stroke.Left - _surfacePlan.RenderedPageLeftDip(page)) / PxPerPoint,
+                            pageHeightPt - (stroke.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint,
+                            (stroke.Right - _surfacePlan.RenderedPageLeftDip(page)) / PxPerPoint,
+                            pageHeightPt - (stroke.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint,
+                            stroke.Color, stroke.Thickness / PxPerPoint));
             }
             // Shaping can coalesce adjacent links with identical display formatting. Their
             // semantic targets/ScreenTips remain independent of those painted font spans.
