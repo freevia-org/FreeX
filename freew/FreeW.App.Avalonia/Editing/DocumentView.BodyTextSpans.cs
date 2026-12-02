@@ -72,8 +72,7 @@ public sealed partial class DocumentView
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        ClearBodyTextLines();
-        _laidOutWidth = -1;
+        ReleaseEmbeddedFonts();
         base.OnDetachedFromVisualTree(e);
     }
     private sealed record BodyTextPiece(Run Source, int Start, int End, RunFormatting Formatting, LinkInfo? Link, int? CommentId);
@@ -684,9 +683,9 @@ public sealed partial class DocumentView
                 {
                     if (run is ShapedTextRun shaped && start >= source && start < source + run.Length)
                     {
-                        family = DocumentFontFamilyResolver.PdfFamilyForSelectedGlyphs(
+                        family = PdfFamilyForSelectedGlyphs(
                             BodyPieceAtOffset(item.Pieces, start).Formatting.FontFamily,
-                            shaped.ShapedBuffer.GlyphTypeface.FamilyName);
+                            shaped.ShapedBuffer.GlyphTypeface);
                         break;
                     }
                     source += run.Length;
@@ -702,7 +701,7 @@ public sealed partial class DocumentView
             if (run is ShapedTextRun shaped)
             {
                 var formatting = item.Pieces.FirstOrDefault(piece => position >= piece.Start && position < piece.End)?.Formatting ?? item.Pieces[^1].Formatting;
-                yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width, formatting.FontFamily, item.Line.Baseline);
+                yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width, PdfFamilyForSelectedGlyphs(formatting.FontFamily, shaped.ShapedBuffer.GlyphTypeface), item.Line.Baseline);
                 distance += shaped.Size.Width;
             }
             position += run.Length;

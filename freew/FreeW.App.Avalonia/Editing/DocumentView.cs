@@ -631,6 +631,7 @@ public sealed partial class DocumentView : Control
 
     public void LoadDocument(TextDocument document)
     {
+        ReleaseEmbeddedFonts();
         ClearBodyTextLines();
         _bodyCaretAffinity = null;
         _pendingBodyHitAffinity = null;
@@ -675,6 +676,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal void RefreshFromSharedDocument()
     {
+        RefreshEmbeddedFonts();
         _clipboardModelGeneration++;
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
@@ -3470,8 +3472,9 @@ public sealed partial class DocumentView : Control
             _viewDepthLayout.PageFlow is DocumentViewDepthPageFlow.SideToSideHorizontal
                 or DocumentViewDepthPageFlow.MultiplePagesGrid)
         {
-            var printView = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            using var printView = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
             printView.LoadDocument(_doc);
+            printView._embeddedFonts = EmbeddedFonts?.Share();
             return printView.BuildPdfContent();
         }
 
@@ -3600,7 +3603,7 @@ public sealed partial class DocumentView : Control
                     face,
                     color,
                     runText.ToString(),
-                    runFmt.FontFamily));
+                    PdfFontFamilyForFormatting(runText.ToString(), runFmt)));
 
             if (decorationPlan.HasBorder && decorationPlan.Border is { } border)
             {
@@ -4379,7 +4382,7 @@ public sealed partial class DocumentView : Control
             var yPt = pageHeightPt - (yWithinPagePx / PxPerPoint + fontSizePt) + fmt.PositionPt;
             var face = fmt.Bold ? Free.Shared.Pdf.PdfFontFace.Bold : Free.Shared.Pdf.PdfFontFace.Regular;
             pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
-                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text));
+                Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, PdfFontFamilyForFormatting(text, fmt)));
         }
 
         // In-front floating drawings are appended after body text, matching Render's second
@@ -5111,7 +5114,7 @@ public sealed partial class DocumentView : Control
             : Color.FromRgb(0x80, 0x80, 0x80);
         var brush = new SolidColorBrush(color);
         var typeface = new Typeface(
-            DocumentFontFamilyResolver.Resolve(watermark.FontFamily),
+            ResolveDocumentFontFamily(watermark.FontFamily),
             FontStyle.Normal,
             FontWeight.Normal);
         var unitText = new FormattedText(
@@ -6424,7 +6427,7 @@ public sealed partial class DocumentView : Control
                 face,
                 ParseColor(currentFormatting.ColorHex),
                 currentText.ToString(),
-                currentFormatting.FontFamily));
+                PdfFontFamilyForFormatting(currentText.ToString(), currentFormatting)));
             currentText.Clear();
             currentFormatting = null;
         }
@@ -12451,7 +12454,7 @@ public sealed partial class DocumentView : Control
 
         // The shared planner preserves Word's VML text-path footprint and fitshape sizing.
         var typeface = new Typeface(
-            DocumentFontFamilyResolver.Resolve(wm.FontFamily),
+            ResolveDocumentFontFamily(wm.FontFamily),
             FontStyle.Normal, FontWeight.Normal);
         var unitText = new FormattedText(
             wm.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 1, brush);
@@ -27094,6 +27097,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InvalidateAfterExternalMutation()
     {
+        RefreshEmbeddedFonts();
         _clipboardModelGeneration++;
         ClampCaret();
         InvalidateLayoutAndVisual();
@@ -27112,6 +27116,7 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        RefreshEmbeddedFonts();
         _clipboardModelGeneration++;
         RebindHeaderFooterCaretOwner();
         // An edit ends the nested-table cue (and the walk Find Next had on it).
@@ -28076,7 +28081,7 @@ public sealed partial class DocumentView : Control
     internal FormattedText Build(string text, RunFormatting fmt)
     {
         var typeface = new Typeface(
-            DocumentFontFamilyResolver.Resolve(fmt.FontFamily),
+            ResolveDocumentFontFamily(fmt.FontFamily, fmt.Bold, fmt.Italic),
             fmt.Italic ? FontStyle.Italic : FontStyle.Normal,
             fmt.Bold ? FontWeight.Bold : FontWeight.Normal);
 

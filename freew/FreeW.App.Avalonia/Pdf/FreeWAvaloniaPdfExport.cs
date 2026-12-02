@@ -10,7 +10,10 @@ namespace FreeW.App.Avalonia.Pdf;
 public sealed record FreeWAvaloniaPdfExportResult(
     int PageCount,
     PdfExportBackend Backend,
-    IReadOnlyList<string> ImageDiagnostics);
+    IReadOnlyList<string> ImageDiagnostics)
+{
+    public IReadOnlyList<string> FontDiagnostics { get; init; } = [];
+}
 
 /// <summary>
 /// FreeW's Avalonia (Linux/macOS) PDF export. It mirrors FreeX's Avalonia routing: build the shared
@@ -29,8 +32,9 @@ public static class FreeWAvaloniaPdfExport
         if (!stream.CanWrite)
             throw new ArgumentException("PDF export requires a writable stream.", nameof(stream));
 
+        using var fonts = view.AcquireEmbeddedFontExport();
         var document = view.BuildPdfContent();
-        return Write(document, stream);
+        return Write(document, stream, fonts);
     }
 
     public static FreeWAvaloniaPdfExportResult Save(
@@ -44,10 +48,12 @@ public static class FreeWAvaloniaPdfExport
         if (!stream.CanWrite)
             throw new ArgumentException("PDF export requires a writable stream.", nameof(stream));
 
-        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContent(), selection), stream);
+        using var fonts = view.AcquireEmbeddedFontExport();
+        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContent(), selection), stream, fonts);
     }
 
-    private static FreeWAvaloniaPdfExportResult Write(PdfContentDocument document, Stream stream)
+    private static FreeWAvaloniaPdfExportResult Write(PdfContentDocument document, Stream stream,
+        DocumentView.EmbeddedFontExport fonts)
     {
         // Populated by the shared writer when an embedded picture's bytes cannot be decoded (corrupt
         // or an unrecognized format): that image is silently omitted from the page unless this sink
@@ -59,7 +65,7 @@ public static class FreeWAvaloniaPdfExport
         // Missing native Skia assets still use the dependency-free WinAnsi writer.
         var result = PdfBackendFallbackExecutor.Execute(
             stream,
-            target => SkiaPdfWriter.Write(document, target, imageDiagnostics, FreeWAvaloniaPdfFontSource.Open),
+            target => SkiaPdfWriter.Write(document, target, imageDiagnostics, fonts.Open),
             target =>
             {
                 imageDiagnostics.Clear();
@@ -71,6 +77,9 @@ public static class FreeWAvaloniaPdfExport
                 return document.Pages.Count;
             });
 
-        return new FreeWAvaloniaPdfExportResult(result.Result, result.Backend, imageDiagnostics);
+        return new FreeWAvaloniaPdfExportResult(result.Result, result.Backend, imageDiagnostics)
+        {
+            FontDiagnostics = fonts.Diagnostics,
+        };
     }
 }

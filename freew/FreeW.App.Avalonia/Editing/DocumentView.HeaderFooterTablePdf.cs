@@ -114,7 +114,7 @@ public sealed partial class DocumentView
                 (x - _surfacePlan.RenderedPageLeftDip(pageIndex)) / PxPerPoint,
                 pageHeightPt - (baseline - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint,
                 formatting.FontSizePt ?? DefaultFontSizePt, face, ParseColor(formatting.ColorHex), text,
-                formatting.FontFamily));
+                PdfFontFamilyForFormatting(text, formatting)));
         }
 
         void AppendLayout(TextLayout layout, Point origin, IReadOnlyList<double>? lineTops,

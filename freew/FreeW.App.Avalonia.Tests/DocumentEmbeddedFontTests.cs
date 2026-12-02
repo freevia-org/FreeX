@@ -1,9 +1,12 @@
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
@@ -71,7 +74,7 @@ public sealed class DocumentEmbeddedFontTests
                 .Select(run => run.ShapedBuffer.GlyphTypeface).ToArray();
 
             glyphs.Should().NotBeEmpty();
-            glyphs.Should().OnlyContain(face => FontHash(face) == Hash(FontBytes(document, bold)));
+            glyphs.All(face => FontHash(face) == Hash(FontBytes(document, bold))).Should().BeTrue();
         }
         finally { view.LoadDocument(TextDocument.CreateEmpty()); }
     });
@@ -90,7 +93,7 @@ public sealed class DocumentEmbeddedFontTests
             SaveEvidence("embedded-carlito.pdf", output.ToArray());
             var pdf = Encoding.Latin1.GetString(output.ToArray());
 
-            pdf.Should().Contain("Carlito-Regular").And.Contain("Carlito-Bold");
+            (pdf.Contains("Carlito-Regular") && pdf.Contains("Carlito-Bold")).Should().BeTrue();
             pdf.Should().Contain("/FontFile2").And.Contain("/ToUnicode");
             pdf.Should().NotContain("/Subtype /Image");
         }
@@ -128,6 +131,207 @@ public sealed class DocumentEmbeddedFontTests
         }
         finally { view.LoadDocument(TextDocument.CreateEmpty()); }
     });
+
+    [Fact]
+    public Task SimultaneousViewsUseDistinctQualifiedCollectionsEvenForTheSameModel() => Run(() =>
+    {
+        var document = Reopen(Document());
+        using var first = new DocumentView();
+        using var second = new DocumentView();
+        first.LoadDocument(document);
+        second.LoadDocument(document);
+        var a = Properties(first.Build("one", Formatting())).Typeface;
+        var b = Properties(second.Build("two", Formatting())).Typeface;
+
+        a.FontFamily.Key!.Source.Scheme.Should().Be("fonts");
+        b.FontFamily.Key!.Source.Should().NotBe(a.FontFamily.Key.Source);
+        FontHash(a.GlyphTypeface).Should().Be(Hash(FontBytes(document, false)));
+        FontHash(b.GlyphTypeface).Should().Be(Hash(FontBytes(document, false)));
+        first.LoadDocument(TextDocument.CreateEmpty());
+        FontHash(b.GlyphTypeface).Should().Be(Hash(FontBytes(document, false)));
+    });
+
+    [Fact]
+    public Task LazyFormattedTextCanFirstResolveAfterDocumentReplacementAndDisposal() => Run(() =>
+    {
+        using var view = new DocumentView();
+        var document = Reopen(Document());
+        view.LoadDocument(document);
+        var lazy = view.Build("Retained lazy text", Formatting());
+        var family = Properties(lazy).Typeface.FontFamily;
+        family.Key!.Source.Scheme.Should().Be("fonts");
+
+        view.LoadDocument(TextDocument.CreateEmpty());
+        view.Dispose();
+        Collect();
+
+        lazy.WidthIncludingTrailingWhitespace.Should().BeGreaterThan(0);
+        FontHash(Properties(lazy).Typeface.GlyphTypeface).Should().Be(Hash(FontBytes(document, false)));
+        Properties(view.Build("new", Formatting())).Typeface.FontFamily.Key.Should().BeNull();
+    });
+
+    [Fact]
+    public Task RecordedDrawingReplaysAfterReplacementDisposalAndCollection() => Run(() =>
+    {
+        var drawing = RecordDocument();
+        var before = Draw(drawing);
+        Collect();
+        var after = Draw(drawing);
+
+        Hash(after).Should().Be(Hash(before));
+        // The native renderer has actually painted the retained glyph runs, not merely inspected tags.
+        using var image = SkiaSharp.SKBitmap.Decode(after);
+        image.Pixels.Any(pixel => pixel.Red < 100 && pixel.Green < 100 && pixel.Blue < 100).Should().BeTrue();
+    });
+
+    [Fact]
+    public Task UnreachableViewsModelsScopesAndNativeFontsAreNotRootedByFontManager() => Run(() =>
+    {
+        var references = DiscardDocument();
+        Collect();
+        references.All(reference => !reference.IsAlive).Should().BeTrue();
+    });
+
+    [Fact]
+    public Task MissingStyleFallsBackWithoutExportingRegularBytesAsBold() => Run(() =>
+    {
+        var document = Document();
+        document.EmbeddedFonts[0] = document.EmbeddedFonts[0] with { Bold = null };
+        using var view = new DocumentView();
+        view.LoadDocument(Reopen(document));
+        var regular = Properties(view.Build("regular", Formatting())).Typeface;
+        var bold = Properties(view.Build("bold", Formatting(true))).Typeface;
+
+        regular.FontFamily.Key!.Source.Scheme.Should().Be("fonts");
+        bold.FontFamily.Key.Should().BeNull();
+        using var export = view.AcquireEmbeddedFontExport();
+        using var source = export.Open(regular.FontFamily.ToString(), PdfFontFace.Bold);
+        source.Should().BeNull();
+        view.EmbeddedFontDiagnostics.Any(message => message.Contains("no usable Bold", StringComparison.Ordinal)).Should().BeTrue();
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task InvalidOrMislabeledEmbeddedFaceDeclinesWithoutPoisoningOtherFaces(bool mislabeled) => Run(() =>
+    {
+        var document = Document();
+        document.EmbeddedFonts[0] = document.EmbeddedFonts[0] with
+        {
+            Regular = mislabeled ? document.EmbeddedFonts[0].Bold : [0, 1, 2, 3],
+        };
+        using var view = new DocumentView();
+        view.LoadDocument(Reopen(document));
+
+        Properties(view.Build("regular", Formatting())).Typeface.FontFamily.Key.Should().BeNull();
+        var bold = Properties(view.Build("bold", Formatting(true))).Typeface;
+        bold.FontFamily.Key!.Source.Scheme.Should().Be("fonts");
+        FontHash(bold.GlyphTypeface).Should().Be(Hash(FontBytes(document, true)));
+        view.EmbeddedFontDiagnostics.Any(message => message.Contains("was not used", StringComparison.Ordinal)).Should().BeTrue();
+    });
+
+    [Fact]
+    public Task ExplicitRefreshReplacesFontSnapshotWhileAnExistingExportKeepsItsBytes() => Run(() =>
+    {
+        var document = Document();
+        using var view = new DocumentView();
+        view.LoadDocument(document);
+        var old = Properties(view.Build("old", Formatting())).Typeface;
+        var oldHash = Hash(FontBytes(document, false));
+        using var export = view.AcquireEmbeddedFontExport();
+        document.EmbeddedFonts[0].Regular![0] ^= 0xff;
+        view.InvalidateAfterExternalMutation();
+
+        using var source = export.Open(old.FontFamily.ToString(), PdfFontFace.Regular);
+        source.Should().NotBeNull();
+        Convert.ToHexStringLower(SHA256.HashData(source!)).Should().Be(oldHash);
+        Properties(view.Build("new", Formatting())).Typeface.FontFamily.Key.Should().BeNull();
+    });
+
+    [Theory]
+    [InlineData(DocumentViewMode.Draft)]
+    [InlineData(DocumentViewMode.WebLayout)]
+    public Task PrintProjectionExportsWithItsOriginalFontScope(DocumentViewMode mode) => Run(() =>
+    {
+        using var view = new DocumentView { ViewMode = mode };
+        view.LoadDocument(Reopen(Document()));
+        using var output = new MemoryStream();
+        var report = FreeWAvaloniaPdfExport.Save(view, output);
+
+        report.Backend.Should().Be(PdfExportBackend.Skia);
+        report.FontDiagnostics.Should().BeEmpty();
+        var pdf = Encoding.Latin1.GetString(output.ToArray());
+        (pdf.Contains("Carlito-Regular") && pdf.Contains("Carlito-Bold")).Should().BeTrue();
+    });
+
+    [Fact]
+    public Task DetachReleasesViewOwnershipAndAllowsExportAndReattach() => Run(() =>
+    {
+        using var view = new DocumentView();
+        view.LoadDocument(Reopen(Document()));
+        var window = new Window { Content = view, Width = 900, Height = 800 };
+        try
+        {
+            window.Show();
+            var old = Properties(view.Build("before", Formatting())).Typeface.FontFamily;
+            window.Content = null;
+            var current = Properties(view.Build("detached", Formatting())).Typeface.FontFamily;
+            current.Key!.Source.Should().NotBe(old.Key!.Source);
+            using var output = new MemoryStream();
+            FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+            window.Content = view;
+            FontHash(Properties(view.Build("reattached", Formatting())).Typeface.GlyphTypeface)
+                .Should().Be(Hash(FontBytes(view.Document, false)));
+        }
+        finally { window.Close(); }
+    });
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] DiscardDocument()
+    {
+        var document = Document();
+        var view = new DocumentView();
+        view.LoadDocument(document);
+        var text = view.Build("collectable", Formatting());
+        var typeface = Properties(text).Typeface.GlyphTypeface;
+        var scope = typeof(DocumentView).GetField("_embeddedFonts", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
+        // Do not dispose here: abandoning an unattached model-only view must not root it forever.
+        return [new(view), new(document), new(scope), new(typeface), new(typeface.PlatformTypeface)];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static DrawingGroup RecordDocument()
+    {
+        using var view = new DocumentView();
+        view.LoadDocument(Document());
+        view.Measure(new Size(816, 1056));
+        view.Arrange(new Rect(0, 0, 816, 1056));
+        var group = new DrawingGroup();
+        using (var context = group.Open()) view.Render(context);
+        view.LoadDocument(TextDocument.CreateEmpty());
+        return group;
+    }
+
+    private static byte[] Draw(Drawing drawing)
+    {
+        using var bitmap = new RenderTargetBitmap(new PixelSize(816, 1056), new Vector(96, 96));
+        using (var context = bitmap.CreateDrawingContext()) context.DrawDrawing(drawing);
+        using var output = new MemoryStream();
+        bitmap.Save(output);
+        return output.ToArray();
+    }
+
+    private static void Collect()
+    {
+        // Several waves account for finalizable ephemeron values and Skia's native owning wrappers.
+        // Production uses reachability ownership, never a timer or an explicit collection request.
+        for (var index = 0; index < 8; index++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        GC.Collect();
+    }
+
+    private static GenericTextParagraphProperties Properties(FormattedText text) =>
+        (GenericTextParagraphProperties)typeof(FormattedText)
+            .GetField("_defaultParaProps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(text)!;
 
     private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
     internal static RunFormatting Formatting(bool bold = false) =>
