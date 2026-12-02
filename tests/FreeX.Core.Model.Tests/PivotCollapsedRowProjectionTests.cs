@@ -85,6 +85,61 @@ public sealed class PivotCollapsedRowProjectionTests
     }
 
     [Fact]
+    public void MatrixPivot_FieldWideColumnExpansionPreservesMixedStateAndUndo()
+    {
+        var (workbook, sheet, pivot) = CreateColumnPivot(matrix: true);
+        pivot.ColumnFields[0] = pivot.ColumnFields[0] with
+        {
+            ItemStates = [new PivotFieldItemState(ItemIndex: 0, Expanded: false, HideDetails: true)]
+        };
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        var initialCells = CapturePivotCells(sheet, pivot);
+        var initialRange = pivot.LastRenderedRange;
+
+        var collapse = new SetPivotFieldItemExpandedCommand(
+            sheet.Id, pivot.Name, pivot.ColumnFields[0].SourceFieldIndex, [0, 1], expanded: false, PivotFieldAxis.Column);
+        collapse.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+            state.ItemIndex == 0 && state.Expanded == false && state.HideDetails == true);
+        pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+            state.ItemIndex == 1 && state.Expanded == false);
+        Value(sheet, "F2").Should().Be(new TextValue("East"));
+        Value(sheet, "G2").Should().Be(new TextValue("West"));
+        sheet.GetCell(CellAddress.Parse("F3", sheet.Id))?.Value.Should().BeNull();
+        sheet.GetCell(CellAddress.Parse("G3", sheet.Id))?.Value.Should().BeNull();
+        Value(sheet, "F4").Should().Be(new NumberValue(25));
+        Value(sheet, "F5").Should().Be(new NumberValue(4));
+        Value(sheet, "G4").Should().Be(new NumberValue(20));
+        Value(sheet, "G5").Should().Be(new NumberValue(5));
+        Value(sheet, "H4").Should().Be(new NumberValue(45));
+        Value(sheet, "H5").Should().Be(new NumberValue(9));
+
+        collapse.Revert(new TestCommandContext(workbook));
+        pivot.ColumnFields[0].ItemStates.Should().Equal(new PivotFieldItemState(0, Expanded: false, HideDetails: true));
+        pivot.LastRenderedRange.Should().Be(initialRange);
+        CapturePivotCells(sheet, pivot).Should().Equal(initialCells);
+
+        var expand = new SetPivotFieldItemExpandedCommand(
+            sheet.Id, pivot.Name, pivot.ColumnFields[0].SourceFieldIndex, [0, 1], expanded: true, PivotFieldAxis.Column);
+        expand.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+            state.ItemIndex == 0 && state.Expanded == true && state.HideDetails == true);
+        pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+            state.ItemIndex == 1 && state.Expanded == true);
+        Value(sheet, "F2").Should().Be(new TextValue("East"));
+        Value(sheet, "F3").Should().Be(new TextValue("Q1"));
+        Value(sheet, "G3").Should().Be(new TextValue("Q2"));
+
+        expand.Revert(new TestCommandContext(workbook));
+        pivot.ColumnFields[0].ItemStates.Should().Equal(new PivotFieldItemState(0, Expanded: false, HideDetails: true));
+        pivot.LastRenderedRange.Should().Be(initialRange);
+        CapturePivotCells(sheet, pivot).Should().Equal(initialCells);
+    }
+
+    [Fact]
     public void CollapseCommand_RefreshesVisibleRowsAndUndoRestoresDetails()
     {
         var (workbook, sheet, pivot) = CreateRowPivot(matrix: false);
@@ -452,6 +507,14 @@ public sealed class PivotCollapsedRowProjectionTests
 
     private static ScalarValue Value(Sheet sheet, string address) =>
         sheet.GetCell(CellAddress.Parse(address, sheet.Id))!.Value;
+
+    private static Dictionary<CellAddress, ScalarValue> CapturePivotCells(Sheet sheet, PivotTableModel pivot)
+    {
+        var range = pivot.LastRenderedRange ?? pivot.TargetRange;
+        return sheet.EnumerateCells()
+            .Where(item => range.Contains(item.Address))
+            .ToDictionary(item => item.Address, item => item.Cell.Value);
+    }
 
     private static string ColumnName(int zeroBased)
     {

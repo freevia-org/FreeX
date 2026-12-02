@@ -156,6 +156,45 @@ public sealed class MainWindowOutlineCommandLifecycleTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PivotFieldContextAction_CollapsesTheWholeRowOrColumnFieldAndUndoRestoresIt(bool columnField)
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            var pivot = columnField ? harness.SeedTwoLevelColumnPivot() : harness.SeedTwoLevelPivot();
+            var address = columnField
+                ? PivotGridAdornmentPlanner.BuildColumnLabelAdornments(harness.CurrentWorkbook, harness.CurrentSheet)
+                    .First(item => item.ShowExpandCollapseButton).Cell
+                : PivotGridAdornmentPlanner.BuildRowLabelAdornments(harness.CurrentWorkbook, harness.CurrentSheet)
+                    .First(item => item.ShowExpandCollapseButton).Cell;
+            var target = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
+                harness.CurrentWorkbook, harness.CurrentSheet, address);
+            target.Should().NotBeNull();
+            target!.Value.Axis.Should().Be(columnField ? PivotFieldAxis.Column : PivotFieldAxis.Row);
+            var field = columnField ? pivot.ColumnFields[0] : pivot.RowFields[0];
+            var itemCount = harness.CurrentWorkbook.PivotCaches.Single(cache => cache.CacheId == pivot.CacheId)
+                .Fields[field.SourceFieldIndex].SharedItems!.Count;
+            var before = harness.CaptureLifecycle();
+
+            harness.Invoke(
+                "TryExecutePivotFieldExpandCollapseAction",
+                WorksheetContextMenuAction.CollapseEntirePivotField,
+                address);
+
+            var updatedField = columnField ? pivot.ColumnFields[0] : pivot.RowFields[0];
+            updatedField.ItemStates.Should().HaveCount(itemCount);
+            updatedField.ItemStates.Should().OnlyContain(state => state.Expanded == false);
+            harness.AssertLifecycleAdvanced(before, expectRepeatable: false);
+
+            harness.Undo().Should().BeTrue();
+            (columnField ? pivot.ColumnFields[0] : pivot.RowFields[0]).ItemStates.Should().BeNull();
+            harness.Sibling.RefreshCount.Should().Be(2);
+        });
+    }
+
     private readonly record struct LifecycleSnapshot(int DirtyGeneration, ulong NavigationRevision);
 
     private sealed class MainWindowHarness : IDisposable

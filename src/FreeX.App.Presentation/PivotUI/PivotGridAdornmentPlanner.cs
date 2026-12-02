@@ -45,6 +45,13 @@ public readonly record struct PivotColumnLabelAdornment(
     int? ItemIndex = null,
     IReadOnlyList<int>? ItemIndices = null);
 
+/// <summary>Identifies a visible hierarchical pivot label for a field-wide expand/collapse action.</summary>
+public readonly record struct PivotFieldExpandCollapseTarget(
+    SheetId SheetId,
+    string PivotTableName,
+    int SourceFieldIndex,
+    PivotFieldAxis Axis);
+
 // ---------------------------------------------------------------------------
 // Expand/collapse state
 // ---------------------------------------------------------------------------
@@ -292,6 +299,49 @@ public static class PivotGridAdornmentPlanner
         foreach (var pivotTable in sheet.PivotTables)
             AddColumnLabelAdornments(workbook, sheet, pivotTable, adornments);
         return adornments;
+    }
+
+    /// <summary>
+    /// Resolves a rendered row or column parent label to the pivot field it expands. Cells without a
+    /// visible hierarchy button (including value cells and leaf labels) do not expose field-wide actions.
+    /// </summary>
+    public static PivotFieldExpandCollapseTarget? FindExpandCollapseTarget(
+        Workbook workbook,
+        Sheet sheet,
+        CellAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+
+        var rowTarget = BuildRowLabelAdornments(workbook, sheet)
+            .FirstOrDefault(item => item.Cell == address && item.ShowExpandCollapseButton);
+        if (rowTarget.ShowExpandCollapseButton &&
+            !string.IsNullOrWhiteSpace(rowTarget.PivotTableName) &&
+            rowTarget.SourceFieldIndex >= 0 &&
+            rowTarget.ItemIndices is { Count: > 0 })
+        {
+            var target = new PivotFieldExpandCollapseTarget(
+                sheet.Id, rowTarget.PivotTableName!, rowTarget.SourceFieldIndex, PivotFieldAxis.Row);
+            return PivotFieldExpandCollapseCommandFactory.TryCreate(workbook, target, expanded: false, out _)
+                ? target
+                : null;
+        }
+
+        var columnTarget = BuildColumnLabelAdornments(workbook, sheet)
+            .FirstOrDefault(item => item.Cell == address && item.ShowExpandCollapseButton);
+        if (columnTarget.ShowExpandCollapseButton &&
+            !string.IsNullOrWhiteSpace(columnTarget.PivotTableName) &&
+            columnTarget.SourceFieldIndex >= 0 &&
+            columnTarget.ItemIndices is { Count: > 0 })
+        {
+            var target = new PivotFieldExpandCollapseTarget(
+                sheet.Id, columnTarget.PivotTableName!, columnTarget.SourceFieldIndex, PivotFieldAxis.Column);
+            return PivotFieldExpandCollapseCommandFactory.TryCreate(workbook, target, expanded: false, out _)
+                ? target
+                : null;
+        }
+
+        return null;
     }
 
     private static void AddColumnLabelAdornments(

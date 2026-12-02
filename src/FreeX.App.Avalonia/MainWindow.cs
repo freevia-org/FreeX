@@ -11959,6 +11959,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var address = clickedCell ?? _session.ActiveCell;
         var state = WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address) with
         {
+            PivotFieldExpandCollapseTarget = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
+                _session.Workbook, sheet, address),
             Clipboard = _clipboardMarqueeRange is null
                 ? WorksheetContextMenuClipboardState.None
                 : _clipboardMarqueeIsCut
@@ -12017,6 +12019,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         try
         {
             if (!Enum.TryParse<WorksheetContextMenuAction>(commandId.Value, out var action))
+                return;
+
+            if (TryExecutePivotFieldExpandCollapseAction(action, targetAddress))
                 return;
 
             if (TryExecuteTableStructureContextMenuAction(action))

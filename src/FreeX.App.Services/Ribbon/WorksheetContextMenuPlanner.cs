@@ -85,7 +85,12 @@ public static class WorksheetContextMenuPlanner
 
     private static IReadOnlyList<WorksheetContextMenuCommand> GetWorksheetCommands(WorksheetContextMenuState state)
     {
-        var commands = GetClipboardAwareCommands(state);
+        // A cell-specific pivot field target contains the axis and field identity needed when its
+        // context-menu command is dispatched. Do not put that value in the compact worksheet-state
+        // cache: build this uncommon dynamic plan directly so two pivot cells cannot share a stale target.
+        var commands = state.PivotFieldExpandCollapseTarget is null
+            ? GetClipboardAwareCommands(state)
+            : ApplyClipboardState(BuildWorksheetCommands(state), state.Clipboard);
         return state.Protection is { } protection ? ApplySheetProtection(commands, protection) : commands;
     }
 
@@ -572,15 +577,39 @@ public static class WorksheetContextMenuPlanner
             ])
             : [];
 
-    private static IReadOnlyList<WorksheetContextMenuCommand> BuildPivotTableCommands(WorksheetContextMenuState state) =>
-        state.HasPivotTableTarget
-            ? Freeze([
-                Submenu(
-                    "PivotTable",
-                    "_PivotTable",
-                    new WorksheetContextMenuCommand("PivotTable Options...", WorksheetContextMenuAction.PivotTableOptions, AccessHeader: "PivotTable _Options..."))
-            ])
-            : [];
+    private static IReadOnlyList<WorksheetContextMenuCommand> BuildPivotTableCommands(WorksheetContextMenuState state)
+    {
+        if (!state.HasPivotTableTarget && state.PivotFieldExpandCollapseTarget is null)
+            return [];
+
+        var commands = new List<WorksheetContextMenuCommand>();
+        if (state.PivotFieldExpandCollapseTarget is not null)
+        {
+            commands.Add(Submenu(
+                "Expand/Collapse",
+                "_Expand/Collapse",
+                new WorksheetContextMenuCommand(
+                    "Collapse Entire Field",
+                    WorksheetContextMenuAction.CollapseEntirePivotField,
+                    AccessHeader: "Collapse Entire _Field"),
+                new WorksheetContextMenuCommand(
+                    "Expand Entire Field",
+                    WorksheetContextMenuAction.ExpandEntirePivotField,
+                    AccessHeader: "Expand Entire F_ield")));
+        }
+
+        if (state.HasPivotTableTarget)
+        {
+            if (commands.Count > 0)
+                commands.Add(WorksheetContextMenuCommand.Separator);
+            commands.Add(Submenu(
+                "PivotTable",
+                "_PivotTable",
+                new WorksheetContextMenuCommand("PivotTable Options...", WorksheetContextMenuAction.PivotTableOptions, AccessHeader: "PivotTable _Options...")));
+        }
+
+        return Freeze(commands.ToArray());
+    }
 }
 
 public sealed record WorksheetContextMenuCommand(
@@ -618,6 +647,9 @@ public sealed record WorksheetContextMenuState(
 
     /// <summary>True when the clicked cell is inside a structured table.</summary>
     public bool HasTableTarget { get; init; }
+
+    /// <summary>The visible pivot hierarchy label under the pointer, if it can expand or collapse.</summary>
+    public PivotFieldExpandCollapseTarget? PivotFieldExpandCollapseTarget { get; init; }
 
     /// <summary>
     /// The actions the sheet's protection still allows, or null when the sheet is not protected. A
@@ -687,6 +719,8 @@ public enum WorksheetContextMenuAction
     OpenHyperlink,
     Hyperlink,
     PivotTableOptions,
+    CollapseEntirePivotField,
+    ExpandEntirePivotField,
     FormatCells,
     ClearAll,
     ClearFormats,

@@ -175,6 +175,9 @@ public partial class MainWindow
     {
         try
         {
+            if (TryExecutePivotFieldExpandCollapseAction(action, address))
+                return;
+
             if (TryExecuteTableStructureContextMenuAction(action, address))
                 return;
 
@@ -384,6 +387,8 @@ public partial class MainWindow
 
         return WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address) with
         {
+            PivotFieldExpandCollapseTarget = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
+                _workbook, sheet, address),
             Clipboard = SheetGrid.ClipboardRange is null
                 ? WorksheetContextMenuClipboardState.None
                 : SheetGrid.ClipboardIsCut

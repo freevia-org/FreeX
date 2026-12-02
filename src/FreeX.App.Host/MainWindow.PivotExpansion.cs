@@ -1,5 +1,6 @@
 using System.Linq;
 using FreeX.App.Presentation.PivotUI;
+using FreeX.App.Services.Ribbon;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -52,5 +53,33 @@ public partial class MainWindow
                 expanded,
                 PivotFieldAxis.Column),
             expanded ? "Expand PivotTable Column Item" : "Collapse PivotTable Column Item");
+    }
+
+    private bool TryExecutePivotFieldExpandCollapseAction(WorksheetContextMenuAction action, CellAddress address)
+    {
+        var expanded = action switch
+        {
+            WorksheetContextMenuAction.CollapseEntirePivotField => false,
+            WorksheetContextMenuAction.ExpandEntirePivotField => true,
+            _ => (bool?)null,
+        };
+        if (expanded is null)
+            return false;
+
+        var sheet = _workbook.GetSheet(address.Sheet);
+        var target = sheet is null
+            ? null
+            : PivotGridAdornmentPlanner.FindExpandCollapseTarget(_workbook, sheet, address);
+        if (target is not { } fieldTarget ||
+            !PivotFieldExpandCollapseCommandFactory.TryCreate(
+                _workbook, fieldTarget, expanded.Value, out var command))
+        {
+            return true;
+        }
+
+        TryExecuteCommand(
+            command,
+            expanded.Value ? "Expand Entire PivotTable Field" : "Collapse Entire PivotTable Field");
+        return true;
     }
 }
