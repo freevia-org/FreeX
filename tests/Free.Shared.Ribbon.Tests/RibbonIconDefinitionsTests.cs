@@ -1,9 +1,50 @@
+using System.Text.Json;
 using Free.Shared.Ribbon.Icons;
 
 namespace Free.Shared.Ribbon.Tests;
 
 public class RibbonIconDefinitionsTests
 {
+    [Fact]
+    public void Icon_AssetKey_PreservesLegacyConstructorAndDeconstruction()
+    {
+        var icon = new RibbonCommandIcon(RibbonCommandIconKind.Save, RibbonCommandIconAccent.Warning);
+        var (kind, accent) = icon;
+        kind.Should().Be(RibbonCommandIconKind.Save);
+        accent.Should().Be(RibbonCommandIconAccent.Warning);
+        icon.AssetKey.Should().BeNull();
+    }
+
+    [Fact]
+    public void Icon_AssetKey_DefaultDoesNotChangeLegacyJsonShape()
+    {
+        var icon = new RibbonCommandIcon(RibbonCommandIconKind.Save, RibbonCommandIconAccent.Warning);
+        var json = JsonSerializer.Serialize(icon);
+        using var document = JsonDocument.Parse(json);
+        document.RootElement.TryGetProperty(nameof(RibbonCommandIcon.AssetKey), out _).Should().BeFalse();
+        JsonSerializer.Deserialize<RibbonCommandIcon>(json).Should().Be(icon);
+    }
+
+    [Fact]
+    public void Icon_AssetKey_RoundTripsWhenPresentAndSurvivesWithCopy()
+    {
+        var icon = new RibbonCommandIcon(RibbonCommandIconKind.Subscript) { AssetKey = "subscript" };
+        var restored = JsonSerializer.Deserialize<RibbonCommandIcon>(JsonSerializer.Serialize(icon));
+        restored.Should().Be(icon);
+        (icon with { Accent = RibbonCommandIconAccent.Warning }).AssetKey.Should().Be("subscript");
+    }
+
+    [Fact]
+    public void Icon_AssetKey_IsPartOfVisualValueIdentity()
+    {
+        var first = new RibbonCommandIcon(RibbonCommandIconKind.Font) { AssetKey = "smallcaps" };
+        var equal = new RibbonCommandIcon(RibbonCommandIconKind.Font) { AssetKey = "smallcaps" };
+        first.Should().Be(equal);
+        first.GetHashCode().Should().Be(equal.GetHashCode());
+        first.Should().NotBe(first with { AssetKey = "allcaps" });
+        first.Should().NotBe(new RibbonCommandIcon(RibbonCommandIconKind.Font));
+    }
+
     public static IEnumerable<object[]> AllKinds() =>
         Enum.GetValues<RibbonCommandIconKind>().Select(k => new object[] { k });
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Free.Shared.Ribbon;
+using Free.Shared.Ribbon.Icons;
 using FreeW.App.Localization;
 using FreeW.App.Presentation.Ribbon;
 
@@ -143,6 +144,35 @@ public sealed class FreeWRibbonDefinitionProfileTests
         RequiredGroup(avalonia, "home", "paragraph").Sizing.Should().Be(RibbonGroupSizing.OfficeIconAdaptive);
         RequiredGroup(wpf, "home", "font").Sizing.Should().Be(RibbonGroupSizing.OfficeIconAdaptive);
         RequiredGroup(wpf, "home", "paragraph").Sizing.Should().Be(RibbonGroupSizing.OfficeIconAdaptive);
+    }
+
+    [Theory]
+    [InlineData("freew.superscript", RibbonCommandIconKind.Superscript, "Ribbon_Command_SuperscriptCompact_Label", true, "superscript")]
+    [InlineData("freew.subscript", RibbonCommandIconKind.Subscript, "Ribbon_Command_SubscriptCompact_Label", true, "subscript")]
+    [InlineData("freew.smallcaps", RibbonCommandIconKind.Font, "Ribbon_Command_SmallCaps_Label", true, "smallcaps")]
+    [InlineData("freew.allcaps", RibbonCommandIconKind.Font, "Ribbon_Command_AllCaps_Label", true, "allcaps")]
+    [InlineData("freew.grow-font", RibbonCommandIconKind.ArrowUp, "Ribbon_Command_GrowFontCompact_Label", false, "grow-font")]
+    [InlineData("freew.shrink-font", RibbonCommandIconKind.ArrowDown, "Ribbon_Command_ShrinkFontCompact_Label", false, "shrink-font")]
+    [InlineData("freew.change-case", RibbonCommandIconKind.ChangeCase, "Ribbon_Command_ChangeCaseCompact_Label", false, "change-case")]
+    public void Portable_font_commands_resolve_dedicated_canonical_geometry_without_label_artwork(
+        string commandId, RibbonCommandIconKind expectedKind, string labelKey, bool toggle, string assetKey)
+    {
+        var portable = RequiredGroup(FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia), "home", "font")
+            .Controls.Single(control => control.CommandId.Value == commandId);
+        var canonical = RequiredGroup(FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf), "home", "font")
+            .Controls.Single(control => control.CommandId.Value == commandId);
+
+        portable.GetType().Should().Be(toggle ? typeof(RibbonToggleButton) : typeof(RibbonButton));
+        portable.Label.Should().Be(Loc.Get(labelKey));
+        portable.Icon.Should().NotBeNull("compact/localized labels need not match a command SVG filename");
+        portable.Icon!.Kind.Should().Be(expectedKind).And.Be(canonical.Icon!.Kind);
+        portable.Icon.AssetKey.Should().Be(assetKey);
+
+        // The renderer's no-artwork fallback resolves this metadata through the actual shared
+        // geometry catalog. It must not be the generic rounded-box placeholder seen in compact UI.
+        RibbonIconDefinitions.HasDedicatedShape(portable.Icon.Kind).Should().BeTrue();
+        var geometry = RibbonIconDefinitions.Resolve(portable.Icon.Kind);
+        geometry.Elements.Should().NotEqual(RibbonIconDefinitions.Resolve(RibbonCommandIconKind.Generic).Elements);
     }
 
     [Fact]

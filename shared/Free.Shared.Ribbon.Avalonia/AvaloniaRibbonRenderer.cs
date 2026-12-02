@@ -2735,10 +2735,10 @@ public static partial class AvaloniaRibbonRenderer
 
     private static Control NewIcon(RibbonControl control, double size, HorizontalAlignment h)
     {
-        // Pass the visible command label so the icon builder resolves the same per-command SVG slug the
-        // WPF host uses; internal ids like "home.underline" deliberately stay out of the asset lookup.
+        // Preserve explicit artwork/accent metadata; labels remain the legacy artwork fallback.
+        // Internal command ids are not guessed as app-specific filenames by the shared renderer.
         var icon = AvaloniaRibbonIcons.Build(
-            control.Icon?.Kind ?? RibbonCommandIconKind.Generic,
+            control.Icon ?? new RibbonCommandIcon(RibbonCommandIconKind.Generic),
             size,
             control.Label);
         icon.HorizontalAlignment = h;
@@ -3522,7 +3522,7 @@ public static partial class AvaloniaRibbonRenderer
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var collapsedIcon = AvaloniaRibbonIcons.Build(
-                representativeIcon.Icon.Kind,
+                representativeIcon.Icon,
                 MacOsChromeParity ? 22 : 34,
                 representativeIcon.CommandName ?? _group.Header);
             var collapsedLabel = new TextBlock

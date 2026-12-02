@@ -152,10 +152,14 @@ internal static partial class FreeWCanonicalRibbonTabs
                         g.Toggle("freew.italic", FreeWRibbonText.ItalicCommand.Label, b => b with { KeyTip = FreeWRibbonText.ItalicCommand.KeyTip });
                         g.Toggle("freew.underline", FreeWRibbonText.UnderlineCommand.Label, b => b with { KeyTip = FreeWRibbonText.UnderlineCommand.KeyTip });
                         g.Toggle("freew.strikethrough", FreeWRibbonText.StrikethroughCommand.Label);
-                        g.Toggle("freew.superscript", FreeWRibbonText.SuperscriptCompactCommand.Label);
-                        g.Toggle("freew.subscript", FreeWRibbonText.SubscriptCompactCommand.Label);
-                        g.Toggle("freew.smallcaps", FreeWRibbonText.SmallCapsCommand.Label);
-                        g.Toggle("freew.allcaps", FreeWRibbonText.AllCapsCommand.Label);
+                        g.Toggle("freew.superscript", FreeWRibbonText.SuperscriptCompactCommand.Label,
+                            b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Superscript) { AssetKey = "superscript" } });
+                        g.Toggle("freew.subscript", FreeWRibbonText.SubscriptCompactCommand.Label,
+                            b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Subscript) { AssetKey = "subscript" } });
+                        g.Toggle("freew.smallcaps", FreeWRibbonText.SmallCapsCommand.Label,
+                            b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Font) { AssetKey = "smallcaps" } });
+                        g.Toggle("freew.allcaps", FreeWRibbonText.AllCapsCommand.Label,
+                            b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Font) { AssetKey = "allcaps" } });
                         g.Dropdown("freew.highlight", FreeWRibbonText.HighlightCompactCommand.Label, BuildHighlightMenu(), d => d with
                         {
                             PreferredLayout = RibbonCommandLayoutKind.Small,
@@ -171,11 +175,14 @@ internal static partial class FreeWCanonicalRibbonTabs
                             PreferredLayout = RibbonCommandLayoutKind.Small,
                             Icon = new RibbonCommandIcon(RibbonCommandIconKind.Fill)
                         });
-                        g.Button("freew.grow-font", FreeWRibbonText.GrowFontCompactCommand.Label);
-                        g.Button("freew.shrink-font", FreeWRibbonText.ShrinkFontCompactCommand.Label);
+                        g.Button("freew.grow-font", FreeWRibbonText.GrowFontCompactCommand.Label,
+                            b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.ArrowUp) { AssetKey = "grow-font" } });
+                        g.Button("freew.shrink-font", FreeWRibbonText.ShrinkFontCompactCommand.Label,
+                            b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.ArrowDown) { AssetKey = "shrink-font" } });
                         g.Button("freew.clear-formatting", FreeWRibbonText.ClearFormattingCompactCommand.Label);
                         g.Dropdown("freew.font-color", FreeWRibbonText.FontColorDropdownCommand.Label, BuildFontColorMenu());
-                        g.Button("freew.change-case", FreeWRibbonText.ChangeCaseCompactCommand.Label);
+                        g.Button("freew.change-case", FreeWRibbonText.ChangeCaseCompactCommand.Label,
+                            b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.ChangeCase) { AssetKey = "change-case" } });
                         g.Dropdown(TextEffectsRibbonCatalog.RootCommandId, FreeWRibbonText.TextEffectsCommand.Label, TextEffectsRibbonWorkflow.BuildMenu(), d => d with
                         {
                             PreferredLayout = RibbonCommandLayoutKind.Small,

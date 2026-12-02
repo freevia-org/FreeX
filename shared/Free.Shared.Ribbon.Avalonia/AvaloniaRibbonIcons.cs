@@ -103,9 +103,15 @@ public static class AvaloniaRibbonIcons
         return Build(new RibbonCommandIcon(kind), size, foreground: null);
     }
 
-    /// <summary>Builds an icon with explicit kind/accent metadata and optional per-command artwork.</summary>
+    /// <summary>
+    /// Builds an icon from its explicit asset key, then legacy command-name/label artwork, then
+    /// semantic kind/accent geometry. Missing or unparseable artwork retains both fallbacks.
+    /// </summary>
     public static Control Build(RibbonCommandIcon icon, double size, string? commandName)
     {
+        if (TryBuildCommandSvg(icon.AssetKey, size, monochromeForeground: null) is { } explicitSvg)
+            return explicitSvg;
+
         if (TryBuildCommandSvg(commandName, size, monochromeForeground: null) is { } svg)
             return svg;
 

@@ -1,8 +1,19 @@
+using System.Text.Json.Serialization;
+
 namespace Free.Shared.Ribbon;
 
 public sealed record RibbonCommandIcon(
     RibbonCommandIconKind Kind,
-    RibbonCommandIconAccent Accent = RibbonCommandIconAccent.None);
+    RibbonCommandIconAccent Accent = RibbonCommandIconAccent.None)
+{
+    /// <summary>
+    /// Optional stable command-SVG slug, independent of the visible/localized label. Avalonia's
+    /// command-artwork path tries this key before label lookup, then keeps the semantic fallback.
+    /// The WPF host retains its existing command-ID artwork resolver.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AssetKey { get; init; }
+}
 
 public enum RibbonCommandIconKind
 {
