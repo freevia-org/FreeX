@@ -782,7 +782,14 @@ public static class PdfTextReader
                     || (previousReplacement is not null && previousText.Length == 0)
                     || (currentReplacement is not null && currentText.Length == 0);
                 _fragments.TryGetValue(i, out var inserted);
-                if (gap > wordGap && !logicalBoundary && inserted is null)
+                // Only an authored character at the adjacent output edge replaces an inferred gap.
+                // Ordinary physical spaces and replacements elsewhere keep their existing behavior.
+                var authoredWhitespaceBoundary = (previousText.Length > 0
+                        && previousReplacement?.ProtectedEnd == previousText.Length
+                        && char.IsWhiteSpace(previousText[^1]))
+                    || (currentText.Length > 0 && currentReplacement?.ProtectedStart == 0
+                        && char.IsWhiteSpace(currentText[0]));
+                if (gap > wordGap && !logicalBoundary && !authoredWhitespaceBoundary && inserted is null)
                     sb.Append(' ');
                 if (inserted is not null)
                 {
