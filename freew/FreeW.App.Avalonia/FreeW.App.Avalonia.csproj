@@ -49,17 +49,14 @@
              Link="Editing/EditingControls.TestAccess.cs" />
   </ItemGroup>
 
-  <ItemDefinitionGroup Condition="'$(FreeWHostTestSupport)' == 'true'">
+  <!-- App variant switches must not create distinct shared-dependency builds.
+       Remove false as well as true to match SDK-added transitive references. -->
+  <ItemDefinitionGroup>
     <ProjectReference>
-      <GlobalPropertiesToRemove>FreeWHostTestSupport</GlobalPropertiesToRemove>
+      <GlobalPropertiesToRemove>FreeWHostTestSupport;FreeWValidationHost;FreeWDialogHarnessSupport</GlobalPropertiesToRemove>
     </ProjectReference>
   </ItemDefinitionGroup>
 
-  <ItemDefinitionGroup Condition="'$(FreeWDialogHarnessSupport)' == 'true'">
-    <ProjectReference>
-      <GlobalPropertiesToRemove>FreeWDialogHarnessSupport</GlobalPropertiesToRemove>
-    </ProjectReference>
-  </ItemDefinitionGroup>
 
   <ItemGroup Condition="'$(FreeWValidationHost)' == 'true'">
     <Compile Include="../TestSupport/Validation.Avalonia/Program.ValidationHost.cs"
@@ -70,11 +67,6 @@
              Link="AvaloniaSpeechEngine.ValidationAccess.cs" />
   </ItemGroup>
 
-  <ItemDefinitionGroup Condition="'$(FreeWValidationHost)' == 'true'">
-    <ProjectReference>
-      <GlobalPropertiesToRemove>FreeWValidationHost</GlobalPropertiesToRemove>
-    </ProjectReference>
-  </ItemDefinitionGroup>
 
   <ItemGroup>
     <AvaloniaResource Include="Assets/Fonts/Carlito/*.ttf" />
