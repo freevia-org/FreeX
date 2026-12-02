@@ -32,6 +32,7 @@ public sealed partial class DocumentView : IDisposable
     private void ReleaseEmbeddedFonts()
     {
         ClearBodyTextLines();
+        ClearCellTextLayouts();
         ClearHeaderFooterTableLayout();
         _headerFooterItems.Clear();
         _placed.Clear();

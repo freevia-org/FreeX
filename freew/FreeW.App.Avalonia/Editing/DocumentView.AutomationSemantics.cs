@@ -513,7 +513,10 @@ public sealed partial class DocumentView
             if (!IsAutomationTextRangeNode(node.Kind))
                 return true;
             var range = AutomationTextLayoutRange(node);
-            return placed.CellParaOffset >= range.Start && placed.CellParaOffset < range.Start + range.Length;
+            // One intact glyph cluster can own several UTF-16 source units (and source runs).
+            // Every intersecting cell text node shares that cluster's physical rectangle.
+            return range.Length > 0 && placed.CellParaOffset < range.Start + range.Length
+                && placed.CellParaOffset + (placed.ShapedText?.Length ?? 1) > range.Start;
         }
         if (placed.IsCell)
             return false;

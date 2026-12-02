@@ -55,6 +55,8 @@ public sealed partial class DocumentView
         _bodyCaretAffinity = _pendingBodyHitAffinity is { } affinity
             && affinity.Block == position.Block && affinity.Offset == position.Offset ? affinity : null;
         _pendingBodyHitAffinity = null;
+        _cellLiteralAffinity = _pendingCellLiteralAffinity;
+        _pendingCellLiteralAffinity = null;
     }
 
     private bool TryGetShapedBodyLineEdge(int block, int offset, bool toStart,
@@ -75,12 +77,12 @@ public sealed partial class DocumentView
         ReleaseEmbeddedFonts();
         base.OnDetachedFromVisualTree(e);
     }
-    private sealed record BodyTextPiece(Run Source, int Start, int End, RunFormatting Formatting, LinkInfo? Link, int? CommentId);
+    private sealed record LiteralTextPiece(Run Source, int Start, int End, RunFormatting Formatting, LinkInfo? Link, int? CommentId);
     private readonly record struct BodySoftMetadata(string? Url, string? Anchor, string? Tooltip, int? CommentId);
-    private sealed record PreparedBodyLine(TextLine Line, double ExtraInset, double Width, double Height);
-    private sealed record BodyParagraphPlan(string Text, int[] Stops, List<BodyTextPiece> Pieces, List<PreparedBodyLine> Lines, TextRunCache ShapeCache);
+    private sealed record PreparedLiteralLine(TextLine Line, double ExtraInset, double Width, double Height);
+    private sealed record BodyParagraphPlan(string Text, int[] Stops, List<LiteralTextPiece> Pieces, List<PreparedLiteralLine> Lines, TextRunCache ShapeCache);
     private sealed record BodyTextLine(int Block, string Text, int[] Boundaries, TextLine Line,
-        IReadOnlyList<BodyTextPiece> Pieces, int AnchorIndex, double AnchorDistance, double AdvanceHeight, double ColumnInset);
+        IReadOnlyList<LiteralTextPiece> Pieces, int AnchorIndex, double AnchorDistance, double AdvanceHeight, double ColumnInset);
 
     private void ClearBodyTextLines()
     {
@@ -206,15 +208,20 @@ public sealed partial class DocumentView
         return FormatBodyTextLines(paragraph, text, stops, pieces, source, pf, available, formattingProperties);
     }
 
-    private (List<BodyTextPiece> Pieces, List<(int Start, int End, TextRunProperties Properties)> Spans) BuildBodyTextPieces(Paragraph paragraph)
+    private (List<LiteralTextPiece> Pieces, List<(int Start, int End, TextRunProperties Properties)> Spans) BuildBodyTextPieces(Paragraph paragraph) =>
+        BuildLiteralTextPieces(paragraph, run => ResolveRunFmt(run, paragraph));
+
+    // Pieces and formatting have no body/cell address; each owner keeps its own placement graph.
+    private (List<LiteralTextPiece> Pieces, List<(int Start, int End, TextRunProperties Properties)> Spans) BuildLiteralTextPieces(
+        Paragraph paragraph, Func<Run, RunFormatting> resolveFormatting)
     {
-        var pieces = new List<BodyTextPiece>();
+        var pieces = new List<LiteralTextPiece>();
         var spans = new List<(int Start, int End, TextRunProperties Properties)>();
         RunFormatting? previous = null;
         var position = 0;
         foreach (var run in paragraph.Runs)
         {
-            var formatting = ResolveRunFmt(run, paragraph);
+            var formatting = resolveFormatting(run);
             var link = BodyHyperlink(run);
             var displayFormatting = BodyDisplayFormatting(formatting, link);
             var end = position + run.Text.Length;
@@ -245,12 +252,12 @@ public sealed partial class DocumentView
             Underline = true,
         } : formatting;
 
-    private static BodyTextPiece BodyPieceAtOffset(IReadOnlyList<BodyTextPiece> pieces, int offset) =>
+    private static LiteralTextPiece BodyPieceAtOffset(IReadOnlyList<LiteralTextPiece> pieces, int offset) =>
         pieces.FirstOrDefault(piece => offset >= piece.Start && offset < piece.End)
         ?? pieces.LastOrDefault(piece => !piece.Source.IsCommentReference) ?? pieces[^1];
 
     private static IEnumerable<(int Start, int End, T Value)> BodyMetadataRanges<T>(
-        IReadOnlyList<BodyTextPiece> pieces, Func<BodyTextPiece, T?> valueFor) where T : struct
+        IReadOnlyList<LiteralTextPiece> pieces, Func<LiteralTextPiece, T?> valueFor) where T : struct
     {
         (int Start, int End, T Value)? pending = null;
         foreach (var piece in pieces)
@@ -279,39 +286,51 @@ public sealed partial class DocumentView
         return end > start;
     }
 
-    private BodyParagraphPlan FormatBodyTextLines(Paragraph paragraph, string text, int[] stops, List<BodyTextPiece> pieces,
+    private BodyParagraphPlan FormatBodyTextLines(Paragraph paragraph, string text, int[] stops, List<LiteralTextPiece> pieces,
         ITextSource source, ParagraphFormatting pf, double available, TextParagraphProperties formattingProperties)
     {
-        var prepared = new List<PreparedBodyLine>();
         var lineMetrics = BodyLineMetrics(paragraph, pf);
-        // The formatter cache retains its own references to the pre-wrap shaped runs. Keep it
-        // beside the line graph until invalidation; subsequent ruler/field formatting must not
-        // reuse buffers that the body still paints or queries for caret geometry.
-        var shapeCache = new TextRunCache();
         var scale = BodyNaturalLineHeightScale(paragraph, pf);
+        var formatted = FormatLiteralTextLines(source, formattingProperties,
+            index =>
+            {
+                var extra = index == 0 ? Math.Max(0, pf.FirstLineIndentPt * PxPerPoint)
+                    : Math.Max(0, -pf.FirstLineIndentPt * PxPerPoint);
+                return (extra, Math.Max(20, available - extra));
+            }, line => lineMetrics.Measure(line.Height, pf, scale).AdvanceHeight);
+        return new BodyParagraphPlan(text, stops, pieces, formatted.Lines, formatted.ShapeCache);
+    }
+
+    private static (List<PreparedLiteralLine> Lines, TextRunCache ShapeCache) FormatLiteralTextLines(
+        ITextSource source, TextParagraphProperties formattingProperties,
+        Func<int, (double ExtraInset, double Width)> widthForLine, Func<TextLine, double> advanceForLine)
+    {
+        var prepared = new List<PreparedLiteralLine>();
+        // Split lines borrow pre-wrap shaped runs: keep this cache until all lines are disposed.
+        var shapeCache = new TextRunCache();
         try
         {
             var offset = 0;
             TextLine? previousLine = null;
             while (true)
             {
-                var extra = prepared.Count == 0 ? Math.Max(0, pf.FirstLineIndentPt * PxPerPoint)
-                    : Math.Max(0, -pf.FirstLineIndentPt * PxPerPoint);
-                var width = Math.Max(20, available - extra);
+                var (extra, width) = widthForLine(prepared.Count);
                 var line = TextFormatter.Current.FormatLine(source, offset, width, formattingProperties, previousLine?.TextLineBreak, shapeCache);
                 if (line is null) break;
                 if (line.Length <= 0)
                 {
                     line.Dispose();
-                    throw new InvalidOperationException("The body text formatter did not advance its UTF-16 source.");
+                    throw new InvalidOperationException("The text formatter did not advance its UTF-16 source.");
                 }
-                var height = lineMetrics.Measure(line.Height, pf, scale).AdvanceHeight;
+                double height;
+                try { height = advanceForLine(line); }
+                catch { line.Dispose(); throw; }
                 prepared.Add(new(line, extra, width, height));
                 offset += line.Length;
                 previousLine = line;
                 if (line.TextLineBreak?.TextEndOfLine is TextEndOfParagraph) break;
             }
-            return new BodyParagraphPlan(text, stops, pieces, prepared, shapeCache);
+            return (prepared, shapeCache);
         }
         catch
         {
@@ -525,7 +544,10 @@ public sealed partial class DocumentView
             foregroundBrush: original.ForegroundBrush, cultureInfo: original.CultureInfo, fontFeatures: original.FontFeatures);
     }
 
-    private static double BodyInsertionDistance(TextLine line, int[] boundaries, int offset)
+    private static double BodyInsertionDistance(TextLine line, int[] boundaries, int offset) =>
+        LiteralInsertionDistance(line, boundaries, offset);
+
+    private static double LiteralInsertionDistance(TextLine line, int[] boundaries, int offset)
     {
         var hit = new CharacterHit(offset);
         if (offset > line.FirstTextSourceIndex)

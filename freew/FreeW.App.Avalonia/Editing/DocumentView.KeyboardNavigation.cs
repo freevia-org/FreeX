@@ -133,10 +133,11 @@ public sealed partial class DocumentView
             return false;
         var target = DocumentTextNavigationPlanner.Move([text], new(0, offset), plan.Intent);
         BodyCaretAffinity? affinity = null;
+        CellLiteralAffinity? cellAffinity = null;
         if (plan.Intent is DocumentTextNavigationIntent.LineStart or DocumentTextNavigationIntent.LineEnd
-            && TryGetKeyboardLineEdge(paragraph, offset, plan.Intent == DocumentTextNavigationIntent.LineStart, out var edge, out affinity))
+            && TryGetKeyboardLineEdge(paragraph, offset, plan.Intent == DocumentTextNavigationIntent.LineStart, out var edge, out affinity, out cellAffinity))
             target = target with { Offset = edge };
-        ApplyKeyboardParagraphNavigation(paragraph, target.Offset, plan.ExtendSelection, affinity);
+        ApplyKeyboardParagraphNavigation(paragraph, target.Offset, plan.ExtendSelection, affinity, cellAffinity);
         return true;
     }
 
@@ -159,30 +160,37 @@ public sealed partial class DocumentView
         var current = new DocumentTextNavigationPosition(currentIndex, currentOffset);
         var target = DocumentTextNavigationPlanner.Move(new KeyboardParagraphTexts(this, paragraphs), current, plan.Intent);
         BodyCaretAffinity? affinity = null;
+        CellLiteralAffinity? cellAffinity = null;
         if (plan.Intent is DocumentTextNavigationIntent.LineStart or DocumentTextNavigationIntent.LineEnd
             && TryGetKeyboardLineEdge(paragraphs[currentIndex], currentOffset,
-                plan.Intent == DocumentTextNavigationIntent.LineStart, out var lineOffset, out affinity))
+                plan.Intent == DocumentTextNavigationIntent.LineStart, out var lineOffset, out affinity, out cellAffinity))
             target = current with { Offset = lineOffset };
 
         ApplyKeyboardParagraphNavigation(paragraphs[target.ParagraphIndex], target.Offset, plan.ExtendSelection,
-            target.ParagraphIndex == currentIndex ? affinity : null);
+            target.ParagraphIndex == currentIndex ? affinity : null,
+            target.ParagraphIndex == currentIndex ? cellAffinity : null);
         return true;
     }
 
-    private void ApplyKeyboardParagraphNavigation(KeyboardParagraph paragraph, int offset, bool extend, BodyCaretAffinity? affinity = null)
+    private void ApplyKeyboardParagraphNavigation(KeyboardParagraph paragraph, int offset, bool extend,
+        BodyCaretAffinity? affinity = null, CellLiteralAffinity? cellAffinity = null)
     {
         ApplyCaretNavigation(paragraph.RowIndex < 0
             ? new(new DocumentTextPosition(paragraph.BlockIndex, offset))
             : new(new DocumentTextPosition(paragraph.BlockIndex, 0),
                 new DocumentTableCaretPosition(paragraph.BlockIndex, paragraph.RowIndex,
-                    paragraph.GridColumnIndex, paragraph.ParagraphIndex, offset)), extend, affinity);
+                    paragraph.GridColumnIndex, paragraph.ParagraphIndex, offset)), extend, affinity, cellAffinity);
     }
 
-    private bool TryGetKeyboardLineEdge(KeyboardParagraph paragraph, int offset, bool toStart, out int edge, out BodyCaretAffinity? affinity)
+    private bool TryGetKeyboardLineEdge(KeyboardParagraph paragraph, int offset, bool toStart, out int edge,
+        out BodyCaretAffinity? affinity, out CellLiteralAffinity? cellAffinity)
     {
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         affinity = null;
+        cellAffinity = null;
+        if (paragraph.RowIndex >= 0 && TryGetCellLiteralLineEdge(toStart, out edge, out cellAffinity))
+            return true;
         if (paragraph.RowIndex < 0 && TryGetShapedBodyLineEdge(paragraph.BlockIndex, offset, toStart, out edge, out affinity))
             return true;
         var glyphs = _placed.Where(glyph => glyph.Block == paragraph.BlockIndex

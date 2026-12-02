@@ -81,6 +81,7 @@ public sealed partial class DocumentView
         BodyCaretAffinity? BodyLineAffinity,
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellCaret,
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? CellAnchor,
+        CellLiteralAffinity? CellLineAffinity,
         (HfTarget Target, int Offset)? HeaderFooterCaret,
         (HfTarget Target, int Offset)? HeaderFooterAnchor,
         (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset)? ShapeCaret,
@@ -92,7 +93,7 @@ public sealed partial class DocumentView
         IReadOnlyList<(int BlockIndex, int RunIndex, string Kind)> FloatingSelections);
 
     private TextCaretState CaptureTextCaretState() => new(
-        _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, _hfCaret, _hfSelectionAnchor,
+        _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
         _shapeCaret, _shapeSelectionAnchor, _activeShapeTextChildPath?.ToArray(),
         _selectedFloating, _selectedInlineObject, _selectedFloatingGroupChild, _selectedFloatingObjects.ToArray());
 
@@ -120,6 +121,8 @@ public sealed partial class DocumentView
         _selectionAnchor = state.BodyAnchor;
         _cellCaret = state.CellCaret;
         _cellAnchor = state.CellAnchor;
+        _cellLiteralAffinity = state.CellLineAffinity;
+        _pendingCellLiteralAffinity = null;
         _hfCaret = state.HeaderFooterCaret;
         _hfSelectionAnchor = state.HeaderFooterAnchor;
         _shapeCaret = state.ShapeCaret;

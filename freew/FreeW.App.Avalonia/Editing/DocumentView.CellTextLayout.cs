@@ -1,0 +1,364 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+using Free.Shared.Pdf;
+using FreeW.Core.Model;
+using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Avalonia.Pdf;
+
+namespace FreeW.App.Avalonia.Editing;
+
+public sealed partial class DocumentView
+{
+    private readonly Dictionary<CellLiteralKey, CellLiteralPlan?> _cellLiteralPlans = [];
+    private readonly List<CellLiteralVisualLine> _cellLiteralLines = [];
+    private readonly record struct CellLiteralKey(int Block, Paragraph Paragraph, TableCell Cell, double Width,
+        bool ForceBold, RunFormatting StrutFormatting, BodyParagraphLineSpacingPlan? ImportedSpacing);
+    private readonly record struct CellLiteralAddress(int Table, int Row, int Column, int Paragraph);
+    private sealed record CellLiteralAffinity(CellLiteralAddress Owner, int Offset, int Start, int End, int Occurrence);
+    private CellLiteralAffinity? _cellLiteralAffinity;
+    private CellLiteralAffinity? _pendingCellLiteralAffinity;
+    private sealed class CellLiteralPlan(string text, int[] stops, List<LiteralTextPiece> pieces,
+        List<PreparedLiteralLine> lines, TextRunCache shapeCache) : IDisposable
+    {
+        public string Text { get; } = text;
+        public int[] Stops { get; } = stops;
+        public List<LiteralTextPiece> Pieces { get; } = pieces;
+        public List<PreparedLiteralLine> Lines { get; } = lines;
+        public void Dispose()
+        {
+            try { foreach (var item in Lines) item.Line.Dispose(); }
+            finally { shapeCache.Dispose(); }
+        }
+    }
+    private sealed record CellLiteralVisualLine(CellLiteralAddress Owner, CellLiteralPlan Plan,
+        PreparedLiteralLine Prepared, int Anchor, double AnchorDistance, int Occurrence, Rect CellBounds, Point InitialOrigin);
+
+    private void ClearCellTextLayouts()
+    {
+        _cellLiteralLines.Clear();
+        foreach (var plan in _cellLiteralPlans.Values) plan?.Dispose();
+        _cellLiteralPlans.Clear();
+        _pendingCellLiteralAffinity = null;
+    }
+
+    private bool TryWrapCellLiteral(int block, bool imported, TableCell cell, Paragraph paragraph,
+        RunFormatting strutFormatting, double width, bool forceBold, out List<CellWrappedLine> result)
+    {
+        result = [];
+        if (!CellLiteralEligible(block, cell, paragraph)) return false;
+        var pf = ResolveParagraphFmt(paragraph);
+        var spacing = ImportedCellLineSpacing(imported, cell, paragraph, pf);
+        var key = new CellLiteralKey(block, paragraph, cell, width, forceBold, strutFormatting, spacing);
+        if (!_cellLiteralPlans.TryGetValue(key, out var plan))
+        {
+            var text = paragraph.PlainText;
+            var stops = StringInfo.ParseCombiningCharacters(text).Append(text.Length).ToArray();
+            var (pieces, spans) = BuildLiteralTextPieces(paragraph, run =>
+            {
+                var format = ResolveRunFmt(run, paragraph);
+                return forceBold ? format with { Bold = true } : format;
+            });
+            var properties = new GenericTextParagraphProperties(spans[0].Properties, textWrapping: TextWrapping.Wrap);
+            var strut = Build("Ag", strutFormatting).Height;
+            double Advance(TextLine line)
+            {
+                var natural = Math.Max(strut, line.Height);
+                return spacing is { } source ? source.Advance(natural, PxPerPoint) : ApplyLineSpacing(natural, pf);
+            }
+            var formatted = FormatLiteralTextLines(new HeaderFooterTextSource(text, spans), properties,
+                _ => (0, Math.Max(10, width)), Advance);
+            plan = new CellLiteralPlan(text, stops, pieces, formatted.Lines, formatted.ShapeCache);
+            try
+            {
+                if (plan.Lines.Count == 0 || !CellClustersHaveSingleTextElements(plan))
+                {
+                    // Multi-grapheme ligature interiors need a separate caret contract.
+                    // Decline the entire paragraph, never disable features or paint half a plan.
+                    plan.Dispose(); plan = null;
+                }
+                _cellLiteralPlans.Add(key, plan);
+            }
+            catch { plan?.Dispose(); throw; }
+        }
+        if (plan is null) return false;
+        foreach (var item in plan.Lines)
+        {
+            var end = Math.Min(plan.Text.Length, item.Line.FirstTextSourceIndex + item.Line.Length);
+            result.Add(new CellWrappedLine(item.Height, [], 0, end, plan, item));
+        }
+        return true;
+    }
+
+    private bool CellLiteralEligible(int block, TableCell cell, Paragraph paragraph)
+    {
+        if (!HeaderFooterTextServicesAvailable() || paragraph.PlainText.Length == 0
+            || block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Table table
+            || table.FloatingPosition is not null || table.BlockContentControl is not null
+            || table.Rows.Any(row => row.IsRepeatingHeader || row.RowContentControl is not null || row.RowRevision != RevisionKind.None)
+            || table.Formatting.RepeatHeaderRow || cell.CellContentControl is not null || paragraph.BlockContentControl is not null
+            || cell.NestedTables.Count != 0 || _wrapExclusions.Count != 0 || paragraph.DropCap is not null)
+            return false;
+        var text = paragraph.PlainText;
+        var stops = StringInfo.ParseCombiningCharacters(text);
+        // ASCII, NFC and NFD use the same intact formatter and resolved Word-feature policy.
+        var pf = ResolveParagraphFmt(paragraph);
+        if (pf.Rtl || ContainsUnsupportedBodyDirection(text) || pf.Alignment != FreeW.Core.Model.TextAlignment.Left
+            || _doc.Page.AutoHyphenation && !pf.SuppressAutoHyphens || text.Any(character => char.IsControl(character) || IsBodySoftLineBreak(character))) return false;
+        var offset = 0;
+        RunFormatting? previous = null;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            if (!IsUnicodeLiteralRun(run) || run.Control is not null || run.TableFormula is not null
+                || run.CrossReference is not null || run.Citation is not null || run.Ruby is not null
+                || run.PreservedDrawing is not null || run.SubDocument is not null || run.IsPageBreak || run.IsColumnBreak
+                || run.IsCommentReference || run.CommentId is not null || run.HyperlinkUrl is not null
+                || run.HyperlinkAnchor is not null || run.HyperlinkTooltip is not null || run.Revision != RevisionKind.None || run.FormatRevision is not null
+                || run.NestedRevision is not null || run.MoveRevisionId is not null
+                || ResolveRunDisplayProjection(paragraph, run, index, block, isTableCell: true).DisplayText != run.Text)
+                return false;
+            var format = ResolveRunFmt(run, paragraph);
+            if (IsTextHiddenInCurrentView(format) || format.Rtl || format.VerticalAlign != VerticalAlign.Baseline
+                || RunBaselinePositionPlanner.ResolveOffsetDip(format, PxPerPoint) != 0
+                || RunCharacterSpacingPlanner.ResolveAdvanceDip(format, PxPerPoint) != 0
+                || format.CharacterBorder is not null || format.DoubleStrikethrough
+                || format.SmallCaps || format.AllCaps || format.SymbolFont is not null
+                || format.CharacterScalePercent is not (0 or 100)
+                || RunDecorationVisualPlanner.Build(format, PxPerPoint).HasBackground)
+                return false;
+            // Calt-only metadata changes glyph choice, not geometry effects. Keep every other
+            // effect on its complete legacy path; never mutate or strip the authored effect record.
+            if (format.TextEffects is { } effects && !(effects with { ContextualAlternates = null }).IsEmpty)
+                return false;
+            // NoneExplicit and omitted kern are ordinary current Word-policy inputs, not exclusions.
+            if (run.Text.Length > 0)
+            {
+                if (offset > 0 && Array.BinarySearch(stops, offset) < 0 && previous != format) return false;
+                previous = format; offset += run.Text.Length;
+            }
+        }
+        for (var index = 0; index < text.Length; index++)
+            if (char.IsHighSurrogate(text[index]))
+            {
+                if (++index >= text.Length || !char.IsLowSurrogate(text[index])) return false;
+            }
+            else if (char.IsLowSurrogate(text[index])) return false;
+        return true;
+    }
+
+    private static bool CellClustersHaveSingleTextElements(CellLiteralPlan plan)
+    {
+        foreach (var item in plan.Lines)
+        {
+            if (!double.IsFinite(item.Height) || item.Height < 0) return false;
+            var source = item.Line.FirstTextSourceIndex;
+            foreach (var run in item.Line.TextRuns)
+            {
+                if (run is ShapedTextRun shaped && shaped.ShapedBuffer.Length > 0)
+                {
+                    if ((shaped.BidiLevel & 1) != 0 || shaped.ShapedBuffer.Any(glyph => glyph.GlyphAdvance < 0
+                        || !double.IsFinite(glyph.GlyphAdvance) || !double.IsFinite(glyph.GlyphOffset.X) || !double.IsFinite(glyph.GlyphOffset.Y)))
+                        return false;
+                    var clusters = shaped.ShapedBuffer.Select(glyph => glyph.GlyphCluster).Distinct().Order().ToArray();
+                    var first = clusters[0];
+                    for (var index = 0; index < clusters.Length; index++)
+                    {
+                        // Interpret immutable public cluster coordinates; never rewrite their values.
+                        var start = source + clusters[index] - first;
+                        var end = index + 1 < clusters.Length ? source + clusters[index + 1] - first : source + run.Length;
+                        var from = Array.BinarySearch(plan.Stops, start);
+                        var to = Array.BinarySearch(plan.Stops, end);
+                        from = from >= 0 ? from : ~from;
+                        to = to >= 0 ? to : ~to;
+                        if (to - from > 1) return false;
+                    }
+                }
+                source += run.Length;
+            }
+        }
+        return true;
+    }
+
+    private void PlaceCellLiteralLine(int block, int row, int column, int paragraph, CellWrappedLine wrapped,
+        double x, double y, Rect cellBounds, ref int glyphOffset)
+    {
+        var plan = wrapped.LiteralPlan!; var item = wrapped.LiteralLine!;
+        var start = Math.Min(plan.Text.Length, item.Line.FirstTextSourceIndex);
+        var end = Math.Min(plan.Text.Length, start + item.Line.Length);
+        var sourceBaseGlyph = glyphOffset;
+        var anchor = _placed.Count;
+        var anchorDistance = LiteralInsertionDistance(item.Line, plan.Stops, start);
+        var firstStop = Array.BinarySearch(plan.Stops, start);
+        firstStop = firstStop >= 0 ? firstStop : ~firstStop;
+        for (var index = firstStop; index < plan.Stops.Length && plan.Stops[index] <= end; index++)
+        {
+            var stop = plan.Stops[index];
+            var next = index + 1;
+            var length = next < plan.Stops.Length ? Math.Min(end, plan.Stops[next]) - stop : 0;
+            var distance = LiteralInsertionDistance(item.Line, plan.Stops, stop);
+            var advance = length > 0 ? LiteralInsertionDistance(item.Line, plan.Stops, stop + length) - distance : 0;
+            var format = BodyPieceAtOffset(plan.Pieces, stop).Formatting;
+            _placed.Add(new PlacedChar(block, sourceBaseGlyph + stop - start, x + distance, y,
+                Math.Max(0, advance), item.Height, format, length > 0 ? plan.Text[stop] : '\0',
+                Sentinel: length == 0, CellRow: row, CellCol: column, CellParaIdx: paragraph,
+                CellParaOffset: stop, ShapedText: plan.Text.Substring(stop, length)));
+        }
+        // Preserve the old table-wide UTF-16 glyph coordinate space, including absorbed source units.
+        glyphOffset += end - start;
+        _cellLiteralLines.Add(new(new(block, row, column, paragraph), plan, item, anchor,
+            anchorDistance, _cellLiteralLines.Count, cellBounds, new(x, y)));
+    }
+
+    private Point CellLiteralOrigin(CellLiteralVisualLine item)
+    {
+        var anchor = _placed[item.Anchor];
+        return new(anchor.X - item.AnchorDistance, anchor.Y);
+    }
+    private CellLiteralVisualLine? CellLiteralLineForCaret()
+    {
+        if (_hfCaret is not null || _shapeCaret is not null || _cellCaret is not { } caret) return null;
+        var owner = new CellLiteralAddress(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx);
+        var lines = _cellLiteralLines.Where(item => item.Owner == owner).ToArray();
+        if (_cellLiteralAffinity is { } affinity && affinity.Owner == owner && affinity.Offset == caret.Offset)
+        {
+            var preferred = lines.FirstOrDefault(item => item.Occurrence == affinity.Occurrence
+                && item.Prepared.Line.FirstTextSourceIndex == affinity.Start
+                && Math.Min(item.Plan.Text.Length, affinity.Start + item.Prepared.Line.Length) == affinity.End);
+            if (preferred is not null) return preferred;
+            _cellLiteralAffinity = null; // Reflow no longer contains that source/visual occurrence.
+        }
+        return lines.LastOrDefault(item => caret.Offset >= item.Prepared.Line.FirstTextSourceIndex
+            && caret.Offset <= Math.Min(item.Plan.Text.Length, item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length));
+    }
+    private bool TryGetCellLiteralCaret(out Rect rect)
+    {
+        rect = default;
+        if (_cellCaret is not { } caret || CellLiteralLineForCaret() is not { } item) return false;
+        var origin = CellLiteralOrigin(item);
+        rect = new(origin.X + LiteralInsertionDistance(item.Prepared.Line, item.Plan.Stops, caret.Offset),
+            origin.Y, 1.5, item.Prepared.Height);
+        return true;
+    }
+    private bool TryHitCellLiteral(Point point, out DocPosition position)
+    {
+        position = _caret;
+        var item = _cellLiteralLines.Where(item => item.CellBounds.Translate(CellLiteralOrigin(item) - item.InitialOrigin).Contains(point))
+            .OrderBy(item => Math.Abs(point.Y - CellLiteralOrigin(item).Y - item.Prepared.Height / 2)).FirstOrDefault();
+        if (item is null) return false;
+        var origin = CellLiteralOrigin(item);
+        var hit = item.Prepared.Line.GetCharacterHitFromDistance(point.X - origin.X);
+        var offset = Math.Clamp(hit.FirstCharacterIndex + hit.TrailingLength,
+            item.Prepared.Line.FirstTextSourceIndex, Math.Min(item.Plan.Text.Length, item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length));
+        var boundary = Array.BinarySearch(item.Plan.Stops, offset);
+        if (boundary < 0) offset = item.Plan.Stops[Math.Max(0, ~boundary - 1)];
+        var owner = item.Owner;
+        _cellCaret = (owner.Table, owner.Row, owner.Column, owner.Paragraph, offset);
+        _pendingCellLiteralAffinity = new(owner, offset, item.Prepared.Line.FirstTextSourceIndex,
+            Math.Min(item.Plan.Text.Length, item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length), item.Occurrence);
+        position = new(owner.Table, FindCellGlyphOffset(owner.Table, owner.Row, owner.Column, owner.Paragraph, offset));
+        return true;
+    }
+    private void ValidateCellLiteralAffinity()
+    {
+        if (_cellLiteralAffinity is { } affinity && (_cellCaret is not { } caret
+            || affinity.Owner != new CellLiteralAddress(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx)
+            || affinity.Offset != caret.Offset)) _cellLiteralAffinity = null;
+    }
+    private CellLiteralAffinity? CaptureCellLiteralAffinity()
+    {
+        ValidateCellLiteralAffinity();
+        if (_laidOutWidth >= 0) _ = CellLiteralLineForCaret();
+        return _cellLiteralAffinity;
+    }
+    private bool TryGetCellLiteralLineEdge(bool toStart, out int edge, out CellLiteralAffinity? affinity)
+    {
+        edge = 0; affinity = null;
+        if (CellLiteralLineForCaret() is not { } item) return false;
+        var start = item.Prepared.Line.FirstTextSourceIndex;
+        var end = Math.Min(item.Plan.Text.Length, start + item.Prepared.Line.Length);
+        edge = toStart ? start : end;
+        affinity = new(item.Owner, edge, start, end, item.Occurrence);
+        return true;
+    }
+    private bool TryGetCellLiteralVerticalPoint(int direction, Rect caret, out Point point)
+    {
+        point = default;
+        if (CellLiteralLineForCaret() is not { } current) return false;
+        var lines = _cellLiteralLines.Where(item => item.Owner == current.Owner).ToArray();
+        var index = Array.IndexOf(lines, current) + Math.Sign(direction);
+        if (index < 0 || index >= lines.Length) return false;
+        var adjacent = lines[index]; var origin = CellLiteralOrigin(adjacent);
+        point = new(caret.X, origin.Y + adjacent.Prepared.Height / 2);
+        return true;
+    }
+    private void DrawCellLiteralText(DrawingContext context)
+    {
+        foreach (var item in _cellLiteralLines)
+        {
+            var origin = CellLiteralOrigin(item);
+            if (_cellAnchor is { } anchor && _cellCaret is { } caret
+                && anchor.TableBlock == item.Owner.Table && caret.TableBlock == item.Owner.Table
+                && anchor.Row == item.Owner.Row && caret.Row == item.Owner.Row
+                && anchor.Col == item.Owner.Column && caret.Col == item.Owner.Column)
+            {
+                var ordered = CompareCellEndpoints(anchor, caret) <= 0 ? (anchor, caret) : (caret, anchor);
+                if (item.Owner.Paragraph >= ordered.Item1.ParaIdx && item.Owner.Paragraph <= ordered.Item2.ParaIdx)
+                {
+                    var start = item.Owner.Paragraph == ordered.Item1.ParaIdx ? ordered.Item1.Offset : 0;
+                    var end = item.Owner.Paragraph == ordered.Item2.ParaIdx ? ordered.Item2.Offset : item.Plan.Text.Length;
+                    start = Math.Max(start, item.Prepared.Line.FirstTextSourceIndex);
+                    end = Math.Min(end, item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length);
+                    if (end > start)
+                        foreach (var bounds in item.Prepared.Line.GetTextBounds(start, end - start))
+                            if (bounds.Rectangle.Width > 0) context.FillRectangle(SelectionBrush, bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+                }
+            }
+            item.Prepared.Line.Draw(context, origin);
+        }
+    }
+
+    private void AppendCellLiteralPdfText(List<List<PdfDrawOp>> pages, double pageHeightPt, ShapedPdfExportSource? fonts)
+    {
+        foreach (var item in _cellLiteralLines)
+        {
+            var origin = CellLiteralOrigin(item); var page = PageIndexFromPageSpaceY(origin.Y + 0.01);
+            if (page < 0) continue;
+            while (pages.Count <= page) pages.Add([]);
+            var source = item.Prepared.Line.FirstTextSourceIndex; var distance = item.Prepared.Line.Start;
+            foreach (var run in item.Prepared.Line.TextRuns)
+            {
+                if (run is ShapedTextRun shaped)
+                {
+                    var format = BodyPieceAtOffset(item.Plan.Pieces, source).Formatting;
+                    PdfShapedText? shaping = null;
+                    var family = PdfFamilyForSelectedGlyphs(format.FontFamily, shaped.ShapedBuffer.GlyphTypeface, retainUnembeddedName: true);
+                    if (fonts is not null && fonts.TryCapture(shaped, DocumentEmbeddedFontScope.Face(format.Bold, format.Italic), out var key, out var captured))
+                    { family = key; shaping = captured; }
+                    var face = (format.Bold, format.Italic) switch
+                    {
+                        (true, true) => PdfFontFace.BoldItalic, (true, false) => PdfFontFace.Bold,
+                        (false, true) => PdfFontFace.Italic, _ => PdfFontFace.Regular,
+                    };
+                    var x = (origin.X + distance - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
+                    var y = pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page) + item.Prepared.Line.Baseline) / PxPerPoint;
+                    var size = shaped.GlyphRun.FontRenderingEmSize / PxPerPoint;
+                    pages[page].Add(new PdfText(x, y, size,
+                        face, ParseColor(format.ColorHex), shaped.Text.ToString(), family) { Shaping = shaping });
+                    var top = pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint;
+                    var width = shaped.Size.Width / PxPerPoint;
+                    // Preserve the existing body/scalar PDF decoration policy; glyph transport is separate.
+                    if (format.Underline)
+                        pages[page].Add(new PdfLine(x, top - item.Prepared.Height * 0.82 / PxPerPoint,
+                            x + width, top - item.Prepared.Height * 0.82 / PxPerPoint, ParseColor(format.ColorHex), Math.Max(0.5, size / 14)));
+                    if (format.Strikethrough)
+                        pages[page].Add(new PdfLine(x, top - item.Prepared.Height * 0.5 / PxPerPoint,
+                            x + width, top - item.Prepared.Height * 0.5 / PxPerPoint, ParseColor(format.ColorHex), Math.Max(0.5, size / 14)));
+                    distance += shaped.Size.Width;
+                }
+                source += run.Length;
+            }
+        }
+    }
+}

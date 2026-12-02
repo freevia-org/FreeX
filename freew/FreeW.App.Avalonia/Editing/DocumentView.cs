@@ -433,6 +433,7 @@ public sealed partial class DocumentView : Control
         FloatingSelectionChanged += RaiseAutomationSelectionChanged;
         DocumentChanged += RaiseAutomationValueChanged;
         CaretMoved += ValidateBodyCaretAffinity;
+        CaretMoved += ValidateCellLiteralAffinity;
         InitializeTextInputMethod();
     }
 
@@ -633,8 +634,11 @@ public sealed partial class DocumentView : Control
     {
         ReleaseEmbeddedFonts();
         ClearBodyTextLines();
+        ClearCellTextLayouts();
         _bodyCaretAffinity = null;
         _pendingBodyHitAffinity = null;
+        _cellLiteralAffinity = null;
+        _pendingCellLiteralAffinity = null;
         _clipboardModelGeneration++;
         _pendingRunFmt = null;
         _editingSession.LoadDocument(document);
@@ -1907,6 +1911,8 @@ public sealed partial class DocumentView : Control
             return;
         var maxOffset = KeyboardParagraphText(new(para, tableBlockIndex, row, col, paraIdx)).Length;
         offset = Math.Clamp(offset, 0, maxOffset);
+        _cellLiteralAffinity = null;
+        _pendingCellLiteralAffinity = null;
         _cellCaret = (tableBlockIndex, row, col, paraIdx, offset);
         _cellAnchor = _cellCaret;
         _caret = new DocPosition(tableBlockIndex, FindCellGlyphOffset(tableBlockIndex, row, col, paraIdx, offset));
@@ -3800,6 +3806,7 @@ public sealed partial class DocumentView : Control
 
         Flush();
         AppendShapedBodyPdfText(pagesOps, pageLinkOverlays, pageHeightPt, shapedFonts);
+        AppendCellLiteralPdfText(pagesOps, pageHeightPt, shapedFonts);
         AppendPdfListMarkers(pagesOps, pageHeightPt);
 
         var emittedDestinationNames = new HashSet<string>(StringComparer.Ordinal);
@@ -6663,6 +6670,7 @@ public sealed partial class DocumentView : Control
         _headerBodyReservationStatus = DocumentHeaderBodyAreaStatus.Unchanged;
         _headerBodyReservationPassCount = 0;
         ClearBodyTextLines();
+        ClearCellTextLayouts();
         _placed.Clear();
         _markers.Clear();
         _rects.Clear();
@@ -7726,6 +7734,7 @@ public sealed partial class DocumentView : Control
     private void ResetBodyLayoutArtifacts()
     {
         ClearBodyTextLines();
+        ClearCellTextLayouts();
         _placed.Clear();
         _markers.Clear();
         _rects.Clear();
@@ -10936,6 +10945,13 @@ public sealed partial class DocumentView : Control
                     {
                         var lineHeight = line.Height;
                         var tx = rect.Left + leftPad + markerInset;
+                        if (line.LiteralPlan is not null)
+                        {
+                            PlaceCellLiteralLine(blockIndex, r, startCol, pIdx, line, tx, ty, rect, ref glyphOffset);
+                            paraCharOffset = line.EndDisplayOffset;
+                            ty += lineHeight;
+                            continue;
+                        }
                         foreach (var item in line.Items)
                         {
                             if (item.EmbeddedObject is { } embeddedObject)
@@ -11004,7 +11020,8 @@ public sealed partial class DocumentView : Control
                     // BE1: sentinel at end of this paragraph (at the end of its last visual line).
                     CellWrappedLine? lastParaLine = paraLines.Count > 0 ? paraLines[^1] : null;
                     var sentinelX = rect.Left + leftPad + markerInset
-                        + (lastParaLine.HasValue ? lastParaLine.Value.Items.Sum(item => item.Width) : 0);
+                        + (lastParaLine?.LiteralLine is { } shapedLast ? shapedLast.Line.WidthIncludingTrailingWhitespace
+                            : lastParaLine.HasValue ? lastParaLine.Value.Items.Sum(item => item.Width) : 0);
                     var sentinelY = lastParaLine.HasValue
                         ? ty - paragraphSpacing.After - lastParaLine.Value.Height
                         : contentTopY;
@@ -11834,6 +11851,8 @@ public sealed partial class DocumentView : Control
         bool forceBold = false,
         bool captureDiagnostics = false)
     {
+        if (TryWrapCellLiteral(blockIndex, eligibleImportedTable, cell, paragraph, fmt, maxInner, forceBold, out var literal))
+            return literal;
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
         var paragraphFormatting = ResolveParagraphFmt(paragraph);
@@ -12728,6 +12747,7 @@ public sealed partial class DocumentView : Control
         }
 
         DrawShapedBodyText(context);
+        DrawCellLiteralText(context);
         var selection = NormalizedSelection();
         var proofingOffsets = BuildProofingOffsetSet();
         var reviewPolicy = CurrentReviewDisplayPolicy;
@@ -17600,7 +17620,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
-        if (TryGetShapedBodyCaret(out rect))
+        if (TryGetShapedBodyCaret(out rect) || TryGetCellLiteralCaret(out rect))
             return true;
         // AV-TBL: when the caret is inside a cell, search by cell address + para-offset instead of
         // block+glyph-offset. This is robust after model edits (which invalidate glyph offsets).
@@ -26610,10 +26630,13 @@ public sealed partial class DocumentView : Control
         (int TableBlock, int Row, int Col, int ParaIdx, int Offset) caret) =>
         new(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, caret.Offset);
 
-    private void ApplyCaretNavigation(DocumentCaretNavigationResult navigation, bool extend, BodyCaretAffinity? bodyAffinity = null)
+    private void ApplyCaretNavigation(DocumentCaretNavigationResult navigation, bool extend, BodyCaretAffinity? bodyAffinity = null,
+        CellLiteralAffinity? cellAffinity = null)
     {
         _bodyCaretAffinity = bodyAffinity;
         _pendingBodyHitAffinity = null;
+        _cellLiteralAffinity = cellAffinity;
+        _pendingCellLiteralAffinity = null;
         if (!navigation.Handled)
             return;
 
@@ -26681,7 +26704,8 @@ public sealed partial class DocumentView : Control
         if (!TryGetCaretRect(out var rect))
             return;
         var targetY = rect.Y + (direction > 0 ? rect.Height * 1.5 : -rect.Height * 0.5);
-        var targetPoint = TryGetShapedBodyVerticalPoint(direction, rect, out var shapedPoint) ? shapedPoint : new Point(rect.X, targetY);
+        var targetPoint = TryGetCellLiteralVerticalPoint(direction, rect, out var shapedPoint)
+            || TryGetShapedBodyVerticalPoint(direction, rect, out shapedPoint) ? shapedPoint : new Point(rect.X, targetY);
         if (TryHitTest(targetPoint, out var pos))
         {
             SetBodyCaretFromHit(pos);
@@ -26701,7 +26725,8 @@ public sealed partial class DocumentView : Control
     {
         pos = _caret;
         _pendingBodyHitAffinity = null;
-        if (TryHitShapedBodyText(point, out pos))
+        _pendingCellLiteralAffinity = null;
+        if (TryHitCellLiteral(point, out pos) || TryHitShapedBodyText(point, out pos))
             return true;
         if (_placed.Count == 0)
             return false;
@@ -28262,7 +28287,9 @@ public sealed partial class DocumentView : Control
         double Height,
         List<CellWrappedItem> Items,
         double AutomaticHyphenWidth,
-        int EndDisplayOffset);
+        int EndDisplayOffset,
+        CellLiteralPlan? LiteralPlan = null,
+        PreparedLiteralLine? LiteralLine = null);
 
     /// <summary>
     /// AV-LINK: a hyperlink target carried alongside a glyph/run. Exactly one of <see cref="Url"/> (external)
