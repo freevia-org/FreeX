@@ -61,11 +61,15 @@ public sealed partial class DocumentView
 
     // These operations share the live H/F layout, including line baselines, alignment and source
     // run intersections. Notes keep their established export adapter.
-    private IReadOnlyList<PdfDrawOp> BuildPdfHeaderFooterText(HfRenderItem item, int pageIndex, double pageHeightPt)
+    private IReadOnlyList<PdfDrawOp> BuildPdfHeaderFooterText(HfRenderItem item, int pageIndex, double pageHeightPt,
+        ShapedPdfExportSource? shapedFonts = null)
     {
         var operations = new List<PdfDrawOp>();
         if (string.IsNullOrEmpty(item.Text))
             return operations;
+        if (shapedFonts is not null && TryBuildPdfHeaderFooterGlyphs(item, pageIndex, pageHeightPt,
+                shapedFonts, out var glyphs))
+            return ClipHeaderFooterPdfOps(item, pageIndex, pageHeightPt, glyphs);
         if (item.CaseLayout is { } projected)
         {
             var origin = HeaderFooterCaseOrigin(item);
@@ -150,4 +154,40 @@ public sealed partial class DocumentView
             }
         }
     }
+    private bool TryBuildPdfHeaderFooterGlyphs(HfRenderItem item, int pageIndex, double pageHeightPt,
+        ShapedPdfExportSource fonts, out IReadOnlyList<PdfDrawOp> operations)
+    {
+        // Match Render's text branch order and each authoritative layout's normal Draw.
+        if (item.CaseLayout is { } projected)
+            return TryRecordPdfGlyphText(context => projected.Draw(this, context, HeaderFooterCaseOrigin(item)),
+                pageIndex, pageHeightPt, fonts, out operations, allowControlShading: true);
+        if (_headerFooterTableParagraphs.TryGetValue(item, out var tableLayout))
+            return TryRecordPdfGlyphText(context => tableLayout.Draw(context,
+                new Point(item.X, item.Y + RunBaselinePositionPlanner.ResolveOffsetDip(item.Fmt, PxPerPoint))),
+                pageIndex, pageHeightPt, fonts, out operations);
+        if (SharedHeaderFooterLayout(item) is { } shared)
+        {
+            using (shared)
+                return TryRecordPdfGlyphText(context => shared.Draw(context, HeaderFooterLayoutOrigin(item, shared)),
+                    pageIndex, pageHeightPt, fonts, out operations);
+        }
+        if (HeaderFooterHasOnlyNonprintingControls(item.Text))
+        {
+            operations = [];
+            return true;
+        }
+        if (HeaderFooterContainsSoftBreak(item.Text))
+        {
+            using var segment = BuildHeaderFooterLiteralLayout(item.Text, item.Fmt);
+            return TryRecordPdfGlyphText(context => segment.Draw(context, HeaderFooterLayoutOrigin(item, segment)),
+                pageIndex, pageHeightPt, fonts, out operations);
+        }
+        var formatted = Build(item.Text, item.Fmt);
+        var origin = new Point(item.X + AlignmentOffset(item.Alignment, item.AvailableWidth,
+                formatted.WidthIncludingTrailingWhitespace, isLast: true),
+            item.Y + RunBaselinePositionPlanner.ResolveOffsetDip(item.Fmt, PxPerPoint));
+        return TryRecordPdfGlyphText(context => context.DrawText(formatted, origin),
+            pageIndex, pageHeightPt, fonts, out operations);
+    }
+
 }
