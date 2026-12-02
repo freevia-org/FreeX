@@ -20,6 +20,8 @@ public sealed class PdfActualTextProvenanceTests
     [InlineData("split")]
     [InlineData("form")]
     [InlineData("same-position")]
+    [InlineData("same-sequence-position")]
+    [InlineData("transformed-inherited")]
     public void PrivateNeutralPageCopyPreservesDecodedGlyphsGeometryAndOriginalTokens(string scenario)
     {
         var source = BuildFixture(scenario);
@@ -29,12 +31,19 @@ public sealed class PdfActualTextProvenanceTests
         for (var number = 1; number <= pdf.NumberOfPages; number++)
         {
             var original = pdf.GetPage(number);
+            if (scenario == "same-sequence-position")
+            {
+                Assert.Equal(2, original.Letters.Count);
+                Assert.Equal(original.Letters[0].TextSequence, original.Letters[1].TextSequence);
+                Assert.Equal(original.Letters[0].GlyphRectangle, original.Letters[1].GlyphRectangle);
+            }
             var before = original.Letters.Select(Describe).ToArray();
             var logical = Descendants(original.GetMarkedContents()).Where(element => element.ActualText is not null)
                 .Select(element => element.ActualText).ToArray();
 
             var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
             var page = builder.AddPage(pdf, number);
+            page.SelectContentStream(0);
             page.NewContentStreamBefore();
             page.CurrentStream.Operations.Add(new BeginMarkedContent(NameToken.Create("FreeWImportSource")));
             page.SelectContentStream(page.ContentStreams.Count - 1);
@@ -51,7 +60,8 @@ public sealed class PdfActualTextProvenanceTests
                 && !traced.Letters.Any(item => ReferenceEquals(item, letter)));
             Assert.Equal(before, pdf.GetPage(number).Letters.Select(Describe));
             for (var index = 0; index < tokens.Length; index++)
-                Assert.Same(tokens[index], pdf.Structure.GetObject(new IndirectReference(index + 6, 0)).Data);
+                Assert.Equal(DescribeToken(tokens[index]),
+                    DescribeToken(pdf.Structure.GetObject(new IndirectReference(index + 6, 0)).Data));
         }
         Assert.Equal(originalBytes, source);
     }
@@ -69,15 +79,22 @@ public sealed class PdfActualTextProvenanceTests
         {
             var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
             var page = builder.AddPage(pdf, 1);
+            page.SelectContentStream(0);
             page.NewContentStreamBefore();
             page.CurrentStream.Operations.Add(new BeginMarkedContent(NameToken.Create("FreeWImportSource")));
             throw new InvalidOperationException("Abort only this private verification copy.");
         }));
 
-        Assert.Same(stream, pdf.Structure.GetObject(new IndirectReference(6, 0)).Data);
+        Assert.Equal(DescribeToken(stream), DescribeToken(pdf.Structure.GetObject(new IndirectReference(6, 0)).Data));
         Assert.Equal(before, pdf.GetPage(1).Letters.Select(Describe));
         Assert.Equal(before, pdf.GetPage(2).Letters.Select(Describe));
         Assert.Equal(originalBytes, bytes);
+    }
+
+    private static string DescribeToken(IToken token)
+    {
+        var stream = Assert.IsType<StreamToken>(token);
+        return stream.StreamDictionary.ToString() + ":" + Convert.ToHexString(stream.Data.ToArray());
     }
 
     private static object Describe(Letter letter) => new
@@ -120,6 +137,9 @@ public sealed class PdfActualTextProvenanceTests
             case "repeated-last": references = "[7 0 R 6 0 R 6 0 R]"; break;
             case "form": streamA = "q /Fm Do Q\n"; break;
             case "same-position": streamA = cluster + cluster; break;
+            case "same-sequence-position":
+                streamA = "BT /F1 12 Tf 72 720 Td " + begin + "[<6501> 556 <6501>] TJ EMC ET\n";
+                break;
         }
         const string cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
             + "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
@@ -129,6 +149,8 @@ public sealed class PdfActualTextProvenanceTests
             + "endcmap CMapName currentdict /CMap defineresource pop end end\n";
         var page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             + "/Resources << /Font << /F1 4 0 R >> /XObject << /Fm 8 0 R >> >> /Contents " + references + " >>";
+        if (scenario == "transformed-inherited")
+            page = "<< /Type /Page /Parent 2 0 R /CropBox [12 24 580 760] /UserUnit 2 /Contents 6 0 R >>";
         List<string> objects =
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
@@ -144,6 +166,9 @@ public sealed class PdfActualTextProvenanceTests
         ];
         if (scenario == "shared")
             objects.Add(page);
+        if (scenario == "transformed-inherited")
+            objects[1] = "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] /Rotate 90 "
+                + "/Resources << /Font << /F1 4 0 R >> /XObject << /Fm 8 0 R >> >> >>";
         using var output = new MemoryStream();
         Write("%PDF-1.7\n");
         var offsets = new List<long>();
