@@ -4,11 +4,21 @@ using System.Xml.Linq;
 
 namespace FreeW.Core.Model;
 
-/// <summary>Read-only typed projection of the raw <c>w14:cntxtAlts</c> slot.</summary>
+/// <summary>Typed projection and explicit authoring of the raw <c>w14:cntxtAlts</c> slot.</summary>
 public static class RunContextualAlternatesCodec
 {
     private const int MaxXmlCharacters = 16 * 1024;
     private static readonly XNamespace W14 = RunTextEffects.Namespace;
+
+    /// <summary>
+    /// Writes an explicit value. False emits a namespaced zero rather than omitting the slot,
+    /// so it can override an inherited true value. Existing raw XML is unchanged unless edited.
+    /// </summary>
+    public static string Write(bool enabled) =>
+        new XElement(W14 + "cntxtAlts",
+            new XAttribute(W14 + "val", enabled ? "1" : "0"),
+            new XAttribute(XNamespace.Xmlns + "w14", W14.NamespaceName))
+            .ToString(SaveOptions.DisableFormatting);
 
     /// <summary>
     /// Reads the exact w14 Boolean vocabulary: a present element without val means true;

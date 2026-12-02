@@ -19,6 +19,9 @@ public static class RunTextEffectsEditing
 
     public static TextFillEffect? GetFill(this RunTextEffects? effects) => RunTextEffectsCodec.ReadFill(effects?.Fill);
 
+    public static bool? GetContextualAlternates(this RunTextEffects? effects) =>
+        RunContextualAlternatesCodec.Read(effects?.ContextualAlternates);
+
     public static RunTextEffects? WithGlow(this RunTextEffects? effects, TextGlowEffect? glow) =>
         Normalize((effects ?? new RunTextEffects()) with { Glow = glow is null ? null : RunTextEffectsCodec.WriteGlow(glow) });
 
@@ -36,6 +39,13 @@ public static class RunTextEffectsEditing
 
     public static RunTextEffects? WithFill(this RunTextEffects? effects, TextFillEffect? fill) =>
         Normalize((effects ?? new RunTextEffects()) with { Fill = fill is null ? null : RunTextEffectsCodec.WriteFill(fill) });
+
+    /// <summary>
+    /// Sets only contextual alternates, preserving all other raw slots. False is an explicit off
+    /// value; an omitted slot continues to inherit until this setter is called.
+    /// </summary>
+    public static RunTextEffects WithContextualAlternates(this RunTextEffects? effects, bool enabled) =>
+        (effects ?? new RunTextEffects()) with { ContextualAlternates = RunContextualAlternatesCodec.Write(enabled) };
 
     /// <summary>
     /// Word's "Clear Text Effects": removes glow, shadow, reflection, outline, fill and the 3-D pair.
