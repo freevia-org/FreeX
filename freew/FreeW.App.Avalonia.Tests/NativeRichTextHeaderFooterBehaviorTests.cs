@@ -143,7 +143,7 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
             view.HitTestHeaderFooterForTest(new Point(item.X + 1, item.Y + 3)).Should().BeTrue();
             var caret = view.HeaderFooterCaretInfo;
             var text = story.PlainText;
-            var notifications = 0; view.DocumentChanged += (_, _) => notifications++;
+            var notifications = 0; view.DocumentChanged += () => notifications++;
             view.InsertText("blocked");
             story.PlainText.Should().Be(text);
             story.OrderedBlocks.Should().Equal(roots);
@@ -175,7 +175,7 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
             view.MoveCaretToBlockForTest(document.Blocks.Count - 1, 0);
             view.EditHeaderFooterSlot(slot);
             view.ActiveHeaderFooterSectionSlot.IsLinkedToPrevious.Should().BeTrue();
-            view.HeaderFooterCaretInfo!.Value.SectionIndex.Should().Be(0);
+            view.HeaderFooterCaretInfo!.Value.SectionIndex.Should().Be(1, "the caret reports the displayed linked section while editing its earlier owner");
             view.InsertText("X"); owner.Paragraphs[0].PlainText.Should().Be($"XS{slotIndex}Lead");
             HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, slot).Should().BeNull();
             view.Undo(); owner.Paragraphs[0].PlainText.Should().Be($"S{slotIndex}Lead");

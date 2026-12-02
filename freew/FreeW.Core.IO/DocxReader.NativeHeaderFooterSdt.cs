@@ -73,7 +73,8 @@ public static partial class DocxReader
             var value = (string?)element.Attribute(W + "val");
             if (element.Name == W + "jc" && value is not ("left" or "center" or "right")
                 && !(element.Parent?.Name == W + "pPr" && value == "both")) return true;
-            if (element.Name == W + "iCs" || element.Name == W + "tblLook" && element.Attribute(W + "val") is not null)
+            if (element.Name == W + "iCs" || element.Name == W + "highlight" && value == "none"
+                || element.Name == W + "tblLook" && element.Attribute(W + "val") is not null)
                 return true;
             if (element.Name == W + "vAlign" && value is not ("top" or "center" or "bottom")) return true;
             // These bool-only model fields have no authored-OFF override. Do not lose an explicit
@@ -84,7 +85,7 @@ public static partial class DocxReader
             if (element.Parent?.Name is { } parent && (parent == W + "tblBorders" || parent == W + "tcBorders"))
             {
                 if (value is not ("none" or "nil" or "single" or "dotted" or "dashed" or "double" or "thick" or "wave")
-                    || element.Attribute(W + "space") is not null || element.Attribute(W + "w") is not null
+                    || element.Attribute(W + "space") is { Value: not "0" } || element.Attribute(W + "w") is not null
                     || element.Attribute(W + "type") is not null
                     || parent == W + "tcBorders" && element.Name.LocalName is "insideH" or "insideV") return true;
             }
