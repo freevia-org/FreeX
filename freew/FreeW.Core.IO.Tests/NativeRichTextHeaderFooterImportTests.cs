@@ -193,6 +193,7 @@ public sealed class NativeRichTextHeaderFooterImportTests
         "missing-cell-width", "merged-cell", "nested-table", "used-ignorable-prefix", "unbound-ignorable-prefix",
         "other-compatibility-directive", "alternate-content", "invalid-lock", "unknown-grid-attribute",
         "duplicate-ignorable-prefix", "reserved-ignorable-prefix", "invalid-ignorable-prefix", "used-ignorable-element",
+        "distributed-paragraph", "thai-distributed-paragraph",
     }.Select(value => new object[] { value });
 
     [Theory]
@@ -242,6 +243,8 @@ public sealed class NativeRichTextHeaderFooterImportTests
         var run = paragraph.Element(W + "r")!;
         switch (mutation)
         {
+            case "distributed-paragraph": paragraph.Element(W + "pPr")!.Add(new XElement(W + "jc", new XAttribute(W + "val", "distribute"))); break;
+            case "thai-distributed-paragraph": paragraph.Element(W + "pPr")!.Add(new XElement(W + "jc", new XAttribute(W + "val", "thaiDistribute"))); break;
             case "data-binding": properties.Add(new XElement(W + "dataBinding", new XAttribute(W + "xpath", "/sample"))); break;
             case "doc-part": properties.Add(new XElement(W + "docPartObj")); break;
             case "nested-wrapper": paragraph.ReplaceWith(new XElement(W + "sdt", new XElement(W + "sdtPr", new XElement(W + "richText")), new XElement(W + "sdtContent", paragraph))); break;
