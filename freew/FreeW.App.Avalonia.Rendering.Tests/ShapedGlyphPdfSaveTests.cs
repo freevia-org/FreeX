@@ -4,7 +4,7 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
-using Free.Shared.Pdf;
+using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.Model;
@@ -35,14 +35,17 @@ public sealed class ShapedGlyphPdfSaveTests
             var importedParagraph = document.Blocks.OfType<Paragraph>().Should().ContainSingle().Which;
             var sourceFont = DocumentEmbeddedFontTests.FontBytes(document, false).ToArray();
 
-            using var view = new DocumentView();
+            using var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
             view.LoadDocument(document);
             view.BodyUsesShapedLiteralText(importedParagraph).Should().BeTrue();
             view.Measure(new Size(816, 1200));
             view.Arrange(new Rect(0, 0, 816, 1200));
-            var pageOrigin = view.RenderedPageOriginForTest(0);
             var drawing = new DrawingGroup();
             using (var context = drawing.Open()) view.Render(context);
+            var paper = PaintedPaper(drawing, Matrix.Identity).Should().ContainSingle(rectangle =>
+                Math.Abs(rectangle.Width - document.Page.WidthPt * DipPerPoint) < 0.001
+                && Math.Abs(rectangle.Height - document.Page.HeightPt * DipPerPoint) < 0.001).Which;
+            var pageOrigin = paper.Position;
             var painted = PaintedClusters(drawing, Matrix.Identity)
                 .Should().ContainSingle(cluster => cluster.Text == text).Which;
             DocumentEmbeddedFontTests.FontHash(painted.Typeface)
@@ -120,6 +123,17 @@ public sealed class ShapedGlyphPdfSaveTests
             else if (drawing is GlyphRunDrawing { GlyphRun: { } glyph })
                 yield return new(glyph.Characters.Span.ToString(), glyph.GlyphTypeface,
                     glyph.GlyphInfos.ToArray(), glyph.FontRenderingEmSize, glyph.BaselineOrigin, transform);
+    }
+
+    private static IEnumerable<Rect> PaintedPaper(DrawingGroup group, Matrix parent)
+    {
+        var transform = (group.Transform?.Value ?? Matrix.Identity) * parent;
+        foreach (var drawing in group.Children)
+            if (drawing is DrawingGroup nested)
+                foreach (var rectangle in PaintedPaper(nested, transform)) yield return rectangle;
+            else if (drawing is GeometryDrawing { Brush: ISolidColorBrush brush, Geometry: RectangleGeometry rectangle }
+                && brush.Color == Colors.White)
+                yield return rectangle.Rect.TransformToAABB((rectangle.Transform?.Value ?? Matrix.Identity) * transform);
     }
 
     private static IEnumerable<MarkedContentElement> OutermostReplacements(IEnumerable<MarkedContentElement> elements)
