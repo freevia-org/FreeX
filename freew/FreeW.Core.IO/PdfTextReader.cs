@@ -35,6 +35,8 @@ namespace FreeW.Core.IO;
 /// Standard marked-content ActualText is recovered exactly. Glyphless replacements use real ink bounds
 /// only for an unambiguous gap in an existing line; otherwise their exact strings are appended together
 /// after that page's positioned text, in marked-tree order. That fallback recovers text, not its placement.
+/// If retained combining snapshots do not prove unique ownership, physical text is kept and replacement
+/// strings use the same fallback; that conservative result can contain overlapping physical/logical text.
 /// </summary>
 public static class PdfTextReader
 {
@@ -324,6 +326,15 @@ public static class PdfTextReader
             return result;
 
         var families = AssignSourceFamilies(page.Letters, snapshots);
+        if (families is null)
+        {
+            // Ambiguous provenance must not consume unmarked components or reject a valid page.
+            // Keep physical text intact and retain each unresolved logical owner once, explicitly
+            // using the qualified unplaced fallback rather than pretending duplicate-free recovery.
+            fragments.AddRange(owners.Where(owner => owner.Text.Length > 0)
+                .Select(owner => new LogicalFragment(owner.Text, null)));
+            return result;
+        }
         foreach (var group in snapshots.Select((snapshot, index) => (Snapshot: snapshot, Family: families[index]))
                      .GroupBy(item => item.Family).OrderBy(group => group.Key))
         {
@@ -370,7 +381,7 @@ public static class PdfTextReader
         return result;
     }
 
-    private static int[] AssignSourceFamilies(IReadOnlyList<Letter> letters, List<SourceSnapshot> snapshots)
+    private static int[]? AssignSourceFamilies(IReadOnlyList<Letter> letters, List<SourceSnapshot> snapshots)
     {
         var pageIndices = new Dictionary<Letter, int>(ReferenceEqualityComparer.Instance);
         var fonts = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
@@ -453,16 +464,20 @@ public static class PdfTextReader
         if (domains.Any(domain => domain.Length == 0)
             || Enumerable.Range(0, snapshots.Count).Any(index => assignment[index] >= 0
                 && !Compatible(index, assignment[index])))
-            throw new NotSupportedException("PDF combining-text provenance cannot be demonstrated by the pinned parser.");
+            return null;
         int[]? unique = null;
         var solutions = 0;
         var steps = 0;
+        var exhausted = false;
         void Search()
         {
-            if (solutions > 1)
+            if (solutions > 1 || exhausted)
                 return;
             if (++steps > 100_000)
-                throw new NotSupportedException("PDF combining-text provenance exceeds the bounded ambiguity search.");
+            {
+                exhausted = true;
+                return;
+            }
             var source = -1;
             int[]? choices = null;
             for (var index = 0; index < snapshots.Count; index++)
@@ -494,8 +509,7 @@ public static class PdfTextReader
             }
         }
         Search();
-        return solutions == 1 ? unique!
-            : throw new NotSupportedException("PDF combining-text provenance is ambiguous in the pinned public model.");
+        return solutions == 1 && !exhausted ? unique : null;
     }
 
     private static (List<TextLine> Lines, double DominantSize) ReadTextLines(
