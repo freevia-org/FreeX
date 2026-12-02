@@ -41,6 +41,62 @@ public sealed class PdfActualTextImportTests
         Assert.Equal("before \u00e9 after", paragraph.PlainText);
     }
 
+    public static TheoryData<string, string, string> ReplacementCases => new()
+    {
+        { "WinAnsi ligature expansion", ActualText("OE", "<8C> Tj\n"), "OE" },
+        { "Several show operations replaced once", ActualText("logical", "(A) Tj\n[(B) 0 (C)] TJ\n"), "logical" },
+        { "Sibling replacements and unmarked separator", ActualText("one", "(A) Tj\n")
+            + "(/) Tj\n" + ActualText("two", "(B) Tj\n"), "one/two" },
+        { "Adjacent replacements do not invent a word break", ActualText("a", "(A) Tj\n")
+            + ActualText("b", "(B) Tj\n"), "ab" },
+        { "Unmarked parent retains its text around nested replacement", "/P BMC\n(A) Tj\n"
+            + ActualText("logical", "(BC) Tj\n") + "(D) Tj\nEMC\n", "AlogicalD" },
+        { "Outermost replacement owns nested replacement", ActualText("outer", "(A) Tj\n"
+            + ActualText("inner", "(B) Tj\n") + "(C) Tj\n"), "outer" },
+        { "Empty replacement suppresses all enclosed glyphs", ActualText("", "(XYZ) Tj\n"), "" },
+        { "Exact logical soft hyphen survives", ActualText("co\u00adoperate", "(X) Tj\n"), "co\u00adoperate" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ReplacementCases))]
+    public void Load_ReplacementScopePreservesLogicalTextOnce(
+        string scenario, string middleContent, string expectedMiddle)
+    {
+        using var stream = new MemoryStream(BuildPdfWithMiddleContent(middleContent));
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        var paragraph = Assert.Single(document.Blocks.OfType<Paragraph>());
+        Assert.True(paragraph.PlainText == "before " + expectedMiddle + " after",
+            scenario + ": " + paragraph.PlainText);
+    }
+
+    [Fact]
+    public void Load_EmptyReplacementOnly_DoesNotCreatePhantomText()
+    {
+        using var stream = new MemoryStream(BuildPdfContent(
+            "BT\n/F1 12 Tf\n72 720 Td\n" + ActualText("", "(XYZ) Tj\n") + "ET\n"));
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        Assert.Equal("", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+    }
+
+    [Fact]
+    public void Load_ReplacementWithoutGlyphAnchor_FailsExplicitlyInsteadOfDroppingText()
+    {
+        using var stream = new MemoryStream(BuildPdfWithMiddleContent(ActualText("logical", "")));
+
+        var error = Assert.Throws<NotSupportedException>(() => new PdfFileAdapter().Load(stream));
+
+        Assert.Contains("ActualText", error.Message);
+        Assert.Contains("glyph", error.Message);
+    }
+
+    private static string ActualText(string text, string drawingOperations) =>
+        "/Span << /ActualText <FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text))
+        + "> >> BDC\n" + drawingOperations + "EMC\n";
+
     private static byte[] BuildPdf(bool useActualText)
     {
         // No metadata, embedded fonts, writer-specific conventions, or binary fixtures.
@@ -48,8 +104,15 @@ public sealed class PdfActualTextImportTests
         var markedGlyph = useActualText
             ? "/Span << /ActualText <FEFF00650301> >> BDC\n<E9> Tj\nEMC\n"
             : "<E9> Tj\n";
-        var content = "BT\n/F1 12 Tf\n72 720 Td\n(before ) Tj\n"
-            + markedGlyph + "( after) Tj\nET\n";
+        return BuildPdfWithMiddleContent(markedGlyph);
+    }
+
+    private static byte[] BuildPdfWithMiddleContent(string middleContent) =>
+        BuildPdfContent("BT\n/F1 12 Tf\n72 720 Td\n(before ) Tj\n"
+            + middleContent + "( after) Tj\nET\n");
+
+    private static byte[] BuildPdfContent(string content)
+    {
         string[] objects =
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
