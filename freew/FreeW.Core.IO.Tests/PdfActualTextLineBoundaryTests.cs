@@ -51,28 +51,34 @@ public sealed class PdfActualTextLineBoundaryTests
 
     [Fact]
     public void Load_UnmarkedLeadingWhitespaceKeepsInferredSeparatorAfterAnEarlierReplacement() =>
-        AssertMixedLines(ActualText("alpha", "(A) Tj\n"), "( B) Tj\n", "alpha  B");
+        AssertMixedLines(ActualText("alpha", "(A) Tj\n"), "( B) Tj\n", "A", " B", "alpha  B");
 
     [Fact]
     public void Load_UnmarkedLeadingWhitespaceIsNotAuthoredBecauseALaterGlyphIsMarked() =>
-        AssertMixedLines("(A) Tj\n", "( ) Tj\n" + ActualText("beta", "(B) Tj\n"), "A  beta");
+        AssertMixedLines("(A) Tj\n", "( ) Tj\n" + ActualText("beta", "(B) Tj\n"), "A", " B", "A  beta");
 
     [Fact]
     public void Load_UnmarkedTrailingWhitespaceAfterReplacementKeepsExistingTrimming() =>
         AssertMixedLines(ActualText("alpha", "(A) Tj\n") + "( ) Tj\n",
-            ActualText("beta", "(B) Tj\n"), "alpha beta");
+            ActualText("beta", "(B) Tj\n"), "A ", "B", "alpha beta");
 
     [Fact]
     public void Load_TrimmingUnmarkedWhitespaceExposesTheAuthoredTrailingBoundary() =>
         AssertMixedLines(ActualText("alpha ", "(A) Tj\n") + "( ) Tj\n",
-            ActualText("beta", "(B) Tj\n"), "alpha beta");
+            ActualText("beta", "(B) Tj\n"), "A ", "B", "alpha beta");
 
-    private static void AssertMixedLines(string firstOperations, string secondOperations, string expected)
+    private static void AssertMixedLines(
+        string firstOperations, string secondOperations, string firstPhysical, string secondPhysical, string expected)
     {
         var bytes = BuildPdf("BT /F1 12 Tf\n1 0 0 1 72 720 Tm\n" + firstOperations
             + "1 0 0 1 72 708 Tm\n" + secondOperations + "ET\n");
         using (var pdf = PdfDocument.Open(bytes))
-            AssertTwoPhysicalLines(pdf.GetPage(1));
+        {
+            var page = pdf.GetPage(1);
+            AssertTwoPhysicalLines(page);
+            AssertPhysicalLineText(page, 720, firstPhysical);
+            AssertPhysicalLineText(page, 708, secondPhysical);
+        }
 
         using var stream = new MemoryStream(bytes);
         var document = new PdfFileAdapter().Load(stream);
@@ -80,23 +86,28 @@ public sealed class PdfActualTextLineBoundaryTests
     }
 
     [Theory]
-    [InlineData("A")]
-    [InlineData("A ")]
-    public void Load_UnmarkedLinesKeepExistingTrimmingAndInferredSeparator(string firstText)
+    [InlineData("A", "B", "A B")]
+    [InlineData("A ", "B", "A B")]
+    [InlineData("A", " B", "A  B")]
+    [InlineData("A ", " B", "A  B")]
+    public void Load_UnmarkedLinesKeepExistingTrimmingAndInferredSeparator(
+        string firstText, string secondText, string expected)
     {
         var bytes = BuildPdf("BT /F1 12 Tf\n1 0 0 1 72 720 Tm\n(" + firstText
-            + ") Tj\n1 0 0 1 72 708 Tm\n(B) Tj\nET\n");
+            + ") Tj\n1 0 0 1 72 708 Tm\n(" + secondText + ") Tj\nET\n");
         using (var pdf = PdfDocument.Open(bytes))
         {
             var page = pdf.GetPage(1);
             AssertTwoPhysicalLines(page);
             Assert.Empty(page.GetMarkedContents());
+            AssertPhysicalLineText(page, 720, firstText);
+            AssertPhysicalLineText(page, 708, secondText);
         }
 
         using var stream = new MemoryStream(bytes);
         var document = new PdfFileAdapter().Load(stream);
 
-        Assert.Equal("A B", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+        Assert.Equal(expected, Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
     }
 
     [Fact]
@@ -118,6 +129,10 @@ public sealed class PdfActualTextLineBoundaryTests
 
         Assert.Equal("alpha beta", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
     }
+
+    private static void AssertPhysicalLineText(Page page, double baseline, string expected) =>
+        Assert.Equal(expected, string.Concat(page.Letters.Where(letter => letter.StartBaseLine.Y == baseline)
+            .Select(letter => letter.Value)));
 
     private static void AssertTwoPhysicalLines(Page page)
     {

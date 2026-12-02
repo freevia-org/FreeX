@@ -350,6 +350,7 @@ public static class PdfTextReader
             if (!pieces.Any(piece => piece.Owner is not null))
                 continue;
             var text = new StringBuilder();
+            var protectedStart = -1;
             var protectedEnd = 0;
             foreach (var piece in pieces)
             {
@@ -358,13 +359,15 @@ public static class PdfTextReader
                 else if (!piece.Owner.Emitted)
                 {
                     piece.Owner.Emitted = true;
+                    if (piece.Owner.Text.Length > 0 && protectedStart < 0)
+                        protectedStart = text.Length;
                     text.Append(piece.Owner.Text);
                     if (piece.Owner.Text.Length > 0)
                         protectedEnd = text.Length;
                 }
             }
             var letter = page.Letters[group.Key];
-            result.Add(letter, new ActualTextReplacement(text.ToString(), letter, protectedEnd,
+            result.Add(letter, new ActualTextReplacement(text.ToString(), letter, protectedStart, protectedEnd,
                 pieces[0].Owner, pieces[^1].Owner));
         }
         foreach (var owner in owners.Where(owner => !owner.Emitted && owner.Text.Length > 0))
@@ -618,6 +621,20 @@ public static class PdfTextReader
     {
         // Join lines with a space (visual reading order within a paragraph).
         var text = string.Join(" ", paraLines.Select(l => l.ParagraphText));
+        if (paraLines.Count > 1 && Enumerable.Range(1, paraLines.Count - 1).Any(index =>
+                paraLines[index - 1].HasAuthoredTrailingWhitespace || paraLines[index].HasAuthoredLeadingWhitespace))
+        {
+            // A logical replacement already supplies this boundary. Preserve every authored
+            // character, but do not add another inferred separator. Ordinary lines keep the join above.
+            var joined = new StringBuilder(paraLines[0].ParagraphText);
+            for (var index = 1; index < paraLines.Count; index++)
+            {
+                if (!paraLines[index - 1].HasAuthoredTrailingWhitespace && !paraLines[index].HasAuthoredLeadingWhitespace)
+                    joined.Append(' ');
+                joined.Append(paraLines[index].ParagraphText);
+            }
+            text = joined.ToString();
+        }
 
         // Determine dominant formatting across all letters in the paragraph.
         var allLetters = paraLines.SelectMany(l => l.Letters).ToList();
@@ -698,6 +715,8 @@ public static class PdfTextReader
         public List<Letter> Letters { get; } = [.. letters];
         public string Text { get; private set; } = string.Empty;
         public string ParagraphText { get; private set; } = string.Empty;
+        public bool HasAuthoredLeadingWhitespace { get; private set; }
+        public bool HasAuthoredTrailingWhitespace { get; private set; }
         private readonly Dictionary<int, List<LogicalFragment>> _fragments = [];
 
         public bool TryGetInsertionIndex(PdfRectangle bounds, out int index)
@@ -744,6 +763,7 @@ public static class PdfTextReader
             sb.Append(TextFor(Letters[0]));
             var protectedEnd = replacements.TryGetValue(Letters[0], out var firstReplacement)
                 ? firstReplacement.ProtectedEnd : 0;
+            var protectedStart = firstReplacement?.ProtectedStart ?? -1;
             var refSize = Letters[0].PointSize > 0 ? Letters[0].PointSize : 12.0;
             var wordGap = refSize * 0.25;
 
@@ -767,10 +787,16 @@ public static class PdfTextReader
                 if (inserted is not null)
                 {
                     foreach (var fragment in inserted.OrderBy(fragment => fragment.Bounds!.Value.Left))
+                    {
+                        if (protectedStart < 0 && fragment.Text.Length > 0)
+                            protectedStart = sb.Length;
                         sb.Append(fragment.Text);
+                    }
                     protectedEnd = sb.Length;
                 }
                 sb.Append(currentText);
+                if (protectedStart < 0 && currentReplacement is not null && currentReplacement.ProtectedStart >= 0)
+                    protectedStart = sb.Length - currentText.Length + currentReplacement.ProtectedStart;
                 if (currentReplacement is not null && currentReplacement.ProtectedEnd > 0)
                     protectedEnd = sb.Length - currentText.Length + currentReplacement.ProtectedEnd;
             }
@@ -782,6 +808,8 @@ public static class PdfTextReader
             while (end > protectedEnd && char.IsWhiteSpace(Text[end - 1]))
                 end--;
             ParagraphText = Text[..end];
+            HasAuthoredLeadingWhitespace = end > 0 && protectedStart == 0 && char.IsWhiteSpace(ParagraphText[0]);
+            HasAuthoredTrailingWhitespace = end > 0 && protectedEnd == end && char.IsWhiteSpace(ParagraphText[^1]);
         }
 
         private string TextFor(Letter letter) =>
@@ -790,7 +818,7 @@ public static class PdfTextReader
                 : letter.Value;
     }
 
-    private sealed record ActualTextReplacement(string Text, Letter Anchor, int ProtectedEnd,
+    private sealed record ActualTextReplacement(string Text, Letter Anchor, int ProtectedStart, int ProtectedEnd,
         ActualTextOwner? StartOwner, ActualTextOwner? EndOwner);
     private sealed class ActualTextOwner(string text)
     {
