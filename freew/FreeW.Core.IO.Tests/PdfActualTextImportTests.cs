@@ -82,6 +82,30 @@ public sealed class PdfActualTextImportTests
         Assert.Equal("", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
     }
 
+    [Theory]
+    [InlineData("logical ")]
+    [InlineData("logical\u00a0")]
+    [InlineData("logical\u2003")]
+    public void Load_ActualTextTrailingWhitespaceIsAuthoredLogicalText(string logicalText)
+    {
+        using var stream = new MemoryStream(BuildPdfContent(
+            "BT\n/F1 12 Tf\n72 720 Td\n" + ActualText(logicalText, "(X) Tj\n") + "ET\n"));
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        Assert.Equal(logicalText, Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+    }
+
+    [Fact]
+    public void Load_UnmarkedTrailingWhitespaceRetainsExistingTrimming()
+    {
+        using var stream = new MemoryStream(BuildPdfContent("BT\n/F1 12 Tf\n72 720 Td\n(X ) Tj\nET\n"));
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        Assert.Equal("X", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+    }
+
     private static string ActualText(string text, string drawingOperations) =>
         "/Span << /ActualText <FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text))
         + "> >> BDC\n" + drawingOperations + "EMC\n";
