@@ -25,6 +25,11 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     private List<CellSnapshot>? _snapshot;
     private TableHeaderRenameTransaction? _headerRename;
     private Dictionary<CellAddress, string>? _formulaSnapshot;
+    // Defined names whose refers-to is a formula expression (Workbook.NamedFormulas /
+    // ScopedNamedFormulas) reference cells textually, so a Cut-move must rewrite them exactly like
+    // it rewrites ordinary cell formulas (Excel follows the moved cells there too).
+    private Dictionary<string, string>? _namedFormulaSnapshot;
+    private Dictionary<(string Name, SheetId Sheet), string>? _scopedNamedFormulaSnapshot;
     private Dictionary<CellAddress, string>? _commentSnapshot;
     // J17: CommentAuthors/ShownComments are address-keyed companions of Comments (legacy note
     // author + pinned/"Show Comment" state) and must move with a cell's comment, or a note's
@@ -400,6 +405,9 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         {
             var moveOp = CreateMoveRangeOp(sourceSheet, _sourceRange, _destination);
             RowColumnShiftHelpers.RewriteAllFormulas(ctx.Workbook, moveOp, _formulaSnapshot);
+            _namedFormulaSnapshot = [];
+            _scopedNamedFormulaSnapshot = [];
+            RowColumnShiftHelpers.RewriteNamedFormulas(ctx.Workbook, moveOp, _namedFormulaSnapshot, _scopedNamedFormulaSnapshot);
             _cfFormulaSnapshot = [];
             _cfThresholdSnapshot = [];
             _dvFormulaSnapshot = [];
@@ -435,6 +443,9 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 rowDelta,
                 colDelta);
             RewriteAllFormulasCrossSheet(ctx.Workbook, crossOp, _formulaSnapshot);
+            _namedFormulaSnapshot = [];
+            _scopedNamedFormulaSnapshot = [];
+            RewriteNamedFormulasCrossSheet(ctx.Workbook, crossOp, sourceSheet.Name, _namedFormulaSnapshot, _scopedNamedFormulaSnapshot);
         }
 
         // R76-commands-cut-move-4-1: unlike the DV/CF rules above, a plain chart/sparkline DataRange
@@ -552,6 +563,10 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         // Conservative: a non-empty rewrite map means a rule formula or threshold was rewritten.
         if (_cfFormulaSnapshot is { Count: > 0 } || _cfThresholdSnapshot is { Count: > 0 } || _dvFormulaSnapshot is { Count: > 0 })
+            return false;
+        // Conservative: a non-empty map means a defined name's formula (NamedFormulas /
+        // ScopedNamedFormulas) was rewritten to follow the moved cells.
+        if (_namedFormulaSnapshot is { Count: > 0 } || _scopedNamedFormulaSnapshot is { Count: > 0 })
             return false;
         // Conservative: a non-empty relocation list means a spill payload moved.
         if (_spillRelocations is { Count: > 0 })
@@ -757,6 +772,7 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
         if (_formulaSnapshot is not null)
             RowColumnShiftHelpers.RestoreFormulas(ctx.Workbook, _formulaSnapshot);
+        RowColumnShiftHelpers.RestoreNamedFormulas(ctx.Workbook, _namedFormulaSnapshot, _scopedNamedFormulaSnapshot);
         if (_cfFormulaSnapshot is not null || _cfThresholdSnapshot is not null || _dvFormulaSnapshot is not null)
             RowColumnShiftHelpers.RestoreRuleFormulas(ctx.Workbook, _cfFormulaSnapshot ?? [], _cfThresholdSnapshot ?? [], _dvFormulaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreChartVerbatimFormulas(ctx.Workbook, _chartVerbatimSnapshot);
@@ -1513,6 +1529,36 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 snapshot[addr] = cell.FormulaText;
                 RowColumnShiftHelpers.SetFormulaTextPreservingArrayIdentity(cell, rewritten);
             }
+        }
+    }
+
+    private static void RewriteNamedFormulasCrossSheet(
+        Workbook workbook,
+        CrossSheetMoveOp op,
+        string hostSheetName,
+        Dictionary<string, string> snapshot,
+        Dictionary<(string Name, SheetId Sheet), string> scopedSnapshot)
+    {
+        foreach (var name in workbook.NamedFormulas.Keys.ToList())
+        {
+            var original = workbook.NamedFormulas[name];
+            var rewritten = RewriteFormulaCrossSheet(original, op, hostSheetName, hostIsMoving: false);
+            if (rewritten is null || rewritten == original)
+                continue;
+
+            snapshot[name] = original;
+            workbook.NamedFormulas[name] = rewritten;
+        }
+
+        foreach (var ((name, sheetId), original) in workbook.ScopedNamedFormulas.ToList())
+        {
+            var scopeName = workbook.GetSheet(sheetId)?.Name ?? hostSheetName;
+            var rewritten = RewriteFormulaCrossSheet(original, op, scopeName, hostIsMoving: false);
+            if (rewritten is null || rewritten == original)
+                continue;
+
+            scopedSnapshot[(name, sheetId)] = original;
+            workbook.DefineNamedFormula(name, rewritten, sheetId);
         }
     }
 

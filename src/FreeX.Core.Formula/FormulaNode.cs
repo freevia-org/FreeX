@@ -124,7 +124,15 @@ public sealed record StructuredReferenceNode(string TableName, string ColumnName
 public sealed record StructuredCurrentRowReferenceNode(string ColumnName, string? TableName = null) : FormulaNode;
 
 /// <summary>A formula-level error literal produced by reference rewriting (e.g. #REF!).</summary>
-public sealed record ErrorNode(Model.ErrorValue Error) : FormulaNode;
+public sealed record ErrorNode(Model.ErrorValue Error) : FormulaNode
+{
+    /// <summary>
+    /// The sheet a collapsed cross-sheet reference pointed at (e.g. the "Sheet1" of
+    /// <c>Sheet1!#REF!</c> left behind when a row/column that held <c>Sheet1!A3</c> is deleted).
+    /// Null for an ordinary error literal. Init-only so the positional constructor stays unchanged.
+    /// </summary>
+    public string? SheetName { get; init; }
+}
 
 /// <summary>
 /// Excel's explicit INTERSECTION reference operator: a plain space directly between two

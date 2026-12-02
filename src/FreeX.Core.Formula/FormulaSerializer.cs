@@ -53,6 +53,11 @@ public static class FormulaSerializer
                 break;
 
             case ErrorNode e:
+                if (!string.IsNullOrEmpty(e.SheetName))
+                {
+                    WriteSheetName(e.SheetName, sb);
+                    sb.Append('!');
+                }
                 sb.Append(e.Error.Code);
                 break;
 
@@ -479,10 +484,61 @@ public static class FormulaSerializer
     private static readonly HashSet<string> StructuredReferenceSectionKeywords =
         new(StringComparer.OrdinalIgnoreCase) { "#All", "#Data", "#Headers", "#Totals", "#This Row" };
 
+    /// <summary>
+    /// Writes a combined selector such as <c>[#Headers],[Net #]</c>. The lexer stores the selector
+    /// with column-name escapes already removed, so a literal '#' or apostrophe inside a column
+    /// segment (but not a section keyword like <c>[#Headers]</c>) must get its escape apostrophe
+    /// back, otherwise a table/column rename rewrites <c>[Net '#]</c> into the broken <c>[Net #]</c>.
+    /// </summary>
+    private static void AppendCombinedStructuredReferenceSelector(string selector, StringBuilder sb)
+    {
+        var depth = 0;
+        var segmentStart = -1;
+        for (var i = 0; i < selector.Length; i++)
+        {
+            var ch = selector[i];
+            if (ch == '[')
+            {
+                if (depth == 0)
+                    segmentStart = i + 1;
+                depth++;
+                sb.Append(ch);
+                continue;
+            }
+
+            if (ch == ']' && depth > 0)
+            {
+                depth--;
+                if (depth == 0)
+                    segmentStart = -1;
+                sb.Append(ch);
+                continue;
+            }
+
+            if (depth > 0 && (ch == '#' || ch == '\'') && !IsSectionKeywordSegment(selector, segmentStart))
+                sb.Append('\'');
+
+            sb.Append(ch);
+        }
+    }
+
+    private static bool IsSectionKeywordSegment(string selector, int contentStart)
+    {
+        var end = selector.IndexOf(']', contentStart);
+        if (end < 0)
+            end = selector.Length;
+        return StructuredReferenceSectionKeywords.Contains(selector[contentStart..end].Trim());
+    }
+
     private static void AppendStructuredReferenceSelector(string selector, StringBuilder sb)
     {
-        if (selector.StartsWith('[') ||
-            selector.AsSpan().IndexOfAny(StructuredReferenceEscapableChars) < 0 ||
+        if (selector.StartsWith('['))
+        {
+            AppendCombinedStructuredReferenceSelector(selector, sb);
+            return;
+        }
+
+        if (selector.AsSpan().IndexOfAny(StructuredReferenceEscapableChars) < 0 ||
             StructuredReferenceSectionKeywords.Contains(selector.Trim()))
         {
             sb.Append(selector);

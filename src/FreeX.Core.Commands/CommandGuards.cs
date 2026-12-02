@@ -26,6 +26,32 @@ public static class CommandGuards
     private const string CannotChangePartOfDataTableMessage = "You cannot change part of a Data Table.";
     private const string TableOverlapsSpillMessage = "A table cannot overlap a spilled array range.";
 
+    /// <summary>
+    /// Excel refuses a whole-row/column insert or delete that cuts through a What-If Data Table
+    /// result body ("Can't change part of a data table"). An insert is rejected when it lands on a
+    /// body row/column; a delete is rejected when it overlaps the body without covering all of it.
+    /// </summary>
+    internal static CommandOutcome? RejectIfStructuralEditSplitsDataTable(
+        Sheet sheet, bool isRowAxis, uint start, uint end, bool isInsert)
+    {
+        if (!sheet.HasDataTableRanges)
+            return null;
+
+        foreach (var registration in sheet.DataTableRegistrations)
+        {
+            var body = registration.BodyRange;
+            var bodyStart = isRowAxis ? body.Start.Row : body.Start.Col;
+            var bodyEnd = isRowAxis ? body.End.Row : body.End.Col;
+            var splits = isInsert
+                ? start >= bodyStart && start <= bodyEnd
+                : end >= bodyStart && start <= bodyEnd && !(start <= bodyStart && end >= bodyEnd);
+            if (splits)
+                return new CommandOutcome(false, CannotChangePartOfDataTableMessage);
+        }
+
+        return null;
+    }
+
     public static CommandOutcome? RejectIfProtected(Sheet sheet)
     {
         return sheet.IsProtected

@@ -1296,6 +1296,18 @@ public sealed partial class Sheet
         return new RangeValue(cells);
     }
 
+    /// <summary>
+    /// Snapshot of every live dynamic-array spill (anchor address plus its row/column extent,
+    /// including the anchor itself).
+    /// </summary>
+    public IReadOnlyList<(CellAddress Anchor, uint Rows, uint Cols)> GetLiveSpillAnchors()
+    {
+        var result = new List<(CellAddress, uint, uint)>(_spillAnchors.Count);
+        foreach (var ((row, col), extent) in _spillAnchors)
+            result.Add((new CellAddress(Id, row, col), extent.Rows, extent.Cols));
+        return result;
+    }
+
     /// <summary>Remove all spill values written by the given anchor cell's formula.</summary>
     public void ClearSpillRange(CellAddress anchor)
     {
