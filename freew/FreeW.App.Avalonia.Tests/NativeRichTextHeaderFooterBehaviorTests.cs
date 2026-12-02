@@ -70,20 +70,23 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
         }, CancellationToken.None);
 
     public static IEnumerable<object[]> Slots => Enumerable.Range(0, 6).Select(slot => new object[] { slot });
+    public static IEnumerable<object[]> EditableControls => Enumerable.Range(0, 6).SelectMany(slot =>
+        new[] { "unlocked", "sdtLocked" }.Select(mode => new object[] { slot, mode }));
     public static IEnumerable<object[]> ContentLocks => Enumerable.Range(0, 6).SelectMany(slot =>
         new[] { "contentLocked", "sdtContentLocked" }.Select(mode => new object[] { slot, mode }));
 
     [Theory]
-    [MemberData(nameof(Slots))]
-    public Task DefaultNativeCellHitEditUndoRedoAndSaveKeepTheWrapperAndExactSourceAlias(int slotIndex) =>
+    [MemberData(nameof(EditableControls))]
+    public Task DefaultNativeCellHitEditUndoRedoAndSaveKeepTheWrapperAndExactSourceAlias(int slotIndex, string mode) =>
         Session.Dispatch(() =>
         {
-            using var input = Fixture();
+            using var input = LockedFixture(slotIndex, mode);
             var document = DocxFileAdapter.Docx().Load(input);
             var slot = (HeaderFooterSlotKind)slotIndex;
             var story = HeaderFooterDialogPlanner.GetSlot(document.Sections[0].HeadersFooters, slot)!;
             var roots = story.OrderedBlocks!.ToArray();
-            var wrapper = roots[0].BlockContentControl;
+            var wrapper = roots[0].BlockContentControl!;
+            wrapper.LockMode.Should().Be(mode == "sdtLocked" ? ContentControlLockMode.ControlLocked : ContentControlLockMode.Unlocked);
             var cellParagraph = ((Table)roots[1]).Rows[0].Cells[0].Paragraphs[0];
             var view = View(document);
             var item = view.HeaderFooterItemsFull.Where(item => item.Text == $"S{slotIndex}Left").OrderBy(item => item.Y).First();
@@ -119,6 +122,7 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
                 .Equal(typeof(Paragraph), typeof(Table), typeof(Paragraph));
             var reopenedWrapper = reopenedRoots[0].BlockContentControl;
             reopenedWrapper!.Tag.Should().Be($"native-group-{slotIndex}");
+            reopenedWrapper.LockMode.Should().Be(wrapper.LockMode);
             reopenedRoots.Should().OnlyContain(block => ReferenceEquals(block.BlockContentControl, reopenedWrapper));
             var reopenedCell = ((Table)reopenedRoots[1]).Rows[0].Cells[0].Paragraphs[0];
             reopenedCell.PlainText.Should().Be(changed);
@@ -195,6 +199,16 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
             view.InsertText("Y");
             own.Paragraphs[0].PlainText.Should().Be($"YS{slotIndex}Lead");
             owner.Paragraphs[0].PlainText.Should().Be($"S{slotIndex}Lead");
+            using var saved = new MemoryStream();
+            DocxFileAdapter.Docx().Save(document, saved); saved.Position = 0;
+            var reopened = DocxFileAdapter.Docx().Load(saved);
+            var earlier = HeaderFooterDialogPlanner.GetSlot(reopened.Sections[0].HeadersFooters, slot)!;
+            var later = HeaderFooterDialogPlanner.GetSlot(reopened.FinalSectionHeadersFooters, slot)!;
+            earlier.HasOrderedBlocks.Should().BeTrue(); later.HasOrderedBlocks.Should().BeTrue();
+            earlier.Paragraphs[0].PlainText.Should().Be($"S{slotIndex}Lead");
+            later.Paragraphs[0].PlainText.Should().Be($"YS{slotIndex}Lead");
+            earlier.OrderedBlocks![0].BlockContentControl.Should().NotBeSameAs(later.OrderedBlocks![0].BlockContentControl);
+            earlier.EnsureValidStructure(); later.EnsureValidStructure();
             view.Undo(); view.Undo();
             HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, slot).Should().BeNull();
             owner.OrderedBlocks.Should().Equal(roots);
