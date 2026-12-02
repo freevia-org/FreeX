@@ -242,18 +242,21 @@ public sealed class DocumentEmbeddedFontTests
     [Fact]
     public Task RecordedDrawingReplaysAfterReplacementDisposalAndCollection() => Run(() =>
     {
-        var (view, drawing) = RecordDocument();
+        var (view, drawing, oldFamily) = RecordDocument();
         using var owner = view;
         var before = Draw(drawing); // Establish that the independently recorded snapshot is valid.
+        using (var image = SkiaSharp.SKBitmap.Decode(before))
+            image.Pixels.Any(pixel => pixel.Alpha > 0 && pixel.Red < 100 && pixel.Green < 100 && pixel.Blue < 100).Should().BeTrue();
         view.LoadDocument(TextDocument.CreateEmpty());
         view.Dispose();
         Collect();
+        FontManager.Current.TryGetGlyphTypeface(new Typeface(new FontFamily(oldFamily)), out _).Should().BeFalse();
         var after = Draw(drawing);
 
         Hash(after).Should().Be(Hash(before));
         // The native renderer has actually painted the retained glyph runs, not merely inspected tags.
         using var image = SkiaSharp.SKBitmap.Decode(after);
-        image.Pixels.Any(pixel => pixel.Red < 100 && pixel.Green < 100 && pixel.Blue < 100).Should().BeTrue();
+        image.Pixels.Any(pixel => pixel.Alpha > 0 && pixel.Red < 100 && pixel.Green < 100 && pixel.Blue < 100).Should().BeTrue();
     });
 
     [Fact]
@@ -379,7 +382,7 @@ public sealed class DocumentEmbeddedFontTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (DocumentView View, DrawingGroup Drawing) RecordDocument()
+    private static (DocumentView View, DrawingGroup Drawing, string Family) RecordDocument()
     {
         var view = new DocumentView();
         view.LoadDocument(Document());
@@ -389,7 +392,7 @@ public sealed class DocumentEmbeddedFontTests
         // native references; recording the editor's pooled TextLayout is not a valid snapshot.
         var text = view.Build("Retained office e\u0301 AVATAR", Formatting());
         using (var context = group.Open()) context.DrawText(text, new Point(50, 60));
-        return (view, group);
+        return (view, group, Properties(text).Typeface.FontFamily.ToString());
     }
 
     private static byte[] Draw(Drawing drawing)

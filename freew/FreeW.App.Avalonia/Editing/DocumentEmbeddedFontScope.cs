@@ -19,7 +19,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
     private readonly EmbeddedFont[] _sources;
     private readonly Registration _registration;
     private readonly List<string> _diagnostics = [];
-    private bool _disposed;
+    private int _disposed;
 
     internal DocumentEmbeddedFontScope(IReadOnlyList<EmbeddedFont> sources)
     {
@@ -77,6 +77,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         _registration = source._registration;
         _diagnostics = source._diagnostics;
         _registration.AddReference();
+        GC.KeepAlive(source);
     }
 
     internal DocumentEmbeddedFontScope Share() => new(this);
@@ -96,7 +97,9 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         }
         // A fresh object (or a weakly cached one) is essential. The collection's own enumeration
         // objects must never be keys in FamilyLeases, or FontManager would keep its registration alive.
-        return _registration.Family(family.Trim());
+        var result = _registration.Family(family.Trim());
+        GC.KeepAlive(this);
+        return result;
     }
 
     internal string? PdfFamily(string? authored, GlyphTypeface selected)
@@ -112,7 +115,12 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         return _registration.Collection.Open(family[prefix.Length..], face);
     }
 
-    internal IDisposable Retain() => _registration.Retain();
+    internal IDisposable Retain()
+    {
+        var result = _registration.Retain();
+        GC.KeepAlive(this);
+        return result;
+    }
     internal void Diagnostic(string message)
     {
         if (!_diagnostics.Contains(message, StringComparer.Ordinal)) _diagnostics.Add(message);
@@ -126,9 +134,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
 
     private void Release()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _registration?.Release();
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) _registration?.Release();
     }
 
     internal static PdfFontFace Face(bool bold, bool italic) => (bold, italic) switch
@@ -204,7 +210,36 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         ~FamilyRegistrationLease() => _lease.Dispose();
     }
 
-    private sealed record Entry(string Family, PdfFontFace Face, GlyphTypeface Glyph, byte[] Bytes);
+    private sealed record Entry(string Family, PdfFontFace Face, GlyphTypeface Glyph, byte[] Bytes)
+    {
+        private readonly object _shaperLock = new();
+        private ITextShaperTypeface? _shaper;
+        private bool _retired;
+
+        internal GlyphTypeface? ForFormatting()
+        {
+            lock (_shaperLock)
+            {
+                if (_retired) return null;
+                // GlyphTypeface's own lazy setter is not atomic. Capture the single owned shaper
+                // before publishing this face, so concurrent first lookups cannot lose an HB owner.
+                _shaper ??= Glyph.TextShaperTypeface;
+                return Glyph;
+            }
+        }
+
+        internal void RetireShaping()
+        {
+            lock (_shaperLock)
+            {
+                _retired = true;
+                // HarfBuzz's table callback holds a strong GCHandle back to this glyph. Finalizing
+                // Skia alone cannot break that native/managed cycle. No lazy creation on retirement.
+                _shaper?.Dispose();
+                _shaper = null;
+            }
+        }
+    }
 
     private sealed class FontLoader : FontCollectionBase
     {
@@ -244,7 +279,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
             FontStretch stretch, [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
         {
             glyphTypeface = stretch == FontStretch.Normal ? _entries.FirstOrDefault(entry =>
-                SameFamily(entry.Family, familyName) && Style(entry.Face) == style && Weight(entry.Face) == weight)?.Glyph : null;
+                SameFamily(entry.Family, familyName) && Style(entry.Face) == style && Weight(entry.Face) == weight)?.ForFormatting() : null;
             return glyphTypeface is not null;
         }
         public bool TryGetNearestMatch(string familyName, FontStyle style, FontWeight weight,
@@ -264,6 +299,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         {
             // Drop the collection's strong roots. Escaped glyph/platform fonts are borrowed and
             // remain owned by their live formatting/render consumers, not this lookup table.
+            foreach (var entry in _entries) entry.RetireShaping();
             _entries.Clear();
             _families = [];
         }

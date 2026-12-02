@@ -1,5 +1,5 @@
+using System.Text;
 using Avalonia.Media;
-using Avalonia.Media.TextFormatting;
 using Free.Shared.Pdf;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.Model;
@@ -55,16 +55,17 @@ public sealed partial class DocumentView : IDisposable
         var scope = EmbeddedFonts;
         if (scope is null || !scope.ContainsFamily(formatting.FontFamily))
             return formatting.FontFamily;
-        // A family name alone does not identify a font: fallback can select another face. Bind
-        // the embedded source only when the actual shaped glyphs all use this exact loaded face.
-        using var layout = BuildHeaderFooterLiteralLayout(text, formatting);
-        var families = layout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>()
-            .Select(run => scope.PdfFamily(formatting.FontFamily, run.ShapedBuffer.GlyphTypeface)
-                ?? run.ShapedBuffer.GlyphTypeface.FamilyName).ToArray();
-        if (families.Length > 0 && families[0] is { } family && families.All(value => value == family))
-            return family;
-        scope.Diagnostic($"Embedded font '{formatting.FontFamily}' uses glyph fallback for this text; the existing PDF fallback is retained.");
-        return formatting.FontFamily;
+        var embedded = scope.Resolve(formatting.FontFamily,
+            DocumentEmbeddedFontScope.Face(formatting.Bold, formatting.Italic));
+        if (embedded is null) return formatting.FontFamily;
+        var selected = new Typeface(embedded, formatting.Italic ? FontStyle.Italic : FontStyle.Normal,
+            formatting.Bold ? FontWeight.Bold : FontWeight.Normal).GlyphTypeface;
+        // Keep the embedded BASE face around missing glyphs. The shared Skia writer has its own
+        // per-codepoint fallback; declining the whole source would also replace the supported Latin
+        // glyphs and their advances. Already-shaped body spans bind their actual per-run face instead.
+        if (text.EnumerateRunes().Any(rune => !selected.CharacterToGlyphMap.TryGetGlyph(rune.Value, out var glyph) || glyph == 0))
+            scope.Diagnostic($"Embedded font '{formatting.FontFamily}' needs platform glyph fallback; unavailable glyphs may remain missing.");
+        return scope.PdfFamily(formatting.FontFamily, selected) ?? formatting.FontFamily;
     }
 
     internal EmbeddedFontExport AcquireEmbeddedFontExport() => new(EmbeddedFonts);
