@@ -463,6 +463,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         SheetGrid.HeaderContextMenuRequested += OnGridHeaderContextMenuRequested;
         SheetGrid.AutoFilterDropdownRequested += OnAutoFilterDropdownRequested;
         SheetGrid.PivotHeaderDropdownRequested += OnPivotHeaderDropdownRequested;
+        SheetGrid.PivotRowLabelExpandCollapseRequested += OnPivotRowLabelExpandCollapseRequested;
         SheetGrid.OutlineGroupToggleRequested += OnOutlineGroupToggleRequested;
         SheetGrid.OutlineLevelButtonRequested += OnOutlineLevelButtonRequested;
         SheetGrid.PivotChartFieldButtonRequested += OnPivotChartFieldButtonRequested;

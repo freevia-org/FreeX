@@ -1,4 +1,5 @@
 using System.Globalization;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PivotUI;
@@ -28,30 +29,22 @@ public readonly record struct PivotRowLabelAdornment(
     int IndentLevel,
     bool ShowExpandCollapseButton,
     bool IsExpanded,
-    bool ReserveTextPadding = true);
+    bool ReserveTextPadding = true,
+    string? PivotTableName = null,
+    int SourceFieldIndex = -1,
+    int? ItemIndex = null);
 
 // ---------------------------------------------------------------------------
 // Expand/collapse state
 // ---------------------------------------------------------------------------
 
 /// <summary>
-/// Portable, in-memory expand/collapse state for pivot row/column field items -- R92-app-pivot-drilldown-5-1.
-/// Collapse applies at the (pivot table, source field, item value) level, matching Excel/OOXML's own
-/// item "d" (expanded) attribute semantics: collapsing an item value (e.g. "East") hides every
-/// occurrence of that value's descendant rows across the whole field, not just one specific parent
-/// occurrence. A shell host owns one instance per open workbook/session and passes it to
-/// <see cref="PivotGridAdornmentPlanner.BuildRowLabelAdornments"/> so the drawn +/- glyph
-/// (<see cref="PivotRowLabelAdornment.IsExpanded"/>) reflects the user's actual collapse choice
-/// instead of always claiming "expanded".
+/// Legacy session-only expand/collapse state for pivot row items.
 ///
-/// SCOPE (R92-app-pivot-drilldown-5-1 is a partial fix -- see round notes): this helper remains
-/// session-only and is not yet synchronized with <see cref="PivotFieldModel.ItemStates"/>. It is not yet:
-/// <list type="bullet">
-/// <item>wired to a click handler (<c>GridView.Input.cs</c>/<c>GridView.HitTesting.cs</c> have no hit-test
-/// for <see cref="PivotRowLabelAdornment.ShowExpandCollapseButton"/> yet).</item>
-/// </list>
-/// Collapsing an item also does not yet hide its descendant rows at pivot-refresh time
-/// (<c>PivotTableRefreshService</c>); this helper still changes only the glyph/planner state.
+/// Production hosts now use <see cref="PivotFieldModel.ItemStates"/> and
+/// <see cref="FreeX.Core.Commands.SetPivotFieldItemExpandedCommand"/> so the choice participates in
+/// undo/redo and pivot refresh. This helper remains for older callers and as a planner fallback;
+/// it does not persist to a workbook by itself.
 /// </summary>
 public sealed class PivotCollapseState
 {
@@ -264,10 +257,8 @@ public static class PivotGridAdornmentPlanner
     // -----------------------------------------------------------------------
 
     /// <param name="collapseState">
-    /// Optional session collapse state (R92-app-pivot-drilldown-5-1). When supplied, a row-label
-    /// adornment's <see cref="PivotRowLabelAdornment.IsExpanded"/> reflects whether that row's own
-    /// item value is currently collapsed for its field; when omitted (the pre-existing default),
-    /// every adornment reports expanded, matching this method's original always-expanded behavior.
+    /// Optional legacy session collapse state. Persisted <see cref="PivotFieldModel.ItemStates"/>
+    /// take precedence; the session state is consulted only when the persisted item is expanded.
     /// </param>
     public static IReadOnlyList<PivotRowLabelAdornment> BuildRowLabelAdornments(
         Workbook workbook, Sheet sheet, PivotCollapseState? collapseState = null)
@@ -294,7 +285,7 @@ public static class PivotGridAdornmentPlanner
 
         if (pivotTable.ReportLayout != PivotReportLayout.Compact)
         {
-            AddNonCompactAdornments(sheet, pivotTable, visibleRange, collapseState, adornments);
+            AddNonCompactAdornments(workbook, sheet, pivotTable, visibleRange, collapseState, adornments);
             return;
         }
 
@@ -310,24 +301,31 @@ public static class PivotGridAdornmentPlanner
                 continue;
 
             var indentLevel = GetIndentLevel(workbook, sheet, address);
+            var itemTarget = ResolveRowItemTarget(workbook, pivotTable, collapseState, indentLevel, label);
+            var hasVisibleChildren = NextVisibleLabelIndent(workbook, sheet, pivotTable, row, labelCol) > indentLevel;
             var showButton  = pivotTable.ShowExpandCollapseButtons &&
                               indentLevel < pivotTable.RowFields.Count - 1 &&
-                              NextVisibleLabelIndent(workbook, sheet, pivotTable, row, labelCol) > indentLevel;
+                              itemTarget.ItemIndex is not null &&
+                              (hasVisibleChildren || itemTarget.IsCollapsed);
             var reservePad  = pivotTable.ShowExpandCollapseButtons && indentLevel > 0;
 
             if (!showButton && !reservePad)
                 continue;
 
-            var isExpanded = !showButton || !IsItemCollapsed(collapseState, pivotTable, indentLevel, label);
+            var isExpanded = !showButton || !itemTarget.IsCollapsed;
 
             adornments.Add(new PivotRowLabelAdornment(
                 address, indentLevel,
                 ShowExpandCollapseButton: showButton,
-                IsExpanded: isExpanded));
+                IsExpanded: isExpanded,
+                PivotTableName: pivotTable.Name,
+                SourceFieldIndex: itemTarget.SourceFieldIndex,
+                ItemIndex: itemTarget.ItemIndex));
         }
     }
 
     private static void AddNonCompactAdornments(
+        Workbook workbook,
         Sheet sheet,
         PivotTableModel pivotTable,
         GridRange visibleRange,
@@ -354,34 +352,80 @@ public static class PivotGridAdornmentPlanner
             var hasPrevPeer  = HasSamePrefixOnPreviousRow(sheet, pivotTable, visibleRange, row, labelStartCol, level);
             var hasNextPeer  = HasSamePrefixOnNextRow(sheet, pivotTable, visibleRange, row, labelStartCol, level);
             var hasChildRows = HasChildRowsBeforeNextPeer(sheet, pivotTable, visibleRange, row, labelStartCol, level);
+            var itemTarget = ResolveRowItemTarget(workbook, pivotTable, collapseState, level, label);
+            if (!hasPrevPeer && itemTarget.ItemIndex is not null &&
+                (hasNextPeer || hasChildRows || itemTarget.IsCollapsed))
+            {
+                adornments.Add(new PivotRowLabelAdornment(
+                    address, IndentLevel: 0,
+                    ShowExpandCollapseButton: true,
+                    IsExpanded: !itemTarget.IsCollapsed,
+                    PivotTableName: pivotTable.Name,
+                    SourceFieldIndex: itemTarget.SourceFieldIndex,
+                    ItemIndex: itemTarget.ItemIndex));
+                continue;
+            }
+
             if (!hasPrevPeer && !hasNextPeer && !hasChildRows)
                 continue;
 
-            var showButton = !hasPrevPeer && (hasNextPeer || hasChildRows);
-            var isExpanded = !showButton || !IsItemCollapsed(collapseState, pivotTable, level, label);
+            var showButton = false;
+            var isExpanded = true;
 
             adornments.Add(new PivotRowLabelAdornment(
                 address, IndentLevel: 0,
                 ShowExpandCollapseButton: showButton,
-                IsExpanded: isExpanded));
+                IsExpanded: isExpanded,
+                PivotTableName: pivotTable.Name,
+                SourceFieldIndex: itemTarget.SourceFieldIndex,
+                ItemIndex: itemTarget.ItemIndex));
         }
     }
 
     /// <summary>
-    /// True when <paramref name="label"/> (the row-label text at <paramref name="fieldLevel"/>, i.e.
-    /// the field's position within <see cref="PivotTableModel.RowFields"/>) is currently collapsed in
-    /// <paramref name="collapseState"/> for its underlying source field. Returns <see langword="false"/>
-    /// (never collapsed) when no state is supplied or the level does not map to a real row field,
-    /// preserving the always-expanded default.
+    /// Resolves a displayed row label to its source cache item. Expansion is sourced from the persisted
+    /// OOXML item state when present; the session helper remains a fallback for older host callers.
     /// </summary>
-    private static bool IsItemCollapsed(
-        PivotCollapseState? collapseState, PivotTableModel pivotTable, int fieldLevel, string label)
+    private static (int SourceFieldIndex, int? ItemIndex, bool IsCollapsed) ResolveRowItemTarget(
+        Workbook workbook,
+        PivotTableModel pivotTable,
+        PivotCollapseState? collapseState,
+        int fieldLevel,
+        string label)
     {
-        if (collapseState is null || fieldLevel < 0 || fieldLevel >= pivotTable.RowFields.Count)
-            return false;
+        if (fieldLevel < 0 || fieldLevel >= pivotTable.RowFields.Count)
+            return (-1, null, false);
 
         var field = pivotTable.RowFields[fieldLevel];
-        return collapseState.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label);
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache is null || field.SourceFieldIndex < 0 || field.SourceFieldIndex >= cache.Fields.Count)
+            return (field.SourceFieldIndex, null,
+                collapseState?.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label) == true);
+
+        var cacheField = cache.Fields[field.SourceFieldIndex];
+        if (cacheField.SharedItems is not { } sharedItems)
+            return (field.SourceFieldIndex, null,
+                collapseState?.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label) == true);
+
+        var matchingIndices = new List<int>();
+        for (var itemIndex = 0; itemIndex < sharedItems.Count; itemIndex++)
+        {
+            if (PivotTableRefreshService.TryResolveSharedItemDisplayLabel(
+                    workbook, pivotTable, field, itemIndex, out var itemLabel) &&
+                string.Equals(itemLabel, label, StringComparison.CurrentCultureIgnoreCase))
+                matchingIndices.Add(itemIndex);
+        }
+
+        var itemStates = field.ItemStates ?? [];
+        var isCollapsed = matchingIndices.Any(index =>
+            itemStates.FirstOrDefault(state => state.ItemIndex == index)?.Expanded == false);
+        if (!isCollapsed)
+            isCollapsed = collapseState?.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label) == true;
+
+        // A grouped label can map to multiple raw cache values. Until its grouping-item index mapping
+        // is available, expose a command target only when the visible label resolves unambiguously.
+        int? targetItemIndex = matchingIndices.Count == 1 ? matchingIndices[0] : null;
+        return (field.SourceFieldIndex, targetItemIndex, isCollapsed);
     }
 
     // -----------------------------------------------------------------------

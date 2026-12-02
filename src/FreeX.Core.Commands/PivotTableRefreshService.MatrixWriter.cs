@@ -249,6 +249,7 @@ public static partial class PivotTableRefreshService
         rowGroups = ApplyValueFilters(rowGroups, pivotTable, headers, rowFields);
         rowGroups = ApplySorts(rowGroups, pivotTable, headers, rowFields);
         var retainedRows = rowGroups.SelectMany(group => group).ToList();
+        var displayRowGroups = ProjectCollapsedRowGroups(workbook, pivotTable, rowFields, rowGroups);
         var rowsByColumnKey = BuildColumnRowsByKey(retainedRows, columnFields);
         var columnKeys = BuildColumnKeys(workbook, pivotTable, retainedRows, columnFields, rowsByColumnKey);
         columnKeys = ApplyLabelFilters(columnKeys, pivotTable, columnFields);
@@ -375,9 +376,12 @@ public static partial class PivotTableRefreshService
         for (var level = 0; level < subtotalLevelCount; level++)
             subtotalRowSets[level] = [];
 
-        foreach (var rowGroup in rowGroups)
+        foreach (var rowGroup in displayRowGroups)
         {
             var rowGroupRows = rowGroup.ToList();
+            var collapsedDepth = rowGroup is PivotRowGroup collapsedGroup
+                ? collapsedGroup.CollapsedAtDepth
+                : null;
             if (writeSubtotals)
             {
                 if (writeBottomSubtotals)
@@ -403,23 +407,26 @@ public static partial class PivotTableRefreshService
                             if (currentSubtotalKeys[level] is not null)
                             {
                                 var subtotalParentRows = ComputeParentPrefixRows(currentSubtotalKeys[level]!, rowPrefixRowsByLevel, retainedRows);
-                                WriteMatrixSubtotalRow(
-                                    workbook,
-                                    sheet,
-                                    pivotTable,
-                                    headers,
-                                    start,
-                                    valueStartCol,
-                                    columnSlots,
-                                    columnFields,
-                                    visibleRows,
-                                    visibleRowsByColumnKey,
-                                    colPrefixRowsByLevelAll,
-                                    currentSubtotalKeys[level]!,
-                                    subtotalRowSets[level],
-                                    subtotalParentRows,
-                                    outputRow);
-                                outputRow++;
+                                if (!IsCollapsedRowSubtotalKey(currentSubtotalKeys[level]!, displayRowGroups))
+                                {
+                                    WriteMatrixSubtotalRow(
+                                        workbook,
+                                        sheet,
+                                        pivotTable,
+                                        headers,
+                                        start,
+                                        valueStartCol,
+                                        columnSlots,
+                                        columnFields,
+                                        visibleRows,
+                                        visibleRowsByColumnKey,
+                                        colPrefixRowsByLevelAll,
+                                        currentSubtotalKeys[level]!,
+                                        subtotalRowSets[level],
+                                        subtotalParentRows,
+                                        outputRow);
+                                    outputRow++;
+                                }
                             }
                         }
                         // Blank line after the outermost (level 0) subtotal group flush
@@ -450,7 +457,8 @@ public static partial class PivotTableRefreshService
                         if (currentSubtotalKeys[level] is null || !currentSubtotalKeys[level]!.Equals(newKey))
                         {
                             currentSubtotalKeys[level] = newKey;
-                            if (topSubtotalRowsByLevel[level].TryGetValue(newKey, out var rowsForSubtotal))
+                            if (!IsCollapsedRowSubtotalKey(newKey, displayRowGroups) &&
+                                topSubtotalRowsByLevel[level].TryGetValue(newKey, out var rowsForSubtotal))
                             {
                                 var subtotalParentRows = ComputeParentPrefixRows(newKey, rowPrefixRowsByLevel, retainedRows);
                                 WriteMatrixSubtotalRow(
@@ -478,7 +486,11 @@ public static partial class PivotTableRefreshService
 
             if (pivotTable.ReportLayout == PivotReportLayout.Compact && rowFields.Count > 1)
             {
-                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col), new TextValue(string.Join(" ", rowGroup.Key.Values)));
+                var visibleFieldCount = rowGroup is PivotRowGroup compactGroup
+                    ? compactGroup.VisibleFieldCount
+                    : rowGroup.Key.Values.Count;
+                SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col),
+                    new TextValue(string.Join(" ", rowGroup.Key.Values.Take(visibleFieldCount))));
             }
             else if (pivotTable.ReportLayout == PivotReportLayout.Outline && rowFields.Count > 1)
             {
@@ -487,6 +499,33 @@ public static partial class PivotTableRefreshService
                 // unlike Tabular form, where every row field's value sits on the same row as
                 // the data. Emit a header row for each level (outermost first) whose value
                 // changed since the previous row group, then the leaf level on the data row.
+                if (collapsedDepth is { } collapsedLevel)
+                {
+                    var firstChangedLevel = 0;
+                    if (previousRowKey is not null)
+                    {
+                        firstChangedLevel = collapsedLevel;
+                        for (var level = 0; level < collapsedLevel; level++)
+                        {
+                            if (previousRowKey.Values.Count <= level ||
+                                !string.Equals(rowGroup.Key.Values[level], previousRowKey.Values[level], StringComparison.CurrentCultureIgnoreCase))
+                            {
+                                firstChangedLevel = level;
+                                break;
+                            }
+                        }
+                    }
+                    for (var level = firstChangedLevel; level < collapsedLevel; level++)
+                    {
+                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)level),
+                            new TextValue(rowGroup.Key.Values[level]));
+                        outputRow++;
+                    }
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)collapsedLevel),
+                        new TextValue(rowGroup.Key.Values[collapsedLevel]));
+                }
+                else
+                {
                 var leafIndex = rowGroup.Key.Values.Count - 1;
                 var firstChangedLevel = 0;
                 if (previousRowKey is not null)
@@ -508,10 +547,14 @@ public static partial class PivotTableRefreshService
                     outputRow++;
                 }
                 SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)leafIndex), new TextValue(rowGroup.Key.Values[leafIndex]));
+                }
             }
             else
             {
-                for (var index = 0; index < rowGroup.Key.Values.Count; index++)
+                var visibleFieldCount = rowGroup is PivotRowGroup tabularGroup
+                    ? tabularGroup.VisibleFieldCount
+                    : rowGroup.Key.Values.Count;
+                for (var index = 0; index < visibleFieldCount; index++)
                 {
                     var suppressRepeat = ShouldSuppressRepeatedRowLabel(pivotTable, rowGroup.Key, previousRowKey, index);
                     if (!suppressRepeat)
@@ -524,7 +567,10 @@ public static partial class PivotTableRefreshService
 
             // Parent row rows: rows matching parent row prefix, unrestricted by column (will be
             // further restricted to each column key inside the loop below).
-            var parentRowPrefixRows = ComputeParentPrefixRows(rowGroup.Key, rowPrefixRowsByLevel, retainedRows);
+            var rowGroupPrefix = collapsedDepth is { } summaryDepth
+                ? new PivotKey(rowGroup.Key.Values.Take(summaryDepth + 1).ToArray())
+                : rowGroup.Key;
+            var parentRowPrefixRows = ComputeParentPrefixRows(rowGroupPrefix, rowPrefixRowsByLevel, retainedRows);
             var parentRowPrefixRowsByColumnKey = BuildColumnRowsByKey(parentRowPrefixRows, columnFields);
 
             // Site 2: data row value loop — route through slot list.
@@ -615,7 +661,7 @@ public static partial class PivotTableRefreshService
             outputRow++;
             if (pivotTable.BlankLineAfterItems &&
                 !writeBottomSubtotals &&
-                (rowFields.Count == 1 || IsEndOfOuterItem(rowGroups, rowGroup, rowFields.Count)))
+                (rowFields.Count == 1 || IsEndOfOuterItem(displayRowGroups, rowGroup, rowFields.Count)))
             {
                 outputRow++;
             }
@@ -626,7 +672,8 @@ public static partial class PivotTableRefreshService
         {
             for (var level = subtotalLevelCount - 1; level >= 0; level--)
             {
-                if (currentSubtotalKeys[level] is not null)
+                if (currentSubtotalKeys[level] is not null &&
+                    !IsCollapsedRowSubtotalKey(currentSubtotalKeys[level]!, displayRowGroups))
                 {
                     var subtotalParentRows = ComputeParentPrefixRows(currentSubtotalKeys[level]!, rowPrefixRowsByLevel, retainedRows);
                     WriteMatrixSubtotalRow(

@@ -31,6 +31,7 @@ public static partial class PivotTableRefreshService
         groups = ApplyValueFilters(groups, pivotTable, headers, rowFields);
         groups = ApplySorts(groups, pivotTable, headers, rowFields);
         var retainedRows = groups.SelectMany(group => group).ToList();
+        var displayGroups = ProjectCollapsedRowGroups(workbook, pivotTable, rowFields, groups);
         var rowCalculatedItems = CalculatedItemsForFields(pivotTable, rowFields);
 
         // subtotalLevelCount = rowFields.Count - 1; level 0 = outermost (R0), level N-2 = innermost subtotaled (second-to-last field)
@@ -144,7 +145,7 @@ public static partial class PivotTableRefreshService
         // so we only emit a header row when that level's value changes.
         var compactLastKey = (PivotKey?)null;
 
-        foreach (var group in groups)
+        foreach (var group in displayGroups)
         {
             var groupRows = group.ToList();
             if (pivotTable.ShowSubtotals && rowFields.Count > 1)
@@ -173,10 +174,13 @@ public static partial class PivotTableRefreshService
                             {
                                 var subtotalParentRows = ComputeParentPrefixRows(currentSubtotalKeys[level]!, prefixRowsByLevel, retainedRows);
                                 subtotalCalculatedItemTotals[level].TryGetValue(currentSubtotalKeys[level]!, out var calculatedItemAddend);
-                                WriteSubtotalRow(workbook, sheet, pivotTable, headers, start, rowFieldOutputColumns, currentSubtotalKeys[level]!, subtotalRowSets[level], retainedRows, subtotalParentRows, outputRow, calculatedItemAddend);
-                                if (compactRowIndentLevels is not null)
-                                    compactRowIndentLevels[outputRow] = level * indentStep;
-                                outputRow++;
+                                if (!IsCollapsedRowSubtotalKey(currentSubtotalKeys[level]!, displayGroups))
+                                {
+                                    WriteSubtotalRow(workbook, sheet, pivotTable, headers, start, rowFieldOutputColumns, currentSubtotalKeys[level]!, subtotalRowSets[level], retainedRows, subtotalParentRows, outputRow, calculatedItemAddend);
+                                    if (compactRowIndentLevels is not null)
+                                        compactRowIndentLevels[outputRow] = level * indentStep;
+                                    outputRow++;
+                                }
                             }
                         }
                         // Reset accumulators for all broken levels
@@ -199,7 +203,62 @@ public static partial class PivotTableRefreshService
             }
 
             var isOutlineMultiRow = pivotTable.ReportLayout == PivotReportLayout.Outline && rowFields.Count > 1;
-            if (isCompactMultiRow || isOutlineMultiRow)
+            if (group is PivotRowGroup { CollapsedAtDepth: { } collapsedDepth })
+            {
+                if (isCompactMultiRow || isOutlineMultiRow)
+                {
+                    var firstChanged = 0;
+                    if (compactLastKey is not null)
+                    {
+                        firstChanged = collapsedDepth;
+                        for (var level = 0; level < collapsedDepth; level++)
+                        {
+                            if (compactLastKey.Values.Count <= level ||
+                                !string.Equals(group.Key.Values[level], compactLastKey.Values[level], StringComparison.CurrentCultureIgnoreCase))
+                            {
+                                firstChanged = level;
+                                break;
+                            }
+                        }
+                    }
+
+                    var headerSubtotals = pivotTable.ShowSubtotals && EffectiveSubtotalPlacement(pivotTable) == PivotSubtotalPlacement.Top;
+                    for (var level = firstChanged; level < collapsedDepth; level++)
+                    {
+                        var parentLabelColumn = isCompactMultiRow ? start.Col : start.Col + (uint)level;
+                        SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, parentLabelColumn), new TextValue(group.Key.Values[level]));
+                        if (headerSubtotals && topSubtotalRowsByLevel[level].TryGetValue(
+                                new PivotKey(group.Key.Values.Take(level + 1).ToArray()), out var headerRows))
+                        {
+                            var headerKey = new PivotKey(group.Key.Values.Take(level + 1).ToArray());
+                            subtotalCalculatedItemTotals[level].TryGetValue(headerKey, out var headerAddend);
+                            WriteSubtotalValues(
+                                workbook, sheet, pivotTable, headers, start, rowFieldOutputColumns, headerRows, retainedRows,
+                                ComputeParentPrefixRows(headerKey, prefixRowsByLevel, retainedRows), outputRow, headerAddend);
+                        }
+                        if (compactRowIndentLevels is not null)
+                            compactRowIndentLevels[outputRow] = level * indentStep;
+                        outputRow++;
+                    }
+                }
+                else
+                {
+                    for (var level = 0; level <= collapsedDepth; level++)
+                    {
+                        if (!ShouldSuppressRepeatedRowLabel(pivotTable, group.Key, previousRowKey, level))
+                            SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, start.Col + (uint)level),
+                                new TextValue(group.Key.Values[level]));
+                    }
+                }
+
+                var labelColumn = isCompactMultiRow ? start.Col : start.Col + (uint)collapsedDepth;
+                if (isCompactMultiRow || isOutlineMultiRow)
+                    SetPivotCell(sheet, new CellAddress(sheet.Id, outputRow, labelColumn), new TextValue(group.Key.Values[collapsedDepth]));
+                if (compactRowIndentLevels is not null)
+                    compactRowIndentLevels[outputRow] = collapsedDepth * indentStep;
+                compactLastKey = group.Key;
+            }
+            else if (isCompactMultiRow || isOutlineMultiRow)
             {
                 // Excel compact/outline layout: emit a separate header row for each non-leaf level
                 // that changed relative to the previous group key. With subtotals at the top the
@@ -259,7 +318,14 @@ public static partial class PivotTableRefreshService
             }
             // Compute parent-row denominator rows: rows matching the parent prefix (key minus last value).
             // If this is the outermost row key (length 1), the parent is the grand total (retainedRows).
-            var parentRowRows = ComputeParentPrefixRows(group.Key, prefixRowsByLevel, retainedRows);
+            var groupPrefix = group is PivotRowGroup { CollapsedAtDepth: { } depth }
+                ? new PivotKey(group.Key.Values.Take(depth + 1).ToArray())
+                : group.Key;
+            var parentRowRows = ComputeParentPrefixRows(groupPrefix, prefixRowsByLevel, retainedRows);
+            double[]? collapsedCalculatedItemAddend = null;
+            if (group is PivotRowGroup { CollapsedAtDepth: { } collapsedLevel } &&
+                subtotalCalculatedItemTotals[collapsedLevel].TryGetValue(groupPrefix, out var collapsedAddend))
+                collapsedCalculatedItemAddend = collapsedAddend;
 
             for (var index = 0; index < pivotTable.DataFields.Count; index++)
                 SetPivotValueCell(
@@ -272,7 +338,7 @@ public static partial class PivotTableRefreshService
                             ParentRowRows: parentRowRows),
                         pivotTable.DataFields[index],
                     pivotTable,
-                    headers),
+                    headers) + (collapsedCalculatedItemAddend is null ? 0 : collapsedCalculatedItemAddend[index]),
                     pivotTable.DataFields[index],
                     pivotTable,
                     isEmptyIntersection: groupRows.Count == 0);
@@ -281,7 +347,9 @@ public static partial class PivotTableRefreshService
 
             foreach (var (calculatedItem, fieldPosition) in rowCalculatedItems)
             {
-                if (!IsEndOfCalculatedItemParent(groups, group, fieldPosition))
+                if (group is PivotRowGroup { CollapsedAtDepth: { } collapsedAtDepth } && fieldPosition > collapsedAtDepth)
+                    continue;
+                if (!IsEndOfCalculatedItemParent(displayGroups, group, fieldPosition))
                     continue;
 
                 var parentPrefix = group.Key.Values.Take(fieldPosition).ToArray();
@@ -306,7 +374,7 @@ public static partial class PivotTableRefreshService
 
             if (pivotTable.BlankLineAfterItems &&
                 rowFields.Count > 1 &&
-                IsEndOfOuterItem(groups, group, rowFields.Count))
+                IsEndOfOuterItem(displayGroups, group, rowFields.Count))
             {
                 outputRow++;
             }
@@ -322,10 +390,13 @@ public static partial class PivotTableRefreshService
                 {
                     var subtotalParentRows = ComputeParentPrefixRows(currentSubtotalKeys[level]!, prefixRowsByLevel, retainedRows);
                     subtotalCalculatedItemTotals[level].TryGetValue(currentSubtotalKeys[level]!, out var calculatedItemAddend);
-                    WriteSubtotalRow(workbook, sheet, pivotTable, headers, start, rowFieldOutputColumns, currentSubtotalKeys[level]!, subtotalRowSets[level], retainedRows, subtotalParentRows, outputRow, calculatedItemAddend);
-                    if (compactRowIndentLevels is not null)
-                        compactRowIndentLevels[outputRow] = level * indentStep;
-                    outputRow++;
+                    if (!IsCollapsedRowSubtotalKey(currentSubtotalKeys[level]!, displayGroups))
+                    {
+                        WriteSubtotalRow(workbook, sheet, pivotTable, headers, start, rowFieldOutputColumns, currentSubtotalKeys[level]!, subtotalRowSets[level], retainedRows, subtotalParentRows, outputRow, calculatedItemAddend);
+                        if (compactRowIndentLevels is not null)
+                            compactRowIndentLevels[outputRow] = level * indentStep;
+                        outputRow++;
+                    }
                 }
             }
         }

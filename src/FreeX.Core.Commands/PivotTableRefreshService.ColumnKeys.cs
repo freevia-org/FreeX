@@ -211,6 +211,111 @@ public static partial class PivotTableRefreshService
         return groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
     }
 
+    /// <summary>
+    /// Projects collapsed row items into one display group while keeping their source rows intact.
+    /// Filtering, sorting, subtotals and grand totals continue to use the logical groups; only the
+    /// row emitters consume this projection. An absent <c>d</c> flag means expanded, and
+    /// <c>HideDetails</c> is intentionally independent.
+    /// </summary>
+    private static List<IGrouping<PivotKey, IReadOnlyList<ScalarValue>>> ProjectCollapsedRowGroups(
+        Workbook workbook,
+        PivotTableModel pivotTable,
+        IReadOnlyList<PivotFieldModel> rowFields,
+        IReadOnlyList<IGrouping<PivotKey, IReadOnlyList<ScalarValue>>> groups)
+    {
+        if (rowFields.Count < 2)
+            return groups.ToList();
+
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache is null)
+            return groups.ToList();
+
+        var collapsedItems = new List<(int Level, string Label)>();
+        for (var level = 0; level < rowFields.Count - 1; level++)
+        {
+            var field = rowFields[level];
+            if (field.ItemStates is not { Count: > 0 } itemStates ||
+                field.SourceFieldIndex < 0 || field.SourceFieldIndex >= cache.Fields.Count)
+                continue;
+
+            var cacheField = cache.Fields[field.SourceFieldIndex];
+            if (cacheField.SharedItems is not { } sharedItems)
+                continue;
+
+            var kinds = cacheField.SharedItemKinds;
+            foreach (var state in itemStates)
+            {
+                if (state.Expanded != false || state.ItemIndex < 0 || state.ItemIndex >= sharedItems.Count)
+                    continue;
+
+                var kind = kinds is not null && state.ItemIndex < kinds.Count ? kinds[state.ItemIndex] : (char?)null;
+                var value = ParseSharedItemScalarValue(sharedItems[state.ItemIndex], kind, cacheField);
+                var label = GroupKeyText(value, field);
+                if (!collapsedItems.Any(item => item.Level == level &&
+                    string.Equals(item.Label, label, StringComparison.CurrentCultureIgnoreCase)))
+                    collapsedItems.Add((level, label));
+            }
+        }
+
+        if (collapsedItems.Count == 0)
+            return groups.ToList();
+
+        var projected = new List<PivotRowGroup>();
+        var collapsedByPrefix = new Dictionary<(int Level, PivotKey Prefix), PivotRowGroup>();
+        foreach (var group in groups)
+        {
+            var collapse = collapsedItems
+                .Where(item => item.Level < group.Key.Values.Count &&
+                    string.Equals(group.Key.Values[item.Level], item.Label, StringComparison.CurrentCultureIgnoreCase))
+                .OrderBy(item => item.Level)
+                .Select(item => ((int Level, string Label)?)item)
+                .FirstOrDefault();
+            if (collapse is null)
+            {
+                projected.Add(new PivotRowGroup(group.Key, group.ToList()));
+                continue;
+            }
+
+            var collapseDepth = collapse.Value.Level;
+            var prefixValues = group.Key.Values.Take(collapseDepth + 1).ToList();
+            var prefix = new PivotKey(prefixValues);
+            var projectedKeyValues = prefixValues
+                .Concat(Enumerable.Repeat(string.Empty, rowFields.Count - prefixValues.Count))
+                .ToArray();
+            var projectedKey = new PivotKey(projectedKeyValues);
+            var bucketKey = (collapseDepth, prefix);
+            if (collapsedByPrefix.TryGetValue(bucketKey, out var existing))
+            {
+                existing.AddRows(group);
+                continue;
+            }
+
+            var summary = new PivotRowGroup(projectedKey, group.ToList(), collapseDepth);
+            collapsedByPrefix.Add(bucketKey, summary);
+            projected.Add(summary);
+        }
+
+        return projected.Cast<IGrouping<PivotKey, IReadOnlyList<ScalarValue>>>().ToList();
+    }
+
+    private static bool IsCollapsedRowSubtotalKey(
+        PivotKey key,
+        IReadOnlyList<IGrouping<PivotKey, IReadOnlyList<ScalarValue>>> displayGroups)
+    {
+        foreach (var group in displayGroups.OfType<PivotRowGroup>())
+        {
+            if (group.CollapsedAtDepth is not { } depth || key.Values.Count < depth + 1)
+                continue;
+
+            if (key.Values.Take(depth + 1).SequenceEqual(
+                    group.Key.Values.Take(depth + 1),
+                    StringComparer.CurrentCultureIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
     private static IReadOnlyList<string> GetFieldItemsWithNoData(
         Workbook workbook,
         PivotTableModel pivotTable,
@@ -256,6 +361,30 @@ public static partial class PivotTableRefreshService
         }
 
         return items;
+    }
+
+    /// <summary>Resolves an OOXML cache item index to the same visible label used by row grouping.</summary>
+    public static bool TryResolveSharedItemDisplayLabel(
+        Workbook workbook,
+        PivotTableModel pivotTable,
+        PivotFieldModel field,
+        int itemIndex,
+        out string label)
+    {
+        label = string.Empty;
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache is null || field.SourceFieldIndex < 0 || field.SourceFieldIndex >= cache.Fields.Count)
+            return false;
+
+        var cacheField = cache.Fields[field.SourceFieldIndex];
+        if (cacheField.SharedItems is not { } sharedItems || itemIndex < 0 || itemIndex >= sharedItems.Count)
+            return false;
+
+        var kinds = cacheField.SharedItemKinds;
+        var kind = kinds is not null && itemIndex < kinds.Count ? kinds[itemIndex] : (char?)null;
+        var value = ParseSharedItemScalarValue(sharedItems[itemIndex], kind, cacheField);
+        label = GroupKeyText(value, field);
+        return true;
     }
 
     /// <summary>
@@ -341,10 +470,17 @@ public static partial class PivotTableRefreshService
         }
     }
 
-    private sealed class PivotRowGroup(PivotKey key, IReadOnlyList<IReadOnlyList<ScalarValue>> rows)
+    private sealed class PivotRowGroup(
+        PivotKey key,
+        List<IReadOnlyList<ScalarValue>> rows,
+        int? collapsedAtDepth = null)
         : IGrouping<PivotKey, IReadOnlyList<ScalarValue>>
     {
         public PivotKey Key { get; } = key;
+        public int? CollapsedAtDepth { get; } = collapsedAtDepth;
+        public int VisibleFieldCount => CollapsedAtDepth is { } depth ? depth + 1 : Key.Values.Count;
+
+        public void AddRows(IEnumerable<IReadOnlyList<ScalarValue>> additionalRows) => rows.AddRange(additionalRows);
 
         public IEnumerator<IReadOnlyList<ScalarValue>> GetEnumerator() => rows.GetEnumerator();
 

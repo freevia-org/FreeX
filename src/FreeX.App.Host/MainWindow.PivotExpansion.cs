@@ -1,0 +1,31 @@
+using System.Linq;
+using FreeX.App.Presentation.PivotUI;
+using FreeX.Core.Commands;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Host;
+
+public partial class MainWindow
+{
+    private void OnPivotRowLabelExpandCollapseRequested(CellAddress address, bool expanded)
+    {
+        var sheet = _workbook.GetSheet(address.Sheet);
+        if (sheet is null)
+            return;
+
+        var target = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(_workbook, sheet)
+            .FirstOrDefault(item => item.Cell == address && item.ShowExpandCollapseButton);
+        if (string.IsNullOrEmpty(target.PivotTableName) || target.ItemIndex is not { } itemIndex || target.SourceFieldIndex < 0)
+            return;
+
+        TryExecuteCommand(
+            new SetPivotFieldItemExpandedCommand(
+                sheet.Id,
+                target.PivotTableName,
+                target.SourceFieldIndex,
+                itemIndex,
+                expanded),
+            expanded ? "Expand PivotTable Item" : "Collapse PivotTable Item");
+    }
+}

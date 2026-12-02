@@ -29,6 +29,9 @@ public sealed partial class MainWindow
     internal const double PivotExpandCollapseButtonSize = 8;
     internal const double PivotExpandCollapseButtonReserve = PivotExpandCollapseButtonSize + 6;
 
+    /// <summary>Raised when the user activates a visible pivot row +/- glyph.</summary>
+    internal event EventHandler<PivotRowLabelExpansionRequestedEventArgs>? PivotRowLabelExpansionRequested;
+
     /// <summary>
     /// Rebuilds <see cref="_pivotHeaderDropdownTargets"/> and <see cref="_pivotRowLabelAdornments"/>
     /// for the current sheet. Called once at the start of <see cref="BuildSheetGrid"/> so every cell
@@ -140,6 +143,89 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// Adds the interactive +/- hit target for a row-label adornment. The request is routed out as
+    /// a typed event so the workbook command layer remains the sole owner of persisted state.
+    /// </summary>
+    private Border DecoratePivotRowLabelCell(Border cellBorder, CellAddress address, double zoomFactor)
+    {
+        var adornment = _pivotRowLabelAdornments.FirstOrDefault(candidate =>
+            candidate.Cell.Row == address.Row && candidate.Cell.Col == address.Col);
+        if (!adornment.ShowExpandCollapseButton)
+            return cellBorder;
+
+        var pointSize = PivotExpandCollapseButtonSize * zoomFactor;
+        var glyphBrush = PivotDropdownGlyphBrush;
+        var horizontal = new AvaloniaPath
+        {
+            Data = Geometry.Parse(FormattableString.Invariant(
+                $"M{2 * zoomFactor},{4 * zoomFactor} L{6 * zoomFactor},{4 * zoomFactor}")),
+            Stroke = glyphBrush,
+            StrokeThickness = Math.Max(0.75, zoomFactor),
+            Stretch = Stretch.None,
+        };
+        var glyphGrid = new AvaloniaGrid();
+        glyphGrid.Children.Add(horizontal);
+        if (adornment.IsExpanded)
+        {
+            glyphGrid.Children.Add(new AvaloniaPath
+            {
+                Data = Geometry.Parse(FormattableString.Invariant(
+                    $"M{4 * zoomFactor},{2 * zoomFactor} L{4 * zoomFactor},{6 * zoomFactor}")),
+                Stroke = glyphBrush,
+                StrokeThickness = Math.Max(0.75, zoomFactor),
+                Stretch = Stretch.None,
+            });
+        }
+
+        var glyphBox = new Border
+        {
+            Width = pointSize,
+            Height = pointSize,
+            BorderBrush = PivotDropdownButtonBorder,
+            BorderThickness = new Thickness(Math.Max(0.75, zoomFactor)),
+            Background = Brushes.White,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
+            VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            Child = glyphGrid,
+        };
+        var hitTarget = new Border
+        {
+            Width = PivotExpandCollapseButtonReserve * zoomFactor,
+            MinWidth = PivotExpandCollapseButtonReserve * zoomFactor,
+            Background = Brushes.Transparent,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            VerticalAlignment = AvaloniaVerticalAlignment.Stretch,
+            Child = glyphBox,
+            Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+            Focusable = true,
+        };
+
+        AutomationProperties.SetAutomationId(hitTarget, $"PivotExpandCollapse_{address.Row}_{address.Col}");
+        AutomationProperties.SetName(
+            hitTarget,
+            adornment.IsExpanded ? "Collapse pivot item" : "Expand pivot item");
+        hitTarget.PointerPressed += (_, args) =>
+        {
+            if (!args.GetCurrentPoint(hitTarget).Properties.IsLeftButtonPressed)
+                return;
+
+            PivotRowLabelExpansionRequested?.Invoke(
+                this,
+                new PivotRowLabelExpansionRequestedEventArgs(address, expanded: !adornment.IsExpanded));
+            args.Handled = true;
+        };
+
+        var content = cellBorder.Child;
+        cellBorder.Child = null;
+        var grid = new AvaloniaGrid { ClipToBounds = true };
+        if (content is Control existing)
+            grid.Children.Add(existing);
+        grid.Children.Add(hitTarget);
+        cellBorder.Child = grid;
+        return cellBorder;
+    }
+
+    /// <summary>
     /// Opens the pivot field header dropdown menu when the inline dropdown button is clicked.
     /// Reuses <see cref="ShowPivotHeaderDropdownFromTarget"/> which renders the same context menu
     /// as the pivot pane's header area dropdowns.
@@ -162,4 +248,10 @@ public sealed partial class MainWindow
 
         ShowPivotHeaderDropdownFromTarget(pivot, target, anchor);
     }
+}
+
+internal sealed class PivotRowLabelExpansionRequestedEventArgs(CellAddress cell, bool expanded) : EventArgs
+{
+    public CellAddress Cell { get; } = cell;
+    public bool Expanded { get; } = expanded;
 }

@@ -1075,6 +1075,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
         _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
         _session.WorkbookChanged += Session_WorkbookChanged;
+        PivotRowLabelExpansionRequested += OnPivotRowLabelExpansionRequested;
 
         PrepareOptionalStartupState(startupArguments);
 
@@ -9712,7 +9713,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 zoomFactor,
                 cellHeight);
         }
-        return DecoratePivotHeaderCell(DecorateAutoFilterHeaderCell(border, address, zoomFactor), address, zoomFactor);
+        return DecoratePivotHeaderCell(
+            DecorateAutoFilterHeaderCell(
+                DecoratePivotRowLabelCell(border, address, zoomFactor), address, zoomFactor),
+            address,
+            zoomFactor);
     }
 
     private bool IsCellDoubleClick(CellAddress address, int frameworkClickCount)
