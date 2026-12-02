@@ -114,12 +114,13 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
             var reopened = DocxFileAdapter.Docx().Load(saved);
             var reopenedStory = HeaderFooterDialogPlanner.GetSlot(reopened.Sections[0].HeadersFooters, slot)!;
             reopenedStory.HasOrderedBlocks.Should().BeTrue();
-            reopenedStory.OrderedBlocks!.Select(block => block.GetType()).Should()
+            var reopenedRoots = reopenedStory.OrderedBlocks!;
+            reopenedRoots.Select(block => block.GetType()).Should()
                 .Equal(typeof(Paragraph), typeof(Table), typeof(Paragraph));
-            var reopenedWrapper = reopenedStory.OrderedBlocks![0].BlockContentControl;
+            var reopenedWrapper = reopenedRoots[0].BlockContentControl;
             reopenedWrapper!.Tag.Should().Be($"native-group-{slotIndex}");
-            reopenedStory.OrderedBlocks.Should().OnlyContain(block => ReferenceEquals(block.BlockContentControl, reopenedWrapper));
-            var reopenedCell = ((Table)reopenedStory.OrderedBlocks[1]).Rows[0].Cells[0].Paragraphs[0];
+            reopenedRoots.Should().OnlyContain(block => ReferenceEquals(block.BlockContentControl, reopenedWrapper));
+            var reopenedCell = ((Table)reopenedRoots[1]).Rows[0].Cells[0].Paragraphs[0];
             reopenedCell.PlainText.Should().Be(changed);
             reopenedCell.Runs[0].Text = "independent";
             cellParagraph.PlainText.Should().Be(changed);
