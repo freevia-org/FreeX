@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Free.Shared.Pdf;
+using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.IO;
@@ -50,7 +51,7 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
             var content = view.BuildPdfContent();
             foreach (var label in new[] { "S0Lead", "S0Left", "S0Right", "S0Tail" })
             {
-                var glyph = painted.Should().ContainSingle(run => run.Text == label && OnPage(run.Origin.Y)).Which;
+                var glyph = painted.Where(run => run.Text == label && OnPage(run.Origin.Y)).Should().ContainSingle().Which;
                 var text = FlattenPdf(content.Pages[page].Ops).OfType<PdfText>()
                     .Should().ContainSingle(op => op.Text == label).Which;
                 text.X.Should().BeApproximately((glyph.Origin.X - origin.X) / DipPerPoint, 0.01);
