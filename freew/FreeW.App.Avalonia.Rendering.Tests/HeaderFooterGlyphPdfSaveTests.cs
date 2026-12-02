@@ -14,6 +14,7 @@ using FreeW.Core.Model;
 using SkiaSharp;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
