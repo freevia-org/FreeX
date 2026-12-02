@@ -3,6 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Test-only disposal decorators use the exact pinned framework's implementation interfaces. -->
+    <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FreeW.App.Avalonia/FreeW.App.Avalonia.csproj"
