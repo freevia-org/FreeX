@@ -201,7 +201,7 @@ public sealed partial class DocumentView
         // first Apply. Resolve that ordinal now; never send an earlier visual/flat index after reorder.
         var resolved = ResolveOrderedHfTarget(address);
         HeaderFooter.ValidateOrderedDocumentOwnership(_doc);
-        return new EditHeaderFooterParagraphCommand(resolved.SectionIndex, resolved.UseFinalSectionStore,
+        return new FreeW.Core.Model.EditHeaderFooterParagraphCommand(resolved.SectionIndex, resolved.UseFinalSectionStore,
             HeaderFooterDialogPlanner.CommandSlotIndexFor(resolved.Slot), resolved.ParaIdx, paragraph =>
             {
                 if (!ReferenceEquals(paragraph, source))
