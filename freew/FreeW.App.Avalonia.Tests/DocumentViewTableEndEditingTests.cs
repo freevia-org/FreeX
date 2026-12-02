@@ -30,7 +30,8 @@ public sealed class DocumentViewTableEndEditingTests
         {
             cellAfterRight.Should().BeNull("Right after the last cell text must reach the following body paragraph");
             lastCell.PlainText.Should().Be("cell", "continued body typing must not append inside the last cell");
-            (host.Document.Blocks.LastOrDefault() as Paragraph)?.PlainText.Should().Be("after");
+            var tailText = (host.Document.Blocks.LastOrDefault() as Paragraph)?.PlainText;
+            tailText.Should().Be("after");
         }
         var tail = Assert.IsType<Paragraph>(host.Document.Blocks[^1]);
         host.AssertPrefix();
