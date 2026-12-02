@@ -426,6 +426,66 @@ public sealed class HeaderFooterGlyphPdfSaveTests
         }
     }
 
+    [Fact]
+    public Task WrappedHeaderTableKeepsAuthoredBoldClusterGlyphsAcrossStrutMeasurement() => Session.Dispatch(() =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Blocks.Add(new Paragraph());
+        var format = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" };
+        var bold = format with { Bold = true, FontSizePt = 18 };
+        var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = 100;
+        table.DefaultCellMargins = new(3, 5, 3, 5);
+        var paragraph = table.Rows[0].Cells[0].Paragraphs.Single(); paragraph.Runs.Clear();
+        paragraph.Runs.Add(new Run("e\u0301 alpha beta ", format));
+        paragraph.Runs.Add(new Run("e\u0301 gamma delta", bold));
+        paragraph.Formatting = ParagraphFormatting.Default with
+        { Alignment = FreeW.Core.Model.TextAlignment.Right, LineRule = LineSpacingRule.Exact, LineHeightPt = 24, SpaceAfterPt = 0 };
+        document.Header = HeaderFooter.FromOrderedBlocks([table]); document = DocumentEmbeddedFontTests.Reopen(document);
+        using var view = new DocumentView(); view.LoadDocument(document);
+        view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200));
+        var before = Capture();
+        // Independent, intact normal Avalonia draw of the authored cluster, with the same
+        // actual embedded face/size. This is not a PDF payload or a second layout of the table.
+        var normal = new DrawingGroup();
+        using (var context = normal.Open()) context.DrawText(view.Build(before.Text, bold), new Point());
+        var normalRun = Drawings(normal, Matrix.Identity).Select(node => node.Drawing).OfType<GlyphRunDrawing>()
+            .Should().ContainSingle().Which.GlyphRun!;
+        var expectedGlyphs = normalRun.GlyphInfos.ToArray();
+        DocumentEmbeddedFontTests.FontHash(normalRun.GlyphTypeface).Should().Be(DocumentEmbeddedFontTests.Hash(before.FontBytes));
+        _ = view.Build("Ag", bold).Height;
+        var after = Capture();
+        SaveEvidence("wrapped-source-glyph-ownership.json", JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            before.Text,
+            fontSHA256 = DocumentEmbeddedFontTests.Hash(before.FontBytes),
+            expectedGlyphs = expectedGlyphs.Select(item => new { item.GlyphIndex, item.GlyphCluster, item.GlyphAdvance }).ToArray(),
+            beforeGlyphs = before.Glyphs.Select(item => new { item.GlyphIndex, item.GlyphCluster, item.GlyphAdvance }).ToArray(),
+            afterGlyphs = after.Glyphs.Select(item => new { item.GlyphIndex, item.GlyphCluster, item.GlyphAdvance }).ToArray(),
+        }));
+        before.Glyphs.Select(item => item.GlyphIndex).Should().Equal(expectedGlyphs.Select(item => item.GlyphIndex),
+            "a cached wrapped line must retain the authored bold cluster rather than borrowed strut glyphs");
+        after.Glyphs.Should().Equal(before.Glyphs);
+
+        PaintedText Capture()
+        {
+            var captured = new List<PaintedText>();
+            using (GlyphRunDrawing.GlyphRunProperty.Changed.AddClassHandler<GlyphRunDrawing>((node, _) =>
+            {
+                if (node.GlyphRun is not { } glyph || glyph.GlyphTypeface.Weight != FontWeight.Bold
+                    || !glyph.Characters.Span.ToString().StartsWith("e\u0301", StringComparison.Ordinal)) return;
+                glyph.GlyphTypeface.PlatformTypeface.TryGetStream(out var stream).Should().BeTrue();
+                using (stream) using (var copy = new MemoryStream())
+                {
+                    stream!.CopyTo(copy); captured.Add(new(glyph.Characters.Span.ToString(), glyph.GlyphInfos.ToArray(),
+                        glyph.FontRenderingEmSize, glyph.BaselineOrigin, copy.ToArray()));
+                }
+            }))
+            {
+                var drawing = new DrawingGroup(); using var context = drawing.Open(); view.Render(context);
+            }
+            return captured.Should().ContainSingle().Which;
+        }
+    }, CancellationToken.None);
+
     private sealed record PaintedText(string Text, GlyphInfo[] Glyphs, double EmSizeDip, Point Baseline, byte[] FontBytes);
     private static IEnumerable<HeaderFooter> Stories(SectionHeadersFooters store)
     {
