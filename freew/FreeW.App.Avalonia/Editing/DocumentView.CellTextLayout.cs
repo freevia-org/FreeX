@@ -241,10 +241,14 @@ public sealed partial class DocumentView
             origin.Y, 1.5, item.Prepared.Height);
         return true;
     }
-    private bool TryHitCellLiteral(Point point, out DocPosition position)
+    private bool TryHitCellLiteral(Point point, out DocPosition position, CellLiteralAddress? requestedOwner = null)
     {
         position = _caret;
-        var item = _cellLiteralLines.Where(item => item.CellBounds.Translate(CellLiteralOrigin(item) - item.InitialOrigin).Contains(point))
+        var item = _cellLiteralLines.Where(item =>
+                (requestedOwner is { } owner ? item.Owner == owner
+                    : item.CellBounds.Translate(CellLiteralOrigin(item) - item.InitialOrigin).Contains(point))
+                && (!_surfacePlan.UsesProjectedPageFlow
+                    || RenderedPageIndexForPoint(point.X, point.Y) == RenderedPageIndexForPoint(CellLiteralOrigin(item).X, CellLiteralOrigin(item).Y)))
             .OrderBy(item => Math.Abs(point.Y - CellLiteralOrigin(item).Y - item.Prepared.Height / 2)).FirstOrDefault();
         if (item is null) return false;
         var origin = CellLiteralOrigin(item);

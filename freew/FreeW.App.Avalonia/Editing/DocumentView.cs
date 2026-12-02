@@ -26755,6 +26755,10 @@ public sealed partial class DocumentView : Control
         // AV-TBL: if the best hit is inside a table cell, route into cell editing.
         if (b.IsCell)
         {
+            // A nearest-cell hit outside its painted rectangle still belongs to that literal
+            // source line. Never send a multi-unit source anchor through scalar trailing +1.
+            if (TryHitCellLiteral(point, out pos, new(b.Block, b.CellRow, b.CellCol, b.CellParaIdx)))
+                return true;
             // Snap to the nearer edge of the hit glyph within the cell paragraph.
             var cellOffset = b.CellParaOffset;
             if (!b.Sentinel && point.X > b.X + b.W / 2)
