@@ -104,7 +104,7 @@ references. It participates in the Windows branch integration gate and the Linux
 matrix. Run the native lane with:
 
 ```powershell
-pwsh -NoProfile -File tools/Invoke-TestGate.ps1 -Gate commit -GateId freew-avalonia-rendering -Platform macos
+pwsh -NoProfile -File tools/Invoke-Throttled.ps1 -Kind Test -- pwsh -NoProfile -File tools/Invoke-TestGate.ps1 -Gate commit -GateId freew-avalonia-rendering -Platform macos
 ```
 
 The Linux container entry point accepts `-GateId freew-avalonia-rendering` as well. Font fixtures
