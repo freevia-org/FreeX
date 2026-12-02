@@ -182,21 +182,88 @@ public static class PdfTextReader
     private static List<Paragraph> ExtractPageBlocks(Page page)
     {
         var result = new List<Paragraph>();
+        var replacements = ReadActualTextReplacements(page);
         foreach (var letters in SplitLettersForReading(page))
-            result.AddRange(ExtractPageBlocks(letters));
+            result.AddRange(ExtractPageBlocks(letters, replacements));
         return result;
     }
 
-    private static List<Paragraph> ExtractPageBlocks(IReadOnlyList<Letter> letters)
+    private static IReadOnlyDictionary<Letter, ActualTextReplacement> ReadActualTextReplacements(Page page)
+    {
+        var result = new Dictionary<Letter, ActualTextReplacement>(ReferenceEqualityComparer.Instance);
+        var indices = new Dictionary<Letter, int>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < page.Letters.Count; index++)
+            indices.TryAdd(page.Letters[index], index);
+
+        var pending = new Stack<MarkedContentElement>(page.GetMarkedContents().Reverse());
+        var visited = new HashSet<MarkedContentElement>(ReferenceEqualityComparer.Instance);
+        while (pending.TryPop(out var element))
+        {
+            if (!visited.Add(element))
+                throw new InvalidDataException("Cyclic or repeated PDF marked-content ownership.");
+            if (element.ActualText is null)
+            {
+                foreach (var child in element.Children.Reverse())
+                    pending.Push(child);
+                continue;
+            }
+
+            // Pinned PdfPig stores direct letters only, with nested letters in Children.
+            // The outer replacement owns the entire subtree, including nested replacements.
+            var members = new HashSet<Letter>(ReferenceEqualityComparer.Instance);
+            var descendants = new Stack<MarkedContentElement>();
+            var subtreeVisited = new HashSet<MarkedContentElement>(ReferenceEqualityComparer.Instance);
+            descendants.Push(element);
+            while (descendants.TryPop(out var descendant))
+            {
+                if (!subtreeVisited.Add(descendant))
+                    throw new InvalidDataException("Cyclic or repeated PDF marked-content ownership.");
+                if (!ReferenceEquals(descendant, element) && !visited.Add(descendant))
+                    throw new InvalidDataException("Cyclic or repeated PDF marked-content ownership.");
+                foreach (var letter in descendant.Letters)
+                {
+                    if (!indices.ContainsKey(letter))
+                        throw new InvalidDataException("PDF ActualText glyph ownership is not available on the page.");
+                    members.Add(letter);
+                }
+                foreach (var child in descendant.Children)
+                    descendants.Push(child);
+            }
+
+            // Glyphless replacement placement is a separate import prerequisite.
+            if (members.Count == 0)
+                continue;
+
+            var replacement = new ActualTextReplacement(element.ActualText,
+                members.MinBy(letter => indices[letter])!);
+            foreach (var letter in members)
+            {
+                if (!result.TryAdd(letter, replacement))
+                    throw new InvalidDataException("Overlapping PDF ActualText glyph ownership.");
+            }
+        }
+        return result;
+    }
+
+    private static List<Paragraph> ExtractPageBlocks(
+        IReadOnlyList<Letter> letters,
+        IReadOnlyDictionary<Letter, ActualTextReplacement> replacements)
     {
         // 1. Collect all letters with geometry.
         if (letters == null || letters.Count == 0)
             return [];
 
         // 2. Group letters into lines by baseline Y (PdfPig Y grows upward, so higher Y = higher on page).
-        var clustering = PdfTextLineClusterer.Cluster(letters, GetGlyphMetrics);
+        var clustering = PdfTextLineClusterer.Cluster(letters, letter =>
+        {
+            var metrics = GetGlyphMetrics(letter);
+            // Keep covered glyph geometry, even for empty replacements, so removing its text
+            // cannot manufacture a word gap between the surrounding visible glyphs.
+            return replacements.ContainsKey(letter) ? metrics with { Text = "\uFFFC" } : metrics;
+        });
         var dominantSize = clustering.ModalFontSize ?? PdfTextLineClusterer.DefaultFontSize;
-        var lines = clustering.Lines.Select(ProjectTextLine).ToList();
+        var lines = clustering.Lines.Select(line => ProjectTextLine(line, replacements))
+            .Where(line => line.Text.Length > 0).ToList();
 
         if (lines.Count == 0)
             return [];
@@ -290,9 +357,11 @@ public static class PdfTextReader
         return boldCount > letters.Count / 2.0;
     }
 
-    private static TextLine ProjectTextLine(PdfTextLine<Letter> line)
+    private static TextLine ProjectTextLine(
+        PdfTextLine<Letter> line,
+        IReadOnlyDictionary<Letter, ActualTextReplacement> replacements)
     {
-        var projected = new TextLine(line.BaselineY, line.ModalFontSize ?? 0, line.Glyphs);
+        var projected = new TextLine(line.BaselineY, line.ModalFontSize ?? 0, line.Glyphs, replacements);
         projected.FinalizeText();
         return projected;
     }
@@ -321,7 +390,8 @@ public static class PdfTextReader
     private sealed class TextLine(
         double baselineY,
         double dominantSize,
-        IReadOnlyList<Letter> letters)
+        IReadOnlyList<Letter> letters,
+        IReadOnlyDictionary<Letter, ActualTextReplacement> replacements)
     {
         public double BaselineY { get; } = baselineY;
         public double DominantSize { get; } = dominantSize;
@@ -341,7 +411,7 @@ public static class PdfTextReader
             }
 
             var sb = new System.Text.StringBuilder();
-            sb.Append(Letters[0].Value);
+            sb.Append(TextFor(Letters[0]));
             var refSize = Letters[0].PointSize > 0 ? Letters[0].PointSize : 12.0;
             var wordGap = refSize * 0.25;
 
@@ -351,14 +421,28 @@ public static class PdfTextReader
                 var curr = Letters[i];
                 // Gap between the right edge of prev and the left edge of curr.
                 var gap = curr.GlyphRectangle.BottomLeft.X - prev.GlyphRectangle.TopRight.X;
-                if (gap > wordGap)
+                replacements.TryGetValue(prev, out var previousReplacement);
+                replacements.TryGetValue(curr, out var currentReplacement);
+                var previousText = TextFor(prev);
+                var currentText = TextFor(curr);
+                var logicalBoundary = (previousReplacement is not null && currentReplacement is not null)
+                    || (previousReplacement is not null && previousText.Length == 0)
+                    || (currentReplacement is not null && currentText.Length == 0);
+                if (gap > wordGap && !logicalBoundary)
                     sb.Append(' ');
-                sb.Append(curr.Value);
+                sb.Append(currentText);
             }
 
             Text = sb.ToString();
         }
+
+        private string TextFor(Letter letter) =>
+            replacements.TryGetValue(letter, out var replacement)
+                ? ReferenceEquals(letter, replacement.Anchor) ? replacement.Text : string.Empty
+                : letter.Value;
     }
+
+    private sealed record ActualTextReplacement(string Text, Letter Anchor);
 
     private readonly record struct PositionedWord(double Left, double Right)
     {
