@@ -177,6 +177,37 @@ public sealed class PdfActualTextImportTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void NeutralTraceRootRetainsOutsidePredecessorAndExactMergedSnapshot(bool markedBase)
+    {
+        var baseContent = markedBase ? ActualText("BASE", "<65> Tj\n") : "<65> Tj\n";
+        var accentContent = markedBase ? "<01> Tj\n" : ActualText("MARK", "<01> Tj\n");
+        var bytes = BuildPdfPages([
+            "/FreeWImportSource BMC\nBT\n/F1 12 Tf\n72 720 Td\n" + baseContent
+                + "-6 0 Td\n" + accentContent + "ET\nEMC\n",
+        ], CombiningToUnicode);
+        using var pdf = PdfDocument.Open(bytes);
+        var page = pdf.GetPage(1);
+        var merged = Assert.Single(page.Letters);
+        Assert.Equal("e\u0301", merged.Value);
+        var root = Assert.Single(page.GetMarkedContents());
+        Assert.Null(root.ActualText);
+        var owner = Assert.Single(root.Children);
+        var marked = Assert.Single(owner.Letters);
+        var unmarked = Assert.Single(root.Letters);
+        var predecessor = markedBase ? marked : unmarked;
+        var successor = markedBase ? unmarked : marked;
+        Assert.Equal("e", predecessor.Value);
+        Assert.Equal("e\u0301", successor.Value);
+        Assert.Same(merged, successor);
+        Assert.DoesNotContain(page.Letters, letter => ReferenceEquals(letter, predecessor));
+        Assert.Same(predecessor.Font, successor.Font);
+        Assert.Equal(predecessor.GlyphRectangle, successor.GlyphRectangle);
+        Assert.Equal(predecessor.TextSequence, successor.TextSequence);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Load_GlyphlessReplacementWithUnambiguousInkBoundsFitsBetweenExistingLetters(bool image)
     {
         var drawing = image
