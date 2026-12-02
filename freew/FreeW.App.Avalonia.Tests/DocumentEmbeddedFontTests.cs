@@ -12,6 +12,8 @@ using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Free.Shared.Pdf;
 using Free.Shared.Pdf.Skia;
+using Free.Shared.Xps;
+using Free.Shared.AppServices.Printing;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.IO;
@@ -80,8 +82,10 @@ public sealed class DocumentEmbeddedFontTests
         finally { view.LoadDocument(TextDocument.CreateEmpty()); }
     });
 
-    [Fact]
-    public Task PublicPdfSaveEmbedsBothDocumentFaces() => Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PublicPdfSaveEmbedsBothDocumentFaces(bool selection) => Run(() =>
     {
         var document = Reopen(Document());
         var view = new DocumentView();
@@ -90,8 +94,10 @@ public sealed class DocumentEmbeddedFontTests
             view.LoadDocument(document);
             view.Measure(new Size(816, 1200));
             using var output = new MemoryStream();
-            FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
-            SaveEvidence("embedded-carlito.pdf", output.ToArray());
+            var report = selection ? FreeWAvaloniaPdfExport.Save(view, output, new PrintSelection())
+                : FreeWAvaloniaPdfExport.Save(view, output);
+            report.Backend.Should().Be(PdfExportBackend.Skia);
+            SaveEvidence(selection ? "embedded-carlito-selection.pdf" : "embedded-carlito.pdf", output.ToArray());
             var pdf = Encoding.Latin1.GetString(output.ToArray());
 
             (pdf.Contains("Carlito-Regular") && pdf.Contains("Carlito-Bold")).Should().BeTrue();
@@ -131,6 +137,35 @@ public sealed class DocumentEmbeddedFontTests
             }
         }
         finally { view.LoadDocument(TextDocument.CreateEmpty()); }
+    });
+
+    [Fact]
+    public Task ExplicitXpsGlyphOverlaysSurviveUnchangedFontScopeReplacement() => Run(() =>
+    {
+        var document = Reopen(Document());
+        document.Blocks.RemoveAt(1); // The caller supplies one genuine regular face for this control.
+        using var view = new DocumentView();
+        view.LoadDocument(document);
+        var content = view.BuildPdfContent();
+        var resource = new XpsFontResource("Resources/Fonts/Carlito-Regular.ttf", FontBytes(document, false));
+        var options = new XpsWriterOptions
+        {
+            GlyphOverlays = content.Pages.SelectMany(page => Flatten(page.Ops)).OfType<PdfText>()
+                .ToDictionary(text => text, _ => new XpsGlyphRun(resource) { IsTransparent = false }),
+        };
+        options.GlyphOverlays.Should().NotBeEmpty();
+        view.Dispose(); // The same source bytes acquire a different view-local lookup URI.
+        FreeWAvaloniaXpsExport.Analyze(view, options).IsExportable.Should().BeTrue();
+        using var output = new MemoryStream();
+        FreeWAvaloniaXpsExport.Save(view, output, options);
+        SaveEvidence("embedded-carlito-explicit.xps", output.ToArray());
+        output.Position = 0;
+        using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+        zip.Entries.Any(entry => entry.FullName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).Should().BeFalse();
+        using var font = zip.GetEntry(resource.PackagePath)!.Open();
+        Convert.ToHexStringLower(SHA256.HashData(font)).Should().Be(Hash(FontBytes(document, false)));
+        using var page = new StreamReader(zip.Entries.Single(entry => entry.FullName.EndsWith(".fpage", StringComparison.OrdinalIgnoreCase)).Open());
+        page.ReadToEnd().Contains("Glyphs", StringComparison.Ordinal).Should().BeTrue();
     });
 
     [Theory]
@@ -245,8 +280,8 @@ public sealed class DocumentEmbeddedFontTests
         var (view, drawing, oldFamily) = RecordDocument();
         using var owner = view;
         var before = Draw(drawing); // Establish that the independently recorded snapshot is valid.
-        using (var image = SkiaSharp.SKBitmap.Decode(before))
-            image.Pixels.Any(pixel => pixel.Alpha > 0 && pixel.Red < 100 && pixel.Green < 100 && pixel.Blue < 100).Should().BeTrue();
+        using (var beforeImage = SkiaSharp.SKBitmap.Decode(before))
+            beforeImage.Pixels.Any(pixel => pixel.Alpha > 0 && pixel.Red < 100 && pixel.Green < 100 && pixel.Blue < 100).Should().BeTrue();
         view.LoadDocument(TextDocument.CreateEmpty());
         view.Dispose();
         Collect();

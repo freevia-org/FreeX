@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Free.Shared.Pdf;
@@ -105,11 +106,12 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
     internal string? PdfFamily(string? authored, GlyphTypeface selected)
     {
         var entry = _registration.Collection.Find(selected);
-        return entry is null ? null : _registration.Key + "#" + entry.Family;
+        return entry?.PdfSource;
     }
 
     internal Stream? Open(string? family, PdfFontFace face)
     {
+        if (_registration.Collection.OpenPdfSource(family, face) is { } source) return source;
         var prefix = _registration.Key + "#";
         if (family is null || !family.StartsWith(prefix, StringComparison.Ordinal)) return null;
         return _registration.Collection.Open(family[prefix.Length..], face);
@@ -212,6 +214,10 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
 
     private sealed record Entry(string Family, PdfFontFace Face, GlyphTypeface Glyph, byte[] Bytes)
     {
+        // The layout lookup URI is deliberately view-specific; exported draw-op identity instead
+        // follows the exact font bytes, so caller-supplied XPS overlays survive an unchanged reload.
+        internal string PdfSource { get; } = "fonts:freew-embedded-face-"
+            + Convert.ToHexStringLower(SHA256.HashData(Bytes)) + "#" + Family;
         private readonly object _shaperLock = new();
         private ITextShaperTypeface? _shaper;
         private bool _retired;
@@ -275,6 +281,9 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         internal Entry? Find(GlyphTypeface glyph) => _entries.FirstOrDefault(entry => ReferenceEquals(entry.Glyph, glyph));
         internal Stream? Open(string family, PdfFontFace face) => Find(family, face) is { } entry
             ? new MemoryStream(entry.Bytes, writable: false) : null;
+        internal Stream? OpenPdfSource(string? source, PdfFontFace face) =>
+            _entries.FirstOrDefault(entry => entry.Face == face && entry.PdfSource == source) is { } found
+                ? new MemoryStream(found.Bytes, writable: false) : null;
         public bool TryGetGlyphTypeface(string familyName, FontStyle style, FontWeight weight,
             FontStretch stretch, [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
         {
