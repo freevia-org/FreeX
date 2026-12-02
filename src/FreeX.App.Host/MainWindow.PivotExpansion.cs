@@ -16,7 +16,8 @@ public partial class MainWindow
         var target = PivotGridAdornmentPlanner
             .BuildRowLabelAdornments(_workbook, sheet)
             .FirstOrDefault(item => item.Cell == address && item.ShowExpandCollapseButton);
-        if (string.IsNullOrEmpty(target.PivotTableName) || target.ItemIndex is not { } itemIndex || target.SourceFieldIndex < 0)
+        if (string.IsNullOrEmpty(target.PivotTableName) || target.SourceFieldIndex < 0 ||
+            target.ItemIndices is not { Count: > 0 } itemIndices)
             return;
 
         TryExecuteCommand(
@@ -24,7 +25,7 @@ public partial class MainWindow
                 sheet.Id,
                 target.PivotTableName,
                 target.SourceFieldIndex,
-                itemIndex,
+                itemIndices,
                 expanded),
             expanded ? "Expand PivotTable Item" : "Collapse PivotTable Item");
     }

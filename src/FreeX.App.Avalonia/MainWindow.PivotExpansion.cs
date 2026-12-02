@@ -18,14 +18,15 @@ public sealed partial class MainWindow
         var target = PivotGridAdornmentPlanner
             .BuildRowLabelAdornments(_session.Workbook, _session.ActiveSheet)
             .FirstOrDefault(item => item.Cell == request.Cell && item.ShowExpandCollapseButton);
-        if (string.IsNullOrEmpty(target.PivotTableName) || target.ItemIndex is not { } itemIndex || target.SourceFieldIndex < 0)
+        if (string.IsNullOrEmpty(target.PivotTableName) || target.SourceFieldIndex < 0 ||
+            target.ItemIndices is not { Count: > 0 } itemIndices)
             return;
 
         var result = _session.ExecuteReviewCommand(new SetPivotFieldItemExpandedCommand(
             request.Cell.Sheet,
             target.PivotTableName,
             target.SourceFieldIndex,
-            itemIndex,
+            itemIndices,
             request.Expanded));
         if (!result.Success)
         {

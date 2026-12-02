@@ -32,7 +32,8 @@ public readonly record struct PivotRowLabelAdornment(
     bool ReserveTextPadding = true,
     string? PivotTableName = null,
     int SourceFieldIndex = -1,
-    int? ItemIndex = null);
+    int? ItemIndex = null,
+    IReadOnlyList<int>? ItemIndices = null);
 
 // ---------------------------------------------------------------------------
 // Expand/collapse state
@@ -305,7 +306,7 @@ public static class PivotGridAdornmentPlanner
             var hasVisibleChildren = NextVisibleLabelIndent(workbook, sheet, pivotTable, row, labelCol) > indentLevel;
             var showButton  = pivotTable.ShowExpandCollapseButtons &&
                               indentLevel < pivotTable.RowFields.Count - 1 &&
-                              itemTarget.ItemIndex is not null &&
+                              itemTarget.ItemIndices.Count > 0 &&
                               (hasVisibleChildren || itemTarget.IsCollapsed);
             var reservePad  = pivotTable.ShowExpandCollapseButtons && indentLevel > 0;
 
@@ -320,7 +321,8 @@ public static class PivotGridAdornmentPlanner
                 IsExpanded: isExpanded,
                 PivotTableName: pivotTable.Name,
                 SourceFieldIndex: itemTarget.SourceFieldIndex,
-                ItemIndex: itemTarget.ItemIndex));
+                ItemIndex: itemTarget.ItemIndices.Count == 1 ? itemTarget.ItemIndices[0] : null,
+                ItemIndices: itemTarget.ItemIndices));
         }
     }
 
@@ -353,7 +355,7 @@ public static class PivotGridAdornmentPlanner
             var hasNextPeer  = HasSamePrefixOnNextRow(sheet, pivotTable, visibleRange, row, labelStartCol, level);
             var hasChildRows = HasChildRowsBeforeNextPeer(sheet, pivotTable, visibleRange, row, labelStartCol, level);
             var itemTarget = ResolveRowItemTarget(workbook, pivotTable, collapseState, level, label);
-            if (!hasPrevPeer && itemTarget.ItemIndex is not null &&
+            if (!hasPrevPeer && itemTarget.ItemIndices.Count > 0 &&
                 (hasNextPeer || hasChildRows || itemTarget.IsCollapsed))
             {
                 adornments.Add(new PivotRowLabelAdornment(
@@ -362,7 +364,8 @@ public static class PivotGridAdornmentPlanner
                     IsExpanded: !itemTarget.IsCollapsed,
                     PivotTableName: pivotTable.Name,
                     SourceFieldIndex: itemTarget.SourceFieldIndex,
-                    ItemIndex: itemTarget.ItemIndex));
+                    ItemIndex: itemTarget.ItemIndices.Count == 1 ? itemTarget.ItemIndices[0] : null,
+                    ItemIndices: itemTarget.ItemIndices));
                 continue;
             }
 
@@ -378,15 +381,18 @@ public static class PivotGridAdornmentPlanner
                 IsExpanded: isExpanded,
                 PivotTableName: pivotTable.Name,
                 SourceFieldIndex: itemTarget.SourceFieldIndex,
-                ItemIndex: itemTarget.ItemIndex));
+                ItemIndex: itemTarget.ItemIndices.Count == 1 ? itemTarget.ItemIndices[0] : null,
+                ItemIndices: itemTarget.ItemIndices));
         }
     }
 
     /// <summary>
-    /// Resolves a displayed row label to its source cache item. Expansion is sourced from the persisted
-    /// OOXML item state when present; the session helper remains a fallback for older host callers.
+    /// Resolves a displayed row label to its source cache item or items. Grouped labels can represent
+    /// multiple raw shared items; hosts toggle those items together so the visible group remains atomic.
+    /// Expansion is sourced from persisted OOXML item state when present; the session helper remains a
+    /// fallback for older callers.
     /// </summary>
-    private static (int SourceFieldIndex, int? ItemIndex, bool IsCollapsed) ResolveRowItemTarget(
+    private static (int SourceFieldIndex, IReadOnlyList<int> ItemIndices, bool IsCollapsed) ResolveRowItemTarget(
         Workbook workbook,
         PivotTableModel pivotTable,
         PivotCollapseState? collapseState,
@@ -394,17 +400,17 @@ public static class PivotGridAdornmentPlanner
         string label)
     {
         if (fieldLevel < 0 || fieldLevel >= pivotTable.RowFields.Count)
-            return (-1, null, false);
+            return (-1, [], false);
 
         var field = pivotTable.RowFields[fieldLevel];
         var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
         if (cache is null || field.SourceFieldIndex < 0 || field.SourceFieldIndex >= cache.Fields.Count)
-            return (field.SourceFieldIndex, null,
+            return (field.SourceFieldIndex, [],
                 collapseState?.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label) == true);
 
         var cacheField = cache.Fields[field.SourceFieldIndex];
         if (cacheField.SharedItems is not { } sharedItems)
-            return (field.SourceFieldIndex, null,
+            return (field.SourceFieldIndex, [],
                 collapseState?.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label) == true);
 
         var matchingIndices = new List<int>();
@@ -422,10 +428,9 @@ public static class PivotGridAdornmentPlanner
         if (!isCollapsed)
             isCollapsed = collapseState?.IsCollapsed(pivotTable.Name, field.SourceFieldIndex, label) == true;
 
-        // A grouped label can map to multiple raw cache values. Until its grouping-item index mapping
-        // is available, expose a command target only when the visible label resolves unambiguously.
-        int? targetItemIndex = matchingIndices.Count == 1 ? matchingIndices[0] : null;
-        return (field.SourceFieldIndex, targetItemIndex, isCollapsed);
+        // A grouped label can map to multiple raw cache values. Return the full set so expanding or
+        // collapsing the visible group updates all of its source items instead of silently ignoring it.
+        return (field.SourceFieldIndex, matchingIndices, isCollapsed);
     }
 
     // -----------------------------------------------------------------------

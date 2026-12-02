@@ -63,6 +63,53 @@ public sealed class R92_PivotCollapseStateTests
         return (workbook, sheet, pivot);
     }
 
+    private static (Workbook Workbook, Sheet Sheet, PivotTableModel Pivot) BuildGroupedRangePivot()
+    {
+        var workbook = new Workbook("GroupedRangeAdornment");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new TextValue("Price"));
+        sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new TextValue("Product"));
+        sheet.SetCell(CellAddress.Parse("C1", sheet.Id), new TextValue("Amount"));
+        var rows = new (double Price, string Product, double Amount)[]
+        {
+            (5, "A", 5), (15, "A", 15), (17, "B", 17), (25, "C", 25),
+        };
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var row = (uint)(index + 2);
+            sheet.SetCell(CellAddress.Parse($"A{row}", sheet.Id), new NumberValue(rows[index].Price));
+            sheet.SetCell(CellAddress.Parse($"B{row}", sheet.Id), new TextValue(rows[index].Product));
+            sheet.SetCell(CellAddress.Parse($"C{row}", sheet.Id), new NumberValue(rows[index].Amount));
+        }
+
+        var cache = new PivotCacheModel { CacheId = 1 };
+        cache.Fields.Add(new PivotCacheFieldModel(
+            "Price", ContainsNumber: true, SharedItems: ["5", "15", "17", "25"],
+            SharedItemKinds: ['n', 'n', 'n', 'n'], Grouping: PivotFieldGrouping.NumberRange,
+            GroupStart: 0, GroupInterval: 10));
+        cache.Fields.Add(new PivotCacheFieldModel("Product", ContainsString: true, SharedItems: ["A", "B", "C"], SharedItemKinds: ['s', 's', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        workbook.PivotCaches.Add(cache);
+
+        var pivot = new PivotTableModel
+        {
+            Name = "GroupedRangePivot",
+            CacheId = 1,
+            SourceRange = Range(sheet, 1, 1, 5, 3),
+            TargetRange = Range(sheet, 2, 4, 10, 7),
+            ReportLayout = PivotReportLayout.Compact,
+            ShowExpandCollapseButtons = true,
+            ShowSubtotals = false,
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0, Grouping: PivotFieldGrouping.NumberRange, GroupStart: 0, GroupInterval: 10));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+        sheet.PivotTables.Add(pivot);
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        return (workbook, sheet, pivot);
+    }
+
     [Fact]
     public void BuildRowLabelAdornments_CollapsedItem_ReportsIsExpandedFalse()
     {
@@ -155,6 +202,37 @@ public sealed class R92_PivotCollapseStateTests
         west.ShowExpandCollapseButton.Should().BeTrue();
         west.IsExpanded.Should().BeFalse();
         west.ItemIndex.Should().Be(1);
+    }
+
+    [Fact]
+    public void BuildRowLabelAdornments_GroupedLabelTargetsAllMatchingSharedItems()
+    {
+        var (workbook, sheet, pivot) = BuildGroupedRangePivot();
+
+        var expandedBand = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(workbook, sheet)
+            .Single(adornment => LabelText(sheet, adornment) == "10-19");
+
+        expandedBand.ShowExpandCollapseButton.Should().BeTrue();
+        expandedBand.ItemIndex.Should().BeNull("one displayed grouped label maps to multiple raw cache items");
+        expandedBand.ItemIndices.Should().Equal(1, 2);
+
+        pivot.RowFields[0] = pivot.RowFields[0] with
+        {
+            ItemStates =
+            [
+                new PivotFieldItemState(1, Expanded: false),
+                new PivotFieldItemState(2, Expanded: false),
+            ]
+        };
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        var collapsedBand = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(workbook, sheet)
+            .Single(adornment => LabelText(sheet, adornment) == "10-19");
+        collapsedBand.ShowExpandCollapseButton.Should().BeTrue();
+        collapsedBand.IsExpanded.Should().BeFalse();
+        collapsedBand.ItemIndices.Should().Equal(1, 2);
     }
 
     [Fact]

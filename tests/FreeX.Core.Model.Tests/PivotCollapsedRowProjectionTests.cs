@@ -103,6 +103,31 @@ public sealed class PivotCollapsedRowProjectionTests
         }
     }
 
+    [Fact]
+    public void GroupedDisplayLabel_CollapsesAllMatchingSharedItemsAndUndoRestoresThem()
+    {
+        var (workbook, sheet, pivot) = CreateGroupedRangePivot();
+        var command = new SetPivotFieldItemExpandedCommand(
+            sheet.Id, pivot.Name, sourceFieldIndex: 0, itemIndexes: [1, 2], expanded: false);
+
+        var outcome = command.Apply(new TestCommandContext(workbook));
+
+        outcome.Success.Should().BeTrue();
+        Value(sheet, "D4").Should().Be(new TextValue("10-19"));
+        sheet.GetCell(CellAddress.Parse("E4", sheet.Id))?.Value.Should().BeNull();
+        Value(sheet, "F4").Should().Be(new NumberValue(32));
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 1 && state.Expanded == false);
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 2 && state.Expanded == false);
+
+        command.Revert(new TestCommandContext(workbook));
+
+        Value(sheet, "E4").Should().Be(new TextValue("A"));
+        Value(sheet, "F4").Should().Be(new NumberValue(15));
+        Value(sheet, "E5").Should().Be(new TextValue("B"));
+        Value(sheet, "F5").Should().Be(new NumberValue(17));
+        pivot.RowFields[0].ItemStates.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(PivotReportLayout.Compact, PivotSubtotalPlacement.Top)]
     [InlineData(PivotReportLayout.Compact, PivotSubtotalPlacement.Bottom)]
@@ -259,6 +284,52 @@ public sealed class PivotCollapsedRowProjectionTests
         if (matrix)
             pivot.ColumnFields.Add(new PivotFieldModel(3));
         pivot.DataFields.Add(new PivotDataFieldModel(amountField, "Sum of Amount", "sum"));
+        sheet.PivotTables.Add(pivot);
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        return (workbook, sheet, pivot);
+    }
+
+    private static (Workbook Workbook, Sheet Sheet, PivotTableModel Pivot) CreateGroupedRangePivot()
+    {
+        var workbook = new Workbook("PivotGroupedRangeCollapse");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new TextValue("Price"));
+        sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new TextValue("Product"));
+        sheet.SetCell(CellAddress.Parse("C1", sheet.Id), new TextValue("Amount"));
+        var rows = new (double Price, string Product, double Amount)[]
+        {
+            (5, "A", 5), (15, "A", 15), (17, "B", 17), (25, "C", 25),
+        };
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var row = (uint)(index + 2);
+            sheet.SetCell(CellAddress.Parse($"A{row}", sheet.Id), new NumberValue(rows[index].Price));
+            sheet.SetCell(CellAddress.Parse($"B{row}", sheet.Id), new TextValue(rows[index].Product));
+            sheet.SetCell(CellAddress.Parse($"C{row}", sheet.Id), new NumberValue(rows[index].Amount));
+        }
+
+        var cache = new PivotCacheModel { CacheId = 1 };
+        cache.Fields.Add(new PivotCacheFieldModel(
+            "Price", ContainsNumber: true, SharedItems: ["5", "15", "17", "25"],
+            SharedItemKinds: ['n', 'n', 'n', 'n'], Grouping: PivotFieldGrouping.NumberRange,
+            GroupStart: 0, GroupInterval: 10));
+        cache.Fields.Add(new PivotCacheFieldModel("Product", ContainsString: true, SharedItems: ["A", "B", "C"], SharedItemKinds: ['s', 's', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        workbook.PivotCaches.Add(cache);
+
+        var pivot = new PivotTableModel
+        {
+            Name = "GroupedRangePivot",
+            CacheId = 1,
+            SourceRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("C5", sheet.Id)),
+            TargetRange = new GridRange(CellAddress.Parse("D2", sheet.Id), CellAddress.Parse("G10", sheet.Id)),
+            ReportLayout = PivotReportLayout.Tabular,
+            ShowSubtotals = false,
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0, Grouping: PivotFieldGrouping.NumberRange, GroupStart: 0, GroupInterval: 10));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
         sheet.PivotTables.Add(pivot);
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 

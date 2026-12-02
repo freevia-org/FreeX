@@ -11,7 +11,7 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly string _pivotTableName;
     private readonly int _sourceFieldIndex;
-    private readonly int _itemIndex;
+    private readonly int[] _itemIndexes;
     private readonly bool _expanded;
     private PivotFilterStateSnapshot? _snapshot;
     private List<(CellAddress Address, Cell? Cell)>? _targetSnapshot;
@@ -22,11 +22,21 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
         int sourceFieldIndex,
         int itemIndex,
         bool expanded)
+        : this(sheetId, pivotTableName, sourceFieldIndex, [itemIndex], expanded)
+    {
+    }
+
+    public SetPivotFieldItemExpandedCommand(
+        SheetId sheetId,
+        string pivotTableName,
+        int sourceFieldIndex,
+        IReadOnlyList<int> itemIndexes,
+        bool expanded)
     {
         _sheetId = sheetId;
         _pivotTableName = pivotTableName;
         _sourceFieldIndex = sourceFieldIndex;
-        _itemIndex = itemIndex;
+        _itemIndexes = itemIndexes.Distinct().Order().ToArray();
         _expanded = expanded;
     }
 
@@ -49,28 +59,33 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
         if (cache is null || _sourceFieldIndex < 0 || _sourceFieldIndex >= cache.Fields.Count)
             return new CommandOutcome(false, "PivotTable cache field was not found.");
 
-        var sharedItems = cache.Fields[_sourceFieldIndex].SharedItems;
-        var itemCount = sharedItems?.Count ?? cache.Fields[_sourceFieldIndex].SharedItemCount ?? 0;
-        if (_itemIndex < 0 || _itemIndex >= itemCount)
+        var cacheField = cache.Fields[_sourceFieldIndex];
+        var sharedItems = cacheField.SharedItems;
+        var itemCount = sharedItems?.Count ?? cacheField.SharedItemCount ?? 0;
+        if (_itemIndexes.Length == 0 || _itemIndexes.Any(index => index < 0 || index >= itemCount))
             return new CommandOutcome(false, "PivotTable item index is outside the cache field.");
 
         var rowField = pivotTable.RowFields[rowFieldIndex];
-        var priorState = rowField.ItemStates?.FirstOrDefault(state => state.ItemIndex == _itemIndex);
-        var priorExpanded = priorState?.Expanded ?? true;
+        var itemStates = rowField.ItemStates?.ToList() ?? [];
+        var priorExpandedByIndex = _itemIndexes.ToDictionary(
+            index => index,
+            index => itemStates.FirstOrDefault(state => state.ItemIndex == index)?.Expanded ?? true);
 
         _snapshot = PivotFilterStateSnapshot.Capture(pivotTable);
         _targetSnapshot = AddPivotTableCommand.Snapshot(sheet, pivotTable.LastRenderedRange ?? pivotTable.TargetRange);
 
         // An omitted d attribute means the item is expanded. Avoid materializing an explicit true
         // when there is no state change; this also keeps re-confirming the current glyph a true no-op.
-        if (priorExpanded != _expanded)
+        if (priorExpandedByIndex.Values.Any(priorExpanded => priorExpanded != _expanded))
         {
-            var itemStates = rowField.ItemStates?.ToList() ?? [];
-            var stateIndex = itemStates.FindIndex(state => state.ItemIndex == _itemIndex);
-            if (stateIndex >= 0)
-                itemStates[stateIndex] = itemStates[stateIndex] with { Expanded = _expanded };
-            else
-                itemStates.Add(new PivotFieldItemState(_itemIndex, Expanded: _expanded));
+            foreach (var itemIndex in _itemIndexes)
+            {
+                var stateIndex = itemStates.FindIndex(state => state.ItemIndex == itemIndex);
+                if (stateIndex >= 0)
+                    itemStates[stateIndex] = itemStates[stateIndex] with { Expanded = _expanded };
+                else
+                    itemStates.Add(new PivotFieldItemState(itemIndex, Expanded: _expanded));
+            }
 
             pivotTable.RowFields[rowFieldIndex] = rowField with { ItemStates = itemStates };
         }
