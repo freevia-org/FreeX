@@ -13,12 +13,17 @@ public sealed partial class DocumentView
     private readonly record struct BodyPdfPaintedOwner(int Start, int End,
         ImmutableArray<BodyPdfPaintedStroke> Strokes);
 
-    private sealed class BodyPdfDecorationOwner(int start, int end)
+    private readonly record struct RetainedPdfPaintedStroke(double Left, double Right, double Y,
+        double Thickness, PdfColor Color);
+    private readonly record struct RetainedPdfPaintedOwner(int Start, int End,
+        ImmutableArray<RetainedPdfPaintedStroke> Strokes);
+
+    private sealed class RetainedPdfDecorationOwner(int start, int end)
     {
         internal int Start { get; } = start;
         internal int End { get; } = end;
         internal bool Painted { get; set; }
-        internal List<BodyPdfPaintedStroke> Strokes { get; } = [];
+        internal List<RetainedPdfPaintedStroke> Strokes { get; } = [];
     }
 
     // This accepts only the pinned retained TextLine painter, not arbitrary zero-height paths.
@@ -27,9 +32,25 @@ public sealed partial class DocumentView
     private static bool TryCopyBodyPdfDecorations(BodyTextLine item, Point origin,
         out ImmutableArray<BodyPdfPaintedOwner> owners, out string unsupported)
     {
-        var known = new Dictionary<GlyphRun, BodyPdfDecorationOwner>(ReferenceEqualityComparer.Instance);
-        var position = item.Line.FirstTextSourceIndex;
-        foreach (var run in item.Line.TextRuns)
+        // Preserve the body caller and its span-association contract. The generic capture
+        // contains no body/cell address and returns only owned scalar/source-range copies.
+        if (!TryCopyRetainedPdfDecorations(item.Line, origin, out var retained, out unsupported))
+        {
+            owners = [];
+            return false;
+        }
+        owners = retained.Select(owner => new BodyPdfPaintedOwner(owner.Start, owner.End,
+            owner.Strokes.Select(stroke => new BodyPdfPaintedStroke(stroke.Left, stroke.Right,
+                stroke.Y, stroke.Thickness, stroke.Color)).ToImmutableArray())).ToImmutableArray();
+        return true;
+    }
+
+    private static bool TryCopyRetainedPdfDecorations(TextLine line, Point origin,
+        out ImmutableArray<RetainedPdfPaintedOwner> owners, out string unsupported)
+    {
+        var known = new Dictionary<GlyphRun, RetainedPdfDecorationOwner>(ReferenceEqualityComparer.Instance);
+        var position = line.FirstTextSourceIndex;
+        foreach (var run in line.TextRuns)
         {
             if (run is ShapedTextRun shaped && !known.TryAdd(shaped.GlyphRun, new(position, position + run.Length)))
             {
@@ -39,16 +60,16 @@ public sealed partial class DocumentView
             position += run.Length;
         }
         var drawing = new DrawingGroup();
-        using (var context = drawing.Open()) item.Line.Draw(context, origin);
-        var painted = new List<BodyPdfDecorationOwner>();
-        BodyPdfDecorationOwner? current = null;
+        using (var context = drawing.Open()) line.Draw(context, origin);
+        var painted = new List<RetainedPdfDecorationOwner>();
+        RetainedPdfDecorationOwner? current = null;
         string? failure = null;
         if (!Visit(drawing, Matrix.Identity))
         {
             owners = []; unsupported = failure ?? "Unknown retained text drawing state.";
             return false;
         }
-        owners = painted.Select(owner => new BodyPdfPaintedOwner(owner.Start, owner.End,
+        owners = painted.Select(owner => new RetainedPdfPaintedOwner(owner.Start, owner.End,
             owner.Strokes.ToImmutableArray())).ToImmutableArray();
         unsupported = "";
         return true;

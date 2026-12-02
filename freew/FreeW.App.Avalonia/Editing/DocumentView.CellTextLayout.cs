@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
@@ -130,7 +131,7 @@ public sealed partial class DocumentView
             if (IsTextHiddenInCurrentView(format) || format.Rtl || format.VerticalAlign != VerticalAlign.Baseline
                 || RunBaselinePositionPlanner.ResolveOffsetDip(format, PxPerPoint) != 0
                 || RunCharacterSpacingPlanner.ResolveAdvanceDip(format, PxPerPoint) != 0
-                || format.CharacterBorder is not null || format.Underline || format.Strikethrough || format.DoubleStrikethrough
+                || format.CharacterBorder is not null || format.DoubleStrikethrough
                 || format.SmallCaps || format.AllCaps || format.SymbolFont is not null
                 || format.CharacterScalePercent is not (0 or 100)
                 || RunDecorationVisualPlanner.Build(format, PxPerPoint).HasBackground)
@@ -301,37 +302,70 @@ public sealed partial class DocumentView
         }
     }
 
+    private readonly record struct CellPdfGlyphSpan(int Start, int End, ShapedTextRun Run, double Distance);
+
     private void AppendCellLiteralPdfText(List<List<PdfDrawOp>> pages, double pageHeightPt, ShapedPdfExportSource? fonts)
     {
         foreach (var item in _cellLiteralLines)
         {
             var origin = CellLiteralOrigin(item); var page = PageIndexFromPageSpaceY(origin.Y + 0.01);
             if (page < 0) continue;
-            while (pages.Count <= page) pages.Add([]);
+            var spans = new List<CellPdfGlyphSpan>();
             var source = item.Prepared.Line.FirstTextSourceIndex; var distance = item.Prepared.Line.Start;
             foreach (var run in item.Prepared.Line.TextRuns)
             {
                 if (run is ShapedTextRun shaped)
                 {
-                    var format = BodyPieceAtOffset(item.Plan.Pieces, source).Formatting;
-                    PdfShapedText? shaping = null;
-                    var family = PdfFamilyForSelectedGlyphs(format.FontFamily, shaped.ShapedBuffer.GlyphTypeface, retainUnembeddedName: true);
-                    if (fonts is not null && fonts.TryCapture(shaped, DocumentEmbeddedFontScope.Face(format.Bold, format.Italic), out var key, out var captured))
-                    { family = key; shaping = captured; }
-                    var face = (format.Bold, format.Italic) switch
-                    {
-                        (true, true) => PdfFontFace.BoldItalic, (true, false) => PdfFontFace.Bold,
-                        (false, true) => PdfFontFace.Italic, _ => PdfFontFace.Regular,
-                    };
-                    var x = (origin.X + distance - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
-                    var y = pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page) + item.Prepared.Line.Baseline) / PxPerPoint;
-                    var size = shaped.GlyphRun.FontRenderingEmSize / PxPerPoint;
-                    pages[page].Add(new PdfText(x, y, size,
-                        face, ParseColor(format.ColorHex), shaped.Text.ToString(), family) { Shaping = shaping });
+                    spans.Add(new(source, source + run.Length, shaped, distance));
                     distance += shaped.Size.Width;
                 }
                 source += run.Length;
             }
+            var decorated = item.Plan.Pieces.Any(piece => piece.Formatting.Underline || piece.Formatting.Strikethrough);
+            ImmutableArray<RetainedPdfPaintedOwner> painted = [];
+            if (decorated)
+            {
+                // Copy and validate this actual retained painter while its line/cache/font
+                // scope is alive. Never construct a fake body owner or infer pen metrics.
+                if (!TryCopyRetainedPdfDecorations(item.Prepared.Line, origin, out painted, out var unsupported))
+                    throw new NotSupportedException($"Table cell PDF decorations cannot be preserved: {unsupported}");
+                // Cells emit one glyph span per shaped run. Preserve its exact UTF-16 range
+                // and actual paint order, including owners with a validated flat no-op pen.
+                if (painted.Length != spans.Count || spans.Where((span, index) =>
+                    span.Start != painted[index].Start || span.End != painted[index].End).Any())
+                    throw new NotSupportedException("Table cell PDF text and retained decoration ownership do not agree.");
+            }
+            var lineOps = new List<PdfDrawOp>();
+            for (var index = 0; index < spans.Count; index++)
+            {
+                var span = spans[index]; var shaped = span.Run;
+                var format = BodyPieceAtOffset(item.Plan.Pieces, span.Start).Formatting;
+                PdfShapedText? shaping = null;
+                var family = PdfFamilyForSelectedGlyphs(format.FontFamily, shaped.ShapedBuffer.GlyphTypeface, retainUnembeddedName: true);
+                if (fonts is not null && fonts.TryCapture(shaped, DocumentEmbeddedFontScope.Face(format.Bold, format.Italic), out var key, out var captured))
+                { family = key; shaping = captured; }
+                var face = (format.Bold, format.Italic) switch
+                {
+                    (true, true) => PdfFontFace.BoldItalic, (true, false) => PdfFontFace.Bold,
+                    (false, true) => PdfFontFace.Italic, _ => PdfFontFace.Regular,
+                };
+                var x = (origin.X + span.Distance - _surfacePlan.RenderedPageLeftDip(page)) / PxPerPoint;
+                var y = pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page) + item.Prepared.Line.Baseline) / PxPerPoint;
+                var size = shaped.GlyphRun.FontRenderingEmSize / PxPerPoint;
+                lineOps.Add(new PdfText(x, y, size,
+                    face, ParseColor(format.ColorHex), shaped.Text.ToString(), family) { Shaping = shaping });
+                if (decorated)
+                    foreach (var stroke in painted[index].Strokes)
+                        lineOps.Add(new PdfLine(
+                            (stroke.Left - _surfacePlan.RenderedPageLeftDip(page)) / PxPerPoint,
+                            pageHeightPt - (stroke.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint,
+                            (stroke.Right - _surfacePlan.RenderedPageLeftDip(page)) / PxPerPoint,
+                            pageHeightPt - (stroke.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint,
+                            stroke.Color, stroke.Thickness / PxPerPoint));
+            }
+            // Commit a complete line only after its glyph/font and native pen capture succeeds.
+            while (pages.Count <= page) pages.Add([]);
+            pages[page].AddRange(lineOps);
         }
     }
 }
