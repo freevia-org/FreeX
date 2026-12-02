@@ -39,8 +39,10 @@ public sealed class HeaderFooterGlyphPdfSaveTests
         paragraph.Runs.Add(new Run(text, DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" }));
         source.Header = HeaderFooter.FromOrderedBlocks([table]);
         var document = DocumentEmbeddedFontTests.Reopen(source);
-        var story = document.Header.Should().NotBeNull().And.Subject;
-        var importedTable = story.Table.Should().NotBeNull().And.Subject;
+        document.Header.Should().NotBeNull();
+        var story = document.Header!;
+        story.Table.Should().NotBeNull();
+        var importedTable = story.Table!;
         var importedParagraph = importedTable.Rows[0].Cells[0].Paragraphs.Should().ContainSingle().Which;
         importedParagraph.PlainText.Should().Be(text);
         var originalFont = DocumentEmbeddedFontTests.FontBytes(document, false).ToArray();
