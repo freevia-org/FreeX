@@ -149,7 +149,11 @@ public sealed partial class DocumentView
             var tracking = RunCharacterSpacingPlanner.ResolveAdvanceDip(formatting, PxPerPoint);
             if (!hasMultiUnitElement)
             {
-                if (run.EmbeddedObject is not null || tracking != 0 || formatting.SmallCaps || formatting.AllCaps
+                // The retained PDF path has not established font-native decoration metrics.
+                // Links can synthesize underline even when the authored format omits it.
+                var displayFormatting = BodyDisplayFormatting(formatting, BodyHyperlink(run));
+                if (displayFormatting.Underline || displayFormatting.Strikethrough
+                    || run.EmbeddedObject is not null || tracking != 0 || formatting.SmallCaps || formatting.AllCaps
                     || formatting.SymbolFont is not null || formatting.CharacterScalePercent is not (0 or 100)
                     || formatting.TextEffects is { } effects && !(effects with { ContextualAlternates = null }).IsEmpty)
                     return false;

@@ -148,6 +148,40 @@ public sealed partial class WordOptionalFontFeaturePolicyTests
         AssertAuthoredState(fixture, painted);
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData("underline")]
+    [InlineData("strike")]
+    [InlineData("hyperlink")]
+    public Task PlainBodyOptionalFeatureDecorationsKeepWholeLegacyParagraph(string decoration) => Session.Dispatch(() =>
+    {
+        var format = CaltFormat(null) with
+        {
+            KerningMinSizePt = 12d,
+            Underline = decoration == "underline",
+            Strikethrough = decoration == "strike",
+        };
+        var fixture = Create("AV", "body", format);
+        var url = decoration == "hyperlink" ? "https://example.invalid/body-feature-policy" : null;
+        fixture.Run.HyperlinkUrl = url;
+        using var view = Layout(fixture.Document);
+        var painted = Capture(context => view.Render(context));
+        AssertAuthoredState(fixture, painted);
+        var off = ShapeBodyOptionalReference(painted, fixture.Text, kerning: false, ligatures: false, contextualAlternates: false);
+        var on = ShapeBodyOptionalReference(painted, fixture.Text, kerning: true, ligatures: false, contextualAlternates: false);
+        off.Should().NotBeEmpty().And.OnlyContain(info => info.GlyphIndex != 0);
+        on.Select(info => info.GlyphIndex).Should().Equal(off.Select(info => info.GlyphIndex));
+        Math.Abs(off.Sum(info => info.GlyphAdvance) - on.Sum(info => info.GlyphAdvance)).Should()
+            .BeGreaterThan(0.001, "REFERENCE CONTROL: this source font must have real optional shaping to decline");
+        SaveEvidence("plain-body-decoration-fallback-" + decoration, fixture, painted, off, on,
+            "whole legacy paragraph until retained paint/PDF decoration metrics agree");
+        painted.Runs.Select(run => run.Text).Should().Equal(new string[] { "A", "V" },
+            "authored or hyperlink-synthesized decoration must decline the entire new plain retained-line path");
+        fixture.Run.HyperlinkUrl.Should().Be(url);
+        fixture.Run.Formatting.Underline.Should().Be(decoration == "underline");
+        fixture.Run.Formatting.Strikethrough.Should().Be(decoration == "strike");
+        AssertAuthoredState(fixture, painted);
+    }, CancellationToken.None);
+
     private static GlyphInfo[] ShapeBodyOptionalReference(PaintSnapshot painted, string text,
         bool kerning, bool ligatures, bool contextualAlternates)
     {
