@@ -55,11 +55,16 @@ public class TextToColumnsExcelParityTests
         Split(text + ";x", ";")[0].Should().Be(new NumberValue(expected));
     }
 
-    [Fact]
-    public void General_format_recognises_times_and_error_values()
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("en-GB")]
+    public void General_format_recognises_times_and_error_values(string cultureName)
     {
-        Split("12:30,#N/A", ",")[0].Should().BeOfType<DateTimeValue>().Which.Value.Should().BeApproximately(0.5208333333, 1e-9);
-        Split("12:30,#N/A", ",")[1].Should().Be(new ErrorValue("#N/A"));
+        using var cultureScope = TestCultureScope.CurrentCulture(cultureName);
+
+        var values = Split("12:30,#N/A", ",");
+        values[0].Should().BeOfType<DateTimeValue>().Which.Value.Should().BeApproximately(12.5 / 24, 1e-9);
+        values[1].Should().Be(new ErrorValue("#N/A"));
     }
 
     [Fact]
@@ -75,13 +80,31 @@ public class TextToColumnsExcelParityTests
         Split("'q,r", ",")[0].Should().Be(new TextValue("q"));
     }
 
-    [Fact]
-    public void A_date_order_that_does_not_fit_falls_back_to_general_recognition()
+    [Theory]
+    [InlineData("en-US", 1, 2)]
+    [InlineData("en-GB", 2, 1)]
+    public void A_date_order_that_does_not_fit_falls_back_to_general_recognition(string cultureName, int month, int day)
     {
+        using var cultureScope = TestCultureScope.CurrentCulture(cultureName);
+
         var values = TextToColumnsApplyPlanner.BuildEdits(
             Seed("1/2/2024"), new GridRange(new CellAddress(SeedSheet.Id, 1, 1), new CellAddress(SeedSheet.Id, 1, 1)),
             new CellAddress(SeedSheet.Id, 1, 1), ",", '"', false, [TextToColumnsColumnFormat.DateYMD]);
-        values[0].NewCell.Value.Should().BeOfType<DateTimeValue>();
+        values[0].NewCell.Value.Should().Be(new DateTimeValue(new DateTime(2024, month, day).ToOADate()));
+    }
+
+    [Theory]
+    [InlineData("12:30", TextToColumnsColumnFormat.General)]
+    [InlineData("1/2/2024", TextToColumnsColumnFormat.DateYMD)]
+    public void General_recognition_without_a_named_current_culture_keeps_date_like_text(
+        string text,
+        TextToColumnsColumnFormat columnFormat)
+    {
+        // The shared current-culture date parser deliberately requires a named regional culture.
+        // An invariant-default host must not supply the regional assumptions of the cases above.
+        using var cultureScope = TestCultureScope.InvariantCurrentCulture();
+
+        TextToColumnsValueConverter.ConvertValue(text, columnFormat).Should().Be(new TextValue(text));
     }
 
     private static Sheet SeedSheet = null!;
