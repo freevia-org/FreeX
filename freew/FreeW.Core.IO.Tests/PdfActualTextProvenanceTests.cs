@@ -122,6 +122,32 @@ public sealed class PdfActualTextProvenanceTests
         Assert.Equal(originalBytes, bytes);
     }
 
+    [Fact]
+    public void Load_LargerCoincidentStaleClustersRetainLogicalTextAndUnmodifiedSource()
+    {
+        const int clusters = 1000;
+        var bytes = BuildFixture("large-coincident");
+        var originalBytes = bytes.ToArray();
+        using (var pdf = PdfDocument.Open(bytes))
+        {
+            var letters = pdf.GetPage(1).Letters;
+            Assert.Equal(clusters, letters.Count);
+            Assert.All(letters, letter => Assert.Equal("e\u0301", letter.Value));
+            Assert.All(letters, letter => Assert.Equal(letters[0].GlyphRectangle, letter.GlyphRectangle));
+            Assert.All(letters, letter => Assert.Equal(letters[0].TextSequence, letter.TextSequence));
+        }
+        using var stream = new MemoryStream(bytes);
+
+        var paragraphs = new PdfFileAdapter().Load(stream).Blocks.OfType<Paragraph>()
+            .Select(paragraph => paragraph.PlainText).ToArray();
+
+        // Exact recovery or the documented physical+logical fallback are both loss-preserving.
+        Assert.Equal(1, paragraphs.Count(text => text == "MARK"));
+        if (paragraphs.Length > 1)
+            Assert.Equal([string.Concat(Enumerable.Repeat("e\u0301", clusters)), "MARK"], paragraphs);
+        Assert.Equal(originalBytes, bytes);
+    }
+
     private static string DescribeToken(IToken token)
     {
         var stream = Assert.IsType<StreamToken>(token);
@@ -170,6 +196,10 @@ public sealed class PdfActualTextProvenanceTests
             case "same-position": streamA = cluster + cluster; break;
             case "same-sequence-position":
                 streamA = "BT /F1 12 Tf 72 720 Td " + begin + "[<6501> 806 <6501>] TJ EMC ET\n";
+                break;
+            case "large-coincident":
+                streamA = "BT /F1 12 Tf 72 720 Td " + begin + "["
+                    + string.Join(" 806 ", Enumerable.Repeat("<6501>", 1000)) + "] TJ EMC ET\n";
                 break;
         }
         const string cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"

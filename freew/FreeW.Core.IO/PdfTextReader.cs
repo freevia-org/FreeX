@@ -32,7 +32,7 @@ namespace FreeW.Core.IO;
 /// Known-poor cases (unchanged from before, inherent to text-only PDF): multi-column layouts, RTL text,
 /// table-heavy or scanned (image-only, no text layer) PDFs. No OCR. Fidelity is LOW by design.
 /// Because of this, PDF import is read-only — see <see cref="PdfFileAdapter"/>, which refuses to save.
-/// Standard marked-content ActualText is recovered exactly. Glyphless replacements use real ink bounds
+/// Standard marked-content ActualText is recovered exactly when ownership is demonstrated. Glyphless replacements use real ink bounds
 /// only for an unambiguous gap in an existing line; otherwise their exact strings are appended together
 /// after that page's positioned text, in marked-tree order. That fallback recovers text, not its placement.
 /// If retained combining snapshots do not prove unique ownership, physical text is kept and replacement
@@ -297,12 +297,11 @@ public static class PdfTextReader
                 owner = new ActualTextOwner(element.ActualText);
                 owners.Add(owner);
             }
-            var position = 0;
             foreach (var letter in element.Letters)
             {
                 if (!seenLetters.Add(letter))
                     throw new InvalidDataException("Repeated PDF source-letter ownership.");
-                snapshots.Add(new SourceSnapshot(letter, owner, container, position++));
+                snapshots.Add(new SourceSnapshot(letter, owner, container));
             }
             if (owner is not null)
             {
@@ -401,6 +400,18 @@ public static class PdfTextReader
                 byKey[key] = indices = [];
             indices.Add(index);
         }
+        // Bound repeated/coincident buckets before allocating a potentially quadratic domain matrix.
+        long candidateChecks = 0;
+        foreach (var snapshot in snapshots)
+        {
+            if (!pageIndices.ContainsKey(snapshot.Letter)
+                && byKey.TryGetValue(Key(snapshot.Letter), out var indices))
+            {
+                candidateChecks += indices.Count;
+                if (candidateChecks > 100_000)
+                    return null;
+            }
+        }
         var domains = snapshots.Select(snapshot =>
         {
             if (pageIndices.TryGetValue(snapshot.Letter, out var index))
@@ -423,11 +434,24 @@ public static class PdfTextReader
             .ToDictionary(item => item.Index, item => item.Group);
         var containerPositions = byContainer.SelectMany(group => group.Select((index, position) => (index, position)))
             .ToDictionary(item => item.index, item => item.position);
+        var exhausted = false;
+        var remainingWork = 1_000_000;
+        bool SpendWork()
+        {
+            if (!exhausted && --remainingWork >= 0)
+                return true;
+            exhausted = true;
+            return false;
+        }
         bool Compatible(int source, int family)
         {
+            if (!SpendWork())
+                return false;
             var value = snapshots[source].Letter.Value;
             foreach (var other in assignedSources[family])
             {
+                if (!SpendWork())
+                    return false;
                 if (other == source || assignment[other] < 0)
                     continue;
                 if (assignment[other] == family)
@@ -447,6 +471,8 @@ public static class PdfTextReader
             {
                 for (var next = position + direction; next >= 0 && next < container.Length; next += direction)
                 {
+                    if (!SpendWork())
+                        return false;
                     var other = container[next];
                     if (assignment[other] < 0)
                         continue;
@@ -465,10 +491,12 @@ public static class PdfTextReader
             || Enumerable.Range(0, snapshots.Count).Any(index => assignment[index] >= 0
                 && !Compatible(index, assignment[index])))
             return null;
+        // A conservative fallback is preferable to deep recursion on valid large coincident text.
+        if (assignment.Count(family => family < 0) > 128)
+            return null;
         int[]? unique = null;
         var solutions = 0;
         var steps = 0;
-        var exhausted = false;
         void Search()
         {
             if (solutions > 1 || exhausted)
@@ -482,6 +510,8 @@ public static class PdfTextReader
             int[]? choices = null;
             for (var index = 0; index < snapshots.Count; index++)
             {
+                if (!SpendWork())
+                    return;
                 if (assignment[index] >= 0)
                     continue;
                 var candidates = domains[index].Where(family => Compatible(index, family)).ToArray();
@@ -769,7 +799,7 @@ public static class PdfTextReader
         public HashSet<object> Drawings { get; } = new(ReferenceEqualityComparer.Instance);
         public List<PdfRectangle> Bounds { get; } = [];
     }
-    private sealed record SourceSnapshot(Letter Letter, ActualTextOwner? Owner, int Container, int Position);
+    private sealed record SourceSnapshot(Letter Letter, ActualTextOwner? Owner, int Container);
     private readonly record struct GlyphKey(PdfRectangle Rectangle, PdfPoint Start, PdfPoint End,
         double Width, double Size, double PointSize, int Font, TextRenderingMode Mode, int Sequence);
     private sealed record LogicalFragment(string Text, PdfRectangle? Bounds);
