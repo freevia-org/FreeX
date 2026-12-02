@@ -193,7 +193,8 @@ public sealed class DefinedNamesSession
         var isSameEntry = original is { } identity
             && string.Equals(identity.Name, normalized.Name, StringComparison.OrdinalIgnoreCase)
             && identity.Scope.HasSameIdentity(normalized.Scope);
-        var isRange = TryParseRange(normalized.RefersTo, out var range);
+        var isRange = TryParseRange(normalized.RefersTo, out var range)
+            && !IsExplicitRelativeAddress(normalized.RefersTo);
         var currentlyRange = isSameEntry && IsRangeEntry(normalized.Name, normalized.Scope);
 
         IWorkbookCommand command;
@@ -287,6 +288,42 @@ public sealed class DefinedNamesSession
 
     private IEnumerable<string> ExistingTableNames() =>
         DefinedNameIdentifierCatalog.GetTableNames(_workbook);
+
+    /// <summary>
+    /// True for a typed "=Sheet1!B1"-style refers-to whose address has a relative (non-$) component.
+    /// Excel evaluates such a name relative to the cell that uses it, so it must be stored as a named
+    /// formula (re-anchored per using cell by the evaluator) instead of being frozen into an absolute
+    /// range. The dialogs seed and display range names WITHOUT a leading '=' (and without '$'), which
+    /// keeps meaning "this exact range"; only text the user wrote with '=' is treated as relative.
+    /// </summary>
+    internal static bool IsExplicitRelativeAddress(string refersTo)
+    {
+        var text = refersTo.Trim();
+        if (!text.StartsWith('='))
+            return false;
+
+        text = text[1..].Trim();
+        var bang = text.LastIndexOf('!');
+        var address = (bang >= 0 ? text[(bang + 1)..] : text).Trim();
+        if (!AddressShapePattern.IsMatch(address))
+            return false;
+
+        foreach (var bound in address.Split(':'))
+        {
+            if (!FullyAbsoluteBoundPattern.IsMatch(bound))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex AddressShapePattern = new(
+        @"^(\$?[A-Za-z]{1,3}\$?\d{1,7}(:\$?[A-Za-z]{1,3}\$?\d{1,7})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})$",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex FullyAbsoluteBoundPattern = new(
+        @"^(\$[A-Za-z]{1,3}\$\d{1,7}|\$[A-Za-z]{1,3}|\$\d{1,7})$",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public bool TryParseRange(string text, out GridRange range)
     {
