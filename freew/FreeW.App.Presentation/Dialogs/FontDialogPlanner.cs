@@ -709,6 +709,28 @@ public static class FontDialogPlanner
         new(selection, culture);
 
     /// <summary>
+    /// Uses an explicit basic-field request when supplied by a workflow result. Public callers may
+    /// retain the original Formatting seed while requesting a different nullable basic value.
+    /// An absent request retains Formatting as the authority; all other fields stay untouched.
+    /// </summary>
+    public static Func<RunFormatting, RunFormatting>? BuildDesiredToggleEdit(
+        FontDialogToggleCommand target,
+        FontDialogWorkflowResult accepted)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);
+
+        var formatting = target switch
+        {
+            FontDialogToggleCommand.Bold when accepted.Bold is { } value => accepted.Formatting with { Bold = value },
+            FontDialogToggleCommand.Italic when accepted.Italic is { } value => accepted.Formatting with { Italic = value },
+            FontDialogToggleCommand.Underline when accepted.Underline is { } value => accepted.Formatting with { Underline = value },
+            FontDialogToggleCommand.Strikethrough when accepted.Strikethrough is { } value => accepted.Formatting with { Strikethrough = value },
+            _ => accepted.Formatting,
+        };
+        return BuildDesiredToggleEdit(target, formatting);
+    }
+
+    /// <summary>
     /// Converts an accepted Font-dialog value into a per-run edit for toggles with an explicit-off
     /// representation. The command still identifies the field; its accepted value, rather than a
     /// raw-run inversion, determines the authored state. Other commands retain their existing path.

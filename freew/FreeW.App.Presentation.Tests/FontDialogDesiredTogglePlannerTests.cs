@@ -76,6 +76,54 @@ public sealed class FontDialogDesiredTogglePlannerTests
     public void UnrepresentedTargetsRetainTheirLegacyAdapterPath(FontDialogToggleCommand target) =>
         FontDialogPlanner.BuildDesiredToggleEdit(target, RunFormatting.Default).Should().BeNull();
 
+    [Theory]
+    [InlineData(FontDialogToggleCommand.Bold, RunToggleOverrides.Bold, false)]
+    [InlineData(FontDialogToggleCommand.Bold, RunToggleOverrides.Bold, true)]
+    [InlineData(FontDialogToggleCommand.Italic, RunToggleOverrides.Italic, false)]
+    [InlineData(FontDialogToggleCommand.Italic, RunToggleOverrides.Italic, true)]
+    [InlineData(FontDialogToggleCommand.Underline, RunToggleOverrides.Underline, false)]
+    [InlineData(FontDialogToggleCommand.Underline, RunToggleOverrides.Underline, true)]
+    [InlineData(FontDialogToggleCommand.Strikethrough, RunToggleOverrides.Strikethrough, false)]
+    [InlineData(FontDialogToggleCommand.Strikethrough, RunToggleOverrides.Strikethrough, true)]
+    public void WorkflowBasicRequestOverridesOppositeSeedAndNullRequestKeepsSeedAuthority(
+        FontDialogToggleCommand target, RunToggleOverrides flag, bool requested)
+    {
+        var effects = new RunTextEffects { ContextualAlternates = "raw calt", Shadow = "raw shadow" };
+        var raw = Flags(!requested) with
+        {
+            ExplicitlyOff = All, FontFamily = "Carlito", FontSizePt = 12,
+            TextEffects = effects, Ligatures = LigatureMode.ContextualHistorical,
+        };
+        var seed = Flags(!requested) with { FontFamily = "seed-only family", FontSizePt = 20 };
+        var result = WorkflowRequest(seed, target, requested);
+
+        var edited = FontDialogPlanner.BuildDesiredToggleEdit(target, result)!(raw);
+
+        Value(edited, target).Should().Be(requested);
+        (edited.ExplicitlyOff & flag).Should().Be(requested ? RunToggleOverrides.None : flag);
+        (edited.ExplicitlyOff & ~flag).Should().Be(raw.ExplicitlyOff & ~flag);
+        (RestoreBoolean(edited, target, !requested) with { ExplicitlyOff = raw.ExplicitlyOff })
+            .Should().Be(raw);
+        edited.TextEffects.Should().BeSameAs(effects);
+        result.Formatting.Should().BeSameAs(seed);
+        Value(seed, target).Should().Be(!requested);
+
+        var withoutRequest = WorkflowRequest(seed, target, null);
+        var fallback = FontDialogPlanner.BuildDesiredToggleEdit(target, withoutRequest)!(raw);
+        fallback.Should().Be(FontDialogPlanner.BuildDesiredToggleEdit(target, seed)!(raw));
+        Value(fallback, target).Should().Be(!requested);
+    }
+
+    private static FontDialogWorkflowResult WorkflowRequest(
+        RunFormatting seed, FontDialogToggleCommand target, bool? requested) => new(
+            seed,
+            target == FontDialogToggleCommand.Bold ? requested : null,
+            target == FontDialogToggleCommand.Italic ? requested : null,
+            target == FontDialogToggleCommand.Underline ? requested : null,
+            target == FontDialogToggleCommand.Strikethrough ? requested : null,
+            DoubleStrikethrough: null, Hidden: null,
+            FamilyChanged: false, SizeChanged: false, AdvancedChanged: false, HighlightHex: null);
+
     private static readonly FontDialogToggleCommand[] SupportedTargets =
     [
         FontDialogToggleCommand.Bold, FontDialogToggleCommand.Italic, FontDialogToggleCommand.Underline,
