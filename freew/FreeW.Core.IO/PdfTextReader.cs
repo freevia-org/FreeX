@@ -107,7 +107,7 @@ public static class PdfTextReader
         // pinned PdfPig absorbs during combining-glyph merges. Its own copier preserves resources,
         // repeated/shared content streams, split marked sequences, forms and page transforms.
         // Only this private in-memory page is framed; source bytes, tokens and metadata never change.
-        var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
+        using var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
         var copy = builder.AddPage(source, page.Number);
         copy.SelectContentStream(0);
         copy.NewContentStreamBefore();

@@ -72,7 +72,7 @@ public sealed class PdfActualTextProvenanceTests
             var logical = Descendants(original.GetMarkedContents()).Where(element => element.ActualText is not null)
                 .Select(element => element.ActualText).ToArray();
 
-            var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
+            using var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
             var page = builder.AddPage(pdf, number);
             page.SelectContentStream(0);
             page.NewContentStreamBefore();
@@ -108,7 +108,7 @@ public sealed class PdfActualTextProvenanceTests
 
         Assert.Throws<InvalidOperationException>((Action)(() =>
         {
-            var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
+            using var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
             var page = builder.AddPage(pdf, 1);
             page.SelectContentStream(0);
             page.NewContentStreamBefore();
