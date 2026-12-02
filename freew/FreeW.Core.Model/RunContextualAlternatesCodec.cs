@@ -1,3 +1,4 @@
+using Free.Shared.Opc;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -23,15 +24,11 @@ public static class RunContextualAlternatesCodec
         try
         {
             using var input = new StringReader(xml);
-            using var reader = XmlReader.Create(input, new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null,
-                MaxCharactersInDocument = MaxXmlCharacters,
-                IgnoreComments = true,
-                IgnoreProcessingInstructions = true,
-                IgnoreWhitespace = true,
-            });
+            var settings = SecureXmlReaderSettings.Create(MaxXmlCharacters);
+            settings.IgnoreComments = true;
+            settings.IgnoreProcessingInstructions = true;
+            settings.IgnoreWhitespace = true;
+            using var reader = XmlReader.Create(input, settings);
             var element = XDocument.Load(reader).Root;
             if (element is null || element.Name != W14 + "cntxtAlts" || element.HasElements
                 || !string.IsNullOrWhiteSpace(element.Value)
