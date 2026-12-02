@@ -121,7 +121,7 @@ internal static class StructuredSelectorRename
                 decoded.Append(c);
         }
         string original = decoded.ToString();
-        if (original[0] == '#' || (bracketed && original.IndexOfAny(['[', ']', ',', ':']) >= 0))
+        if (original[0] == '#' || (bracketed && !IsSafeBracketedName(original)))
             return false;
         foreach (var pair in names)
         {
@@ -130,7 +130,7 @@ internal static class StructuredSelectorRename
             // strips brackets. These names cannot safely survive that pipeline.
             if (char.IsWhiteSpace(pair.Value[0]) || char.IsWhiteSpace(pair.Value[^1]) ||
                 pair.Value[0] == '#' ||
-                (bracketed && pair.Value.IndexOfAny(['[', ']', ',', ':']) >= 0) ||
+                (bracketed && !IsSafeBracketedName(pair.Value)) ||
                 (!bracketed && (pair.Value.IndexOfAny([',', ':']) >= 0 || pair.Value[0] == '@')))
                 return false;
             var escaped = new StringBuilder(pair.Value.Length);
@@ -143,6 +143,30 @@ internal static class StructuredSelectorRename
             break;
         }
         return true;
+    }
+
+    /// <summary>
+    /// A column name that may sit inside a bracket group of a combined selector: no list/range
+    /// separators, and any square brackets must be balanced (e.g. "Amt[1]"), because the resolver
+    /// strips only the outermost bracket pair of a group and keeps balanced nested ones. An
+    /// unbalanced name (e.g. "R]x") would be indistinguishable from group structure once the lexer
+    /// has decoded its apostrophe escapes, so it stays unsupported here.
+    /// </summary>
+    private static bool IsSafeBracketedName(string name)
+    {
+        if (name.IndexOfAny([',', ':']) >= 0)
+            return false;
+
+        var depth = 0;
+        foreach (var c in name)
+        {
+            if (c == '[')
+                depth++;
+            else if (c == ']' && --depth < 0)
+                return false;
+        }
+
+        return depth == 0;
     }
 
     private static bool IsSupportedShape(bool currentRow, List<bool> sections, string separators)

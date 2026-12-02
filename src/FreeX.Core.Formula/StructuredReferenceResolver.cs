@@ -203,7 +203,7 @@ public static class StructuredReferenceResolver
     private static string UnwrapCurrentRowSingleColumnBracket(string columnName)
     {
         var trimmed = columnName.Trim();
-        return trimmed.Length >= 2 && trimmed[0] == '[' && trimmed.IndexOf(']') == trimmed.Length - 1
+        return IsSingleBracketGroup(trimmed)
             ? trimmed[1..^1]
             : columnName;
     }
@@ -530,8 +530,38 @@ public static class StructuredReferenceResolver
         return false;
     }
 
-    private static string StripBrackets(string text) =>
-        text.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal);
+    /// <summary>
+    /// Removes the OUTERMOST bracket characters of each bracket group (depth 0 to 1 and back) and
+    /// keeps balanced nested brackets as literal column-name text, so a header such as "Amt[1]"
+    /// (written <c>[Amt'[1']]</c>, whose lexer-decoded form is <c>[Amt[1]]</c>) survives the strip.
+    /// </summary>
+    private static string StripBrackets(string text)
+    {
+        if (text.IndexOfAny(['[', ']']) < 0)
+            return text;
+
+        var builder = new System.Text.StringBuilder(text.Length);
+        var depth = 0;
+        foreach (var c in text)
+        {
+            if (c == '[')
+            {
+                if (depth++ == 0)
+                    continue;
+            }
+            else if (c == ']')
+            {
+                if (depth == 0)
+                    continue; // stray closer
+                if (--depth == 0)
+                    continue;
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
 
     private static bool TryParseCombinedSelector(string selector, out string section, out string columnName)
     {
@@ -552,9 +582,7 @@ public static class StructuredReferenceResolver
         startColumnName = "";
         endColumnName = "";
 
-        var cleaned = selector
-            .Replace("[", "", StringComparison.Ordinal)
-            .Replace("]", "", StringComparison.Ordinal);
+        var cleaned = StripBrackets(selector);
         var parts = cleaned.Split(':', StringSplitOptions.TrimEntries);
         if (parts.Length != 2 || parts[0].StartsWith('#') || parts[1].StartsWith('#'))
             return false;
@@ -566,9 +594,7 @@ public static class StructuredReferenceResolver
 
     private static List<string> ParseCombinedSelectorParts(string selector)
     {
-        var cleaned = selector
-            .Replace("[", "", StringComparison.Ordinal)
-            .Replace("]", "", StringComparison.Ordinal);
+        var cleaned = StripBrackets(selector);
         return cleaned.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
     }
 

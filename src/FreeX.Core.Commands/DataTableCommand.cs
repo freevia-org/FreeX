@@ -64,7 +64,7 @@ public sealed class OneVariableDataTableCommand : IWorkbookCommand
             {
                 snapshot.Add((address, sheet.GetCell(address)?.Clone()));
                 sheet.SetCell(address, cell);
-            });
+            }, ctx.Workbook);
 
         _applied = true;
 
@@ -159,7 +159,7 @@ public sealed class TwoVariableDataTableCommand : IWorkbookCommand
             {
                 snapshot.Add((address, sheet.GetCell(address)?.Clone()));
                 sheet.SetCell(address, cell);
-            });
+            }, ctx.Workbook);
 
         _applied = true;
 
@@ -279,6 +279,108 @@ internal static class DataTableFormulaRewriter
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>
+    /// Like <see cref="CellReferenceRegex"/> but also matches a SHEET-QUALIFIED single-cell reference
+    /// (<c>Sheet2!B1</c> / <c>'My Sheet'!$B$1</c>), capturing the qualifier in <c>sheet</c>, so a driver
+    /// chain that crosses sheets can be followed too.
+    /// </summary>
+    private static readonly Regex ReferenceWithOptionalSheetRegex = new(
+        @"(?<![A-Za-z0-9_!'\]])(?:(?<sheet>'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!)?\$?(?<col>[A-Za-z]{1,3})\$?(?<row>[0-9]+)(?![A-Za-z0-9_(])",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly Regex QualifiedRangeEndEndingRegex = new(
+        @"!\$?[A-Za-z]{1,3}\$?[0-9]+:$", RegexOptions.Compiled);
+
+    private static readonly Regex UnqualifiedReferenceOrRangeRegex = new(
+        @"(?<![A-Za-z0-9_!'\]:])(?<ref>\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?)(?![A-Za-z0-9_(:])",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static string UnquoteSheetName(string text)
+    {
+        if (text.Length >= 2 && text[0] == '\'' && text[^1] == '\'')
+            return text[1..^1].Replace("''", "'", StringComparison.Ordinal);
+        return text;
+    }
+
+    private static string QuoteSheetName(string name)
+    {
+        var plain = Regex.IsMatch(name, @"^[A-Za-z_][A-Za-z0-9_.]*$") &&
+                    !Regex.IsMatch(name, @"^[A-Za-z]{1,3}[0-9]+$") &&
+                    !Regex.IsMatch(name, @"^[Rr][0-9]*[Cc][0-9]*$");
+        return plain ? name : "'" + name.Replace("'", "''", StringComparison.Ordinal) + "'";
+    }
+
+    /// <summary>
+    /// Resolves one <see cref="ReferenceWithOptionalSheetRegex"/> match to the sheet and cell it names.
+    /// False for a range endpoint (a lone endpoint of <c>A1:B2</c> is not a substitutable scalar
+    /// reference once a sheet qualifier is involved), an unknown sheet, or an unparsable address.
+    /// </summary>
+    private static bool TryResolveReference(
+        Match match, string formula, Sheet hostSheet, Workbook? workbook,
+        out Sheet referencedSheet, out CellAddress referenced, out bool isQualified)
+    {
+        referencedSheet = hostSheet;
+        referenced = default;
+        isQualified = match.Groups["sheet"].Success;
+
+        if (!uint.TryParse(match.Groups["row"].Value, out var row) || row == 0)
+            return false;
+
+        uint col;
+        try
+        {
+            col = CellAddress.ColumnNameToNumber(match.Groups["col"].Value.ToUpperInvariant());
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (isQualified)
+        {
+            var end = match.Index + match.Length;
+            if (end < formula.Length && formula[end] == ':')
+                return false;
+
+            var name = UnquoteSheetName(match.Groups["sheet"].Value);
+            if (!string.Equals(name, hostSheet.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                var other = workbook?.GetSheet(name);
+                if (other is null)
+                    return false;
+                referencedSheet = other;
+            }
+        }
+        else if (match.Index > 0 && formula[match.Index - 1] == ':' &&
+                 QualifiedRangeEndEndingRegex.IsMatch(formula.AsSpan(0, match.Index).ToString()))
+        {
+            return false; // second endpoint of a sheet-qualified range, not a host-sheet cell
+        }
+
+        referenced = new CellAddress(referencedSheet.Id, row, col);
+        return true;
+    }
+
+    /// <summary>
+    /// Adds <c>SheetName!</c> in front of every unqualified single-cell / cell-range reference in
+    /// <paramref name="formula"/> (outside string literals), so a formula authored on another sheet can
+    /// be inlined into this sheet's table body without its references silently re-binding.
+    /// </summary>
+    private static string QualifyUnqualifiedReferences(string formula, string sheetName)
+    {
+        var qualifier = QuoteSheetName(sheetName) + "!";
+        var literalSpans = StringLiteralRegex.Matches(formula);
+        return UnqualifiedReferenceOrRangeRegex.Replace(formula, match =>
+        {
+            foreach (Match literal in literalSpans)
+            {
+                if (match.Index >= literal.Index && match.Index < literal.Index + literal.Length)
+                    return match.Value;
+            }
+            return qualifier + match.Value;
+        });
+    }
+
+    /// <summary>
     /// Rewrites <paramref name="formula"/> (the data-table result formula, hosted on <paramref name="sheet"/>)
     /// so every reference to the input cell <paramref name="from"/> — whether written as a bare local
     /// reference (A1) or as an explicit same-sheet-qualified reference (Sheet1!A1 / 'Sheet 1'!A1) —
@@ -293,7 +395,7 @@ internal static class DataTableFormulaRewriter
     /// they still recalculate through the shared recalc engine) while making the substitution reach
     /// through the whole dependency chain, matching Excel's Data Table semantics.
     /// </remarks>
-    public static string ReplaceCellReference(string formula, CellAddress from, CellAddress to, Sheet? sheet = null)
+    public static string ReplaceCellReference(string formula, CellAddress from, CellAddress to, Sheet? sheet = null, Workbook? workbook = null)
     {
         var direct = ReplaceDirectCellReference(formula, from, to, sheet);
         if (!string.Equals(direct, formula, StringComparison.Ordinal))
@@ -307,7 +409,7 @@ internal static class DataTableFormulaRewriter
         // NOT used to suppress expanding the same cell twice when it appears at the same depth (e.g.
         // "=B1+B1"): both occurrences legitimately inline to the same text at that depth.
         var visited = new HashSet<CellAddress> { from };
-        return InlineAndSubstitute(formula, from, to, sheet, depth: 0, visited);
+        return InlineAndSubstitute(formula, from, to, sheet, workbook, depth: 0, visited);
     }
 
     private static string ReplaceDirectCellReference(string formula, CellAddress from, CellAddress to, Sheet? sheet)
@@ -384,6 +486,7 @@ internal static class DataTableFormulaRewriter
         CellAddress from,
         CellAddress to,
         Sheet sheet,
+        Workbook? workbook,
         int depth,
         HashSet<CellAddress> visited)
     {
@@ -396,7 +499,7 @@ internal static class DataTableFormulaRewriter
         // folds these into the ancestor set, so a genuine cycle (A -> B -> A) is what actually stops.
         var expandedThisPass = new HashSet<CellAddress>();
         var literalSpans = StringLiteralRegex.Matches(formula);
-        var expanded = CellReferenceRegex.Replace(
+        var expanded = ReferenceWithOptionalSheetRegex.Replace(
             formula,
             match =>
             {
@@ -406,21 +509,8 @@ internal static class DataTableFormulaRewriter
                         return match.Value; // inside a string literal — never treat as a reference
                 }
 
-                var colName = match.Groups["col"].Value.ToUpperInvariant();
-                if (!uint.TryParse(match.Groups["row"].Value, out var row) || row == 0)
+                if (!TryResolveReference(match, formula, sheet, workbook, out var referencedSheet, out var referenced, out var isQualified))
                     return match.Value;
-
-                uint col;
-                try
-                {
-                    col = CellAddress.ColumnNameToNumber(colName);
-                }
-                catch
-                {
-                    return match.Value;
-                }
-
-                var referenced = new CellAddress(sheet.Id, row, col);
 
                 // Never expand the input cell itself here — the caller's direct-substitution pass
                 // already tried (and failed) to match it bare, so a bare reference to it in this
@@ -431,9 +521,15 @@ internal static class DataTableFormulaRewriter
                 if (visited.Contains(referenced))
                     return match.Value; // cycle guard: this cell is already an ancestor on this path
 
-                var referencedFormula = sheet.GetCell(referenced)?.FormulaText;
+                var referencedFormula = referencedSheet.GetCell(referenced)?.FormulaText;
                 if (string.IsNullOrWhiteSpace(referencedFormula))
                     return match.Value;
+
+                // A formula inlined from ANOTHER sheet keeps meaning what it meant there: its own
+                // unqualified references gain that sheet's qualifier before landing in the host
+                // sheet's table body, so a chain that crosses sheets still reaches the input cell.
+                if (referencedSheet.Id != sheet.Id)
+                    referencedFormula = QualifyUnqualifiedReferences(referencedFormula, referencedSheet.Name);
 
                 expandedThisPass.Add(referenced);
                 return $"({referencedFormula})";
@@ -448,7 +544,7 @@ internal static class DataTableFormulaRewriter
 
         var nextVisited = new HashSet<CellAddress>(visited);
         nextVisited.UnionWith(expandedThisPass);
-        return InlineAndSubstitute(expanded, from, to, sheet, depth + 1, nextVisited);
+        return InlineAndSubstitute(expanded, from, to, sheet, workbook, depth + 1, nextVisited);
     }
 
     /// <summary>
@@ -483,7 +579,8 @@ internal static class DataTableFormulaRewriter
     /// recursing forever, and <paramref name="depth"/> is capped at <see cref="MaxInlineDepth"/> as an
     /// extra backstop.
     /// </summary>
-    public static void CollectSameSheetPrecedents(string formula, CellAddress from, Sheet sheet, HashSet<CellAddress> result, int depth = 0)
+    public static void CollectSameSheetPrecedents(
+        string formula, CellAddress from, Sheet sheet, HashSet<CellAddress> result, int depth = 0, Workbook? workbook = null)
     {
         if (depth >= MaxInlineDepth || string.IsNullOrWhiteSpace(formula))
             return;
@@ -496,7 +593,7 @@ internal static class DataTableFormulaRewriter
             return;
 
         var literalSpans = StringLiteralRegex.Matches(formula);
-        foreach (Match match in CellReferenceRegex.Matches(formula))
+        foreach (Match match in ReferenceWithOptionalSheetRegex.Matches(formula))
         {
             var insideLiteral = false;
             foreach (Match literal in literalSpans)
@@ -510,29 +607,20 @@ internal static class DataTableFormulaRewriter
             if (insideLiteral)
                 continue; // inside a string literal — never treat as a reference
 
-            var colName = match.Groups["col"].Value.ToUpperInvariant();
-            if (!uint.TryParse(match.Groups["row"].Value, out var row) || row == 0)
+            if (!TryResolveReference(match, formula, sheet, workbook, out var referencedSheet, out var referenced, out _))
                 continue;
 
-            uint col;
-            try
-            {
-                col = CellAddress.ColumnNameToNumber(colName);
-            }
-            catch
-            {
-                continue;
-            }
-
-            var referenced = new CellAddress(sheet.Id, row, col);
-            var referencedFormula = sheet.GetCell(referenced)?.FormulaText;
+            var referencedFormula = referencedSheet.GetCell(referenced)?.FormulaText;
             if (string.IsNullOrWhiteSpace(referencedFormula))
                 continue; // not a formula cell -- stays a live bare reference, never inlined, no need to expand
 
             if (!result.Add(referenced))
                 continue; // already visited on this walk — cycle guard / dedupe
 
-            CollectSameSheetPrecedents(referencedFormula, from, sheet, result, depth + 1);
+            if (referencedSheet.Id != sheet.Id)
+                referencedFormula = QualifyUnqualifiedReferences(referencedFormula, referencedSheet.Name);
+
+            CollectSameSheetPrecedents(referencedFormula, from, sheet, result, depth + 1, workbook);
         }
     }
 
@@ -598,7 +686,8 @@ internal static class DataTableBodyWriter
         CellAddress inputCell,
         DataTableInputOrientation orientation,
         string masterFormula,
-        Action<CellAddress, Cell> writeCell)
+        Action<CellAddress, Cell> writeCell,
+        Workbook? workbook = null)
     {
         var affected = new List<CellAddress>();
         if (orientation == DataTableInputOrientation.Row)
@@ -622,13 +711,13 @@ internal static class DataTableBodyWriter
 
                     if (row == formulaCell.Row)
                     {
-                        writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet)));
+                        writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet, workbook)));
                     }
                     else
                     {
                         var headerCell = sheet.GetCell(new CellAddress(tableRange.Start.Sheet, row, tableRange.Start.Col));
                         if (headerCell?.FormulaText is { } rowFormula && !string.IsNullOrWhiteSpace(rowFormula))
-                            writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(rowFormula, inputCell, trialInputAddress, sheet)));
+                            writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(rowFormula, inputCell, trialInputAddress, sheet, workbook)));
                         else
                             writeCell(outputAddress, Cell.FromValue(NonFormulaHeaderValue(headerCell)));
                     }
@@ -656,13 +745,13 @@ internal static class DataTableBodyWriter
 
                     if (col == formulaCell.Col)
                     {
-                        writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet)));
+                        writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(masterFormula, inputCell, trialInputAddress, sheet, workbook)));
                     }
                     else
                     {
                         var headerCell = sheet.GetCell(new CellAddress(tableRange.Start.Sheet, tableRange.Start.Row, col));
                         if (headerCell?.FormulaText is { } colFormula && !string.IsNullOrWhiteSpace(colFormula))
-                            writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(colFormula, inputCell, trialInputAddress, sheet)));
+                            writeCell(outputAddress, Cell.FromFormula(DataTableFormulaRewriter.ReplaceCellReference(colFormula, inputCell, trialInputAddress, sheet, workbook)));
                         else
                             writeCell(outputAddress, Cell.FromValue(NonFormulaHeaderValue(headerCell)));
                     }
@@ -686,7 +775,8 @@ internal static class DataTableBodyWriter
         CellAddress rowInputCell,
         CellAddress columnInputCell,
         string masterFormula,
-        Action<CellAddress, Cell> writeCell)
+        Action<CellAddress, Cell> writeCell,
+        Workbook? workbook = null)
     {
         var affected = new List<CellAddress>();
         for (uint row = tableRange.Start.Row + 1; row <= tableRange.End.Row; row++)
@@ -696,8 +786,8 @@ internal static class DataTableBodyWriter
             {
                 var rowTrialInputAddress = new CellAddress(tableRange.Start.Sheet, tableRange.Start.Row, col);
                 var outputAddress = new CellAddress(tableRange.Start.Sheet, row, col);
-                var rewritten = DataTableFormulaRewriter.ReplaceCellReference(masterFormula, columnInputCell, columnTrialInputAddress, sheet);
-                rewritten = DataTableFormulaRewriter.ReplaceCellReference(rewritten, rowInputCell, rowTrialInputAddress, sheet);
+                var rewritten = DataTableFormulaRewriter.ReplaceCellReference(masterFormula, columnInputCell, columnTrialInputAddress, sheet, workbook);
+                rewritten = DataTableFormulaRewriter.ReplaceCellReference(rewritten, rowInputCell, rowTrialInputAddress, sheet, workbook);
                 writeCell(outputAddress, Cell.FromFormula(rewritten));
                 affected.Add(outputAddress);
             }
@@ -775,11 +865,11 @@ internal sealed class DataTableBodyRefreshCommand : IWorkbookCommand
 
         var affected = _registration.SecondInputCell is { } columnInputCell
             ? DataTableBodyWriter.ComputeAndApplyTwoVariableBody(
-                sheet, _registration.TableRange, _registration.InputCell, columnInputCell, masterFormula, Write)
+                sheet, _registration.TableRange, _registration.InputCell, columnInputCell, masterFormula, Write, ctx.Workbook)
             : DataTableBodyWriter.ComputeAndApplyOneVariableBody(
                 sheet, _registration.TableRange, _registration.FormulaCell, _registration.InputCell,
                 _registration.IsRowOriented ? DataTableInputOrientation.Row : DataTableInputOrientation.Column,
-                masterFormula, Write);
+                masterFormula, Write, ctx.Workbook);
 
         return new CommandOutcome(true, AffectedCells: affected, IsNoOp: NothingChanged(sheet));
     }
@@ -873,29 +963,23 @@ public static class DataTableAutoRefreshEffects
         if (ctx.Workbook.CalculationMode != WorkbookCalculationMode.Automatic)
             return [];
 
-        Dictionary<SheetId, List<CellAddress>>? editsBySheet = null;
+        var editedAddresses = new List<CellAddress>(edits.Count);
         foreach (var (address, _) in edits)
-        {
-            editsBySheet ??= [];
-            if (!editsBySheet.TryGetValue(address.Sheet, out var list))
-                editsBySheet[address.Sheet] = list = [];
-            list.Add(address);
-        }
-
-        if (editsBySheet is null)
-            return [];
+            editedAddresses.Add(address);
 
         List<CellAddress>? extraAffectedCells = null;
 
-        foreach (var (sheetId, editedAddresses) in editsBySheet)
+        // A table's driver chain can run through formulas on OTHER sheets, so an edit anywhere in the
+        // workbook can stale a table on any sheet: visit every sheet that hosts one, not just the
+        // sheets that were edited.
+        foreach (var sheet in ctx.Workbook.Sheets)
         {
-            var sheet = ctx.GetSheet(sheetId);
             if (!sheet.HasDataTableRanges)
                 continue;
 
             foreach (var registration in sheet.DataTableRegistrations)
             {
-                if (!IsDriverCellAmongEdits(sheet, registration, editedAddresses))
+                if (!IsDriverCellAmongEdits(ctx.Workbook, sheet, registration, editedAddresses))
                     continue;
 
                 var refreshCommand = new DataTableBodyRefreshCommand(registration);
@@ -979,7 +1063,7 @@ public static class DataTableAutoRefreshEffects
     /// same-sheet reference chain InlineAndSubstitute would, so any cell it could ever inline is
     /// treated as a driver here too.
     /// </summary>
-    private static bool IsDriverCellAmongEdits(Sheet sheet, DataTableRegistration registration, List<CellAddress> editedAddresses)
+    private static bool IsDriverCellAmongEdits(Workbook workbook, Sheet sheet, DataTableRegistration registration, List<CellAddress> editedAddresses)
     {
         var tableRange = registration.TableRange;
         HashSet<CellAddress>? precedents = null;
@@ -989,12 +1073,10 @@ public static class DataTableAutoRefreshEffects
             if (address.Equals(registration.FormulaCell))
                 return true;
 
-            if (address.Sheet == tableRange.Start.Sheet)
-            {
-                precedents ??= CollectDriverPrecedents(sheet, registration);
-                if (precedents.Contains(address))
-                    return true;
-            }
+            // Precedents can live on other sheets (a driver chain that crosses sheets), so test every edit.
+            precedents ??= CollectDriverPrecedents(workbook, sheet, registration);
+            if (precedents.Contains(address))
+                return true;
 
             if (registration.SecondInputCell is not null)
                 continue; // two-variable tables have only the single corner driver cell (+ its precedents) above
@@ -1033,7 +1115,7 @@ public static class DataTableAutoRefreshEffects
     /// <see cref="DataTableFormulaRewriter.CollectSameSheetPrecedents"/>'s remarks on why this must be
     /// gated per input cell, not a blind reachability walk).
     /// </summary>
-    private static HashSet<CellAddress> CollectDriverPrecedents(Sheet sheet, DataTableRegistration registration)
+    private static HashSet<CellAddress> CollectDriverPrecedents(Workbook workbook, Sheet sheet, DataTableRegistration registration)
     {
         var result = new HashSet<CellAddress>();
 
@@ -1043,9 +1125,9 @@ public static class DataTableAutoRefreshEffects
             if (string.IsNullOrWhiteSpace(formula))
                 return;
 
-            DataTableFormulaRewriter.CollectSameSheetPrecedents(formula, registration.InputCell, sheet, result);
+            DataTableFormulaRewriter.CollectSameSheetPrecedents(formula, registration.InputCell, sheet, result, 0, workbook);
             if (registration.SecondInputCell is { } secondInput)
-                DataTableFormulaRewriter.CollectSameSheetPrecedents(formula, secondInput, sheet, result);
+                DataTableFormulaRewriter.CollectSameSheetPrecedents(formula, secondInput, sheet, result, 0, workbook);
         }
 
         CollectFrom(registration.FormulaCell);

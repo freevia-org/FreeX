@@ -619,6 +619,27 @@ public static class PasteCommandFactory
                 }
             }
 
+            else if (mode == PasteCellsMode.All &&
+                     options.Operation != PasteSpecialOperation.None &&
+                     sourceSheet is not null &&
+                     ContentKindCarriesRichTextRuns(options.ContentKind))
+            {
+                // Excel (COM-verified): Paste Special > All with an arithmetic operation (Add/Subtract/
+                // Multiply/Divide) still brings the source's comment and data-validation rule along,
+                // exactly like the same paste without an operation -- only the cell VALUE is combined.
+                // Same carry (and same clear-then-add semantics for the destination footprint) as the
+                // formatting-carrying branch above.
+                var operationFootprint = new GridRange(
+                    destination,
+                    new CellAddress(targetSheetId, destination.Row + pasteRows - 1, destination.Col + pasteCols - 1));
+                specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, destination, options.Transpose, sourceAreas));
+                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, operationFootprint))
+                {
+                    specialExtraCommands.AddRange(BuildCommentCarryCommands(
+                        targetSheetId, sourceRange, destination, operationFootprint, options.Transpose, sourceAreas));
+                }
+            }
+
             return specialExtraCommands.Count == 0
                 ? pasteSpecialCommand
                 : new CompositeWorkbookCommand("Paste Special", [pasteSpecialCommand, .. specialExtraCommands]);

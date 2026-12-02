@@ -515,7 +515,37 @@ public sealed class Workbook
             return false;
         }
 
-        return NamedRanges.TryGetValue(name, out range);
+        if (NamedRanges.TryGetValue(name, out range))
+            return true;
+
+        // Excel: a bare table name (T in =SUM(T), =ROWS(T)) is a reference to the table's data body.
+        // Table names share the defined-name namespace, so a real defined name always wins above.
+        return TryGetTableDataBody(name, out range);
+    }
+
+    /// <summary>The data-body range (no header/totals rows) of the table named <paramref name="name"/>, or false.</summary>
+    public bool TryGetTableDataBody(string name, out GridRange range)
+    {
+        range = default;
+        if (string.IsNullOrEmpty(name)) return false;
+        foreach (var sheet in _sheets)
+        {
+            foreach (var table in sheet.StructuredTables)
+            {
+                if (!string.Equals(table.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(table.DisplayName, name, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var header = (uint)Math.Clamp(table.HeaderRowCount ?? 1, 0, checked((int)table.Range.RowCount));
+                var startRow = table.Range.Start.Row + header;
+                var endRow = table.TotalsRowShown ? table.Range.End.Row - 1 : table.Range.End.Row;
+                if (startRow > endRow) return false;
+                range = new GridRange(
+                    new CellAddress(sheet.Id, startRow, table.Range.Start.Col),
+                    new CellAddress(sheet.Id, endRow, table.Range.End.Col));
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

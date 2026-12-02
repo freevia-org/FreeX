@@ -161,6 +161,31 @@ public sealed class DefinedNamesSessionTests
         session.BuildRows().Single(row => row.Name == "Rate").Comment.Should().Be("Standard rate");
     }
 
+    [Theory]
+    [InlineData("=Sheet1!B1", true)]
+    [InlineData("=Sheet1!$B1", true)]
+    [InlineData("=Sheet1!B$1:$C$2", true)]
+    [InlineData("=Sheet1!$B$1", false)]
+    [InlineData("=Sheet1!$B$1:$C$2", false)]
+    [InlineData("Sheet1!B1", false)]
+    [InlineData("Sheet1!A1:A2", false)]
+    [InlineData("=1+2", false)]
+    public void PlanSave_ExplicitRelativeAddressIsStoredAsFormulaOtherwiseRange(string refersTo, bool expectFormula)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var session = new DefinedNamesSession(workbook, sheet.Id);
+
+        var plan = session.PlanSave(new DefinedNameDraft("Rel", DefinedNameScope.Workbook, refersTo));
+
+        if (expectFormula)
+            plan.Command.Should().BeOfType<DefineNamedFormulaCommand>();
+        else if (refersTo == "=1+2")
+            plan.Command.Should().BeOfType<DefineNamedFormulaCommand>();
+        else
+            plan.Command.Should().BeOfType<DefineNamedRangeCommand>();
+    }
+
     [Fact]
     public void PlanSave_PersistsAndProjectsSheetScopedFormulaComment()
     {
