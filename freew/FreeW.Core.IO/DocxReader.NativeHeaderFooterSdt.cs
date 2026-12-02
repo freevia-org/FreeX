@@ -1,0 +1,127 @@
+using System.Globalization;
+using System.Xml.Linq;
+using static FreeW.Core.IO.Ooxml;
+
+namespace FreeW.Core.IO;
+
+public static partial class DocxReader
+{
+    private static bool IsNativeRichTextHeaderFooterSource(XElement root, string partPath)
+    {
+        var children = root.Elements().ToArray();
+        if (children.Length != 1 || children[0].Name != W + "sdt" || HasNonWhitespaceText(root))
+            return false;
+        var wrapper = children[0];
+        var properties = wrapper.Element(W + "sdtPr");
+        var content = wrapper.Element(W + "sdtContent");
+        if (wrapper.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+            || wrapper.Elements().Count() != 2 || wrapper.Elements(W + "sdtPr").Count() != 1
+            || wrapper.Elements(W + "sdtContent").Count() != 1 || HasNonWhitespaceText(wrapper)
+            || properties is null || content is null
+            || properties.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+            || content.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+            || HasNonWhitespaceText(properties) || HasNonWhitespaceText(content))
+            return false;
+
+        var allowed = new HashSet<XName> { W + "richText", W + "alias", W + "tag", W + "id", W + "lock" };
+        if (properties.Elements(W + "richText").Count() != 1
+            || properties.Elements().GroupBy(element => element.Name).Any(group => group.Count() != 1))
+            return false;
+        foreach (var property in properties.Elements())
+        {
+            if (!allowed.Contains(property.Name) || property.HasElements || HasNonWhitespaceText(property))
+                return false;
+            if (property.Name == W + "richText")
+            {
+                if (property.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)) return false;
+                continue;
+            }
+            var value = (string?)property.Attribute(W + "val");
+            if (string.IsNullOrEmpty(value)
+                || property.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && attribute.Name != W + "val"))
+                return false;
+            if (property.Name == W + "id" && !int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
+                return false;
+            if (property.Name == W + "lock" && value is not ("unlocked" or "contentLocked" or "sdtLocked" or "sdtContentLocked"))
+                return false;
+        }
+
+        var blocks = content.Elements().ToArray();
+        if (blocks.Length != 3 || blocks[0].Name != W + "p" || blocks[1].Name != W + "tbl" || blocks[2].Name != W + "p")
+            return false;
+
+        // Validate the payload against the exhaustive ordinary decoder boundary without stripping
+        // the real source wrapper. The ordered decoder below still receives the original XML.
+        var ordinary = new XElement(root.Name, root.Attributes(), blocks.Select(block => new XElement(block)));
+        if (OrdinaryHeaderFooterSourceReason(ordinary) is not null || HasDuplicateNativeProperties(ordinary)
+            || !HasCompleteFixedHeaderFooterGrid(blocks[1]))
+            return false;
+        try
+        {
+            PreflightOrderedHeaderFooterContainer(root, partPath, new OrderedHeaderFooterSourcePlan(), 0, false);
+            return true;
+        }
+        catch (OrderedHeaderFooterUnsupportedException) { return false; }
+    }
+
+    private static bool HasCompleteFixedHeaderFooterGrid(XElement table)
+    {
+        var properties = table.Elements(W + "tblPr").ToArray();
+        var grids = table.Elements(W + "tblGrid").ToArray();
+        if (properties.Length != 1 || grids.Length != 1 || table.Descendants(W + "tbl").Any()
+            || table.Descendants(W + "gridSpan").Any() || table.Descendants(W + "vMerge").Any()
+            || properties[0].Elements(W + "tblLayout").Count() != 1
+            || (string?)properties[0].Element(W + "tblLayout")!.Attribute(W + "type") != "fixed"
+            || properties[0].Elements(W + "tblW").Count() != 1
+            || (string?)properties[0].Element(W + "tblW")!.Attribute(W + "type") != "dxa"
+            || !PositiveDxa(properties[0].Element(W + "tblW")!, out var tableWidth))
+            return false;
+        var columns = grids[0].Elements(W + "gridCol").ToArray();
+        // Recognition is deliberately bounded; this does not change general table import limits.
+        if (columns.Length is 0 or > 64) return false;
+        var widths = new int[columns.Length];
+        for (var index = 0; index < columns.Length; index++)
+            if (!PositiveDxa(columns[index], out widths[index])) return false;
+        if (widths.Sum(width => (long)width) != tableWidth) return false;
+        var rows = table.Elements(W + "tr").ToArray();
+        if (rows.Length == 0) return false;
+        foreach (var row in rows)
+        {
+            if (row.Elements(W + "trPr").Count() > 1) return false;
+            var cells = row.Elements(W + "tc").ToArray();
+            if (cells.Length != widths.Length) return false;
+            for (var index = 0; index < cells.Length; index++)
+            {
+                var cellProperties = cells[index].Elements(W + "tcPr").ToArray();
+                if (cellProperties.Length != 1 || cellProperties[0].Elements(W + "tcW").Count() != 1
+                    || (string?)cellProperties[0].Element(W + "tcW")!.Attribute(W + "type") != "dxa"
+                    || !PositiveDxa(cellProperties[0].Element(W + "tcW")!, out var width) || width != widths[index])
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool PositiveDxa(XElement element, out int value) =>
+        int.TryParse((string?)element.Attribute(W + "w"), NumberStyles.None, CultureInfo.InvariantCulture, out value) && value > 0;
+
+    private static bool HasNonWhitespaceText(XElement element) =>
+        element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value));
+
+    private static bool HasDuplicateNativeProperties(XElement root)
+    {
+        var containers = new HashSet<XName>
+        {
+            W + "pPr", W + "rPr", W + "tblPr", W + "trPr", W + "tcPr",
+            W + "tblBorders", W + "tcBorders", W + "tblCellMar", W + "tcMar",
+        };
+        foreach (var element in root.Descendants())
+        {
+            if (containers.Contains(element.Name) && element.Elements().GroupBy(child => child.Name).Any(group => group.Count() > 1))
+                return true;
+            var property = element.Name == W + "p" ? W + "pPr" : element.Name == W + "r" ? W + "rPr" : null;
+            if (property is not null && element.Elements(property).Count() > 1) return true;
+        }
+        return false;
+    }
+}
