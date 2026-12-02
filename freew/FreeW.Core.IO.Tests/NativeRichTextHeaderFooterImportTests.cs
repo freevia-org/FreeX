@@ -193,7 +193,8 @@ public sealed class NativeRichTextHeaderFooterImportTests
         "missing-cell-width", "merged-cell", "nested-table", "used-ignorable-prefix", "unbound-ignorable-prefix",
         "other-compatibility-directive", "alternate-content", "invalid-lock", "unknown-grid-attribute",
         "duplicate-ignorable-prefix", "reserved-ignorable-prefix", "invalid-ignorable-prefix", "used-ignorable-element",
-        "distributed-paragraph", "thai-distributed-paragraph",
+        "distributed-paragraph", "thai-distributed-paragraph", "complex-script-italic", "triple-border",
+        "small-gap-border", "distributed-cell", "cell-interior-border", "border-spacing", "table-look-mask",
     }.Select(value => new object[] { value });
 
     [Theory]
@@ -243,6 +244,13 @@ public sealed class NativeRichTextHeaderFooterImportTests
         var run = paragraph.Element(W + "r")!;
         switch (mutation)
         {
+            case "complex-script-italic": run.Element(W + "rPr")!.Add(new XElement(W + "iCs")); run.Element(W + "t")!.Value = "مرحبا"; break;
+            case "triple-border": table.Descendants(W + "top").First().SetAttributeValue(W + "val", "triple"); break;
+            case "small-gap-border": table.Descendants(W + "top").First().SetAttributeValue(W + "val", "dashSmallGap"); break;
+            case "distributed-cell": table.Descendants(W + "tcPr").First().Add(new XElement(W + "vAlign", new XAttribute(W + "val", "both"))); break;
+            case "cell-interior-border": table.Descendants(W + "tcPr").First().Add(new XElement(W + "tcBorders", new XElement(W + "insideH", new XAttribute(W + "val", "double")))); break;
+            case "border-spacing": table.Descendants(W + "top").First().SetAttributeValue(W + "space", "6"); break;
+            case "table-look-mask": table.Element(W + "tblPr")!.Add(new XElement(W + "tblLook", new XAttribute(W + "val", "04A0"))); break;
             case "distributed-paragraph": paragraph.Element(W + "pPr")!.Add(new XElement(W + "jc", new XAttribute(W + "val", "distribute"))); break;
             case "thai-distributed-paragraph": paragraph.Element(W + "pPr")!.Add(new XElement(W + "jc", new XAttribute(W + "val", "thaiDistribute"))); break;
             case "data-binding": properties.Add(new XElement(W + "dataBinding", new XAttribute(W + "xpath", "/sample"))); break;
