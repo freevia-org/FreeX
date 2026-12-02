@@ -449,6 +449,15 @@ public partial class GridView
         set => SetValue(PivotRowLabelAdornmentsProperty, value);
     }
 
+    public static readonly DependencyProperty PivotColumnLabelAdornmentsProperty =
+        DependencyProperty.Register(nameof(PivotColumnLabelAdornments), typeof(IReadOnlyList<PivotColumnLabelAdornment>), typeof(GridView),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public IReadOnlyList<PivotColumnLabelAdornment>? PivotColumnLabelAdornments
+    {
+        get => (IReadOnlyList<PivotColumnLabelAdornment>?)GetValue(PivotColumnLabelAdornmentsProperty);
+        set => SetValue(PivotColumnLabelAdornmentsProperty, value);
+    }
+
     public static readonly DependencyProperty ShowGridLinesProperty =
         DependencyProperty.Register(nameof(ShowGridLines), typeof(bool), typeof(GridView),
             new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));

@@ -136,6 +136,9 @@ public partial class GridView
     /// <summary>Fired when the user activates a rendered PivotTable row-label expand/collapse button.</summary>
     public event Action<CellAddress, bool>? PivotRowLabelExpandCollapseRequested;
 
+    /// <summary>Fired when the user activates a rendered PivotTable column-label expand/collapse button.</summary>
+    public event Action<CellAddress, bool>? PivotColumnLabelExpandCollapseRequested;
+
     /// <summary>Fired when the user activates a rendered outline group collapse/expand button.</summary>
     public event Action<GridOutlineGroupToggleRequest>? OutlineGroupToggleRequested;
 

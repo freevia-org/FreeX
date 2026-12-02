@@ -15,19 +15,38 @@ public sealed partial class MainWindow
             request.Cell.Sheet != _session.ActiveSheet.Id)
             return;
 
-        var target = PivotGridAdornmentPlanner
-            .BuildRowLabelAdornments(_session.Workbook, _session.ActiveSheet)
-            .FirstOrDefault(item => item.Cell == request.Cell && item.ShowExpandCollapseButton);
-        if (string.IsNullOrEmpty(target.PivotTableName) || target.SourceFieldIndex < 0 ||
-            target.ItemIndices is not { Count: > 0 } itemIndices)
+        string? pivotTableName;
+        int sourceFieldIndex;
+        IReadOnlyList<int>? itemIndices;
+        if (request.Axis == PivotFieldAxis.Column)
+        {
+            var target = PivotGridAdornmentPlanner
+                .BuildColumnLabelAdornments(_session.Workbook, _session.ActiveSheet)
+                .FirstOrDefault(item => item.Cell == request.Cell && item.ShowExpandCollapseButton);
+            pivotTableName = target.PivotTableName;
+            sourceFieldIndex = target.SourceFieldIndex;
+            itemIndices = target.ItemIndices;
+        }
+        else
+        {
+            var target = PivotGridAdornmentPlanner
+                .BuildRowLabelAdornments(_session.Workbook, _session.ActiveSheet)
+                .FirstOrDefault(item => item.Cell == request.Cell && item.ShowExpandCollapseButton);
+            pivotTableName = target.PivotTableName;
+            sourceFieldIndex = target.SourceFieldIndex;
+            itemIndices = target.ItemIndices;
+        }
+
+        if (string.IsNullOrEmpty(pivotTableName) || sourceFieldIndex < 0 || itemIndices is not { Count: > 0 })
             return;
 
         var result = _session.ExecuteReviewCommand(new SetPivotFieldItemExpandedCommand(
             request.Cell.Sheet,
-            target.PivotTableName,
-            target.SourceFieldIndex,
+            pivotTableName,
+            sourceFieldIndex,
             itemIndices,
-            request.Expanded));
+            request.Expanded,
+            request.Axis));
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? "The PivotTable item could not be expanded or collapsed.");
@@ -35,6 +54,8 @@ public sealed partial class MainWindow
         }
 
         if (!result.IsNoOp)
-            RefreshShell(request.Expanded ? "PivotTable item expanded." : "PivotTable item collapsed.");
+            RefreshShell(request.Axis == PivotFieldAxis.Column
+                ? request.Expanded ? "PivotTable column item expanded." : "PivotTable column item collapsed."
+                : request.Expanded ? "PivotTable item expanded." : "PivotTable item collapsed.");
     }
 }

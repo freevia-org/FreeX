@@ -69,6 +69,92 @@ public sealed class AvaloniaPivotExpandCollapseTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task RealPointerClick_CollapsesAndExpandsPivotColumnGroup()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateShownColumnWindow(out var sheet, out var pivot);
+            try
+            {
+                Refresh(window);
+                await DrainInputAsync();
+                var workbook = window.Session.Workbook;
+                var parentAdornment = PivotGridAdornmentPlanner
+                    .BuildColumnLabelAdornments(workbook, sheet)
+                    .First(adornment => adornment.ShowExpandCollapseButton);
+                var sourceItemIndex = parentAdornment.ItemIndices!.Single();
+
+                ClickAdornment(window, parentAdornment.Cell);
+                await DrainInputAsync();
+
+                pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+                    state.ItemIndex == sourceItemIndex && state.Expanded == false);
+                FindAdornment(window, parentAdornment.Cell)
+                    .Should().Be("Expand pivot item");
+                window.Session.ActiveSheet.GetCell(parentAdornment.Cell.Row + 1, parentAdornment.Cell.Col)
+                    ?.Value.Should().BeNull();
+
+                ClickAdornment(window, parentAdornment.Cell);
+                await DrainInputAsync();
+
+                pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+                    state.ItemIndex == sourceItemIndex && state.Expanded == true);
+                FindAdornment(window, parentAdornment.Cell)
+                    .Should().Be("Collapse pivot item");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static MainWindow CreateShownColumnWindow(out Sheet sheet, out PivotTableModel pivot)
+    {
+        var window = new MainWindow([]);
+        sheet = window.Session.Workbook.AddSheet("ColumnPivotExpandFixture");
+        window.Session.SelectSheet(sheet.Id);
+        sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new TextValue("Region"));
+        sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new TextValue("Quarter"));
+        sheet.SetCell(CellAddress.Parse("C1", sheet.Id), new TextValue("Amount"));
+        SetRow(sheet, 2, "East", "Q1", 10);
+        SetRow(sheet, 3, "East", "Q2", 15);
+        SetRow(sheet, 4, "West", "Q1", 20);
+        SetRow(sheet, 5, "West", "Q2", 25);
+
+        var cache = new PivotCacheModel { CacheId = 1 };
+        cache.Fields.Add(new PivotCacheFieldModel(
+            "Region", ContainsString: true, SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel(
+            "Quarter", ContainsString: true, SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        window.Session.Workbook.PivotCaches.Add(cache);
+
+        pivot = new PivotTableModel
+        {
+            Name = "ColumnPivotExpandFixture",
+            CacheId = 1,
+            SourceRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("C5", sheet.Id)),
+            TargetRange = new GridRange(CellAddress.Parse("E2", sheet.Id), CellAddress.Parse("N12", sheet.Id)),
+            ShowExpandCollapseButtons = true,
+        };
+        pivot.ColumnFields.Add(new PivotFieldModel(0));
+        pivot.ColumnFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+        sheet.PivotTables.Add(pivot);
+        PivotTableRefreshService.Refresh(window.Session.Workbook, sheet, pivot);
+
+        window.Show();
+        window.Measure(new Size(1120, 720));
+        window.Arrange(new Rect(0, 0, 1120, 720));
+        Refresh(window);
+        return window;
+    }
+
     private static MainWindow CreateShownWindow(out Sheet sheet, out PivotTableModel pivot)
     {
         var window = new MainWindow([]);

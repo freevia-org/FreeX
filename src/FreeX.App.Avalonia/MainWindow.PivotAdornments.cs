@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 
 using FreeX.App.Presentation.PivotUI;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 using AvaloniaGrid = Avalonia.Controls.Grid;
@@ -45,6 +46,7 @@ public sealed partial class MainWindow
             _pivotHeaderDropdownTargets[(target.HeaderCell.Row, target.HeaderCell.Col)] = target.MenuTarget;
 
         _pivotRowLabelAdornments = PivotGridAdornmentPlanner.BuildRowLabelAdornments(workbook, sheet);
+        _pivotColumnLabelAdornments = PivotGridAdornmentPlanner.BuildColumnLabelAdornments(workbook, sheet);
     }
 
     /// <summary>
@@ -139,6 +141,8 @@ public sealed partial class MainWindow
             if (adornment.Cell.Row == row && adornment.Cell.Col == col && adornment.ReserveTextPadding)
                 return PivotExpandCollapseButtonReserve;
         }
+        if (_pivotColumnLabelAdornments.Any(adornment => adornment.Cell.Row == row && adornment.Cell.Col == col))
+            return PivotExpandCollapseButtonReserve;
         return 0;
     }
 
@@ -148,10 +152,16 @@ public sealed partial class MainWindow
     /// </summary>
     private Border DecoratePivotRowLabelCell(Border cellBorder, CellAddress address, double zoomFactor)
     {
-        var adornment = _pivotRowLabelAdornments.FirstOrDefault(candidate =>
+        var rowAdornment = _pivotRowLabelAdornments.FirstOrDefault(candidate =>
             candidate.Cell.Row == address.Row && candidate.Cell.Col == address.Col);
-        if (!adornment.ShowExpandCollapseButton)
+        var columnAdornment = _pivotColumnLabelAdornments.FirstOrDefault(candidate =>
+            candidate.Cell.Row == address.Row && candidate.Cell.Col == address.Col);
+        var hasRowAdornment = rowAdornment.ShowExpandCollapseButton;
+        var hasColumnAdornment = columnAdornment.ShowExpandCollapseButton;
+        if (!hasRowAdornment && !hasColumnAdornment)
             return cellBorder;
+        var isExpanded = hasRowAdornment ? rowAdornment.IsExpanded : columnAdornment.IsExpanded;
+        var axis = hasRowAdornment ? PivotFieldAxis.Row : PivotFieldAxis.Column;
 
         var pointSize = PivotExpandCollapseButtonSize * zoomFactor;
         var glyphBrush = PivotDropdownGlyphBrush;
@@ -165,7 +175,7 @@ public sealed partial class MainWindow
         };
         var glyphGrid = new AvaloniaGrid();
         glyphGrid.Children.Add(horizontal);
-        if (adornment.IsExpanded)
+        if (isExpanded)
         {
             glyphGrid.Children.Add(new AvaloniaPath
             {
@@ -203,7 +213,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(hitTarget, $"PivotExpandCollapse_{address.Row}_{address.Col}");
         AutomationProperties.SetName(
             hitTarget,
-            adornment.IsExpanded ? "Collapse pivot item" : "Expand pivot item");
+            isExpanded ? "Collapse pivot item" : "Expand pivot item");
         hitTarget.PointerPressed += (_, args) =>
         {
             if (!args.GetCurrentPoint(hitTarget).Properties.IsLeftButtonPressed)
@@ -211,7 +221,7 @@ public sealed partial class MainWindow
 
             PivotRowLabelExpansionRequested?.Invoke(
                 this,
-                new PivotRowLabelExpansionRequestedEventArgs(address, expanded: !adornment.IsExpanded));
+                new PivotRowLabelExpansionRequestedEventArgs(address, expanded: !isExpanded, axis));
             args.Handled = true;
         };
 
@@ -250,8 +260,9 @@ public sealed partial class MainWindow
     }
 }
 
-internal sealed class PivotRowLabelExpansionRequestedEventArgs(CellAddress cell, bool expanded) : EventArgs
+internal sealed class PivotRowLabelExpansionRequestedEventArgs(CellAddress cell, bool expanded, PivotFieldAxis axis) : EventArgs
 {
     public CellAddress Cell { get; } = cell;
     public bool Expanded { get; } = expanded;
+    public PivotFieldAxis Axis { get; } = axis;
 }

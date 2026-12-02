@@ -35,6 +35,16 @@ public readonly record struct PivotRowLabelAdornment(
     int? ItemIndex = null,
     IReadOnlyList<int>? ItemIndices = null);
 
+/// <summary>Describes a column-header cell that can expand or collapse nested column items.</summary>
+public readonly record struct PivotColumnLabelAdornment(
+    CellAddress Cell,
+    bool ShowExpandCollapseButton,
+    bool IsExpanded,
+    string? PivotTableName = null,
+    int SourceFieldIndex = -1,
+    int? ItemIndex = null,
+    IReadOnlyList<int>? ItemIndices = null);
+
 // ---------------------------------------------------------------------------
 // Expand/collapse state
 // ---------------------------------------------------------------------------
@@ -271,6 +281,129 @@ public static class PivotGridAdornmentPlanner
         foreach (var pivotTable in sheet.PivotTables)
             AddRowLabelAdornments(workbook, sheet, pivotTable, collapseState, adornments);
         return adornments;
+    }
+
+    public static IReadOnlyList<PivotColumnLabelAdornment> BuildColumnLabelAdornments(Workbook workbook, Sheet sheet)
+    {
+        if (sheet.PivotTables.Count == 0)
+            return [];
+
+        var adornments = new List<PivotColumnLabelAdornment>();
+        foreach (var pivotTable in sheet.PivotTables)
+            AddColumnLabelAdornments(workbook, sheet, pivotTable, adornments);
+        return adornments;
+    }
+
+    private static void AddColumnLabelAdornments(
+        Workbook workbook,
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        List<PivotColumnLabelAdornment> adornments)
+    {
+        var visibleRange = GetVisiblePivotRange(pivotTable);
+        if (!pivotTable.ShowExpandCollapseButtons || pivotTable.ColumnFields.Count <= 1 ||
+            visibleRange.Start.Sheet != sheet.Id)
+            return;
+
+        var headers = ReadHeaders(workbook, pivotTable);
+        var bodyStart = GetPivotBodyStart(sheet, pivotTable, headers);
+        var headerStartRow = bodyStart.Row + (uint)Math.Max(0, pivotTable.FirstHeaderRow - 1);
+        var labelStartCol = bodyStart.Col + (uint)RowFieldOutputColumnCount(pivotTable);
+        if (labelStartCol > visibleRange.End.Col)
+            return;
+
+        for (var level = 0; level < pivotTable.ColumnFields.Count - 1; level++)
+        {
+            var headerRow = headerStartRow + (uint)level;
+            for (var column = labelStartCol; column <= visibleRange.End.Col; column++)
+            {
+                if (!TryGetColumnLabel(sheet, pivotTable, headerRow, column, out var label) ||
+                    HasSameColumnPrefixOnPreviousColumn(sheet, pivotTable, headerStartRow, column, labelStartCol, level))
+                    continue;
+
+                var itemTarget = ResolveColumnItemTarget(workbook, pivotTable, level, label);
+                if (itemTarget.ItemIndices.Count == 0)
+                    continue;
+
+                var hasVisibleChildren = headerRow < visibleRange.End.Row &&
+                    TryGetColumnLabel(sheet, pivotTable, headerRow + 1, column, out _);
+                var showButton = hasVisibleChildren || itemTarget.IsCollapsed;
+                if (!showButton)
+                    continue;
+
+                adornments.Add(new PivotColumnLabelAdornment(
+                    new CellAddress(sheet.Id, headerRow, column),
+                    ShowExpandCollapseButton: true,
+                    IsExpanded: !itemTarget.IsCollapsed,
+                    PivotTableName: pivotTable.Name,
+                    SourceFieldIndex: itemTarget.SourceFieldIndex,
+                    ItemIndex: itemTarget.ItemIndices.Count == 1 ? itemTarget.ItemIndices[0] : null,
+                    ItemIndices: itemTarget.ItemIndices));
+            }
+        }
+    }
+
+    private static (int SourceFieldIndex, IReadOnlyList<int> ItemIndices, bool IsCollapsed) ResolveColumnItemTarget(
+        Workbook workbook,
+        PivotTableModel pivotTable,
+        int fieldLevel,
+        string label)
+    {
+        if (fieldLevel < 0 || fieldLevel >= pivotTable.ColumnFields.Count)
+            return (-1, [], false);
+
+        var field = pivotTable.ColumnFields[fieldLevel];
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache is null || field.SourceFieldIndex < 0 || field.SourceFieldIndex >= cache.Fields.Count)
+            return (field.SourceFieldIndex, [], false);
+
+        var cacheField = cache.Fields[field.SourceFieldIndex];
+        if (cacheField.SharedItems is not { } sharedItems)
+            return (field.SourceFieldIndex, [], false);
+
+        var matchingIndices = new List<int>();
+        for (var index = 0; index < sharedItems.Count; index++)
+        {
+            if (PivotTableRefreshService.TryResolveSharedItemDisplayLabel(
+                    workbook, pivotTable, field, index, out var itemLabel) &&
+                string.Equals(itemLabel, label, StringComparison.CurrentCultureIgnoreCase))
+                matchingIndices.Add(index);
+        }
+
+        var states = field.ItemStates ?? [];
+        var isCollapsed = matchingIndices.Any(index =>
+            states.FirstOrDefault(state => state.ItemIndex == index)?.Expanded == false);
+        return (field.SourceFieldIndex, matchingIndices, isCollapsed);
+    }
+
+    private static bool HasSameColumnPrefixOnPreviousColumn(
+        Sheet sheet,
+        PivotTableModel pivotTable,
+        uint headerStartRow,
+        uint column,
+        uint firstLabelColumn,
+        int level)
+    {
+        if (column <= firstLabelColumn)
+            return false;
+
+        for (var offset = 0; offset <= level; offset++)
+        {
+            if (!TryGetColumnLabel(sheet, pivotTable, headerStartRow + (uint)offset, column, out var label) ||
+                !TryGetColumnLabel(sheet, pivotTable, headerStartRow + (uint)offset, column - 1, out var previousLabel) ||
+                !string.Equals(label, previousLabel, StringComparison.CurrentCultureIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TryGetColumnLabel(Sheet sheet, PivotTableModel pivotTable, uint row, uint column, out string label)
+    {
+        label = "";
+        if (sheet.GetCell(row, column)?.Value is not TextValue text || string.IsNullOrWhiteSpace(text.Value))
+            return false;
+        label = text.Value;
+        return !IsGrandTotalCaption(pivotTable, label);
     }
 
     private static void AddRowLabelAdornments(

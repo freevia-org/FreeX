@@ -884,6 +884,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // Maps (row, col) → the portable target model used to open the pivot header dropdown menu.
     private Dictionary<(uint Row, uint Col), PivotHeaderDropdownTargetModel> _pivotHeaderDropdownTargets = [];
     private IReadOnlyList<PivotRowLabelAdornment> _pivotRowLabelAdornments = [];
+    private IReadOnlyList<PivotColumnLabelAdornment> _pivotColumnLabelAdornments = [];
     private string? _formulaBoxEditOriginalText;
     private bool _isApplyingFormulaBoxText;
     private bool _isOpening;

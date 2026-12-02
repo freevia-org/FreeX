@@ -263,6 +263,39 @@ public sealed class XlsxPivotTableNativeIoSemanticTests
     }
 
     [Fact]
+    public void Save_ColumnFieldExpansionState_RoundTripsNativeItemAttributes()
+    {
+        var workbook = CreatePivotWorkbook(PivotCacheSourceType.WorksheetRange);
+        var pivot = workbook.GetSheetAt(0).PivotTables.Single();
+        pivot.PageFields.Clear();
+        pivot.ColumnFields.Add(new PivotFieldModel(
+            0,
+            ItemStates:
+            [
+                new PivotFieldItemState(0, Expanded: false, HideDetails: true),
+                new PivotFieldItemState(1, Expanded: true, HideDetails: false)
+            ]));
+
+        using var saved = XlsxPackageTestHelper.SaveWorkbook(workbook);
+        var items = ReadPivotItems(saved, 0);
+        items[0].Attribute("d")!.Value.Should().Be("0");
+        items[0].Attribute("sd")!.Value.Should().Be("1");
+        items[1].Attribute("d")!.Value.Should().Be("1");
+        items[1].Attribute("sd")!.Value.Should().Be("0");
+
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved).GetSheetAt(0).PivotTables.Single();
+        reloaded.ColumnFields.Should().ContainSingle();
+        reloaded.ColumnFields[0].ItemStates.Should().BeEquivalentTo(
+            new PivotFieldItemState[]
+            {
+                new(0, Expanded: false, HideDetails: true),
+                new(1, Expanded: true, HideDetails: false)
+            },
+            options => options.WithStrictOrdering());
+    }
+
+    [Fact]
     public void Save_UnchangedPivotItemFlags_PreservesSourceXmlBytes()
     {
         using var package = CreatePivotWorkbookPackage(PivotCacheSourceType.WorksheetRange);

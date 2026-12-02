@@ -130,6 +130,32 @@ public sealed class MainWindowOutlineCommandLifecycleTests
         });
     }
 
+    [Fact]
+    public void PivotColumnLabelExpandCollapseRequested_UsesMutationLifecycleAndUndo()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            var pivot = harness.SeedTwoLevelColumnPivot();
+            var adornment = PivotGridAdornmentPlanner
+                .BuildColumnLabelAdornments(harness.CurrentWorkbook, harness.CurrentSheet)
+                .First(item => item.ShowExpandCollapseButton);
+            var sourceItemIndex = adornment.ItemIndices!.Single();
+            var before = harness.CaptureLifecycle();
+
+            harness.Invoke("OnPivotColumnLabelExpandCollapseRequested", adornment.Cell, false);
+
+            pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+                state.ItemIndex == sourceItemIndex && state.Expanded == false);
+            harness.AssertLifecycleAdvanced(before, expectRepeatable: false);
+
+            harness.Undo().Should().BeTrue();
+            (pivot.ColumnFields[0].ItemStates ?? []).Should().NotContain(state =>
+                state.ItemIndex == sourceItemIndex && state.Expanded == false);
+            harness.Sibling.RefreshCount.Should().Be(2);
+        });
+    }
+
     private readonly record struct LifecycleSnapshot(int DirtyGeneration, ulong NavigationRevision);
 
     private sealed class MainWindowHarness : IDisposable
@@ -255,6 +281,41 @@ public sealed class MainWindowOutlineCommandLifecycleTests
             };
             pivot.RowFields.Add(new PivotFieldModel(0));
             pivot.RowFields.Add(new PivotFieldModel(1));
+            pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+            sheet.PivotTables.Add(pivot);
+            PivotTableRefreshService.Refresh(CurrentWorkbook, sheet, pivot);
+            return pivot;
+        }
+
+        public PivotTableModel SeedTwoLevelColumnPivot()
+        {
+            var sheet = CurrentSheet;
+            sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new TextValue("Region"));
+            sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new TextValue("Quarter"));
+            sheet.SetCell(CellAddress.Parse("C1", sheet.Id), new TextValue("Amount"));
+            SetPivotSourceRow(sheet, 2, "East", "Q1", 10);
+            SetPivotSourceRow(sheet, 3, "East", "Q2", 15);
+            SetPivotSourceRow(sheet, 4, "West", "Q1", 20);
+            SetPivotSourceRow(sheet, 5, "West", "Q2", 25);
+
+            var cache = new PivotCacheModel { CacheId = 1 };
+            cache.Fields.Add(new PivotCacheFieldModel(
+                "Region", ContainsString: true, SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+            cache.Fields.Add(new PivotCacheFieldModel(
+                "Quarter", ContainsString: true, SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+            cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+            CurrentWorkbook.PivotCaches.Add(cache);
+
+            var pivot = new PivotTableModel
+            {
+                Name = "PTColumns",
+                CacheId = 1,
+                SourceRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("C5", sheet.Id)),
+                TargetRange = new GridRange(CellAddress.Parse("E2", sheet.Id), CellAddress.Parse("N12", sheet.Id)),
+                ShowExpandCollapseButtons = true,
+            };
+            pivot.ColumnFields.Add(new PivotFieldModel(0));
+            pivot.ColumnFields.Add(new PivotFieldModel(1));
             pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
             sheet.PivotTables.Add(pivot);
             PivotTableRefreshService.Refresh(CurrentWorkbook, sheet, pivot);

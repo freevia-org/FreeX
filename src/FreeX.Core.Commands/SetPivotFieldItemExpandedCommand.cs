@@ -50,7 +50,9 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
         _axis = axis;
     }
 
-    public string Label => _expanded ? "Expand PivotTable Item" : "Collapse PivotTable Item";
+    public string Label => _axis == PivotFieldAxis.Column
+        ? _expanded ? "Expand PivotTable Column Item" : "Collapse PivotTable Column Item"
+        : _expanded ? "Expand PivotTable Item" : "Collapse PivotTable Item";
 
     public CommandOutcome Apply(ICommandContext ctx)
     {
