@@ -57,11 +57,9 @@ public sealed partial class DocumentView
         var typeface = new Typeface(ResolveDocumentFontFamily(formatting.FontFamily, formatting.Bold, formatting.Italic),
             formatting.Italic ? FontStyle.Italic : FontStyle.Normal,
             formatting.Bold ? FontWeight.Bold : FontWeight.Normal);
-        var features = RunOpenTypeFeaturePlanner.Build(formatting).AvaloniaFeatureSettings;
         return new GenericTextRunProperties(typeface, FontSizePx(formatting),
             foregroundBrush: BrushFor(formatting.ColorHex), cultureInfo: CultureInfo.CurrentCulture,
-            fontFeatures: features.Count > 0
-                ? new FontFeatureCollection(features.Select(FontFeature.Parse)) : null);
+            fontFeatures: BackendFontFeatures(formatting));
     }
 
     private TextLayout BuildHeaderFooterLiteralLayout(string text, RunFormatting formatting)

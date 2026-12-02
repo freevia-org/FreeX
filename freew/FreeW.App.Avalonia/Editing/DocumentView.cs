@@ -3760,9 +3760,9 @@ public sealed partial class DocumentView : Control
             {
                 // A fallback glyph can change the baseline inside one authored font/format run.
                 // A whole-string baseline would raise all characters to its tallest fallback face.
-                var baselineKey = (g.Ch, metricFormat);
+                var baselineKey = (g.Ch, pdfFmt);
                 if (!glyphBaselines.TryGetValue(baselineKey, out glyphBaselineDip))
-                    glyphBaselines[baselineKey] = glyphBaselineDip = Build(g.Ch.ToString(), metricFormat).Baseline;
+                    glyphBaselines[baselineKey] = glyphBaselineDip = Build(g.Ch.ToString(), metricFormat, pdfFmt).Baseline;
             }
             var sameRun = runFmt is not null
                 && runPageIndex == pageIndex
@@ -5182,7 +5182,8 @@ public sealed partial class DocumentView : Control
               $"{border.Top}|{border.Left}|{border.Bottom}|{border.Right}";
         return $"{fmt.FontFamily}|{fmt.Bold}|{fmt.Italic}|{fmt.FontSizePt}|{fmt.VerticalAlign}|{fmt.PositionPt}|{fmt.ColorHex}|{fmt.HighlightColorHex}|" +
                $"{fmt.CharacterShadingHex}|{fmt.CharacterShadingPattern}|{fmt.Underline}|" +
-               $"{fmt.Strikethrough}|{fmt.DoubleStrikethrough}|{borderKey}";
+               $"{fmt.Strikethrough}|{fmt.DoubleStrikethrough}|{borderKey}|" +
+               $"{fmt.KerningMinSizePt}|{fmt.Ligatures}|{fmt.StylisticSet}|{fmt.NumberForm}|{fmt.NumberSpacing}";
     }
 
     private static DocumentFloatingObjectSnapshot BuildInlineDrawingSnapshot(
@@ -12836,7 +12837,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
-            var ft = Build(pc.Ch.ToString(), drawFmt);
+            var ft = Build(pc.Ch.ToString(), drawFmt, pc.Fmt);
             drawY += baselineOffsetDip;
             if (pc.IsLegacyFormField && LegacyFormFieldShadingVisible)
                 context.FillRectangle(LegacyFormFieldShadeBrush, new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
@@ -12915,7 +12916,7 @@ public sealed partial class DocumentView : Control
             }
 
             drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-            context.DrawText(Build("-", drawFmt), new Point(glyph.X, drawY));
+            context.DrawText(Build("-", drawFmt, glyph.Fmt), new Point(glyph.X, drawY));
 
             var placedGlyph = new PlacedChar(
                 glyph.Block,
@@ -13070,7 +13071,7 @@ public sealed partial class DocumentView : Control
                     drawY = note.Y - (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * 0.15;
                 }
                 drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
-                context.DrawText(Build(note.Text, drawFmt), new Point(note.X, drawY));
+                context.DrawText(Build(note.Text, drawFmt, note.Fmt), new Point(note.X, drawY));
             }
 
             // AV-HFEDIT: when the caret is inside a header/footer region, draw a subtle region
@@ -28090,7 +28091,11 @@ public sealed partial class DocumentView : Control
     private static EquationVisualStyle EquationDelimiterStyle { get; } = new(EquationVisualPlanner.DefaultMathFontFamily, false, EquationVisualPlanner.DelimiterFontSizeScale, EquationVisualBaselineRole.Normal, 0);
     private static EquationVisualStyle EquationFunctionNameStyle { get; } = new(EquationVisualPlanner.DefaultMathFontFamily, false, EquationVisualPlanner.StructureFontSizeScale, EquationVisualBaselineRole.Normal, 0);
 
-    internal FormattedText Build(string text, RunFormatting fmt)
+    internal FormattedText Build(string text, RunFormatting fmt) => Build(text, fmt, fmt);
+
+    // Keep source policy separate from paint metrics: super/subscript copies shrink the em size,
+    // but their authored kerning threshold still applies to the logical source font size.
+    private FormattedText Build(string text, RunFormatting fmt, RunFormatting logicalFormatting)
     {
         var typeface = new Typeface(
             ResolveDocumentFontFamily(fmt.FontFamily, fmt.Bold, fmt.Italic),
@@ -28104,12 +28109,7 @@ public sealed partial class DocumentView : Control
             typeface,
             FontSizePx(fmt),
             BrushFor(fmt.ColorHex));
-        var featurePlan = RunOpenTypeFeaturePlanner.Build(fmt);
-        if (featurePlan.AvaloniaFeatureSettings.Count > 0)
-        {
-            formatted.SetFontFeatures(new FontFeatureCollection(
-                featurePlan.AvaloniaFeatureSettings.Select(FontFeature.Parse)));
-        }
+        formatted.SetFontFeatures(BackendFontFeatures(logicalFormatting));
 
         return formatted;
     }
@@ -28117,7 +28117,7 @@ public sealed partial class DocumentView : Control
     // Layout must use the same superscript/subscript scale that drawing uses. Otherwise a marker
     // is painted small but reserves full-size width, which can push an otherwise fitting Word line over.
     private FormattedText BuildForLayout(string text, RunFormatting fmt) =>
-        Build(text, LayoutMetricFormatting(fmt));
+        Build(text, LayoutMetricFormatting(fmt), fmt);
 
     private static RunFormatting LayoutMetricFormatting(RunFormatting fmt) =>
         fmt.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
