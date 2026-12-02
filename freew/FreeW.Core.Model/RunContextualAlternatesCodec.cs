@@ -1,0 +1,53 @@
+using System.Xml;
+using System.Xml.Linq;
+
+namespace FreeW.Core.Model;
+
+/// <summary>Read-only typed projection of the raw <c>w14:cntxtAlts</c> slot.</summary>
+public static class RunContextualAlternatesCodec
+{
+    private const int MaxXmlCharacters = 16 * 1024;
+    private static readonly XNamespace W14 = RunTextEffects.Namespace;
+
+    /// <summary>
+    /// Reads the exact w14 Boolean vocabulary: a present element without val means true;
+    /// true/1 and false/0 are the valid attribute values. Absence or uninterpretable input returns
+    /// null. The raw source is never rewritten. Treating invalid input as off in a renderer is a
+    /// conservative FreeW fallback, not a claim about Word's repair of malformed documents.
+    /// </summary>
+    public static bool? Read(string? xml)
+    {
+        if (xml is null || xml.Length > MaxXmlCharacters || string.IsNullOrWhiteSpace(xml))
+            return null;
+
+        try
+        {
+            using var input = new StringReader(xml);
+            using var reader = XmlReader.Create(input, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersInDocument = MaxXmlCharacters,
+                IgnoreComments = true,
+                IgnoreProcessingInstructions = true,
+                IgnoreWhitespace = true,
+            });
+            var element = XDocument.Load(reader).Root;
+            if (element is null || element.Name != W14 + "cntxtAlts" || element.HasElements
+                || !string.IsNullOrWhiteSpace(element.Value)
+                || element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && attribute.Name != W14 + "val"))
+                return null;
+
+            return element.Attribute(W14 + "val")?.Value switch
+            {
+                null or "true" or "1" => true,
+                "false" or "0" => false,
+                _ => null,
+            };
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+}

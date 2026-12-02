@@ -15,6 +15,7 @@ $definitionsProject = ConvertTo-ToolXmlAttribute (Resolve-ToolRepoPath `
     -RepoRoot $repoRoot)
 
 $programSource = @'
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,30 +25,51 @@ using FreeW.Ribbon.Definitions;
 if (args.Length != 1)
     throw new ArgumentException("Expected the JSON output path.");
 
-var wpf = FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf);
-var avalonia = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia);
-var tabIds = wpf.Tabs.Select(tab => tab.Id)
-    .Intersect(avalonia.Tabs.Select(tab => tab.Id), StringComparer.Ordinal)
-    .Order(StringComparer.Ordinal)
-    .ToArray();
-
-var evidence = new
+var evidence = WithCanonicalCulture(() =>
 {
-    schema = "freew.canonical-ribbon-profiles.v1",
-    generatedBy = "freew/FreeW.Ribbon.Definitions.Tests/Generate-FreeWCanonicalRibbonEvidence.ps1",
-    topologySource = "FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf/Avalonia)",
-    tabs = tabIds.Select(tabId => new
+    var wpf = FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf);
+    var avalonia = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia);
+    var tabIds = wpf.Tabs.Select(tab => tab.Id)
+        .Intersect(avalonia.Tabs.Select(tab => tab.Id), StringComparer.Ordinal)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    return new
     {
-        tabId,
-        wpfSha256 = Hash(TabSignature(wpf.FindTab(tabId)!)),
-        avaloniaSha256 = Hash(TabSignature(avalonia.FindTab(tabId)!)),
-    }),
-};
+        schema = "freew.canonical-ribbon-profiles.v1",
+        generatedBy = "freew/FreeW.Ribbon.Definitions.Tests/Generate-FreeWCanonicalRibbonEvidence.ps1",
+        topologySource = "FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf/Avalonia)",
+        tabs = tabIds.Select(tabId => new
+        {
+            tabId,
+            wpfSha256 = Hash(TabSignature(wpf.FindTab(tabId)!)),
+            avaloniaSha256 = Hash(TabSignature(avalonia.FindTab(tabId)!)),
+        }).ToArray(),
+    };
+});
 
 File.WriteAllText(
     args[0],
     JsonSerializer.Serialize(evidence, new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine,
     new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+static T WithCanonicalCulture<T>(Func<T> build)
+{
+    var originalCulture = CultureInfo.CurrentCulture;
+    var originalUiCulture = CultureInfo.CurrentUICulture;
+    try
+    {
+        var culture = CultureInfo.GetCultureInfo("en-US");
+        CultureInfo.CurrentCulture = culture;
+        CultureInfo.CurrentUICulture = culture;
+        return build();
+    }
+    finally
+    {
+        CultureInfo.CurrentCulture = originalCulture;
+        CultureInfo.CurrentUICulture = originalUiCulture;
+    }
+}
 
 static string Hash(string value) =>
     Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -64,7 +86,12 @@ static string GroupSignature(RibbonGroup group) =>
 
 static string ControlSignature(RibbonControl control) =>
     $"{control.GetType().Name}|{control.CommandId.Value}|{control.Label}|{control.KeyTip}|" +
-    $"{control.Icon}|{control.PreferredLayout}|{control.TooltipTitle}|{control.TooltipDescription}|{ControlExtra(control)}";
+    $"{IconSignature(control.Icon)}|{control.PreferredLayout}|{control.TooltipTitle}|{control.TooltipDescription}|{ControlExtra(control)}";
+
+// Mirror the test's explicit legacy structural fields; never hash record display formatting.
+static string IconSignature(RibbonCommandIcon? icon) => icon is null
+    ? string.Empty
+    : $"RibbonCommandIcon {{ Kind = {icon.Kind}, Accent = {icon.Accent} }}";
 
 static string ControlExtra(RibbonControl control) => control switch
 {

@@ -65,9 +65,9 @@ public sealed class RunOptionalFontFeaturePlannerTests
     public void DefaultMaskIsExplicitAndLeavesRequiredCompositionAndScriptFeaturesUntouched()
     {
         var features = RunOptionalFontFeaturePlanner.Build(RunFormatting.Default, 12).Features;
-        features.Select(feature => feature.Tag).Should().Equal("kern", "liga", "clig", "hlig", "dlig");
+        features.Select(feature => feature.Tag).Should().Equal("kern", "liga", "clig", "hlig", "dlig", "calt");
         features.Should().OnlyContain(feature => feature.Value == 0);
-        features.Should().NotContain(feature => feature.Tag == "ccmp" || feature.Tag == "mark" || feature.Tag == "mkmk" || feature.Tag == "rlig");
+        features.Should().NotContain(feature => feature.Tag == "ccmp" || feature.Tag == "mark" || feature.Tag == "mkmk" || feature.Tag == "rlig" || feature.Tag == "rclt");
     }
 
     [Fact]
