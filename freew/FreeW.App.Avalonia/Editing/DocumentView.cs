@@ -27662,7 +27662,14 @@ public sealed partial class DocumentView : Control
     {
         var cells = ParaCells(paragraph);
         if (cells.Count == 0)
+        {
+            // An authored empty paragraph mark supplies the next literal character's raw format.
+            // Structural/control-only runs keep their existing specialized insertion semantics.
+            if (paragraph.MarkFormatting is { } mark && paragraph.Runs.All(run =>
+                run.Text.Length == 0 && !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Control is null))
+                return mark;
             return paragraph.Runs.Count > 0 ? paragraph.Runs[^1].Formatting : RunFormatting.Default;
+        }
         var index = Math.Clamp(offset - 1, 0, cells.Count - 1);
         return cells[index].Fmt;
     }
