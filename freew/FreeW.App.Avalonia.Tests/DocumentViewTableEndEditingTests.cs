@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -19,9 +20,9 @@ public sealed class DocumentViewTableEndEditingTests
         using var host = new Host();
         host.View.InsertTable(rows, columns);
         var table = Assert.IsType<Table>(host.Document.Blocks[1]);
-        for (var index = 1; index < rows * columns; index++) host.Window.KeyPress(Key.Tab);
+        for (var index = 1; index < rows * columns; index++) host.Window.KeyPress(Key.Tab, RawInputModifiers.None);
         host.Window.KeyTextInput("cell");
-        host.Window.KeyPress(Key.Right);
+        host.Window.KeyPress(Key.Right, RawInputModifiers.None);
         var cellAfterRight = host.View.CellCaretInfo;
         host.Window.KeyTextInput("after");
         Pump();
@@ -113,7 +114,7 @@ public sealed class DocumentViewTableEndEditingTests
         var after = Assert.IsType<Paragraph>(host.Document.Blocks[1]);
         var run = Assert.Single(after.Runs); var formatting = run.Formatting;
         host.View.InsertTable(1, 1);
-        host.Window.KeyTextInput("cell"); host.Window.KeyPress(Key.Right); Pump();
+        host.Window.KeyTextInput("cell"); host.Window.KeyPress(Key.Right, RawInputModifiers.None); Pump();
         Assert.Equal(3, host.Document.Blocks.Count); Assert.Same(after, host.Document.Blocks[2]);
         Assert.Same(run, Assert.Single(after.Runs)); Assert.Same(formatting, run.Formatting);
         Assert.Equal("after", after.PlainText); host.AssertPrefix();
@@ -127,7 +128,7 @@ public sealed class DocumentViewTableEndEditingTests
         var before = new Paragraph("source"); var table = Table.Create(1, 1);
         document.Blocks.Add(before); document.Blocks.Add(table);
         var original = document.Blocks.ToArray(); var originalText = document.PlainText;
-        var view = new DocumentView(); view.LoadDocument(document); view.Measure(new Avalonia.Size(816, 4000));
+        var view = new DocumentView(); view.LoadDocument(document); view.Measure(new Size(816, 4000));
         Assert.Equal(original, document.Blocks); Assert.Same(table, document.Blocks[^1]);
         Assert.Equal(originalText, document.PlainText); Assert.False(view.CanUndo); Assert.False(view.CanRedo);
     });
@@ -151,7 +152,7 @@ public sealed class DocumentViewTableEndEditingTests
         using var host = new Host(withAfter: true);
         var tail = host.Document.Blocks[1]; host.View.InsertTable(1, 1);
         var table = Assert.IsType<Table>(host.Document.Blocks[1]);
-        host.Window.KeyPress(Key.Tab); Pump();
+        host.Window.KeyPress(Key.Tab, RawInputModifiers.None); Pump();
         Assert.Equal(2, table.Rows.Count); Assert.Same(tail, host.Document.Blocks[2]);
         host.View.CellCaretInfo.Should().Be((1, 1, 0, 0, 0));
         host.View.Undo(); Pump();
@@ -164,8 +165,8 @@ public sealed class DocumentViewTableEndEditingTests
         using var host = new Host(withAfter: true);
         var tail = host.Document.Blocks[1]; host.View.InsertTable(1, 1);
         var table = Assert.IsType<Table>(host.Document.Blocks[1]);
-        host.Window.KeyTextInput("abcd"); host.Window.KeyPress(Key.Left); host.Window.KeyPress(Key.Left);
-        host.Window.KeyPress(Key.Enter); Pump();
+        host.Window.KeyTextInput("abcd"); host.Window.KeyPress(Key.Left, RawInputModifiers.None); host.Window.KeyPress(Key.Left, RawInputModifiers.None);
+        host.Window.KeyPress(Key.Enter, RawInputModifiers.None); Pump();
         var cell = table.Rows[0].Cells[0];
         Assert.Equal(new[] { "ab", "cd" }, cell.Paragraphs.Select(paragraph => paragraph.PlainText));
         host.View.CellCaretInfo.Should().Be((1, 0, 0, 1, 0)); Assert.Same(tail, host.Document.Blocks[2]);
@@ -198,7 +199,7 @@ public sealed class DocumentViewTableEndEditingTests
             _originalCount = Document.Blocks.Count; Document.MarkedAsFinal = locked;
             View.LoadDocument(Document); Window = new Window { Width = 900, Height = 650, Content = View };
             Window.Show(); Pump(); Assert.True(View.Focus());
-            Window.KeyPress(Key.End); Pump();
+            Window.KeyPress(Key.End, RawInputModifiers.None); Pump();
             Assert.True(View.IsFocused); Assert.Same(Window, TopLevel.GetTopLevel(View));
             OriginalCaret = View.CaretPositionForTest;
             Assert.Equal((0, before.Length), OriginalCaret);
