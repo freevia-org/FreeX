@@ -349,7 +349,7 @@ public sealed partial class DocumentView
                     (true, true) => PdfFontFace.BoldItalic, (true, false) => PdfFontFace.Bold,
                     (false, true) => PdfFontFace.Italic, _ => PdfFontFace.Regular,
                 };
-                var x = (origin.X + span.Distance - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
+                var x = (origin.X + span.Distance - _surfacePlan.RenderedPageLeftDip(page)) / PxPerPoint;
                 var y = pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page) + item.Prepared.Line.Baseline) / PxPerPoint;
                 var size = shaped.GlyphRun.FontRenderingEmSize / PxPerPoint;
                 lineOps.Add(new PdfText(x, y, size,

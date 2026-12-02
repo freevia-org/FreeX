@@ -168,6 +168,59 @@ public sealed class RetainedCellDecorationPdfSaveTests
             "this separate structural control preserves owner sequencing, not a pixel-loss inference from segment counts");
     }, CancellationToken.None);
 
+    [Fact]
+    public Task LeftGutterKeepsSavedCellGlyphsAndNativePensAtTheSamePageLocalOrigin() => Session.Dispatch(() =>
+    {
+        const double gutterPt = 18;
+        var zero = Create("AV", true, true, false, 1);
+        zero.Document.Page.GutterPt.Should().Be(0);
+        var authored = Create("AV", true, true, false, 1);
+        authored.Document.Page.GutterPt = gutterPt;
+        authored.Document.Page.GutterAtTop = false;
+        authored.Document.Page.MirrorMargins = false;
+        var document = DocumentEmbeddedFontTests.Reopen(authored.Document);
+        var paragraph = ((Table)document.Blocks[0]).Rows[0].Cells[0].Paragraphs.Single();
+        var gutter = Snapshot(document, paragraph);
+        document.Page.GutterPt.Should().Be(gutterPt);
+        document.Page.GutterAtTop.Should().BeFalse(); document.Page.MirrorMargins.Should().BeFalse();
+        using var zeroView = Paint.Layout(zero.Document);
+        using var gutterView = Paint.Layout(document);
+        var zeroPaint = Record(context => zeroView.Render(context), Ink);
+        var gutterPaint = Record(context => gutterView.Render(context), Ink);
+        SaveRecording("gutter-zero-native.json", zeroPaint);
+        SaveRecording("gutter-18-native.json", gutterPaint);
+        zeroPaint.Problems.Should().BeEmpty(); gutterPaint.Problems.Should().BeEmpty();
+        zeroPaint.Text.Should().Be("AV"); gutterPaint.Text.Should().Be("AV");
+        var zeroPaper = Paper(zeroPaint, zero.Document); var gutterPaper = Paper(gutterPaint, document);
+        var zeroGlyphs = Physical(zeroPaint); var gutterGlyphs = Physical(gutterPaint);
+        var fontHash = DocumentEmbeddedFontTests.Hash(gutter.FontBytes);
+        zeroGlyphs.Concat(gutterGlyphs).Should().OnlyContain(glyph => glyph.FontSHA256 == fontHash);
+        Paint.AssertPhysicalEquivalent(gutterGlyphs, zeroGlyphs);
+        (gutterGlyphs[0].XDip - gutterPaper.Left - (zeroGlyphs[0].XDip - zeroPaper.Left))
+            .Should().BeApproximately(gutterPt * DipPerPoint, 0.001,
+                "the native cell must actually move by the authored left gutter before checking export");
+        var zeroInk = VisibleInkUnion(zeroPaint.Strokes); var gutterInk = VisibleInkUnion(gutterPaint.Strokes);
+        zeroInk.Should().NotBeEmpty(); gutterInk.Should().HaveCount(zeroInk.Length);
+        for (var index = 0; index < zeroInk.Length; index++)
+            (gutterInk[index].Left - gutterPaper.Left - (zeroInk[index].Left - zeroPaper.Left))
+                .Should().BeApproximately(gutterPt * DipPerPoint, 0.001);
+        AssertStrokes(gutterPaint.Strokes.Select(line => Relative(line, gutterPaint.Runs[0].Baseline)).ToArray(),
+            zeroPaint.Strokes.Select(line => Relative(line, zeroPaint.Runs[0].Baseline)).ToArray(), 0.001);
+        using var stream = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(gutterView, stream).Backend.Should().Be(PdfExportBackend.Skia);
+        SaveBytes("gutter-18.pdf", stream.ToArray());
+        using var pdf = PdfDocument.Open(stream.ToArray());
+        var page = pdf.GetPage(1);
+        AssertSavedGlyphs(pdf, page, gutterPaint, document, "gutter-18");
+        var savedInk = SavedStrokes(page, Ink).ToArray();
+        var expectedInk = gutterPaint.Strokes.Select(line => ToPdf(line, gutterPaper, document.Page.HeightPt)).ToArray();
+        SaveJson("gutter-18-ink-unions.json", new
+        { paintedSegments = expectedInk, savedSegments = savedInk, paintedInk = VisibleInkUnion(expectedInk), savedInk = VisibleInkUnion(savedInk) });
+        AssertStrokes(savedInk, expectedInk, 0.02);
+        AssertSource(zero); AssertSource(gutter);
+        document.Page.GutterPt.Should().Be(gutterPt);
+    }, CancellationToken.None);
+
     private sealed record Fixture(TextDocument Document, Paragraph Paragraph, Run[] Runs,
         RunFormatting[] RunFormats, ParagraphFormatting ParagraphFormat, string Text, byte[] FontBytes);
 
