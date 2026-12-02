@@ -187,4 +187,26 @@ public sealed class DefinedNameValidatorTests
         DefinedNameValidator.Validate("A1", existing).Error
             .Should().Be(DefinedNameError.LooksLikeReference);
     }
+
+    // Verified against real Excel Names.Add: these names are refused.
+    [Theory]
+    [InlineData("TRUE")]
+    [InlineData("false")]
+    [InlineData("RC")]
+    [InlineData("R1C")]
+    [InlineData("R2C3C")]
+    [InlineData("R1x")]
+    [InlineData("C1x")]
+    public void Validate_RejectsNamesExcelRefuses(string name) =>
+        DefinedNameValidator.Validate(name).IsValid.Should().BeFalse();
+
+    // ...and these are accepted ('?' is a legal body character; R0C0 / huge numbers are not references).
+    [Theory]
+    [InlineData("a?")]
+    [InlineData("Rx")]
+    [InlineData("R0C0")]
+    [InlineData("C1048577")]
+    [InlineData("NULL")]
+    public void Validate_AcceptsNamesExcelAccepts(string name) =>
+        DefinedNameValidator.Validate(name).IsValid.Should().BeTrue();
 }

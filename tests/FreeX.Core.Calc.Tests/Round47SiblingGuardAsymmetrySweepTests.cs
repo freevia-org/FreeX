@@ -19,7 +19,7 @@ public sealed class Round47SiblingGuardAsymmetrySweepTests
     // ── R47-meta-1: DeleteRowsCommand ──────────────────────────────────────────────────────────
 
     [Fact]
-    public void DeleteRows_ThroughMiddleOfDynamicArraySpill_IsRejected()
+    public void DeleteRows_ThroughMiddleOfDynamicArraySpill_IsAllowedAndDetachesSpill()
     {
         var (workbook, sheet, ctx) = TestWorkbookFixture.CreateContext();
         var anchor = new CellAddress(sheet.Id, 5, 2); // B5
@@ -36,15 +36,11 @@ public sealed class Round47SiblingGuardAsymmetrySweepTests
         // put, row 6 is removed, row 7 shifts up to row 6 — splitting the array.
         var outcome = new DeleteRowsCommand(sheet.Id, startRow: 6, count: 1).Apply(ctx);
 
-        outcome.Success.Should().BeFalse();
-        outcome.ErrorMessage.Should().Be(CannotChangePartOfArray);
-
-        sheet.TryGetSpillExtent(anchor, out var rows, out var cols).Should().BeTrue();
-        rows.Should().Be(3u);
-        cols.Should().Be(1u);
-        sheet.GetValue(5, 2).Should().Be(new NumberValue(1));
-        sheet.GetValue(6, 2).Should().Be(new NumberValue(2));
-        sheet.GetValue(7, 2).Should().Be(new NumberValue(3));
+        // Excel allows this (the spill is simply re-evaluated); only legacy CSE arrays block. The
+        // straddled spill is detached and its anchor reported so the recalculation re-spills it.
+        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        outcome.AffectedCells.Should().Contain(anchor);
+        sheet.TryGetSpillExtent(anchor, out _, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -79,7 +75,7 @@ public sealed class Round47SiblingGuardAsymmetrySweepTests
     // ── R47-sibling-guard-asymmetry-sweep-2: InsertColumnsCommand / DeleteColumnsCommand ───────
 
     [Fact]
-    public void InsertColumns_ThroughMiddleOfDynamicArraySpill_IsRejected()
+    public void InsertColumns_ThroughMiddleOfDynamicArraySpill_IsAllowedAndDetachesSpill()
     {
         var (workbook, sheet, ctx) = TestWorkbookFixture.CreateContext();
         var anchor = new CellAddress(sheet.Id, 2, 2); // B2
@@ -94,16 +90,11 @@ public sealed class Round47SiblingGuardAsymmetrySweepTests
         // extent (2..5): columns 2-3 stay put, columns 4-5 shift right — splitting the array.
         var outcome = new InsertColumnsCommand(sheet.Id, beforeCol: 4, count: 1).Apply(ctx);
 
-        outcome.Success.Should().BeFalse();
-        outcome.ErrorMessage.Should().Be(CannotChangePartOfArray);
-
-        sheet.TryGetSpillExtent(anchor, out var rows, out var cols).Should().BeTrue();
-        rows.Should().Be(1u);
-        cols.Should().Be(4u);
-        sheet.GetValue(2, 2).Should().Be(new NumberValue(1));
-        sheet.GetValue(2, 3).Should().Be(new NumberValue(2));
-        sheet.GetValue(2, 4).Should().Be(new NumberValue(3));
-        sheet.GetValue(2, 5).Should().Be(new NumberValue(4));
+        // Excel allows this (the spill is simply re-evaluated); only legacy CSE arrays block. The
+        // straddled spill is detached and its anchor reported so the recalculation re-spills it.
+        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        outcome.AffectedCells.Should().Contain(anchor);
+        sheet.TryGetSpillExtent(anchor, out _, out _).Should().BeFalse();
     }
 
     [Fact]
@@ -135,7 +126,7 @@ public sealed class Round47SiblingGuardAsymmetrySweepTests
     }
 
     [Fact]
-    public void DeleteColumns_ThroughMiddleOfDynamicArraySpill_IsRejected()
+    public void DeleteColumns_ThroughMiddleOfDynamicArraySpill_IsAllowedAndDetachesSpill()
     {
         var (workbook, sheet, ctx) = TestWorkbookFixture.CreateContext();
         var anchor = new CellAddress(sheet.Id, 2, 2); // B2
@@ -150,16 +141,11 @@ public sealed class Round47SiblingGuardAsymmetrySweepTests
         // (2..5): columns 2-3 stay put, column 5 shifts left into 4 — splitting the array.
         var outcome = new DeleteColumnsCommand(sheet.Id, startCol: 4, count: 1).Apply(ctx);
 
-        outcome.Success.Should().BeFalse();
-        outcome.ErrorMessage.Should().Be(CannotChangePartOfArray);
-
-        sheet.TryGetSpillExtent(anchor, out var rows, out var cols).Should().BeTrue();
-        rows.Should().Be(1u);
-        cols.Should().Be(4u);
-        sheet.GetValue(2, 2).Should().Be(new NumberValue(1));
-        sheet.GetValue(2, 3).Should().Be(new NumberValue(2));
-        sheet.GetValue(2, 4).Should().Be(new NumberValue(3));
-        sheet.GetValue(2, 5).Should().Be(new NumberValue(4));
+        // Excel allows this (the spill is simply re-evaluated); only legacy CSE arrays block. The
+        // straddled spill is detached and its anchor reported so the recalculation re-spills it.
+        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        outcome.AffectedCells.Should().Contain(anchor);
+        sheet.TryGetSpillExtent(anchor, out _, out _).Should().BeFalse();
     }
 
     [Fact]
