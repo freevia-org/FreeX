@@ -92,16 +92,23 @@ public sealed partial class DocumentView
         _bodyTextRunCaches.Clear();
     }
 
-    // This slice replaces the scalar engine for ordinary LTR text that actually requires a
-    // multi-unit Unicode text element. ASCII-only layout remains the compatibility baseline.
+    // Retain whole lines for multi-unit text elements and explicitly enabled optional shaping.
+    // Ordinary omitted/off policy keeps the scalar compatibility path. Newly admitted plain
+    // text must also pass the actual shared cluster contract before any plan is adopted.
     // Fields/objects, revision views, RTL, float wrapping, tabs and mixed tracking retain
     // their separate layout paths; this is not a general complex-document/RTL shaping claim.
     internal bool BodyUsesShapedLiteralText(Paragraph paragraph)
     {
         var text = paragraph.PlainText;
         var boundaries = StringInfo.ParseCombiningCharacters(text);
-        if (!boundaries.Where((start, index) => (index + 1 < boundaries.Length ? boundaries[index + 1] : text.Length) - start > 1).Any()
-            || !HeaderFooterTextServicesAvailable() || paragraph.DropCap is not null || _wrapExclusions.Count > 0)
+        var hasMultiUnitElement = HasMultiUnitLiteralTextElement(text, boundaries);
+        if (text.Length == 0 || !HeaderFooterTextServicesAvailable() || paragraph.DropCap is not null || _wrapExclusions.Count > 0)
+            return false;
+        if (!hasMultiUnitElement && (paragraph.BlockContentControl is not null || paragraph.BlockCustomXml is not null
+            || paragraph.Frame is not null || paragraph.LegacyTextBoxFrame is not null || paragraph.FrameHorizontalAlignment is not null
+            || paragraph.MarkFormatting is not null || paragraph.MarkRevision != RevisionKind.None || paragraph.ParagraphFormatRevision is not null
+            || paragraph.PreservedNumbering is not null || paragraph.SpanningFieldStart is not null
+            || paragraph.SpanningFieldOwner is not null || paragraph.EndsSpanningField))
             return false;
         var pf = ResolveParagraphFmt(paragraph);
         if (pf.Rtl || ContainsUnsupportedBodyDirection(text) || pf.Alignment == ModelAlignment.Justify || _doc.Page.AutoHyphenation && !pf.SuppressAutoHyphens || text.Any(character =>
@@ -112,6 +119,7 @@ public sealed partial class DocumentView
         RunFormatting? previousVisibleFormatting = null;
         BodySoftMetadata? previousVisibleMetadata = null;
         double? uniformTracking = null;
+        var needsOptionalShaping = false;
         foreach (var run in paragraph.Runs)
         {
             if (!IsUnicodeLiteralRun(run) || run.Control is not null || run.TableFormula is not null
@@ -139,6 +147,22 @@ public sealed partial class DocumentView
                 || formatting.CharacterBorder is not null || formatting.DoubleStrikethrough)
                 return false;
             var tracking = RunCharacterSpacingPlanner.ResolveAdvanceDip(formatting, PxPerPoint);
+            if (!hasMultiUnitElement)
+            {
+                // The retained PDF path has not established font-native decoration metrics.
+                // Links can synthesize underline even when the authored format omits it.
+                var displayFormatting = BodyDisplayFormatting(formatting, BodyHyperlink(run));
+                if (displayFormatting.Underline || displayFormatting.Strikethrough
+                    || run.EmbeddedObject is not null || tracking != 0 || formatting.SmallCaps || formatting.AllCaps
+                    || formatting.SymbolFont is not null || formatting.CharacterScalePercent is not (0 or 100)
+                    || formatting.TextEffects is { } effects && !(effects with { ContextualAlternates = null }).IsEmpty)
+                    return false;
+                if (run.Text.Length > 0)
+                {
+                    var optional = RunOptionalFontFeaturePlanner.Build(formatting, DefaultFontSizePt);
+                    needsOptionalShaping |= optional.ContextualAlternates || optional.Kerning;
+                }
+            }
             if (run.Text.Length > 0)
             {
                 if (uniformTracking is { } previousTracking && previousTracking != tracking) return false;
@@ -155,6 +179,7 @@ public sealed partial class DocumentView
                 sourcePosition += run.Text.Length;
             }
         }
+        if (!hasMultiUnitElement && !needsOptionalShaping) return false;
         // No individual source run is required to contain a complete scalar: equal rendering
         // styles are coalesced over the whole backing string, while pieces retain run identity.
         for (var offset = 0; offset < text.Length; offset++)
@@ -168,6 +193,44 @@ public sealed partial class DocumentView
             var (_, spans) = BuildBodyTextPieces(paragraph);
             return TryCreateTrackedBodySource(text, spans, uniformTracking!.Value, out _);
         }
+        return true;
+    }
+
+    private static bool HasMultiUnitLiteralTextElement(string text, int[] starts)
+    {
+        for (var index = 0; index < starts.Length; index++)
+            if ((index + 1 < starts.Length ? starts[index + 1] : text.Length) - starts[index] > 1) return true;
+        return false;
+    }
+
+    private static void DisposeBodyParagraphPlan(BodyParagraphPlan plan)
+    {
+        try { foreach (var item in plan.Lines) item.Line.Dispose(); }
+        finally { plan.ShapeCache.Dispose(); }
+    }
+
+    private bool TryFormatShapedBodyParagraph(int block, Paragraph paragraph, double textWidth, double leftInset,
+        out BodyParagraphPlan plan)
+    {
+        plan = null!;
+        if (!BodyUsesShapedLiteralText(paragraph)) return false;
+        var prepared = FormatShapedBodyParagraph(block, paragraph, textWidth, leftInset);
+        bool supported;
+        try
+        {
+            // Preserve the existing multi-unit route. New plain optional-feature admission has
+            // no multi-grapheme interior-caret policy: reject its complete plan before placements,
+            // pagination height or ownership changes. Measurement makes this same decision.
+            supported = HasMultiUnitLiteralTextElement(prepared.Text, prepared.Stops)
+                || prepared.Lines.Count > 0 && LiteralClustersHaveSingleTextElements(prepared.Text, prepared.Stops, prepared.Lines);
+        }
+        catch { DisposeBodyParagraphPlan(prepared); throw; }
+        if (!supported)
+        {
+            DisposeBodyParagraphPlan(prepared);
+            return false;
+        }
+        plan = prepared;
         return true;
     }
 
@@ -340,6 +403,48 @@ public sealed partial class DocumentView
         }
     }
 
+    private static bool LiteralClustersHaveSingleTextElements(string text, int[] stops, IReadOnlyList<PreparedLiteralLine> lines)
+    {
+        foreach (var item in lines)
+        {
+            if (!double.IsFinite(item.Height) || item.Height < 0) return false;
+            var source = item.Line.FirstTextSourceIndex;
+            var endOfLine = (int)Math.Min(text.Length, (long)source + item.Line.Length);
+            // A wrapped line must begin and end at an authored text-element boundary.
+            // Clipping the final EndOfParagraph carrier is safe; clipping a grapheme is not.
+            if (source < 0 || item.Line.Length < 0 || source > text.Length
+                || Array.BinarySearch(stops, source) < 0 || Array.BinarySearch(stops, endOfLine) < 0)
+                return false;
+            foreach (var run in item.Line.TextRuns)
+            {
+                if (run is ShapedTextRun shaped && shaped.ShapedBuffer.Length > 0)
+                {
+                    if ((shaped.BidiLevel & 1) != 0 || shaped.ShapedBuffer.Any(glyph => glyph.GlyphAdvance < 0
+                        || !double.IsFinite(glyph.GlyphAdvance) || !double.IsFinite(glyph.GlyphOffset.X) || !double.IsFinite(glyph.GlyphOffset.Y)))
+                        return false;
+                    var clusters = shaped.ShapedBuffer.Select(glyph => glyph.GlyphCluster).Distinct().Order().ToArray();
+                    var first = clusters[0];
+                    for (var index = 0; index < clusters.Length; index++)
+                    {
+                        // Interpret immutable public cluster coordinates; never rewrite their values.
+                        var start = source + clusters[index] - first;
+                        var end = index + 1 < clusters.Length ? source + clusters[index + 1] - first : source + run.Length;
+                        var from = Array.BinarySearch(stops, start);
+                        var to = Array.BinarySearch(stops, end);
+                        // Count every grapheme intersected by [start, end), including a
+                        // leading partial grapheme. Do not ceil-round its start away.
+                        from = from >= 0 ? from : ~from - 1;
+                        to = to >= 0 ? to : ~to;
+                        if (start < source || end > endOfLine || end <= start
+                            || from < 0 || to >= stops.Length || to - from != 1) return false;
+                    }
+                }
+                source += run.Length;
+            }
+        }
+        return true;
+    }
+
     private sealed record TrackedBodyRun(int Start, string Text, GlyphTypeface Typeface, double Size,
         sbyte BidiLevel, TextRunProperties Properties, GlyphInfo[] Glyphs);
 
@@ -430,8 +535,7 @@ public sealed partial class DocumentView
 
     private bool TryLayoutShapedLiteralBody(int block, Paragraph paragraph, double textWidth, double leftInset, string? marker)
     {
-        if (!BodyUsesShapedLiteralText(paragraph)) return false;
-        var plan = FormatShapedBodyParagraph(block, paragraph, textWidth, leftInset);
+        if (!TryFormatShapedBodyParagraph(block, paragraph, textWidth, leftInset, out var plan)) return false;
         _bodyTextRunCaches.Add(plan.ShapeCache);
         var text = plan.Text;
         var stops = plan.Stops;
@@ -513,8 +617,7 @@ public sealed partial class DocumentView
     {
         height = 0;
         if (block + 1 >= _doc.Blocks.Count || _doc.Blocks[block + 1] is not Paragraph paragraph
-            || !BodyUsesShapedLiteralText(paragraph)) return false;
-        var plan = FormatShapedBodyParagraph(block + 1, paragraph, textWidth, 0);
+            || !TryFormatShapedBodyParagraph(block + 1, paragraph, textWidth, 0, out var plan)) return false;
         try
         {
             var pf = ResolveBodyParagraphLayoutFormatting(block + 1, paragraph);
@@ -528,8 +631,7 @@ public sealed partial class DocumentView
         }
         finally
         {
-            foreach (var item in plan.Lines) item.Line.Dispose();
-            plan.ShapeCache.Dispose();
+            DisposeBodyParagraphPlan(plan);
         }
     }
 

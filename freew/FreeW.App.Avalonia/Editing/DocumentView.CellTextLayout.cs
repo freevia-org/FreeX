@@ -72,7 +72,7 @@ public sealed partial class DocumentView
             plan = new CellLiteralPlan(text, stops, pieces, formatted.Lines, formatted.ShapeCache);
             try
             {
-                if (plan.Lines.Count == 0 || !CellClustersHaveSingleTextElements(plan))
+                if (plan.Lines.Count == 0 || !LiteralClustersHaveSingleTextElements(plan.Text, plan.Stops, plan.Lines))
                 {
                     // Multi-grapheme ligature interiors need a separate caret contract.
                     // Decline the entire paragraph, never disable features or paint half a plan.
@@ -152,48 +152,6 @@ public sealed partial class DocumentView
                 if (++index >= text.Length || !char.IsLowSurrogate(text[index])) return false;
             }
             else if (char.IsLowSurrogate(text[index])) return false;
-        return true;
-    }
-
-    private static bool CellClustersHaveSingleTextElements(CellLiteralPlan plan)
-    {
-        foreach (var item in plan.Lines)
-        {
-            if (!double.IsFinite(item.Height) || item.Height < 0) return false;
-            var source = item.Line.FirstTextSourceIndex;
-            var endOfLine = (int)Math.Min(plan.Text.Length, (long)source + item.Line.Length);
-            // A wrapped line must begin and end at an authored text-element boundary.
-            // Clipping the final EndOfParagraph carrier is safe; clipping a grapheme is not.
-            if (source < 0 || item.Line.Length < 0 || source > plan.Text.Length
-                || Array.BinarySearch(plan.Stops, source) < 0 || Array.BinarySearch(plan.Stops, endOfLine) < 0)
-                return false;
-            foreach (var run in item.Line.TextRuns)
-            {
-                if (run is ShapedTextRun shaped && shaped.ShapedBuffer.Length > 0)
-                {
-                    if ((shaped.BidiLevel & 1) != 0 || shaped.ShapedBuffer.Any(glyph => glyph.GlyphAdvance < 0
-                        || !double.IsFinite(glyph.GlyphAdvance) || !double.IsFinite(glyph.GlyphOffset.X) || !double.IsFinite(glyph.GlyphOffset.Y)))
-                        return false;
-                    var clusters = shaped.ShapedBuffer.Select(glyph => glyph.GlyphCluster).Distinct().Order().ToArray();
-                    var first = clusters[0];
-                    for (var index = 0; index < clusters.Length; index++)
-                    {
-                        // Interpret immutable public cluster coordinates; never rewrite their values.
-                        var start = source + clusters[index] - first;
-                        var end = index + 1 < clusters.Length ? source + clusters[index + 1] - first : source + run.Length;
-                        var from = Array.BinarySearch(plan.Stops, start);
-                        var to = Array.BinarySearch(plan.Stops, end);
-                        // Count every grapheme intersected by [start, end), including a
-                        // leading partial grapheme. Do not ceil-round its start away.
-                        from = from >= 0 ? from : ~from - 1;
-                        to = to >= 0 ? to : ~to;
-                        if (start < source || end > endOfLine || end <= start
-                            || from < 0 || to >= plan.Stops.Length || to - from != 1) return false;
-                    }
-                }
-                source += run.Length;
-            }
-        }
         return true;
     }
 
