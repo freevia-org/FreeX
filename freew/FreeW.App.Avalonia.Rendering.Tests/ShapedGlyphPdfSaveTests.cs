@@ -131,9 +131,9 @@ public sealed class ShapedGlyphPdfSaveTests
         foreach (var drawing in group.Children)
             if (drawing is DrawingGroup nested)
                 foreach (var rectangle in PaintedPaper(nested, transform)) yield return rectangle;
-            else if (drawing is GeometryDrawing { Brush: ISolidColorBrush brush, Geometry: RectangleGeometry rectangle }
+            else if (drawing is GeometryDrawing { Brush: ISolidColorBrush brush, Geometry: { } geometry }
                 && brush.Color == Colors.White)
-                yield return rectangle.Rect.TransformToAABB((rectangle.Transform?.Value ?? Matrix.Identity) * transform);
+                yield return geometry.Bounds.TransformToAABB(transform);
     }
 
     private static IEnumerable<MarkedContentElement> OutermostReplacements(IEnumerable<MarkedContentElement> elements)
