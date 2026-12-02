@@ -16,8 +16,8 @@ import sys
 import tempfile
 import zipfile
 
-MANAGED_NATIVE_SHA256 = "fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f"
-MANAGED_NATIVE_VERSION = "12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a"
+MANAGED_NATIVE_SHA256 = "4c322134383f610cf8884fd68cfaa2bfe1402754c4577fac9081827ad8bb2038"
+MANAGED_NATIVE_VERSION = "12.0.4+ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
 MANIFEST_NAME = "FreeW.NativeTextContext.json"
 METADATA_KEY = "FreeW.NativeTextContext.Sha256"
 LICENSE_NAME = "FreeW.NativeTextContext.LICENSE.txt"
@@ -271,8 +271,10 @@ def main():
     http_cache = Path(args.http_cache).resolve()
     fallbacks = [Path(value).resolve() for value in args.fallback_packages]
 
+    git_env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+
     def read_git(arguments, cwd=repo):
-        return subprocess.check_output(["git", *arguments], cwd=cwd, text=True).strip()
+        return subprocess.check_output(["git", *arguments], cwd=cwd, text=True, env=git_env).strip()
 
     def verify_source():
         if read_git(["rev-parse", "HEAD"]) != args.expected_commit:
@@ -312,7 +314,8 @@ def main():
     pins = read_current_pins(tool, repo)
     for path, pin in [("native/Avalonia.Native/src/OSX/AvnView.mm", "SOURCE_SHA256"),
             ("src/Avalonia.Native/avn.idl", "IDL_SHA256")]:
-        source_bytes = subprocess.check_output(["git", "--git-dir", str(source_git), "show", pins["DEPENDENCY_COMMIT"] + ":" + path])
+        source_bytes = subprocess.check_output(["git", "--git-dir", str(source_git), "show",
+            pins["DEPENDENCY_COMMIT"] + ":" + path], env=git_env)
         if hashlib.sha256(source_bytes).hexdigest() != pins[pin]:
             raise RuntimeError("Cached pinned upstream source differs from the tracked hash: " + path)
     native_verification, native_manifest, signed_hash = verify_native_artifact(native, pins, args.runtime, args.sdk_version)

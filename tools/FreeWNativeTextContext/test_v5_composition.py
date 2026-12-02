@@ -1,5 +1,7 @@
 """Fail-closed composition identity checks, without loading native code or launching an app."""
 from pathlib import Path
+import copy
+import hashlib
 import tempfile
 import unittest
 
@@ -29,6 +31,16 @@ class CompositionIdentityTests(unittest.TestCase):
                 build = dict(self.build, **{key: old})
                 with self.assertRaisesRegex(RuntimeError, "provenance"):
                     verifier.validate_composition(manifest, build, self.library_hash)
+
+    def test_previous_grid5_composition_is_not_the_font_features_dependency(self):
+        previous = {"dependencyCommit": "69230de91e1582f0402b61686eccbbe0d1dc3f4a",
+            "dependencyTree": "8f39179ba325db6d6bdada381cde138299f4e4a7",
+            "dependencyPatchSha256": "b5b65f264a49a754b7d5a4a8fe3fe4ae81fe87bcd7060fb88fe53dbe25e73fb6",
+            "dependencyArchiveSha256": "bb0f5cd9cc8068dd8e9ed0eb4e7dcc827360d44b66aeeb9a42068b17ffaf6a56",
+            "managedNativeSha256": "fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f",
+            "managedNativeVersion": "12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a"}
+        with self.assertRaisesRegex(RuntimeError, "provenance"):
+            verifier.validate_composition(dict(self.manifest, **previous), dict(self.build, **previous), self.library_hash)
 
     def test_canonical_v5_binary_is_not_a_composed_text_patch(self):
         manifest = dict(self.manifest, librarySha256=pins.STOCK_SHA256)
@@ -81,6 +93,58 @@ class CompositionIdentityTests(unittest.TestCase):
                 ("nativeFakeCasesPassed", False), ("verifierSourceSha256", "0" * 64)]:
             with self.subTest(field=field), self.assertRaises(RuntimeError):
                 publisher.verify_composition_receipt(dict(receipt, **{field: value}), actual_pins, self.library_hash)
+
+
+class ReviewPackageTests(unittest.TestCase):
+    def setUp(self):
+        # Synthetic package bytes exercise rejection paths; they are not vendor provenance evidence.
+        self.data = b"synthetic canonical package"
+        self.lock = {"schemaVersion": 2, "packageVersion": pins.DEPENDENCY_PACKAGE_VERSION,
+            "packages": {name + "." + pins.DEPENDENCY_PACKAGE_VERSION + ".nupkg": {
+                "id": name, "version": pins.DEPENDENCY_PACKAGE_VERSION, "bytes": len(self.data),
+                "sha256": hashlib.sha256(self.data).hexdigest()} for name in pins.PACKAGE_IDS}}
+        self.name = "Avalonia.Native." + pins.DEPENDENCY_PACKAGE_VERSION + ".nupkg"
+
+    def test_schema2_dictionary_has_the_complete_exact_package_set_and_bound_bytes(self):
+        packages = pins.validate_review_packages(self.lock)
+        self.assertEqual(21, len(packages))
+        for package in packages.values():
+            pins.validate_review_package_bytes(package, self.data)
+
+    def test_legacy_list_schema_and_incomplete_or_extra_package_sets_are_refused(self):
+        for field, value in [("schemaVersion", 1), ("schemaVersion", True),
+                ("packageVersion", "12.0.5-freex.grid.5"),
+                ("packages", list(self.lock["packages"].values())), ("packages", None)]:
+            with self.subTest(field=field, value=value), self.assertRaises(RuntimeError):
+                pins.validate_review_packages(dict(self.lock, **{field: value}))
+        for extra in [False, True]:
+            lock = copy.deepcopy(self.lock)
+            if extra:
+                lock["packages"]["extra.nupkg"] = dict(lock["packages"][self.name])
+            else:
+                del lock["packages"][self.name]
+            with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                pins.validate_review_packages(lock)
+
+    def test_renamed_traversal_or_wrong_id_version_size_and_hash_metadata_are_refused(self):
+        for name in ["../" + self.name, "packages/" + self.name, self.name.lower(), "unknown.nupkg"]:
+            lock = copy.deepcopy(self.lock)
+            lock["packages"][name] = lock["packages"].pop(self.name)
+            with self.subTest(name=name), self.assertRaises(RuntimeError):
+                pins.validate_review_packages(lock)
+        for field, value in [("id", "Avalonia"), ("version", "12.0.5-freex.grid.6.fontfeatures.1"),
+                ("bytes", 0), ("bytes", -1), ("bytes", True), ("bytes", "25"),
+                ("sha256", None), ("sha256", "a" * 63), ("sha256", "g" * 64)]:
+            lock = copy.deepcopy(self.lock)
+            lock["packages"][self.name][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(RuntimeError):
+                pins.validate_review_packages(lock)
+
+    def test_same_size_tampering_and_size_mismatches_are_both_refused(self):
+        package = self.lock["packages"][self.name]
+        for data in [self.data + b"!", b"x" * len(self.data)]:
+            with self.subTest(data=data), self.assertRaisesRegex(RuntimeError, "size/hash"):
+                pins.validate_review_package_bytes(package, data)
 
 
 if __name__ == "__main__":

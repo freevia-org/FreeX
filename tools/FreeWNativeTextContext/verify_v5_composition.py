@@ -23,7 +23,7 @@ import zipfile
 import build_native as pins
 
 V4_SHA256 = "f494027f9a5825ca503854febd3046e7fbbf3aa2a8f7eb390d5aa545152f4b6e"
-VERSION = "12.0.5-freex.grid.5"
+VERSION = pins.DEPENDENCY_PACKAGE_VERSION
 
 
 def validate_composition(manifest, build, library_hash):
@@ -69,7 +69,7 @@ def main():
     env = dict(os.environ)
     env.update(DOTNET_ROOT=str(sdk.parent), PATH=str(sdk.parent) + os.pathsep + env.get("PATH", ""),
         NUGET_PACKAGES=str(packages), DOTNET_CLI_USE_MSBUILD_SERVER="0",
-        DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1")
+        DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1", GIT_NO_LAZY_FETCH="1")
 
     def run(label, kind, argv, cwd, expected=0):
         command = (throttle + ["-Kind", kind, "--"] if kind else []) + list(map(str, argv))
@@ -146,15 +146,9 @@ def main():
             feed.mkdir()
             package_paths = {}
             with zipfile.ZipFile(review) as zip:
-                if len(lock["packages"]) != 21:
-                    raise RuntimeError("Incomplete canonical package set")
-                for package in lock["packages"]:
-                    name = package["file"]
-                    if Path(name).name != name or package["version"] != VERSION:
-                        raise RuntimeError("Invalid canonical package identity")
+                for name, package in pins.validate_review_packages(lock).items():
                     data = zip.read("packages/" + name)
-                    if hashlib.sha256(data).hexdigest() != package["sha256"]:
-                        raise RuntimeError("Canonical package bytes differ")
+                    pins.validate_review_package_bytes(package, data)
                     path = feed / name
                     path.write_bytes(data)
                     package_paths[package["id"]] = path

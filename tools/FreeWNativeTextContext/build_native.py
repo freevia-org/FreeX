@@ -17,12 +17,14 @@ from xml.sax.saxutils import escape
 
 EXTERNAL = Path("/Volumes/MacMini Work")
 COMMIT = "a8dd6417fd8918570edefdbecd92d16ac7620069"
-DEPENDENCY_COMMIT = "69230de91e1582f0402b61686eccbbe0d1dc3f4a"
-DEPENDENCY_TREE = "8f39179ba325db6d6bdada381cde138299f4e4a7"
-DEPENDENCY_PATCH_SHA256 = "b5b65f264a49a754b7d5a4a8fe3fe4ae81fe87bcd7060fb88fe53dbe25e73fb6"
-DEPENDENCY_ARCHIVE_SHA256 = "bb0f5cd9cc8068dd8e9ed0eb4e7dcc827360d44b66aeeb9a42068b17ffaf6a56"
-MANAGED_NATIVE_SHA256 = "fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f"
-MANAGED_NATIVE_VERSION = "12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a"
+DEPENDENCY_COMMIT = "ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
+DEPENDENCY_TREE = "97c0d3cf98238dbfb4cdca682374197543aa46f8"
+DEPENDENCY_PATCH_SHA256 = "6eae7fcbcf33438461d320d033d40458bc6a585850218ab6e88fe0d81ef3205b"
+DEPENDENCY_ARCHIVE_SHA256 = "63fd2f256ff50aef447ad821a68c0f413f693ac7ff283c39acaa502b164c31f4"
+DEPENDENCY_ARCHIVE_BYTES = 15817504
+DEPENDENCY_PACKAGE_VERSION = "12.0.5-freex.grid.6.fontfeatures.2"
+MANAGED_NATIVE_SHA256 = "4c322134383f610cf8884fd68cfaa2bfe1402754c4577fac9081827ad8bb2038"
+MANAGED_NATIVE_VERSION = "12.0.4+ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
 STOCK_SHA256 = "a59fb15c676592f1f8d7b53f862f26984b7c1c2764e6acbef86ae86c5bedc581"
 HEADER_SHA256 = "d45694e5fd5267d127522c8c97c79d84600056a4eb6bbc197d6298a33c063a76"
 AUTOMATION_SHA256 = "c8bc54643da4ed6e13c519dbeea497127c7e7eb746fa3948898b92bb6b23485f"
@@ -31,6 +33,12 @@ IDL_SHA256 = "f7222ba27a26d1f850fa7855e05e6ae06bdecd20613222c5729e2cefc9941948"
 PATCH_SHA256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561"
 MARKER = "FreeW_AvaloniaNative_TextContext_V1"
 LIBRARY = "libAvaloniaNative.dylib"
+PACKAGE_IDS = frozenset(("Avalonia", "Avalonia.Controls.ColorPicker", "Avalonia.Desktop",
+    "Avalonia.Fonts.Inter", "Avalonia.FreeDesktop", "Avalonia.FreeDesktop.AtSpi", "Avalonia.HarfBuzz",
+    "Avalonia.Headless", "Avalonia.Headless.NUnit", "Avalonia.Headless.Vnc", "Avalonia.Headless.XUnit",
+    "Avalonia.LinuxFramebuffer", "Avalonia.Markup.Xaml.Loader", "Avalonia.Native", "Avalonia.Remote.Protocol",
+    "Avalonia.Skia", "Avalonia.Themes.Fluent", "Avalonia.Themes.Simple", "Avalonia.Win32",
+    "Avalonia.Win32.Interoperability", "Avalonia.X11"))
 
 
 def digest(path):
@@ -55,17 +63,42 @@ def dependency_manifest_fields():
         "managedNativeSha256": MANAGED_NATIVE_SHA256, "managedNativeVersion": MANAGED_NATIVE_VERSION}
 
 
+def validate_review_packages(lock):
+    packages = lock.get("packages")
+    if type(lock.get("schemaVersion")) is not int or lock["schemaVersion"] != 2 \
+            or lock.get("packageVersion") != DEPENDENCY_PACKAGE_VERSION \
+            or not isinstance(packages, dict) or len(packages) != len(PACKAGE_IDS):
+        raise RuntimeError("Invalid canonical schema-2 package set")
+    expected_names = {name + "." + DEPENDENCY_PACKAGE_VERSION + ".nupkg": name for name in PACKAGE_IDS}
+    if packages.keys() != expected_names.keys():
+        raise RuntimeError("Invalid canonical package filenames")
+    for name, package in packages.items():
+        if not isinstance(package, dict) or package.get("id") != expected_names[name] \
+                or package.get("version") != DEPENDENCY_PACKAGE_VERSION \
+                or type(package.get("bytes")) is not int or package["bytes"] <= 0 \
+                or not isinstance(package.get("sha256"), str) or len(package["sha256"]) != 64 \
+                or any(c not in "0123456789abcdef" for c in package["sha256"]):
+            raise RuntimeError("Invalid canonical package metadata: " + name)
+    return packages
+
+
+def validate_review_package_bytes(package, data):
+    if len(data) != package["bytes"] or hashlib.sha256(data).hexdigest() != package["sha256"]:
+        raise RuntimeError("Canonical package size/hash differs")
+
+
 def validate_review_archive(path):
-    if digest(path) != DEPENDENCY_ARCHIVE_SHA256:
+    if path.stat().st_size != DEPENDENCY_ARCHIVE_BYTES or digest(path) != DEPENDENCY_ARCHIVE_SHA256:
         raise RuntimeError("Review archive differs from the immutable v5 dependency")
     with zipfile.ZipFile(path) as archive:
         lock = json.loads(archive.read("dependency-lock.json"))
         expected = {"upstreamCommit": COMMIT, "buildSourceCommit": DEPENDENCY_COMMIT,
             "sourceTreeSha1": DEPENDENCY_TREE, "patchSha256": DEPENDENCY_PATCH_SHA256,
-            "nativeSha256": STOCK_SHA256, "packageVersion": "12.0.5-freex.grid.5"}
+            "nativeSha256": STOCK_SHA256, "packageVersion": DEPENDENCY_PACKAGE_VERSION}
         if any(lock.get(key) != value for key, value in expected.items()) \
                 or hashlib.sha256(archive.read("source.patch")).hexdigest() != DEPENDENCY_PATCH_SHA256:
             raise RuntimeError("Review archive source/native provenance differs from the v5 pins")
+        validate_review_packages(lock)
         return lock
 
 
@@ -136,7 +169,7 @@ def main():
         TMPDIR=str(EXTERNAL / "Tmp"), NUGET_PACKAGES=str(packages),
         NUGET_FALLBACK_PACKAGES=";".join(str(path) for path in fallbacks),
         NUGET_HTTP_CACHE_PATH=str(packages.parent / "v3-cache"),
-        DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1")
+        DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1", GIT_NO_LAZY_FETCH="1")
     throttle = ["pwsh", "-NoProfile", "-File", str(repo / "tools/Invoke-Throttled.ps1")]
     git = ["git", "--git-dir=" + str(source_git)]
 

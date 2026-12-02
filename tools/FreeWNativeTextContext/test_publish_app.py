@@ -1,6 +1,7 @@
 """Pure-Python checks for the optional local-preview launch profile; no app is launched."""
 
 import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -8,10 +9,37 @@ from pathlib import Path
 import plistlib
 import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("freew_publish_app", Path(__file__).with_name("publish_app.py"))
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
+
+
+class ManagedBridgeIdentityTests(unittest.TestCase):
+    def test_matching_hash_also_requires_one_exact_measured_informational_version(self):
+        # Mock only the file digest to isolate the metadata parser; no assembly is loaded.
+        blob = lambda version: b"\x01\x00" + publisher.ser_string(version) + b"\x00\x00"
+        current = blob(publisher.MANAGED_NATIVE_VERSION)
+        previous = blob("12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a")
+        package_tag = blob("12.0.5-freex.grid.6.fontfeatures.2")
+        with tempfile.TemporaryDirectory(prefix="freew-managed-identity-") as directory:
+            path = Path(directory) / "synthetic.dll"
+            with mock.patch.object(publisher, "digest", return_value=publisher.MANAGED_NATIVE_SHA256):
+                path.write_bytes(current)
+                publisher.verify_managed_native(path)
+                for data in [b"", previous, package_tag, current + current]:
+                    with self.subTest(data=data), self.assertRaisesRegex(RuntimeError, "informational version"):
+                        path.write_bytes(data)
+                        publisher.verify_managed_native(path)
+
+    def test_version_blob_cannot_substitute_for_exact_real_assembly_hash(self):
+        with tempfile.TemporaryDirectory(prefix="freew-managed-identity-") as directory:
+            path = Path(directory) / "synthetic.dll"
+            path.write_bytes(b"\x01\x00" + publisher.ser_string(publisher.MANAGED_NATIVE_VERSION) + b"\x00\x00")
+            self.assertNotEqual(publisher.MANAGED_NATIVE_SHA256, hashlib.sha256(path.read_bytes()).hexdigest())
+            with self.assertRaisesRegex(RuntimeError, "pinned net10.0 asset"):
+                publisher.verify_managed_native(path)
 
 
 class NativeArchitectureTests(unittest.TestCase):
