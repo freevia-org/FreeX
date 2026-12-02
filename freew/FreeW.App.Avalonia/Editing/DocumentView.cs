@@ -1957,8 +1957,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void PlaceCaretInHeaderFooter(bool footer, int paraIdx = 0, int offset = 0)
     {
-        ActivateHeaderFooterSlot(footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header,
-            _doc.Sections.Count - 1);
+        if (!ActivateHeaderFooterSlot(footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header,
+            _doc.Sections.Count - 1))
+            return;
         if (_hfCaret is not { } caret || ResolveHfStore(caret.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
             return;
@@ -1974,6 +1975,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void PlaceCaretInHeaderFooter(HfTarget target, int offset, bool extendSelection = false)
     {
+        if (IsReadOnlyHeaderFooterTarget(target))
+            return;
         target = target.SourceAddress is null ? HfTargetAt(target, target.ParaIdx) : ResolveOrderedHfTarget(target);
         FinishShapeTextSelectionDrag(releasePointerCapture: true);
         _shapeCaret = null;
@@ -2302,6 +2305,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private bool HfTypingIsAllowed(HfTarget target, int offset)
     {
+        if (IsReadOnlyHeaderFooterTarget(target))
+            return false;
         if (GetHfParagraph(target) is not { } paragraph)
             return true;
 
@@ -2324,6 +2329,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private bool HfEditIsAllowed(HfTarget target, int from, int to, bool mayRemoveControls = true)
     {
+        if (IsReadOnlyHeaderFooterTarget(target))
+            return false;
         if (GetHfParagraph(target) is not { } paragraph)
             return true;
 
@@ -19403,6 +19410,8 @@ public sealed partial class DocumentView : Control
 
     private void InsertTextCore(string text)
     {
+        if (IsReadOnlyHeaderFooterCaret)
+            return;
         if (SelectionNeedsDisplayProjection() && !TryResolveContentControlTextCaret(out _)
             && TryReplaceDisplaySelection(text, out _))
             return;
@@ -20612,6 +20621,8 @@ public sealed partial class DocumentView : Control
 
     private void BackspaceCore()
     {
+        if (IsReadOnlyHeaderFooterCaret)
+            return;
         if (SelectionNeedsDisplayProjection() && !TryResolveContentControlTextCaret(out _)
             && TryDeleteDisplaySelection(out _))
             return;
@@ -20774,6 +20785,8 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForwardCore()
     {
+        if (IsReadOnlyHeaderFooterCaret)
+            return;
         if (SelectionNeedsDisplayProjection() && !TryResolveContentControlTextCaret(out _)
             && TryDeleteDisplaySelection(out _))
             return;
@@ -20949,6 +20962,8 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreakCore()
     {
+        if (IsReadOnlyHeaderFooterCaret)
+            return;
         if (TrySplitBookmarkedBodyParagraph())
             return;
         if (SelectionNeedsStructuralPreservation())
@@ -24397,7 +24412,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertFieldRunAtActiveCaret(Run run)
     {
-        if (IsEditingLocked)
+        if (IsEditingLocked || IsReadOnlyHeaderFooterCaret)
             return;
 
         _bus.BeginUndoGroup();
@@ -26411,6 +26426,8 @@ public sealed partial class DocumentView : Control
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
     {
+        if (IsReadOnlyHeaderFooterCaret)
+            return;
         if (CurrentShapeTextSelection is not null)
         {
             ApplyShapeTextFormatting(transform);
@@ -26435,6 +26452,8 @@ public sealed partial class DocumentView : Control
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
+        if (IsReadOnlyHeaderFooterCaret)
+            return;
         if (CurrentShapeTextSelection is { } shapeSelection)
         {
             if (_shapeCaret is not { } shapeCaret
@@ -28334,12 +28353,19 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private SectionHeadersFooters? ResolveHfStore(HfTarget target)
     {
-        var actual = target.UseFinalSectionStore
-            || target.SectionIndex < 0 || target.SectionIndex >= _doc.Sections.Count
-                ? _doc.FinalSectionHeadersFooters
-                : _doc.Sections[target.SectionIndex].HeadersFooters;
-        return ResolveEmptyHeaderFooterStore(target, actual);
+        return ResolveEmptyHeaderFooterStore(target, ResolveHfSourceStore(target));
     }
+
+    private SectionHeadersFooters ResolveHfSourceStore(HfTarget target) =>
+        target.UseFinalSectionStore || target.SectionIndex < 0 || target.SectionIndex >= _doc.Sections.Count
+            ? _doc.FinalSectionHeadersFooters
+            : _doc.Sections[target.SectionIndex].HeadersFooters;
+
+    private bool IsReadOnlyHeaderFooterTarget(HfTarget target) =>
+        HeaderFooterDialogPlanner.GetSlot(ResolveHfSourceStore(target), target.Slot)?.IsReadOnly == true;
+
+    private bool IsReadOnlyHeaderFooterCaret =>
+        _hfCaret is { } caret && IsReadOnlyHeaderFooterTarget(caret.Target);
 
     /// <summary>Resolves a target's <see cref="Paragraph"/> model, or null when unavailable.</summary>
     private Paragraph? GetHfParagraph(HfTarget target)
