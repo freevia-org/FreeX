@@ -328,14 +328,15 @@ public sealed class FontDialog : FreeWDialogWindow
         ArgumentNullException.ThrowIfNull(result);
 
         var session = FontDialogPlanner.CreateSession(original, CultureInfo.CurrentCulture);
-        ExecuteApplyPlan(editor, session.BuildApplyPlan(result), original, editor.CaptureFontFormattingTarget());
+        ExecuteApplyPlan(editor, session.BuildApplyPlan(result), original, editor.CaptureFontFormattingTarget(), result.Formatting);
     }
 
     private static void ExecuteApplyPlan(
         DocumentView editor,
         FontDialogApplyPlan plan,
         RunFormatting beforeDialog,
-        DocumentView.FontFormattingTarget target)
+        DocumentView.FontFormattingTarget target,
+        RunFormatting acceptedFormatting)
     {
         if (plan.Commands.Count == 0)
             return;
@@ -353,7 +354,7 @@ public sealed class FontDialog : FreeWDialogWindow
                         editor.SetSelectionFontSize(setSize.SizePt);
                         break;
                     case FontDialogApplyCommand.Toggle toggle:
-                        ExecuteToggle(editor, toggle.Target);
+                        ExecuteToggle(editor, toggle.Target, acceptedFormatting);
                         break;
                     case FontDialogApplyCommand.SetColor setColor:
                         editor.SetFontColor(setColor.ColorHex);
@@ -375,8 +376,14 @@ public sealed class FontDialog : FreeWDialogWindow
         });
     }
 
-    private static void ExecuteToggle(DocumentView editor, FontDialogToggleCommand target)
+    private static void ExecuteToggle(DocumentView editor, FontDialogToggleCommand target, RunFormatting acceptedFormatting)
     {
+        if (FontDialogPlanner.BuildDesiredToggleEdit(target, acceptedFormatting) is { } edit)
+        {
+            editor.ApplyTextEffectFormatting(edit);
+            return;
+        }
+
         switch (target)
         {
             case FontDialogToggleCommand.Bold:
@@ -422,7 +429,7 @@ public sealed class FontDialog : FreeWDialogWindow
         var dialog = new FontDialog(selection);
         var result = await dialog.ShowDialog<FontDialogWorkflowResult?>(owner);
         if (result is not null)
-            ExecuteApplyPlan(editor, dialog._session.BuildApplyPlan(result), selection.Run, target);
+            ExecuteApplyPlan(editor, dialog._session.BuildApplyPlan(result), selection.Run, target, result.Formatting);
     }
 
     private static void AddField(Panel panel, string label, Control control)
