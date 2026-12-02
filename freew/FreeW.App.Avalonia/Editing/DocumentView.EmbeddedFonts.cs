@@ -53,14 +53,14 @@ public sealed partial class DocumentView : IDisposable
     private string? PdfFontFamilyForFormatting(string text, RunFormatting formatting)
     {
         var scope = EmbeddedFonts;
-        if (scope?.Resolve(formatting.FontFamily,
-                DocumentEmbeddedFontScope.Face(formatting.Bold, formatting.Italic)) is null)
+        if (scope is null || !scope.ContainsFamily(formatting.FontFamily))
             return formatting.FontFamily;
         // A family name alone does not identify a font: fallback can select another face. Bind
         // the embedded source only when the actual shaped glyphs all use this exact loaded face.
         using var layout = BuildHeaderFooterLiteralLayout(text, formatting);
         var families = layout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>()
-            .Select(run => scope.PdfFamily(formatting.FontFamily, run.ShapedBuffer.GlyphTypeface)).ToArray();
+            .Select(run => scope.PdfFamily(formatting.FontFamily, run.ShapedBuffer.GlyphTypeface)
+                ?? run.ShapedBuffer.GlyphTypeface.FamilyName).ToArray();
         if (families.Length > 0 && families[0] is { } family && families.All(value => value == family))
             return family;
         scope.Diagnostic($"Embedded font '{formatting.FontFamily}' uses glyph fallback for this text; the existing PDF fallback is retained.");

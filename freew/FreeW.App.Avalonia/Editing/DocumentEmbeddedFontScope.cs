@@ -2,10 +2,8 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
-using Avalonia.Platform;
 using Free.Shared.Pdf;
 using FreeW.Core.Model;
 
@@ -29,21 +27,21 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
             font.Regular?.ToArray(), font.Bold?.ToArray(), font.Italic?.ToArray(), font.BoldItalic?.ToArray())).ToArray();
         var manager = FontManager.Current;
         var collection = new DocumentFontCollection(new Uri("fonts:freew-document-" + Guid.NewGuid().ToString("N")));
-        var platform = AvaloniaLocator.Current.GetRequiredService<IFontManagerImpl>();
         foreach (var font in _sources)
         {
             foreach (var face in Enum.GetValues<PdfFontFace>())
             {
                 var bytes = Bytes(font, face);
                 if (bytes is not { Length: > 0 }) continue;
-                IPlatformTypeface? native = null;
                 GlyphTypeface? glyph = null;
                 try
                 {
                     using var stream = new MemoryStream(bytes, writable: false);
-                    if (!platform.TryCreateGlyphTypeface(stream, FontSimulations.None, out native))
+                    // This loader is never globally registered. Its public stream API supplies
+                    // Avalonia's actual platform face without depending on internal locator APIs.
+                    var loader = new FontLoader();
+                    if (!loader.TryAddGlyphTypeface(stream, out glyph) || glyph is null)
                         throw new InvalidDataException("The font stream is not a supported font.");
-                    glyph = new GlyphTypeface(native);
                     if ((!SameFamily(glyph.FamilyName, font.Family) && !SameFamily(glyph.TypographicFamilyName, font.Family))
                         || glyph.Style != Style(face) || glyph.Weight != Weight(face)
                         || glyph.Stretch != FontStretch.Normal || glyph.FontSimulations != FontSimulations.None)
@@ -52,7 +50,6 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
                         throw new InvalidDataException("The document has duplicate embedded family/style entries.");
                     // This glyph can escape into lazy formatting, shaping, and retained render data.
                     // Collection removal must therefore NOT dispose it (see DocumentFontCollection).
-                    native = null;
                     glyph = null;
                 }
                 catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException)
@@ -61,8 +58,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
                 }
                 finally
                 {
-                    if (glyph is not null) glyph.Dispose();
-                    else native?.Dispose();
+                    glyph?.Dispose();
                 }
             }
         }
@@ -73,6 +69,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
 
     internal IReadOnlyList<string> Diagnostics => _diagnostics.ToArray();
     internal Uri CollectionKey => _registration.Key;
+    internal bool ContainsFamily(string? family) => _sources.Any(font => SameFamily(font.Family, family));
 
     private DocumentEmbeddedFontScope(DocumentEmbeddedFontScope source)
     {
@@ -93,7 +90,7 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
         if (string.IsNullOrWhiteSpace(family)) return null;
         if (!_registration.Collection.HasFace(family.Trim(), face))
         {
-            if (_sources.Any(font => SameFamily(font.Family, family)))
+            if (ContainsFamily(family))
                 Diagnostic($"Embedded font '{family.Trim()}' has no usable {face} face; using the existing platform fallback.");
             return null;
         }
@@ -208,6 +205,11 @@ internal sealed class DocumentEmbeddedFontScope : IDisposable
     }
 
     private sealed record Entry(string Family, PdfFontFace Face, GlyphTypeface Glyph, byte[] Bytes);
+
+    private sealed class FontLoader : FontCollectionBase
+    {
+        public override Uri Key { get; } = new("fonts:freew-stream-loader-" + Guid.NewGuid().ToString("N"));
+    }
 
     /// <summary>
     /// Unregistering relinquishes LOOKUP ownership only. FontCollectionBase.Dispose eagerly disposes
