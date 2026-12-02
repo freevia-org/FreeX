@@ -155,8 +155,8 @@ public sealed class CellLiteralLayoutFoundationTests
     [InlineData("first-indent")]
     [InlineData("fit-text")]
     [InlineData("no-wrap")]
-    [InlineData("underline")]
-    [InlineData("strike")]
+    [InlineData("underline-vertical")]
+    [InlineData("strike-indent")]
     public Task UnsupportedCellFormattingKeepsWholeParagraphOnLegacyPath(string unsupported) => Session.Dispatch(() =>
     {
         var (document, paragraph) = Paint.Document("e\u0301", wordDefaultOff: true);
@@ -169,8 +169,14 @@ public sealed class CellLiteralLayoutFoundationTests
             case "first-indent": paragraph.Formatting = paragraph.Formatting with { FirstLineIndentPt = 6 }; break;
             case "fit-text": cell.FitText = true; break;
             case "no-wrap": cell.WrapText = false; break;
-            case "underline": paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Underline = true }; break;
-            case "strike": paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Strikethrough = true }; break;
+            case "underline-vertical":
+                cell.TextDirection = CellTextDirection.Rotate90;
+                paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Underline = true };
+                break;
+            case "strike-indent":
+                paragraph.Formatting = paragraph.Formatting with { IndentLeftPt = 6 };
+                paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Strikethrough = true };
+                break;
             default: throw new ArgumentOutOfRangeException(nameof(unsupported));
         }
         var beforeParagraph = paragraph.Formatting;
