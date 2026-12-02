@@ -8,6 +8,10 @@ namespace FreeW.App.Presentation.Tests;
 
 public sealed class FreeWOutputWorkflowTests : IDisposable
 {
+    private readonly Xunit.Abstractions.ITestOutputHelper _output;
+
+    public FreeWOutputWorkflowTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
+
     private readonly TestTemporaryDirectory _temporaryDirectory = new(nameof(FreeWOutputWorkflowTests));
     private string TempDirectory => _temporaryDirectory.Path;
 
@@ -141,6 +145,15 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
         Exception? uiException = null;
         Exception? writerException = null;
         var writerThreadId = 0;
+        var checkpoints = new ConcurrentQueue<string>();
+        var started = Stopwatch.GetTimestamp();
+        void Checkpoint(string phase)
+        {
+            var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            checkpoints.Enqueue(FormattableString.Invariant(
+                $"{elapsed:F3}ms thread={Environment.CurrentManagedThreadId} phase={phase} context={SynchronizationContext.Current?.GetType().Name ?? "none"} write={writeCompletion.Task.Status} export={exportTask?.Status.ToString() ?? "null"} observed={observedTask?.Status.ToString() ?? "null"} posts={context.PostCount} uiCompleted={uiCompleted.IsSet}"));
+        }
+        Checkpoint("created");
         var uiThread = new Thread(() =>
         {
             SynchronizationContext.SetSynchronizationContext(context);
@@ -154,14 +167,17 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
                 });
                 observedTask = captureOuterAwait ? CaptureContextForNegativeControl(exportTask) : exportTask;
                 executionReturned.Set();
+                Checkpoint("ui-before-block");
                 result = observedTask.GetAwaiter().GetResult();
+                Checkpoint("ui-result-returned");
             }
-            catch (Exception ex) { uiException = ex; }
+            catch (Exception ex) { uiException = ex; Checkpoint("ui-exception:" + ex.GetType().Name); }
             finally
             {
                 executionReturned.Set();
                 SynchronizationContext.SetSynchronizationContext(null);
                 uiCompleted.Set();
+                Checkpoint("ui-completed");
             }
         }) { IsBackground = true, Name = "FreeW export blocked UI" };
         var writerThread = new Thread(() =>
@@ -170,17 +186,25 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
             try
             {
                 releaseWrite.Wait();
+                Checkpoint("writer-woke");
                 writerThreadId = Environment.CurrentManagedThreadId;
                 if (renderStream is null) throw new InvalidOperationException("The render port was not entered.");
+                Checkpoint("writer-before-write");
                 renderStream.Write(System.Text.Encoding.UTF8.GetBytes("payload"));
+                Checkpoint("writer-after-write");
                 // Flush the tiny payload here so file buffering cannot hide a second scheduler
                 // dependency. The production executor still owns its flush/dispose/atomic replace.
+                Checkpoint("writer-before-flush");
                 renderStream.Flush();
-                writeCompletion.TrySetResult(new FreeWExportArtifact(1, "Test"));
+                Checkpoint("writer-after-flush");
+                Checkpoint("writer-before-set-result");
+                var accepted = writeCompletion.TrySetResult(new FreeWExportArtifact(1, "Test"));
+                Checkpoint("writer-after-set-result:" + accepted);
             }
             catch (Exception ex)
             {
                 writerException = ex;
+                Checkpoint("writer-exception:" + ex.GetType().Name);
                 writeCompletion.TrySetException(ex);
             }
         }) { IsBackground = true, Name = "FreeW export controlled write" };
@@ -198,8 +222,10 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
             context.PostCount.Should().Be(0);
             File.ReadAllText(target).Should().Be("old", "the controlled render has not completed yet");
 
+            Checkpoint("before-release-write");
             releaseWrite.Set();
             var signal = WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], WorkerBound);
+            Checkpoint("wait-any-returned:" + signal);
             signal.Should().Be(captureOuterAwait ? 1 : 0,
                 "completion and context capture must be distinguished, rather than inferred from a thread join timeout");
             if (captureOuterAwait)
@@ -219,20 +245,32 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
         }
         finally
         {
-            // Run even after a failed assertion or a detected capture. Unlike the old dropped-post
-            // context, this queue can release the UI worker before the temporary directory is removed.
-            releaseWrite.Set();
-            if (!writerStarted) writeCompletion.TrySetCanceled();
-            if (writerStarted) writerThread.Join(WorkerBound).Should().BeTrue("the owned write worker must be reaped");
-            var cleanup = Stopwatch.StartNew();
-            while (uiStarted && !uiCompleted.IsSet && cleanup.Elapsed < WorkerBound)
+            try
             {
-                context.DrainForCleanup();
-                var remaining = WorkerBound - cleanup.Elapsed;
-                if (uiCompleted.IsSet || remaining <= TimeSpan.Zero) break;
-                WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], remaining);
+                Checkpoint("cleanup-start");
+                // Run even after a failed assertion or a detected capture. Unlike the old dropped-post
+                // context, this queue can release the UI worker before the temporary directory is removed.
+                releaseWrite.Set();
+                if (!writerStarted) writeCompletion.TrySetCanceled();
+                if (writerStarted) writerThread.Join(WorkerBound).Should().BeTrue("the owned write worker must be reaped");
+                var cleanup = Stopwatch.StartNew();
+                while (uiStarted && !uiCompleted.IsSet && cleanup.Elapsed < WorkerBound)
+                {
+                    var drained = context.DrainForCleanup();
+                    Checkpoint("cleanup-drained:" + drained);
+                    var remaining = WorkerBound - cleanup.Elapsed;
+                    if (uiCompleted.IsSet || remaining <= TimeSpan.Zero) break;
+                    WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], remaining);
+                }
+                if (uiStarted) uiThread.Join(WorkerBound).Should().BeTrue("the owned UI worker must be reaped after draining captured posts");
+                Checkpoint("cleanup-workers-reaped");
             }
-            if (uiStarted) uiThread.Join(WorkerBound).Should().BeTrue("the owned UI worker must be reaped after draining captured posts");
+            finally
+            {
+                Checkpoint("cleanup-final-observation");
+                _output.WriteLine($"Blocked UI export checkpoints: captureOuterAwait={captureOuterAwait}; Stopwatch.Frequency={Stopwatch.Frequency}");
+                foreach (var checkpoint in checkpoints) _output.WriteLine(checkpoint);
+            }
         }
 
         uiException.Should().BeNull(); writerException.Should().BeNull();
@@ -286,15 +324,21 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
             Posted.Set();
         }
 
-        public void DrainForCleanup()
+        public int DrainForCleanup()
         {
             var previous = Current;
+            var drained = 0;
             SetSynchronizationContext(null);
             try
             {
-                while (_queue.TryDequeue(out var item)) item.Callback(item.State);
+                while (_queue.TryDequeue(out var item))
+                {
+                    item.Callback(item.State);
+                    drained++;
+                }
             }
             finally { SetSynchronizationContext(previous); }
+            return drained;
         }
 
         public void Dispose() => Posted.Dispose();
