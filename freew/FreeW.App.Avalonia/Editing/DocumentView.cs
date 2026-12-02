@@ -3463,7 +3463,15 @@ public sealed partial class DocumentView : Control
     /// shared PDF operation tree.
     /// </para>
     /// </summary>
-    public Free.Shared.Pdf.PdfContentDocument BuildPdfContent()
+    public Free.Shared.Pdf.PdfContentDocument BuildPdfContent() => BuildPdfContent(shapedFonts: null);
+
+    internal Free.Shared.Pdf.PdfContentDocument BuildPdfContentForSave(ShapedPdfExportSource shapedFonts)
+    {
+        ArgumentNullException.ThrowIfNull(shapedFonts);
+        return BuildPdfContent(shapedFonts);
+    }
+
+    private Free.Shared.Pdf.PdfContentDocument BuildPdfContent(ShapedPdfExportSource? shapedFonts)
     {
         // PDF is a page-oriented artifact. Side-to-Side is a presentation projection of the live
         // editor, so export through a normal print-layout adapter and keep the horizontal strip out
@@ -3475,7 +3483,7 @@ public sealed partial class DocumentView : Control
             using var printView = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
             printView.LoadDocument(_doc);
             printView._embeddedFonts = EmbeddedFonts?.Share();
-            return printView.BuildPdfContent();
+            return printView.BuildPdfContent(shapedFonts);
         }
 
         // Ensure a layout exists (tests/headless may export before a Render pass).
@@ -3791,7 +3799,7 @@ public sealed partial class DocumentView : Control
         }
 
         Flush();
-        AppendShapedBodyPdfText(pagesOps, pageLinkOverlays, pageHeightPt);
+        AppendShapedBodyPdfText(pagesOps, pageLinkOverlays, pageHeightPt, shapedFonts);
         AppendPdfListMarkers(pagesOps, pageHeightPt);
 
         var emittedDestinationNames = new HashSet<string>(StringComparer.Ordinal);
