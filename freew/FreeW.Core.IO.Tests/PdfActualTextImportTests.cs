@@ -174,6 +174,56 @@ public sealed class PdfActualTextImportTests(ITestOutputHelper output)
         + "2 beginbfchar\n<65> <0065>\n<01> <0301>\nendbfchar\n"
         + "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
 
+    [Fact]
+    public void Load_CombiningBaseAndAccentWithDistinctOwnersPreservesBothReplacementsOnce()
+    {
+        using var stream = new MemoryStream(BuildPdfPages([
+            "BT /F1 12 Tf 72 720 Td " + ActualText("BASE", "<65> Tj\n")
+                + ActualText("MARK", "<01> Tj\n") + "ET\n",
+        ], CombiningToUnicode));
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        Assert.Equal("BASEMARK", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+    }
+
+    [Fact]
+    public void Load_CoincidentIndependentBasesAndMarkedAccentPreserveBothOutsideBases()
+    {
+        var bytes = BuildPdfPages([
+            "BT /F1 12 Tf -6.672 Tc 72 720 Td <6565> Tj " + ActualText("MARK", "<01> Tj\n") + "ET\n",
+        ], CombiningToUnicode);
+        using (var pdf = PdfDocument.Open(bytes))
+        {
+            var letters = pdf.GetPage(1).Letters;
+            Assert.Equal(["e", "e\u0301"], letters.Select(letter => letter.Value));
+            Assert.Equal(letters[0].GlyphRectangle, letters[1].GlyphRectangle);
+            Assert.Equal(letters[0].TextSequence, letters[1].TextSequence);
+        }
+        using var stream = new MemoryStream(bytes);
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        Assert.Equal("eeMARK", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_WidePhysicalGapRetainsWordHeuristicOnlyBetweenDifferentOwners(bool sameOwner)
+    {
+        var content = sameOwner ? ActualText("logical", "(A) Tj 60 0 Td (B) Tj\n")
+            : ActualText("first", "(A) Tj\n") + "60 0 Td\n" + ActualText("second", "(B) Tj\n");
+        using var stream = new MemoryStream(BuildPdfContent("BT /F1 12 Tf 72 720 Td " + content + "ET\n"));
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        Assert.Equal(sameOwner ? "logical" : "first second",
+            Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+        using var unmarked = new MemoryStream(BuildPdfContent("BT /F1 12 Tf 72 720 Td (A) Tj 60 0 Td (B) Tj ET\n"));
+        Assert.Equal("A B", Assert.Single(new PdfFileAdapter().Load(unmarked).Blocks.OfType<Paragraph>()).PlainText);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

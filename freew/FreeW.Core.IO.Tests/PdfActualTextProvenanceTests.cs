@@ -138,7 +138,7 @@ public sealed class PdfActualTextProvenanceTests
             case "form": streamA = "q /Fm Do Q\n"; break;
             case "same-position": streamA = cluster + cluster; break;
             case "same-sequence-position":
-                streamA = "BT /F1 12 Tf 72 720 Td " + begin + "[<6501> 556 <6501>] TJ EMC ET\n";
+                streamA = "BT /F1 12 Tf 72 720 Td " + begin + "[<6501> 806 <6501>] TJ EMC ET\n";
                 break;
         }
         const string cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
