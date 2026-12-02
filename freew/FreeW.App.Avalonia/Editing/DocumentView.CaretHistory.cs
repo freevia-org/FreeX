@@ -25,6 +25,7 @@ public sealed partial class DocumentView
 
         var before = CaptureTextCaretState();
         var pendingFormatting = _pendingRunFmt;
+        var pendingOwnerFormatting = _pendingFontFormatting;
         _textGestureLayoutWidth = _laidOutWidth > 0 && double.IsFinite(_laidOutWidth)
             ? _laidOutWidth
             : Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : FallbackWidth;
@@ -60,6 +61,7 @@ public sealed partial class DocumentView
                 IReadOnlyList<Exception> failures = scope.IsCompleted ? [] : scope.Rollback();
                 RestoreTextCaretState(before);
                 _pendingRunFmt = pendingFormatting;
+                _pendingFontFormatting = pendingOwnerFormatting;
                 try { PublishTextHistorySelection(); }
                 finally { CaretMoved?.Invoke(); }
                 if (failures.Count > 0)

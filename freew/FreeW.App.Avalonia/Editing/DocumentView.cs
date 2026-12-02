@@ -423,6 +423,7 @@ public sealed partial class DocumentView : Control
     internal DocumentView(CustomDictionaryStore? customDictionary)
     {
         _editingSession = new DocumentEditingSession(CurrentRevisionAuthor);
+        CaretMoved += DiscardFontPendingAfterCaretMove;
         _customDictionary = customDictionary ?? CustomDictionaryStore.Load();
         Focusable = true;
         // Word's exported pages use grayscale antialiasing. Subpixel LCD rendering leaves colour fringes
@@ -640,7 +641,7 @@ public sealed partial class DocumentView : Control
         _cellLiteralAffinity = null;
         _pendingCellLiteralAffinity = null;
         _clipboardModelGeneration++;
-        _pendingRunFmt = null;
+        ClearPendingFontFormatting();
         _editingSession.LoadDocument(document);
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
@@ -2378,6 +2379,7 @@ public sealed partial class DocumentView : Control
     {
         if (_hfCaret is null)
             return false;
+        if (InsertPendingHeaderFooterFontText(text) is { } inserted) return inserted;
         if (NormalizedHfSelection() is not { } selection
             || selection.Start.ParagraphIndex == selection.End.ParagraphIndex)
             return HfTryInsertSameParagraphText(text);
@@ -19006,8 +19008,8 @@ public sealed partial class DocumentView : Control
         if (deleteStart < 0 || deleteStart > bodyOffset)
             return false;
 
-        var pendingFmt = _pendingRunFmt;
-        _pendingRunFmt = null;
+        var pendingFmt = PendingFontFormattingForCurrentCaret(paragraph, bodyOffset);
+        ClearPendingFontFormatting();
         var replacementFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
 
         if (result.Outcome is AutoFormatOutcomeKind.BulletList or AutoFormatOutcomeKind.NumberList)
@@ -19546,7 +19548,7 @@ public sealed partial class DocumentView : Control
                 return;
             var offset = cc.Offset;
             var nextOffset = offset;
-            var fmt = ActiveFormatting(para, offset);
+            var fmt = PendingFontFormattingForCurrentCaret(para, offset) ?? ActiveFormatting(para, offset);
             _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
             {
                 nextOffset = RevisionEditPlanner.InsertText(
@@ -19561,6 +19563,7 @@ public sealed partial class DocumentView : Control
                             _editingSession.RevisionDateXmlForEdit())
                         : default);
             }));
+            ClearPendingFontFormatting();
             _cellCaret = cc with { Offset = nextOffset };
             _cellAnchor = _cellCaret;
             // Update _caret.Offset to match so TryGetCaretRect can find the sentinel.
@@ -19602,8 +19605,8 @@ public sealed partial class DocumentView : Control
         var bodyOffset = bodyStart.Offset;
         // BZ5: use pending format if set (from collapsed-caret Font dialog apply), otherwise
         // inherit from the character at the caret position.
-        var pendingFmt = _pendingRunFmt;
-        _pendingRunFmt = null; // consume immediately so only the next typed char gets it
+        var pendingFmt = PendingFontFormattingForCurrentCaret(paragraph, bodyOffset);
+        ClearPendingFontFormatting(); // consume immediately so only the next typed char gets it
         var bodyFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
         // AV-TRACKEDIT: when Track Changes is on, typed characters are recorded as a tracked insertion
         // (author + date) so they render underlined/coloured and round-trip as w:ins. OFF behaves as before.
@@ -19728,8 +19731,8 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        var fmt = _pendingRunFmt ?? ActiveFormatting(paragraph, offset);
-        _pendingRunFmt = null;
+        var fmt = PendingFontFormattingForCurrentCaret(paragraph, offset) ?? ActiveFormatting(paragraph, offset);
+        ClearPendingFontFormatting();
         var link = ActiveLink(paragraph, offset);
         var ownsUndoGroup = !_bus.IsUndoGroupOpen;
         var nextOffset = offset;
@@ -19792,6 +19795,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TryInsertPendingShapeFontText(caret, text)) return;
         var offset = Math.Clamp(caret.Offset, 0, run.Text.Length);
         _bus.Execute(new SetShapeTextRunCommand(
             caret.BlockIndex,
@@ -21687,9 +21691,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ToggleSuperscript()
     {
-        var cells = SelectionOrParagraphCells();
-        var allSuper = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Superscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSuper ? VerticalAlign.Baseline : VerticalAlign.Superscript });
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Superscript,
+            (f, value) => f with { VerticalAlign = value ? VerticalAlign.Superscript : VerticalAlign.Baseline });
     }
 
     /// <summary>
@@ -21697,9 +21700,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ToggleSubscript()
     {
-        var cells = SelectionOrParagraphCells();
-        var allSub = cells.Count > 0 && cells.All(c => c.Fmt.VerticalAlign == VerticalAlign.Subscript);
-        ApplyRunFormatting(f => f with { VerticalAlign = allSub ? VerticalAlign.Baseline : VerticalAlign.Subscript });
+        ToggleRunFlag(f => f.VerticalAlign == VerticalAlign.Subscript,
+            (f, value) => f with { VerticalAlign = value ? VerticalAlign.Subscript : VerticalAlign.Baseline });
     }
 
     /// <summary>
@@ -24020,8 +24022,8 @@ public sealed partial class DocumentView : Control
 
             var block = _caret.Block;
             var bodyOffset = _caret.Offset;
-            var bodyFmt = _pendingRunFmt ?? ActiveFormatting(paragraph, bodyOffset);
-            _pendingRunFmt = null;
+            var bodyFmt = PendingFontFormattingForCurrentCaret(paragraph, bodyOffset) ?? ActiveFormatting(paragraph, bodyOffset);
+            ClearPendingFontFormatting();
 
             var formattedRun = new Run(citationRun.Text, bodyFmt)
             {
@@ -25786,7 +25788,8 @@ public sealed partial class DocumentView : Control
             _doc,
             target.Paragraph,
             target.Offset);
-        return (formatting.Run, formatting.Paragraph);
+        var pending = PendingFontFormattingForCurrentCaret(target.Paragraph, target.Offset);
+        return (pending is null ? formatting.Run : ResolveRunFmt(pending, target.Paragraph, null), formatting.Paragraph);
     }
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
@@ -25874,10 +25877,13 @@ public sealed partial class DocumentView : Control
     public FontDialogSelectionState GetSelectionFormatting()
     {
         var (run, _) = GetCaretFormatting();
-        return DocumentSelectionFormattingPlanner.Build(
-            _doc,
-            run,
-            SelectionFormattingRanges());
+        var ranges = SelectionFormattingRanges();
+        if (_cellCaret is { } caret && _cellAnchor is { } anchor
+            && (caret.Row != anchor.Row || caret.Col != anchor.Col)
+            && ResolveFontTarget() is { Owner: FontOwner.Cell } target)
+            ranges = target.Spans.Select(span => new DocumentFormattingTextRange(
+                span.Paragraph, span.Start, span.End)).ToArray();
+        return DocumentSelectionFormattingPlanner.Build(_doc, run, ranges);
     }
 
     /// <summary>
@@ -26214,7 +26220,7 @@ public sealed partial class DocumentView : Control
 
             _caret = new DocPosition(insertion.Caret.BlockIndex, insertion.Caret.Offset);
             _selectionAnchor = _caret;
-            _pendingRunFmt = null;
+            ClearPendingFontFormatting();
             InvalidateLayoutAndVisual();
             if (hasSelection)
                 _bus.CommitUndoGroup("Paste");
@@ -26491,93 +26497,11 @@ public sealed partial class DocumentView : Control
         _editingSession.FormatParagraphRuns(indices, transform);
     }
 
-    private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
-    {
-        if (IsReadOnlyHeaderFooterCaret)
-            return;
-        if (CurrentShapeTextSelection is not null)
-        {
-            ApplyShapeTextFormatting(transform);
-            return;
-        }
+    private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform) =>
+        ApplyTargetRunFormatting(transform);
 
-        if (NormalizedSelection() is { } selection)
-        {
-            _editingSession.TryApplyRunFormatting(BodyTextRanges(selection), transform);
-        }
-        else if (CurrentParagraph() is { } paragraph && IsEditable(paragraph))
-        {
-            // BZ5: on a collapsed caret (no selection), store a pending format for the next
-            // typed character instead of reformatting every run in the paragraph. Word semantics:
-            // a format change at a collapsed caret only affects newly typed text.
-            var caretFmt = ActiveFormatting(paragraph, _caret.Offset);
-            var newFmt = transform(caretFmt);
-            _pendingRunFmt = newFmt;
-            // No _bus.Execute here — existing paragraph text is NOT changed.
-        }
-    }
-
-    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
-    {
-        if (IsReadOnlyHeaderFooterCaret)
-            return;
-        if (CurrentShapeTextSelection is { } shapeSelection)
-        {
-            if (_shapeCaret is not { } shapeCaret
-                || !TryGetShapeTextTarget(
-                    shapeCaret.BlockIndex, shapeCaret.RunIndex, _activeShapeTextChildPath,
-                    out _, out var shape)
-                || !IsValidShapeTextSelection(shape, shapeSelection, shapeCaret.BlockIndex, shapeCaret.RunIndex))
-                return;
-
-            var allSet = true;
-            var sawText = false;
-            for (var paragraphIndex = shapeSelection.Start.TextParagraphIndex;
-                 paragraphIndex <= shapeSelection.End.TextParagraphIndex && paragraphIndex < shape.TextParagraphs.Count;
-                 paragraphIndex++)
-            {
-                var paragraph = shape.TextParagraphs[paragraphIndex];
-                var from = paragraphIndex == shapeSelection.Start.TextParagraphIndex
-                    ? ShapeTextOffset(shape, shapeSelection.Start) : 0;
-                var to = paragraphIndex == shapeSelection.End.TextParagraphIndex
-                    ? ShapeTextOffset(shape, shapeSelection.End) : paragraph.PlainText.Length;
-                var position = 0;
-                foreach (var run in paragraph.Runs)
-                {
-                    var runStart = position;
-                    var runEnd = position + run.Text.Length;
-                    position = runEnd;
-                    var overlap = Math.Min(to, runEnd) - Math.Max(from, runStart);
-                    if (overlap <= 0)
-                        continue;
-                    sawText = true;
-                    if (!get(run.Formatting))
-                        allSet = false;
-                }
-            }
-
-            if (sawText)
-                ApplyShapeTextFormatting(formatting => set(formatting, !allSet));
-            return;
-        }
-
-        if (NormalizedSelection() is { } selection)
-        {
-            _editingSession.TryToggleRunFormatting(BodyTextRanges(selection), get, set);
-        }
-        else if (CurrentParagraph() is { } paragraph && IsEditable(paragraph))
-        {
-            // BZ5: on a collapsed caret, update the pending format for the next typed character
-            // instead of reformatting every run in the paragraph.
-            var caretFmt = _pendingRunFmt ?? ActiveFormatting(paragraph, _caret.Offset);
-            var cells = ParaCells(paragraph);
-            // Toggle: if ALL existing cells plus pending have the flag set → clear; else → set.
-            var allSetNow = get(caretFmt) && AllSet(cells, 0, cells.Count, get);
-            var newValue = !allSetNow;
-            _pendingRunFmt = set(caretFmt, newValue);
-            // No _bus.Execute here — existing paragraph text is NOT changed.
-        }
-    }
+    private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set) =>
+        ToggleTargetRunFlag(get, set);
 
     private static bool AllSet(IReadOnlyList<Cell> cells, int a, int b, Func<RunFormatting, bool> get)
     {
@@ -26595,7 +26519,7 @@ public sealed partial class DocumentView : Control
 
     internal void MoveCaret(int delta, bool extend)
     {
-        _pendingRunFmt = null; // BZ5: discard pending format on caret movement
+        ClearPendingFontFormatting(); // BZ5: discard pending format on caret movement
         // AV-TBL: when caret is in a cell, navigate within the cell's paragraph, then cross to
         // adjacent cell paragraphs, then adjacent cells. Cross-row (up/down) navigation is handled
         // by MoveCaretVertical.
@@ -26731,7 +26655,7 @@ public sealed partial class DocumentView : Control
 
     private void MoveCaretVertical(int direction, bool extend)
     {
-        _pendingRunFmt = null; // BZ5: discard pending format on caret movement
+        ClearPendingFontFormatting(); // BZ5: discard pending format on caret movement
         if (!TryGetCaretRect(out var rect))
             return;
         var targetY = rect.Y + (direction > 0 ? rect.Height * 1.5 : -rect.Height * 0.5);

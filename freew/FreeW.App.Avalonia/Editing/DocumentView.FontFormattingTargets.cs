@@ -1,0 +1,514 @@
+using FreeW.App.Presentation.Editing;
+using FreeW.App.Presentation.Ribbon;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Editing;
+
+public sealed partial class DocumentView
+{
+    /// <summary>An opaque snapshot of the editor target to which a Font dialog belongs.</summary>
+    public sealed class FontFormattingTarget
+    {
+        internal FontFormattingTarget(DocumentView owner, object stamp, object? target,
+            RunFormatting? pendingBody, object? pendingOwned)
+        { Owner = owner; Stamp = stamp; Target = target; PendingBody = pendingBody; PendingOwned = pendingOwned; }
+        internal DocumentView Owner { get; }
+        internal object Stamp { get; }
+        internal object? Target { get; }
+        internal RunFormatting? PendingBody { get; }
+        internal object? PendingOwned { get; }
+    }
+
+    private enum FontOwner { Body, Cell, HeaderFooter, Shape }
+    private sealed record FontSpan(Paragraph Paragraph, int Start, int End,
+        Func<Paragraph?> Read, Func<Action<Paragraph>, IDocumentCommand> Command, Func<bool> Allowed,
+        bool IncludesMark = false);
+    private sealed record FontTarget(FontOwner Owner, TextDocument Document, object Key,
+        IReadOnlyList<FontSpan> Spans, bool Collapsed, Paragraph? CaretParagraph = null, int CaretOffset = 0,
+        IReadOnlyList<DocumentTextRange>? BodyRanges = null,
+        (int Block, int Run, Shape Shape, int[] Path, int StartParagraph, int Start, int EndParagraph, int End)? Shape = null);
+    private sealed record PendingFontFormatting(FontTarget Target, RunFormatting Formatting, TextCaretState Caret);
+    private FontTarget? _executingFontTarget;
+    private PendingFontFormatting? _pendingFontFormatting;
+
+    public FontFormattingTarget CaptureFontFormattingTarget()
+    {
+        var target = ResolveFontTarget(); // Canonicalize story owners before capturing the caret stamp.
+        return new(this, CaptureClipboardSelectionStamp(), target, _pendingRunFmt, _pendingFontFormatting);
+    }
+
+    /// <summary>Validates once before group side effects, then binds every formatting step to that owner.</summary>
+    public bool TryExecuteFontFormatting(FontFormattingTarget captured, string label, Action applyPlan)
+    {
+        ArgumentNullException.ThrowIfNull(captured);
+        ArgumentException.ThrowIfNullOrWhiteSpace(label);
+        ArgumentNullException.ThrowIfNull(applyPlan);
+        if (_executingFontTarget is not null || !ReferenceEquals(captured.Owner, this)
+            || !MatchesClipboardSelectionStamp(captured.Stamp)
+            || captured.PendingBody != _pendingRunFmt || !ReferenceEquals(captured.PendingOwned, _pendingFontFormatting)
+            || captured.Target is not FontTarget target || !FontTargetIsValid(target)) return false;
+        var pendingBody = _pendingRunFmt;
+        var pendingOwned = _pendingFontFormatting;
+        try
+        {
+            return RunTextGesture(label, () =>
+            {
+                _executingFontTarget = target;
+                BeginFontUndoGroup();
+                try
+                {
+                    applyPlan();
+                    CommitFontUndoGroup(label);
+                    return true;
+                }
+                catch (Exception error)
+                {
+                    var failures = _bus.IsUndoGroupOpen ? _bus.RollbackUndoGroup() : [];
+                    if (failures.Count > 0) throw new AggregateException(new[] { error }.Concat(failures));
+                    throw;
+                }
+                finally { _executingFontTarget = null; }
+            });
+        }
+        catch { _pendingRunFmt = pendingBody; _pendingFontFormatting = pendingOwned; throw; }
+    }
+
+    private FontTarget? ResolveFontTarget()
+    {
+        if (IsEditingLocked || CurrentFindNestedCueIsActive()) return null;
+        if (_shapeCaret is { } shapeCaret)
+        {
+            var path = _activeShapeTextChildPath?.ToArray() ?? [];
+            if (!TryGetShapeTextTarget(shapeCaret.BlockIndex, shapeCaret.RunIndex, path, out _, out var shape)) return null;
+            var selection = CurrentShapeTextSelection ?? (Start: shapeCaret, End: shapeCaret);
+            if (!IsValidShapeTextSelection(shape, selection, shapeCaret.BlockIndex, shapeCaret.RunIndex)) return null;
+            var start = ShapeTextOffset(shape, selection.Start); var end = ShapeTextOffset(shape, selection.End);
+            var collapsed = CurrentShapeTextSelection is null;
+            var paragraph = shape.TextParagraphs[shapeCaret.TextParagraphIndex];
+            return new(FontOwner.Shape, _doc, (shape, shapeCaret.TextParagraphIndex, ShapeTextOffset(shape, shapeCaret)),
+                [], collapsed, paragraph, ShapeTextOffset(shape, shapeCaret), Shape:
+                (shapeCaret.BlockIndex, shapeCaret.RunIndex, shape, path, selection.Start.TextParagraphIndex,
+                 start, selection.End.TextParagraphIndex, end));
+        }
+        if (_hfCaret is { } hfCaret)
+        {
+            if (IsReadOnlyHeaderFooterCaret) return null;
+            ResolveOrderedHfSelectionOwners();
+            hfCaret = _hfCaret!.Value;
+            if (GetHfParagraph(hfCaret.Target) is not { } paragraph) return null;
+            var selection = NormalizedHfSelection();
+            var first = selection?.Start.ParagraphIndex ?? hfCaret.Target.ParaIdx;
+            var last = selection?.End.ParagraphIndex ?? first;
+            var spans = new List<FontSpan>();
+            for (var index = first; index <= last; index++)
+            {
+                var address = HfTargetAt(hfCaret.Target, index);
+                if (GetHfParagraph(address) is not { } source) return null;
+                var from = index == first ? selection?.Start.Offset ?? hfCaret.Offset : 0;
+                var to = index == last ? selection?.End.Offset ?? hfCaret.Offset : source.PlainText.Length;
+                spans.Add(new(source, from, to, () => GetHfParagraph(address),
+                    edit => HeaderFooterFontCommand(address, source, edit),
+                    () => HfEditIsAllowed(address, from, to, mayRemoveControls: false), index < last));
+            }
+            return new(FontOwner.HeaderFooter, _doc, (paragraph, hfCaret.Offset), spans, selection is null,
+                paragraph, hfCaret.Offset);
+        }
+        if (SelectedCellRange is { } rectangle)
+        {
+            if (rectangle.TableBlock < 0 || rectangle.TableBlock >= _doc.Blocks.Count
+                || _doc.Blocks[rectangle.TableBlock] is not Table table) return null;
+            var seen = new HashSet<TableCell>(); var spans = new List<FontSpan>();
+            for (var row = Math.Max(0, rectangle.MinRow); row <= rectangle.MaxRow && row < table.Rows.Count; row++)
+                for (var col = Math.Max(0, rectangle.MinCol); col <= rectangle.MaxCol; col++)
+                {
+                    var entry = CanonicalCellEntry(table, rectangle.TableBlock, row, col);
+                    if (entry is not { } cell || !seen.Add(cell.Cell)) continue;
+                    for (var paragraph = 0; paragraph < cell.Cell.Paragraphs.Count; paragraph++)
+                        spans.Add(CellFontSpan(cell.TableBlock, cell.Row, cell.Col, paragraph, 0,
+                            cell.Cell.Paragraphs[paragraph].PlainText.Length) with { IncludesMark = true });
+                }
+            return spans.Count == 0 ? null : new(FontOwner.Cell, _doc, (table, rectangle), spans, false);
+        }
+        if (_cellCaret is { } cellCaret)
+        {
+            if (GetCellModel(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col) is not { } cell
+                || cellCaret.ParaIdx < 0 || cellCaret.ParaIdx >= cell.Paragraphs.Count) return null;
+            var start = cellCaret; var end = cellCaret;
+            if (_cellAnchor is { } anchor)
+            {
+                if (anchor.TableBlock != cellCaret.TableBlock) return null;
+                if (CompareCellEndpoints(anchor, cellCaret) <= 0) start = anchor; else end = anchor;
+                if (anchor.Row != cellCaret.Row || anchor.Col != cellCaret.Col)
+                    return ResolveCrossCellFontTarget(start, end);
+            }
+            if (start.ParaIdx < 0 || end.ParaIdx >= cell.Paragraphs.Count) return null;
+            var spans = new List<FontSpan>();
+            for (var index = start.ParaIdx; index <= end.ParaIdx; index++)
+                spans.Add(CellFontSpan(cellCaret.TableBlock, cellCaret.Row, cellCaret.Col, index,
+                    index == start.ParaIdx ? start.Offset : 0,
+                    index == end.ParaIdx ? end.Offset : cell.Paragraphs[index].PlainText.Length) with { IncludesMark = index < end.ParaIdx });
+            return new(FontOwner.Cell, _doc, (cell.Paragraphs[cellCaret.ParaIdx], cellCaret.Offset), spans,
+                start.ParaIdx == end.ParaIdx && start.Offset == end.Offset, cell.Paragraphs[cellCaret.ParaIdx], cellCaret.Offset);
+        }
+        if (NormalizedSelection() is { } bodySelection)
+        {
+            var ranges = FontBodyTextRanges(bodySelection);
+            if (ranges.Count == 0) return null;
+            var spans = ranges.Select(range =>
+            {
+                var block = range.Start.BlockIndex;
+                var source = (Paragraph)_doc.Blocks[block];
+                return new FontSpan(source, range.Start.Offset, range.End.Offset,
+                    () => block < _doc.Blocks.Count ? _doc.Blocks[block] as Paragraph : null,
+                    edit => new ReplaceParagraphRunsCommand(block, edit), () => FontParagraphRangeIsEditable(source, range.Start.Offset, range.End.Offset), block < bodySelection.End.Block);
+            }).ToArray();
+            return new(FontOwner.Body, _doc, bodySelection, spans, false, BodyRanges: ranges);
+        }
+        if (CurrentParagraph() is not { } body || !FontParagraphRangeIsEditable(body, _caret.Offset, _caret.Offset)) return null;
+        return new(FontOwner.Body, _doc, (body, _caret.Offset), [], true, body, _caret.Offset);
+    }
+
+    private IReadOnlyList<DocumentTextRange> FontBodyTextRanges((DocPosition Start, DocPosition End) selection)
+    {
+        var ranges = new List<DocumentTextRange>();
+        for (var block = selection.Start.Block; block <= selection.End.Block && block < _doc.Blocks.Count; block++)
+            if (DocumentTextRangeProjection.TryProject(_doc, block,
+                block == selection.Start.Block ? selection.Start.Offset : 0,
+                block == selection.End.Block ? selection.End.Offset : int.MaxValue, out var range)) ranges.Add(range);
+        return ranges;
+    }
+
+    private bool FontParagraphRangeIsEditable(Paragraph paragraph, int from, int to)
+    {
+        if (IsEditingLocked || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)) return false;
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = offset + run.Text.Length;
+            var touched = from == to ? from > offset && from < end : Math.Min(to, end) > Math.Max(from, offset);
+            if (touched && run.Control is not null
+                && !ContentControlInteractionPlanner.CanEditContentControlText(run, RestrictEditingPolicy)) return false;
+            offset = end;
+        }
+        return true;
+    }
+
+    private bool CurrentFindNestedCueIsActive() => _findNested is { } nested && nested.Caret == CaptureFindMarkCaret();
+
+    private IDocumentCommand HeaderFooterFontCommand(HfTarget address, Paragraph source, Action<Paragraph> edit)
+    {
+        // The model command accepts a flat ordinal, then captures its canonical source address on
+        // first Apply. Resolve that ordinal now; never send an earlier visual/flat index after reorder.
+        var resolved = ResolveOrderedHfTarget(address);
+        HeaderFooter.ValidateOrderedDocumentOwnership(_doc);
+        return new EditHeaderFooterParagraphCommand(resolved.SectionIndex, resolved.UseFinalSectionStore,
+            HeaderFooterDialogPlanner.CommandSlotIndexFor(resolved.Slot), resolved.ParaIdx, paragraph =>
+            {
+                if (!ReferenceEquals(paragraph, source))
+                    throw new HeaderFooterIntegrityException("StaleAddress", "The font target no longer owns this paragraph.");
+                edit(paragraph);
+            });
+    }
+
+    private FontSpan CellFontSpan(int block, int row, int col, int paragraph, int from, int to)
+    {
+        var source = GetCellParagraph(block, row, col, paragraph)!;
+        return new(source, from, to, () => GetCellParagraph(block, row, col, paragraph),
+            edit => new ReplaceCellParagraphRunsCommand(block, row, col, paragraph, edit),
+            () => FontParagraphRangeIsEditable(source, from, to) && CellFontOwnerIsEditable(block, row, col));
+    }
+
+    private bool CellFontOwnerIsEditable(int block, int row, int col)
+    {
+        if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Table table
+            || row < 0 || row >= table.Rows.Count || GetCellModel(block, row, col) is not { } cell) return false;
+        return !ContentControlInteractionPlanner.IsBlockContentControlLocked(table.BlockContentControl)
+            && !ContentControlInteractionPlanner.IsContentControlLocked(table.Rows[row].RowContentControl?.Properties)
+            && !ContentControlInteractionPlanner.IsContentControlLocked(cell.CellContentControl?.Properties);
+    }
+
+    private bool FontTargetIsValid(FontTarget target)
+    {
+        if (!ReferenceEquals(target.Document, _doc) || IsEditingLocked) return false;
+        if (target.Owner == FontOwner.HeaderFooter) HeaderFooter.ValidateOrderedDocumentOwnership(_doc);
+        if (target.Collapsed && target.Owner == FontOwner.Body
+            && (!ReferenceEquals(CurrentParagraph(), target.CaretParagraph) || !FontParagraphRangeIsEditable(target.CaretParagraph!, target.CaretOffset, target.CaretOffset))) return false;
+        if (target.Shape is { } owner)
+        {
+            if (!TryGetShapeTextTarget(owner.Block, owner.Run, owner.Path, out var anchorRun, out var current)
+                || !ReferenceEquals(current, owner.Shape)
+                || owner.Block < 0 || owner.Block >= _doc.Blocks.Count
+                || _doc.Blocks[owner.Block] is not Paragraph anchor
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(anchor.BlockContentControl)
+                || anchorRun.Control is not null
+                    && !ContentControlInteractionPlanner.CanEditContentControlText(anchorRun, RestrictEditingPolicy)) return false;
+            return Enumerable.Range(owner.StartParagraph, owner.EndParagraph - owner.StartParagraph + 1)
+                .All(index => index >= 0 && index < current.TextParagraphs.Count
+                    && FontParagraphRangeIsEditable(current.TextParagraphs[index],
+                        index == owner.StartParagraph ? owner.Start : 0,
+                        index == owner.EndParagraph ? owner.End : current.TextParagraphs[index].PlainText.Length)
+                    && FontRangeHasWholeAtomicRuns(current.TextParagraphs[index],
+                        index == owner.StartParagraph ? owner.Start : 0,
+                        index == owner.EndParagraph ? owner.End : current.TextParagraphs[index].PlainText.Length));
+        }
+        return target.Spans.All(span => ReferenceEquals(span.Read(), span.Paragraph)
+            && span.Start >= 0 && span.End >= span.Start && span.End <= span.Paragraph.PlainText.Length
+            && span.Allowed() && FontRangeHasWholeAtomicRuns(span));
+    }
+
+    private static bool FontRangeHasWholeAtomicRuns(FontSpan span) =>
+        FontRangeHasWholeAtomicRuns(span.Paragraph, span.Start, span.End);
+
+    private static bool FontRangeHasWholeAtomicRuns(Paragraph paragraph, int from, int to)
+    {
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (StoryParagraphRunEditPlanner.IsAtomic(run) && Math.Min(to, end) > Math.Max(from, offset)
+                && (from > offset || to < end)) return false;
+            offset = end;
+        }
+        return true;
+    }
+
+    private FontTarget? ActiveFontTarget()
+    {
+        var target = _executingFontTarget ?? ResolveFontTarget();
+        if (target is not null && FontTargetIsValid(target)) return target;
+        if (_executingFontTarget is not null)
+            throw new InvalidOperationException("The captured Font target changed during its formatting plan.");
+        return null;
+    }
+
+    private static IEnumerable<RunFormatting> FontTargetFormats(FontTarget target)
+    {
+        if (target.Shape is { } shape)
+        {
+            for (var index = shape.StartParagraph; index <= shape.EndParagraph; index++)
+            {
+                var paragraph = shape.Shape.TextParagraphs[index];
+                foreach (var format in FontRangeFormats(paragraph,
+                    index == shape.StartParagraph ? shape.Start : 0,
+                    index == shape.EndParagraph ? shape.End : paragraph.PlainText.Length)) yield return format;
+                if (index < shape.EndParagraph) yield return paragraph.MarkFormatting ?? RunFormatting.Default;
+            }
+        }
+        else foreach (var span in target.Spans)
+        {
+            foreach (var format in FontRangeFormats(span.Paragraph, span.Start, span.End)) yield return format;
+            if (span.IncludesMark) yield return span.Paragraph.MarkFormatting ?? RunFormatting.Default;
+        }
+    }
+
+    private static IEnumerable<RunFormatting> FontRangeFormats(Paragraph paragraph, int from, int to)
+    {
+        var offset = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (Math.Min(to, end) > Math.Max(from, offset)) yield return run.Formatting;
+            offset = end;
+        }
+    }
+
+    private RunFormatting FontCaretFormatting(FontTarget target) =>
+        _pendingFontFormatting is { } pending && SameFontInsertionTarget(pending.Target, target)
+            ? pending.Formatting : target.Owner == FontOwner.Body && _pendingRunFmt is { } bodyPending
+                ? bodyPending : target.CaretParagraph!.Runs.Count == 0
+                    ? target.CaretParagraph.MarkFormatting ?? RunFormatting.Default
+                    : ActiveFormatting(target.CaretParagraph, target.CaretOffset);
+
+    private static bool SameFontInsertionTarget(FontTarget first, FontTarget second) => first.Collapsed && second.Collapsed
+        && first.Owner == second.Owner && ReferenceEquals(first.Document, second.Document) && Equals(first.Key, second.Key);
+
+    private void ApplyTargetRunFormatting(Func<RunFormatting, RunFormatting> transform)
+    {
+        if (ActiveFontTarget() is not { } target) return;
+        if (target.Collapsed)
+        {
+            var formatting = transform(FontCaretFormatting(target));
+            _pendingFontFormatting = new(target, formatting, CaptureTextCaretState());
+            if (target.Owner == FontOwner.Body) _pendingRunFmt = formatting;
+            return;
+        }
+        if (!FontTargetFormats(target).Any(format => transform(format) != format)) return;
+        if (target.Owner == FontOwner.Body)
+        {
+            var ownsGroup = !_bus.IsUndoGroupOpen;
+            if (ownsGroup) _bus.BeginUndoGroup();
+            try
+            {
+                _editingSession.TryApplyRunFormatting(target.BodyRanges!, transform);
+                foreach (var command in FontMarkCommands(target, transform)) _bus.Execute(command);
+                if (ownsGroup) _bus.CommitUndoGroup("Character Formatting");
+            }
+            catch
+            {
+                if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+                throw;
+            }
+            return;
+        }
+        if (target.Shape is { } shape)
+        {
+            var paragraphs = shape.Shape.TextParagraphs.Select((paragraph, index) =>
+                DocumentModelCloner.CloneParagraphTextRange(paragraph,
+                    index == shape.StartParagraph ? shape.Start : 0,
+                    index == shape.EndParagraph ? shape.End : paragraph.PlainText.Length,
+                    RevisionClonePolicy.Preserve,
+                    index >= shape.StartParagraph && index <= shape.EndParagraph ? transform : null,
+                    preserveUnselectedText: true)).ToArray();
+            for (var index = 0; index < paragraphs.Length; index++)
+                if (shape.Shape.TextParagraphs[index].Runs.Count == 0) paragraphs[index].Runs.Clear();
+            for (var index = shape.StartParagraph; index < shape.EndParagraph; index++)
+                paragraphs[index].MarkFormatting = transform(shape.Shape.TextParagraphs[index].MarkFormatting ?? RunFormatting.Default);
+            var oldCaret = _shapeCaret;
+            var oldAnchor = _shapeSelectionAnchor;
+            var caretOffset = oldCaret is { } caret ? ShapeTextOffset(shape.Shape, caret) : 0;
+            var anchorOffset = oldAnchor is { } anchor ? ShapeTextOffset(shape.Shape, anchor) : 0;
+            _bus.Execute(new ReplaceShapeTextParagraphsCommand(shape.Block, shape.Run, paragraphs, shape.Path.Length == 0 ? null : shape.Path));
+            if (_shapeCaret == oldCaret && oldCaret is { } current && current.BlockIndex == shape.Block && current.RunIndex == shape.Run)
+            {
+                _shapeCaret = ShapeTextPositionAtOffset(shape.Shape, shape.Block, shape.Run, current.TextParagraphIndex, caretOffset);
+                _shapeSelectionAnchor = oldAnchor is { } previous
+                    ? ShapeTextPositionAtOffset(shape.Shape, shape.Block, shape.Run, previous.TextParagraphIndex, anchorOffset) : null;
+            }
+            return;
+        }
+        var commands = target.Spans.Where(span => FontRangeFormats(span.Paragraph, span.Start, span.End)
+            .Any(format => transform(format) != format)).Select(span => span.Command(paragraph =>
+            {
+                var clone = DocumentModelCloner.CloneParagraphTextRange(paragraph, span.Start, span.End,
+                    RevisionClonePolicy.Preserve, transform, preserveUnselectedText: true);
+                paragraph.Runs.Clear(); paragraph.Runs.AddRange(clone.Runs);
+                paragraph.BookmarkBoundaries.Clear(); paragraph.BookmarkBoundaries.AddRange(clone.BookmarkBoundaries);
+            })).ToArray();
+        DocumentUndoGroupExecutor.Execute(_bus, commands.Concat(FontMarkCommands(target, transform)).ToArray(), "Character Formatting");
+    }
+
+    private IEnumerable<IDocumentCommand> FontMarkCommands(FontTarget target, Func<RunFormatting, RunFormatting> transform)
+    {
+        foreach (var span in target.Spans.Where(span => span.IncludesMark))
+        {
+            var before = span.Paragraph.MarkFormatting;
+            var after = transform(before ?? RunFormatting.Default);
+            if (after != (before ?? RunFormatting.Default))
+                yield return new FontParagraphMarkCommand(span.Paragraph, span.Read, after);
+        }
+    }
+
+    private sealed class FontParagraphMarkCommand(Paragraph source, Func<Paragraph?> read, RunFormatting after) : IDocumentCommand
+    {
+        private RunFormatting? _before;
+        public string Label => "Character Formatting";
+        public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
+        private void Validate()
+        {
+            if (!ReferenceEquals(read(), source))
+                throw new InvalidOperationException("The selected paragraph mark no longer belongs to its font target.");
+        }
+        public void Apply(IDocumentCommandContext context)
+        { Validate(); _before = source.MarkFormatting; source.MarkFormatting = after; }
+        public void Revert(IDocumentCommandContext context)
+        { Validate(); source.MarkFormatting = _before; }
+    }
+
+    private void ToggleTargetRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
+    {
+        if (ActiveFontTarget() is not { } target) return;
+        var formats = target.Collapsed ? new[] { FontCaretFormatting(target) } : FontTargetFormats(target).ToArray();
+        if (formats.Length == 0) return;
+        var allSet = formats.All(get);
+        // Retain the established collapsed-body toggle policy for existing ribbon callers.
+        if (target.Collapsed && target.Owner == FontOwner.Body)
+            allSet &= ParaCells(target.CaretParagraph!).All(cell => get(cell.Fmt));
+        var value = !allSet;
+        ApplyTargetRunFormatting(formatting => set(formatting, value));
+    }
+
+    private RunFormatting? PendingFontFormattingForCurrentCaret(Paragraph paragraph, int offset)
+    {
+        if (_pendingFontFormatting is { } pending)
+        {
+            var target = ResolveFontTarget();
+            if (target is not null && FontTargetIsValid(target) && SameFontInsertionTarget(pending.Target, target)
+                && ReferenceEquals(target.CaretParagraph, paragraph) && target.CaretOffset == offset) return pending.Formatting;
+            return null;
+        }
+        return _shapeCaret is null && _hfCaret is null && _cellCaret is null ? _pendingRunFmt : null;
+    }
+
+
+    private FontTarget? ResolveCrossCellFontTarget(
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset) start,
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset) end)
+    {
+        if (_doc.Blocks[start.TableBlock] is not Table table) return null;
+        var spans = new List<FontSpan>();
+        foreach (var cell in EnumerateLogicalCells(table, start.TableBlock))
+        {
+            var before = cell.Row < start.Row || cell.Row == start.Row && cell.Col < start.Col;
+            var after = cell.Row > end.Row || cell.Row == end.Row && cell.Col > end.Col;
+            if (before || after) continue;
+            var first = cell.Row == start.Row && cell.Col == start.Col ? start.ParaIdx : 0;
+            var last = cell.Row == end.Row && cell.Col == end.Col ? end.ParaIdx : cell.Cell.Paragraphs.Count - 1;
+            if (first < 0 || last >= cell.Cell.Paragraphs.Count) return null;
+            for (var paragraph = first; paragraph <= last; paragraph++)
+                spans.Add(CellFontSpan(start.TableBlock, cell.Row, cell.Col, paragraph,
+                    cell.Row == start.Row && cell.Col == start.Col && paragraph == first ? start.Offset : 0,
+                    cell.Row == end.Row && cell.Col == end.Col && paragraph == last ? end.Offset : cell.Cell.Paragraphs[paragraph].PlainText.Length)
+                    with { IncludesMark = !(cell.Row == end.Row && cell.Col == end.Col && paragraph == last) });
+        }
+        return spans.Count == 0 ? null : new(FontOwner.Cell, _doc, (table, start, end), spans, false);
+    }
+
+    private void DiscardFontPendingAfterCaretMove()
+    {
+        if (_pendingFontFormatting is { } pending && !SameClipboardCaret(pending.Caret, CaptureTextCaretState()))
+            ClearPendingFontFormatting();
+    }
+
+    private bool? InsertPendingHeaderFooterFontText(string text)
+    {
+        if (_hfCaret is not { } caret || GetHfParagraph(caret.Target) is not { } paragraph
+            || PendingFontFormattingForCurrentCaret(paragraph, caret.Offset) is not { } formatting) return null;
+        if (!HfTypingIsAllowed(caret.Target, caret.Offset)) return false;
+        var insertion = StoryParagraphRunEditPlanner.TypingRun(paragraph, caret.Offset, text);
+        insertion.Formatting = formatting;
+        var previous = insertion.Control;
+        if (previous?.WordMetadata is { ShowingPlaceholder: true } metadata)
+            insertion.Control = previous with { WordMetadata = metadata with { ShowingPlaceholder = false } };
+        var plan = StoryParagraphRunEditPlanner.PlanReplace(paragraph, caret.Offset, caret.Offset, [insertion],
+            StoryParagraphAtomicEditPolicy.RejectPartial, previous, insertion.Control);
+        if (plan is null || !HfEditIsAllowed(caret.Target, plan.StartOffset, plan.EndOffset)) return false;
+        var inserted = HfApplyRunEdit(caret.Target, plan);
+        if (inserted) ClearPendingFontFormatting();
+        return inserted;
+    }
+
+    private bool TryInsertPendingShapeFontText(
+        (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) caret, string text)
+    {
+        if (!TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
+            || caret.TextParagraphIndex < 0 || caret.TextParagraphIndex >= shape.TextParagraphs.Count) return false;
+        var paragraph = shape.TextParagraphs[caret.TextParagraphIndex];
+        var offset = ShapeTextOffset(shape, caret);
+        if (PendingFontFormattingForCurrentCaret(paragraph, offset) is not { } formatting) return false;
+        var insertion = StoryParagraphRunEditPlanner.TypingRun(paragraph, offset, text);
+        insertion.Formatting = formatting;
+        var plan = StoryParagraphRunEditPlanner.PlanReplace(paragraph, offset, offset, [insertion],
+            StoryParagraphAtomicEditPolicy.RejectPartial);
+        if (plan is null) return true; // Recognized pending owner refuses; never fall back to another format.
+        var paragraphs = shape.TextParagraphs.Select(source => DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve)).ToArray();
+        plan.ApplyTo(paragraphs[caret.TextParagraphIndex]);
+        _bus.Execute(new ReplaceShapeTextParagraphsCommand(caret.BlockIndex, caret.RunIndex, paragraphs, _activeShapeTextChildPath));
+        _shapeCaret = ShapeTextPositionAtOffset(shape, caret.BlockIndex, caret.RunIndex, caret.TextParagraphIndex, plan.CaretOffset);
+        _shapeSelectionAnchor = _shapeCaret;
+        ClearPendingFontFormatting();
+        InvalidateLayoutAndVisual();
+        return true;
+    }
+
+    private void ClearPendingFontFormatting() { _pendingFontFormatting = null; _pendingRunFmt = null; }
+}
