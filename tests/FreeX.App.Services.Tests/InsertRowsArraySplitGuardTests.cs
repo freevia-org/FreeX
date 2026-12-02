@@ -25,7 +25,7 @@ public sealed class InsertRowsArraySplitGuardTests
     }
 
     [Fact]
-    public void InsertRows_ThroughMiddleOfDynamicArraySpill_IsRejected()
+    public void InsertRows_ThroughMiddleOfDynamicArraySpill_IsAllowedAndDetachesSpill()
     {
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
@@ -45,16 +45,11 @@ public sealed class InsertRowsArraySplitGuardTests
         // array's rows (5) are above the insert point, some (6,7) are at/below it.
         var outcome = new InsertRowsCommand(sheet.Id, beforeRow: 6, count: 1).Apply(ctx);
 
-        outcome.Success.Should().BeFalse();
-        outcome.ErrorMessage.Should().Be("You cannot change part of an array.");
-
-        // The array must be completely untouched — no partial/silent insert.
-        sheet.TryGetSpillExtent(anchor, out var rows, out var cols).Should().BeTrue();
-        rows.Should().Be(3u);
-        cols.Should().Be(1u);
-        sheet.GetValue(5, 2).Should().Be(new NumberValue(1));
-        sheet.GetValue(6, 2).Should().Be(new NumberValue(2));
-        sheet.GetValue(7, 2).Should().Be(new NumberValue(3));
+        // Excel allows this (the spill is re-evaluated); only legacy CSE arrays block. The straddled
+        // spill is detached and its anchor reported so the recalculation re-spills it.
+        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        outcome.AffectedCells.Should().Contain(anchor);
+        sheet.TryGetSpillExtent(anchor, out _, out _).Should().BeFalse();
     }
 
     // Sibling no-regression check: an insert entirely ABOVE the spill's row extent must still succeed

@@ -392,6 +392,7 @@ public static class PasteCommandFactory
 
             var specialCells = new List<(CellAddress Source, Cell Cell)>(sourceCells.Count);
             List<(CellAddress Address, StyleId StyleId)>? operationFormatEdits = null;
+            var combineOperationFormulas = false;
             foreach (var (source, sourceCell) in sourceCells)
             {
                 if (options.SkipBlanks && IsBlank(sourceCell))
@@ -412,6 +413,29 @@ public static class PasteCommandFactory
                     pastedCell.FormulaText = sourceCell.FormulaText;
                     if (options.ContentKind == PasteSpecialContentKind.ValuesAndNumberFormats)
                         pastedCell.StyleId = sourceCell.StyleId;
+
+                    // Excel keeps the operation live when a source formula is involved
+                    // (=dest+(source), source references shifted like an ordinary paste): hand the
+                    // command the shifted source formula and let it combine (see
+                    // PasteSpecialCellsCommand.BuildCombinedFormula). Values-only pastes keep
+                    // collapsing the source to its value.
+                    if (mode != PasteCellsMode.Values && sourceCell.FormulaText is not null)
+                    {
+                        var combineDestination = options.Transpose
+                            ? PasteCommandCellFactory.TransposeDestination(sourceRange, source, targetSheetId, destination)
+                            : PasteCommandCellFactory.Shift(
+                                source,
+                                targetSheetId,
+                                (int)destination.Row - (int)sourceRange.Start.Row,
+                                (int)destination.Col - (int)sourceRange.Start.Col);
+                        RewriteOperation combineOp = options.Transpose
+                            ? new PasteTransposeOp(sourceRange.Start.Row, sourceRange.Start.Col, destination.Row, destination.Col) { SourceEndRow = sourceRange.End.Row, SourceEndCol = sourceRange.End.Col }
+                            : new PasteOffsetOp(
+                                (int)combineDestination.Row - (int)source.Row,
+                                (int)combineDestination.Col - (int)source.Col);
+                        pastedCell.FormulaText = FormulaRewriter.Rewrite(sourceCell.FormulaText, combineOp, activeSheetName) ?? sourceCell.FormulaText;
+                        combineOperationFormulas = true;
+                    }
 
                     // "All except borders"/"Values and source formatting"/"Formulas and number
                     // formats" have a dedicated BuildPastedCell branch that inherits source
@@ -461,7 +485,7 @@ public static class PasteCommandFactory
                     // reference by this host cell's own delta, producing garbage references for
                     // anything other than a self-reference) (R56-commands-paste-special-5-1).
                     RewriteOperation pastedPasteOp = options.Transpose
-                        ? new PasteTransposeOp(sourceRange.Start.Row, sourceRange.Start.Col, destination.Row, destination.Col)
+                        ? new PasteTransposeOp(sourceRange.Start.Row, sourceRange.Start.Col, destination.Row, destination.Col) { SourceEndRow = sourceRange.End.Row, SourceEndCol = sourceRange.End.Col }
                         : new PasteOffsetOp(pastedRowDelta, pastedColDelta);
                     pastedCell = PasteCommandCellFactory.BuildPastedCell(
                         workbook,
@@ -495,7 +519,9 @@ public static class PasteCommandFactory
                 sourceRange,
                 specialCells,
                 destination,
-                options,
+                options.Operation != PasteSpecialOperation.None
+                    ? options with { CombineFormulas = true, CombineSourceFormulas = combineOperationFormulas }
+                    : options,
                 specialRichTextRuns,
                 specialHyperlinks,
                 specialHyperlinkMetadata,
@@ -814,7 +840,11 @@ public static class PasteCommandFactory
         CellAddress destinationAddress,
         out StyleId styleId)
     {
-        if (contentKind is not (PasteSpecialContentKind.AllExceptBorders
+        // Excel's Paste Special "All" + an arithmetic operation still pastes the source formatting
+        // (fill, font, number format, borders); verified against real Excel. "All using Source
+        // theme" keeps its separate handling (R100-paste-special-all-using-theme-operation-1).
+        if (contentKind is not (PasteSpecialContentKind.Default
+            or PasteSpecialContentKind.AllExceptBorders
             or PasteSpecialContentKind.ValuesAndSourceFormatting
             or PasteSpecialContentKind.FormulasAndNumberFormats))
         {
@@ -1011,6 +1041,7 @@ public static class PasteCommandFactory
                     sourceRange.Start.Col,
                     destination.Row + (destinationAddress.Row - destination.Row) / transposeTileRowPeriod * transposeTileRowPeriod,
                     destination.Col + (destinationAddress.Col - destination.Col) / transposeTileColPeriod * transposeTileColPeriod)
+                { SourceEndRow = sourceRange.End.Row, SourceEndCol = sourceRange.End.Col }
                 : new PasteOffsetOp(pastedRowDelta, pastedColDelta);
             var pastedCell = PasteCommandCellFactory.BuildPastedCell(
                 workbook,
