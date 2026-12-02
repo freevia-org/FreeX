@@ -4,7 +4,9 @@ using System.Text;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Input;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
@@ -279,6 +281,136 @@ public sealed class OpaqueHeaderFooterEntryGuardTests
         view.CanUndo.Should().BeTrue();
         AssertOpaqueSourceUnchanged(document, HeaderFooterSlotKind.Footer, story);
     });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task CommandReplacementWithAnOpaqueStoryRebindsWithoutCreatingAnEditableProjection(bool footer, bool ordered) => OnUi(() =>
+    {
+        var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
+        var (document, story) = OpaqueDocument(slot);
+        HeaderFooterDialogPlanner.SetSlot(document.FinalSectionHeadersFooters, slot, EditableStory(ordered));
+        var view = View(document);
+        view.MoveCaretToBlockForTest(0, 2);
+        view.PlaceCaretInHeaderFooter(footer, offset: 2);
+        view.SimulateKeyForTest(Key.Right, shift: true);
+        view.SelectedText.Should().Be("i", "the original live selection carries its original owner address");
+        var changes = 0;
+        view.DocumentChanged += () => changes++;
+
+        // A real command raises the session's Changed notification and the view's OnModelChanged.
+        Action replace = () => Commands(view).Execute(new ReplaceHeaderFooterSlotCommand(0, slot, story));
+        replace.Should().NotThrow();
+
+        changes.Should().Be(1);
+        view.HeaderFooterCaretInfo.Should().NotBeNull("the stale read-only context must not become a body insertion target");
+        Action queryAndNavigate = () =>
+        {
+            view.SelectedText.Should().BeEmpty("an old ordered source address or anchor cannot survive the replacement");
+            view.SimulateKeyForTest(Key.Right);
+        };
+        queryAndNavigate.Should().NotThrow();
+        Action type = () => view.InsertText("must not reach body");
+        type.Should().NotThrow();
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("body");
+        ReadPrivate(view, "_emptyHeaderFooterStore").Should().BeNull();
+        changes.Should().Be(1, "refused text does not add another model notification or history entry");
+        AssertOpaqueSourceUnchanged(document, slot, story);
+
+        Action undo = view.Undo;
+        undo.Should().NotThrow();
+        HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, slot)!.PlainText.Should().Be("editable");
+        view.CanUndo.Should().BeFalse("the only command was the explicit slot replacement");
+        Action redo = view.Redo;
+        redo.Should().NotThrow();
+        AssertOpaqueSourceUnchanged(document, slot, story);
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("body");
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task OppositeEditableSlotCommandsNotifyWhileTheExistingCaretTargetsAnOpaqueStory(bool opaqueFooter, bool ordered) => OnUi(() =>
+    {
+        var opaqueSlot = opaqueFooter ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
+        var oppositeSlot = opaqueFooter ? HeaderFooterSlotKind.Header : HeaderFooterSlotKind.Footer;
+        var (document, story) = OpaqueDocument(opaqueSlot);
+        HeaderFooterDialogPlanner.SetSlot(document.FinalSectionHeadersFooters, opaqueSlot, EditableStory(ordered));
+        var view = View(document);
+        view.MoveCaretToBlockForTest(0, 2);
+        view.PlaceCaretInHeaderFooter(opaqueFooter, offset: 2);
+        HeaderFooterDialogPlanner.SetSlot(document.FinalSectionHeadersFooters, opaqueSlot, story);
+        var changes = 0;
+        view.DocumentChanged += () => changes++;
+
+        Action insert = () => view.InsertHeaderFooterPageNumber(footer: !opaqueFooter);
+        insert.Should().NotThrow("the opposite slot is independently editable and its model notification must rebind safely");
+
+        HeaderFooterDialogPlanner.HasPageNumber(
+            HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, oppositeSlot)).Should().BeTrue();
+        changes.Should().Be(1);
+        view.HeaderFooterCaretInfo!.Value.Slot.Should().Be(opaqueSlot);
+        Action queryAndNavigate = () =>
+        {
+            view.SelectedText.Should().BeEmpty();
+            view.SimulateKeyForTest(Key.Right);
+        };
+        queryAndNavigate.Should().NotThrow();
+        Action type = () => view.InsertText("must not reach body");
+        type.Should().NotThrow();
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("body");
+        changes.Should().Be(1);
+        AssertOpaqueSourceUnchanged(document, opaqueSlot, story);
+
+        Action undo = view.Undo;
+        undo.Should().NotThrow();
+        HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, oppositeSlot).Should().BeNull();
+        Action redo = view.Redo;
+        redo.Should().NotThrow();
+        HeaderFooterDialogPlanner.HasPageNumber(
+            HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, oppositeSlot)).Should().BeTrue();
+
+        view.CloseHeaderFooterEditing();
+        view.InsertText("X");
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("boXdy");
+        AssertOpaqueSourceUnchanged(document, opaqueSlot, story);
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task CommandReplacementWithATrulyEmptyStoryStillRebindsAnEditableDraft(bool footer, bool ordered) => OnUi(() =>
+    {
+        var document = TextDocument.CreateEmpty();
+        var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
+        HeaderFooterDialogPlanner.SetSlot(document.FinalSectionHeadersFooters, slot, new HeaderFooter("editable"));
+        var view = View(document);
+        view.PlaceCaretInHeaderFooter(footer, offset: 2);
+        var empty = ordered ? HeaderFooter.FromOrderedBlocks(Array.Empty<Block>()) : new HeaderFooter();
+
+        Action replace = () => Commands(view).Execute(new ReplaceHeaderFooterSlotCommand(0, slot, empty));
+        replace.Should().NotThrow();
+        view.HeaderFooterCaretInfo.Should().NotBeNull();
+        view.InsertText("X");
+        HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, slot)!.PlainText.Should().Be("X");
+        view.Undo();
+        HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, slot)!.PlainText.Should().BeEmpty();
+        view.Redo();
+        HeaderFooterDialogPlanner.GetSlot(document.FinalSectionHeadersFooters, slot)!.PlainText.Should().Be("X");
+    });
+
+    private static DocumentCommandBus Commands(DocumentView view) =>
+        (DocumentCommandBus)typeof(DocumentView).GetProperty("_bus", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
+
+    private static HeaderFooter EditableStory(bool ordered) => ordered
+        ? HeaderFooter.FromOrderedBlocks(new Block[] { new Paragraph("editable") })
+        : new HeaderFooter("editable");
 
     private static void Mutate(DocumentView view, bool footer, string mutation)
     {
