@@ -16,6 +16,7 @@ using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Tests;
 
@@ -130,6 +131,74 @@ public sealed class DocumentEmbeddedFontTests
             }
         }
         finally { view.LoadDocument(TextDocument.CreateEmpty()); }
+    });
+
+    [Theory]
+    [InlineData("body")]
+    [InlineData("table")]
+    [InlineData("header")]
+    public Task MixedScalarTextRetainsEmbeddedLatinAroundSystemFallback(string surface) => Run(() =>
+    {
+        const string text = "A漢A";
+        var document = Document();
+        document.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run(text, Formatting()));
+        if (surface == "body") document.Blocks.Add(paragraph);
+        else if (surface == "table")
+        {
+            var table = Table.Create(1, 1);
+            table.Rows[0].Cells[0].Paragraphs.Clear();
+            table.Rows[0].Cells[0].Paragraphs.Add(paragraph);
+            document.Blocks.Add(table);
+        }
+        else
+        {
+            document.Blocks.Add(new Paragraph());
+            document.Header = new HeaderFooter();
+            document.Header.Paragraphs.Add(paragraph);
+        }
+        using var view = new DocumentView();
+        view.LoadDocument(Reopen(document));
+        using var layout = (TextLayout)typeof(DocumentView)
+            .GetMethod("BuildHeaderFooterLiteralLayout", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(view, [text, Formatting()])!;
+        var runs = layout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
+        var latin = runs.Where(run => run.Text.ToString().Contains('A')).ToArray();
+        latin.Should().NotBeEmpty();
+        latin.All(run => FontHash(run.ShapedBuffer.GlyphTypeface) == Hash(FontBytes(document, false)))
+            .Should().BeTrue();
+        var baseFace = Properties(view.Build("A", Formatting())).Typeface.GlyphTypeface;
+        baseFace.CharacterToGlyphMap.TryGetGlyph('A', out var glyph).Should().BeTrue();
+        baseFace.TryGetHorizontalGlyphAdvance(glyph, out var advance).Should().BeTrue();
+        var expectedAdvanceDip = advance * 16d / baseFace.Metrics.DesignEmHeight;
+        view.Build("A", Formatting()).WidthIncludingTrailingWhitespace.Should().BeApproximately(expectedAdvanceDip, 0.001);
+
+        var content = view.BuildPdfContent();
+        using var output = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+        SaveEvidence("mixed-" + surface + ".pdf", output.ToArray());
+        SaveEvidence("mixed-" + surface + "-glyphs.json", Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            surface,
+            latinAdvancePt = expectedAdvanceDip * 72 / 96,
+            glyphRuns = runs.Select(run => new
+            {
+                text = run.Text.ToString(), family = run.ShapedBuffer.GlyphTypeface.FamilyName,
+                streamSHA256 = FontHash(run.ShapedBuffer.GlyphTypeface),
+                glyphs = run.ShapedBuffer.GlyphInfos.Select(info => new { info.GlyphIndex, info.GlyphAdvance }).ToArray(),
+            }).ToArray(),
+            hanFallbackAvailable = runs.Where(run => run.Text.ToString().Contains('漢'))
+                .SelectMany(run => run.ShapedBuffer.GlyphInfos).All(info => info.GlyphIndex != 0),
+        })));
+
+        // This Latin binding is mandatory even on lean Linux without a Han-capable fallback font.
+        // The probe records missing Han glyphs honestly; it never skips the primary-face check.
+        var pdf = Encoding.Latin1.GetString(output.ToArray());
+        pdf.Contains("Carlito-Regular", StringComparison.Ordinal).Should().BeTrue();
+        content.Pages.SelectMany(page => Flatten(page.Ops)).OfType<PdfText>()
+            .Where(item => item.Text.Contains('A')).All(item => item.FontFamily?.StartsWith("fonts:", StringComparison.Ordinal) == true)
+            .Should().BeTrue();
     });
 
     [Fact]
@@ -332,6 +401,20 @@ public sealed class DocumentEmbeddedFontTests
     private static GenericTextParagraphProperties Properties(FormattedText text) =>
         (GenericTextParagraphProperties)typeof(FormattedText)
             .GetField("_defaultParaProps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(text)!;
+
+    private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> operations)
+    {
+        foreach (var operation in operations)
+        {
+            if (operation is PdfClipGroup clip)
+                foreach (var child in Flatten(clip.Ops)) yield return child;
+            else if (operation is PdfRotationGroup rotation)
+                foreach (var child in Flatten(rotation.Ops)) yield return child;
+            else if (operation is PdfOpacityGroup opacity)
+                foreach (var child in Flatten(opacity.Ops)) yield return child;
+            else yield return operation;
+        }
+    }
 
     private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
     internal static RunFormatting Formatting(bool bold = false) =>
