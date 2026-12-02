@@ -2844,6 +2844,8 @@ public sealed partial class MainWindow : Window
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
+            // Storage details are available in Backstage; the editing bar shows document status.
+            IsVisible = false,
             Children =
             {
                 SisterAppStatusBarChrome.CreateSeparator(),
