@@ -231,33 +231,40 @@ public sealed partial class WordOptionalFontFeaturePolicyTests
 
     private static PlainDecorationPaint CapturePlainDecoration(Action<DrawingContext> draw)
     {
-        var group = new DrawingGroup();
-        // Replay the captured public drawing, without rebuilding/re-shaping its text, into the
-        // existing physical-glyph snapshot collector. Copy pen geometry while it is retained.
-        var painted = Capture(context =>
-        {
-            using (var original = group.Open()) draw(original);
-            group.Draw(context);
-        });
         var pens = new List<PlainPen>(); var paper = new List<Rect>();
-        foreach (var (drawing, transform) in Drawings(group, Matrix.Identity))
-        {
-            if (drawing is not GeometryDrawing { Geometry: { } geometry } shape) continue;
-            if (shape.Brush is ISolidColorBrush background && background.Color == Colors.White)
-                paper.Add(geometry.Bounds.TransformToAABB(transform));
-            var pen = shape.Pen;
-            if (shape.Brush is not null || pen?.Brush is not ISolidColorBrush brush || brush.Color != Ink) continue;
-            geometry.Bounds.Height.Should().Be(0);
-            geometry.Bounds.Width.Should().BeGreaterThan(0);
-            pen.LineCap.Should().Be(PenLineCap.Flat);
-            (pen.DashStyle?.Dashes?.Count ?? 0).Should().Be(0);
-            transform.M11.Should().Be(1); transform.M22.Should().Be(1);
-            transform.M12.Should().Be(0); transform.M21.Should().Be(0);
-            var left = geometry.Bounds.TopLeft.Transform(transform);
-            var right = geometry.Bounds.TopRight.Transform(transform);
-            pens.Add(new(left.X, right.X, left.Y, pen.Thickness));
-        }
+        // One Render invocation: the existing synchronous event observer copies live glyph
+        // storage, then this inspector copies only geometry from that same recording.
+        var painted = Capture(draw, InspectGeometry);
         return new(painted, pens.ToArray(), paper.ToArray());
+
+        void InspectGeometry(DrawingGroup group)
+        {
+            foreach (var (drawing, transform) in Drawings(group, Matrix.Identity))
+            {
+                if (drawing is not GeometryDrawing { Geometry: { } geometry } shape) continue;
+                if (shape.Brush is ISolidColorBrush background && background.Color == Colors.White)
+                    paper.Add(geometry.Bounds.TransformToAABB(transform));
+                var pen = shape.Pen;
+                if (shape.Brush is not null || pen?.Brush is not ISolidColorBrush brush || brush.Color != Ink) continue;
+                geometry.Bounds.Height.Should().Be(0);
+                double.IsFinite(geometry.Bounds.Width).Should().BeTrue();
+                geometry.Bounds.Width.Should().BeGreaterThanOrEqualTo(0);
+                pen.LineCap.Should().Be(PenLineCap.Flat);
+                (pen.DashStyle?.Dashes?.Count ?? 0).Should().Be(0);
+                (pen.DashStyle?.Offset ?? 0).Should().Be(0);
+                brush.Opacity.Should().Be(1);
+                double.IsFinite(pen.Thickness).Should().BeTrue(); pen.Thickness.Should().BeGreaterThan(0);
+                transform.M11.Should().Be(1); transform.M22.Should().Be(1); transform.M33.Should().Be(1);
+                transform.M12.Should().Be(0); transform.M21.Should().Be(0);
+                transform.M13.Should().Be(0); transform.M23.Should().Be(0);
+                var left = geometry.Bounds.TopLeft.Transform(transform);
+                var right = geometry.Bounds.TopRight.Transform(transform);
+                double.IsFinite(left.X).Should().BeTrue(); double.IsFinite(left.Y).Should().BeTrue();
+                double.IsFinite(right.X).Should().BeTrue(); double.IsFinite(right.Y).Should().BeTrue();
+                if (geometry.Bounds.Width == 0) continue; // validated flat-cap no-op; no epsilon/minimum
+                pens.Add(new(left.X, right.X, left.Y, pen.Thickness));
+            }
+        }
     }
 
     private static PlainDecorationPaint CapturePlainNativeReference(Fixture fixture, string decoration, bool calt)

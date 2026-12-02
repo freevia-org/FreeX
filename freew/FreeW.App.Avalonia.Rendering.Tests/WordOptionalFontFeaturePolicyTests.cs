@@ -280,7 +280,7 @@ public sealed partial class WordOptionalFontFeaturePolicyTests
     }
     private sealed record PhysicalGlyph(ushort Gid, double Advance, double X, double Y);
 
-    private static PaintSnapshot Capture(Action<DrawingContext> draw)
+    private static PaintSnapshot Capture(Action<DrawingContext> draw, Action<DrawingGroup>? inspectDrawing = null)
     {
         var captured = new Dictionary<GlyphRunDrawing, PaintedRun>(ReferenceEqualityComparer.Instance);
         var drawing = new DrawingGroup();
@@ -308,6 +308,9 @@ public sealed partial class WordOptionalFontFeaturePolicyTests
                 return run with { Baseline = run.Baseline.Transform(item.Transform) };
             }).ToArray();
         runs.Should().NotBeEmpty("the public normal renderer must actually paint the fixture text");
+        // Glyph values were copied synchronously by the property-event observer above.
+        // Optional geometry inspectors must not replay or retain borrowed glyph drawings.
+        inspectDrawing?.Invoke(drawing);
         return new(runs);
     }
 
