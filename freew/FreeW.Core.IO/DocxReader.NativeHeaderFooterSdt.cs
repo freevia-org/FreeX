@@ -55,9 +55,7 @@ public static partial class DocxReader
         var ordinary = new XElement(root.Name, root.Attributes(), blocks.Select(block => new XElement(block)));
         if (!RemoveUnusedNativeRootIgnorable(root, ordinary)) return false;
         if (OrdinaryHeaderFooterSourceReason(ordinary) is not null || HasDuplicateNativeProperties(ordinary)
-            || ordinary.Descendants(W + "jc").Any(alignment =>
-                (string?)alignment.Attribute(W + "val") is not ("left" or "center" or "right")
-                && !(alignment.Parent?.Name == W + "pPr" && (string?)alignment.Attribute(W + "val") == "both"))
+            || HasUnrepresentedNativeValues(ordinary)
             || !HasCompleteFixedHeaderFooterGrid(blocks[1]))
             return false;
         try
@@ -66,6 +64,37 @@ public static partial class DocxReader
             return true;
         }
         catch (OrderedHeaderFooterUnsupportedException) { return false; }
+    }
+
+    private static bool HasUnrepresentedNativeValues(XElement root)
+    {
+        foreach (var element in root.Descendants())
+        {
+            var value = (string?)element.Attribute(W + "val");
+            if (element.Name == W + "jc" && value is not ("left" or "center" or "right")
+                && !(element.Parent?.Name == W + "pPr" && value == "both")) return true;
+            if (element.Name == W + "iCs" || element.Name == W + "tblLook" && element.Attribute(W + "val") is not null)
+                return true;
+            if (element.Name == W + "vAlign" && value is not ("top" or "center" or "bottom")) return true;
+            // These bool-only model fields have no authored-OFF override. Do not lose an explicit
+            // reset over inherited ON formatting; the modeled b/i/caps/smallCaps resets stay allowed.
+            if (element.Name.Namespace == W && element.Name.LocalName is
+                    "bCs" or "dstrike" or "vanish" or "webHidden" or "rtl" or "keepNext" or "keepLines" or "pageBreakBefore"
+                && value is not (null or "1" or "true" or "on")) return true;
+            if (element.Parent?.Name is { } parent && (parent == W + "tblBorders" || parent == W + "tcBorders"))
+            {
+                if (value is not ("none" or "nil" or "single" or "dotted" or "dashed" or "double" or "thick" or "wave")
+                    || element.Attribute(W + "space") is not null || element.Attribute(W + "w") is not null
+                    || element.Attribute(W + "type") is not null
+                    || parent == W + "tcBorders" && element.Name.LocalName is "insideH" or "insideV") return true;
+            }
+            if (element.Parent?.Name is { } margins && (margins == W + "tblCellMar" || margins == W + "tcMar")
+                && ((string?)element.Attribute(W + "type") != "dxa"
+                    || !int.TryParse((string?)element.Attribute(W + "w"), NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                    || element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+                        && attribute.Name != W + "type" && attribute.Name != W + "w"))) return true;
+        }
+        return false;
     }
 
     private static bool RemoveUnusedNativeRootIgnorable(XElement source, XElement ordinary)
