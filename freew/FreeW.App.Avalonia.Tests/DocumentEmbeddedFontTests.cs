@@ -363,9 +363,16 @@ public sealed class DocumentEmbeddedFontTests
         view.LoadDocument(document);
         var text = view.Build("collectable", Formatting());
         var typeface = Properties(text).Typeface.GlyphTypeface;
+        using var shaped = (TextLayout)typeof(DocumentView)
+            .GetMethod("BuildHeaderFooterLiteralLayout", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(view, ["Shaped e\u0301 office", Formatting()])!;
+        shaped.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().Should().NotBeEmpty();
+        var shaper = typeface.TextShaperTypeface;
+        var hbFont = shaper.GetType().GetProperty("HBFont")!.GetValue(shaper)!;
+        var hbFace = shaper.GetType().GetProperty("HBFace")!.GetValue(shaper)!;
         var scope = typeof(DocumentView).GetField("_embeddedFonts", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
         // Do not dispose here: abandoning an unattached model-only view must not root it forever.
-        return [new(view), new(document), new(scope), new(typeface), new(typeface.PlatformTypeface)];
+        return [new(view), new(document), new(scope), new(typeface), new(typeface.PlatformTypeface), new(shaper), new(hbFont), new(hbFace)];
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -384,7 +391,7 @@ public sealed class DocumentEmbeddedFontTests
     private static byte[] Draw(Drawing drawing)
     {
         using var bitmap = new RenderTargetBitmap(new PixelSize(816, 1056), new Vector(96, 96));
-        using (var context = bitmap.CreateDrawingContext()) context.DrawDrawing(drawing);
+        using (var context = bitmap.CreateDrawingContext()) drawing.Draw(context);
         using var output = new MemoryStream();
         bitmap.Save(output);
         return output.ToArray();
@@ -398,9 +405,9 @@ public sealed class DocumentEmbeddedFontTests
         GC.Collect();
     }
 
-    private static GenericTextParagraphProperties Properties(FormattedText text) =>
-        (GenericTextParagraphProperties)typeof(FormattedText)
-            .GetField("_defaultParaProps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(text)!;
+    private static TextRunProperties Properties(FormattedText text) =>
+        ((GenericTextParagraphProperties)typeof(FormattedText)
+            .GetField("_defaultParaProps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(text)!).DefaultTextRunProperties;
 
     private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> operations)
     {
