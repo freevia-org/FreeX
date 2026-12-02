@@ -143,7 +143,7 @@ public sealed class CellLiteralLayoutFoundationTests
         ((Table)document.Blocks[0]).Rows[0].IsRepeatingHeader = true;
         using var view = Paint.Layout(document);
         var observed = Paint.Capture(context => view.Render(context));
-        observed.Runs.Select(run => run.Text).Should().Equal("e", "\u0301",
+        observed.Runs.Select(run => run.Text).Should().Equal(new[] { "e", "\u0301" },
             "the unsupported repeated-row owner must retain the whole legacy paragraph path");
         paragraph.PlainText.Should().Be("e\u0301");
     }, CancellationToken.None);
@@ -177,7 +177,7 @@ public sealed class CellLiteralLayoutFoundationTests
         var beforeRun = paragraph.Runs[0].Formatting;
         using var view = Paint.Layout(document);
         var observed = Paint.Capture(context => view.Render(context));
-        observed.Runs.Select(run => run.Text).Should().Equal("e", "\u0301",
+        observed.Runs.Select(run => run.Text).Should().Equal(new[] { "e", "\u0301" },
             "unsupported geometry or decoration must decline the entire new formatter path");
         paragraph.PlainText.Should().Be("e\u0301");
         paragraph.Formatting.Should().Be(beforeParagraph);
@@ -198,7 +198,7 @@ public sealed class CellLiteralLayoutFoundationTests
         referenceGlyphs.Length.Should().BeLessThan(text.Length,
             "the exact source-font reference must first prove a real multi-grapheme ligature");
         referenceGlyphs.Select(glyph => glyph.GlyphCluster).Distinct().Count().Should().BeLessThan(text.Length);
-        observed.Runs.Select(run => run.Text).Should().Equal("f", "f", "i",
+        observed.Runs.Select(run => run.Text).Should().Equal(new[] { "f", "f", "i" },
             "the retained-line owner has no interior caret contract for a multi-grapheme cluster");
         paragraph.Runs[0].Formatting.Ligatures.Should().Be(LigatureMode.Standard);
         paragraph.PlainText.Should().Be(text);
