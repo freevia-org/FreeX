@@ -55,7 +55,7 @@ public sealed class NativeRichTextHeaderFooterImportTests
         var wrapper = roots[0].BlockContentControl!;
         wrapper.Should().NotBeNull();
         wrapper.Kind.Should().Be(BlockContentControlKind.RichText);
-        wrapper.Tag.Should().Be($"native-slot-{slot}");
+        wrapper.Tag.Should().Be($"native-group-{slot}");
         wrapper.Alias.Should().Be($"Native group {slot}");
         wrapper.WordMetadata!.Id.Should().Be((1000 + slot).ToString());
         wrapper.LockMode.Should().Be(ContentControlLockMode.Unlocked);
