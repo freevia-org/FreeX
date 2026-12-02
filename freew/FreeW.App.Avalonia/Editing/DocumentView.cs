@@ -4457,7 +4457,7 @@ public sealed partial class DocumentView : Control
             if (textPage >= 0)
             {
                 EnsurePage(textPage);
-                pagesOps[textPage].AddRange(BuildPdfHeaderFooterText(item, textPage, pageHeightPt));
+                pagesOps[textPage].AddRange(BuildPdfHeaderFooterText(item, textPage, pageHeightPt, shapedFonts));
             }
         }
 

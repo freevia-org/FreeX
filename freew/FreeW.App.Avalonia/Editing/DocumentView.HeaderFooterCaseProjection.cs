@@ -37,6 +37,7 @@ public sealed partial class DocumentView
     // strings and synthetic point sizes, with source-size font metrics retained independently.
     private sealed class HfCaseLayout : IDisposable
     {
+        private readonly TextRunCache _shapeCache = new();
         public HfCasePlan Plan { get; }
         public TextLayout Layout { get; }
         public int VisualStart { get; }
@@ -66,44 +67,54 @@ public sealed partial class DocumentView
         public HfCaseLayout(DocumentView owner, HfCasePlan plan, int start, int length,
             double width, bool wrap, ModelAlignment alignment, ParagraphFormatting? leading, bool legacyBand)
         {
-            Plan = plan; VisualStart = start; VisualLength = length;
-            var projection = plan.Projection;
-            var physical = projection.Spans.Where(s => s.VisualStart < start + length && s.VisualStart + s.VisualLength > start).ToArray();
-            var tokens = physical.Select(s => projection.Tokens[s.SourceTokenIndex]).ToArray();
-            SourceStart = tokens.Length == 0 ? 0 : tokens.Min(t => t.SourceMap.SourceStart);
-            SourceEnd = tokens.Length == 0 ? SourceStart : tokens.Max(t => t.SourceMap.SourceStart + t.SourceMap.SourceLength);
-            var properties = new List<(int Start, int End, TextRunProperties Properties)>();
-            foreach (var span in physical)
+            try
             {
-                var token = projection.Tokens[span.SourceTokenIndex];
-                var from = Math.Max(start, span.VisualStart); var end = Math.Min(start + length, span.VisualStart + span.VisualLength);
-                properties.Add((from - start, end - start, owner.HeaderFooterRunProperties(token.SourceToken.Formatting with { FontSizePt = span.VisualFontSizePoints })));
-            }
-            var defaults = owner.HeaderFooterRunProperties(plan.Fallback);
-            Layout = new TextLayout(new HeaderFooterTextSource(projection.VisualText.Substring(start, length), properties),
-                new GenericTextParagraphProperties(defaults, textAlignment: alignment switch
-                { ModelAlignment.Center => global::Avalonia.Media.TextAlignment.Center, ModelAlignment.Right => global::Avalonia.Media.TextAlignment.Right, _ => global::Avalonia.Media.TextAlignment.Left },
-                textWrapping: wrap ? TextWrapping.Wrap : TextWrapping.NoWrap), maxWidth: wrap || alignment != ModelAlignment.Left ? Math.Max(1, width) : double.PositiveInfinity);
-            Tops = new double[Layout.TextLines.Count]; Advances = new double[Tops.Length]; Baselines = new double[Tops.Length]; NaturalHeights = new double[Tops.Length];
-            var top = 0d;
-            for (var i = 0; i < Layout.TextLines.Count; i++)
-            {
-                var line = Layout.TextLines[i]; var from = start + line.FirstTextSourceIndex; var end = Math.Min(start + length, from + line.Length);
-                var full = physical.Where(s => s.VisualStart < end && s.VisualStart + s.VisualLength > from)
-                    .Select(s => projection.Tokens[s.SourceTokenIndex].SourceToken.Formatting).DefaultIfEmpty(plan.Fallback).ToList();
-                if (plan.Paragraph.MarkFormatting is { } mark)
-                    full.Add(owner.ResolveRunFmt(mark, plan.Paragraph, null));
-                var baseline = line.Baseline; var descent = line.Height - line.Baseline;
-                foreach (var format in full)
+                Plan = plan; VisualStart = start; VisualLength = length;
+                var projection = plan.Projection;
+                var physical = projection.Spans.Where(s => s.VisualStart < start + length && s.VisualStart + s.VisualLength > start).ToArray();
+                var tokens = physical.Select(s => projection.Tokens[s.SourceTokenIndex]).ToArray();
+                SourceStart = tokens.Length == 0 ? 0 : tokens.Min(t => t.SourceMap.SourceStart);
+                SourceEnd = tokens.Length == 0 ? SourceStart : tokens.Max(t => t.SourceMap.SourceStart + t.SourceMap.SourceLength);
+                var properties = new List<(int Start, int End, TextRunProperties Properties)>();
+                foreach (var span in physical)
                 {
-                    var strut = owner.Build("Ag", format);
-                    baseline = Math.Max(baseline, strut.Baseline); descent = Math.Max(descent, strut.Height - strut.Baseline);
+                    var token = projection.Tokens[span.SourceTokenIndex];
+                    var from = Math.Max(start, span.VisualStart); var end = Math.Min(start + length, span.VisualStart + span.VisualLength);
+                    properties.Add((from - start, end - start, owner.HeaderFooterRunProperties(token.SourceToken.Formatting with { FontSizePt = span.VisualFontSizePoints })));
                 }
-                var height = baseline + descent;
-                Tops[i] = top; NaturalHeights[i] = height; Baselines[i] = baseline;
-                Advances[i] = leading is not null ? ApplyLineSpacing(height, leading)
-                    : legacyBand ? Math.Max(DefaultFontSizePt * PxPerPoint * 1.3, height * 1.15) : height;
-                top += Advances[i];
+                var defaults = owner.HeaderFooterRunProperties(plan.Fallback);
+                Layout = new TextLayout(new HeaderFooterTextSource(projection.VisualText.Substring(start, length), properties),
+                    new GenericTextParagraphProperties(defaults, textAlignment: alignment switch
+                    { ModelAlignment.Center => global::Avalonia.Media.TextAlignment.Center, ModelAlignment.Right => global::Avalonia.Media.TextAlignment.Right, _ => global::Avalonia.Media.TextAlignment.Left },
+                    textWrapping: wrap ? TextWrapping.Wrap : TextWrapping.NoWrap), maxWidth: wrap || alignment != ModelAlignment.Left ? Math.Max(1, width) : double.PositiveInfinity,
+                    textRunCache: _shapeCache);
+                Tops = new double[Layout.TextLines.Count]; Advances = new double[Tops.Length]; Baselines = new double[Tops.Length]; NaturalHeights = new double[Tops.Length];
+                var top = 0d;
+                for (var i = 0; i < Layout.TextLines.Count; i++)
+                {
+                    var line = Layout.TextLines[i]; var from = start + line.FirstTextSourceIndex; var end = Math.Min(start + length, from + line.Length);
+                    var full = physical.Where(s => s.VisualStart < end && s.VisualStart + s.VisualLength > from)
+                        .Select(s => projection.Tokens[s.SourceTokenIndex].SourceToken.Formatting).DefaultIfEmpty(plan.Fallback).ToList();
+                    if (plan.Paragraph.MarkFormatting is { } mark)
+                        full.Add(owner.ResolveRunFmt(mark, plan.Paragraph, null));
+                    var baseline = line.Baseline; var descent = line.Height - line.Baseline;
+                    foreach (var format in full)
+                    {
+                        var strut = owner.Build("Ag", format);
+                        baseline = Math.Max(baseline, strut.Baseline); descent = Math.Max(descent, strut.Height - strut.Baseline);
+                    }
+                    var height = baseline + descent;
+                    Tops[i] = top; NaturalHeights[i] = height; Baselines[i] = baseline;
+                    Advances[i] = leading is not null ? ApplyLineSpacing(height, leading)
+                        : legacyBand ? Math.Max(DefaultFontSizePt * PxPerPoint * 1.3, height * 1.15) : height;
+                    top += Advances[i];
+                }
+            }
+            catch
+            {
+                try { Layout?.Dispose(); }
+                finally { _shapeCache.Dispose(); }
+                throw;
             }
         }
         public void Draw(DocumentView owner, DrawingContext context, Point origin)
@@ -193,7 +204,11 @@ public sealed partial class DocumentView
                 }
             }
         }
-        public void Dispose() => Layout.Dispose();
+        public void Dispose()
+        {
+            try { Layout.Dispose(); }
+            finally { _shapeCache.Dispose(); }
+        }
     }
 
     private HfCasePlan? BuildHeaderFooterCasePlan(Paragraph paragraph, bool tableBold,

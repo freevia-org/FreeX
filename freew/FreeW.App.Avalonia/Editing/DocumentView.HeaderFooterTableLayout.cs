@@ -19,7 +19,7 @@ public sealed partial class DocumentView
     private readonly Dictionary<HfRenderItem, HfTableParagraphLayout> _headerFooterTableParagraphs = [];
 
     /// <summary>A shaped source paragraph with authored, independently positioned line advances.</summary>
-    private sealed class HfTableParagraphLayout(TextLayout layout, Paragraph? paragraph, string sourceText,
+    private sealed class HfTableParagraphLayout(TextLayout layout, TextRunCache shapeCache, Paragraph? paragraph, string sourceText,
         IReadOnlyList<double> lineTops, IReadOnlyList<double> lineAdvances, double emptyAdvance, double emptyX, bool tableBold) : IDisposable
     {
         public TextLayout Layout { get; } = layout;
@@ -87,7 +87,11 @@ public sealed partial class DocumentView
             }
         }
 
-        public void Dispose() => Layout.Dispose();
+        public void Dispose()
+        {
+            try { Layout.Dispose(); }
+            finally { shapeCache.Dispose(); }
+        }
     }
 
     private HfTableParagraphLayout BuildHeaderFooterTableParagraphLayout(Paragraph paragraph, double width, bool wrap, bool tableBold, RunFormatting? emptyFormatting = null)
@@ -109,29 +113,53 @@ public sealed partial class DocumentView
                 ModelAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
                 _ => global::Avalonia.Media.TextAlignment.Left,
             }, textWrapping: wrap ? TextWrapping.Wrap : TextWrapping.NoWrap);
-        var layout = new TextLayout(new HeaderFooterTextSource(paragraph.PlainText, spans), properties,
-            maxWidth: Math.Max(1, width));
-        var fallback = paragraph.Runs.Count > 0 ? ResolveHeaderFooterTableRunFmt(paragraph.Runs[0], paragraph, tableBold)
-            : ResolveRunFmt(emptyFormatting ?? RunFormatting.Default, paragraph, null);
-        return PositionHeaderFooterTableLines(layout, paragraph, paragraph.PlainText, formatting, fallback,
-            AlignmentOffset(formatting.Alignment, width, 0, isLast: true), tableBold);
+        // Wrapped runs can be views of their original shaped buffer. Keep the formatter's
+        // cache alive with the line graph so later strut/other layouts cannot reuse its storage.
+        var shapeCache = new TextRunCache();
+        TextLayout? layout = null;
+        try
+        {
+            layout = new TextLayout(new HeaderFooterTextSource(paragraph.PlainText, spans), properties,
+                maxWidth: Math.Max(1, width), textRunCache: shapeCache);
+            var fallback = paragraph.Runs.Count > 0 ? ResolveHeaderFooterTableRunFmt(paragraph.Runs[0], paragraph, tableBold)
+                : ResolveRunFmt(emptyFormatting ?? RunFormatting.Default, paragraph, null);
+            return PositionHeaderFooterTableLines(layout, shapeCache, paragraph, paragraph.PlainText, formatting, fallback,
+                AlignmentOffset(formatting.Alignment, width, 0, isLast: true), tableBold);
+        }
+        catch
+        {
+            try { layout?.Dispose(); }
+            finally { shapeCache.Dispose(); }
+            throw;
+        }
     }
 
     private HfTableParagraphLayout BuildHeaderFooterTableSegmentLayout(HfRenderItem item, ParagraphFormatting formatting)
     {
         var properties = HeaderFooterRunProperties(item.Fmt);
-        var layout = new TextLayout(new HeaderFooterTextSource(item.Text, [(0, item.Text.Length, properties)]),
-            new GenericTextParagraphProperties(properties, textWrapping: TextWrapping.NoWrap),
-            maxWidth: double.PositiveInfinity);
-        // Legacy segments already carry their tab/group X. A single right/center-aligned segment
-        // retains the established block alignment while its source lines receive authored leading.
-        var x = AlignmentOffset(item.Alignment, item.AvailableWidth, layout.WidthIncludingTrailingWhitespace, isLast: true);
-        item.X += x;
-        item.Alignment = ModelAlignment.Left;
-        return PositionHeaderFooterTableLines(layout, null, item.Text, formatting, item.Fmt, 0, false);
+        var shapeCache = new TextRunCache();
+        TextLayout? layout = null;
+        try
+        {
+            layout = new TextLayout(new HeaderFooterTextSource(item.Text, [(0, item.Text.Length, properties)]),
+                new GenericTextParagraphProperties(properties, textWrapping: TextWrapping.NoWrap),
+                maxWidth: double.PositiveInfinity, textRunCache: shapeCache);
+            // Legacy segments already carry their tab/group X. A single right/center-aligned segment
+            // retains the established block alignment while its source lines receive authored leading.
+            var x = AlignmentOffset(item.Alignment, item.AvailableWidth, layout.WidthIncludingTrailingWhitespace, isLast: true);
+            item.X += x;
+            item.Alignment = ModelAlignment.Left;
+            return PositionHeaderFooterTableLines(layout, shapeCache, null, item.Text, formatting, item.Fmt, 0, false);
+        }
+        catch
+        {
+            try { layout?.Dispose(); }
+            finally { shapeCache.Dispose(); }
+            throw;
+        }
     }
 
-    private HfTableParagraphLayout PositionHeaderFooterTableLines(TextLayout layout, Paragraph? paragraph,
+    private HfTableParagraphLayout PositionHeaderFooterTableLines(TextLayout layout, TextRunCache shapeCache, Paragraph? paragraph,
         string source, ParagraphFormatting formatting, RunFormatting fallback, double emptyX, bool tableBold)
     {
         var tops = new List<double>();
@@ -144,7 +172,7 @@ public sealed partial class DocumentView
             advances.Add(advance);
             y += advance;
         }
-        return new HfTableParagraphLayout(layout, paragraph, source, tops, advances,
+        return new HfTableParagraphLayout(layout, shapeCache, paragraph, source, tops, advances,
             ApplyLineSpacing(Build("Ag", fallback).Height, formatting), emptyX, tableBold);
     }
 

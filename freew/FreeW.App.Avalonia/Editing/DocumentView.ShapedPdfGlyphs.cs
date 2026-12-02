@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Free.Shared.Pdf;
@@ -21,7 +22,19 @@ public sealed partial class DocumentView
         internal bool TryCapture(ShapedTextRun run, PdfFontFace face, out string? key, out PdfShapedText? shaping)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var glyphRun = run.GlyphRun;
+            if (!run.ShapedBuffer.IsLeftToRight)
+            {
+                key = null;
+                shaping = null;
+                ReportFallback(run.GlyphRun.GlyphTypeface.FamilyName);
+                return false;
+            }
+            return TryCapture(run.GlyphRun, face, out key, out shaping);
+        }
+
+        internal bool TryCapture(GlyphRun glyphRun, PdfFontFace face, out string? key, out PdfShapedText? shaping)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             var typeface = glyphRun.GlyphTypeface;
             if (glyphRun.Characters.IsEmpty || glyphRun.GlyphInfos.Count == 0)
             {
@@ -29,11 +42,11 @@ public sealed partial class DocumentView
                 shaping = null;
                 return false;
             }
-            if (!run.ShapedBuffer.IsLeftToRight)
+            if (!glyphRun.IsLeftToRight)
             {
                 key = null;
                 shaping = null;
-                _diagnostics.Add($"PDF used text fallback for '{typeface.FamilyName}'; this text may look different.");
+                ReportFallback(typeface.FamilyName);
                 return false;
             }
             var lookup = (typeface, face);
@@ -42,7 +55,7 @@ public sealed partial class DocumentView
                 binding = CaptureFont(typeface, face);
                 _bindings.Add(lookup, binding);
                 if (binding is null)
-                    _diagnostics.Add($"PDF used text fallback for '{typeface.FamilyName}'; this text may look different.");
+                    ReportFallback(typeface.FamilyName);
             }
             key = binding?.Key;
             shaping = null;
@@ -56,6 +69,9 @@ public sealed partial class DocumentView
             _ = shaping.GetUtf8Clusters(glyphRun.Characters.Span.ToString());
             return true;
         }
+
+        internal void ReportFallback(string readableFamily) =>
+            _diagnostics.Add($"PDF used text fallback for '{readableFamily}'; this text may look different.");
 
         private Binding? CaptureFont(GlyphTypeface typeface, PdfFontFace face)
         {
@@ -93,4 +109,77 @@ public sealed partial class DocumentView
             _bindings.Clear();
         }
     }
+    // Record the same public text drawing operation used by the normal painter. Copy before its
+    // owning layout is disposed; no DrawingGroup/GlyphRun/platform object escapes into the PDF.
+    internal bool TryRecordPdfGlyphText(Action<DrawingContext> draw, int pageIndex, double pageHeightPt,
+        ShapedPdfExportSource fonts, out IReadOnlyList<PdfDrawOp> operations, bool allowControlShading = false)
+    {
+        var recording = new DrawingGroup();
+        using (var context = recording.Open()) draw(context);
+        var result = new List<PdfDrawOp>();
+        var glyphCount = 0;
+        if (!Append(recording, Matrix.Identity, result) || glyphCount == 0)
+        {
+            fonts.ReportFallback("header/footer text");
+            operations = [];
+            return false;
+        }
+        operations = result;
+        return true;
+
+        bool Append(DrawingGroup group, Matrix parent, List<PdfDrawOp> target)
+        {
+            var transform = (group.Transform?.Value ?? Matrix.Identity) * parent;
+            if (transform.M11 != 1 || transform.M22 != 1 || transform.M12 != 0 || transform.M21 != 0
+                || group.OpacityMask is not null || group.Effect is not null) return false;
+            var children = new List<PdfDrawOp>();
+            foreach (var drawing in group.Children)
+            {
+                if (drawing is DrawingGroup nested)
+                {
+                    if (!Append(nested, transform, children)) return false;
+                }
+                else if (drawing is GlyphRunDrawing { GlyphRun: { } glyphRun, Foreground: ISolidColorBrush brush })
+                {
+                    if (glyphRun.Characters.IsEmpty || glyphRun.GlyphInfos.Count == 0) continue;
+                    var face = DocumentEmbeddedFontScope.Face(glyphRun.GlyphTypeface.Weight == FontWeight.Bold,
+                        glyphRun.GlyphTypeface.Style == FontStyle.Italic);
+                    if (!fonts.TryCapture(glyphRun, face, out var key, out var shaping)) return false;
+                    glyphCount++;
+                    var baseline = glyphRun.BaselineOrigin.Transform(transform);
+                    var color = brush.Color;
+                    PdfDrawOp text = new PdfText(
+                        (baseline.X - _surfacePlan.RenderedPageLeftDip(pageIndex)) / PxPerPoint,
+                        pageHeightPt - (baseline.Y - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint,
+                        glyphRun.FontRenderingEmSize / PxPerPoint, face,
+                        new PdfColor(color.R, color.G, color.B), glyphRun.Characters.Span.ToString(), key)
+                        { Shaping = shaping };
+                    var opacity = brush.Opacity * color.A / 255d;
+                    children.Add(opacity == 1 ? text : new PdfOpacityGroup(opacity, [text]));
+                }
+                else if (!(allowControlShading && drawing is GeometryDrawing { Pen: null } geometry
+                    && ReferenceEquals(geometry.Brush, ContentControlShadeBrush)))
+                    return false;
+                // Only the case callback's exact editor-control shade brush may be omitted.
+                // Other geometry (including any future text decoration) requires an explicit adapter.
+            }
+            IReadOnlyList<PdfDrawOp> grouped = children;
+            if (group.ClipGeometry is { } clip)
+            {
+                if (clip is not RectangleGeometry
+                    || clip.Transform is { } clipTransform &&
+                    (clipTransform.Value.M11 != 1 || clipTransform.Value.M22 != 1
+                        || clipTransform.Value.M12 != 0 || clipTransform.Value.M21 != 0)) return false;
+                var bounds = clip.Bounds.TransformToAABB(transform);
+                grouped = [new PdfClipGroup(
+                    (bounds.X - _surfacePlan.RenderedPageLeftDip(pageIndex)) / PxPerPoint,
+                    pageHeightPt - (bounds.Bottom - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint,
+                    bounds.Width / PxPerPoint, bounds.Height / PxPerPoint, grouped)];
+            }
+            if (group.Opacity != 1) grouped = [new PdfOpacityGroup(group.Opacity, grouped)];
+            target.AddRange(grouped);
+            return true;
+        }
+    }
+
 }
