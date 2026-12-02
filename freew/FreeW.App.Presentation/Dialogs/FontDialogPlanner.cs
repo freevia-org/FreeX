@@ -199,7 +199,30 @@ public sealed record FontDialogSelectionState(
     bool SmallCapsIndeterminate = false,
     bool AllCapsIndeterminate = false,
     bool SuperscriptIndeterminate = false,
-    bool SubscriptIndeterminate = false);
+    bool SubscriptIndeterminate = false)
+{
+    /// <summary>
+    /// Effective calt state across resolved selected formatting; null means mixed, not a request to
+    /// clear direct formatting. Uninterpretable metadata follows the renderer's conservative off policy.
+    /// </summary>
+    public bool? ContextualAlternates { get; init; } =
+        RunContextualAlternatesCodec.Read(Run.TextEffects?.ContextualAlternates) == true;
+}
+
+/// <summary>
+/// An explicit edit to calt, independent of the displayed effective value and of other Advanced fields.
+/// The default value leaves every selected run's raw metadata untouched; no reset operation is implied.
+/// </summary>
+public readonly record struct FontDialogContextualAlternatesIntent
+{
+    private FontDialogContextualAlternatesIntent(bool enabled) => Enabled = enabled;
+
+    public bool? Enabled { get; }
+
+    public static FontDialogContextualAlternatesIntent Unchanged => default;
+
+    public static FontDialogContextualAlternatesIntent Set(bool enabled) => new(enabled);
+}
 
 public sealed record FontDialogControlState(
     string? FontFamilyText,
@@ -223,6 +246,11 @@ public sealed record FontDialogControlState(
     bool? DoubleStrikethrough = false,
     bool? Hidden = false)
 {
+    /// <summary>Effective display state; null denotes a mixed selection and carries no edit intent.</summary>
+    public bool? ContextualAlternates { get; init; }
+
+    public FontDialogContextualAlternatesIntent ContextualAlternatesIntent { get; init; }
+
     public bool? EffectValue(FontDialogEffectKind kind) => kind switch
     {
         FontDialogEffectKind.Bold => Bold,
@@ -250,7 +278,10 @@ public sealed record FontDialogWorkflowResult(
     bool FamilyChanged,
     bool SizeChanged,
     bool AdvancedChanged,
-    string? HighlightHex);
+    string? HighlightHex)
+{
+    public FontDialogContextualAlternatesIntent ContextualAlternatesIntent { get; init; }
+}
 
 public sealed record FontDialogAcceptance(
     FontDialogWorkflowResult? Result,
@@ -289,6 +320,7 @@ public abstract record FontDialogApplyCommand
     public sealed record SetColor(string? ColorHex) : FontDialogApplyCommand;
     public sealed record SetHighlight(string? ColorHex) : FontDialogApplyCommand;
     public sealed record ApplyAdvanced(RunFormatting Formatting) : FontDialogApplyCommand;
+    public sealed record SetContextualAlternates(bool Enabled) : FontDialogApplyCommand;
 }
 
 public sealed record FontDialogApplyPlan(
@@ -336,7 +368,10 @@ public sealed class FontDialogSession
             _plannerInitialState.NumberFormIndex,
             _plannerInitialState.NumberSpacingIndex,
             selection.DoubleStrikethroughIndeterminate ? null : _plannerInitialState.DoubleStrikethrough,
-            selection.HiddenIndeterminate ? null : _plannerInitialState.Hidden);
+            selection.HiddenIndeterminate ? null : _plannerInitialState.Hidden)
+        {
+            ContextualAlternates = selection.ContextualAlternates,
+        };
     }
 
     public RunFormatting Original => _selection.Run;
@@ -400,6 +435,11 @@ public sealed class FontDialogSession
                 errorMessage ?? FontDialogPlanner.FontSizeValidationMessage);
         }
 
+        // The model supports combinations beyond the dialog's preset list. An untouched index
+        // must preserve that source value when accepting calt or another independent field.
+        if (state.LigatureIndex == _plannerInitialState.LigatureIndex)
+            formatting = formatting! with { Ligatures = _selection.Run.Ligatures };
+
         var advancedChanged = AdvancedFormattingChanged(_selection.Run, formatting!);
         return new FontDialogAcceptance(
             new FontDialogWorkflowResult(
@@ -416,7 +456,10 @@ public sealed class FontDialogSession
                 familyChanged,
                 sizeChanged,
                 advancedChanged,
-                _selection.Run.HighlightColorHex),
+                _selection.Run.HighlightColorHex)
+            {
+                ContextualAlternatesIntent = state.ContextualAlternatesIntent,
+            },
             ErrorMessage: null);
     }
 
@@ -476,6 +519,11 @@ public sealed class FontDialogSession
             }));
         }
 
+        // This is an explicit per-field operation, even when the requested value equals the seed.
+        // In particular, false must not disappear against an inherited true or a mixed selection.
+        if (result.ContextualAlternatesIntent.Enabled is { } contextualAlternates)
+            commands.Add(new FontDialogApplyCommand.SetContextualAlternates(contextualAlternates));
+
         return new FontDialogApplyPlan(UndoLabel, commands);
     }
 
@@ -507,6 +555,9 @@ public sealed class FontDialogSession
 
 public static class FontDialogPlanner
 {
+    public const string ContextualAlternatesLabel = "Use contextual alternates";
+    public const string ContextualAlternatesAutomationId = "FontDialogContextualAlternatesCheckBox";
+
     public const string FontSizeValidationMessage = "Enter a positive font size in points.";
     public const string CharacterSpacingValidationMessage = "Enter a valid character spacing in points.";
     public const string KerningValidationMessage = "Enter a non-negative kerning threshold in points, or leave blank.";
@@ -666,7 +717,10 @@ public static class FontDialogPlanner
 
         var selected = selectedFormatting.ToArray();
         if (selected.Length < 2)
-            return new FontDialogSelectionState(current);
+            return new FontDialogSelectionState(current)
+            {
+                ContextualAlternates = EffectiveContextualAlternates(selected.FirstOrDefault() ?? current),
+            };
 
         var first = selected[0];
         return new FontDialogSelectionState(
@@ -686,8 +740,17 @@ public static class FontDialogPlanner
                 (first.VerticalAlign == VerticalAlign.Superscript)),
             SubscriptIndeterminate: selected.Skip(1).Any(formatting =>
                 (formatting.VerticalAlign == VerticalAlign.Subscript) !=
-                (first.VerticalAlign == VerticalAlign.Subscript)));
+                (first.VerticalAlign == VerticalAlign.Subscript)))
+        {
+            ContextualAlternates = selected.Skip(1).Any(formatting =>
+                EffectiveContextualAlternates(formatting) != EffectiveContextualAlternates(first))
+                    ? null
+                    : EffectiveContextualAlternates(first),
+        };
     }
+
+    private static bool EffectiveContextualAlternates(RunFormatting formatting) =>
+        RunContextualAlternatesCodec.Read(formatting.TextEffects?.ContextualAlternates) == true;
 
     public static FontDialogControlState CaptureControlState(
         string? fontFamilyText,
