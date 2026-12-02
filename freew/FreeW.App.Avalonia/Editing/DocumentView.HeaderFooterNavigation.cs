@@ -82,6 +82,22 @@ public sealed partial class DocumentView
         var store = _doc.Sections[owner].HeadersFooters;
         var target = MakeHfTarget(store, caret.Target.Slot, caret.Target.ParaIdx) with { DisplaySectionIndex = display };
         var story = HeaderFooterDialogPlanner.GetSlot(ResolveHfStore(target)!, caret.Target.Slot)!;
+        if (story.IsReadOnly)
+        {
+            // Keep the command target in the read-only story instead of falling through to body
+            // edits, but discard every address/selection from the old editable projection.
+            _hfSelectionAnchor = null;
+            _hfCaret = (target with { SourceAddress = null }, caret.Offset);
+            return;
+        }
+        if (story.Paragraphs.Count == 0)
+        {
+            // Genuine empty stories normally resolve to an editable draft. Never clamp against
+            // an absent paragraph if another unprojected story reaches this notification path.
+            _hfSelectionAnchor = null;
+            _hfCaret = null;
+            return;
+        }
         var paragraph = Math.Clamp(caret.Target.ParaIdx, 0, story.Paragraphs.Count - 1);
         if (caret.Target.SourceAddress is { } address && ReferenceEquals(address.Container.Story, story)
             && story.TryGetFlatIndex(address, out var currentIndex)) paragraph = currentIndex;
@@ -184,6 +200,8 @@ public sealed partial class DocumentView
             || ResolveHfStore(caret.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
             return false;
+        if (story.IsReadOnly || story.Paragraphs.Count == 0)
+            return true;
 
         if (!extend && NormalizedHfSelection() is { } selection
             && intent is DocumentTextNavigationIntent.PreviousCharacter or DocumentTextNavigationIntent.NextCharacter)
