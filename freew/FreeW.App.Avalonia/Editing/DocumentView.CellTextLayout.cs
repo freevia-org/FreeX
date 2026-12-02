@@ -16,7 +16,7 @@ public sealed partial class DocumentView
     private readonly record struct CellLiteralKey(int Block, Paragraph Paragraph, TableCell Cell, double Width,
         bool ForceBold, RunFormatting StrutFormatting, BodyParagraphLineSpacingPlan? ImportedSpacing);
     private readonly record struct CellLiteralAddress(int Table, int Row, int Column, int Paragraph);
-    private sealed record CellLiteralAffinity(CellLiteralAddress Owner, int Offset, int Start, int End, int Occurrence);
+    private sealed record CellLiteralAffinity(CellLiteralAddress Owner, int Offset, int Start, int End, int Occurrence, string SourceText);
     private CellLiteralAffinity? _cellLiteralAffinity;
     private CellLiteralAffinity? _pendingCellLiteralAffinity;
     private sealed class CellLiteralPlan(string text, int[] stops, List<LiteralTextPiece> pieces,
@@ -95,16 +95,23 @@ public sealed partial class DocumentView
     {
         if (!HeaderFooterTextServicesAvailable() || paragraph.PlainText.Length == 0
             || block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Table table
-            || table.FloatingPosition is not null || table.BlockContentControl is not null
+            || table.FloatingPosition is not null || table.BlockContentControl is not null || table.BlockCustomXml is not null
             || table.Rows.Any(row => row.IsRepeatingHeader || row.RowContentControl is not null || row.RowRevision != RevisionKind.None)
-            || table.Formatting.RepeatHeaderRow || cell.CellContentControl is not null || paragraph.BlockContentControl is not null
-            || cell.NestedTables.Count != 0 || _wrapExclusions.Count != 0 || paragraph.DropCap is not null)
+            || table.Formatting.RepeatHeaderRow || cell.CellContentControl is not null
+            || cell.TextDirection != CellTextDirection.Horizontal || cell.FitText || !cell.WrapText
+            || cell.NestedTables.Count != 0 || _wrapExclusions.Count != 0 || paragraph.DropCap is not null
+            || paragraph.BlockContentControl is not null || paragraph.BlockCustomXml is not null
+            || paragraph.Frame is not null || paragraph.LegacyTextBoxFrame is not null || paragraph.FrameHorizontalAlignment is not null
+            || paragraph.MarkFormatting is not null || paragraph.MarkRevision != RevisionKind.None || paragraph.ParagraphFormatRevision is not null
+            || paragraph.PreservedNumbering is not null || paragraph.SpanningFieldStart is not null
+            || paragraph.SpanningFieldOwner is not null || paragraph.EndsSpanningField)
             return false;
         var text = paragraph.PlainText;
         var stops = StringInfo.ParseCombiningCharacters(text);
         // ASCII, NFC and NFD use the same intact formatter and resolved Word-feature policy.
         var pf = ResolveParagraphFmt(paragraph);
         if (pf.Rtl || ContainsUnsupportedBodyDirection(text) || pf.Alignment != FreeW.Core.Model.TextAlignment.Left
+            || pf.IndentLeftPt != 0 || pf.IndentRightPt != 0 || pf.FirstLineIndentPt != 0 || pf.ListKind != ListKind.None
             || _doc.Page.AutoHyphenation && !pf.SuppressAutoHyphens || text.Any(character => char.IsControl(character) || IsBodySoftLineBreak(character))) return false;
         var offset = 0;
         RunFormatting? previous = null;
@@ -113,7 +120,7 @@ public sealed partial class DocumentView
             var run = paragraph.Runs[index];
             if (!IsUnicodeLiteralRun(run) || run.Control is not null || run.TableFormula is not null
                 || run.CrossReference is not null || run.Citation is not null || run.Ruby is not null
-                || run.PreservedDrawing is not null || run.SubDocument is not null || run.IsPageBreak || run.IsColumnBreak
+                || run.PreservedDrawing is not null || run.SubDocument is not null || run.EmbeddedObject is not null || run.IsPageBreak || run.IsColumnBreak
                 || run.IsCommentReference || run.CommentId is not null || run.HyperlinkUrl is not null
                 || run.HyperlinkAnchor is not null || run.HyperlinkTooltip is not null || run.Revision != RevisionKind.None || run.FormatRevision is not null
                 || run.NestedRevision is not null || run.MoveRevisionId is not null
@@ -123,7 +130,7 @@ public sealed partial class DocumentView
             if (IsTextHiddenInCurrentView(format) || format.Rtl || format.VerticalAlign != VerticalAlign.Baseline
                 || RunBaselinePositionPlanner.ResolveOffsetDip(format, PxPerPoint) != 0
                 || RunCharacterSpacingPlanner.ResolveAdvanceDip(format, PxPerPoint) != 0
-                || format.CharacterBorder is not null || format.DoubleStrikethrough
+                || format.CharacterBorder is not null || format.Underline || format.Strikethrough || format.DoubleStrikethrough
                 || format.SmallCaps || format.AllCaps || format.SymbolFont is not null
                 || format.CharacterScalePercent is not (0 or 100)
                 || RunDecorationVisualPlanner.Build(format, PxPerPoint).HasBackground)
@@ -154,6 +161,12 @@ public sealed partial class DocumentView
         {
             if (!double.IsFinite(item.Height) || item.Height < 0) return false;
             var source = item.Line.FirstTextSourceIndex;
+            var endOfLine = (int)Math.Min(plan.Text.Length, (long)source + item.Line.Length);
+            // A wrapped line must begin and end at an authored text-element boundary.
+            // Clipping the final EndOfParagraph carrier is safe; clipping a grapheme is not.
+            if (source < 0 || item.Line.Length < 0 || source > plan.Text.Length
+                || Array.BinarySearch(plan.Stops, source) < 0 || Array.BinarySearch(plan.Stops, endOfLine) < 0)
+                return false;
             foreach (var run in item.Line.TextRuns)
             {
                 if (run is ShapedTextRun shaped && shaped.ShapedBuffer.Length > 0)
@@ -170,9 +183,12 @@ public sealed partial class DocumentView
                         var end = index + 1 < clusters.Length ? source + clusters[index + 1] - first : source + run.Length;
                         var from = Array.BinarySearch(plan.Stops, start);
                         var to = Array.BinarySearch(plan.Stops, end);
-                        from = from >= 0 ? from : ~from;
+                        // Count every grapheme intersected by [start, end), including a
+                        // leading partial grapheme. Do not ceil-round its start away.
+                        from = from >= 0 ? from : ~from - 1;
                         to = to >= 0 ? to : ~to;
-                        if (to - from > 1) return false;
+                        if (start < source || end > endOfLine || end <= start
+                            || from < 0 || to >= plan.Stops.Length || to - from != 1) return false;
                     }
                 }
                 source += run.Length;
@@ -219,11 +235,13 @@ public sealed partial class DocumentView
     private CellLiteralVisualLine? CellLiteralLineForCaret()
     {
         if (_hfCaret is not null || _shapeCaret is not null || _cellCaret is not { } caret) return null;
+        ValidateCellLiteralAffinity();
         var owner = new CellLiteralAddress(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx);
         var lines = _cellLiteralLines.Where(item => item.Owner == owner).ToArray();
         if (_cellLiteralAffinity is { } affinity && affinity.Owner == owner && affinity.Offset == caret.Offset)
         {
             var preferred = lines.FirstOrDefault(item => item.Occurrence == affinity.Occurrence
+                && item.Plan.Text == affinity.SourceText
                 && item.Prepared.Line.FirstTextSourceIndex == affinity.Start
                 && Math.Min(item.Plan.Text.Length, affinity.Start + item.Prepared.Line.Length) == affinity.End);
             if (preferred is not null) return preferred;
@@ -260,7 +278,7 @@ public sealed partial class DocumentView
         var owner = item.Owner;
         _cellCaret = (owner.Table, owner.Row, owner.Column, owner.Paragraph, offset);
         _pendingCellLiteralAffinity = new(owner, offset, item.Prepared.Line.FirstTextSourceIndex,
-            Math.Min(item.Plan.Text.Length, item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length), item.Occurrence);
+            Math.Min(item.Plan.Text.Length, item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length), item.Occurrence, item.Plan.Text);
         position = new(owner.Table, FindCellGlyphOffset(owner.Table, owner.Row, owner.Column, owner.Paragraph, offset));
         return true;
     }
@@ -268,7 +286,9 @@ public sealed partial class DocumentView
     {
         if (_cellLiteralAffinity is { } affinity && (_cellCaret is not { } caret
             || affinity.Owner != new CellLiteralAddress(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx)
-            || affinity.Offset != caret.Offset)) _cellLiteralAffinity = null;
+            || affinity.Offset != caret.Offset
+            || GetCellParagraph(caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx)?.PlainText != affinity.SourceText))
+            _cellLiteralAffinity = null;
     }
     private CellLiteralAffinity? CaptureCellLiteralAffinity()
     {
@@ -283,7 +303,7 @@ public sealed partial class DocumentView
         var start = item.Prepared.Line.FirstTextSourceIndex;
         var end = Math.Min(item.Plan.Text.Length, start + item.Prepared.Line.Length);
         edge = toStart ? start : end;
-        affinity = new(item.Owner, edge, start, end, item.Occurrence);
+        affinity = new(item.Owner, edge, start, end, item.Occurrence, item.Plan.Text);
         return true;
     }
     private bool TryGetCellLiteralVerticalPoint(int direction, Rect caret, out Point point)
@@ -350,15 +370,6 @@ public sealed partial class DocumentView
                     var size = shaped.GlyphRun.FontRenderingEmSize / PxPerPoint;
                     pages[page].Add(new PdfText(x, y, size,
                         face, ParseColor(format.ColorHex), shaped.Text.ToString(), family) { Shaping = shaping });
-                    var top = pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint;
-                    var width = shaped.Size.Width / PxPerPoint;
-                    // Preserve the existing body/scalar PDF decoration policy; glyph transport is separate.
-                    if (format.Underline)
-                        pages[page].Add(new PdfLine(x, top - item.Prepared.Height * 0.82 / PxPerPoint,
-                            x + width, top - item.Prepared.Height * 0.82 / PxPerPoint, ParseColor(format.ColorHex), Math.Max(0.5, size / 14)));
-                    if (format.Strikethrough)
-                        pages[page].Add(new PdfLine(x, top - item.Prepared.Height * 0.5 / PxPerPoint,
-                            x + width, top - item.Prepared.Height * 0.5 / PxPerPoint, ParseColor(format.ColorHex), Math.Max(0.5, size / 14)));
                     distance += shaped.Size.Width;
                 }
                 source += run.Length;

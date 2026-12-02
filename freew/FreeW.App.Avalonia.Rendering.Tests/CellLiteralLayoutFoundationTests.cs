@@ -148,12 +148,68 @@ public sealed class CellLiteralLayoutFoundationTests
         paragraph.PlainText.Should().Be("e\u0301");
     }, CancellationToken.None);
 
-    private static Paint.PaintSnapshot ShapeReference(Paint.PaintSnapshot painted, string text, bool kerning, bool contextualAlternates = false)
+    [Theory]
+    [InlineData("vertical")]
+    [InlineData("left-indent")]
+    [InlineData("right-indent")]
+    [InlineData("first-indent")]
+    [InlineData("fit-text")]
+    [InlineData("no-wrap")]
+    [InlineData("underline")]
+    [InlineData("strike")]
+    public Task UnsupportedCellFormattingKeepsWholeParagraphOnLegacyPath(string unsupported) => Session.Dispatch(() =>
+    {
+        var (document, paragraph) = Paint.Document("e\u0301", wordDefaultOff: true);
+        var cell = ((Table)document.Blocks[0]).Rows[0].Cells[0];
+        switch (unsupported)
+        {
+            case "vertical": cell.TextDirection = CellTextDirection.Rotate90; break;
+            case "left-indent": paragraph.Formatting = paragraph.Formatting with { IndentLeftPt = 6 }; break;
+            case "right-indent": paragraph.Formatting = paragraph.Formatting with { IndentRightPt = 6 }; break;
+            case "first-indent": paragraph.Formatting = paragraph.Formatting with { FirstLineIndentPt = 6 }; break;
+            case "fit-text": cell.FitText = true; break;
+            case "no-wrap": cell.WrapText = false; break;
+            case "underline": paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Underline = true }; break;
+            case "strike": paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Strikethrough = true }; break;
+            default: throw new ArgumentOutOfRangeException(nameof(unsupported));
+        }
+        var beforeParagraph = paragraph.Formatting;
+        var beforeRun = paragraph.Runs[0].Formatting;
+        using var view = Paint.Layout(document);
+        var observed = Paint.Capture(context => view.Render(context));
+        observed.Runs.Select(run => run.Text).Should().Equal("e", "\u0301",
+            "unsupported geometry or decoration must decline the entire new formatter path");
+        paragraph.PlainText.Should().Be("e\u0301");
+        paragraph.Formatting.Should().Be(beforeParagraph);
+        paragraph.Runs[0].Formatting.Should().Be(beforeRun);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task MultiGraphemeLigatureKeepsWholeParagraphOnLegacyPath() => Session.Dispatch(() =>
+    {
+        const string text = "ffi";
+        var (document, paragraph) = Paint.Document(text, wordDefaultOff: true);
+        paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Ligatures = LigatureMode.Standard };
+        using var view = Paint.Layout(document);
+        var observed = Paint.Capture(context => view.Render(context));
+        var reference = ShapeReference(observed, text, kerning: false, ligatures: true);
+        var referenceGlyphs = reference.Runs.SelectMany(run => run.Glyphs).ToArray();
+        referenceGlyphs.Should().NotBeEmpty().And.OnlyContain(glyph => glyph.GlyphIndex != 0);
+        referenceGlyphs.Length.Should().BeLessThan(text.Length,
+            "the exact source-font reference must first prove a real multi-grapheme ligature");
+        referenceGlyphs.Select(glyph => glyph.GlyphCluster).Distinct().Count().Should().BeLessThan(text.Length);
+        observed.Runs.Select(run => run.Text).Should().Equal("f", "f", "i",
+            "the retained-line owner has no interior caret contract for a multi-grapheme cluster");
+        paragraph.Runs[0].Formatting.Ligatures.Should().Be(LigatureMode.Standard);
+        paragraph.PlainText.Should().Be(text);
+    }, CancellationToken.None);
+
+    private static Paint.PaintSnapshot ShapeReference(Paint.PaintSnapshot painted, string text, bool kerning, bool contextualAlternates = false, bool ligatures = false)
     {
         var first = painted.Runs.First();
         FontFeature[] features =
         [
-            Feature("kern", kerning ? 1 : 0), Feature("liga", 0), Feature("clig", 0),
+            Feature("kern", kerning ? 1 : 0), Feature("liga", ligatures ? 1 : 0), Feature("clig", 0),
             Feature("hlig", 0), Feature("dlig", 0), Feature("calt", contextualAlternates ? 1 : 0),
         ];
         using var shaped = TextShaper.Current.ShapeText(text.AsMemory(), new TextShaperOptions(
