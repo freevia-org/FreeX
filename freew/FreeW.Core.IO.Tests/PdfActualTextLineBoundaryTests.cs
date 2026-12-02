@@ -39,6 +39,47 @@ public sealed class PdfActualTextLineBoundaryTests
     }
 
     [Theory]
+    [InlineData("alpha\u00a0", "beta", "alpha\u00a0beta")]
+    [InlineData("alpha", "\u00a0beta", "alpha\u00a0beta")]
+    [InlineData("alpha\u2003", "beta", "alpha\u2003beta")]
+    [InlineData("alpha", "\u2003beta", "alpha\u2003beta")]
+    [InlineData("alpha\u00a0", "\u2003beta", "alpha\u00a0\u2003beta")]
+    public void Load_UnicodeAuthoredBoundaryWhitespaceKeepsExactCodepoints(
+        string firstText, string secondText, string expected) =>
+        Load_SiblingActualTextLinesPreserveAuthoredBoundarySpacesWithoutAnotherSeparator(
+            firstText, secondText, expected);
+
+    [Fact]
+    public void Load_UnmarkedLeadingWhitespaceKeepsInferredSeparatorAfterAnEarlierReplacement() =>
+        AssertMixedLines(ActualText("alpha", "(A) Tj\n"), "( B) Tj\n", "alpha  B");
+
+    [Fact]
+    public void Load_UnmarkedLeadingWhitespaceIsNotAuthoredBecauseALaterGlyphIsMarked() =>
+        AssertMixedLines("(A) Tj\n", "( ) Tj\n" + ActualText("beta", "(B) Tj\n"), "A  beta");
+
+    [Fact]
+    public void Load_UnmarkedTrailingWhitespaceAfterReplacementKeepsExistingTrimming() =>
+        AssertMixedLines(ActualText("alpha", "(A) Tj\n") + "( ) Tj\n",
+            ActualText("beta", "(B) Tj\n"), "alpha beta");
+
+    [Fact]
+    public void Load_TrimmingUnmarkedWhitespaceExposesTheAuthoredTrailingBoundary() =>
+        AssertMixedLines(ActualText("alpha ", "(A) Tj\n") + "( ) Tj\n",
+            ActualText("beta", "(B) Tj\n"), "alpha beta");
+
+    private static void AssertMixedLines(string firstOperations, string secondOperations, string expected)
+    {
+        var bytes = BuildPdf("BT /F1 12 Tf\n1 0 0 1 72 720 Tm\n" + firstOperations
+            + "1 0 0 1 72 708 Tm\n" + secondOperations + "ET\n");
+        using (var pdf = PdfDocument.Open(bytes))
+            AssertTwoPhysicalLines(pdf.GetPage(1));
+
+        using var stream = new MemoryStream(bytes);
+        var document = new PdfFileAdapter().Load(stream);
+        Assert.Equal(expected, Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+    }
+
+    [Theory]
     [InlineData("A")]
     [InlineData("A ")]
     public void Load_UnmarkedLinesKeepExistingTrimmingAndInferredSeparator(string firstText)
