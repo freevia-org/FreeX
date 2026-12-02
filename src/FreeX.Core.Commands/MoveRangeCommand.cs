@@ -564,6 +564,10 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         // Conservative: a non-empty rewrite map means a rule formula or threshold was rewritten.
         if (_cfFormulaSnapshot is { Count: > 0 } || _cfThresholdSnapshot is { Count: > 0 } || _dvFormulaSnapshot is { Count: > 0 })
             return false;
+        // Conservative: a non-empty map means a defined name's formula (NamedFormulas /
+        // ScopedNamedFormulas) was rewritten to follow the moved cells.
+        if (_namedFormulaSnapshot is { Count: > 0 } || _scopedNamedFormulaSnapshot is { Count: > 0 })
+            return false;
         // Conservative: a non-empty relocation list means a spill payload moved.
         if (_spillRelocations is { Count: > 0 })
             return false;
