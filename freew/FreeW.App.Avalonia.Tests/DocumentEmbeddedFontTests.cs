@@ -186,10 +186,10 @@ public sealed class DocumentEmbeddedFontTests
             {
                 text = run.Text.ToString(), family = run.ShapedBuffer.GlyphTypeface.FamilyName,
                 streamSHA256 = FontHash(run.ShapedBuffer.GlyphTypeface),
-                glyphs = run.ShapedBuffer.GlyphInfos.Select(info => new { info.GlyphIndex, info.GlyphAdvance }).ToArray(),
+                glyphs = run.ShapedBuffer.Select(info => new { info.GlyphIndex, info.GlyphAdvance }).ToArray(),
             }).ToArray(),
             hanFallbackAvailable = runs.Where(run => run.Text.ToString().Contains('漢'))
-                .SelectMany(run => run.ShapedBuffer.GlyphInfos).All(info => info.GlyphIndex != 0),
+                .SelectMany(run => run.ShapedBuffer).All(info => info.GlyphIndex != 0),
         })));
 
         // This Latin binding is mandatory even on lean Linux without a Han-capable fallback font.
