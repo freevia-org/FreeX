@@ -287,8 +287,12 @@ public sealed class NativeRichTextHeaderFooterImportTests
             var parent = root.Descendants(W + (runProperty ? "rPr" : "pPr")).First();
             var reset = new XElement(W + property, new XAttribute(W + "val", "0"));
             if (runProperty) parent.Element(W + "rFonts")!.AddAfterSelf(reset);
+            else if (property == "contextualSpacing") parent.Add(reset);
             else parent.AddFirst(reset);
         });
+        using (var package = WordprocessingDocument.Open(input, false))
+            new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(package).Should().BeEmpty();
+        input.Position = 0;
         AssertNative(DocxFileAdapter.Docx().Load(input), 0);
     }
 

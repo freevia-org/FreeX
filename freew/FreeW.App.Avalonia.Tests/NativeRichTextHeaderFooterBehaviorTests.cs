@@ -102,6 +102,11 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
             view.Undo(); cellParagraph.PlainText.Should().Be(original);
             story.Paragraphs[1].Should().BeSameAs(cellParagraph);
             view.Redo(); cellParagraph.PlainText.Should().Be(changed);
+            Painted(view).Select(run => run.Text).Should().Contain(changed);
+            view.BuildPdfContent().Pages.SelectMany(page => FlattenPdf(page.Ops)).OfType<PdfText>()
+                .Should().Contain(text => text.Text == changed);
+            using (var pdf = new MemoryStream())
+                FreeWAvaloniaPdfExport.Save(view, pdf).Backend.Should().Be(PdfExportBackend.Skia);
             story.EnsureValidStructure();
 
             using var saved = new MemoryStream();
