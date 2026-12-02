@@ -662,7 +662,8 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private sealed record BodyPdfSpan(int Start, string Text, double X, double Width, string? FontFamily);
+    private sealed record BodyPdfSpan(int Start, string Text, double X, double Width, string? FontFamily,
+        double BaselineFromLineTopDip);
     private IEnumerable<BodyPdfSpan> BodyPdfSpans(BodyTextLine item)
     {
         if (item.Pieces.Any(piece => piece.End > piece.Start && RunCharacterSpacingPlanner.ResolveAdvanceDip(piece.Formatting, PxPerPoint) != 0))
@@ -690,7 +691,7 @@ public sealed partial class DocumentView
                     }
                     source += run.Length;
                 }
-                yield return new(start, text, x, width, family);
+                yield return new(start, text, x, width, family, item.Line.Baseline);
             }
             yield break;
         }
@@ -701,7 +702,7 @@ public sealed partial class DocumentView
             if (run is ShapedTextRun shaped)
             {
                 var formatting = item.Pieces.FirstOrDefault(piece => position >= piece.Start && position < piece.End)?.Formatting ?? item.Pieces[^1].Formatting;
-                yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width, formatting.FontFamily);
+                yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width, formatting.FontFamily, item.Line.Baseline);
                 distance += shaped.Size.Width;
             }
             position += run.Length;
@@ -738,8 +739,11 @@ public sealed partial class DocumentView
                 if (decoration.BackgroundColorHex is { } background)
                     pages[page].Add(new PdfFillRect(xPt, yPt - item.Line.Height / PxPerPoint,
                         widthPt, item.Line.Height / PxPerPoint, ParseColor(background)));
+                // BodyTextProperties uses BaselineAlignment.Baseline: TextLine.Draw aligns
+                // every accepted run at the line's measured baseline, including mixed sizes
+                // and fallback faces. Keep the existing line-top origin for bounds/decorations.
                 pages[page].Add(new PdfText(xPt,
-                    pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint - size,
+                    yPt - span.BaselineFromLineTopDip / PxPerPoint,
                     size, face, ParseColor(formatting.ColorHex), text, span.FontFamily));
                 if (formatting.Underline)
                     pages[page].Add(new PdfLine(xPt, yPt - item.AdvanceHeight * 0.82 / PxPerPoint,
