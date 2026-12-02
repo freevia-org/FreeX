@@ -1,0 +1,282 @@
+using System.IO;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+using FluentAssertions.Execution;
+using Free.Shared.Pdf.Skia;
+using FreeW.App.Avalonia.Editing;
+using FreeW.App.Avalonia.Pdf;
+using FreeW.Core.Model;
+using SkiaSharp;
+using UglyToad.PdfPig;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Graphics.Colors;
+using UglyToad.PdfPig.Graphics.Core;
+using Xunit.Abstractions;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
+
+namespace FreeW.App.Avalonia.Rendering.Tests;
+
+public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
+{
+    private const double DipPerPoint = 4d / 3;
+    private const string SourceText = "a\u0301gyp";
+    private static readonly Color Ink = Color.Parse("#B0289A");
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+
+    // These are the model's single-underline/single-strike booleans. Double, wavy, dotted,
+    // words-only and independently colored Word underlines have no typed representation here.
+    [Theory]
+    [InlineData(true, false, 1d)]
+    [InlineData(true, false, 2d)]
+    [InlineData(false, true, 1d)]
+    [InlineData(false, true, 2d)]
+    [InlineData(false, false, 1d)]
+    public Task PublicSaveKeepsThePaintedShapedDecorationSegments(bool underline, bool strike, double spacing) =>
+        Session.Dispatch(() =>
+        {
+            var source = DocumentEmbeddedFontTests.Document();
+            source.Blocks.Clear();
+            source.Page.MarginTopPt = 36;
+            var paragraph = new Paragraph
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    SpaceBeforePt = 0, SpaceBeforeIsSet = true,
+                    SpaceAfterPt = 0, SpaceAfterIsSet = true,
+                    LineRule = LineSpacingRule.Multiple, LineSpacing = spacing, LineSpacingIsSet = true,
+                },
+            };
+            paragraph.Runs.Add(new Run(SourceText, DocumentEmbeddedFontTests.Formatting() with
+            {
+                Underline = underline, Strikethrough = strike, ColorHex = "#B0289A", NoProof = true,
+            }));
+            source.Blocks.Add(paragraph);
+            var document = DocumentEmbeddedFontTests.Reopen(source);
+            var accepted = document.Blocks.OfType<Paragraph>().Should().ContainSingle().Which;
+            var sourceRun = accepted.Runs.Should().ContainSingle().Which;
+            var sourceFormatting = sourceRun.Formatting;
+            var sourceParagraphFormatting = accepted.Formatting;
+            var sourceFont = DocumentEmbeddedFontTests.FontBytes(document, false).ToArray();
+            sourceFormatting.Underline.Should().Be(underline);
+            sourceFormatting.Strikethrough.Should().Be(strike);
+            sourceParagraphFormatting.LineRule.Should().Be(LineSpacingRule.Multiple);
+            sourceParagraphFormatting.LineSpacing.Should().Be(spacing);
+            sourceParagraphFormatting.LineSpacingIsSet.Should().BeTrue();
+
+            using var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+            view.LoadDocument(document);
+            view.Measure(new Size(816, 1200));
+            view.Arrange(new Rect(0, 0, 816, 1200));
+            var before = Record(view);
+            var paper = before.Paper.Should().ContainSingle(rectangle =>
+                Math.Abs(rectangle.Width - document.Page.WidthPt * DipPerPoint) < 0.001
+                && Math.Abs(rectangle.Height - document.Page.HeightPt * DipPerPoint) < 0.001).Which;
+            // One complete combining-bearing run proves this is the shaped painter, rather
+            // than a scalar fixture that happens to concatenate to the same Unicode string.
+            var painted = before.Text.Should().ContainSingle(run => run.Text == SourceText).Which;
+            painted.FontHash.Should().Be(DocumentEmbeddedFontTests.Hash(sourceFont));
+            painted.Glyphs.Should().NotBeEmpty().And.OnlyContain(glyph => glyph.GlyphIndex != 0);
+            painted.Glyphs.Select(glyph => glyph.GlyphCluster).Should().NotContain(1,
+                "the acute belongs to the first combining cluster, not a separate source character");
+
+            using var saved = new MemoryStream();
+            FreeWAvaloniaPdfExport.Save(view, saved).Backend.Should().Be(PdfExportBackend.Skia);
+            using var pdf = PdfDocument.Open(saved.ToArray());
+            pdf.NumberOfPages.Should().Be(1);
+            var page = pdf.GetPage(1);
+            ((double)page.Width).Should().BeApproximately(document.Page.WidthPt, 0.001);
+            ((double)page.Height).Should().BeApproximately(document.Page.HeightPt, 0.001);
+            SelectableText(page).Should().Be(SourceText);
+            AssertSavedGlyphs(pdf, page, painted, sourceFont, paper.Position, document.Page.HeightPt);
+
+            var firstGlyph = painted.Glyphs[0];
+            var firstOffset = new Point(firstGlyph.GlyphOffset.X, firstGlyph.GlyphOffset.Y).Transform(painted.Transform)
+                - new Point().Transform(painted.Transform);
+            var savedBaseline = new Point(page.Letters[0].StartBaseLine.X - firstOffset.X / DipPerPoint,
+                page.Letters[0].StartBaseLine.Y + firstOffset.Y / DipPerPoint);
+            var liveBaseline = painted.Baseline.Transform(painted.Transform);
+            var expected = before.Strokes.Select(line => new Stroke(
+                (line.Left - liveBaseline.X) / DipPerPoint, (line.Right - liveBaseline.X) / DipPerPoint,
+                (line.Y - liveBaseline.Y) / DipPerPoint, line.Thickness / DipPerPoint, line.Cap)).OrderBy(line => line.Left).ToArray();
+            var actual = SavedStrokes(page).Select(line => line with
+            {
+                Left = line.Left - savedBaseline.X, Right = line.Right - savedBaseline.X,
+                Y = savedBaseline.Y - line.Y,
+            }).OrderBy(line => line.Left).ToArray();
+            output.WriteLine($"underline={underline}; strike={strike}; spacing={spacing}; " +
+                $"actual-family={painted.Family}; font-sha256={painted.FontHash}; glyphs={string.Join(',', painted.Glyphs.Select(glyph => glyph.GlyphIndex))}");
+            output.WriteLine($"painted segments: {string.Join("; ", expected.Select(line => line.ToString()))}");
+            output.WriteLine($"saved segments: {string.Join("; ", actual.Select(line => line.ToString()))}");
+
+            // Freeze the source/glyph controls before checking the intended decoration policy.
+            // The retained DrawingGroup can borrow layout glyphs, so Record copies its values.
+            var after = Record(view);
+            after.Strokes.Should().Equal(before.Strokes);
+            var afterText = after.Text.Should().ContainSingle(run => run.Text == SourceText).Which;
+            afterText.FontHash.Should().Be(painted.FontHash);
+            afterText.Glyphs.Should().Equal(painted.Glyphs);
+            afterText.Baseline.Should().Be(painted.Baseline);
+            afterText.Transform.Should().Be(painted.Transform);
+            afterText.EmSize.Should().Be(painted.EmSize);
+            accepted.Runs.Should().ContainSingle().Which.Should().BeSameAs(sourceRun);
+            sourceRun.Formatting.Should().BeSameAs(sourceFormatting);
+            accepted.Formatting.Should().BeSameAs(sourceParagraphFormatting);
+            accepted.PlainText.Should().Be(SourceText);
+            DocumentEmbeddedFontTests.FontBytes(document, false).Should().Equal(sourceFont);
+
+            if (!underline && !strike)
+            {
+                expected.Should().BeEmpty();
+                actual.Should().BeEmpty();
+                return;
+            }
+            expected.Should().NotBeEmpty("an authored decoration must actually be painted in this fixture");
+            using var assertions = new AssertionScope();
+            actual.Should().HaveCount(expected.Length,
+                "saved decoration segments must keep the actual painter's ink gaps, not join them into one line");
+            foreach (var (paintedLine, savedLine) in expected.Zip(actual))
+            {
+                savedLine.Left.Should().BeApproximately(paintedLine.Left, 0.02);
+                savedLine.Right.Should().BeApproximately(paintedLine.Right, 0.02);
+                savedLine.Y.Should().BeApproximately(paintedLine.Y, 0.02,
+                    "the decoration's distance from its own actual glyph baseline is independent of paragraph line advance");
+                savedLine.Thickness.Should().BeApproximately(paintedLine.Thickness, 0.02);
+                savedLine.Cap.Should().Be(paintedLine.Cap);
+            }
+        }, CancellationToken.None);
+
+    private static void AssertSavedGlyphs(PdfDocument pdf, Page page, PaintedText painted, byte[] sourceFont,
+        Point pageOrigin, double pageHeight)
+    {
+        var saved = GeneratedPdfGlyphUse.Read(pdf, 1)
+            .SelectMany(run => run.EmbeddedProgramGids.Select(gid => (run.Font, Gid: gid))).ToArray();
+        saved.Should().HaveCount(painted.Glyphs.Length);
+        page.Letters.Should().HaveCount(painted.Glyphs.Length);
+        using var sourceData = SKData.CreateCopy(sourceFont);
+        using var sourceFace = SKTypeface.FromData(sourceData);
+        using var sourceTypeface = new SKFont(sourceFace, (float)painted.EmSize);
+        var advance = 0d;
+        for (var index = 0; index < painted.Glyphs.Length; index++)
+        {
+            var glyph = painted.Glyphs[index];
+            var point = (painted.Baseline + new Vector(advance + glyph.GlyphOffset.X, glyph.GlyphOffset.Y)).Transform(painted.Transform);
+            page.Letters[index].StartBaseLine.X.Should().BeApproximately((point.X - pageOrigin.X) / DipPerPoint, 0.02);
+            page.Letters[index].StartBaseLine.Y.Should().BeApproximately(pageHeight - (point.Y - pageOrigin.Y) / DipPerPoint, 0.02);
+            saved[index].Font.EmbeddedTrueTypeProgram.Should().NotBeNull();
+            using var subsetData = SKData.CreateCopy(saved[index].Font.EmbeddedTrueTypeProgram!);
+            using var subsetFace = SKTypeface.FromData(subsetData);
+            using var subsetFont = new SKFont(subsetFace, (float)painted.EmSize);
+            using var sourceOutline = sourceTypeface.GetGlyphPath(glyph.GlyphIndex);
+            using var savedOutline = subsetFont.GetGlyphPath(saved[index].Gid);
+            sourceOutline.Should().NotBeNull();
+            savedOutline.Should().NotBeNull();
+            savedOutline!.ToSvgPathData().Should().Be(sourceOutline!.ToSvgPathData(),
+                "the saved subset must paint the actual source glyph, not merely report the same font name");
+            advance += glyph.GlyphAdvance;
+        }
+    }
+
+    private sealed record Stroke(double Left, double Right, double Y, double Thickness, string Cap);
+    private sealed record PaintedText(string Text, string Family, string FontHash, GlyphInfo[] Glyphs,
+        double EmSize, Point Baseline, Matrix Transform);
+    private sealed record Recording(Stroke[] Strokes, PaintedText[] Text, Rect[] Paper);
+
+    private static Recording Record(DocumentView view)
+    {
+        var group = new DrawingGroup();
+        using (var context = group.Open()) view.Render(context);
+        var strokes = new List<Stroke>(); var text = new List<PaintedText>(); var paper = new List<Rect>();
+        Visit(group, Matrix.Identity);
+        return new(strokes.ToArray(), text.ToArray(), paper.ToArray());
+
+        void Visit(DrawingGroup drawing, Matrix parent)
+        {
+            var transform = (drawing.Transform?.Value ?? Matrix.Identity) * parent;
+            foreach (var child in drawing.Children)
+            {
+                if (child is DrawingGroup nested) Visit(nested, transform);
+                else if (child is GlyphRunDrawing { GlyphRun: { } glyph } && glyph.Characters.Span.ToString() == SourceText)
+                    text.Add(new(glyph.Characters.Span.ToString(), glyph.GlyphTypeface.FamilyName,
+                        DocumentEmbeddedFontTests.FontHash(glyph.GlyphTypeface), glyph.GlyphInfos.ToArray(),
+                        glyph.FontRenderingEmSize, glyph.BaselineOrigin, transform));
+                else if (child is GeometryDrawing { Geometry: { } geometry } shape)
+                {
+                    if (shape.Brush is ISolidColorBrush brush && brush.Color == Colors.White)
+                        paper.Add(geometry.Bounds.TransformToAABB(transform));
+                    var pen = shape.Pen;
+                    if (shape.Brush is not null || pen is null || pen.Brush is not ISolidColorBrush ink || ink.Color != Ink) continue;
+                    // DrawLineCore records PlatformGeometry, not necessarily public LineGeometry.
+                    // A horizontal path's geometric bounds are its centerline, excluding the pen.
+                    geometry.Bounds.Height.Should().BeApproximately(0, 0.001);
+                    geometry.Bounds.Width.Should().BeGreaterThan(0);
+                    transform.M11.Should().Be(1); transform.M22.Should().Be(1);
+                    transform.M12.Should().Be(0); transform.M21.Should().Be(0);
+                    (pen.DashStyle?.Dashes?.Count ?? 0).Should().Be(0);
+                    var left = geometry.Bounds.TopLeft.Transform(transform);
+                    var right = geometry.Bounds.TopRight.Transform(transform);
+                    strokes.Add(new(left.X, right.X, left.Y, pen.Thickness, pen.LineCap switch
+                    {
+                        PenLineCap.Flat => "butt", PenLineCap.Round => "round", PenLineCap.Square => "square",
+                        _ => throw new InvalidOperationException("Unknown painted line cap."),
+                    }));
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<Stroke> SavedStrokes(Page page)
+    {
+        // Pinned PdfPig1.7.0-custom-5: PdfPath is List<PdfSubpath>; LineWidth is decimal,
+        // and Line.From/To are the public parsed path centerlines in PDF page coordinates.
+        foreach (var path in page.ExperimentalAccess.Paths.Where(path => path.IsStroked && IsInk(path.StrokeColor)))
+        {
+            path.IsFilled.Should().BeFalse();
+            (path.LineDashPattern?.Array.Count ?? 0).Should().Be(0);
+            foreach (var subpath in path)
+                foreach (var command in subpath.Commands)
+                {
+                    if (command is PdfSubpath.Move) continue;
+                    command.Should().BeOfType<PdfSubpath.Line>("these saved single decorations must remain horizontal strokes");
+                    var line = (PdfSubpath.Line)command;
+                    line.From.Y.Should().BeApproximately(line.To.Y, 0.001);
+                    yield return new(Math.Min(line.From.X, line.To.X), Math.Max(line.From.X, line.To.X),
+                        line.From.Y, (double)path.LineWidth, path.LineCapStyle switch
+                        {
+                            LineCapStyle.Butt => "butt", LineCapStyle.Round => "round", LineCapStyle.ProjectingSquare => "square",
+                            _ => throw new InvalidOperationException("Unknown saved line cap."),
+                        });
+                }
+        }
+    }
+
+    private static bool IsInk(IColor? color)
+    {
+        if (color is null) return false;
+        var (red, green, blue) = color.ToRGBValues();
+        return Math.Abs(red - Ink.R / 255d) < 0.002 && Math.Abs(green - Ink.G / 255d) < 0.002
+            && Math.Abs(blue - Ink.B / 255d) < 0.002;
+    }
+
+    private static string SelectableText(Page page)
+    {
+        var replacements = new Dictionary<Letter, string>(ReferenceEqualityComparer.Instance);
+        foreach (var marked in OutermostReplacements(page.GetMarkedContents()))
+        {
+            var letters = marked.Letters.ToArray(); letters.Should().NotBeEmpty();
+            for (var index = 0; index < letters.Length; index++)
+                replacements[letters[index]] = index == 0 ? marked.ActualText! : "";
+        }
+        return string.Concat(page.Letters.Select(letter => replacements.GetValueOrDefault(letter, letter.Value)));
+    }
+
+    private static IEnumerable<MarkedContentElement> OutermostReplacements(IEnumerable<MarkedContentElement> elements)
+    {
+        foreach (var element in elements)
+            if (element.ActualText is not null) yield return element;
+            else foreach (var child in OutermostReplacements(element.Children)) yield return child;
+    }
+}
