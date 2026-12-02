@@ -180,8 +180,7 @@ public sealed class FontFormattingTargetRoutingTests
     [Fact]
     public Task LockedRecognizedHeaderOwnerCannotFormatTheOuterBody() => Run(() =>
     {
-        using var fixture = Create("hf-nested", selection: true); var view = fixture.View;
-        fixture.Current().BlockContentControl = new(BlockContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+        using var fixture = Create("hf-nested", selection: true, lockedHeader: true); var view = fixture.View;
         var called = false;
         view.TryExecuteFontFormatting(view.CaptureFontFormattingTarget(), "Font", () => { called = true; EnableAlternates(view); }).Should().BeFalse();
         called.Should().BeFalse(); EnableAlternates(view);
@@ -288,12 +287,14 @@ public sealed class FontFormattingTargetRoutingTests
         public void Dispose() => view.Dispose();
     }
 
-    private static Fixture Create(string surface, bool selection)
+    private static Fixture Create(string surface, bool selection, bool lockedHeader = false)
     {
         var doc = BaseDocument(); var outer = Text("outer sentinel"); doc.Blocks.Add(outer);
         var paragraph = new Paragraph(); paragraph.Runs.Add(new Run("left ", Initial));
         paragraph.Runs.Add(new Run("target", Initial) { HyperlinkUrl = "https://example.invalid/target", HyperlinkTooltip = "kept", StyleId = "UnresolvedRunStyle" });
         paragraph.Runs.Add(new Run(" right", Initial));
+        if (lockedHeader)
+            paragraph.BlockContentControl = new(BlockContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
         HeaderFooter? story = null; Shape? shape = null; var flat = 0; var offset = 1;
         if (surface == "body") { doc.Blocks.Clear(); doc.Blocks.Add(paragraph); outer = paragraph; offset = 0; }
         else if (surface == "cell") doc.Blocks.Add(TableWith(paragraph));
