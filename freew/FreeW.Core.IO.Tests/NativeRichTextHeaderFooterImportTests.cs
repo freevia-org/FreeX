@@ -241,27 +241,55 @@ public sealed class NativeRichTextHeaderFooterImportTests
     [InlineData("vanish", true)]
     [InlineData("webHidden", true)]
     [InlineData("rtl", true)]
+    [InlineData("highlight", true)]
     public void UnrepresentedExplicitOffOverInheritedOnDoesNotEnterNativeEditing(string property, bool runProperty)
     {
         using var first = ChangedPackage("word/header1.xml", root =>
         {
             var parent = root.Descendants(W + (runProperty ? "rPr" : "pPr")).First();
-            parent.AddFirst(new XElement(W + property, new XAttribute(W + "val", "0")));
+            var reset = new XElement(W + property, new XAttribute(W + "val", property == "highlight" ? "none" : "0"));
+            if (runProperty)
+            {
+                if (property is "rtl" or "highlight") parent.Add(reset);
+                else parent.Element(W + "rFonts")!.AddAfterSelf(reset);
+            }
+            else parent.AddFirst(reset);
         });
         using var input = ChangedPackage(first, "word/styles.xml", root =>
         {
             var normal = root.Elements(W + "style").Single(style => (string?)style.Attribute(W + "styleId") == "Normal");
-            normal.Add(new XElement(W + (runProperty ? "rPr" : "pPr"), new XElement(W + property)));
+            normal.Add(new XElement(W + (runProperty ? "rPr" : "pPr"), new XElement(W + property,
+                property == "highlight" ? new XAttribute(W + "val", "yellow") : null)));
         });
         using (var zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
         {
             using var source = zip.GetEntry("word/header1.xml")!.Open();
-            XDocument.Load(source).Descendants(W + property).Single().Attribute(W + "val")!.Value.Should().Be("0");
+            XDocument.Load(source).Descendants(W + property).Single().Attribute(W + "val")!.Value.Should().Be(property == "highlight" ? "none" : "0");
             using var styles = zip.GetEntry("word/styles.xml")!.Open();
             XDocument.Load(styles).Descendants(W + "style").Single().Descendants(W + property).Should().ContainSingle();
         }
         input.Position = 0;
         DocxFileAdapter.Docx().Load(input).Sections[0].HeadersFooters.Header!.HasOrderedBlocks.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("b", true)]
+    [InlineData("i", true)]
+    [InlineData("strike", true)]
+    [InlineData("caps", true)]
+    [InlineData("smallCaps", true)]
+    [InlineData("widowControl", false)]
+    [InlineData("contextualSpacing", false)]
+    public void RepresentedExplicitOffControlsRemainNativeRatherThanRejectingEveryReset(string property, bool runProperty)
+    {
+        using var input = ChangedPackage("word/header1.xml", root =>
+        {
+            var parent = root.Descendants(W + (runProperty ? "rPr" : "pPr")).First();
+            var reset = new XElement(W + property, new XAttribute(W + "val", "0"));
+            if (runProperty) parent.Element(W + "rFonts")!.AddAfterSelf(reset);
+            else parent.AddFirst(reset);
+        });
+        AssertNative(DocxFileAdapter.Docx().Load(input), 0);
     }
 
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
