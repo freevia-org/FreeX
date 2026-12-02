@@ -708,6 +708,56 @@ public static class FontDialogPlanner
     public static FontDialogSession CreateSession(FontDialogSelectionState selection, CultureInfo culture) =>
         new(selection, culture);
 
+    /// <summary>
+    /// Converts an accepted Font-dialog value into a per-run edit for toggles with an explicit-off
+    /// representation. The command still identifies the field; its accepted value, rather than a
+    /// raw-run inversion, determines the authored state. Other commands retain their existing path.
+    /// </summary>
+    public static Func<RunFormatting, RunFormatting>? BuildDesiredToggleEdit(
+        FontDialogToggleCommand target,
+        RunFormatting accepted)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);
+
+        return target switch
+        {
+            FontDialogToggleCommand.Bold => raw => raw with
+            {
+                Bold = accepted.Bold,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.Bold, accepted.Bold),
+            },
+            FontDialogToggleCommand.Italic => raw => raw with
+            {
+                Italic = accepted.Italic,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.Italic, accepted.Italic),
+            },
+            FontDialogToggleCommand.Underline => raw => raw with
+            {
+                Underline = accepted.Underline,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.Underline, accepted.Underline),
+            },
+            FontDialogToggleCommand.Strikethrough => raw => raw with
+            {
+                Strikethrough = accepted.Strikethrough,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.Strikethrough, accepted.Strikethrough),
+            },
+            FontDialogToggleCommand.SmallCaps => raw => raw with
+            {
+                SmallCaps = accepted.SmallCaps,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.SmallCaps, accepted.SmallCaps),
+            },
+            FontDialogToggleCommand.AllCaps => raw => raw with
+            {
+                AllCaps = accepted.AllCaps,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.AllCaps, accepted.AllCaps),
+            },
+            _ => null,
+        };
+    }
+
+    private static RunToggleOverrides DesiredToggleMask(RunFormatting raw, RunToggleOverrides flag, bool enabled) =>
+        enabled ? raw.ExplicitlyOff & ~flag : raw.ExplicitlyOff | flag;
+
     public static FontDialogSelectionState BuildSelectionState(
         RunFormatting current,
         IEnumerable<RunFormatting> selectedFormatting)
