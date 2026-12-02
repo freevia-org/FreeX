@@ -21,7 +21,7 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class EmbeddedFontSkiaApp : Application
 {
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<EmbeddedFontSkiaApp>()
-        .UseSkia().UseHeadless(new HeadlessPlatformOptions { UseHeadlessDrawing = false });
+        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
 
 public sealed class DocumentEmbeddedFontTests
