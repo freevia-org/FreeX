@@ -32,15 +32,17 @@ public sealed partial class DocumentView
         ActivateHeaderFooterSlot(target, ActiveHeaderFooterSectionSlot.SectionIndex);
     }
 
-    private void ActivateHeaderFooterSlot(HeaderFooterSlotKind slot, int sectionIndex)
+    private bool ActivateHeaderFooterSlot(HeaderFooterSlotKind slot, int sectionIndex)
     {
         sectionIndex = Math.Clamp(sectionIndex, 0, _doc.Sections.Count - 1);
         if (HeaderFooterDialogPlanner.PlanSlotActivation(slot, _doc.Sections[sectionIndex].Page).Kind
             != HeaderFooterSlotActivationKind.Active)
-            return;
+            return false;
 
         var ownerIndex = ResolveHeaderFooterOwnerIndex(sectionIndex, slot);
         var store = _doc.Sections[ownerIndex].HeadersFooters;
+        if (HeaderFooterDialogPlanner.GetSlot(store, slot)?.IsReadOnly == true)
+            return false;
 
         if (PageSettingsSectionResolver.ResolveSectionIndex(_doc, _caret.Block) != sectionIndex)
         {
@@ -58,6 +60,7 @@ public sealed partial class DocumentView
         Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
         InvalidateVisual();
         Focus();
+        return true;
     }
 
     private int ResolveHeaderFooterOwnerIndex(int sectionIndex, HeaderFooterSlotKind slot)
@@ -79,6 +82,22 @@ public sealed partial class DocumentView
         var store = _doc.Sections[owner].HeadersFooters;
         var target = MakeHfTarget(store, caret.Target.Slot, caret.Target.ParaIdx) with { DisplaySectionIndex = display };
         var story = HeaderFooterDialogPlanner.GetSlot(ResolveHfStore(target)!, caret.Target.Slot)!;
+        if (story.IsReadOnly)
+        {
+            // Keep the command target in the read-only story instead of falling through to body
+            // edits, but discard every address/selection from the old editable projection.
+            _hfSelectionAnchor = null;
+            _hfCaret = (target with { SourceAddress = null }, caret.Offset);
+            return;
+        }
+        if (story.Paragraphs.Count == 0)
+        {
+            // Genuine empty stories normally resolve to an editable draft. Never clamp against
+            // an absent paragraph if another unprojected story reaches this notification path.
+            _hfSelectionAnchor = null;
+            _hfCaret = null;
+            return;
+        }
         var paragraph = Math.Clamp(caret.Target.ParaIdx, 0, story.Paragraphs.Count - 1);
         if (caret.Target.SourceAddress is { } address && ReferenceEquals(address.Container.Story, story)
             && story.TryGetFlatIndex(address, out var currentIndex)) paragraph = currentIndex;
@@ -90,7 +109,9 @@ public sealed partial class DocumentView
 
     private SectionHeadersFooters ResolveEmptyHeaderFooterStore(HfTarget target, SectionHeadersFooters actual)
     {
-        if (HeaderFooterDialogPlanner.GetSlot(actual, target.Slot) is { Paragraphs.Count: > 0 })
+        // A source-only story has content but deliberately supplies no editable projection.
+        // It must never acquire the draft paragraph used for a genuinely empty slot.
+        if (HeaderFooterDialogPlanner.GetSlot(actual, target.Slot) is { IsReadOnly: true } or { Paragraphs.Count: > 0 })
             return actual;
         var section = target.UseFinalSectionStore ? _doc.Sections.Count - 1 : target.SectionIndex;
         var key = (section, target.Slot);
@@ -114,8 +135,8 @@ public sealed partial class DocumentView
     private bool IsEmptyHeaderFooterPlaceholder(HfTarget target)
     {
         var section = target.UseFinalSectionStore ? _doc.Sections.Count - 1 : target.SectionIndex;
-        return HeaderFooterDialogPlanner.GetSlot(_doc.Sections[section].HeadersFooters, target.Slot)
-            is not { Paragraphs.Count: > 0 };
+        var story = HeaderFooterDialogPlanner.GetSlot(_doc.Sections[section].HeadersFooters, target.Slot);
+        return story is not { IsReadOnly: true } && story is not { Paragraphs.Count: > 0 };
     }
 
     private void MaterializeEmptyHeaderFooterStory(HfTarget target)
@@ -146,8 +167,11 @@ public sealed partial class DocumentView
     {
         if (IsEditingLocked)
             return;
-        if (_hfCaret is null)
-            ActivateHeaderFooterSlot(HeaderFooterSlotKind.Header, CurrentPageSettingsSectionIndex());
+        if (_hfCaret is null
+            && !ActivateHeaderFooterSlot(HeaderFooterSlotKind.Header, CurrentPageSettingsSectionIndex()))
+            return;
+        if (IsReadOnlyHeaderFooterCaret)
+            return;
         InsertComplexField(instruction);
         Focus();
     }
@@ -162,7 +186,7 @@ public sealed partial class DocumentView
             : footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
         var owner = ResolveHeaderFooterOwnerIndex(current.SectionIndex, slot);
         var previous = HeaderFooterDialogPlanner.GetSlot(_doc.Sections[owner].HeadersFooters, slot);
-        if (HeaderFooterDialogPlanner.HasPageNumber(previous))
+        if (previous?.IsReadOnly == true || HeaderFooterDialogPlanner.HasPageNumber(previous))
             return;
         var next = HeaderFooterDialogPlanner.AddPageNumberToSlot(
             DocumentModelCloner.CloneHeaderFooter(previous, RevisionClonePolicy.Preserve));
@@ -176,6 +200,8 @@ public sealed partial class DocumentView
             || ResolveHfStore(caret.Target) is not { } store
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
             return false;
+        if (story.IsReadOnly || story.Paragraphs.Count == 0)
+            return true;
 
         if (!extend && NormalizedHfSelection() is { } selection
             && intent is DocumentTextNavigationIntent.PreviousCharacter or DocumentTextNavigationIntent.NextCharacter)
