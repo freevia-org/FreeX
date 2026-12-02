@@ -107,7 +107,10 @@ public sealed class RetainedCellDecorationPdfSaveTests
             AssertSource(fixture);
             AssertSavedGlyphs(pdf, page, before, fixture.Document, name);
             var paper = Paper(before, fixture.Document);
-            AssertStrokes(saved, before.Strokes.Select(line => ToPdf(line, paper, fixture.Document.Page.HeightPt)).ToArray(), 0.02);
+            var expected = before.Strokes.Select(line => ToPdf(line, paper, fixture.Document.Page.HeightPt)).ToArray();
+            SaveJson(name + "-ink-unions.json", new
+            { paintedSegments = expected, savedSegments = saved, paintedInk = VisibleInkUnion(expected), savedInk = VisibleInkUnion(saved) });
+            AssertStrokes(saved, expected, 0.02);
         }, CancellationToken.None);
 
     [Fact]
@@ -146,8 +149,10 @@ public sealed class RetainedCellDecorationPdfSaveTests
             Free.Shared.Pdf.PdfLine line when IsInk(line.Color, SecondInk) => "line:" + Key(SecondInk),
             _ => null,
         }).Where(operation => operation is not null).ToArray();
-        // Keep this public paint-order assertion separate from the final PDF program/path audit.
-        SaveJson("mixed-wrapped-order.json", new { painted = before.Order, content = contentOrder });
+        // This is a structural owner-order control, not a claim that different segmentation
+        // alone changes visible ink. Keep its verdict separate from the final PDF ink audit.
+        SaveJson("mixed-wrapped-order.json", new
+        { painted = before.Order, content = contentOrder, qualification = "Structural sequencing only; cardinality/segmentation alone does not establish visible ink loss." });
         using var stream = new MemoryStream();
         FreeWAvaloniaPdfExport.Save(view, stream).Backend.Should().Be(PdfExportBackend.Skia);
         SaveBytes("mixed-wrapped.pdf", stream.ToArray());
@@ -160,7 +165,7 @@ public sealed class RetainedCellDecorationPdfSaveTests
             AssertStrokes(SavedStrokes(page, color).ToArray(),
                 before.Strokes.Where(line => line.Ink == color).Select(line => ToPdf(line, paper, fixture.Document.Page.HeightPt)).ToArray(), 0.02);
         contentOrder.Should().Equal(before.Order,
-            "each wrapped glyph owner must keep its actual decoration strokes before the next owner");
+            "this separate structural control preserves owner sequencing, not a pixel-loss inference from segment counts");
     }, CancellationToken.None);
 
     private sealed record Fixture(TextDocument Document, Paragraph Paragraph, Run[] Runs,
@@ -168,6 +173,7 @@ public sealed class RetainedCellDecorationPdfSaveTests
 
     private static Fixture Create(string text, bool kerning, bool underline, bool strike, double spacing)
     {
+        CheckInkUnionOracle();
         var (source, paragraph) = Paint.Document(text, wordDefaultOff: true);
         paragraph.Formatting = paragraph.Formatting with
         {
@@ -282,9 +288,17 @@ public sealed class RetainedCellDecorationPdfSaveTests
                         papers.Add(geometry.Bounds.TransformToAABB(transform));
                     if (shape.Brush is not null || shape.Pen is not { Brush: ISolidColorBrush penInk } pen || !inks.Contains(penInk.Color)) continue;
                     CheckTransform();
-                    if (Math.Abs(geometry.Bounds.Height) > 0.001 || geometry.Bounds.Width <= 0
-                        || (pen.DashStyle?.Dashes?.Count ?? 0) != 0 || penInk.Opacity != 1 || penInk.Color.A != 255)
+                    var bounds = geometry.Bounds;
+                    if (!double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y)
+                        || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height)
+                        || bounds.Height != 0 || bounds.Width < 0
+                        || !double.IsFinite(pen.Thickness) || pen.Thickness <= 0 || pen.LineCap != PenLineCap.Flat
+                        || (pen.DashStyle?.Dashes?.Count ?? 0) != 0 || pen.DashStyle is { Offset: not 0 }
+                        || penInk.Opacity != 1 || penInk.Color.A != 255
+                        || geometry.Transform is { } geometryTransform && !IsTranslation(geometryTransform.Value))
                         problems.Add("Unexpected painted pen geometry, dash or opacity.");
+                    // A valid exactly zero-width flat stroke paints no ink. Keep the original
+                    // segment in evidence; VisibleInkUnion omits it only after validation.
                     var left = geometry.Bounds.TopLeft.Transform(transform);
                     var right = geometry.Bounds.TopRight.Transform(transform);
                     strokes.Add(new(left.X, right.X, left.Y, pen.Thickness, pen.LineCap switch
@@ -294,7 +308,7 @@ public sealed class RetainedCellDecorationPdfSaveTests
             }
             void CheckTransform()
             {
-                if (transform.M11 != 1 || transform.M22 != 1 || transform.M12 != 0 || transform.M21 != 0)
+                if (!IsTranslation(transform))
                     problems.Add("Fixture ink has a nontranslation transform.");
             }
         }
@@ -316,6 +330,8 @@ public sealed class RetainedCellDecorationPdfSaveTests
 
     private static void AssertStrokes(Stroke[] actual, Stroke[] expected, double tolerance)
     {
+        actual = VisibleInkUnion(actual);
+        expected = VisibleInkUnion(expected);
         actual.Should().HaveCount(expected.Length);
         expected.Should().NotBeEmpty();
         foreach (var (a, e) in actual.Zip(expected))
@@ -324,6 +340,58 @@ public sealed class RetainedCellDecorationPdfSaveTests
             a.Y.Should().BeApproximately(e.Y, tolerance); a.Thickness.Should().BeApproximately(e.Thickness, tolerance);
             a.Cap.Should().Be(e.Cap); a.Ink.Should().Be(e.Ink);
         }
+    }
+
+    private static Stroke[] VisibleInkUnion(IEnumerable<Stroke> segments)
+    {
+        var source = segments.ToArray();
+        foreach (var line in source)
+            if (!double.IsFinite(line.Left) || !double.IsFinite(line.Right) || !double.IsFinite(line.Y)
+                || !double.IsFinite(line.Thickness) || line.Thickness <= 0 || line.Right < line.Left
+                || line.Ink.A != 255 || line.Cap != "butt")
+                throw new InvalidDataException("Visible-ink comparison requires validated opaque horizontal flat strokes.");
+        var result = new List<Stroke>();
+        foreach (var group in source.Where(line => line.Right > line.Left)
+            .GroupBy(line => (line.Ink, line.Y, line.Thickness, line.Cap))
+            .OrderBy(group => Key(group.Key.Ink), StringComparer.Ordinal).ThenBy(group => group.Key.Y)
+            .ThenBy(group => group.Key.Thickness).ThenBy(group => group.Key.Cap, StringComparer.Ordinal))
+        {
+            Stroke? current = null;
+            foreach (var line in group.OrderBy(line => line.Left).ThenBy(line => line.Right))
+            {
+                // Deliberately use zero gap tolerance: even a tiny positive skip-ink gap is
+                // retained. Round-trip precision is allowed only by the final coordinate
+                // comparison, never by bridging separated intervals or nearby parallel lines.
+                if (current is { } previous && line.Left <= previous.Right)
+                    current = previous with { Right = Math.Max(previous.Right, line.Right) };
+                else
+                {
+                    if (current is not null) result.Add(current);
+                    current = line;
+                }
+            }
+            if (current is not null) result.Add(current);
+        }
+        return result.ToArray();
+    }
+
+    private static bool IsTranslation(Matrix transform) => transform.M11 == 1 && transform.M22 == 1
+        && transform.M12 == 0 && transform.M21 == 0 && transform.M13 == 0 && transform.M23 == 0 && transform.M33 == 1
+        && double.IsFinite(transform.M31) && double.IsFinite(transform.M32);
+
+    private static void CheckInkUnionOracle()
+    {
+        var first = new Stroke(0, 1, 0, 1, "butt", Ink);
+        var contiguous = first with { Left = 1, Right = 2 };
+        var noOp = first with { Left = 3, Right = 3 };
+        VisibleInkUnion([first, contiguous, noOp]).Should().ContainSingle().Which
+            .Should().Be(first with { Right = 2 });
+        VisibleInkUnion([first, contiguous with { Left = 1.0000001 }]).Should().HaveCount(2,
+            "even a positive gap far below the final PDF coordinate tolerance remains real ink separation");
+        VisibleInkUnion([first, contiguous with { Y = 0.0000001 }]).Should().HaveCount(2,
+            "nearby parallel strokes are not collinear");
+        VisibleInkUnion([first, contiguous with { Thickness = 1.0000001 }]).Should().HaveCount(2,
+            "different pen thicknesses cannot be combined");
     }
 
     private static IEnumerable<Stroke> SavedStrokes(Page page, Color ink)
@@ -403,6 +471,7 @@ public sealed class RetainedCellDecorationPdfSaveTests
     private static void SaveRecording(string name, Recording value) => SaveJson(name, new
     {
         value.Text, value.Strokes, value.Paper, value.Order, value.Problems,
+        visibleInk = value.Problems.Length == 0 ? VisibleInkUnion(value.Strokes) : null,
         glyphs = value.ColoredRuns.Select(item => new
         { item.Run.Text, Ink = Key(item.Ink), item.Run.Baseline, item.Run.EmSizeDip,
             fontSHA256 = DocumentEmbeddedFontTests.Hash(item.Run.FontBytes), item.Run.Glyphs }),
