@@ -53,6 +53,7 @@ public static partial class DocxReader
         // Validate the payload against the exhaustive ordinary decoder boundary without stripping
         // the real source wrapper. The ordered decoder below still receives the original XML.
         var ordinary = new XElement(root.Name, root.Attributes(), blocks.Select(block => new XElement(block)));
+        if (!RemoveUnusedNativeRootIgnorable(root, ordinary)) return false;
         if (OrdinaryHeaderFooterSourceReason(ordinary) is not null || HasDuplicateNativeProperties(ordinary)
             || !HasCompleteFixedHeaderFooterGrid(blocks[1]))
             return false;
@@ -62,6 +63,30 @@ public static partial class DocxReader
             return true;
         }
         catch (OrderedHeaderFooterUnsupportedException) { return false; }
+    }
+
+    private static bool RemoveUnusedNativeRootIgnorable(XElement source, XElement ordinary)
+    {
+        XNamespace compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+        var ignorable = source.Attribute(compatibility + "Ignorable");
+        if (ignorable is null) return true;
+        var prefixes = ignorable.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (prefixes.Length == 0 || prefixes.Distinct(StringComparer.Ordinal).Count() != prefixes.Length) return false;
+        foreach (var prefix in prefixes)
+        {
+            try { System.Xml.XmlConvert.VerifyNCName(prefix); }
+            catch (System.Xml.XmlException) { return false; }
+            var ns = source.GetNamespaceOfPrefix(prefix);
+            if (ns is null || ns == XNamespace.None || ns == W || ns == R || ns == XNamespace.Xml || ns == compatibility)
+                return false;
+            // Namespace declarations alone carry no editable payload. Any actual use, including
+            // an attribute on the root, keeps the complete story outside this native boundary.
+            if (source.DescendantsAndSelf().Any(element => element.Name.Namespace == ns
+                || element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && attribute.Name.Namespace == ns)))
+                return false;
+        }
+        ordinary.Attribute(compatibility + "Ignorable")!.Remove();
+        return true;
     }
 
     private static bool HasCompleteFixedHeaderFooterGrid(XElement table)
