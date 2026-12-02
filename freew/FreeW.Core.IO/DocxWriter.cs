@@ -8663,9 +8663,9 @@ public static partial class DocxWriter
             rPr.Add(new XElement(W + "spacing", new XAttribute(W + "val", PointsToDxa(f.CharacterSpacingPt))));
         if (f.CharacterScalePercent > 0)
             rPr.Add(new XElement(W + "w", new XAttribute(W + "val", f.CharacterScalePercent)));
-        // w:kern (kerning minimum font size) — value in half-points. Emitted only when a positive
-        // threshold is set.
-        if (f.KerningMinSizePt is { } kern && kern > 0)
+        // w:kern (half-points): preserve a nonnegative authored threshold, including explicit zero.
+        // Dropping zero would turn an imported override into an unset/inherited value.
+        if (f.KerningMinSizePt is { } kern && kern >= 0)
             rPr.Add(new XElement(W + "kern", new XAttribute(W + "val", PointsToHalfPoints(kern))));
         // w:position (raised/lowered baseline) — value in half-points, signed (positive raised). Emitted
         // only when non-zero.
