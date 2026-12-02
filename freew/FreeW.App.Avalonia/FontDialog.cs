@@ -15,8 +15,8 @@ using FreeW.Core.Model;
 namespace FreeW.App.Avalonia;
 
 /// <summary>
-/// Avalonia counterpart of the WPF Font dialog. The WPF surface is authoritative for layout and
-/// fields; shared planners own all catalogs, initial state, parsing, and validation.
+/// Font authoring surface for Avalonia. Shared planners own catalogs, initial state, parsing,
+/// validation, and explicit per-field edit intent.
 /// </summary>
 public sealed class FontDialog : FreeWDialogWindow
 {
@@ -87,6 +87,8 @@ public sealed class FontDialog : FreeWDialogWindow
     private readonly TextBox _stylisticBox;
     private readonly ComboBox _numberFormBox;
     private readonly ComboBox _numberSpacingBox;
+    private readonly CheckBox _contextualAlternatesChk;
+    private FontDialogContextualAlternatesIntent _contextualAlternatesIntent;
     private readonly TextBlock _status = new();
 
     public FontDialog(RunFormatting current, IUserMessageService? messageService = null)
@@ -174,6 +176,22 @@ public sealed class FontDialog : FreeWDialogWindow
             FontDialogPlanner.NumberSpacingChoices.Select(choice => choice.Label),
             state.NumberSpacingIndex,
             minWidth: Surface.Field(FontDialogFieldKind.NumberSpacing).MinWidth);
+        _contextualAlternatesChk = new CheckBox
+        {
+            Content = FontDialogPlanner.ContextualAlternatesLabel,
+            IsChecked = state.ContextualAlternates,
+            // A mixed selection is displayed as indeterminate. An edit authors a Boolean;
+            // an untouched control never rewrites an inherited or opaque source value.
+            IsThreeState = false,
+            Margin = new Thickness(0, 0, 0, Layout.AvaloniaEffectBottomMargin),
+        };
+        AutomationProperties.SetAutomationId(
+            _contextualAlternatesChk, FontDialogPlanner.ContextualAlternatesAutomationId);
+        FontParagraphDialogChrome.ApplyCheckBox(_contextualAlternatesChk, DialogChromeStyle);
+        _contextualAlternatesChk.IsCheckedChanged += (_, _) =>
+            _contextualAlternatesIntent = _contextualAlternatesChk.IsChecked is { } enabled
+                ? FontDialogContextualAlternatesIntent.Set(enabled)
+                : FontDialogContextualAlternatesIntent.Unchanged;
 
         var fieldControls = new Dictionary<FontDialogFieldKind, Control>
         {
@@ -212,6 +230,7 @@ public sealed class FontDialog : FreeWDialogWindow
         var advancedPanel = new StackPanel { Margin = ToThickness(Layout.AvaloniaAdvancedTabContentMargin) };
         foreach (var kind in Surface.Tabs.First(tab => tab.Kind == FontDialogTabKind.Advanced).Fields)
             AddField(advancedPanel, Surface.Field(kind).Label, fieldControls[kind]);
+        advancedPanel.Children.Add(_contextualAlternatesChk);
 
         var tabs = new TabControl { Margin = new Thickness(0) };
         var tabPanels = new Dictionary<FontDialogTabKind, Control>
@@ -289,7 +308,10 @@ public sealed class FontDialog : FreeWDialogWindow
             _stylisticBox.Text,
             _numberFormBox.SelectedIndex,
             _numberSpacingBox.SelectedIndex,
-            kind => EffectControlFor(kind).IsChecked));
+            kind => EffectControlFor(kind).IsChecked) with
+        {
+            ContextualAlternatesIntent = _contextualAlternatesIntent,
+        });
 
         if (!acceptance.IsAccepted)
         {
@@ -306,13 +328,19 @@ public sealed class FontDialog : FreeWDialogWindow
         ArgumentNullException.ThrowIfNull(result);
 
         var session = FontDialogPlanner.CreateSession(original, CultureInfo.CurrentCulture);
-        ExecuteApplyPlan(editor, session.BuildApplyPlan(result), original);
+        ExecuteApplyPlan(editor, session.BuildApplyPlan(result), original, editor.CaptureFontFormattingTarget());
     }
 
-    private static void ExecuteApplyPlan(DocumentView editor, FontDialogApplyPlan plan, RunFormatting beforeDialog)
+    private static void ExecuteApplyPlan(
+        DocumentView editor,
+        FontDialogApplyPlan plan,
+        RunFormatting beforeDialog,
+        DocumentView.FontFormattingTarget target)
     {
-        editor.BeginFontUndoGroup();
-        try
+        if (plan.Commands.Count == 0)
+            return;
+
+        editor.TryExecuteFontFormatting(target, plan.UndoLabel, () =>
         {
             foreach (var command in plan.Commands)
             {
@@ -336,13 +364,15 @@ public sealed class FontDialog : FreeWDialogWindow
                     case FontDialogApplyCommand.ApplyAdvanced applyAdvanced:
                         editor.ApplyAdvancedFontFormatting(applyAdvanced.Formatting, beforeDialog);
                         break;
+                    case FontDialogApplyCommand.SetContextualAlternates alternates:
+                        editor.ApplyTextEffectFormatting(formatting => formatting with
+                        {
+                            TextEffects = formatting.TextEffects.WithContextualAlternates(alternates.Enabled),
+                        });
+                        break;
                 }
             }
-        }
-        finally
-        {
-            editor.CommitFontUndoGroup(plan.UndoLabel);
-        }
+        });
     }
 
     private static void ExecuteToggle(DocumentView editor, FontDialogToggleCommand target)
@@ -388,10 +418,11 @@ public sealed class FontDialog : FreeWDialogWindow
         ArgumentNullException.ThrowIfNull(editor);
 
         var selection = editor.GetSelectionFormatting();
+        var target = editor.CaptureFontFormattingTarget();
         var dialog = new FontDialog(selection);
         var result = await dialog.ShowDialog<FontDialogWorkflowResult?>(owner);
         if (result is not null)
-            ExecuteApplyPlan(editor, dialog._session.BuildApplyPlan(result), selection.Run);
+            ExecuteApplyPlan(editor, dialog._session.BuildApplyPlan(result), selection.Run, target);
     }
 
     private static void AddField(Panel panel, string label, Control control)
@@ -464,6 +495,9 @@ public sealed class FontDialog : FreeWDialogWindow
     {
         foreach (var spec in Surface.Effects)
             FontParagraphDialogChrome.ApplyCheckBox(EffectControlFor(spec.Kind), DialogChromeStyle);
+        // The constructor applies the basic effects before it creates Advanced controls.
+        if (_contextualAlternatesChk is not null)
+            FontParagraphDialogChrome.ApplyCheckBox(_contextualAlternatesChk, DialogChromeStyle);
     }
 
 }
