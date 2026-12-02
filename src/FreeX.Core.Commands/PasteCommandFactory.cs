@@ -462,7 +462,8 @@ public static class PasteCommandFactory
                             options.Operation,
                             sourceCell,
                             operationDestination,
-                            out var operationStyleId))
+                            out var operationStyleId,
+                            mode))
                     {
                         (operationFormatEdits ??= []).Add((operationDestination, operationStyleId));
                     }
@@ -838,11 +839,19 @@ public static class PasteCommandFactory
         PasteSpecialOperation operation,
         Cell sourceCell,
         CellAddress destinationAddress,
-        out StyleId styleId)
+        out StyleId styleId,
+        PasteCellsMode mode = PasteCellsMode.All)
     {
         // Excel's Paste Special "All" + an arithmetic operation still pastes the source formatting
         // (fill, font, number format, borders); verified against real Excel. "All using Source
         // theme" keeps its separate handling (R100-paste-special-all-using-theme-operation-1).
+        if (contentKind is PasteSpecialContentKind.Default && mode != PasteCellsMode.All)
+        {
+            // Values-only / Formulas-only pastes never carry the source formatting.
+            styleId = default;
+            return false;
+        }
+
         if (contentKind is not (PasteSpecialContentKind.Default
             or PasteSpecialContentKind.AllExceptBorders
             or PasteSpecialContentKind.ValuesAndSourceFormatting
@@ -986,7 +995,8 @@ public static class PasteCommandFactory
                         options.Operation,
                         sourceCell,
                         destinationAddress,
-                        out var operationStyleId))
+                        out var operationStyleId,
+                        mode))
                 {
                     (operationFormatEdits ??= []).Add((destinationAddress, operationStyleId));
                 }

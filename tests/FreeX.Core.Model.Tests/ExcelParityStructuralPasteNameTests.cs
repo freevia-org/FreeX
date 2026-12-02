@@ -360,4 +360,24 @@ public sealed class ExcelParityStructuralPasteNameTests
 
         (FormulaRewriter.Rewrite(formula, op, "Sheet1") ?? formula).Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData(PasteCellsMode.Values)]
+    [InlineData(PasteCellsMode.Formulas)]
+    public void PasteSpecialValuesOrFormulasWithOperation_DoesNotCarrySourceFormatting(PasteCellsMode mode)
+    {
+        var (workbook, sheet, ctx, _) = Create();
+        var styleId = workbook.RegisterStyle(new CellStyle { Bold = true, NumberFormat = "0.00" });
+        sheet.SetCell(At(sheet, 1, 1), new Cell { Value = new NumberValue(10), StyleId = styleId });
+        sheet.SetCell(At(sheet, 3, 3), new NumberValue(100));
+
+        var sourceCell = sheet.GetCell(At(sheet, 1, 1))!;
+        var command = PasteCommandFactory.CreateInternalPasteCommand(
+            workbook, sheet.Id, new GridRange(At(sheet, 1, 1), At(sheet, 1, 1)), [(At(sheet, 1, 1), sourceCell)],
+            At(sheet, 3, 3), mode, new PasteSpecialOptions(Operation: PasteSpecialOperation.Add));
+        command.Apply(ctx).Success.Should().BeTrue();
+
+        sheet.GetValue(3, 3).Should().Be(new NumberValue(110));
+        workbook.GetStyle(sheet.GetCell(At(sheet, 3, 3))!.StyleId).Bold.Should().BeFalse();
+    }
 }
