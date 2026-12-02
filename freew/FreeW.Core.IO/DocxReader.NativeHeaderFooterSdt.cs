@@ -55,6 +55,9 @@ public static partial class DocxReader
         var ordinary = new XElement(root.Name, root.Attributes(), blocks.Select(block => new XElement(block)));
         if (!RemoveUnusedNativeRootIgnorable(root, ordinary)) return false;
         if (OrdinaryHeaderFooterSourceReason(ordinary) is not null || HasDuplicateNativeProperties(ordinary)
+            || ordinary.Descendants(W + "jc").Any(alignment =>
+                (string?)alignment.Attribute(W + "val") is not ("left" or "center" or "right")
+                && !(alignment.Parent?.Name == W + "pPr" && (string?)alignment.Attribute(W + "val") == "both"))
             || !HasCompleteFixedHeaderFooterGrid(blocks[1]))
             return false;
         try
