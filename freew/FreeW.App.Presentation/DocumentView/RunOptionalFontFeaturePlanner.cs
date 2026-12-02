@@ -8,13 +8,16 @@ public sealed record RunOptionalFontFeaturePlan(
     bool Kerning, bool StandardLigatures, bool ContextualLigatures,
     bool HistoricalLigatures, bool DiscretionaryLigatures)
 {
+    // Nonpositional so the existing five-argument constructor and Deconstruct stay unchanged.
+    public bool ContextualAlternates { get; init; }
+
     // Only optional features belong here. Required composition, marks and script shaping retain
-    // their engine defaults; in particular this does not disable ccmp, mark, mkmk or rlig.
+    // their engine defaults; in particular this does not disable ccmp, mark, mkmk, rlig or rclt.
     public IReadOnlyList<RunOptionalFontFeature> Features =>
     [
         new("kern", Kerning ? 1 : 0), new("liga", StandardLigatures ? 1 : 0),
         new("clig", ContextualLigatures ? 1 : 0), new("hlig", HistoricalLigatures ? 1 : 0),
-        new("dlig", DiscretionaryLigatures ? 1 : 0),
+        new("dlig", DiscretionaryLigatures ? 1 : 0), new("calt", ContextualAlternates ? 1 : 0),
     ];
 }
 
@@ -27,6 +30,9 @@ public static class RunOptionalFontFeaturePlanner
     /// Unspecified kerning and ligatures are off. Zero kerning follows the existing FreeW model/WPF
     /// reset convention; this does not decide the separate raw w:kern=0 XML or compatibility policy.
     /// Unknown ligature values enable no optional ligatures rather than being interpreted as flags.
+    /// Contextual alternates are independent of contextual ligatures. Their opaque XML is resolved
+    /// by the existing cascade before projection; absent/uninterpretable values render off without
+    /// modifying the source. Invalid-input fallback is FreeW policy, not measured Word repair.
     /// </remarks>
     public static RunOptionalFontFeaturePlan Build(RunFormatting formatting, double defaultFontSizePt)
     {
@@ -45,6 +51,9 @@ public static class RunOptionalFontFeaturePlanner
                 or LigatureMode.StandardHistoricalDiscretional or LigatureMode.ContextualHistoricalDiscretional or LigatureMode.All,
             mode is LigatureMode.Discretional or LigatureMode.ContextualDiscretional or LigatureMode.StandardDiscretional
                 or LigatureMode.StandardContextualDiscretional or LigatureMode.HistoricalDiscretional
-                or LigatureMode.StandardHistoricalDiscretional or LigatureMode.ContextualHistoricalDiscretional or LigatureMode.All);
+                or LigatureMode.StandardHistoricalDiscretional or LigatureMode.ContextualHistoricalDiscretional or LigatureMode.All)
+        {
+            ContextualAlternates = RunContextualAlternatesCodec.Read(formatting.TextEffects?.ContextualAlternates) == true,
+        };
     }
 }
