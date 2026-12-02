@@ -1613,7 +1613,7 @@ public static partial class DocxReader
         };
         if (root is null || root.Name != rootName)
         {
-            if (storyMode != HeaderFooterImportMode.Legacy)
+            if (storyMode is HeaderFooterImportMode.StrictOrdered or HeaderFooterImportMode.SupportedOrderedOrPreserveSource)
                 throw new OrderedHeaderFooterUnsupportedException(partPath, "/", "MissingOrInvalidStoryRoot");
             return null;
         }
@@ -1629,6 +1629,8 @@ public static partial class DocxReader
         if (storyMode == HeaderFooterImportMode.SupportedOrderedOrPreserveSource)
             return ReadSupportedOrPreservedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
         if (storyMode == HeaderFooterImportMode.StrictOrdered)
+            return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
+        if (storyMode == HeaderFooterImportMode.NativeRichTextSubset && IsNativeRichTextHeaderFooterSource(root, partPath))
             return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
 
         var result = new HeaderFooter();

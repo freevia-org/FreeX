@@ -1,11 +1,12 @@
 namespace FreeW.Core.IO;
 
-/// <summary>Explicit IO import profiles. Production defaults remain Legacy; preserving mode is a source-only foundation.</summary>
+/// <summary>Explicit IO import profiles. Default adapters recognize a bounded native class; opaque preservation stays opt-in.</summary>
 public enum HeaderFooterImportMode
 {
     Legacy,
     StrictOrdered,
     SupportedOrderedOrPreserveSource,
+    NativeRichTextSubset,
 }
 
 internal sealed record DocxReadOptions(HeaderFooterImportMode HeaderFooterMode)
@@ -15,7 +16,8 @@ internal sealed record DocxReadOptions(HeaderFooterImportMode HeaderFooterMode)
         SnapshotStories?.GetValueOrDefault("/" + partPath.TrimStart('/'));
     internal DocxReadOptions(bool PreserveOrderedHeaderFooterStories = false)
         : this(PreserveOrderedHeaderFooterStories ? HeaderFooterImportMode.StrictOrdered : HeaderFooterImportMode.Legacy) { }
-    internal bool PreserveOrderedHeaderFooterStories => HeaderFooterMode != HeaderFooterImportMode.Legacy;
+    internal bool PreserveOrderedHeaderFooterStories => HeaderFooterMode is
+        HeaderFooterImportMode.StrictOrdered or HeaderFooterImportMode.SupportedOrderedOrPreserveSource;
     internal static DocxReadOptions Legacy { get; } = new();
 }
 
