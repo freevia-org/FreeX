@@ -298,9 +298,10 @@ public sealed partial class WordOptionalFontFeaturePolicyTests
 
     private static IEnumerable<PlainPen> PlainSavedPens(Page page)
     {
-        foreach (var path in page.ExperimentalAccess.Paths.Where(path => path.IsStroked && path.StrokeColor is not null))
+        foreach (var path in page.ExperimentalAccess.Paths.Where(path => path.IsStroked))
         {
-            var (red, green, blue) = path.StrokeColor.ToRGBValues();
+            if (path.StrokeColor is not { } color) continue;
+            var (red, green, blue) = color.ToRGBValues();
             if (Math.Abs(red - Ink.R / 255d) > 0.002 || Math.Abs(green - Ink.G / 255d) > 0.002
                 || Math.Abs(blue - Ink.B / 255d) > 0.002) continue;
             path.IsFilled.Should().BeFalse();
