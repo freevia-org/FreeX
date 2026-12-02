@@ -31,6 +31,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     // re-registration instead of the frozen forward payload -- see
     // RowColumnShiftHelpers.RelocatedFormulaCellsAtCapturedAddress.
     private IReadOnlyList<CellAddress> _affectedCells = [];
+    private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: see InsertRowsCommand's identical field
@@ -86,8 +87,10 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // inside the deleted band is removed as one atomic unit (fine); an array entirely outside the
         // band just rides the uniform shift (also fine).
         var deletedRowsShiftRegion = new CellShiftRegion(_startRow, endRow, 1u, CellAddress.MaxCol);
-        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, deletedRowsShiftRegion)) is { } deleteSplitsArrayRejection)
+        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, deletedRowsShiftRegion, includeDynamicSpills: false)) is { } deleteSplitsArrayRejection)
             return deleteSplitsArrayRejection;
+        if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, true, _startRow, endRow, isInsert: false) is { } dataTableRejection)
+            return dataTableRejection;
 
         // R110-formula-structuredref-rowcoldelete-ref: computed over the live (not-yet-mutated)
         // sheet.StructuredTables before anything below touches it, so every DeleteRowsOp built for
@@ -96,6 +99,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // it to dangle as #NAME? -- mirrors DeleteSheetOp's DeletedTableNames handling.
         var deletedTableNames = RowColumnShiftHelpers.FindStructuredTablesRemovedByRowDelete(sheet, _startRow, _count);
 
+        _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, deletedRowsShiftRegion);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -245,6 +249,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             RelocatedFormulaCellsPendingDependencyRefresh(_sheetId, shiftedSnapshot, _count, _mutationSnapshot.FormulaTexts)
                 .Concat(VacatedAddressesForShiftedFormulaCells(_sheetId, shiftedSnapshot))
                 .Concat(deletedSnapshot.Select(s => s.ToAddress(_sheetId))));
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -426,6 +431,7 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
                 .Concat(formulaSnapshotAddressesBeforeRestore)
                 .Concat(VacatedAddressesAfterRevertForShiftedCells(_sheetId, _shiftedSnapshot, _count)),
             includeRewrittenFormulaAddresses: false);
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
     }
 
     private static IEnumerable<CellAddress> VacatedAddressesAfterRevertForShiftedCells(

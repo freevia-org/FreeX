@@ -125,6 +125,45 @@ internal static partial class RowColumnShiftHelpers
     };
 
     /// <summary>
+    /// Detaches every live dynamic-array spill that a whole-row/column structural edit
+    /// (<paramref name="region"/> = everything shifted or deleted) would cut across, clearing its
+    /// spilled values so they are not left at stale addresses. Returns the surviving anchors, which
+    /// the calling command reports as affected cells so the recalculation re-spills them at the new
+    /// geometry (Excel allows inserting/deleting rows or columns through a dynamic-array spill).
+    /// Spills lying completely inside the region are left alone: they relocate/disappear as a unit.
+    /// </summary>
+    internal static List<CellAddress> DetachStraddlingDynamicSpills(Sheet sheet, CellShiftRegion region)
+    {
+        var detached = new List<CellAddress>();
+        if (!sheet.HasArrayOrSpillMembers)
+            return detached;
+
+        foreach (var (anchor, rows, cols) in sheet.GetLiveSpillAnchors())
+        {
+            if ((sheet.GetCell(anchor)?.LegacyArrayRows ?? 0) > 0)
+                continue;
+
+            var endRow = anchor.Row + rows - 1;
+            var endCol = anchor.Col + cols - 1;
+            var intersects = anchor.Row <= region.EndRow && endRow >= region.StartRow
+                && anchor.Col <= region.EndCol && endCol >= region.StartCol;
+            if (!intersects)
+                continue;
+
+            var contained = anchor.Row >= region.StartRow && endRow <= region.EndRow
+                && anchor.Col >= region.StartCol && endCol <= region.EndCol;
+            if (contained)
+                continue;
+
+            sheet.ClearSpillRange(anchor);
+            if (!region.Contains(anchor))
+                detached.Add(anchor);
+        }
+
+        return detached;
+    }
+
+    /// <summary>
     /// Restores NamedFormulas from a snapshot captured by <see cref="RewriteNamedFormulas"/>.
     /// </summary>
     internal static void RestoreNamedFormulas(Workbook workbook, Dictionary<string, string>? snapshot,

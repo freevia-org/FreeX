@@ -743,7 +743,10 @@ public sealed class Workbook
     // as defined-name identifiers; they cannot be used even though they otherwise satisfy the
     // structural naming rules. Matches DefinedNameValidator.IsReservedToken used by the Avalonia shell.
     private static bool IsReservedToken(string name) =>
-        name.Length == 1 && (name[0] is 'R' or 'r' or 'C' or 'c');
+        (name.Length == 1 && (name[0] is 'R' or 'r' or 'C' or 'c')) ||
+        string.Equals(name, "RC", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "TRUE", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "FALSE", StringComparison.OrdinalIgnoreCase);
 
     // Excel allows a defined name's first character to be a letter, underscore, or
     // backslash ('\') — the backslash form exists for Lotus 1-2-3 macro-key compatibility
@@ -753,21 +756,23 @@ public sealed class Workbook
         char.IsLetter(ch) || ch == '_' || ch == '\\';
 
     private static bool IsValidNamedRangeChar(char ch) =>
-        char.IsLetterOrDigit(ch) || ch == '_' || ch == '.';
+        char.IsLetterOrDigit(ch) || ch == '_' || ch == '.' || ch == '?';
 
+    // Excel rejects any name that begins with R or C immediately followed by a row/column number in
+    // 1..1048576 (R1x, C1x, R1C, RC12, R2C3C, R01C1 ... -- verified against real Excel), because the
+    // prefix reads as an R1C1-style reference; "R0C0" and numbers past 1048576 stay legal.
     private static bool IsR1C1Reference(string name)
     {
-        if (name.Length < 4 || char.ToUpperInvariant(name[0]) != 'R')
+        if (name.Length < 2 || char.ToUpperInvariant(name[0]) is not ('R' or 'C'))
             return false;
 
-        var cIndex = name.IndexOf("C", 1, StringComparison.OrdinalIgnoreCase);
-        if (cIndex <= 1 || cIndex == name.Length - 1)
-            return false;
+        var end = 1;
+        while (end < name.Length && name[end] is >= '0' and <= '9')
+            end++;
 
-        return uint.TryParse(name[1..cIndex], out var row) &&
-               uint.TryParse(name[(cIndex + 1)..], out var col) &&
-               row is >= 1 and <= CellAddress.MaxRow &&
-               col is >= 1 and <= CellAddress.MaxCol;
+        return end > 1 &&
+               ulong.TryParse(name.AsSpan(1, end - 1), out var number) &&
+               number is >= 1 and <= 1048576;
     }
 
     /// <summary>Remove a sheet by its ID. Returns true if found and removed.</summary>

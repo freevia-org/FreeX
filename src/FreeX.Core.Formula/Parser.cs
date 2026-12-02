@@ -1152,6 +1152,11 @@ public sealed class Parser
         if (Current.Type == TokenType.NamedRange)
             return new NamedRangeNode(Advance().Value, sheetName);
 
+        // "Sheet1!#REF!" -- what Excel leaves behind when a row/column holding Sheet1!A3 is deleted
+        // (see FormulaRewriter.KeepSheetOnRefError). Evaluates exactly like a bare #REF!.
+        if (Current.Type == TokenType.Error)
+            return new ErrorNode(ParseErrorValue(Advance().Value)) { SheetName = sheetName };
+
         if (Current.Type != TokenType.CellRef)
             throw new FormulaParseException(
                 $"Expected cell reference after '{sheetName}!' at position {Current.Position}");

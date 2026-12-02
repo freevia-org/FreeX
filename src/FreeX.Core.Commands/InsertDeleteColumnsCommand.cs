@@ -23,6 +23,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     // formula cells instead of the frozen forward payload -- see
     // RowColumnShiftHelpers.RelocatedFormulaCellsAtCapturedAddress.
     private IReadOnlyList<CellAddress> _affectedCells = [];
+    private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<KeyValuePair<uint, double>>? _columnWidthSnapshot;
     private List<KeyValuePair<uint, IReadOnlyList<string>>>? _activeValueFilterColumnsSnapshot;
@@ -75,8 +76,10 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // whose column extent straddles the insert point would have some members shift right while
         // others (to the left of it) stay put, splitting it with no error.
         var insertColumnsShiftRegion = new CellShiftRegion(1u, CellAddress.MaxRow, _beforeCol, CellAddress.MaxCol);
-        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, insertColumnsShiftRegion)) is { } splitsArrayRejection)
+        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, insertColumnsShiftRegion, includeDynamicSpills: false)) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, false, _beforeCol, _beforeCol, isInsert: true) is { } dataTableRejection)
+            return dataTableRejection;
 
         var (maxOccupied, movedSnapshot) = CaptureMovedCells(sheet);
         // R111-commands-insert-overflow-metadata-1: mirror InsertRowsCommand's identical fix --
@@ -93,6 +96,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
             return new CommandOutcome(false,
                 ErrorMessage: CommandGuards.CannotInsertColumnsPastLastColumn(_count));
 
+        _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, insertColumnsShiftRegion);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -189,6 +193,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         _affectedCells = _mutationSnapshot.BuildAffectedCells(
             RelocatedFormulaCellsPendingDependencyRefresh(_sheetId, movedSnapshot, _count, _mutationSnapshot!.FormulaTexts)
                 .Concat(VacatedAddressesForRelocatedFormulaCells(_sheetId, movedSnapshot)));
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -365,6 +370,7 @@ public sealed class InsertColumnsCommand : IWorkbookCommand, IAffectedCellsComma
                 .Concat(formulaSnapshotAddressesBeforeRestore)
                 .Concat(VacatedAddressesAfterRevert(_sheetId, _movedSnapshot, _count)),
             includeRewrittenFormulaAddresses: false);
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
     }
 
     private static IEnumerable<CellAddress> VacatedAddressesAfterRevert(
@@ -501,6 +507,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
     // re-registration instead of the frozen forward payload -- see
     // RowColumnShiftHelpers.RelocatedFormulaCellsAtCapturedAddress.
     private IReadOnlyList<CellAddress> _affectedCells = [];
+    private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<KeyValuePair<uint, double>>? _columnWidthSnapshot;
     private List<KeyValuePair<uint, IReadOnlyList<string>>>? _activeValueFilterColumnsSnapshot;
@@ -547,8 +554,10 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         // entirely inside the deleted band is removed as one atomic unit (fine); an array entirely
         // outside the band just rides the uniform shift (also fine).
         var deletedColumnsShiftRegion = new CellShiftRegion(1u, CellAddress.MaxRow, _startCol, endCol);
-        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, deletedColumnsShiftRegion)) is { } deleteSplitsArrayRejection)
+        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, deletedColumnsShiftRegion, includeDynamicSpills: false)) is { } deleteSplitsArrayRejection)
             return deleteSplitsArrayRejection;
+        if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, false, _startCol, endCol, isInsert: false) is { } dataTableRejection)
+            return dataTableRejection;
 
         // R110-formula-structuredref-rowcoldelete-ref: mirror DeleteRowsCommand.Apply's
         // deletedTableNames capture (see FindStructuredTablesRemovedByRowDelete for the full
@@ -577,6 +586,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
             return new CommandOutcome(false, ex.Message);
         }
 
+        _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, deletedColumnsShiftRegion);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -685,6 +695,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
                 .Concat(_structuredDeleteEffects.Affected
                     .Where(a => a.Sheet != _sheetId || a.Col < _startCol || a.Col > endCol)
                     .Select(a => a.Sheet == _sheetId && a.Col > endCol ? a with { Col = a.Col - _count } : a)));
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -869,6 +880,7 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
                 .Concat(_structuredDeleteEffects?.Affected ?? [])
                 .Concat(VacatedAddressesAfterRevertForShiftedCells(_sheetId, _shiftedSnapshot, _count)),
             includeRewrittenFormulaAddresses: false);
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
     }
 
     private static IEnumerable<CellAddress> VacatedAddressesAfterRevertForShiftedCells(
