@@ -116,7 +116,7 @@ public sealed class NativeRichTextHeaderFooterBehaviorTests
             reopenedStory.HasOrderedBlocks.Should().BeTrue();
             reopenedStory.OrderedBlocks!.Select(block => block.GetType()).Should()
                 .Equal(typeof(Paragraph), typeof(Table), typeof(Paragraph));
-            var reopenedWrapper = reopenedStory.OrderedBlocks[0].BlockContentControl;
+            var reopenedWrapper = reopenedStory.OrderedBlocks![0].BlockContentControl;
             reopenedWrapper!.Tag.Should().Be($"native-group-{slotIndex}");
             reopenedStory.OrderedBlocks.Should().OnlyContain(block => ReferenceEquals(block.BlockContentControl, reopenedWrapper));
             var reopenedCell = ((Table)reopenedStory.OrderedBlocks[1]).Rows[0].Cells[0].Paragraphs[0];
