@@ -161,6 +161,30 @@ public sealed class FontDialogContextualAlternatesTests
         dialog.GetLogicalDescendants().OfType<CheckBox>().Single(check =>
             AutomationProperties.GetAutomationId(check) == FontDialogPlanner.ContextualAlternatesAutomationId);
 
+    [Fact]
+    public Task PublicApplyResultHonorsExplicitBasicStateWhenFormattingContainsTheOriginalSeed() => Session.Dispatch(() =>
+    {
+        var document = BaseDocument();
+        var before = DocumentEmbeddedFontTests.Formatting() with { Bold = false, NoProof = true };
+        document.Blocks.Add(new Paragraph { Runs = { new Run("legacy", before) } });
+        using var view = new DocumentView();
+        view.LoadDocument(document); view.Measure(new Size(816, 1000)); view.Arrange(new Rect(0, 0, 816, 1000));
+        view.SelectAll();
+        var result = new FontDialogWorkflowResult(before,
+            Bold: true, Italic: null, Underline: null, Strikethrough: null,
+            DoubleStrikethrough: null, Hidden: null,
+            FamilyChanged: false, SizeChanged: false, AdvancedChanged: false, HighlightHex: null)
+        {
+            ContextualAlternatesIntent = FontDialogContextualAlternatesIntent.Set(true),
+        };
+        FontDialog.ApplyResult(view, result, before);
+        var after = Formats(view).Single();
+        after.Bold.Should().BeTrue("the explicit nullable request is the same value that built the apply plan");
+        after.TextEffects.GetContextualAlternates().Should().BeTrue();
+        view.Undo(); Formats(view).Should().Equal(before); view.CanUndo.Should().BeFalse();
+        view.Redo(); Formats(view).Single().Bold.Should().BeTrue();
+    }, CancellationToken.None);
+
     private static void Accept(FontDialog dialog) =>
         dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsDefault)
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
