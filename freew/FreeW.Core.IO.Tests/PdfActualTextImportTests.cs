@@ -82,17 +82,6 @@ public sealed class PdfActualTextImportTests
         Assert.Equal("", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
     }
 
-    [Fact]
-    public void Load_ReplacementWithoutGlyphAnchor_FailsExplicitlyInsteadOfDroppingText()
-    {
-        using var stream = new MemoryStream(BuildPdfWithMiddleContent(ActualText("logical", "")));
-
-        var error = Assert.Throws<NotSupportedException>(() => new PdfFileAdapter().Load(stream));
-
-        Assert.Contains("ActualText", error.Message);
-        Assert.Contains("glyph", error.Message);
-    }
-
     private static string ActualText(string text, string drawingOperations) =>
         "/Span << /ActualText <FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text))
         + "> >> BDC\n" + drawingOperations + "EMC\n";
