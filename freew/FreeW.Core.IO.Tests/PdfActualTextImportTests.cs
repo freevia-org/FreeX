@@ -125,8 +125,8 @@ public sealed class PdfActualTextImportTests
         using (var pdf = PdfDocument.Open(bytes))
         {
             var page = pdf.GetPage(1);
-            Assert.Contains("e", page.Text);
-            Assert.Contains("\u0301", page.Text);
+            Assert.Equal("e\u0301", page.Text);
+            Assert.Equal("e\u0301", Assert.Single(page.Letters).Value);
             Assert.Equal("logical", Assert.Single(page.GetMarkedContents()).ActualText);
         }
 
