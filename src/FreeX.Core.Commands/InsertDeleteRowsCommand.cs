@@ -23,6 +23,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
     // formula cells instead of the frozen forward payload -- see
     // RowColumnShiftHelpers.RelocatedFormulaCellsAtCapturedAddress.
     private IReadOnlyList<CellAddress> _affectedCells = [];
+    private List<CellAddress> _detachedSpillAnchors = [];
     private RowColumnMutationSnapshot? _mutationSnapshot;
     private List<KeyValuePair<uint, double>>? _rowHeightSnapshot;
     // R136-io-worksheet-props-col-row-default-style-shift: sheet.RowStyles is keyed by the same
@@ -77,8 +78,10 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         // whole width of the sheet, since a row insert affects every column) and reject if that region
         // would carry only *some* members of an array along while leaving the rest behind.
         var shiftRegion = new CellShiftRegion(_beforeRow, Model.CellAddress.MaxRow, 1u, Model.CellAddress.MaxCol);
-        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, shiftRegion)) is { } splitsArrayRejection)
+        if (CommandGuards.RejectIfSplitsArray(sheet, InsertCellsCommand.ArrayMembersWithinShiftRegion(sheet, shiftRegion, includeDynamicSpills: false)) is { } splitsArrayRejection)
             return splitsArrayRejection;
+        if (CommandGuards.RejectIfStructuralEditSplitsDataTable(sheet, true, _beforeRow, _beforeRow, isInsert: true) is { } dataTableRejection)
+            return dataTableRejection;
 
         var (maxOccupied, movedSnapshot) = CaptureMovedCells(sheet);
         // R111-commands-insert-overflow-metadata-1: maxOccupied above only sees rows holding an
@@ -97,6 +100,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             return new CommandOutcome(false,
                 ErrorMessage: CommandGuards.CannotInsertRowsPastLastRow(_count));
 
+        _detachedSpillAnchors = RowColumnShiftHelpers.DetachStraddlingDynamicSpills(sheet, shiftRegion);
         _mutationSnapshot = RowColumnMutationSnapshot.Capture(
             ctx.Workbook,
             sheet,
@@ -226,6 +230,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
             RelocatedFormulaCellsPendingDependencyRefresh(_sheetId, movedSnapshot, _count, _mutationSnapshot.FormulaTexts)
                 .Concat(_tableCalculatedColumnFillSnapshot.Select(f => f.Address))
                 .Concat(VacatedAddressesForRelocatedFormulaCells(_sheetId, movedSnapshot)));
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
         return new CommandOutcome(true, AffectedCells: _affectedCells);
     }
 
@@ -471,6 +476,7 @@ public sealed class InsertRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
                 .Concat(formulaSnapshotAddressesBeforeRestore)
                 .Concat(VacatedAddressesAfterRevert(_sheetId, _movedSnapshot, _count)),
             includeRewrittenFormulaAddresses: false);
+        if (_detachedSpillAnchors.Count > 0) _affectedCells = _affectedCells.Concat(_detachedSpillAnchors).Distinct().ToList();
     }
 
     private static IEnumerable<CellAddress> VacatedAddressesAfterRevert(

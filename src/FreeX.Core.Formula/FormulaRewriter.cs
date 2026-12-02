@@ -46,7 +46,20 @@ public sealed record PasteTransposeOp(
     uint SourceAnchorRow,
     uint SourceAnchorCol,
     uint DestAnchorRow,
-    uint DestAnchorCol)                                                        : RewriteOperation;
+    uint DestAnchorCol)                                                        : RewriteOperation
+{
+    /// <summary>
+    /// Bottom-right corner of the copied block (0 = unknown). When known, a reference that points
+    /// INSIDE the copied block is re-targeted to the transposed cell with its $ flags swapped
+    /// (Excel: $A$1 -> $D$6, $A1 -> D$6), and mixed-absolute references outside the block are left
+    /// untouched, matching real Excel. Init-only so the positional constructor is unchanged.
+    /// </summary>
+    public uint SourceEndRow { get; init; }
+
+    public uint SourceEndCol { get; init; }
+
+    public bool HasSourceExtent => SourceEndRow != 0 && SourceEndCol != 0;
+}
 public sealed record MoveRangeOp(
     string SheetName,
     uint SourceStartRow,
@@ -174,10 +187,10 @@ public static class FormulaRewriter
     {
         return node switch
         {
-            CellRefNode cr  => RewriteCellRef(cr, op, hostSheetName, ref changed),
-            RangeRefNode rr => RewriteRange(rr, op, hostSheetName, ref changed),
-            FullColumnRangeRefNode fcr => RewriteFullColumnRange(fcr, op, hostSheetName, ref changed),
-            FullRowRangeRefNode frr => RewriteFullRowRange(frr, op, hostSheetName, ref changed),
+            CellRefNode cr  => KeepSheetOnRefError(RewriteCellRef(cr, op, hostSheetName, ref changed), cr.SheetName, op),
+            RangeRefNode rr => KeepSheetOnRefError(RewriteRange(rr, op, hostSheetName, ref changed), rr.EndSheetName is null ? rr.SheetName : null, op),
+            FullColumnRangeRefNode fcr => KeepSheetOnRefError(RewriteFullColumnRange(fcr, op, hostSheetName, ref changed), fcr.SheetName, op),
+            FullRowRangeRefNode frr => KeepSheetOnRefError(RewriteFullRowRange(frr, op, hostSheetName, ref changed), frr.SheetName, op),
             BinaryOpNode b  => b with
             {
                 Left  = RewriteNode(b.Left,  op, hostSheetName, ref changed),
@@ -208,6 +221,26 @@ public static class FormulaRewriter
             NamedRangeNode nr => RewriteNamedRange(nr, op, ref changed),
             _ => node   // NumberNode, StringNode, BooleanNode, ErrorNode
         };
+    }
+
+    /// <summary>
+    /// When a structural edit (row/column/cell insert-delete or a cut-move) collapses a reference
+    /// that was explicitly sheet-qualified (e.g. <c>Sheet1!A3</c> after row 3 was deleted), Excel
+    /// keeps the sheet qualifier on the error (<c>Sheet1!#REF!</c>) rather than a bare <c>#REF!</c>.
+    /// Sheet delete/rename ops are excluded: the sheet no longer exists (or was renamed), so the
+    /// plain <c>#REF!</c> stays.
+    /// </summary>
+    private static FormulaNode KeepSheetOnRefError(FormulaNode rewritten, string? sheetName, RewriteOperation op)
+    {
+        if (string.IsNullOrEmpty(sheetName) ||
+            rewritten is not ErrorNode { SheetName: null } error ||
+            error.Error != ErrorValue.Ref ||
+            op is DeleteSheetOp or RenameSheetOp)
+        {
+            return rewritten;
+        }
+
+        return error with { SheetName = sheetName };
     }
 
     // ── Sheet-qualified defined-name reference (freex-defined-names-scope F1) ──────────────────
@@ -1121,6 +1154,36 @@ public static class FormulaRewriter
     private static FormulaNode RewriteCellRefTranspose(
         CellRefNode cr, PasteTransposeOp op, ref bool changed)
     {
+        if (op.HasSourceExtent)
+        {
+            var inside = cr.Row >= op.SourceAnchorRow && cr.Row <= op.SourceEndRow
+                && cr.ColumnNumber >= op.SourceAnchorCol && cr.ColumnNumber <= op.SourceEndCol;
+            if (inside)
+            {
+                var mappedRow = (long)op.DestAnchorRow + ((long)cr.ColumnNumber - op.SourceAnchorCol);
+                var mappedCol = (long)op.DestAnchorCol + ((long)cr.Row - op.SourceAnchorRow);
+                if (mappedRow < 1 || mappedRow > CellAddress.MaxRow || mappedCol < 1 || mappedCol > CellAddress.MaxCol)
+                {
+                    changed = true;
+                    return new ErrorNode(ErrorValue.Ref);
+                }
+
+                changed = true;
+                return cr with
+                {
+                    Row = (uint)mappedRow,
+                    ColumnName = CellAddress.NumberToColumnName((uint)mappedCol),
+                    IsRowAbsolute = cr.IsColAbsolute,
+                    IsColAbsolute = cr.IsRowAbsolute
+                };
+            }
+
+            // Outside the copied block: a fully absolute reference never moves and a mixed one
+            // ($H20 / H$20) keeps its text; only fully relative references are re-anchored below.
+            if (cr.IsColAbsolute || cr.IsRowAbsolute)
+                return cr;
+        }
+
         var newRow = cr.Row;
         var newColNum = cr.ColumnNumber;
         bool rowChanged = false, colChanged = false;

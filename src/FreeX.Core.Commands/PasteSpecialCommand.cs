@@ -27,7 +27,23 @@ public readonly record struct PasteSpecialOptions(
     bool Transpose = false,
     PasteSpecialOperation Operation = PasteSpecialOperation.None,
     bool SkipBlanks = false,
-    PasteSpecialContentKind ContentKind = PasteSpecialContentKind.Default);
+    PasteSpecialContentKind ContentKind = PasteSpecialContentKind.Default)
+{
+    /// <summary>
+    /// Internal: set by <see cref="PasteCommandFactory"/> for an arithmetic Operation paste that
+    /// carries source formulas (every mode except Values). The source cell's FormulaText is then the
+    /// already-shifted source formula, and the command combines it with the destination the way Excel
+    /// does (<c>=dest+(source)</c>) instead of flattening to a number.
+    /// </summary>
+    public bool CombineFormulas { get; init; }
+
+    /// <summary>
+    /// Internal companion of <see cref="CombineFormulas"/>: true when the source cells' FormulaText
+    /// is the shifted source formula to fold into the result (every mode except Values); false
+    /// when only a destination formula may be wrapped around the pasted value.
+    /// </summary>
+    public bool CombineSourceFormulas { get; init; }
+}
 
 public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemory
 {
@@ -278,13 +294,57 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
         }
 
         existing.Value = result;
-        existing.FormulaText = null;
+        existing.FormulaText = _options.CombineFormulas
+            ? BuildCombinedFormula(existingCell?.FormulaText, existingCell?.Value, sourceCell, _options.Operation, _options.CombineSourceFormulas)
+            : null;
         if (_options.ContentKind == PasteSpecialContentKind.ValuesAndNumberFormats)
             existing.StyleId = MergeNumberFormat(workbook, existing.StyleId, sourceCell.StyleId);
 
         cell = existing;
         return true;
     }
+
+    /// <summary>
+    /// Excel keeps an arithmetic Paste Special live when a formula is involved: a destination
+    /// formula is wrapped (<c>=(dest)+5</c>), a source formula is wrapped (<c>=5+(A1*2)</c>) and a
+    /// blank destination counts as 0 (<c>=0+(1/0)</c>). Returns null (plain value result) when
+    /// neither operand is a formula.
+    /// </summary>
+    private static string? BuildCombinedFormula(
+        string? destinationFormula, ScalarValue? destinationConstant, Cell sourceCell, PasteSpecialOperation operation,
+        bool useSourceFormula)
+    {
+        var sourceFormula = useSourceFormula ? sourceCell.FormulaText : null;
+        if (destinationFormula is null && sourceFormula is null)
+            return null;
+
+        string? left = destinationFormula is not null
+            ? "(" + destinationFormula + ")"
+            : LiteralOperand(destinationConstant);
+        string? right = sourceFormula is not null
+            ? "(" + sourceFormula + ")"
+            : LiteralOperand(sourceCell.Value);
+        if (left is null || right is null)
+            return null;
+
+        var op = operation switch
+        {
+            PasteSpecialOperation.Add => '+',
+            PasteSpecialOperation.Subtract => '-',
+            PasteSpecialOperation.Multiply => '*',
+            PasteSpecialOperation.Divide => '/',
+            _ => '\0'
+        };
+        return op == '\0' ? null : left + op + right;
+    }
+
+    private static string? LiteralOperand(ScalarValue? value) => value switch
+    {
+        null or BlankValue => "0",
+        NumberValue number when double.IsFinite(number.Value) => number.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        DateTimeValue date => date.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        _ => null
+    };
 
     private static StyleId MergeNumberFormat(Workbook workbook, StyleId destinationStyleId, StyleId sourceStyleId)
     {

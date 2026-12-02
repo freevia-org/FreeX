@@ -22,6 +22,117 @@ public static class GoalSeekService
         int maxIterations = 1000,
         double tolerance = 1e-6)
     {
+        var secant = SeekSecant(workbook, engine, setCell, targetValue, changingCell, maxIterations, tolerance);
+        if (secant.Converged || secant.ActualResultError is not null)
+            return secant;
+
+        // A bare secant iteration overshoots on steep curves (e.g. EXP(x) = 100 from x = 1 jumps to
+        // x = 36 and never returns) and cannot cross a step discontinuity, both of which Excel's
+        // Goal Seek solves. Fall back to a bracket-and-bisect search from the same start value.
+        var bracketed = SeekBracketed(workbook, engine, setCell, targetValue, changingCell, tolerance, maxIterations);
+        return bracketed is { Converged: true } ? bracketed : secant;
+    }
+
+    private static GoalSeekResult? SeekBracketed(
+        Workbook workbook,
+        RecalcEngine engine,
+        CellAddress setCell,
+        double targetValue,
+        CellAddress changingCell,
+        double tolerance,
+        int maxIterations)
+    {
+        var originalCell = workbook.GetSheet(changingCell.Sheet)?.GetCell(changingCell)?.Clone();
+        // The caller's iteration cap (Workbook.MaxCalculationIterations) also bounds this fallback:
+        // every trial value costs one evaluation.
+        var evaluations = 0;
+        double Evaluate(double x)
+        {
+            if (++evaluations > maxIterations)
+                return double.NaN;
+            return EvaluateF(workbook, engine, changingCell, setCell, x, targetValue);
+        }
+
+        try
+        {
+            var x0 = ReadInitialChangingValue(workbook, changingCell);
+            var f0 = Evaluate(x0);
+            if (IsInvalidNumber(f0))
+                return null;
+
+            // Grow a symmetric window around the start value until f changes sign.
+            double lo = double.NaN, hi = double.NaN, fLo = 0, fHi = 0;
+            var step = Math.Max(Math.Abs(x0) * 0.5, 1.0);
+            for (var k = 0; k < 80 && double.IsNaN(lo); k++, step *= 2)
+            {
+                foreach (var candidate in new[] { x0 + step, x0 - step })
+                {
+                    var fc = Evaluate(candidate);
+                    if (IsInvalidNumber(fc) || Math.Sign(fc) == Math.Sign(f0) && fc != 0)
+                        continue;
+
+                    lo = x0;
+                    fLo = f0;
+                    hi = candidate;
+                    fHi = fc;
+                    break;
+                }
+            }
+
+            if (double.IsNaN(lo))
+                return null;
+
+            var bestX = Math.Abs(fLo) <= Math.Abs(fHi) ? lo : hi;
+            var bestSigned = Math.Abs(fLo) <= Math.Abs(fHi) ? fLo : fHi;
+            var bestF = Math.Min(Math.Abs(fLo), Math.Abs(fHi));
+            for (var i = 0; i < 300 && bestF >= tolerance; i++)
+            {
+                var mid = lo + (hi - lo) / 2;
+                var fMid = Evaluate(mid);
+                if (IsInvalidNumber(fMid))
+                    return null;
+
+                if (Math.Abs(fMid) < bestF)
+                {
+                    bestX = mid;
+                    bestSigned = fMid;
+                    bestF = Math.Abs(fMid);
+                }
+
+                if (Math.Sign(fMid) == Math.Sign(fLo) && fMid != 0)
+                {
+                    lo = mid;
+                    fLo = fMid;
+                }
+                else
+                {
+                    hi = mid;
+                    fHi = fMid;
+                }
+
+                if (Math.Abs(hi - lo) <= Math.Abs(mid) * 1e-15)
+                    break;
+            }
+
+            return bestF < tolerance
+                ? new GoalSeekResult(true, bestX, bestSigned + targetValue, 0)
+                : null;
+        }
+        finally
+        {
+            RestoreChangingCell(workbook, engine, changingCell, originalCell);
+        }
+    }
+
+    private static GoalSeekResult SeekSecant(
+        Workbook workbook,
+        RecalcEngine engine,
+        CellAddress setCell,
+        double targetValue,
+        CellAddress changingCell,
+        int maxIterations,
+        double tolerance)
+    {
         // Save original value
         var originalCell = workbook.GetSheet(changingCell.Sheet)?.GetCell(changingCell)?.Clone();
 

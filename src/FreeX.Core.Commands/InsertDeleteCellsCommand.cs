@@ -541,7 +541,8 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
     /// rejecting an array straddling the band boundary (some members would shift/delete, others
     /// would stay put), matching Excel's "You cannot change part of an array" rule.
     /// </summary>
-    internal static List<CellAddress> ArrayMembersWithinShiftRegion(Sheet sheet, CellShiftRegion region)
+    internal static List<CellAddress> ArrayMembersWithinShiftRegion(
+        Sheet sheet, CellShiftRegion region, bool includeDynamicSpills = true)
     {
         var result = new List<CellAddress>();
         if (!sheet.HasArrayOrSpillMembers)
@@ -554,6 +555,11 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             if (!sheet.TryGetArrayExtent(address, out var anchor, out var rows, out var cols))
                 continue;
             if (!seenAnchors.Add(anchor))
+                continue;
+
+            // Whole-row/column structural edits do not block on a modern dynamic-array spill that
+            // straddles the edit boundary (Excel just re-spills it); only legacy CSE arrays do.
+            if (!includeDynamicSpills && (sheet.GetCell(anchor)?.LegacyArrayRows ?? 0) == 0)
                 continue;
 
             for (var r = 0u; r < rows; r++)
