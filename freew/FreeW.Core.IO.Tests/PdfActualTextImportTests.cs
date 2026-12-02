@@ -263,6 +263,10 @@ public sealed class PdfActualTextImportTests
             + pageContents.Length.ToString(CultureInfo.InvariantCulture) + " >>";
         if (toUnicode is not null)
         {
+            // The pinned Base14 parser also uses Encoding/Differences; keep that
+            // standard fallback consistent with this fixture's explicit ToUnicode.
+            objects[3] = objects[3].Replace("/Encoding /WinAnsiEncoding",
+                "/Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /acutecomb] >>");
             objects[3] = objects[3][..^2] + " /ToUnicode "
                 + (objects.Count + 1).ToString(CultureInfo.InvariantCulture) + " 0 R >>";
             objects.Add("<< /Length " + Encoding.ASCII.GetByteCount(toUnicode).ToString(CultureInfo.InvariantCulture)
