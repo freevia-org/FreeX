@@ -317,7 +317,7 @@ public static class PdfTextReader
     private static Paragraph BuildParagraph(List<TextLine> paraLines)
     {
         // Join lines with a space (visual reading order within a paragraph).
-        var text = string.Join(" ", paraLines.Select(l => l.Text.TrimEnd()));
+        var text = string.Join(" ", paraLines.Select(l => l.ParagraphText));
 
         // Determine dominant formatting across all letters in the paragraph.
         var allLetters = paraLines.SelectMany(l => l.Letters).ToList();
@@ -397,6 +397,7 @@ public static class PdfTextReader
         public double DominantSize { get; } = dominantSize;
         public List<Letter> Letters { get; } = [.. letters];
         public string Text { get; private set; } = string.Empty;
+        public string ParagraphText { get; private set; } = string.Empty;
 
         /// <summary>
         /// Builds <see cref="Text"/> from the sorted <see cref="Letters"/> list, inserting a space
@@ -412,6 +413,9 @@ public static class PdfTextReader
 
             var sb = new System.Text.StringBuilder();
             sb.Append(TextFor(Letters[0]));
+            var protectedEnd = replacements.TryGetValue(Letters[0], out var firstReplacement)
+                && ReferenceEquals(Letters[0], firstReplacement.Anchor) && firstReplacement.Text.Length > 0
+                ? sb.Length : 0;
             var refSize = Letters[0].PointSize > 0 ? Letters[0].PointSize : 12.0;
             var wordGap = refSize * 0.25;
 
@@ -431,9 +435,18 @@ public static class PdfTextReader
                 if (gap > wordGap && !logicalBoundary)
                     sb.Append(' ');
                 sb.Append(currentText);
+                if (currentReplacement is not null && ReferenceEquals(curr, currentReplacement.Anchor)
+                    && currentText.Length > 0)
+                    protectedEnd = sb.Length;
             }
 
             Text = sb.ToString();
+            // Retain the existing unmarked TrimEnd policy, but never trim authored
+            // replacement characters, including Unicode whitespace.
+            var end = Text.Length;
+            while (end > protectedEnd && char.IsWhiteSpace(Text[end - 1]))
+                end--;
+            ParagraphText = Text[..end];
         }
 
         private string TextFor(Letter letter) =>
