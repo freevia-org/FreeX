@@ -167,12 +167,40 @@ public sealed class FreeWRibbonDefinitionProfileTests
         portable.Icon.Should().NotBeNull("compact/localized labels need not match a command SVG filename");
         portable.Icon!.Kind.Should().Be(expectedKind).And.Be(canonical.Icon!.Kind);
         portable.Icon.AssetKey.Should().Be(assetKey);
+        portable.Icon.Accent.Should().Be(RibbonCommandIconAccent.None).And.Be(canonical.Icon!.Accent);
+        canonical.Icon!.AssetKey.Should().BeNull("WPF keeps its existing command-ID artwork resolver");
 
         // The renderer's no-artwork fallback resolves this metadata through the actual shared
         // geometry catalog. It must not be the generic rounded-box placeholder seen in compact UI.
         RibbonIconDefinitions.HasDedicatedShape(portable.Icon.Kind).Should().BeTrue();
         var geometry = RibbonIconDefinitions.Resolve(portable.Icon.Kind);
         geometry.Elements.Should().NotEqual(RibbonIconDefinitions.Resolve(RibbonCommandIconKind.Generic).Elements);
+    }
+
+    [Fact]
+    public void Explicit_artwork_keys_are_owned_only_by_the_seven_portable_home_font_commands()
+    {
+        var wpf = FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf);
+        var avalonia = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia);
+
+        wpf.Tabs.SelectMany(tab => tab.Groups).SelectMany(group => group.Controls)
+            .Select(control => control.Icon?.AssetKey)
+            .Should().OnlyContain(key => key == null, "WPF artwork resolution is unchanged");
+
+        var keyedControls = avalonia.Tabs.SelectMany(tab => tab.Groups.SelectMany(group => group.Controls
+            .Where(control => control.Icon?.AssetKey != null)
+            .Select(control => $"{tab.Id}|{group.Id}|{control.CommandId.Value}|{control.Icon!.AssetKey}")))
+            .Order(StringComparer.Ordinal);
+        keyedControls.Should().Equal(new[]
+        {
+            "home|font|freew.superscript|superscript",
+            "home|font|freew.subscript|subscript",
+            "home|font|freew.smallcaps|smallcaps",
+            "home|font|freew.allcaps|allcaps",
+            "home|font|freew.grow-font|grow-font",
+            "home|font|freew.shrink-font|shrink-font",
+            "home|font|freew.change-case|change-case",
+        }.Order(StringComparer.Ordinal), "no other command, group, or tab owns explicit artwork keys");
     }
 
     [Fact]

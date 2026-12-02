@@ -1,4 +1,5 @@
 using Free.Shared.Ribbon;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -14,11 +15,8 @@ public sealed class FreeWRibbonCanonicalOwnershipTests
         string expectedWpfHash,
         string expectedAvaloniaHash)
     {
-        var wpf = FreeWRibbon.Build(FreeWRibbonCapabilities.Wpf);
-        var avalonia = FreeWRibbon.Build(FreeWRibbonCapabilities.Avalonia);
-
-        Hash(TabSignature(wpf.FindTab(tabId)!)).Should().Be(expectedWpfHash);
-        Hash(TabSignature(avalonia.FindTab(tabId)!)).Should().Be(expectedAvaloniaHash);
+        Hash(CanonicalTabSignature(FreeWRibbonCapabilities.Wpf, tabId)).Should().Be(expectedWpfHash);
+        Hash(CanonicalTabSignature(FreeWRibbonCapabilities.Avalonia, tabId)).Should().Be(expectedAvaloniaHash);
     }
 
 
@@ -170,6 +168,76 @@ public sealed class FreeWRibbonCanonicalOwnershipTests
         avalonia.FindTab("smartart-design")!.FindGroup("smartart-size").Should().NotBeNull();
     }
 
+    [Fact]
+    public void Structural_icon_fingerprint_preserves_legacy_fields_without_record_display_format()
+    {
+        var icon = new RibbonCommandIcon(RibbonCommandIconKind.Bold);
+        var control = new RibbonButton("fingerprint-probe", "Probe") { Icon = icon };
+        var baseline = ControlSignature(control);
+
+        IconSignature(null).Should().BeEmpty();
+        IconSignature(icon).Should().Be("RibbonCommandIcon { Kind = Bold, Accent = None }");
+        IconSignature(icon with { AssetKey = "explicit-artwork" }).Should().Be(IconSignature(icon),
+            "artwork keys have a separate exact profile ownership guard");
+        ControlSignature(control with { Icon = icon with { Kind = RibbonCommandIconKind.Italic } })
+            .Should().NotBe(baseline);
+        ControlSignature(control with { Icon = icon with { Accent = RibbonCommandIconAccent.Green } })
+            .Should().NotBe(baseline);
+        ControlSignature(control with { Icon = null }).Should().NotBe(baseline);
+        ControlSignature(control with { Label = "Changed label" }).Should().NotBe(baseline);
+        ControlSignature(control with { PreferredLayout = RibbonCommandLayoutKind.Small })
+            .Should().NotBe(baseline);
+    }
+
+    [Fact]
+    public void Canonical_fingerprints_are_independent_of_caller_culture_and_restore_both_cultures()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        var originalUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            foreach (var capabilities in new[] { FreeWRibbonCapabilities.Wpf, FreeWRibbonCapabilities.Avalonia })
+            {
+                var expected = CanonicalTabSignature(capabilities, "home");
+                var callerCulture = CultureInfo.GetCultureInfo("bg-BG");
+                CultureInfo.CurrentCulture = callerCulture;
+                CultureInfo.CurrentUICulture = callerCulture;
+
+                TabSignature(FreeWRibbon.Build(capabilities).FindTab("home")!)
+                    .Should().Contain("Weight: 0,25 pt", "the caller really uses decimal-comma menu labels");
+                CanonicalTabSignature(capabilities, "home").Should().Be(expected);
+                CultureInfo.CurrentCulture.Should().BeSameAs(callerCulture);
+                CultureInfo.CurrentUICulture.Should().BeSameAs(callerCulture);
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            CultureInfo.CurrentUICulture = originalUiCulture;
+        }
+    }
+
+    private static string CanonicalTabSignature(FreeWRibbonCapabilities capabilities, string tabId) =>
+        WithCanonicalCulture(() => TabSignature(FreeWRibbon.Build(capabilities).FindTab(tabId)!));
+
+    private static T WithCanonicalCulture<T>(Func<T> build)
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        var originalUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            var culture = CultureInfo.GetCultureInfo("en-US");
+            CultureInfo.CurrentCulture = culture;
+            CultureInfo.CurrentUICulture = culture;
+            return build();
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            CultureInfo.CurrentUICulture = originalUiCulture;
+        }
+    }
+
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
@@ -185,7 +253,13 @@ public sealed class FreeWRibbonCanonicalOwnershipTests
 
     private static string ControlSignature(RibbonControl control) =>
         $"{control.GetType().Name}|{control.CommandId.Value}|{control.Label}|{control.KeyTip}|" +
-        $"{control.Icon}|{control.PreferredLayout}|{control.TooltipTitle}|{control.TooltipDescription}|{ControlExtra(control)}";
+        $"{IconSignature(control.Icon)}|{control.PreferredLayout}|{control.TooltipTitle}|{control.TooltipDescription}|{ControlExtra(control)}";
+
+    // Keep the established structural contract independent of a record's diagnostic ToString.
+    // AssetKey ownership is checked separately against the exact portable command set.
+    private static string IconSignature(RibbonCommandIcon? icon) => icon is null
+        ? string.Empty
+        : $"RibbonCommandIcon {{ Kind = {icon.Kind}, Accent = {icon.Accent} }}";
 
     private static string ControlExtra(RibbonControl control) => control switch
     {
