@@ -242,8 +242,11 @@ public sealed class DocumentEmbeddedFontTests
     [Fact]
     public Task RecordedDrawingReplaysAfterReplacementDisposalAndCollection() => Run(() =>
     {
-        var drawing = RecordDocument();
-        var before = Draw(drawing);
+        var (view, drawing) = RecordDocument();
+        using var owner = view;
+        var before = Draw(drawing); // Establish that the independently recorded snapshot is valid.
+        view.LoadDocument(TextDocument.CreateEmpty());
+        view.Dispose();
         Collect();
         var after = Draw(drawing);
 
@@ -376,16 +379,17 @@ public sealed class DocumentEmbeddedFontTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static DrawingGroup RecordDocument()
+    private static (DocumentView View, DrawingGroup Drawing) RecordDocument()
     {
-        using var view = new DocumentView();
+        var view = new DocumentView();
         view.LoadDocument(Document());
-        view.Measure(new Size(816, 1056));
-        view.Arrange(new Rect(0, 0, 816, 1056));
         var group = new DrawingGroup();
-        using (var context = group.Open()) view.Render(context);
-        view.LoadDocument(TextDocument.CreateEmpty());
-        return group;
+        // Own the lazy formatted text independently of DocumentView's disposable layout cache.
+        // A DrawingGroup stores mutable GlyphRun objects, whereas the compositor clones immutable
+        // native references; recording the editor's pooled TextLayout is not a valid snapshot.
+        var text = view.Build("Retained office e\u0301 AVATAR", Formatting());
+        using (var context = group.Open()) context.DrawText(text, new Point(50, 60));
+        return (view, group);
     }
 
     private static byte[] Draw(Drawing drawing)
