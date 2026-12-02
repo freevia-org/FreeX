@@ -133,10 +133,13 @@ public static class DefinedNameValidator
         char.IsLetter(ch) || ch == '_' || ch == '\\';
 
     private static bool IsValidBodyCharacter(char ch) =>
-        char.IsLetterOrDigit(ch) || ch == '_' || ch == '.';
+        char.IsLetterOrDigit(ch) || ch == '_' || ch == '.' || ch == '?';
 
     private static bool IsReservedToken(string name) =>
-        name.Length == 1 && (name[0] is 'R' or 'r' or 'C' or 'c');
+        (name.Length == 1 && (name[0] is 'R' or 'r' or 'C' or 'c')) ||
+        string.Equals(name, "RC", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "TRUE", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "FALSE", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Matches Workbook.ValidateNamedRangeName's HasReservedExcelPrefix check (Workbook.cs).</summary>
     private static bool HasReservedExcelPrefix(string name) =>
@@ -146,18 +149,20 @@ public static class DefinedNameValidator
     private static bool LooksLikeReference(string name) =>
         CellAddress.TryParse(name, SheetId.New(), out _) || IsR1C1Reference(name);
 
+    // Excel rejects any name that begins with R or C immediately followed by a row/column number in
+    // 1..1048576 (R1x, C1x, R1C, RC12, R2C3C, R01C1 ... -- verified against real Excel), because the
+    // prefix reads as an R1C1-style reference; "R0C0" and numbers past 1048576 stay legal.
     private static bool IsR1C1Reference(string name)
     {
-        if (name.Length < 4 || char.ToUpperInvariant(name[0]) != 'R')
+        if (name.Length < 2 || char.ToUpperInvariant(name[0]) is not ('R' or 'C'))
             return false;
 
-        var cIndex = name.IndexOf("C", 1, StringComparison.OrdinalIgnoreCase);
-        if (cIndex <= 1 || cIndex == name.Length - 1)
-            return false;
+        var end = 1;
+        while (end < name.Length && name[end] is >= '0' and <= '9')
+            end++;
 
-        return uint.TryParse(name[1..cIndex], out var row)
-            && uint.TryParse(name[(cIndex + 1)..], out var col)
-            && row is >= 1 and <= CellAddress.MaxRow
-            && col is >= 1 and <= CellAddress.MaxCol;
+        return end > 1 &&
+               ulong.TryParse(name.AsSpan(1, end - 1), out var number) &&
+               number is >= 1 and <= 1048576;
     }
 }
