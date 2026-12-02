@@ -5,6 +5,7 @@ using Free.Shared.Pdf.Import;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
 
 namespace FreeW.Core.IO;
 
@@ -28,6 +29,9 @@ namespace FreeW.Core.IO;
 /// Known-poor cases (unchanged from before, inherent to text-only PDF): multi-column layouts, RTL text,
 /// table-heavy or scanned (image-only, no text layer) PDFs. No OCR. Fidelity is LOW by design.
 /// Because of this, PDF import is read-only — see <see cref="PdfFileAdapter"/>, which refuses to save.
+/// Standard marked-content ActualText is recovered exactly. Glyphless replacements use real ink bounds
+/// only for an unambiguous gap in an existing line; otherwise their exact strings are appended together
+/// after that page's positioned text, in marked-tree order. That fallback recovers text, not its placement.
 /// </summary>
 public static class PdfTextReader
 {
@@ -182,14 +186,56 @@ public static class PdfTextReader
     private static List<Paragraph> ExtractPageBlocks(Page page)
     {
         var result = new List<Paragraph>();
-        var replacements = ReadActualTextReplacements(page);
-        foreach (var letters in SplitLettersForReading(page))
-            result.AddRange(ExtractPageBlocks(letters, replacements));
+        var replacements = ReadActualTextReplacements(page, out var fragments);
+        var groups = SplitLettersForReading(page)
+            .Select(letters => ReadTextLines(letters, replacements)).ToList();
+        var lines = groups.SelectMany(group => group.Lines).ToList();
+        var unplaced = new List<string>();
+        foreach (var fragment in fragments)
+        {
+            var candidates = new List<(TextLine Line, int Before)>();
+            if (fragment.Bounds is { } bounds
+                && !fragments.Any(other => !ReferenceEquals(other, fragment)
+                    && other.Bounds is { } otherBounds && BoundsOverlap(bounds, otherBounds)))
+            {
+                foreach (var line in lines)
+                {
+                    if (line.TryGetInsertionIndex(bounds, out var before))
+                        candidates.Add((line, before));
+                }
+            }
+            if (candidates.Count == 1)
+                candidates[0].Line.AddFragment(candidates[0].Before, fragment);
+            else
+                unplaced.Add(fragment.Text);
+        }
+        foreach (var group in groups)
+        {
+            foreach (var line in group.Lines)
+                line.FinalizeText();
+            result.AddRange(ExtractPageBlocks(group.Lines.Where(line => line.Text.Length > 0).ToList(),
+                group.DominantSize));
+        }
+        // Load returns only TextDocument; there is no importer warning channel. Do not mix placement
+        // diagnostics into author text or custom properties, and never discard unpositionable strings.
+        var fallback = string.Concat(unplaced);
+        if (fallback.Length > 0)
+        {
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(fallback));
+            result.Add(paragraph);
+        }
         return result;
     }
 
-    private static IReadOnlyDictionary<Letter, ActualTextReplacement> ReadActualTextReplacements(Page page)
+    private static bool BoundsOverlap(PdfRectangle first, PdfRectangle second) =>
+        first.Left < second.Right && first.Right > second.Left
+        && first.Bottom < second.Top && first.Top > second.Bottom;
+
+    private static IReadOnlyDictionary<Letter, ActualTextReplacement> ReadActualTextReplacements(
+        Page page, out List<LogicalFragment> fragments)
     {
+        fragments = [];
         var result = new Dictionary<Letter, ActualTextReplacement>(ReferenceEqualityComparer.Instance);
         var indices = new Dictionary<Letter, int>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < page.Letters.Count; index++)
@@ -211,6 +257,8 @@ public static class PdfTextReader
             // Pinned PdfPig stores direct letters only, with nested letters in Children.
             // The outer replacement owns the entire subtree, including nested replacements.
             var members = new HashSet<Letter>(ReferenceEqualityComparer.Instance);
+            var bounds = new List<PdfRectangle>();
+            var drawings = new HashSet<object>(ReferenceEqualityComparer.Instance);
             var descendants = new Stack<MarkedContentElement>();
             var subtreeVisited = new HashSet<MarkedContentElement>(ReferenceEqualityComparer.Instance);
             descendants.Push(element);
@@ -222,17 +270,40 @@ public static class PdfTextReader
                     throw new InvalidDataException("Cyclic or repeated PDF marked-content ownership.");
                 foreach (var letter in descendant.Letters)
                 {
-                    if (!indices.ContainsKey(letter))
-                        throw new InvalidDataException("PDF ActualText glyph ownership is not available on the page.");
-                    members.Add(letter);
+                    // PdfPig may absorb an earlier combining glyph into a new Letter. The old
+                    // object remains in marked content but has no page occurrence to suppress.
+                    if (indices.ContainsKey(letter))
+                        members.Add(letter);
+                }
+                foreach (var path in descendant.Paths)
+                {
+                    if ((path.IsFilled || path.IsStroked) && drawings.Add(path)
+                        && path.GetBoundingRectangle() is { } rectangle)
+                        bounds.Add(rectangle);
+                }
+                foreach (var image in descendant.Images)
+                {
+                    if (drawings.Add(image))
+                        bounds.Add(image.Bounds);
                 }
                 foreach (var child in descendant.Children)
                     descendants.Push(child);
             }
 
-            // Glyphless replacement placement is a separate import prerequisite.
             if (members.Count == 0)
+            {
+                if (element.ActualText.Length > 0)
+                {
+                    var validBounds = bounds.Where(rectangle => rectangle.Width > 0 && rectangle.Height > 0
+                        && double.IsFinite(rectangle.Left) && double.IsFinite(rectangle.Right)
+                        && double.IsFinite(rectangle.Bottom) && double.IsFinite(rectangle.Top)).ToList();
+                    PdfRectangle? inkBounds = validBounds.Count == 0 ? null : new PdfRectangle(
+                        validBounds.Min(rectangle => rectangle.Left), validBounds.Min(rectangle => rectangle.Bottom),
+                        validBounds.Max(rectangle => rectangle.Right), validBounds.Max(rectangle => rectangle.Top));
+                    fragments.Add(new LogicalFragment(element.ActualText, inkBounds));
+                }
                 continue;
+            }
 
             var replacement = new ActualTextReplacement(element.ActualText,
                 members.MinBy(letter => indices[letter])!);
@@ -245,13 +316,13 @@ public static class PdfTextReader
         return result;
     }
 
-    private static List<Paragraph> ExtractPageBlocks(
+    private static (List<TextLine> Lines, double DominantSize) ReadTextLines(
         IReadOnlyList<Letter> letters,
         IReadOnlyDictionary<Letter, ActualTextReplacement> replacements)
     {
         // 1. Collect all letters with geometry.
         if (letters == null || letters.Count == 0)
-            return [];
+            return ([], PdfTextLineClusterer.DefaultFontSize);
 
         // 2. Group letters into lines by baseline Y (PdfPig Y grows upward, so higher Y = higher on page).
         var clustering = PdfTextLineClusterer.Cluster(letters, letter =>
@@ -262,9 +333,12 @@ public static class PdfTextReader
             return replacements.ContainsKey(letter) ? metrics with { Text = "\uFFFC" } : metrics;
         });
         var dominantSize = clustering.ModalFontSize ?? PdfTextLineClusterer.DefaultFontSize;
-        var lines = clustering.Lines.Select(line => ProjectTextLine(line, replacements))
-            .Where(line => line.Text.Length > 0).ToList();
+        var lines = clustering.Lines.Select(line => ProjectTextLine(line, replacements)).ToList();
+        return (lines, dominantSize);
+    }
 
+    private static List<Paragraph> ExtractPageBlocks(List<TextLine> lines, double dominantSize)
+    {
         if (lines.Count == 0)
             return [];
 
@@ -398,6 +472,35 @@ public static class PdfTextReader
         public List<Letter> Letters { get; } = [.. letters];
         public string Text { get; private set; } = string.Empty;
         public string ParagraphText { get; private set; } = string.Empty;
+        private readonly Dictionary<int, List<LogicalFragment>> _fragments = [];
+
+        public bool TryGetInsertionIndex(PdfRectangle bounds, out int index)
+        {
+            index = -1;
+            if (Letters.Count < 2
+                || bounds.Bottom < Letters.Min(letter => letter.GlyphRectangle.Bottom)
+                || bounds.Top > Letters.Max(letter => letter.GlyphRectangle.Top))
+                return false;
+            for (var before = 1; before < Letters.Count; before++)
+            {
+                if (Letters.Take(before).Max(letter => letter.GlyphRectangle.Right) <= bounds.Left
+                    && Letters[before].GlyphRectangle.Left >= bounds.Right
+                    && !replacements.ContainsKey(Letters[before - 1])
+                    && !replacements.ContainsKey(Letters[before]))
+                {
+                    index = before;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public void AddFragment(int before, LogicalFragment fragment)
+        {
+            if (!_fragments.TryGetValue(before, out var fragments))
+                _fragments[before] = fragments = [];
+            fragments.Add(fragment);
+        }
 
         /// <summary>
         /// Builds <see cref="Text"/> from the sorted <see cref="Letters"/> list, inserting a space
@@ -432,8 +535,15 @@ public static class PdfTextReader
                 var logicalBoundary = (previousReplacement is not null && currentReplacement is not null)
                     || (previousReplacement is not null && previousText.Length == 0)
                     || (currentReplacement is not null && currentText.Length == 0);
-                if (gap > wordGap && !logicalBoundary)
+                _fragments.TryGetValue(i, out var inserted);
+                if (gap > wordGap && !logicalBoundary && inserted is null)
                     sb.Append(' ');
+                if (inserted is not null)
+                {
+                    foreach (var fragment in inserted.OrderBy(fragment => fragment.Bounds!.Value.Left))
+                        sb.Append(fragment.Text);
+                    protectedEnd = sb.Length;
+                }
                 sb.Append(currentText);
                 if (currentReplacement is not null && ReferenceEquals(curr, currentReplacement.Anchor)
                     && currentText.Length > 0)
@@ -456,6 +566,7 @@ public static class PdfTextReader
     }
 
     private sealed record ActualTextReplacement(string Text, Letter Anchor);
+    private sealed record LogicalFragment(string Text, PdfRectangle? Bounds);
 
     private readonly record struct PositionedWord(double Left, double Right)
     {
