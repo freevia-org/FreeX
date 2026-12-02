@@ -2,9 +2,15 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
+public enum PivotFieldAxis
+{
+    Row,
+    Column,
+}
+
 /// <summary>
-/// Sets the persisted expanded state of one row-field cache item. The desired state is captured
-/// by the command so undo/redo never depends on the state at replay time.
+/// Sets the persisted expanded state of one row- or column-field cache item. The desired state is
+/// captured by the command so undo/redo never depends on the state at replay time.
 /// </summary>
 public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
 {
@@ -13,6 +19,7 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
     private readonly int _sourceFieldIndex;
     private readonly int[] _itemIndexes;
     private readonly bool _expanded;
+    private readonly PivotFieldAxis _axis;
     private PivotFilterStateSnapshot? _snapshot;
     private List<(CellAddress Address, Cell? Cell)>? _targetSnapshot;
 
@@ -21,8 +28,9 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
         string pivotTableName,
         int sourceFieldIndex,
         int itemIndex,
-        bool expanded)
-        : this(sheetId, pivotTableName, sourceFieldIndex, [itemIndex], expanded)
+        bool expanded,
+        PivotFieldAxis axis = PivotFieldAxis.Row)
+        : this(sheetId, pivotTableName, sourceFieldIndex, [itemIndex], expanded, axis)
     {
     }
 
@@ -31,13 +39,15 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
         string pivotTableName,
         int sourceFieldIndex,
         IReadOnlyList<int> itemIndexes,
-        bool expanded)
+        bool expanded,
+        PivotFieldAxis axis = PivotFieldAxis.Row)
     {
         _sheetId = sheetId;
         _pivotTableName = pivotTableName;
         _sourceFieldIndex = sourceFieldIndex;
         _itemIndexes = itemIndexes.Distinct().Order().ToArray();
         _expanded = expanded;
+        _axis = axis;
     }
 
     public string Label => _expanded ? "Expand PivotTable Item" : "Collapse PivotTable Item";
@@ -51,9 +61,10 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
         if (!CommandGuards.TryFindPivotTable(sheet, _pivotTableName, out var pivotTable))
             return CommandGuards.RejectPivotTableNotFound();
 
-        var rowFieldIndex = pivotTable.RowFields.FindIndex(field => field.SourceFieldIndex == _sourceFieldIndex);
-        if (rowFieldIndex < 0)
-            return new CommandOutcome(false, "PivotTable row field was not found.");
+        var fields = _axis == PivotFieldAxis.Row ? pivotTable.RowFields : pivotTable.ColumnFields;
+        var fieldIndex = fields.FindIndex(field => field.SourceFieldIndex == _sourceFieldIndex);
+        if (fieldIndex < 0)
+            return new CommandOutcome(false, $"PivotTable {_axis.ToString().ToLowerInvariant()} field was not found.");
 
         var cache = CommandGuards.FindPivotCache(ctx.Workbook, pivotTable);
         if (cache is null || _sourceFieldIndex < 0 || _sourceFieldIndex >= cache.Fields.Count)
@@ -65,8 +76,8 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
         if (_itemIndexes.Length == 0 || _itemIndexes.Any(index => index < 0 || index >= itemCount))
             return new CommandOutcome(false, "PivotTable item index is outside the cache field.");
 
-        var rowField = pivotTable.RowFields[rowFieldIndex];
-        var itemStates = rowField.ItemStates?.ToList() ?? [];
+        var field = fields[fieldIndex];
+        var itemStates = field.ItemStates?.ToList() ?? [];
         var priorExpandedByIndex = _itemIndexes.ToDictionary(
             index => index,
             index => itemStates.FirstOrDefault(state => state.ItemIndex == index)?.Expanded ?? true);
@@ -87,7 +98,7 @@ public sealed class SetPivotFieldItemExpandedCommand : IWorkbookCommand
                     itemStates.Add(new PivotFieldItemState(itemIndex, Expanded: _expanded));
             }
 
-            pivotTable.RowFields[rowFieldIndex] = rowField with { ItemStates = itemStates };
+            fields[fieldIndex] = field with { ItemStates = itemStates };
         }
 
         if (PivotTableCommandRefreshTransaction.RefreshGuarded(

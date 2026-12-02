@@ -83,7 +83,10 @@ public static partial class PivotTableRefreshService
                 var nextHasDifferentPrefix = i + 1 >= columnKeys.Count ||
                     !new PivotKey(columnKeys[i + 1].Values.Take(prefixLen).ToArray()).Equals(currentPrefix);
 
-                if (nextHasDifferentPrefix)
+                var leafAlreadyRepresentsCollapsedPrefix =
+                    columnKeys[i].Values.Count < columnFields.Count &&
+                    currentPrefix.Equals(columnKeys[i]);
+                if (nextHasDifferentPrefix && !leafAlreadyRepresentsCollapsedPrefix)
                     slots.Add(new ColumnSlot.Subtotal(currentPrefix));
             }
         }
@@ -187,13 +190,12 @@ public static partial class PivotTableRefreshService
             // would keep summing rows that belong to an inner column item the filter just
             // hid, even though that item no longer appears anywhere on the sheet.
             var prefixLen = sub.PrefixKey.Values.Count;
-            var visibleKeySet = new HashSet<PivotKey>(visibleColumnKeys);
             var result = new List<IReadOnlyList<ScalarValue>>();
             foreach (var (key, rows) in rowsByColumnKey.RowsByKey)
             {
                 if (key.Values.Count >= prefixLen &&
                     new PivotKey(key.Values.Take(prefixLen).ToArray()).Equals(sub.PrefixKey) &&
-                    visibleKeySet.Contains(key))
+                    visibleColumnKeys.Any(visibleKey => KeyStartsWith(key, visibleKey)))
                 {
                     result.AddRange(rows);
                 }
@@ -256,6 +258,7 @@ public static partial class PivotTableRefreshService
         var columnAggregateCache = CreateColumnAggregateCacheIfNeeded(rowsByColumnKey, pivotTable, headers, columnFields);
         columnKeys = ApplyValueFilters(columnKeys, rowsByColumnKey, pivotTable, headers, columnFields, columnAggregateCache);
         columnKeys = ApplySorts(columnKeys, rowsByColumnKey, pivotTable, headers, columnFields, columnAggregateCache);
+        columnKeys = ProjectCollapsedColumnKeys(workbook, pivotTable, columnFields, columnKeys);
         var visibleRows = RowsForColumnKeys(rowsByColumnKey, columnKeys, retainedRows);
         var visibleRowsByColumnKey = BuildColumnRowsByKey(visibleRows, columnFields);
         var singleDataField = pivotTable.DataFields.Count == 1;

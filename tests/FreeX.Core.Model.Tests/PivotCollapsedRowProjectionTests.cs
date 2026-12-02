@@ -42,6 +42,49 @@ public sealed class PivotCollapsedRowProjectionTests
     }
 
     [Fact]
+    public void ColumnOnlyPivot_CollapsedOuterItemAggregatesChildColumns()
+    {
+        var (workbook, sheet, pivot) = CreateColumnPivot(matrix: false);
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+        var command = CollapseFirstColumnItem(workbook, sheet, pivot);
+
+        Value(sheet, "E2").Should().Be(new TextValue("East"));
+        sheet.GetCell(CellAddress.Parse("E3", sheet.Id))?.Value.Should().BeNull();
+        Value(sheet, "F2").Should().Be(new TextValue("West"));
+        Value(sheet, "F3").Should().Be(new TextValue("Q1"));
+        Value(sheet, "G3").Should().Be(new TextValue("Q2"));
+        Value(sheet, "E4").Should().Be(new NumberValue(25));
+        Value(sheet, "F4").Should().Be(new NumberValue(20));
+        Value(sheet, "G4").Should().Be(new NumberValue(25));
+        Value(sheet, "H4").Should().Be(new NumberValue(70));
+
+        command.Revert(new TestCommandContext(workbook));
+        Value(sheet, "F2").Should().Be(new TextValue("East"));
+        Value(sheet, "F3").Should().Be(new TextValue("Q2"));
+    }
+
+    [Fact]
+    public void MatrixPivot_CollapsedOuterColumnItemAggregatesPerRowAndKeepsSubtotals()
+    {
+        var (workbook, sheet, pivot) = CreateColumnPivot(matrix: true);
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+        CollapseFirstColumnItem(workbook, sheet, pivot);
+
+        Value(sheet, "F2").Should().Be(new TextValue("East"));
+        sheet.GetCell(CellAddress.Parse("F3", sheet.Id))?.Value.Should().BeNull();
+        Value(sheet, "G2").Should().Be(new TextValue("West"));
+        Value(sheet, "G3").Should().Be(new TextValue("Q1"));
+        Value(sheet, "H3").Should().Be(new TextValue("Q2"));
+        Value(sheet, "I2").Should().Be(new TextValue("West Total"));
+        Value(sheet, "F4").Should().Be(new NumberValue(25));
+        Value(sheet, "F5").Should().Be(new NumberValue(4));
+        Value(sheet, "I4").Should().Be(new NumberValue(20));
+        Value(sheet, "I5").Should().Be(new NumberValue(5));
+    }
+
+    [Fact]
     public void CollapseCommand_RefreshesVisibleRowsAndUndoRestoresDetails()
     {
         var (workbook, sheet, pivot) = CreateRowPivot(matrix: false);
@@ -288,6 +331,77 @@ public sealed class PivotCollapsedRowProjectionTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         return (workbook, sheet, pivot);
+    }
+
+    private static (Workbook Workbook, Sheet Sheet, PivotTableModel Pivot) CreateColumnPivot(bool matrix)
+    {
+        var workbook = new Workbook("PivotCollapsedColumns");
+        var sheet = workbook.AddSheet("Data");
+        var headers = matrix
+            ? new[] { "Product", "Region", "Quarter", "Amount" }
+            : new[] { "Region", "Quarter", "Amount" };
+        for (var index = 0; index < headers.Length; index++)
+            sheet.SetCell(CellAddress.Parse($"{ColumnName(index)}1", sheet.Id), new TextValue(headers[index]));
+
+        object[][] rows = matrix
+            ? [["A", "East", "Q1", 10d], ["A", "East", "Q2", 15d], ["A", "West", "Q1", 20d], ["B", "East", "Q1", 4d], ["B", "West", "Q2", 5d]]
+            : [["East", "Q1", 10d], ["East", "Q2", 15d], ["West", "Q1", 20d], ["West", "Q2", 25d]];
+        for (var rowIndex = 0; rowIndex < rows.Length; rowIndex++)
+        for (var columnIndex = 0; columnIndex < rows[rowIndex].Length; columnIndex++)
+        {
+            var value = rows[rowIndex][columnIndex];
+            sheet.SetCell(
+                CellAddress.Parse($"{ColumnName(columnIndex)}{rowIndex + 2}", sheet.Id),
+                value is double number ? new NumberValue(number) : new TextValue((string)value));
+        }
+
+        var regionIndex = matrix ? 1 : 0;
+        var quarterIndex = regionIndex + 1;
+        var amountIndex = quarterIndex + 1;
+        var cache = new PivotCacheModel { CacheId = 1 };
+        if (matrix)
+            cache.Fields.Add(new PivotCacheFieldModel("Product", ContainsString: true, SharedItems: ["A", "B"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Region", ContainsString: true, SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Quarter", ContainsString: true, SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        workbook.PivotCaches.Add(cache);
+
+        var lastSourceColumn = ColumnName(headers.Length - 1);
+        var pivot = new PivotTableModel
+        {
+            Name = "ColumnExpansionPivot",
+            CacheId = 1,
+            SourceRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse($"{lastSourceColumn}{rows.Length + 1}", sheet.Id)),
+            TargetRange = new GridRange(CellAddress.Parse("E2", sheet.Id), CellAddress.Parse("N12", sheet.Id)),
+            ReportLayout = PivotReportLayout.Tabular,
+            ShowSubtotals = matrix,
+            ShowRowGrandTotals = true,
+            ShowColumnGrandTotals = false,
+        };
+        if (matrix)
+            pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.ColumnFields.Add(new PivotFieldModel(regionIndex));
+        pivot.ColumnFields.Add(new PivotFieldModel(quarterIndex));
+        pivot.DataFields.Add(new PivotDataFieldModel(amountIndex, "Sum of Amount", "sum"));
+        sheet.PivotTables.Add(pivot);
+
+        return (workbook, sheet, pivot);
+    }
+
+    private static SetPivotFieldItemExpandedCommand CollapseFirstColumnItem(
+        Workbook workbook,
+        Sheet sheet,
+        PivotTableModel pivot)
+    {
+        var command = new SetPivotFieldItemExpandedCommand(
+            sheet.Id,
+            pivot.Name,
+            sourceFieldIndex: pivot.ColumnFields[0].SourceFieldIndex,
+            itemIndex: 0,
+            expanded: false,
+            axis: PivotFieldAxis.Column);
+        command.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        return command;
     }
 
     private static (Workbook Workbook, Sheet Sheet, PivotTableModel Pivot) CreateGroupedRangePivot()

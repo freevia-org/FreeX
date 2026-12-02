@@ -55,7 +55,7 @@ public static partial class PivotTableRefreshService
         IReadOnlyList<PivotFieldModel> columnFields)
     {
         var rowCapacity = rows is ICollection<IReadOnlyList<ScalarValue>> collection ? collection.Count : 0;
-        var map = new PivotColumnRowMap();
+        var map = new PivotColumnRowMap { FieldCount = columnFields.Count };
         if (columnFields.Count == 1)
         {
             BuildSingleColumnRowsByKey(rows, columnFields[0], map, rowCapacity);
@@ -107,9 +107,37 @@ public static partial class PivotTableRefreshService
     private static IReadOnlyList<IReadOnlyList<ScalarValue>> RowsForColumnKey(
         PivotColumnRowMap rowsByColumnKey,
         PivotKey columnKey) =>
-        rowsByColumnKey.RowsByKey.TryGetValue(columnKey, out var rows)
-            ? rows
-            : Array.Empty<IReadOnlyList<ScalarValue>>();
+        rowsByColumnKey.RowsByKey.TryGetValue(columnKey, out var exactRows)
+            ? exactRows
+            : RowsForColumnPrefix(rowsByColumnKey, columnKey);
+
+    private static IReadOnlyList<IReadOnlyList<ScalarValue>> RowsForColumnPrefix(
+        PivotColumnRowMap rowsByColumnKey,
+        PivotKey prefix)
+    {
+        if (prefix.Values.Count == 0 || prefix.Values.Count >= rowsByColumnKey.FieldCount)
+            return Array.Empty<IReadOnlyList<ScalarValue>>();
+
+        var rows = new List<IReadOnlyList<ScalarValue>>();
+        foreach (var (key, keyRows) in rowsByColumnKey.RowsByKey)
+        {
+            if (KeyStartsWith(key, prefix))
+                rows.AddRange(keyRows);
+        }
+        return rows;
+    }
+
+    private static bool KeyStartsWith(PivotKey key, PivotKey prefix)
+    {
+        if (key.Values.Count < prefix.Values.Count)
+            return false;
+        for (var index = 0; index < prefix.Values.Count; index++)
+        {
+            if (!string.Equals(key.Values[index], prefix.Values[index], StringComparison.CurrentCultureIgnoreCase))
+                return false;
+        }
+        return true;
+    }
 
     private static IReadOnlyList<IReadOnlyList<ScalarValue>> RowsForColumnKeys(
         PivotColumnRowMap rowsByColumnKey,
@@ -119,24 +147,14 @@ public static partial class PivotTableRefreshService
         if (ColumnKeysCoverAllRows(rowsByColumnKey, columnKeys))
             return allRows;
 
-        var visibleRowCapacity = 0;
+        var visibleRowSet = new HashSet<IReadOnlyList<ScalarValue>>();
         foreach (var columnKey in columnKeys)
         {
-            if (rowsByColumnKey.RowsByKey.TryGetValue(columnKey, out var rows))
-                visibleRowCapacity += rows.Count;
-        }
-
-        var visibleRowSet = new HashSet<IReadOnlyList<ScalarValue>>(visibleRowCapacity);
-        foreach (var columnKey in columnKeys)
-        {
-            if (!rowsByColumnKey.RowsByKey.TryGetValue(columnKey, out var rows))
-                continue;
-
-            foreach (var row in rows)
+            foreach (var row in RowsForColumnKey(rowsByColumnKey, columnKey))
                 visibleRowSet.Add(row);
         }
 
-        var visibleRows = new List<IReadOnlyList<ScalarValue>>(visibleRowCapacity);
+        var visibleRows = new List<IReadOnlyList<ScalarValue>>(visibleRowSet.Count);
         foreach (var row in allRows)
         {
             if (visibleRowSet.Contains(row))
@@ -186,6 +204,74 @@ public static partial class PivotTableRefreshService
             keys.Add(key);
 
         return keys.Order(PivotKeyComparer.Instance).ToList();
+    }
+
+    /// <summary>
+    /// Replaces the visible descendants of collapsed column items with one parent key. The key
+    /// retains only its visible hierarchy prefix; row maps resolve that prefix to all underlying
+    /// source rows so aggregations and totals continue to use the original data.
+    /// </summary>
+    private static List<PivotKey> ProjectCollapsedColumnKeys(
+        Workbook workbook,
+        PivotTableModel pivotTable,
+        IReadOnlyList<PivotFieldModel> columnFields,
+        IReadOnlyList<PivotKey> columnKeys)
+    {
+        if (columnFields.Count < 2)
+            return columnKeys.ToList();
+
+        var cache = CommandGuards.FindPivotCache(workbook, pivotTable);
+        if (cache is null)
+            return columnKeys.ToList();
+
+        var collapsedItems = new List<(int Level, string Label)>();
+        for (var level = 0; level < columnFields.Count - 1; level++)
+        {
+            var field = columnFields[level];
+            if (field.ItemStates is not { Count: > 0 } states ||
+                field.SourceFieldIndex < 0 || field.SourceFieldIndex >= cache.Fields.Count)
+                continue;
+
+            var cacheField = cache.Fields[field.SourceFieldIndex];
+            if (cacheField.SharedItems is not { } sharedItems)
+                continue;
+
+            var kinds = cacheField.SharedItemKinds;
+            foreach (var state in states)
+            {
+                if (state.Expanded != false || state.ItemIndex < 0 || state.ItemIndex >= sharedItems.Count)
+                    continue;
+
+                var kind = kinds is not null && state.ItemIndex < kinds.Count ? kinds[state.ItemIndex] : (char?)null;
+                var value = ParseSharedItemScalarValue(sharedItems[state.ItemIndex], kind, cacheField);
+                var label = GroupKeyText(value, field);
+                if (!collapsedItems.Any(item => item.Level == level &&
+                    string.Equals(item.Label, label, StringComparison.CurrentCultureIgnoreCase)))
+                    collapsedItems.Add((level, label));
+            }
+        }
+
+        if (collapsedItems.Count == 0)
+            return columnKeys.ToList();
+
+        var projected = new List<PivotKey>(columnKeys.Count);
+        var seen = new HashSet<PivotKey>();
+        foreach (var key in columnKeys)
+        {
+            var collapse = collapsedItems
+                .Where(item => item.Level < key.Values.Count &&
+                    string.Equals(key.Values[item.Level], item.Label, StringComparison.CurrentCultureIgnoreCase))
+                .OrderBy(item => item.Level)
+                .Select(item => ((int Level, string Label)?)item)
+                .FirstOrDefault();
+            var projectedKey = collapse is { } item
+                ? new PivotKey(key.Values.Take(item.Level + 1).ToArray())
+                : key;
+            if (seen.Add(projectedKey))
+                projected.Add(projectedKey);
+        }
+
+        return projected;
     }
 
     internal static List<IGrouping<PivotKey, IReadOnlyList<ScalarValue>>> BuildRowGroups(
@@ -489,6 +575,8 @@ public static partial class PivotTableRefreshService
 
     private sealed class PivotColumnRowMap
     {
+        public int FieldCount { get; init; }
+
         public Dictionary<PivotKey, List<IReadOnlyList<ScalarValue>>> RowsByKey { get; } = [];
     }
 
