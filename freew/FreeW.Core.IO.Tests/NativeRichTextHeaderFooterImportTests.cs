@@ -195,6 +195,7 @@ public sealed class NativeRichTextHeaderFooterImportTests
         "duplicate-ignorable-prefix", "reserved-ignorable-prefix", "invalid-ignorable-prefix", "used-ignorable-element",
         "distributed-paragraph", "thai-distributed-paragraph", "complex-script-italic", "triple-border",
         "small-gap-border", "distributed-cell", "cell-interior-border", "border-spacing", "table-look-mask",
+        "percent-margin", "automatic-margin", "nil-margin",
     }.Select(value => new object[] { value });
 
     [Theory]
@@ -231,6 +232,38 @@ public sealed class NativeRichTextHeaderFooterImportTests
         }
     }
 
+    [Theory]
+    [InlineData("keepNext", false)]
+    [InlineData("keepLines", false)]
+    [InlineData("pageBreakBefore", false)]
+    [InlineData("bCs", true)]
+    [InlineData("dstrike", true)]
+    [InlineData("vanish", true)]
+    [InlineData("webHidden", true)]
+    [InlineData("rtl", true)]
+    public void UnrepresentedExplicitOffOverInheritedOnDoesNotEnterNativeEditing(string property, bool runProperty)
+    {
+        using var first = ChangedPackage("word/header1.xml", root =>
+        {
+            var parent = root.Descendants(W + (runProperty ? "rPr" : "pPr")).First();
+            parent.AddFirst(new XElement(W + property, new XAttribute(W + "val", "0")));
+        });
+        using var input = ChangedPackage(first, "word/styles.xml", root =>
+        {
+            var normal = root.Elements(W + "style").Single(style => (string?)style.Attribute(W + "styleId") == "Normal");
+            normal.Add(new XElement(W + (runProperty ? "rPr" : "pPr"), new XElement(W + property)));
+        });
+        using (var zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            using var source = zip.GetEntry("word/header1.xml")!.Open();
+            XDocument.Load(source).Descendants(W + property).Single().Attribute(W + "val")!.Value.Should().Be("0");
+            using var styles = zip.GetEntry("word/styles.xml")!.Open();
+            XDocument.Load(styles).Descendants(W + "style").Single().Descendants(W + property).Should().ContainSingle();
+        }
+        input.Position = 0;
+        DocxFileAdapter.Docx().Load(input).Sections[0].HeadersFooters.Header!.HasOrderedBlocks.Should().BeFalse();
+    }
+
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static readonly XNamespace Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
@@ -244,6 +277,10 @@ public sealed class NativeRichTextHeaderFooterImportTests
         var run = paragraph.Element(W + "r")!;
         switch (mutation)
         {
+            case "percent-margin": case "automatic-margin": case "nil-margin":
+                var margin = table.Element(W + "tblPr")!.Element(W + "tblCellMar")!.Element(W + "left")!;
+                margin.SetAttributeValue(W + "type", mutation == "percent-margin" ? "pct" : mutation == "automatic-margin" ? "auto" : "nil");
+                margin.SetAttributeValue(W + "w", "120"); break;
             case "complex-script-italic": run.Element(W + "rPr")!.Add(new XElement(W + "iCs")); run.Element(W + "t")!.Value = "مرحبا"; break;
             case "triple-border": table.Descendants(W + "top").First().SetAttributeValue(W + "val", "triple"); break;
             case "small-gap-border": table.Descendants(W + "top").First().SetAttributeValue(W + "val", "dashSmallGap"); break;
@@ -290,6 +327,12 @@ public sealed class NativeRichTextHeaderFooterImportTests
     private static MemoryStream ChangedPackage(string part, Action<XElement> change, bool delete = false)
     {
         using var input = Fixture();
+        return ChangedPackage(input, part, change, delete);
+    }
+
+    private static MemoryStream ChangedPackage(Stream input, string part, Action<XElement> change, bool delete = false)
+    {
+        input.Position = 0;
         var result = new MemoryStream(); input.CopyTo(result); result.Position = 0;
         using (var zip = new ZipArchive(result, ZipArchiveMode.Update, leaveOpen: true))
         {
