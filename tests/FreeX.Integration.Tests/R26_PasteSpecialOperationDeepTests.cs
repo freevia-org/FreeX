@@ -376,7 +376,7 @@ public sealed class R26_PasteSpecialOperationDeepTests
     }
 
     [Fact]
-    public void DefaultContentKind_WithOperation_StaysPlainValueOnly_NoRegression()
+    public void DefaultContentKind_WithOperation_CarriesSourceFormatting_MatchesExcel()
     {
         // Sibling case: the baseline "All"/Values-with-no-special-ContentKind + Operation combo
         // must keep applying no formatting at all -- only the four named special content kinds
@@ -413,8 +413,9 @@ public sealed class R26_PasteSpecialOperationDeepTests
 
         sheet.GetValue(destination).Should().Be(new NumberValue(15));
         var pastedStyle = wb.GetStyle(sheet.GetCell(destination)!.StyleId);
-        pastedStyle.Bold.Should().BeFalse("plain Operation paste must not pick up source formatting");
-        pastedStyle.NumberFormat.Should().Be("General");
+        // Verified against real Excel: Paste Special "All" + Add still pastes the source formatting.
+        pastedStyle.Bold.Should().BeTrue("Paste Special All + Operation carries the source formatting in Excel");
+        pastedStyle.NumberFormat.Should().Be("0.00%");
     }
 
     [Fact]

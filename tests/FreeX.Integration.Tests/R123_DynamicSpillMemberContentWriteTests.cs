@@ -106,21 +106,21 @@ public sealed class R123_DynamicSpillMemberContentWriteTests
     }
 
     [Fact]
-    public void R123_StructuralDeleteRowsCommand_StillBlocksDynamicSpillSplit_NoRegression()
+    public void R123_StructuralDeleteRowsCommand_AllowsDynamicSpillSplit_MatchesExcel()
     {
-        // Sibling no-regression check: structural/relocation commands were deliberately NOT opted
-        // into allowDynamicSpillMemberWrite -- they physically shift cell positions rather than
-        // writing content into a user-selected cell, a different Excel rule this fix leaves alone.
+        // Structural commands are not opted into allowDynamicSpillMemberWrite, but real Excel lets a
+        // row/column delete or insert cut through a dynamic-array spill anyway (see below).
         var (_, sheet, anchor, ctx) = MakeLiveDynamicSpillSetup();
 
         // Deleting row 2 alone falls strictly inside the spill's own row extent (1..3): row 1
         // (anchor) stays put, row 2 is removed, row 3 shifts up to row 2 -- splitting the array.
         var outcome = new DeleteRowsCommand(sheet.Id, startRow: 2, count: 1).Apply(ctx);
 
-        outcome.Success.Should().BeFalse();
-        outcome.ErrorMessage.Should().Be(CannotChangePartOfArrayMessage);
-        sheet.TryGetSpillExtent(anchor, out var rows, out var cols).Should().BeTrue();
-        rows.Should().Be(3u);
-        cols.Should().Be(1u);
+        // Verified against real Excel: deleting rows through a dynamic-array spill is allowed (the
+        // spill is simply re-evaluated); only legacy CSE arrays block it. The straddled spill is
+        // detached and its anchor reported so the recalculation re-spills it.
+        outcome.Success.Should().BeTrue(outcome.ErrorMessage);
+        outcome.AffectedCells.Should().Contain(anchor);
+        sheet.TryGetSpillExtent(anchor, out _, out _).Should().BeFalse();
     }
 }
