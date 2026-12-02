@@ -272,6 +272,105 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
         }
     }, CancellationToken.None);
 
+    [Fact]
+    public Task ZeroAdvanceStyledRunKeepsItsOwnerAndOmitsOnlyItsFlatNoOpStroke() => Session.Dispatch(() =>
+    {
+        const string visibleText = "a\u0301";
+        const string zeroText = "\u200B";
+        char.IsControl(zeroText[0]).Should().BeFalse();
+        var document = DocumentEmbeddedFontTests.Document();
+        document.Blocks.Clear();
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(new Run(visibleText, DocumentEmbeddedFontTests.Formatting() with { NoProof = true }));
+        paragraph.Runs.Add(new Run(zeroText, DocumentEmbeddedFontTests.Formatting() with
+        { Strikethrough = true, ColorHex = "#B0289A", NoProof = true }));
+        document.Blocks.Add(paragraph);
+        var sourceRuns = paragraph.Runs.ToArray();
+        var sourceFormats = sourceRuns.Select(run => run.Formatting).ToArray();
+        var fontBytes = DocumentEmbeddedFontTests.FontBytes(document, false).ToArray();
+        using var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+        view.LoadDocument(document);
+        view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200));
+        var before = Capture();
+        var visible = before.Visible.Should().ContainSingle().Which;
+        visible.GlyphInfos.Should().NotBeEmpty().And.OnlyContain(glyph => glyph.GlyphIndex != 0);
+        DocumentEmbeddedFontTests.FontHash(visible.GlyphTypeface).Should().Be(DocumentEmbeddedFontTests.Hash(fontBytes));
+        SaveObservation("zero-advance-painted.json", new
+        {
+            Glyphs = before.Glyphs.Select(glyph => new
+            {
+                Text = glyph.Characters.Span.ToString(), glyph.Metrics.Width,
+                Family = glyph.GlyphTypeface.FamilyName,
+                FontHash = DocumentEmbeddedFontTests.FontHash(glyph.GlyphTypeface),
+                Infos = glyph.GlyphInfos.Select(info => new { info.GlyphIndex, info.GlyphCluster, info.GlyphAdvance }),
+            }),
+            Lines = before.Lines.Select(line => new
+            { line.Bounds.X, line.Bounds.Y, line.Bounds.Width, line.Bounds.Height, line.Thickness, Cap = line.Cap.ToString() }),
+        });
+        var zero = before.Glyphs.Should().ContainSingle().Which;
+        zero.GlyphInfos.Should().NotBeEmpty("this must observe a real retained zero-advance run, not infer one from Unicode");
+        zero.Metrics.Width.Should().Be(0);
+        zero.GlyphInfos.Should().OnlyContain(glyph => glyph.GlyphAdvance == 0);
+        var noOp = before.Lines.Should().ContainSingle().Which;
+        noOp.Bounds.Width.Should().Be(0); noOp.Bounds.Height.Should().Be(0);
+        noOp.Thickness.Should().BeGreaterThan(0); noOp.Cap.Should().Be(PenLineCap.Flat);
+
+        using var saved = new MemoryStream();
+        FreeWAvaloniaPdfExportResult? report = null;
+        var exception = Xunit.Record.Exception(() => { report = FreeWAvaloniaPdfExport.Save(view, saved); });
+        SaveBytes("zero-advance.pdf", saved.ToArray());
+        SaveObservation("zero-advance-save.json", new
+        { Exception = exception?.ToString(), Bytes = saved.Length, RetainedGlyphReferenceUnchanged = Capture().Glyphs.Any(glyph => ReferenceEquals(glyph, zero)) });
+        if (exception is not null) saved.Length.Should().Be(0, "an unsupported draw must fail before writing its target");
+        exception.Should().BeNull("an observed zero-length flat-cap stroke is a no-op, while its glyph/text owner must remain");
+        report!.Backend.Should().Be(PdfExportBackend.Skia);
+        var contentText = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+        contentText.Should().ContainSingle(text => text.Text == zeroText);
+        string.Concat(contentText.Select(text => text.Text)).Should().Be(visibleText + zeroText);
+        using var pdf = PdfDocument.Open(saved.ToArray());
+        SavedStrokes(pdf.GetPage(1)).Should().BeEmpty("the flat zero-length stroke paints nothing");
+        SaveObservation("zero-advance-transport.json", new
+        {
+            // Extraction of a zero-width format character is a separate transport/parser
+            // question; Letters omission alone is not evidence that the owner was dropped.
+            SelectableText = SelectableText(pdf.GetPage(1)),
+            Physical = GeneratedPdfGlyphUse.Read(pdf, 1).Select(run => new
+            {
+                run.Font.BaseFont, run.Cids, run.EmbeddedProgramGids,
+                ToUnicodeSHA256 = run.Font.ToUnicodeCMap is { } cmap ? DocumentEmbeddedFontTests.Hash(cmap) : null,
+            }),
+        });
+        Capture().Glyphs.Should().ContainSingle().Which.Should().BeSameAs(zero,
+            "recording decorations must use the retained line's exact glyph reference");
+        paragraph.Runs.Should().Equal(sourceRuns);
+        for (var index = 0; index < sourceRuns.Length; index++) sourceRuns[index].Formatting.Should().BeSameAs(sourceFormats[index]);
+        paragraph.PlainText.Should().Be(visibleText + zeroText);
+        DocumentEmbeddedFontTests.FontBytes(document, false).Should().Equal(fontBytes);
+
+        (GlyphRun[] Glyphs, GlyphRun[] Visible, (Rect Bounds, double Thickness, PenLineCap Cap)[] Lines) Capture()
+        {
+            var group = new DrawingGroup(); using (var context = group.Open()) view.Render(context);
+            var glyphs = new List<GlyphRun>(); var visible = new List<GlyphRun>();
+            var lines = new List<(Rect, double, PenLineCap)>();
+            Visit(group, Matrix.Identity);
+            return (glyphs.ToArray(), visible.ToArray(), lines.ToArray());
+
+            void Visit(DrawingGroup drawing, Matrix parent)
+            {
+                var transform = (drawing.Transform?.Value ?? Matrix.Identity) * parent;
+                foreach (var child in drawing.Children)
+                    if (child is DrawingGroup nested) Visit(nested, transform);
+                    else if (child is GlyphRunDrawing { GlyphRun: { } glyph } && glyph.Characters.Span.ToString() == zeroText)
+                        glyphs.Add(glyph);
+                    else if (child is GlyphRunDrawing { GlyphRun: { } visibleGlyph } && visibleGlyph.Characters.Span.ToString() == visibleText)
+                        visible.Add(visibleGlyph);
+                    else if (child is GeometryDrawing { Brush: null, Geometry: { } geometry, Pen: { Brush: ISolidColorBrush brush } pen }
+                        && brush.Color == Ink)
+                        lines.Add((geometry.Bounds.TransformToAABB(transform), pen.Thickness, pen.LineCap));
+            }
+        }
+    }, CancellationToken.None);
+
     private static void AssertSavedGlyphs(PdfDocument pdf, Page page, PaintedText painted, byte[] sourceFont,
         Point pageOrigin, double pageHeight)
     {

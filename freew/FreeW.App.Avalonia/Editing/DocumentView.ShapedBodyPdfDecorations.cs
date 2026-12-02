@@ -88,12 +88,15 @@ public sealed partial class DocumentView
                     // do not use IsEmpty: a valid horizontal centerline has zero height.
                     var bounds = geometry.Bounds;
                     if (!double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y)
-                        || !double.IsFinite(bounds.Width) || bounds.Width <= 0 || bounds.Height != 0)
+                        || !double.IsFinite(bounds.Width) || bounds.Width < 0 || bounds.Height != 0)
                         return Reject("Unsupported retained decoration geometry.");
                     var left = bounds.TopLeft.Transform(transform);
                     var right = bounds.TopRight.Transform(transform);
                     if (!double.IsFinite(left.X) || !double.IsFinite(left.Y) || !double.IsFinite(right.X))
                         return Reject("Nonfinite retained decoration coordinates.");
+                    // A nonempty zero-advance run can paint a flat-cap p1==p2 line.
+                    // It is a no-op, not an unsupported pen, and its glyph owner remains.
+                    if (bounds.Width == 0) continue;
                     var color = ((ISolidColorBrush)pen.Brush!).Color;
                     current.Strokes.Add(new(left.X, right.X, left.Y, pen.Thickness,
                         new PdfColor(color.R, color.G, color.B)));
