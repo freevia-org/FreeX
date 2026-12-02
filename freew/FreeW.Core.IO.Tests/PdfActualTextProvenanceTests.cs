@@ -65,14 +65,14 @@ public sealed class PdfActualTextProvenanceTests
         var stream = pdf.Structure.GetObject(new IndirectReference(6, 0)).Data;
         var before = pdf.GetPage(1).Letters.Select(Describe).ToArray();
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidOperationException>((Action)(() =>
         {
             var builder = new PdfDocumentBuilder { IncludeDocumentInformation = false };
             var page = builder.AddPage(pdf, 1);
             page.NewContentStreamBefore();
             page.CurrentStream.Operations.Add(new BeginMarkedContent(NameToken.Create("FreeWImportSource")));
             throw new InvalidOperationException("Abort only this private verification copy.");
-        });
+        }));
 
         Assert.Same(stream, pdf.Structure.GetObject(new IndirectReference(6, 0)).Data);
         Assert.Equal(before, pdf.GetPage(1).Letters.Select(Describe));
