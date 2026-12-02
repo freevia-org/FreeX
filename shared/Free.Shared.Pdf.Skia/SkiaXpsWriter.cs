@@ -17,12 +17,32 @@ public static class SkiaXpsWriter
         int dpi = 144)
     {
         ArgumentNullException.ThrowIfNull(document);
+        if (document.Pages.Any(page => ContainsMeasuredGlyphs(page.Ops)))
+            throw new NotSupportedException("Measured PDF glyph text requires its exact-font PDF renderer, not XPS text remapping.");
         SkiaPdfWriter.ValidateRasterDpi(dpi);
         using var renderer = new DocumentRenderer(dpi, diagnostics);
         var pages = document.Pages.Select(renderer.RenderPage).ToArray();
         return PortableXpsWriter.WriteToBytes(
             document with { Pages = pages },
             new XpsWriterOptions { GlyphOverlays = renderer.GlyphRuns });
+    }
+
+    private static bool ContainsMeasuredGlyphs(IEnumerable<PdfDrawOp> operations)
+    {
+        foreach (var operation in operations)
+        {
+            if (operation is PdfText { Shaping: not null }) return true;
+            var children = operation switch
+            {
+                PdfRotationGroup group => group.Ops,
+                PdfClipGroup group => group.Ops,
+                PdfOpacityGroup group => group.Ops,
+                PdfEffectGroup group => group.Ops,
+                _ => null,
+            };
+            if (children is not null && ContainsMeasuredGlyphs(children)) return true;
+        }
+        return false;
     }
 
     private sealed class DocumentRenderer(int dpi, ICollection<string>? diagnostics) : IDisposable
@@ -272,6 +292,8 @@ public static class SkiaXpsWriter
 
         private bool TryAppendTextRuns(PdfText text, List<PdfDrawOp> target, bool transparent)
         {
+            if (text.Shaping is not null)
+                throw new NotSupportedException("Measured PDF glyph text requires its exact-font PDF renderer, not XPS text remapping.");
             if (string.IsNullOrEmpty(text.Text) || !float.IsFinite((float)text.FontSize) || (float)text.FontSize <= 0)
                 return true;
 

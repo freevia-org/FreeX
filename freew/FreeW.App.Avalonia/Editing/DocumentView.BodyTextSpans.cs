@@ -662,7 +662,7 @@ public sealed partial class DocumentView
     }
 
     private sealed record BodyPdfSpan(int Start, string Text, double X, double Width, string? FontFamily,
-        double BaselineFromLineTopDip);
+        double BaselineFromLineTopDip, PdfShapedText? Shaping = null, double? EmSizeDip = null);
     private IEnumerable<BodyPdfSpan> BodyPdfSpans(BodyTextLine item)
     {
         if (item.Pieces.Any(piece => piece.End > piece.Start && RunCharacterSpacingPlanner.ResolveAdvanceDip(piece.Formatting, PxPerPoint) != 0))
@@ -709,7 +709,34 @@ public sealed partial class DocumentView
         }
     }
 
-    private void AppendShapedBodyPdfText(List<List<PdfDrawOp>> pages, List<List<PdfLinkOverlay>> pageLinkOverlays, double pageHeightPt)
+    private IEnumerable<BodyPdfSpan> BodyPdfSpansForSave(BodyTextLine item, ShapedPdfExportSource fonts)
+    {
+        var position = item.Line.FirstTextSourceIndex;
+        var distance = item.Line.Start;
+        BodyPdfSpan[]? legacy = null;
+        foreach (var run in item.Line.TextRuns)
+        {
+            if (run is ShapedTextRun shaped)
+            {
+                var formatting = BodyPieceAtOffset(item.Pieces, position).Formatting;
+                var face = DocumentEmbeddedFontScope.Face(formatting.Bold, formatting.Italic);
+                if (fonts.TryCapture(shaped, face, out var key, out var shaping))
+                    yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width,
+                        key, item.Line.Baseline, shaping, shaped.GlyphRun.FontRenderingEmSize);
+                else
+                {
+                    legacy ??= BodyPdfSpans(item).ToArray();
+                    foreach (var span in legacy.Where(span => span.Start >= position && span.Start < position + run.Length))
+                        yield return span;
+                }
+                distance += shaped.Size.Width;
+            }
+            position += run.Length;
+        }
+    }
+
+    private void AppendShapedBodyPdfText(List<List<PdfDrawOp>> pages, List<List<PdfLinkOverlay>> pageLinkOverlays,
+        double pageHeightPt, ShapedPdfExportSource? shapedFonts)
     {
         foreach (var item in _bodyTextLines)
         {
@@ -717,21 +744,21 @@ public sealed partial class DocumentView
             var page = PageIndexFromPageSpaceY(origin.Y + 0.01);
             if (page < 0) continue;
             while (pages.Count <= page) pages.Add([]);
-            foreach (var span in BodyPdfSpans(item))
+            foreach (var span in shapedFonts is null ? BodyPdfSpans(item) : BodyPdfSpansForSave(item, shapedFonts))
             {
                 var x = origin.X + span.X;
                 var sourceOffset = span.Start;
                 var text = span.Text;
                 var piece = BodyPieceAtOffset(item.Pieces, sourceOffset);
                 var formatting = BodyDisplayFormatting(piece.Formatting, piece.Link);
-                var size = formatting.FontSizePt ?? DefaultFontSizePt;
+                var size = span.EmSizeDip is { } em ? em / PxPerPoint : formatting.FontSizePt ?? DefaultFontSizePt;
                 var face = (formatting.Bold, formatting.Italic) switch
                 {
                     (true, true) => PdfFontFace.BoldItalic, (true, false) => PdfFontFace.Bold,
                     (false, true) => PdfFontFace.Italic, _ => PdfFontFace.Regular,
                 };
-                // Preserve complete UTF-16 text and shaped placement in the adapter. The
-                // shared PDF writer still owns font fallback/complex shaping as a separate slice.
+                // Ordinary content/XPS carriers retain their existing text representation. PDF Save
+                // can additionally transport the actual run's owned glyph/cluster snapshot.
                 var xPt = Math.Max(0, (x - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt);
                 var yPt = pageHeightPt - (origin.Y - _surfacePlan.PageTopDip(page)) / PxPerPoint;
                 var widthPt = span.Width / PxPerPoint;
@@ -744,7 +771,7 @@ public sealed partial class DocumentView
                 // and fallback faces. Keep the existing line-top origin for bounds/decorations.
                 pages[page].Add(new PdfText(xPt,
                     yPt - span.BaselineFromLineTopDip / PxPerPoint,
-                    size, face, ParseColor(formatting.ColorHex), text, span.FontFamily));
+                    size, face, ParseColor(formatting.ColorHex), text, span.FontFamily) { Shaping = span.Shaping });
                 if (formatting.Underline)
                     pages[page].Add(new PdfLine(xPt, yPt - item.AdvanceHeight * 0.82 / PxPerPoint,
                         xPt + widthPt, yPt - item.AdvanceHeight * 0.82 / PxPerPoint, ParseColor(formatting.ColorHex), Math.Max(0.5, size / 14)));

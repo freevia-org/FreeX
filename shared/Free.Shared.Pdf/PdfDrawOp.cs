@@ -203,7 +203,11 @@ public sealed record PdfText(
     PdfFontFace Face,
     PdfColor Color,
     string Text,
-    string? FontFamily = null) : PdfDrawOp;
+    string? FontFamily = null) : PdfDrawOp
+{
+    /// <summary>Optional measured glyphs, bound to an exact font source rather than family fallback.</summary>
+    public PdfShapedText? Shaping { get; init; }
+}
 
 /// <summary>
 /// Strokes a straight line between two points in PDF user space (origin bottom-left, y-up).

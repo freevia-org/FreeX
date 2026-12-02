@@ -71,6 +71,9 @@ public static class PortablePdfWriter
             throw new ArgumentException("Portable PDF export requires a writable stream.", nameof(stream));
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("Portable PDF export requires at least one rendered page.");
+        if (document.Pages.SelectMany(page => page.Ops).SelectMany(EnumerateOps)
+            .OfType<PdfText>().Any(text => text.Shaping is not null))
+            throw new NotSupportedException("Measured glyph text requires the exact-font Skia PDF backend.");
 
         if (stream.CanSeek)
         {

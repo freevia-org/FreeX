@@ -192,6 +192,8 @@ public static class PortableXpsWriter
         {
             case PdfText text:
                 textCount++;
+                if (text.Shaping is not null)
+                    requirements.Add("Measured PDF glyph text is not supported by the XPS glyph contract.");
                 if (options.TextFont is null && options.GlyphOverlays?.ContainsKey(text) != true)
                 {
                     requirements.Add(

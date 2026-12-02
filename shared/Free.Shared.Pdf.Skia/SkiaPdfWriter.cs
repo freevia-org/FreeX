@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Free.Shared.Drawing;
 using Free.Shared.Pdf;
 using SkiaSharp;
@@ -535,15 +537,24 @@ public static class SkiaPdfWriter
             case PdfText text:
             {
                 if (string.IsNullOrEmpty(text.Text))
+                {
+                    if (text.Shaping is not null) throw new InvalidDataException("Shaped text requires Unicode text.");
                     break;
+                }
 
                 // PDF text origin is the baseline (y-up). Skia DrawText baseline is y-down.
                 var baseline = (float)PdfRenderGeometry.ToCanvasY(pageHeight, text.Y);
                 textPaint.Color = ToSkColor(colorOverride ?? text.Color);
                 if (selectableTextOnly)
                     textPaint.Color = textPaint.Color.WithAlpha(SkiaRasterPdfWriter.SelectableTextOverlayAlpha);
-                var typeface = typefaces.For(text.FontFamily, text.Face);
-                textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint);
+                if (text.Shaping is { } shaping)
+                {
+                    var typeface = typefaces.ForShaped(text.FontFamily, text.Face, shaping.FontSha256);
+                    DrawShapedText(canvas, text, baseline, typeface, textPaint);
+                }
+                else
+                    textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline,
+                        typefaces.For(text.FontFamily, text.Face), (float)text.FontSize, textPaint);
                 break;
             }
 
@@ -1282,6 +1293,37 @@ public static class SkiaPdfWriter
     private static string FormatNumber(double value) =>
         (Math.Abs(value) < 0.0005 ? 0d : value).ToString("0.###", CultureInfo.InvariantCulture);
 
+    private static void DrawShapedText(SKCanvas canvas, PdfText text, float baseline, SKTypeface typeface, SKPaint paint)
+    {
+        var shaping = text.Shaping!;
+        var clusters = shaping.GetUtf8Clusters(text.Text);
+        if (!double.IsFinite(text.FontSize) || text.FontSize <= 0 || !float.IsFinite((float)text.FontSize)
+            || !double.IsFinite(text.X) || !float.IsFinite((float)text.X) || !float.IsFinite(baseline))
+            throw new InvalidDataException("Shaped text requires a finite origin and positive representable font size.");
+        var utf8 = Encoding.UTF8.GetBytes(text.Text);
+        using var font = new SKFont(typeface, (float)text.FontSize);
+        using var builder = new SKTextBlobBuilder();
+        var buffer = builder.AllocatePositionedTextRun(font, shaping.Glyphs.Count, utf8.Length);
+        var advance = 0d;
+        for (var index = 0; index < shaping.Glyphs.Count; index++)
+        {
+            var glyph = shaping.Glyphs[index];
+            var x = (advance + glyph.OffsetXEm) * text.FontSize;
+            var y = -glyph.OffsetYEm * text.FontSize;
+            if (glyph.GlyphId >= typeface.GlyphCount || !float.IsFinite((float)x) || !float.IsFinite((float)y)
+                || !float.IsFinite((float)text.X + (float)x) || !float.IsFinite(baseline + (float)y))
+                throw new InvalidDataException("Shaped glyphs do not fit their exact font or position range.");
+            buffer.Glyphs[index] = glyph.GlyphId;
+            buffer.Positions[index] = new SKPoint((float)x, (float)y);
+            advance += glyph.AdvanceEm;
+            if (!double.IsFinite(advance)) throw new InvalidDataException("Shaped glyph advances exceed the supported range.");
+        }
+        utf8.AsSpan().CopyTo(buffer.Text);
+        clusters.AsSpan().CopyTo(buffer.Clusters);
+        using var blob = builder.Build();
+        canvas.DrawText(blob, (float)text.X, baseline, paint);
+    }
+
     // internal (not private): reused by SkiaRasterPdfWriter to draw the same embedded-font text for
     // raster-page selectable-text overlays, so both Skia PDF backends share one font-resolution path.
     internal sealed class PdfTypefaceSet : IDisposable
@@ -1289,6 +1331,8 @@ public static class SkiaPdfWriter
         private readonly Dictionary<(string Family, PdfFontFace Face), SKTypeface> _cache = new();
         private readonly List<SKData> _sourceData = [];
         private readonly PdfFontSourceResolver? _fontSource;
+        private readonly Dictionary<(string Family, PdfFontFace Face), string> _sourceHashes = [];
+        private readonly HashSet<(string Family, PdfFontFace Face)> _shapedSources = [];
 
         private PdfTypefaceSet(PdfFontSourceResolver? fontSource)
         {
@@ -1329,11 +1373,30 @@ public static class SkiaPdfWriter
             return typeface;
         }
 
-        private SKTypeface? FromSource(string family, PdfFontFace face)
+        public SKTypeface ForShaped(string? fontFamily, PdfFontFace face, string expectedHash)
+        {
+            var family = fontFamily?.Trim();
+            if (string.IsNullOrEmpty(family))
+                throw new InvalidDataException("Shaped glyphs require an exact font source key.");
+            var key = (family, face);
+            if (_cache.TryGetValue(key, out var cached))
+            {
+                if (_sourceHashes.GetValueOrDefault(key) == expectedHash && _shapedSources.Contains(key)) return cached;
+                throw new InvalidDataException("A shaped font source did not match its measured font identity.");
+            }
+            var typeface = FromSource(family, face, expectedHash)
+                ?? throw new InvalidDataException("The exact source for shaped glyphs is unavailable.");
+            _cache[key] = typeface;
+            return typeface;
+        }
+
+        private SKTypeface? FromSource(string family, PdfFontFace face, string? expectedHash = null)
         {
             if (_fontSource is null)
                 return null;
-            var context = $"Could not load the supplied PDF font '{family}' ({face}).";
+            var context = expectedHash is not null
+                ? "Could not load the exact font used to draw the measured PDF text."
+                : $"Could not load the supplied PDF font '{family}' ({face}).";
             Stream? source;
             try { source = _fontSource(family, face); }
             catch (Exception exception) { throw new InvalidDataException(context, exception); }
@@ -1350,10 +1413,23 @@ public static class SkiaPdfWriter
                         throw new InvalidDataException("The font source is not readable.");
                     using var bytes = new MemoryStream();
                     source.CopyTo(bytes);
-                    data = SKData.CreateCopy(bytes.ToArray());
+                    var fontBytes = bytes.ToArray();
+                    var sourceHash = Convert.ToHexStringLower(SHA256.HashData(fontBytes));
+                    if (expectedHash is not null && sourceHash != expectedHash)
+                        throw new InvalidDataException("The supplied font bytes do not match the shaped glyph source.");
+                    var staticSource = PdfShapedText.IsStaticTrueTypeFont(fontBytes);
+                    if (expectedHash is not null && !staticSource)
+                        throw new InvalidDataException("Shaped glyphs require a static single-face TrueType font source.");
+                    data = SKData.CreateCopy(fontBytes);
                     typeface = SKTypeface.FromData(data);
                     if (typeface is null)
                         throw new InvalidDataException("The supplied data is not a supported single-face font.");
+                    var faceMatches = typeface.IsBold == (face is PdfFontFace.Bold or PdfFontFace.BoldItalic)
+                        && typeface.IsItalic == (face is PdfFontFace.Italic or PdfFontFace.BoldItalic);
+                    if (expectedHash is not null && !faceMatches)
+                        throw new InvalidDataException("The supplied font face does not match the shaped glyph face.");
+                    _sourceHashes[(family, face)] = sourceHash;
+                    if (staticSource && faceMatches) _shapedSources.Add((family, face));
                 }
                 _sourceData.Add(data);
                 return typeface;
@@ -1375,6 +1451,8 @@ public static class SkiaPdfWriter
                 typeface.Dispose();
             }
             _cache.Clear();
+            _sourceHashes.Clear();
+            _shapedSources.Clear();
             foreach (var data in _sourceData)
                 data.Dispose();
             _sourceData.Clear();

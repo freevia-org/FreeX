@@ -33,8 +33,9 @@ public static class FreeWAvaloniaPdfExport
             throw new ArgumentException("PDF export requires a writable stream.", nameof(stream));
 
         using var fonts = view.AcquireEmbeddedFontExport();
-        var document = view.BuildPdfContent();
-        return Write(document, stream, fonts);
+        using var shapedFonts = new DocumentView.ShapedPdfExportSource(fonts.Open);
+        var document = view.BuildPdfContentForSave(shapedFonts);
+        return Write(document, stream, fonts, shapedFonts);
     }
 
     public static FreeWAvaloniaPdfExportResult Save(
@@ -49,11 +50,13 @@ public static class FreeWAvaloniaPdfExport
             throw new ArgumentException("PDF export requires a writable stream.", nameof(stream));
 
         using var fonts = view.AcquireEmbeddedFontExport();
-        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContent(), selection), stream, fonts);
+        using var shapedFonts = new DocumentView.ShapedPdfExportSource(fonts.Open);
+        return Write(FreeWFixedLayoutPdfPlanner.Apply(view.BuildPdfContentForSave(shapedFonts), selection),
+            stream, fonts, shapedFonts);
     }
 
     private static FreeWAvaloniaPdfExportResult Write(PdfContentDocument document, Stream stream,
-        DocumentView.EmbeddedFontExport fonts)
+        DocumentView.EmbeddedFontExport fonts, DocumentView.ShapedPdfExportSource shapedFonts)
     {
         // Populated by the shared writer when an embedded picture's bytes cannot be decoded (corrupt
         // or an unrecognized format): that image is silently omitted from the page unless this sink
@@ -65,7 +68,7 @@ public static class FreeWAvaloniaPdfExport
         // Missing native Skia assets still use the dependency-free WinAnsi writer.
         var result = PdfBackendFallbackExecutor.Execute(
             stream,
-            target => SkiaPdfWriter.Write(document, target, imageDiagnostics, fonts.Open),
+            target => SkiaPdfWriter.Write(document, target, imageDiagnostics, shapedFonts.Open),
             target =>
             {
                 imageDiagnostics.Clear();
@@ -79,7 +82,7 @@ public static class FreeWAvaloniaPdfExport
 
         return new FreeWAvaloniaPdfExportResult(result.Result, result.Backend, imageDiagnostics)
         {
-            FontDiagnostics = fonts.Diagnostics,
+            FontDiagnostics = fonts.Diagnostics.Concat(shapedFonts.Diagnostics).Distinct(StringComparer.Ordinal).ToArray(),
         };
     }
 }
