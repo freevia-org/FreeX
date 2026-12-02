@@ -22,6 +22,37 @@ public sealed class PdfActualTextProvenanceTests
     [InlineData("same-position")]
     [InlineData("same-sequence-position")]
     [InlineData("transformed-inherited")]
+    public void Load_StreamLayoutsPreserveOutsideComponentsAndDistinctLogicalOccurrences(string scenario)
+    {
+        var bytes = BuildFixture(scenario);
+        var originalBytes = bytes.ToArray();
+        using var stream = new MemoryStream(bytes);
+
+        var document = new PdfFileAdapter().Load(stream);
+
+        string[] expected = scenario switch
+        {
+            "shared" => ["eMARK", "eMARK"],
+            "repeated-first" or "repeated-last" => ["eMARKeMARK Z"],
+            "same-position" => ["eMARKeMARK"],
+            "same-sequence-position" => ["MARK"],
+            _ => ["eMARK"],
+        };
+        Assert.Equal(expected, document.Blocks.OfType<Paragraph>().Select(paragraph => paragraph.PlainText));
+        Assert.Equal(originalBytes, bytes);
+    }
+
+    [Theory]
+    [InlineData("single")]
+    [InlineData("array")]
+    [InlineData("repeated-first")]
+    [InlineData("repeated-last")]
+    [InlineData("shared")]
+    [InlineData("split")]
+    [InlineData("form")]
+    [InlineData("same-position")]
+    [InlineData("same-sequence-position")]
+    [InlineData("transformed-inherited")]
     public void PrivateNeutralPageCopyPreservesDecodedGlyphsGeometryAndOriginalTokens(string scenario)
     {
         var source = BuildFixture(scenario);
