@@ -2,10 +2,11 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using UglyToad.PdfPig;
+using Xunit.Abstractions;
 
 namespace FreeW.Core.IO.Tests;
 
-public sealed class PdfActualTextImportTests
+public sealed class PdfActualTextImportTests(ITestOutputHelper output)
 {
     [Fact]
     public void Load_ActualTextPreservesOriginalCombiningSequenceAndUnmarkedNeighbors()
@@ -113,15 +114,9 @@ public sealed class PdfActualTextImportTests
     [Fact]
     public void Load_SeparatelyEncodedCombiningGlyphsRetainReplacementOwnershipAfterParserMerge()
     {
-        const string cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
-            + "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
-            + "/CMapName /SyntheticUnicode def\n/CMapType 2 def\n"
-            + "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
-            + "2 beginbfchar\n<65> <0065>\n<01> <0301>\nendbfchar\n"
-            + "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
         var content = "BT\n/F1 12 Tf\n72 720 Td\n"
             + ActualText("logical", "<65> Tj\n-6 0 Td\n<01> Tj\n") + "ET\n";
-        var bytes = BuildPdfPages([content], cmap);
+        var bytes = BuildPdfPages([content], CombiningToUnicode);
         using (var pdf = PdfDocument.Open(bytes))
         {
             var page = pdf.GetPage(1);
@@ -135,6 +130,49 @@ public sealed class PdfActualTextImportTests
 
         Assert.Equal("logical", Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_CombiningMergeAcrossMarkedBoundaryPreservesOutsideLogicalText(bool markedBase)
+    {
+        var baseContent = markedBase ? ActualText("BASE", "<65> Tj\n") : "<65> Tj\n";
+        var accentContent = markedBase ? "<01> Tj\n" : ActualText("MARK", "<01> Tj\n");
+        var bytes = BuildPdfPages([
+            "BT\n/F1 12 Tf\n72 720 Td\n" + baseContent + "-6 0 Td\n" + accentContent + "ET\n",
+        ], CombiningToUnicode);
+        using (var pdf = PdfDocument.Open(bytes))
+        {
+            var page = pdf.GetPage(1);
+            Assert.Equal("e\u0301", page.Text);
+            Assert.Equal("e\u0301", Assert.Single(page.Letters).Value);
+            var owner = Assert.Single(page.GetMarkedContents());
+            output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                markedBase,
+                PageLetters = page.Letters.Select(letter => new { letter.Value, letter.TextSequence }),
+                OwnerLetters = owner.Letters.Select(letter => new
+                {
+                    letter.Value,
+                    letter.TextSequence,
+                    PageReferenceIndex = page.Letters.ToList().FindIndex(item => ReferenceEquals(item, letter)),
+                }),
+            }));
+        }
+
+        using var stream = new MemoryStream(bytes);
+        var document = new PdfFileAdapter().Load(stream);
+
+        Assert.Equal(markedBase ? "BASE\u0301" : "eMARK",
+            Assert.Single(document.Blocks.OfType<Paragraph>()).PlainText);
+    }
+
+    private const string CombiningToUnicode = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        + "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        + "/CMapName /SyntheticUnicode def\n/CMapType 2 def\n"
+        + "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+        + "2 beginbfchar\n<65> <0065>\n<01> <0301>\nendbfchar\n"
+        + "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
 
     [Theory]
     [InlineData(false)]
