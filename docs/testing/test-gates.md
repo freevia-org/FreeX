@@ -89,6 +89,29 @@ These are execution optimizations only: conflict markers, line endings, path col
 normalization, script syntax, platform-specific APIs, generated freshness, and project references
 remain covered.
 
+## FreeW Real Font Rendering
+
+`freew-avalonia-rendering` is a Windows, Linux, and macOS commit gate for
+`FreeW.App.Avalonia.Rendering.Tests`. It references the normal shipping Avalonia app, without
+host-test or validation variants, and exercises actual Skia font loading, shaping, retained drawing,
+and fixed-layout export. The ordinary `FreeW.App.Avalonia.Tests` assembly keeps its dummy headless
+backend: Avalonia caches the `GlyphRun` rendering backend process-wide, so both backends must not
+share a test process. New tests that require actual glyph/font identity belong in the rendering
+project. Reuse its headless Skia application; no desktop display or installed Office font is required.
+
+The manifest selects this gate for app/rendering-test changes and their transitive project
+references. It participates in the Windows branch integration gate and the Linux/macOS commit
+matrix. Run the native lane with:
+
+```powershell
+pwsh -NoProfile -File tools/Invoke-Throttled.ps1 -Kind Test -- pwsh -NoProfile -File tools/Invoke-TestGate.ps1 -Gate commit -GateId freew-avalonia-rendering -Platform macos
+```
+
+The Linux container entry point accepts `-GateId freew-avalonia-rendering` as well. Font fixtures
+reuse the app's original licensed resources; tests retain authored document family names and do not
+install fonts. Platform fallback glyphs may be unavailable on lean systems, which does not waive
+assertions about the embedded primary face.
+
 ## Measured Runner Time (2026-11-21)
 
 Source: `gh run view <id> --json jobs` for the runs below, plus the per-leg job logs of CI run

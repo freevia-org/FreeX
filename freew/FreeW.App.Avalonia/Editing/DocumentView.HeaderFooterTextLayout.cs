@@ -54,7 +54,7 @@ public sealed partial class DocumentView
 
     private GenericTextRunProperties HeaderFooterRunProperties(RunFormatting formatting)
     {
-        var typeface = new Typeface(DocumentFontFamilyResolver.Resolve(formatting.FontFamily),
+        var typeface = new Typeface(ResolveDocumentFontFamily(formatting.FontFamily, formatting.Bold, formatting.Italic),
             formatting.Italic ? FontStyle.Italic : FontStyle.Normal,
             formatting.Bold ? FontWeight.Bold : FontWeight.Normal);
         var features = RunOpenTypeFeaturePlanner.Build(formatting).AvaloniaFeatureSettings;

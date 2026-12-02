@@ -21,6 +21,7 @@ public static class FreeWAvaloniaXpsExport
         if (!stream.CanWrite)
             throw new ArgumentException("XPS export requires a writable stream.", nameof(stream));
 
+        using var fonts = view.AcquireEmbeddedFontExport();
         var document = view.BuildPdfContent();
         byte[] bytes;
         try
@@ -31,7 +32,7 @@ public static class FreeWAvaloniaXpsExport
         {
             // XPS remains a real OPC package: raster pages are embedded as PNG resources when the
             // portable vector writer cannot represent the document's text without an XPS font.
-            var pngPages = SkiaPdfWriter.RenderPagesToPng(document, 96, FreeWAvaloniaPdfFontSource.Open);
+            var pngPages = SkiaPdfWriter.RenderPagesToPng(document, 96, fonts.Open);
             var rasterDocument = new PdfContentDocument(
                 document.Pages.Select((page, index) => new PdfContentPage(
                     page.WidthPoints,

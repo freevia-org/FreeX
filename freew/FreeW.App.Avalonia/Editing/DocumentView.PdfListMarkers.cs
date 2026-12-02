@@ -41,7 +41,7 @@ public sealed partial class DocumentView
                 Math.Max(0, (x - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt),
                 pageHeightPt - (y - _surfacePlan.PageTopDip(page) + baselineDip) / PxPerPoint,
                 fontSizePt,
-                face, ParseColor(formatting.ColorHex), text, formatting.FontFamily));
+                face, ParseColor(formatting.ColorHex), text, PdfFontFamilyForFormatting(text, formatting)));
         }
     }
 }
