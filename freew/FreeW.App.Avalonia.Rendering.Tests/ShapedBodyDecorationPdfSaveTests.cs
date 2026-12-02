@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media;
@@ -72,6 +73,38 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
             view.Measure(new Size(816, 1200));
             view.Arrange(new Rect(0, 0, 816, 1200));
             var before = Record(view);
+            var label = $"{(underline ? "underline" : strike ? "strike" : "none")}-multiple-{spacing:0}";
+            SaveObservation(label + "-painted.json", new
+            {
+                before.Strokes, before.Problems,
+                Text = before.Text.Select(run => new
+                {
+                    run.Text, run.Family, run.FontHash, run.EmSize,
+                    Baseline = new { run.Baseline.X, run.Baseline.Y },
+                    Transform = run.Transform.ToString(),
+                    Glyphs = run.Glyphs.Select(glyph => new
+                    {
+                        glyph.GlyphIndex, glyph.GlyphCluster, glyph.GlyphAdvance,
+                        Offset = new { glyph.GlyphOffset.X, glyph.GlyphOffset.Y },
+                    }),
+                }),
+            });
+            using var saved = new MemoryStream();
+            var report = FreeWAvaloniaPdfExport.Save(view, saved);
+            SaveBytes(label + ".pdf", saved.ToArray());
+            using var pdf = PdfDocument.Open(saved.ToArray());
+            var page = pdf.GetPage(1);
+            SaveObservation(label + "-saved-paths.json", page.ExperimentalAccess.Paths
+                .Where(path => IsInk(path.StrokeColor)).Select(path => new
+                {
+                    path.IsStroked, path.IsFilled, path.LineWidth,
+                    Cap = path.LineCapStyle.ToString(), Dash = path.LineDashPattern?.Array,
+                    Commands = path.SelectMany(subpath => subpath.Commands).Select(command => command is PdfSubpath.Line line
+                        ? new { Kind = "Line", X1 = line.From.X, Y1 = line.From.Y, X2 = line.To.X, Y2 = line.To.Y }
+                        : new { Kind = command.GetType().Name, X1 = 0d, Y1 = 0d, X2 = 0d, Y2 = 0d }),
+                }));
+            before.Problems.Should().BeEmpty("the fixture must record unscaled horizontal decoration strokes");
+            report.Backend.Should().Be(PdfExportBackend.Skia);
             var paper = before.Paper.Should().ContainSingle(rectangle =>
                 Math.Abs(rectangle.Width - document.Page.WidthPt * DipPerPoint) < 0.001
                 && Math.Abs(rectangle.Height - document.Page.HeightPt * DipPerPoint) < 0.001).Which;
@@ -83,11 +116,7 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
             painted.Glyphs.Select(glyph => glyph.GlyphCluster).Should().NotContain(1,
                 "the acute belongs to the first combining cluster, not a separate source character");
 
-            using var saved = new MemoryStream();
-            FreeWAvaloniaPdfExport.Save(view, saved).Backend.Should().Be(PdfExportBackend.Skia);
-            using var pdf = PdfDocument.Open(saved.ToArray());
             pdf.NumberOfPages.Should().Be(1);
-            var page = pdf.GetPage(1);
             ((double)page.Width).Should().BeApproximately(document.Page.WidthPt, 0.001);
             ((double)page.Height).Should().BeApproximately(document.Page.HeightPt, 0.001);
             SelectableText(page).Should().Be(SourceText);
@@ -115,6 +144,7 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
             // Freeze the source/glyph controls before checking the intended decoration policy.
             // The retained DrawingGroup can borrow layout glyphs, so Record copies its values.
             var after = Record(view);
+            after.Problems.Should().BeEmpty();
             after.Strokes.Should().Equal(before.Strokes);
             var afterText = after.Text.Should().ContainSingle(run => run.Text == SourceText).Which;
             afterText.FontHash.Should().Be(painted.FontHash);
@@ -183,15 +213,16 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
     private sealed record Stroke(double Left, double Right, double Y, double Thickness, string Cap);
     private sealed record PaintedText(string Text, string Family, string FontHash, GlyphInfo[] Glyphs,
         double EmSize, Point Baseline, Matrix Transform);
-    private sealed record Recording(Stroke[] Strokes, PaintedText[] Text, Rect[] Paper);
+    private sealed record Recording(Stroke[] Strokes, PaintedText[] Text, Rect[] Paper, string[] Problems);
 
     private static Recording Record(DocumentView view)
     {
         var group = new DrawingGroup();
         using (var context = group.Open()) view.Render(context);
         var strokes = new List<Stroke>(); var text = new List<PaintedText>(); var paper = new List<Rect>();
+        var problems = new List<string>();
         Visit(group, Matrix.Identity);
-        return new(strokes.ToArray(), text.ToArray(), paper.ToArray());
+        return new(strokes.ToArray(), text.ToArray(), paper.ToArray(), problems.ToArray());
 
         void Visit(DrawingGroup drawing, Matrix parent)
         {
@@ -211,11 +242,10 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
                     if (shape.Brush is not null || pen is null || pen.Brush is not ISolidColorBrush ink || ink.Color != Ink) continue;
                     // DrawLineCore records PlatformGeometry, not necessarily public LineGeometry.
                     // A horizontal path's geometric bounds are its centerline, excluding the pen.
-                    geometry.Bounds.Height.Should().BeApproximately(0, 0.001);
-                    geometry.Bounds.Width.Should().BeGreaterThan(0);
-                    transform.M11.Should().Be(1); transform.M22.Should().Be(1);
-                    transform.M12.Should().Be(0); transform.M21.Should().Be(0);
-                    (pen.DashStyle?.Dashes?.Count ?? 0).Should().Be(0);
+                    if (Math.Abs(geometry.Bounds.Height) > 0.001 || geometry.Bounds.Width <= 0
+                        || transform.M11 != 1 || transform.M22 != 1 || transform.M12 != 0 || transform.M21 != 0
+                        || (pen.DashStyle?.Dashes?.Count ?? 0) != 0)
+                        problems.Add($"Unexpected stroke bounds={geometry.Bounds}, transform={transform}, dash={pen.DashStyle}");
                     var left = geometry.Bounds.TopLeft.Transform(transform);
                     var right = geometry.Bounds.TopRight.Transform(transform);
                     strokes.Add(new(left.X, right.X, left.Y, pen.Thickness, pen.LineCap switch
@@ -259,6 +289,18 @@ public sealed class ShapedBodyDecorationPdfSaveTests(ITestOutputHelper output)
         var (red, green, blue) = color.ToRGBValues();
         return Math.Abs(red - Ink.R / 255d) < 0.002 && Math.Abs(green - Ink.G / 255d) < 0.002
             && Math.Abs(blue - Ink.B / 255d) < 0.002;
+    }
+
+    private static void SaveBytes(string name, byte[] bytes)
+    {
+        if (Environment.GetEnvironmentVariable("FREEX_SHAPED_DECORATION_EVIDENCE") is { Length: > 0 } directory)
+            File.WriteAllBytes(Path.Combine(directory, name), bytes);
+    }
+
+    private static void SaveObservation(string name, object value)
+    {
+        if (Environment.GetEnvironmentVariable("FREEX_SHAPED_DECORATION_EVIDENCE") is { Length: > 0 } directory)
+            File.WriteAllText(Path.Combine(directory, name), JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
     }
 
     private static string SelectableText(Page page)
