@@ -46,6 +46,25 @@ public sealed class SetPivotFieldItemExpandedCommandTests
         pivot.RowFields[0].ItemStates.Should().ContainSingle(state => state.ItemIndex == 0);
     }
 
+    [Fact]
+    public void Apply_ProtectedSheetRequiresUsePivotTableReports()
+    {
+        var (_, sheet, pivot, context) = CreatePivot();
+        sheet.IsProtected = true;
+
+        var denied = new SetPivotFieldItemExpandedCommand(
+            sheet.Id, pivot.Name, sourceFieldIndex: 0, itemIndex: 1, expanded: false);
+        denied.Apply(context).Success.Should().BeFalse();
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 1 && state.Expanded == true);
+
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.UsePivotTableReports);
+        var allowed = new SetPivotFieldItemExpandedCommand(
+            sheet.Id, pivot.Name, sourceFieldIndex: 0, itemIndex: 1, expanded: false);
+
+        allowed.Apply(context).Success.Should().BeTrue();
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 1 && state.Expanded == false);
+    }
+
     private static (Workbook Workbook, Sheet Sheet, PivotTableModel Pivot, TestCommandContext Context) CreatePivot()
     {
         var workbook = new Workbook("PivotItemExpansionCommand");

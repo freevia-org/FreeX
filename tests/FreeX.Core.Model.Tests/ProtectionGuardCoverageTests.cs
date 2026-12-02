@@ -286,6 +286,7 @@ public class ProtectionGuardCoverageTests
         ["RefreshPivotTableCommand"] = "Pivot refresh; requires pivot model.",
         ["MovePivotTableCommand"] = "Pivot move; requires pivot model.",
         ["ClearPivotTableViewCommand"] = "Pivot view clear; requires pivot model.",
+        ["SetPivotFieldItemExpandedCommand"] = "Changes PivotTable item visibility and enforces UsePivotTableReports; requires pivot/cache model.",
         ["ChangePivotTableSourceCommand"] = "Pivot source change; requires pivot model.",
         ["RenamePivotTableCommand"] = "Pivot rename; requires pivot model.",
         ["SetSlicerSelectionCommand"] = "Slicer selection; requires slicer model.",
