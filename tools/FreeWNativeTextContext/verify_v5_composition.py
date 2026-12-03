@@ -292,7 +292,9 @@ internal static class FixtureObserver
             for name, version in [("Avalonia", VERSION), ("Avalonia.Native", VERSION),
                     ("Avalonia.Headless", VERSION), ("Avalonia.HarfBuzz", VERSION),
                     ("Avalonia.Themes.Simple", VERSION), ("Moq", "4.20.72"),
-                    ("System.Reactive", "6.1.0"), ("xunit.v3.mtp-v2", "3.2.2")]:
+                    ("System.Reactive", "6.1.0"), ("xunit.v3.mtp-v2", "3.2.2"),
+                    # Match the normal vendor tests/Directory.Build.props reporting extension.
+                    ("Microsoft.Testing.Extensions.TrxReport", "2.0.2")]:
                 ET.SubElement(items, "PackageReference", Include=name, Version=version)
             ET.ElementTree(project).write(owned / "BridgeTests.csproj", encoding="unicode")
             config = ET.Element("configuration")
@@ -338,6 +340,11 @@ internal static class FixtureObserver
                 raise RuntimeError("Independent selector capability oracle differs")
             env.update(AVALONIA_GRID_NATIVE_LIBRARY=str(native), AVALONIA_GRID_INTEROP_LIBRARY=str(interop),
                 AVALONIA_GRID_ASSEMBLY_MANIFEST=str(output / "loaded-assemblies.json"))
+            retained = output / "test-binaries"; retained.mkdir()
+            for assembly in ["Avalonia.Native.UnitTests", "Avalonia.UnitTests"]:
+                for extension in ["dll", "pdb"]:
+                    shutil.copy2(binary / (assembly + "." + extension), retained)
+            shutil.copy2(owned / "FixtureObserver.cs", output)
             env["AVALONIA_FIXTURE_REPORT"] = str(output / "loaded-fixture.json")
             run("managed-native-controls", "Test", [sdk, binary / "Avalonia.Native.UnitTests.dll",
                 "--report-trx", "--results-directory", output / "test-results"], owned)
@@ -349,11 +356,6 @@ internal static class FixtureObserver
             if loaded_fixture.get("location") != str(binary / "Avalonia.UnitTests.dll") \
                     or loaded_fixture.get("sha256") != FIXTURE_DLL_SHA256:
                 raise RuntimeError("Actual loaded normal test fixture differs")
-            retained = output / "test-binaries"; retained.mkdir()
-            for assembly in ["Avalonia.Native.UnitTests", "Avalonia.UnitTests"]:
-                for extension in ["dll", "pdb"]:
-                    shutil.copy2(binary / (assembly + "." + extension), retained)
-            shutil.copy2(owned / "FixtureObserver.cs", output)
             loaded = json.loads((output / "loaded-assemblies.json").read_text())
             if {a["name"]: a["sha256"] for a in loaded["assemblies"]} != expected_managed \
                     or any(not Path(a["location"]).is_relative_to(binary) for a in loaded["assemblies"]) \
