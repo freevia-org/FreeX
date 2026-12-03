@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -266,22 +267,42 @@ public sealed class FontDialogKeyboardShortcutTests
 
     private static Task InWindow(Action<MainWindow> action) => Session.Dispatch(() =>
     {
-        var window = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
-            promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave), suppressStartupRecoveryOffer: true)
-        {
-            Width = 1400, Height = 1000,
-        };
-        // Scope normal control templates to this window; do not mutate the assembly's Skia application.
-        window.Styles.Add(new FluentTheme());
+        var application = global::Avalonia.Application.Current
+            ?? throw new InvalidOperationException("The normal Skia test application must be initialized.");
+        var priorStyles = application.Styles.ToArray();
+        var fluent = new FluentTheme();
+        MainWindow? window = null;
+        application.Styles.Add(fluent);
         try
         {
+            // Match normal startup: Fluent resources exist before the shell's controls attach
+            // and resolve their implicit themes. This assembly runs these scoped fixtures serially.
+            application.TryGetResource(typeof(TabControl), application.ActualThemeVariant, out var tabTheme)
+                .Should().BeTrue();
+            tabTheme.Should().BeOfType<ControlTheme>();
+            window = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave), suppressStartupRecoveryOffer: true)
+            {
+                Width = 1400, Height = 1000,
+            };
             window.Show(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             window.IsVisible.Should().BeTrue(); action(window);
         }
         finally
         {
-            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
-            window.Close(); Dispatcher.UIThread.RunJobs();
+            try
+            {
+                if (window is not null)
+                {
+                    foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+                    window.Close(); Dispatcher.UIThread.RunJobs();
+                }
+            }
+            finally
+            {
+                application.Styles.Remove(fluent).Should().BeTrue();
+                application.Styles.Should().Equal(priorStyles);
+            }
         }
     }, CancellationToken.None);
 
