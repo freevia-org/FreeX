@@ -22146,7 +22146,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var textAsNumberBox = new CheckBox
         {
-            Content = new TextBlock { Text = presentation.TextAsNumber, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            Content = new TextBlock { Text = presentation.TextAsNumber, TextWrapping = TextWrapping.Wrap },
             IsChecked = current.TextAsNumber,
             Margin = new Thickness(0, 0, 0, 10),
         };
