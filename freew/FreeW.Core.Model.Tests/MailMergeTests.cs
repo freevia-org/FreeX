@@ -457,6 +457,7 @@ public class MailMergeTests
     [InlineData("0", "0.00;-0.00;ZERO", "ZERO")]
     public void MergeRecord_AppliesNativeNumericPicture(string value, string picture, string expected)
     {
+        // These reference signatures use US field data, independently of the test machine's culture.
         var template = new TextDocument();
         template.Blocks.Add(new Paragraph
         {
@@ -464,7 +465,8 @@ public class MailMergeTests
             {
                 Run.ComplexFieldRun(
                     $" MERGEFIELD Value \\# \"{picture}\" \\* MERGEFORMAT ",
-                    "«Value»")
+                    "«Value»",
+                    formatting: new RunFormatting { LanguageTag = "en-US" })
             }
         });
 
@@ -473,6 +475,66 @@ public class MailMergeTests
         MailMerge.MergeRecord(template, row).PlainText.Should().Be(expected);
         MailMerge.MergeRecordWithRules(template, row, new MergeState(), recordIndex: 1)
             .PlainText.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("de-DE", "en-US", "1,234.5")]
+    [InlineData("en-US", "de-DE", "1.234,5")]
+    public void MergeRecord_NumericPictureUsesFieldLanguageInsteadOfHostCulture(
+        string hostCulture, string fieldLanguage, string value)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(hostCulture);
+            var template = new TextDocument();
+            template.Blocks.Add(new Paragraph
+            {
+                Runs =
+                {
+                    Run.ComplexFieldRun(
+                        " MERGEFIELD Value \\# \"#,##0.00\" \\* MERGEFORMAT ",
+                        "«Value»",
+                        formatting: new RunFormatting { LanguageTag = fieldLanguage })
+                }
+            });
+            var row = new Dictionary<string, string> { ["Value"] = value };
+
+            MailMerge.MergeRecord(template, row).PlainText.Should().Be("1,234.50");
+            MailMerge.MergeRecordWithRules(template, row, new MergeState(), recordIndex: 1)
+                .PlainText.Should().Be("1,234.50");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public void MergeRecord_NumericPictureWithoutLanguageUsesHostCulture()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            var template = new TextDocument();
+            template.Blocks.Add(new Paragraph
+            {
+                Runs =
+                {
+                    Run.ComplexFieldRun(" MERGEFIELD Value \\# \"0.00\" \\* MERGEFORMAT ", "«Value»")
+                }
+            });
+            var row = new Dictionary<string, string> { ["Value"] = "1,5" };
+
+            MailMerge.MergeRecord(template, row).PlainText.Should().Be("1.50");
+            MailMerge.MergeRecordWithRules(template, row, new MergeState(), recordIndex: 1)
+                .PlainText.Should().Be("1.50");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Theory]
