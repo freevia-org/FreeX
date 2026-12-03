@@ -3934,15 +3934,30 @@ public sealed partial class DocumentView : Control
                 _ => (0, 0, 0, 0),
             };
 
-            void AddLine(double offsetDip)
+            void AddLine(double offsetDip, Free.Shared.Pdf.PdfDashPattern? dash = null)
             {
                 var (x1Dip, y1Dip, x2Dip, y2Dip) = Points(offsetDip);
                 var x1Pt = (x1Dip - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
                 var x2Pt = (x2Dip - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
                 var y1Pt = pageHeightPt - ((y1Dip - pageTopDip) / PxPerPoint);
                 var y2Pt = pageHeightPt - ((y2Dip - pageTopDip) / PxPerPoint);
-                ops.Add(new Free.Shared.Pdf.PdfLine(
-                    x1Pt, y1Pt, x2Pt, y2Pt, color, widthPt));
+                if (dash is null)
+                {
+                    ops.Add(new Free.Shared.Pdf.PdfLine(
+                        x1Pt, y1Pt, x2Pt, y2Pt, color, widthPt));
+                }
+                else
+                {
+                    ops.Add(new Free.Shared.Pdf.PdfPath(
+                        [new Free.Shared.Pdf.PdfPathContour(
+                            new Free.Shared.Pdf.PdfPathPoint(x1Pt, y1Pt),
+                            [Free.Shared.Pdf.PdfPathSegment.LineTo(new Free.Shared.Pdf.PdfPathPoint(x2Pt, y2Pt))],
+                            Closed: false)],
+                        FillColor: null,
+                        StrokeColor: color,
+                        StrokeWidth: widthPt,
+                        StrokeDash: dash));
+                }
             }
 
             if (style == BorderLineStyle.Double)
@@ -3953,9 +3968,15 @@ public sealed partial class DocumentView : Control
             }
             else
             {
-                // The shared PDF draw-op vocabulary has no dash pattern. Dashed, dotted, and wave
-                // cell borders therefore use a solid-line PDF fallback.
-                AddLine(0);
+                // Match the corresponding body-cell pen and the Word border control ratios.
+                // Wave retains its existing fallback; single/double geometry is unchanged.
+                var dash = style switch
+                {
+                    BorderLineStyle.Dashed => new Free.Shared.Pdf.PdfDashPattern([3 * widthPt, widthPt], Phase: 0),
+                    BorderLineStyle.Dotted => new Free.Shared.Pdf.PdfDashPattern([widthPt, widthPt], Phase: 0),
+                    _ => null,
+                };
+                AddLine(0, dash);
             }
         }
 
@@ -12194,8 +12215,8 @@ public sealed partial class DocumentView : Control
 
         DashStyle? dashStyle = edge.Style switch
         {
-            BorderLineStyle.Dashed => new DashStyle([4, 3], 0),
-            BorderLineStyle.Dotted => new DashStyle([1, 2], 0),
+            BorderLineStyle.Dashed => new DashStyle([3, 1], 0),
+            BorderLineStyle.Dotted => new DashStyle([1, 1], 0),
             _ => null,
         };
         var brush = edge.IsWave ? WaveBorderBrush(edge) : BrushFor(edge.ColorHex);
