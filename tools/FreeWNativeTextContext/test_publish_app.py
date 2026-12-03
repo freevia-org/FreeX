@@ -22,7 +22,7 @@ class ManagedBridgeIdentityTests(unittest.TestCase):
         blob = lambda version: b"\x01\x00" + publisher.ser_string(version) + b"\x00\x00"
         current = blob(publisher.MANAGED_NATIVE_VERSION)
         previous = blob("12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a")
-        package_tag = blob("12.0.5-freex.grid.6.fontfeatures.4")
+        package_tag = blob("12.0.5-freex.grid.6.fontfeatures.5")
         with tempfile.TemporaryDirectory(prefix="freew-managed-identity-") as directory:
             path = Path(directory) / "synthetic.dll"
             with mock.patch.object(publisher, "digest", return_value=publisher.MANAGED_NATIVE_SHA256):
