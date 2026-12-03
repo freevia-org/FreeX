@@ -34,6 +34,7 @@ public sealed partial class DocumentView : IDisposable
         ClearBodyTextLines();
         ClearCellTextLayouts();
         ClearHeaderFooterTableLayout();
+        ClearNoteTextLayouts();
         _headerFooterItems.Clear();
         _placed.Clear();
         _laidOutWidth = -1;

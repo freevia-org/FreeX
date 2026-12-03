@@ -3501,6 +3501,8 @@ public sealed partial class DocumentView : Control
 
         if (_footnoteLayoutFailure is { } failure)
             throw new NotSupportedException($"Footnote text cannot fit on page {failure.PhysicalPageIndex + 1}. Reduce its font size or increase the available page area before exporting.");
+        if (_noteTextDiagnostics.Count > 0)
+            throw new NotSupportedException(string.Join(" ", _noteTextDiagnostics));
         if (_doc.Footnotes.Count > 0 && _headerBodyReservationStatus is not
             (DocumentHeaderBodyAreaStatus.Unchanged or DocumentHeaderBodyAreaStatus.Reserved))
             throw new NotSupportedException("The footnotes cannot be exported with the current page layout. Adjust the page margins or note formatting and try again.");
@@ -4434,6 +4436,8 @@ public sealed partial class DocumentView : Control
                 return;
 
             EnsurePage(pageIndex);
+            if (AppendRichNotePdf(note, pagesOps[pageIndex], pageIndex, pageHeightPt, shapedFonts))
+                return;
             var (fmt, drawY) = ResolveNoteDrawPosition(note);
             var fontSizePt = fmt.FontSizePt ?? DefaultFontSizePt;
             var xPt = (note.X - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
@@ -6710,6 +6714,18 @@ public sealed partial class DocumentView : Control
 
     private void Relayout(double width)
     {
+        try { RelayoutNoteOwnedCore(width); }
+        catch
+        {
+            ClearNoteTextLayouts();
+            if (_doc.Footnotes.Count > 0 || _doc.Endnotes.Count > 0)
+                NoteTextDiagnostic("Note layout could not be completed. Change the note formatting before exporting.");
+            throw;
+        }
+    }
+
+    private void RelayoutNoteOwnedCore(double width)
+    {
         _pageFlowProjected = false;
         _headerBodyReservationStatus = DocumentHeaderBodyAreaStatus.Unchanged;
         _headerBodyReservationPassCount = 0;
@@ -6742,7 +6758,7 @@ public sealed partial class DocumentView : Control
         _shapeTextCaretStops.Clear();
         ClearHeaderFooterTableLayout();
         _headerFooterItems.Clear();
-        _noteItems.Clear();           // AV-NOTERENDER
+        ClearNoteTextLayouts();       // AV-NOTERENDER: lines before their caches/font scope
         _noteSeparators.Clear();      // AV-NOTERENDER
         _endnoteExtentDip = 0;        // AV-NOTERENDER
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
@@ -8592,8 +8608,13 @@ public sealed partial class DocumentView : Control
         double availWidth,
         bool emitItems,
         NoteRowLayout layout = default,
-        Action<NoteRenderItem>? observeItem = null)
+        Action<NoteRenderItem>? observeItem = null,
+        DocumentNoteTextRange? sourceRange = null)
     {
+        sourceRange ??= ResolveNoteTextRange(content);
+        if (sourceRange is not null)
+            return LayoutRichNoteContent(number, sourceRange, x, y, availWidth, emitItems, layout, observeItem);
+
         var noteFmt = RunFormatting.Default with
         {
             FontSizePt = layout.IsSpecified ? layout.FontSizePt : NoteFontSizePt,
@@ -9178,7 +9199,7 @@ public sealed partial class DocumentView : Control
                     _footnoteLayoutFailure = new(page.Fragments[0].NoteId, physicalPage, capacity,
                         measurement.RequiredHeightDip);
                     _headerBodyReservationStatus = DocumentHeaderBodyAreaStatus.FootnoteContinuationUnsupported;
-                    _noteItems.Clear();
+                    ClearNoteTextLayouts();
                     _noteSeparators.Clear();
                     return;
                 }
@@ -9209,9 +9230,9 @@ public sealed partial class DocumentView : Control
         {
             var fragment = fragments[index];
             y = LayoutNoteContentCore(fragment.Label ?? string.Empty,
-                [new Paragraph(fragment.EndsNote ? fragment.Text : fragment.Text + " ")],
-                _contentLeft, y, _contentWidth, emitItems, fragment.Layout, observeItem);
-            if (fragment.EndsNote)
+                fragment.TextProjection?.SourceFootnote?.Content ?? [new Paragraph(fragment.Text)],
+                _contentLeft, y, _contentWidth, emitItems, fragment.Layout, observeItem, fragment.TextRange);
+            if (fragment.EndsNote && fragment.TextRange is null)
                 y += fragment.Layout.IsSpecified && !double.IsNaN(fragment.Layout.GapAfterDip)
                     ? Math.Max(0, fragment.Layout.GapAfterDip)
                     : index + 1 < fragments.Count ? FootnoteInterNoteSpacing : FootnoteTrailingPadding;
@@ -9225,6 +9246,16 @@ public sealed partial class DocumentView : Control
         var inkBottom = double.NegativeInfinity;
         var advance = LayoutFootnotePageContent(fragments, 0, emitItems: false, observeItem: note =>
         {
+            if (note.Line is { } line)
+            {
+                var lineAfter = line.OverhangAfter;
+                var lineExtent = line.Extent;
+                if (lineExtent <= 0) return;
+                var lineBottom = note.Y + line.Height + lineAfter;
+                inkTop = Math.Min(inkTop, lineBottom - lineExtent);
+                inkBottom = Math.Max(inkBottom, lineBottom);
+                return;
+            }
             var (formatting, y) = ResolveNoteDrawPosition(note);
             var text = Build(note.Text, formatting, note.Fmt);
             // These public black-box metrics are calculated from the actual GlyphRun ink. Reading
@@ -13256,6 +13287,11 @@ public sealed partial class DocumentView : Control
             foreach (var note in _noteItems)
             {
                 if (string.IsNullOrEmpty(note.Text)) continue;
+            if (note.Line is { } line)
+            {
+                line.Draw(context, new Point(note.X, note.Y));
+                continue;
+            }
                 var (drawFmt, drawY) = ResolveNoteDrawPosition(note);
                 context.DrawText(Build(note.Text, drawFmt, note.Fmt), new Point(note.X, drawY));
             }
@@ -28573,6 +28609,9 @@ public sealed partial class DocumentView : Control
         public int StopIndex;
         public string Text = string.Empty;
         public RunFormatting Fmt = RunFormatting.Default;
+        /// <summary>Owned by the note plan, together with the cache backing its shaped runs.</summary>
+        public TextLine? Line;
+        public NoteParagraphText? NoteParagraph;
         public int ModelStart;
         public InlineImage? Image;
         public string? ImageSignature;
