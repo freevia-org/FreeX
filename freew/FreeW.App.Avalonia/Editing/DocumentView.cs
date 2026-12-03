@@ -11503,6 +11503,7 @@ public sealed partial class DocumentView : Control
                         DrawingObjectVisualPlanner.BuildVisualPlan(shape, snapshot),
                         snapshot.BlockIndex,
                         snapshot.RunIndex);
+                    shapeData.Model = shape;
                     shapeData.TextLayout = BuildFloatingShapeTextLayout(shapeData, rect);
                     _floatingShapes.Add(shapeData);
                     BuildShapeTextCaretStops(shapeData);
