@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using Free.Shared.AppServices.Printing;
 using FreeW.App.Presentation.Backstage;
 using FreeW.App.Presentation.Shell;
@@ -210,6 +211,28 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
         }) { IsBackground = true, Name = "FreeW export controlled write" };
         var uiStarted = false;
         var writerStarted = false;
+        var threadDiagnostics = string.Equals(Environment.GetEnvironmentVariable("FREEX_EXPORT_THREAD_DIAGNOSTICS"),
+            "1", StringComparison.Ordinal);
+        ExceptionDispatchInfo? primaryFailure = null;
+        var cleanupFailures = new List<Exception>();
+        var writerReaped = false;
+        var uiReaped = false;
+
+        void ObserveWorkers(string phase)
+        {
+            if (!threadDiagnostics) return;
+            // These are bounded observations of the two owned managed threads, not sampled
+            // stacks. Public Thread APIs cannot inspect another thread's managed call stack.
+            checkpoints.Enqueue(FormattableString.Invariant(
+                $"{Stopwatch.GetElapsedTime(started).TotalMilliseconds:F3}ms phase={phase} pid={Environment.ProcessId} uiId={uiThread.ManagedThreadId} uiAlive={uiThread.IsAlive} uiState={uiThread.ThreadState} writerId={writerThread.ManagedThreadId} writerAlive={writerThread.IsAlive} writerState={writerThread.ThreadState}"));
+        }
+
+        void AttemptCleanup(Action action)
+        {
+            try { action(); }
+            catch (Exception ex) { cleanupFailures.Add(ex); }
+        }
+
         try
         {
             uiThread.Start(); uiStarted = true;
@@ -226,6 +249,7 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
             releaseWrite.Set();
             var signal = WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], WorkerBound);
             Checkpoint("wait-any-returned:" + signal);
+            ObserveWorkers("wait-any-workers");
             signal.Should().Be(captureOuterAwait ? 1 : 0,
                 "completion and context capture must be distinguished, rather than inferred from a thread join timeout");
             if (captureOuterAwait)
@@ -243,6 +267,10 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
                 result.Should().NotBeNull(); result!.Succeeded.Should().BeTrue();
             }
         }
+        catch (Exception ex)
+        {
+            primaryFailure = ExceptionDispatchInfo.Capture(ex);
+        }
         finally
         {
             try
@@ -250,29 +278,49 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
                 Checkpoint("cleanup-start");
                 // Run even after a failed assertion or a detected capture. Unlike the old dropped-post
                 // context, this queue can release the UI worker before the temporary directory is removed.
-                releaseWrite.Set();
-                if (!writerStarted) writeCompletion.TrySetCanceled();
-                if (writerStarted) writerThread.Join(WorkerBound).Should().BeTrue("the owned write worker must be reaped");
-                var cleanup = Stopwatch.StartNew();
-                while (uiStarted && !uiCompleted.IsSet && cleanup.Elapsed < WorkerBound)
+                AttemptCleanup(() =>
                 {
-                    var drained = context.DrainForCleanup();
-                    Checkpoint("cleanup-drained:" + drained);
-                    var remaining = WorkerBound - cleanup.Elapsed;
-                    if (uiCompleted.IsSet || remaining <= TimeSpan.Zero) break;
-                    WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], remaining);
-                }
-                if (uiStarted) uiThread.Join(WorkerBound).Should().BeTrue("the owned UI worker must be reaped after draining captured posts");
-                Checkpoint("cleanup-workers-reaped");
+                    releaseWrite.Set();
+                    if (!writerStarted) writeCompletion.TrySetCanceled();
+                });
+                AttemptCleanup(() => writerReaped = !writerStarted || writerThread.Join(WorkerBound));
+                ObserveWorkers("cleanup-after-writer-join");
+                // A failed writer join must not prevent draining the captured negative-control
+                // continuation or attempting the UI join. Assertions run only after both attempts.
+                AttemptCleanup(() =>
+                {
+                    var cleanup = Stopwatch.StartNew();
+                    while (uiStarted && !uiCompleted.IsSet && cleanup.Elapsed < WorkerBound)
+                    {
+                        var drained = context.DrainForCleanup();
+                        Checkpoint("cleanup-drained:" + drained);
+                        var remaining = WorkerBound - cleanup.Elapsed;
+                        if (uiCompleted.IsSet || remaining <= TimeSpan.Zero) break;
+                        WaitHandle.WaitAny([uiCompleted.WaitHandle, context.Posted], remaining);
+                    }
+                });
+                AttemptCleanup(() => uiReaped = !uiStarted || uiThread.Join(WorkerBound));
+                // Draining may also have released an inline writer continuation. Reap an
+                // already-finished writer without introducing another cleanup wait bound.
+                AttemptCleanup(() => writerReaped = !writerStarted || writerThread.Join(TimeSpan.Zero));
+                Checkpoint($"cleanup-workers-reaped:writer={writerReaped},ui={uiReaped}");
+                ObserveWorkers("cleanup-final-workers");
             }
             finally
             {
                 Checkpoint("cleanup-final-observation");
                 _output.WriteLine($"Blocked UI export checkpoints: captureOuterAwait={captureOuterAwait}; Stopwatch.Frequency={Stopwatch.Frequency}");
                 foreach (var checkpoint in checkpoints) _output.WriteLine(checkpoint);
+                foreach (var failure in cleanupFailures) _output.WriteLine("Secondary cleanup failure: " + failure);
             }
         }
 
+        // Keep the original completion/capture assertion authoritative even if cleanup also
+        // fails; its full original stack is retained and both worker outcomes are logged above.
+        primaryFailure?.Throw();
+        cleanupFailures.Should().BeEmpty("all owned-worker cleanup steps must complete without exceptions");
+        writerReaped.Should().BeTrue("the owned write worker must be reaped");
+        uiReaped.Should().BeTrue("the owned UI worker must be reaped after draining captured posts");
         uiException.Should().BeNull(); writerException.Should().BeNull();
         writerThreadId.Should().NotBe(uiThread.ManagedThreadId);
         result.Should().NotBeNull(); result!.Succeeded.Should().BeTrue();
