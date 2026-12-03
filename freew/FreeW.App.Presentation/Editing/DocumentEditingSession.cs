@@ -1928,6 +1928,7 @@ public sealed class DocumentEditingSession
         && run.ComplexField is null
         && run.FootnoteId is null
         && run.EndnoteId is null
+        && run.NoteReferenceMark is null
         && !run.IsCommentReference
         && !run.IsPageBreak
         && !run.IsColumnBreak

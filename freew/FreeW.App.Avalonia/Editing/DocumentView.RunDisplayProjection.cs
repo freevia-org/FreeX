@@ -24,6 +24,91 @@ public sealed partial class DocumentView
         InvalidateLayoutAndVisual();
     }
 
+    private bool TrySplitNoteDraftParagraph()
+    {
+        if (_noteDraftDisplayContext is not { } note || !ReferenceEquals(note.Document, _doc)
+            || CurrentParagraph() is not { } source || !source.Runs.Any(run => run.NoteReferenceMark is not null))
+            return false;
+        // A recognized but unsupported draft target must not fall through to ordinary body edits.
+        // Selection replacement and structural revisions require their own source-owned planning.
+        if (IsEditingLocked || TrackChangesEnabled || _cellCaret is not null || _hfCaret is not null
+            || _shapeCaret is not null || _selectedFloating is not null || _selectedInlineObject is not null
+            || SelectedCellRange is not null || NormalizedSelection() is not null || source.BlockContentControl is not null
+            || source.DropCap is not null || source.PreservedNumbering is not null
+            || source.ParagraphFormatRevision is not null || source.MarkRevision != RevisionKind.None
+            || source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField
+            || source.BookmarkBoundaries.Any(boundary => boundary.OwnerControl is not null)
+            || !source.Runs.All(run => SupportsNoteDraftSplitRun(run, note.Kind)))
+            return true;
+
+        var offset = NoteDraftSourceOffset(source, _caret.Offset);
+        if (offset is null) return true;
+        var block = _caret.Block;
+        if (source.PlainText.Length == 0 && source.Formatting.ListKind != ListKind.None)
+        {
+            var remaining = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+            remaining.Formatting = source.Formatting.ListLevel == 0
+                ? source.Formatting with { ListKind = ListKind.None, ListLevel = 0 }
+                : source.Formatting with { ListLevel = source.Formatting.ListLevel - 1 };
+            ExecuteTextEditWithCaretHistory(new ReplaceBlocksCommand(block, 1, [remaining]), () =>
+            {
+                ClearPendingFontFormatting(); _caret = new DocPosition(block, 0); _selectionAnchor = _caret;
+            });
+            return true;
+        }
+
+        // The canonical planner conserves zero-width runs and authored paragraph marks. It owns
+        // source-boundary placement; this does not assert Word's unmeasured zero-marker affinity.
+        var split = StoryParagraphRunEditPlanner.PlanSplit(source, offset.Value);
+        if (split is null) return true;
+        if (source.StyleId is { } styleId && _doc.Styles.TryGetValue(styleId, out var style)
+            && style.NextStyleId is { } nextStyle && _doc.Styles.ContainsKey(nextStyle))
+            split[1].StyleId = nextStyle;
+        ExecuteTextEditWithCaretHistory(new ReplaceBlocksCommand(block, 1, split), () =>
+        {
+            ClearPendingFontFormatting(); _caret = new DocPosition(block + 1, 0); _selectionAnchor = _caret;
+        });
+        return true;
+    }
+
+    private static bool SupportsNoteDraftSplitRun(Run run, NoteReferenceMarkKind kind) =>
+        run.Control is null && run.Revision == RevisionKind.None && run.MoveRevisionId is null
+        && run.CommentId is null && !run.IsCommentReference && !run.IsPageBreak && !run.IsColumnBreak
+        && run.FieldKind == RunFieldKind.None && run.ComplexField is null && run.TableFormula is null
+        && run.CrossReference is null && run.Citation is null && run.Image is null && run.Equation is null
+        && run.Shape is null && run.WordArt is null && run.Chart is null && run.EmbeddedObject is null
+        && run.SmartArt is null && run.PreservedDrawing is null && run.PreservedDrawingPreview is null
+        && run.DrawingGroup is null && run.Ruby is null && run.SubDocument is null
+        && run.FootnoteId is null && run.EndnoteId is null
+        && (run.NoteReferenceMark is null || run.NoteReferenceMark == kind && run.Text.Length == 0);
+
+    private int? NoteDraftSourceOffset(Paragraph paragraph, int displayOffset)
+    {
+        if (displayOffset < 0) return null;
+        var displayStart = 0; var sourceStart = 0;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            var projection = ResolveRunDisplayProjection(paragraph, run, index, _caret.Block, isTableCell: false);
+            if (projection.IsHidden) return null;
+            var displayEnd = displayStart + projection.DisplayText.Length;
+            if (displayOffset >= displayStart && displayOffset <= displayEnd)
+            {
+                var local = displayOffset - displayStart;
+                if (SplitsDisplaySelectionSurrogate(projection.DisplayText, local)) return null;
+                if (projection.IsAtomic)
+                    return local == 0 ? sourceStart : local == projection.DisplayText.Length
+                        ? sourceStart + run.Text.Length : null;
+                var mapped = projection.DisplayToModelBoundaries?[local]
+                    ?? (projection.DisplayText.Length == run.Text.Length ? local : -1);
+                return mapped < 0 || mapped > run.Text.Length || SplitsDisplaySelectionSurrogate(run.Text, mapped)
+                    ? null : sourceStart + mapped;
+            }
+            displayStart = displayEnd; sourceStart += run.Text.Length;
+        }
+        return displayOffset == displayStart ? sourceStart : null;
+    }
+
     internal sealed record RunDisplayToken(
         Run SourceRun,
         int SourceRunIndex,

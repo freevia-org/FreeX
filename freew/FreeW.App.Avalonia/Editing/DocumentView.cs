@@ -21213,6 +21213,8 @@ public sealed partial class DocumentView : Control
             InsertShapeTextParagraphBreakCore();
             return;
         }
+        if (TrySplitNoteDraftParagraph())
+            return;
         if (TrySplitBookmarkedBodyParagraph())
             return;
         if (SelectionNeedsStructuralPreservation())
