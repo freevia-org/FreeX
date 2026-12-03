@@ -319,6 +319,16 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         draft.Undo(); draft.GetSelectionFormatting().Run.Bold.Should().BeFalse();
         draft.Redo(); draft.GetSelectionFormatting().Run.Bold.Should().BeTrue();
         Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        var size = window.GetVisualDescendants().OfType<ComboBox>()
+            .Single(control => Equals(control.Tag, "freew.font-size") && control.IsVisible);
+        size.Text.Should().Be("22", "ribbon state must come from the selected note run, not the body");
+        var input = size.GetVisualDescendants().OfType<TextBox>().Single();
+        input.Focus().Should().BeTrue(); input.SelectAll(); window.KeyTextInput("24");
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r"); Dispatcher.UIThread.RunJobs();
+        draft.GetSelectionFormatting().Run.FontSizePt.Should().Be(24);
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        source.Runs.Select(run => run.Formatting).Should().Equal(raw);
         var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
         apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
         var accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
