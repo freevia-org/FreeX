@@ -59,6 +59,9 @@ public sealed class DocumentNotesPaneSession
 {
     private readonly Func<TextDocument> _document;
     private readonly DocumentNotesPaneMutationActions _mutations;
+    private TextDocument? _sourceDocument;
+    private object? _sourceOwner;
+    private DocumentNoteKey? _sourceKey;
 
     public DocumentNotesPaneSession(
         Func<TextDocument> document,
@@ -112,10 +115,21 @@ public sealed class DocumentNotesPaneSession
         _ => true,
     };
 
+    /// <summary>Runtime ownership check for the current staged editor, never an id-only retarget.</summary>
+    public bool IsCurrentEditor(TextDocument editor) =>
+        ReferenceEquals(State.EditorDocument, editor) && IsCurrentSource();
+
+    private bool IsCurrentSource() => _sourceKey is { } key
+        && ReferenceEquals(_sourceDocument, _document())
+        && _sourceOwner is not null && ReferenceEquals(_sourceOwner, ResolveOwner(_sourceDocument!, key));
+
+    private static object? ResolveOwner(TextDocument document, DocumentNoteKey key) => key.IsFootnote
+        ? document.Footnotes.GetValueOrDefault(key.Id) : document.Endnotes.GetValueOrDefault(key.Id);
+
     public DocumentNotesPaneOutcome Apply(IReadOnlyList<Block> editedBlocks)
     {
         ArgumentNullException.ThrowIfNull(editedBlocks);
-        if (State.SelectedNote is not { } selected)
+        if (!IsCurrentSource() || State.SelectedNote is not { } selected)
             return new DocumentNotesPaneOutcome(State);
 
         var paragraphs = editedBlocks
@@ -136,7 +150,7 @@ public sealed class DocumentNotesPaneSession
 
     public DocumentNotesPaneOutcome DeleteSelected()
     {
-        if (State.SelectedNote is not { } selected
+        if (!IsCurrentSource() || State.SelectedNote is not { } selected
             || !_mutations.Delete(selected.Key.Id, selected.Key.IsFootnote))
         {
             return new DocumentNotesPaneOutcome(State);
@@ -175,12 +189,15 @@ public sealed class DocumentNotesPaneSession
         return new DocumentNotesPaneOutcome(State);
     }
 
-    private static DocumentNotesPaneViewState BuildState(
+    private DocumentNotesPaneViewState BuildState(
         TextDocument document,
         IReadOnlyList<DocumentNoteProjection> items,
         int selectedIndex,
         DocumentNotesPaneFilter filter)
     {
+        _sourceDocument = document;
+        _sourceKey = selectedIndex >= 0 && selectedIndex < items.Count ? items[selectedIndex].Key : null;
+        _sourceOwner = _sourceKey is { } key ? ResolveOwner(document, key) : null;
         var editorDocument = selectedIndex >= 0 && selectedIndex < items.Count
             ? BuildEditorDocument(document, items[selectedIndex].Key)
             : null;
@@ -192,6 +209,16 @@ public sealed class DocumentNotesPaneSession
         var wrapper = TextDocument.CreateEmpty();
         wrapper.DefaultRun = document.DefaultRun;
         wrapper.DefaultParagraph = document.DefaultParagraph;
+        wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
+        wrapper.UseWordApplicationDefaultLineSpacing = document.UseWordApplicationDefaultLineSpacing;
+        wrapper.Preserved.DocumentDefaults = document.Preserved.DocumentDefaults?.Duplicate();
+        wrapper.Theme = document.Theme;
+        wrapper.ThemeScriptFonts = document.ThemeScriptFonts;
+        wrapper.Styles.Clear();
+        foreach (var (id, style) in document.Styles)
+            wrapper.Styles[id] = new DocumentStyle(style);
+        // EmbeddedFont is immutable; its original font payloads remain read-only in the draft.
+        wrapper.EmbeddedFonts.AddRange(document.EmbeddedFonts);
         wrapper.Blocks.Clear();
 
         var content = key.IsFootnote

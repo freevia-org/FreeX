@@ -140,6 +140,9 @@ public sealed partial class MainWindow : Window
     private Grid? _splitPreviewGrid;
     private DocumentView? _splitEditor;
     private DocumentView? _lastFocusedDocumentEditor;
+    private DocumentView? _lastFontEditor;
+    private bool _fontRibbonExecuted;
+    private DocumentView? _fontRibbonTarget;
     private DocumentView? _lastEditedDocumentEditor;
     private bool _synchronizingSplitEditors;
     private readonly FreeWViewSession _viewSession = new(FreeWViewDepthCapabilities.FullDesktop);
@@ -386,6 +389,12 @@ public sealed partial class MainWindow : Window
         _reviewBalloonsPane = new ReviewBalloonsPane(_editor);
         _revealPane = new RevealFormattingPane(_editor);
         _notesPane = new NotesPane(_editor);
+        _notesPane.FontEditorFocused += editor =>
+        {
+            _lastFontEditor = editor;
+            RefreshRibbonCommandStates();
+        };
+        _notesPane.FontEditorStateChanged += RefreshRibbonCommandStates;
         _thesaurusPane = new ThesaurusPane(
             _editor,
             async text => (await _platformClipboard.WriteAsync(
@@ -443,6 +452,7 @@ public sealed partial class MainWindow : Window
         _editor.GotFocus += (_, _) =>
         {
             _lastFocusedDocumentEditor = _editor;
+            _lastFontEditor = _editor;
             UpdateStatus(_editor);
             RefreshRibbonCommandStates();
         };
@@ -720,12 +730,18 @@ public sealed partial class MainWindow : Window
     /// changes to the selection via <see cref="DocumentView"/> formatting methods.
     /// Wired to <c>freew.font-dialog</c> ribbon command (Home → Font group).
     /// </summary>
-    private Task OpenFontDialogAsync() =>
-        TryResolveFontDialogEditor(allowLastFocused: true, out var editor)
-            ? OpenFontDialogAsync(editor) : Task.CompletedTask;
+    private Task OpenFontDialogAsync()
+    {
+        var editor = ResolveRibbonFontEditor();
+        RecordFontRibbonExecution(editor);
+        return editor is null ? Task.CompletedTask : OpenFontDialogAsync(editor);
+    }
 
-    private Task OpenFontDialogAsync(DocumentView editor) =>
-        FontDialog.ShowAndApplyAsync(this, editor);
+    private async Task OpenFontDialogAsync(DocumentView editor)
+    {
+        await FontDialog.ShowAndApplyAsync(this, editor, () => IsLiveFontEditor(editor));
+        if (IsLiveFontEditor(editor)) editor.Focus();
+    }
 
     private bool TryOpenFontDialogFromKeyboard()
     {
@@ -746,15 +762,27 @@ public sealed partial class MainWindow : Window
                 || focused is Visual visual && visual.GetVisualAncestors().OfType<DocumentView>().Any())
                 return false;
             // Ribbon focus may leave text, but a known invalid owner must never retry the main body.
-            candidate = _lastFocusedDocumentEditor ?? _editor;
+            candidate = _lastFontEditor ?? _lastFocusedDocumentEditor ?? _editor;
         }
-        if ((!ReferenceEquals(candidate, _editor) && !ReferenceEquals(candidate, _splitEditor))
-            || !candidate.IsVisible || !candidate.IsEnabled
-            || !ReferenceEquals(TopLevel.GetTopLevel(candidate), this)
-            || !candidate.CanOpenFontDialogForCurrentTextTarget())
+        if (!IsLiveFontEditor(candidate))
             return false;
         editor = candidate;
         return true;
+    }
+
+    private bool IsLiveFontEditor(DocumentView editor) =>
+        (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor)
+            || ReferenceEquals(editor, _notesPane.FontEditor))
+        && editor.IsVisible && editor.IsEnabled && ReferenceEquals(TopLevel.GetTopLevel(editor), this)
+        && editor.CanOpenFontDialogForCurrentTextTarget();
+
+    private DocumentView? ResolveRibbonFontEditor() =>
+        TryResolveFontDialogEditor(allowLastFocused: true, out var editor) ? editor : null;
+
+    private void RecordFontRibbonExecution(DocumentView? editor)
+    {
+        _fontRibbonExecuted = true;
+        _fontRibbonTarget = editor;
     }
 
     private async Task OpenChangeCaseDialogAsync()
@@ -1897,6 +1925,7 @@ public sealed partial class MainWindow : Window
         splitEditor.GotFocus += (_, _) =>
         {
             _lastFocusedDocumentEditor = splitEditor;
+            _lastFontEditor = splitEditor;
             UpdateStatus(splitEditor);
             RefreshRibbonCommandStates();
         };
@@ -2356,7 +2385,7 @@ public sealed partial class MainWindow : Window
 
         // AV-MAIL: capture the Mailings engine so the shell can drive dialog-bound commands with async
         // Avalonia dialogs over the same session the ribbon commands share.
-        var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge);
+        var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge, ResolveRibbonFontEditor, RecordFontRibbonExecution);
         // Link commands follow the pane whose caret opened the ribbon action.
         registry.Register(new RibbonCommandId("freew.remove-hyperlink"),
             new ActionRibbonCommand(() => ResolveActiveDocumentEditor().RemoveHyperlink()));
@@ -2433,7 +2462,15 @@ public sealed partial class MainWindow : Window
             afterExecute: () =>
             {
                 RefreshRibbonCommandStates();
-                _editor.Focus();
+                if (_fontRibbonExecuted)
+                {
+                    var target = _fontRibbonTarget;
+                    _fontRibbonExecuted = false;
+                    _fontRibbonTarget = null;
+                    if (target is not null && IsLiveFontEditor(target)) target.Focus();
+                    // A refused/stale Font owner must not silently become the body on retry.
+                }
+                else _editor.Focus();
             },
             palette: RibbonVisualPalette.FromTheme(App.ActiveTheme),
             onFileTabSelected: () => RunUiTask(ShowBackstageAsync),

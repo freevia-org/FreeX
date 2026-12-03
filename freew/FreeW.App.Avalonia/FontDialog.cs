@@ -419,16 +419,22 @@ public sealed class FontDialog : FreeWDialogWindow
         }
     }
 
-    public static async Task ShowAndApplyAsync(Window owner, DocumentView editor)
+    public static Task ShowAndApplyAsync(Window owner, DocumentView editor) =>
+        ShowAndApplyAsync(owner, editor, isOwnerCurrent: null);
+
+    public static async Task ShowAndApplyAsync(Window owner, DocumentView editor, Func<bool>? isOwnerCurrent)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(editor);
 
+        if (isOwnerCurrent?.Invoke() == false) return;
         var selection = editor.GetSelectionFormatting();
         var target = editor.CaptureFontFormattingTarget();
         var dialog = new FontDialog(selection);
         var result = await dialog.ShowDialog<FontDialogWorkflowResult?>(owner);
-        if (result is not null)
+        // The text token owns the editor graph; an optional host guard also owns staged
+        // editors whose canonical source can be replaced without reloading that graph.
+        if (result is not null && (isOwnerCurrent?.Invoke() ?? true))
             ExecuteApplyPlan(editor, dialog._session.BuildApplyPlan(result), selection.Run, target, result);
     }
 

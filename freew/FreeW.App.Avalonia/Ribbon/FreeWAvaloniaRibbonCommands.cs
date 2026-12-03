@@ -80,10 +80,20 @@ internal static class FreeWAvaloniaRibbonCommands
     /// (AV-MAIL), so the shell can drive its dialog-bound commands (Select Recipients / Insert Merge Field)
     /// with the async file-picker / prompt and keep the same session the ribbon commands use.
     /// </summary>
-    public static RibbonCommandRegistry Build(DocumentView editor, FreeWRibbonHostExecutionPorts callbacks, out MailMergeEngine mailMerge)
+    public static RibbonCommandRegistry Build(DocumentView editor, FreeWRibbonHostExecutionPorts callbacks, out MailMergeEngine mailMerge,
+        Func<DocumentView?>? fontEditor = null, Action<DocumentView?>? fontExecuted = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(callbacks);
+
+        var resolveFontEditor = fontEditor ?? (() => editor);
+        void ApplyFont(Action<DocumentView> apply)
+        {
+            var target = resolveFontEditor();
+            if (target is not null) { target.Focus(); apply(target); }
+            fontExecuted?.Invoke(target);
+        }
+        void ApplyBody(Action apply) { editor.Focus(); apply(); }
 
         var r = new FreeWRibbonCommandBindingPorts();
         var tableCommands = new FreeWRibbonEditorCommandFamilyBuilder();
@@ -103,16 +113,17 @@ internal static class FreeWAvaloniaRibbonCommands
         }));
 
         // ── Font ─────────────────────────────────────────────────────────────
-        r.Bind(FreeWRibbonCommandAction.FontFamily, new FontFamilyCommand(editor));
-        r.Bind(FreeWRibbonCommandAction.FontSize, new FontSizeCommand(editor));
-        FontEffectRibbonWorkflow.Register(r, CreateFontEffectPorts(editor));
-        r.Bind(FreeWRibbonCommandAction.Highlight,        new ValueRibbonCommand(value => editor.SetHighlightColor(value)));
-        r.Bind(FreeWRibbonCommandAction.ClearFormatting, new ActionRibbonCommand(editor.ClearFormatting));
+        r.Bind(FreeWRibbonCommandAction.FontFamily, new FontFamilyCommand(resolveFontEditor, fontExecuted));
+        r.Bind(FreeWRibbonCommandAction.FontSize, new FontSizeCommand(resolveFontEditor, fontExecuted));
+        FontEffectRibbonWorkflow.Register(r, CreateFontEffectPorts(resolveFontEditor, fontExecuted));
+        r.Bind(FreeWRibbonCommandAction.Highlight,        new ValueRibbonCommand(value => ApplyFont(target => target.SetHighlightColor(value))));
+        r.Bind(FreeWRibbonCommandAction.ClearFormatting, new ActionRibbonCommand(() => ApplyFont(target => target.ClearFormatting())));
         // Font Color — the ribbon control is a Dropdown whose button click opens the colour flyout.
         // Each palette entry is its own command so the button never executes with a null value.
         // "freew.font-color" itself is registered as a no-op so the registry completeness check
         // (which checks every ribbon control's CommandId) continues to pass.
-        r.Bind(FreeWRibbonCommandAction.FontColor, new ActionRibbonCommand(() => { /* flyout opener — no direct action */ }));
+        r.Bind(FreeWRibbonCommandAction.FontColor,
+            new ActionRibbonCommand(() => fontExecuted?.Invoke(resolveFontEditor())));
 
         // Dialog launchers — open modal dialogs via shell callbacks (no direct editor method).
 
@@ -166,26 +177,29 @@ internal static class FreeWAvaloniaRibbonCommands
         FormattingGalleryRibbonWorkflow.Register(
             r,
             new FormattingGalleryRibbonPorts(
-                PrepareExecution: () => editor.Focus(),
-                ApplyFontColor: hex => editor.SetFontColor(hex),
-                ApplyParagraphShading: hex => editor.SetParagraphShading(hex),
-                ApplyCharacterShading: hex => editor.SetCharacterShading(hex),
-                ApplyCharacterBorderColor: hex => editor.SetCharacterBorder(
+                PrepareExecution: static () => { },
+                ApplyFontColor: hex => ApplyFont(target => target.SetFontColor(hex)),
+                ApplyParagraphShading: hex => ApplyBody(() => editor.SetParagraphShading(hex)),
+                ApplyCharacterShading: hex => ApplyFont(target => target.SetCharacterShading(hex)),
+                ApplyCharacterBorderColor: hex => ApplyFont(target => target.SetCharacterBorder(
                     hex is null
                         ? null
-                        : new ParagraphBorder(hex, 0.5) { LineStyle = BorderLineStyle.Single }),
-                ApplyHighlightColor: hex => editor.SetHighlightColor(hex),
-                ApplyNamedStyle: styleId => editor.ApplyNamedStyle(styleId),
+                        : new ParagraphBorder(hex, 0.5) { LineStyle = BorderLineStyle.Single })),
+                ApplyHighlightColor: hex => ApplyFont(target => target.SetHighlightColor(hex)),
+                ApplyNamedStyle: styleId => ApplyBody(() => editor.ApplyNamedStyle(styleId)),
                 PreviewNamedStyle: editor.PreviewParagraphStyle,
                 CancelNamedStylePreview: editor.CancelParagraphStylePreview,
-                CommitNamedStylePreview: editor.CommitParagraphStylePreview));
+                CommitNamedStylePreview: styleId => { editor.CommitParagraphStylePreview(styleId); editor.Focus(); }));
 
         // Home > Font > Text Effects and Typography — same catalog, menu and edits as the WPF ribbon.
         TextEffectsRibbonWorkflow.Register(
             r,
             new TextEffectsRibbonPorts(
-                PrepareExecution: () => editor.Focus(),
-                ApplyRunFormatting: editor.ApplyTextEffectFormatting));
+                PrepareExecution: static () => { },
+                ApplyRunFormatting: formatting => ApplyFont(target => target.ApplyTextEffectFormatting(formatting))));
+        // Opening a Font flyout must retain the selected owner for its eventual choice command.
+        r.Register(TextEffectsRibbonCatalog.RootCommandId,
+            new ActionRibbonCommand(() => fontExecuted?.Invoke(resolveFontEditor())));
 
         // Developer > Controls > Legacy Tools — options use the host dialog over the shared options model.
         // Form-field shading remains a view-only follow-up; insert/reset already route through the model.
@@ -627,33 +641,44 @@ internal static class FreeWAvaloniaRibbonCommands
         public RibbonCommandState GetState() => new(IsEnabled: !editor.IsEditingLocked);
     }
 
-    private sealed class FontFamilyCommand(DocumentView editor) : IRibbonStatefulCommand
+    private sealed class FontFamilyCommand(Func<DocumentView?> resolve, Action<DocumentView?>? executed) : IRibbonStatefulCommand
     {
         public void Execute(RibbonCommandContext context)
         {
-            if (!string.IsNullOrWhiteSpace(context.SelectedValue))
+            var editor = resolve();
+            if (!string.IsNullOrWhiteSpace(context.SelectedValue) && editor is not null)
+            {
+                editor.Focus();
                 editor.SetSelectionFontFamily(context.SelectedValue);
+            }
+            executed?.Invoke(editor);
         }
 
         public RibbonCommandState GetState() =>
-            new(Value: editor.GetCaretFormatting().Run.FontFamily ?? "Calibri");
+            resolve() is { } editor
+                ? new(Value: editor.GetSelectionFormatting().Run.FontFamily ?? "Calibri")
+                : new(IsEnabled: false);
     }
 
-    private sealed class FontSizeCommand(DocumentView editor) : IRibbonStatefulCommand
+    private sealed class FontSizeCommand(Func<DocumentView?> resolve, Action<DocumentView?>? executed) : IRibbonStatefulCommand
     {
         public void Execute(RibbonCommandContext context)
         {
+            var editor = resolve();
             if (FreeWRibbonNumericValueParser.TryParseTypedFontSize(
                     context.SelectedValue,
-                    out var points))
+                    out var points) && editor is not null)
             {
+                editor.Focus();
                 editor.SetSelectionFontSize(points);
             }
+            executed?.Invoke(editor);
         }
 
         public RibbonCommandState GetState() =>
-            new(Value: FreeWRibbonNumericValueParser.FormatInvariant(
-                editor.GetCaretFormatting().Run.FontSizePt ?? 11));
+            resolve() is { } editor
+                ? new(Value: FreeWRibbonNumericValueParser.FormatInvariant(editor.GetSelectionFormatting().Run.FontSizePt ?? 11))
+                : new(IsEnabled: false);
     }
 
     private sealed class ToggleActionCommand(Action toggle, Func<bool> isChecked) : IRibbonStatefulCommand
@@ -1304,27 +1329,32 @@ internal static class FreeWAvaloniaRibbonCommands
                 crop.Bottom),
             ResetImage: editor.ResetSelectedImage);
 
-    private static FontEffectRibbonPorts CreateFontEffectPorts(DocumentView editor)
+    private static FontEffectRibbonPorts CreateFontEffectPorts(Func<DocumentView?> resolve, Action<DocumentView?>? executed)
     {
-        IRibbonStatefulCommand Toggle(FontEffectRibbonKind kind, Action execute) =>
+        void Apply(Action<DocumentView> apply)
+        {
+            var editor = resolve();
+            if (editor is not null) { editor.Focus(); apply(editor); }
+            executed?.Invoke(editor);
+        }
+        IRibbonStatefulCommand Toggle(FontEffectRibbonKind kind, Action<DocumentView> execute) =>
             FontEffectRibbonStatePlanner.CreateCommand(
                 kind,
-                execute,
-                editor.GetSelectionFormatting,
-                isEnabled: () => !editor.IsEditingLocked,
-                prepareExecution: () => editor.Focus());
+                () => Apply(execute),
+                () => resolve()?.GetSelectionFormatting() ?? new FontDialogSelectionState(RunFormatting.Default),
+                isEnabled: () => resolve() is { IsEditingLocked: false });
 
         return new FontEffectRibbonPorts(
-            Bold: Toggle(FontEffectRibbonKind.Bold, editor.ToggleBold),
-            Italic: Toggle(FontEffectRibbonKind.Italic, editor.ToggleItalic),
-            Underline: Toggle(FontEffectRibbonKind.Underline, editor.ToggleUnderline),
-            Strikethrough: Toggle(FontEffectRibbonKind.Strikethrough, editor.ToggleStrikethrough),
-            SmallCaps: Toggle(FontEffectRibbonKind.SmallCaps, editor.ToggleSmallCaps),
-            AllCaps: Toggle(FontEffectRibbonKind.AllCaps, editor.ToggleAllCaps),
-            Superscript: Toggle(FontEffectRibbonKind.Superscript, editor.ToggleSuperscript),
-            Subscript: Toggle(FontEffectRibbonKind.Subscript, editor.ToggleSubscript),
-            GrowFont: new ActionRibbonCommand(editor.GrowFont),
-            ShrinkFont: new ActionRibbonCommand(editor.ShrinkFont));
+            Bold: Toggle(FontEffectRibbonKind.Bold, editor => editor.ToggleBold()),
+            Italic: Toggle(FontEffectRibbonKind.Italic, editor => editor.ToggleItalic()),
+            Underline: Toggle(FontEffectRibbonKind.Underline, editor => editor.ToggleUnderline()),
+            Strikethrough: Toggle(FontEffectRibbonKind.Strikethrough, editor => editor.ToggleStrikethrough()),
+            SmallCaps: Toggle(FontEffectRibbonKind.SmallCaps, editor => editor.ToggleSmallCaps()),
+            AllCaps: Toggle(FontEffectRibbonKind.AllCaps, editor => editor.ToggleAllCaps()),
+            Superscript: Toggle(FontEffectRibbonKind.Superscript, editor => editor.ToggleSuperscript()),
+            Subscript: Toggle(FontEffectRibbonKind.Subscript, editor => editor.ToggleSubscript()),
+            GrowFont: new ActionRibbonCommand(() => Apply(editor => editor.GrowFont())),
+            ShrinkFont: new ActionRibbonCommand(() => Apply(editor => editor.ShrinkFont())));
     }
 
     private static ParagraphEditingRibbonPorts CreateParagraphEditingPorts(

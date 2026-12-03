@@ -18,9 +18,17 @@ internal sealed partial class NotesPane : Border
     private readonly Button _apply;
     private readonly Button _delete;
     private readonly DocumentNotesPaneSession _session;
+    private readonly DocumentView _ownerEditor;
+    internal event Action<DocumentView>? FontEditorFocused;
+    internal event Action? FontEditorStateChanged;
+
+    internal DocumentView? FontEditor => IsVisible && !_ownerEditor.IsEditingLocked
+        && _subEditor.IsVisible && _subEditor.IsEnabled && _session.IsCurrentEditor(_subEditor.Document)
+            ? _subEditor : null;
 
     internal NotesPane(DocumentView editor)
     {
+        _ownerEditor = editor;
         _session = new DocumentNotesPaneSession(
             () => editor.Document,
             new DocumentNotesPaneMutationActions(
@@ -62,6 +70,9 @@ internal sealed partial class NotesPane : Border
             IsVisible = false,
         };
         _subEditor = new DocumentView { MinHeight = 76, MaxHeight = 145, Margin = new Thickness(8, 0, 8, 4), IsVisible = false };
+        _subEditor.GotFocus += (_, _) => FontEditorFocused?.Invoke(_subEditor);
+        _subEditor.CaretMoved += () => FontEditorStateChanged?.Invoke();
+        _subEditor.DocumentChanged += () => FontEditorStateChanged?.Invoke();
         _apply = MakeButton(FreeWUiTextCatalog.NotesApply, ApplySelected);
         _delete = MakeButton(FreeWUiTextCatalog.NotesDelete, DeleteSelected);
         _apply.IsVisible = false;
@@ -130,12 +141,12 @@ internal sealed partial class NotesPane : Border
 
     private void ApplySelected()
     {
-        Render(_session.Apply(_subEditor.Document.Blocks));
+        if (FontEditor is not null) Render(_session.Apply(_subEditor.Document.Blocks));
     }
 
     private void DeleteSelected()
     {
-        Render(_session.DeleteSelected());
+        if (!_ownerEditor.IsEditingLocked) Render(_session.DeleteSelected());
     }
 
     private static Button MakeButton(string text, Action click)
