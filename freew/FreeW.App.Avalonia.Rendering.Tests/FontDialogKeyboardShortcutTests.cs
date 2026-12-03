@@ -324,7 +324,7 @@ public sealed class FontDialogKeyboardShortcutTests
     }
 
     private sealed record State(string Text, string Selection, RunFormatting Formatting,
-        bool CanUndo, bool CanRedo, (int, int, string, Avalonia.Rect)? Drawing, (int, int, int, int, int)? ShapeCaret);
+        bool CanUndo, bool CanRedo, (int, int, string, global::Avalonia.Rect)? Drawing, (int, int, int, int, int)? ShapeCaret);
 
     private static State Snapshot(DocumentView editor) => new(editor.Document.PlainText, editor.SelectedText,
         editor.GetSelectionFormatting().Run, editor.CanUndo, editor.CanRedo, editor.SelectedDrawingObjectInfo, editor.ShapeTextCaretInfo);
