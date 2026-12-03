@@ -30,9 +30,13 @@ public static class DocumentSelectionFormattingPlanner
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(ranges);
 
+        var selected = ResolveSelectedFormatting(document, ranges);
+        // A nonempty selection describes the dialog's representative formatting. The caret
+        // seed can intentionally refer to the preceding insertion run at a selection boundary.
+        // Keep that seed (including pending formatting) only when no text or mark is selected.
         return FontDialogPlanner.BuildSelectionState(
-            current,
-            ResolveSelectedFormatting(document, ranges));
+            selected.Count > 0 ? selected[0] : current,
+            selected);
     }
 
     public static IReadOnlyList<RunFormatting> ResolveSelectedFormatting(
