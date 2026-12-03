@@ -238,11 +238,12 @@ public sealed class TopBottomFilterCommand : IWorkbookCommand
             if (FilterHiddenRowUpdater.IsHiddenByAnyOtherActiveMechanism(sheet, filterCol, row))
                 continue;
 
-            if (sheet.GetValue(row, filterCol) is NumberValue)
+            if (FilterNumeric.TryGet(sheet.GetValue(row, filterCol), out _))
                 numericCount++;
         }
 
-        return (int)Math.Ceiling(numericCount * (Math.Min(_count, 100u) / 100.0));
+        // Excel keeps floor(n * p / 100) items, never fewer than one (measured: n=7 -> 25%=1, 50%=3, 70%=4).
+        return Math.Max(1, (int)((long)numericCount * Math.Min(_count, 100u) / 100));
     }
 
     /// <summary>
@@ -271,10 +272,10 @@ public sealed class TopBottomFilterCommand : IWorkbookCommand
                 // active filter -- Excel computes the Top-N boundary only over the visible dataset.
                 if (FilterHiddenRowUpdater.IsHiddenByAnyOtherActiveMechanism(sheet, filterCol, row))
                     continue;
-                if (sheet.GetValue(row, filterCol) is not NumberValue number)
+                if (!FilterNumeric.TryGet(sheet.GetValue(row, filterCol), out var number))
                     continue;
 
-                var candidate = new RankedFilterRow(row, number.Value);
+                var candidate = new RankedFilterRow(row, number);
                 if (heapCount < keepCount)
                 {
                     heap[heapCount] = candidate;
@@ -295,7 +296,7 @@ public sealed class TopBottomFilterCommand : IWorkbookCommand
                 {
                     if (FilterHiddenRowUpdater.IsHiddenByAnyOtherActiveMechanism(sheet, filterCol, row))
                         continue;
-                    if (sheet.GetValue(row, filterCol) is NumberValue)
+                    if (FilterNumeric.TryGet(sheet.GetValue(row, filterCol), out _))
                         keptRows[(int)(row - firstDataRow)] = true;
                 }
 
@@ -311,10 +312,10 @@ public sealed class TopBottomFilterCommand : IWorkbookCommand
                 {
                     if (FilterHiddenRowUpdater.IsHiddenByAnyOtherActiveMechanism(sheet, filterCol, row))
                         continue;
-                    if (sheet.GetValue(row, filterCol) is not NumberValue number)
+                    if (!FilterNumeric.TryGet(sheet.GetValue(row, filterCol), out var number))
                         continue;
 
-                    var keep = top ? number.Value >= boundary : number.Value <= boundary;
+                    var keep = top ? number >= boundary : number <= boundary;
                     if (keep)
                         keptRows[(int)(row - firstDataRow)] = true;
                 }
@@ -336,7 +337,7 @@ public sealed class TopBottomFilterCommand : IWorkbookCommand
     {
         for (var row = firstDataRow; row <= lastDataRow; row++)
         {
-            var visible = sheet.GetValue(row, filterCol) is NumberValue;
+            var visible = FilterNumeric.TryGet(sheet.GetValue(row, filterCol), out _);
             if (FilterHiddenRowUpdater.IsColumnOwnedVisibilityAlreadyCorrect(sheet, filterCol, row, visible))
                 continue;
 

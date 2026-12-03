@@ -14,7 +14,7 @@ namespace FreeX.Core.Model.Tests;
 public sealed class SubtotalOutlineAndUnhideGroupCommandTests
 {
     [Fact]
-    public void SubtotalCommand_SummaryBelowData_MarksDetailRowsAtOutlineLevel1AndLeavesTotalsAtLevel0()
+    public void SubtotalCommand_SummaryBelowData_MarksDetailRowsAtOutlineLevel2AndTotalsAtLevel1()
     {
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
@@ -41,22 +41,23 @@ public sealed class SubtotalOutlineAndUnhideGroupCommandTests
         sheet.GetValue(7, 1).Should().Be(new TextValue("West Total"));
         sheet.GetValue(8, 1).Should().Be(new TextValue("Grand Total"));
 
-        // Detail rows for each group get outline level 1, so the outline pane can collapse to
-        // just the subtotal/grand-total rows, exactly like Excel.
-        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(1);
-        sheet.RowOutlineLevels.GetValueOrDefault(3u).Should().Be(1);
-        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(1);
-        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(1);
+        // Excel (verified via COM, and in the saved sheet XML) builds a three-level outline: detail
+        // rows outlineLevel 2, group-total rows outlineLevel 1, grand total no outline level, so the
+        // outline pane's 1/2/3 buttons collapse to the grand total only / the totals / everything.
+        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(2);
+        sheet.RowOutlineLevels.GetValueOrDefault(3u).Should().Be(2);
+        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(2);
+        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(2);
+        sheet.RowOutlineLevels.GetValueOrDefault(4u).Should().Be(1);
+        sheet.RowOutlineLevels.GetValueOrDefault(7u).Should().Be(1);
 
-        // Header, subtotal rows, and grand total row stay at level 0 (not part of the outline).
+        // Header and grand total row stay at level 0 (not part of the outline).
         sheet.RowOutlineLevels.GetValueOrDefault(1u).Should().Be(0);
-        sheet.RowOutlineLevels.GetValueOrDefault(4u).Should().Be(0);
-        sheet.RowOutlineLevels.GetValueOrDefault(7u).Should().Be(0);
         sheet.RowOutlineLevels.GetValueOrDefault(8u).Should().Be(0);
 
-        // Collapsing level 1 should hide exactly the detail rows, driving the same
+        // Outline button 2 (collapse level 2) hides exactly the detail rows, driving the same
         // GroupHiddenRows mechanism as manual Group Rows.
-        new CollapseRowGroupCommand(sheet.Id, 1).Apply(context).Success.Should().BeTrue();
+        new CollapseRowGroupCommand(sheet.Id, 2).Apply(context).Success.Should().BeTrue();
         sheet.IsRowEffectivelyHidden(2).Should().BeTrue();
         sheet.IsRowEffectivelyHidden(3).Should().BeTrue();
         sheet.IsRowEffectivelyHidden(5).Should().BeTrue();
@@ -64,10 +65,16 @@ public sealed class SubtotalOutlineAndUnhideGroupCommandTests
         sheet.IsRowEffectivelyHidden(4).Should().BeFalse();
         sheet.IsRowEffectivelyHidden(7).Should().BeFalse();
         sheet.IsRowEffectivelyHidden(8).Should().BeFalse();
+
+        // Outline button 1 (collapse level 1) also hides the group totals, leaving the grand total.
+        new CollapseRowGroupCommand(sheet.Id, 1).Apply(context).Success.Should().BeTrue();
+        sheet.IsRowEffectivelyHidden(4).Should().BeTrue();
+        sheet.IsRowEffectivelyHidden(7).Should().BeTrue();
+        sheet.IsRowEffectivelyHidden(8).Should().BeFalse();
     }
 
     [Fact]
-    public void SubtotalCommand_SummaryAboveData_MarksDetailRowsAtOutlineLevel1()
+    public void SubtotalCommand_SummaryAboveData_MarksDetailRowsAtOutlineLevel2()
     {
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
@@ -99,14 +106,14 @@ public sealed class SubtotalOutlineAndUnhideGroupCommandTests
         sheet.GetValue(3, 1).Should().Be(new TextValue("East Total"));
         sheet.GetValue(6, 1).Should().Be(new TextValue("West Total"));
 
-        sheet.RowOutlineLevels.GetValueOrDefault(4u).Should().Be(1);
-        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(1);
-        sheet.RowOutlineLevels.GetValueOrDefault(7u).Should().Be(1);
-        sheet.RowOutlineLevels.GetValueOrDefault(8u).Should().Be(1);
+        sheet.RowOutlineLevels.GetValueOrDefault(4u).Should().Be(2);
+        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(2);
+        sheet.RowOutlineLevels.GetValueOrDefault(7u).Should().Be(2);
+        sheet.RowOutlineLevels.GetValueOrDefault(8u).Should().Be(2);
 
         sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(0);
-        sheet.RowOutlineLevels.GetValueOrDefault(3u).Should().Be(0);
-        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(0);
+        sheet.RowOutlineLevels.GetValueOrDefault(3u).Should().Be(1);
+        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(1);
     }
 
     [Fact]

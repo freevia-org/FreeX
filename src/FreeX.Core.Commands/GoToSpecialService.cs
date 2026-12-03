@@ -117,6 +117,17 @@ public static class GoToSpecialService
                 return result;
         }
 
+        // Excel (verified via COM) limits Blanks to the rectangle from A1 to the sheet's last cell:
+        // blank cells beyond the last used row or column are never reported.
+        if (kind == GoToSpecialKind.Blanks)
+        {
+            if (sheet.GetUsedRange() is not { } lastCellRange)
+                return result;
+            var limit = new GridRange(new CellAddress(scanRange.Start.Sheet, 1, 1), lastCellRange.End);
+            if (!GridRange.TryIntersect(scanRange, limit, out scanRange))
+                return result;
+        }
+
         foreach (var address in scanRange.AllCells())
         {
             if (kind == GoToSpecialKind.VisibleCellsOnly)
@@ -649,15 +660,14 @@ public static class GoToSpecialService
         {
             // GetValue (not GetCell?.Value) so a dynamic-array spill member's real displayed
             // value participates in the comparison instead of silently reading back as blank.
-            var baseValue = sheet.GetValue(row, baseCol);
+            var baseAddress = new CellAddress(range.Start.Sheet, row, baseCol);
             for (var col = range.Start.Col; col <= range.End.Col; col++)
             {
                 if (col == baseCol)
                     continue;
 
                 var address = new CellAddress(range.Start.Sheet, row, col);
-                var value = sheet.GetValue(address);
-                if (!ScalarEquals(baseValue, value))
+                if (!SameContent(sheet, baseAddress, address))
                     result.Add(address);
             }
         }
@@ -677,20 +687,49 @@ public static class GoToSpecialService
         {
             // GetValue (not GetCell?.Value) so a dynamic-array spill member's real displayed
             // value participates in the comparison instead of silently reading back as blank.
-            var baseValue = sheet.GetValue(baseRow, col);
+            var baseAddress = new CellAddress(range.Start.Sheet, baseRow, col);
             for (var row = range.Start.Row; row <= range.End.Row; row++)
             {
                 if (row == baseRow)
                     continue;
 
                 var address = new CellAddress(range.Start.Sheet, row, col);
-                var value = sheet.GetValue(address);
-                if (!ScalarEquals(baseValue, value))
+                if (!SameContent(sheet, baseAddress, address))
                     result.Add(address);
             }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Excel (verified via COM) compares formulas in relative (R1C1) form: two formulas match when
+    /// they read the same relative cells even if their results differ, a formula never matches a
+    /// constant (even of equal value), and two constants match on value.
+    /// </summary>
+    private static bool SameContent(Sheet sheet, CellAddress baseAddress, CellAddress other)
+    {
+        var baseFormula = FormulaKey(sheet, baseAddress);
+        var otherFormula = FormulaKey(sheet, other);
+        if (baseFormula is null && otherFormula is null)
+            return ScalarEquals(sheet.GetValue(baseAddress), sheet.GetValue(other));
+        if (baseFormula is null || otherFormula is null)
+            return false;
+        return string.Equals(baseFormula, otherFormula, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The relative-form formula of a cell, or null for a constant. A dynamic-array spill member counts
+    /// as the formula of its anchor (Excel: a spill member compares equal to its own anchor).
+    /// </summary>
+    private static string? FormulaKey(Sheet sheet, CellAddress address)
+    {
+        if (sheet.GetCell(address) is { HasFormula: true } cell)
+            return FormulaReferenceStyleService.ToR1C1(cell.FormulaText!, address);
+        if (sheet.TryGetArrayExtent(address, out var anchor, out _, out _) &&
+            sheet.GetCell(anchor) is { HasFormula: true } anchorCell)
+            return FormulaReferenceStyleService.ToR1C1(anchorCell.FormulaText!, anchor);
+        return null;
     }
 
     private static bool ScalarEquals(ScalarValue a, ScalarValue b) =>

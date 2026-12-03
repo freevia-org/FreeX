@@ -58,14 +58,15 @@ public sealed class R150_GoToSpecialSpillOverlayTests
     {
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
-        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 2));
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
 
         var result = GoToSpecialService.Find(sheet, range, GoToSpecialKind.Blanks);
 
         // Sibling no-regression: a real empty cell (no spill, no _cells entry at all) must still
         // be picked up, exactly as FindBlanks_ReturnsBlankAddressesInRange already asserts.
-        result.Should().Equal(new CellAddress(sheet.Id, 1, 2));
+        result.Should().Equal(new CellAddress(sheet.Id, 1, 2), new CellAddress(sheet.Id, 2, 1));
     }
 
     // ── F9: Row Differences must compare the real spilled value, not a false blank ────────────
@@ -74,8 +75,9 @@ public sealed class R150_GoToSpecialSpillOverlayTests
     public void FindRowDifferences_BaseCellIsSpillMember_ComparesRealValue()
     {
         var sheet = SpillSheet(out var anchor, out var member1, out var member2);
-        // Row 2: A2 (spill member, value 20) is the base column; B2 also holds 20 -> should match
-        // (no difference); C2 holds 99 -> should be flagged as different.
+        // Row 2: A2 (spill member, value 20) is the base column. Excel (verified via COM) compares a
+        // spill member as part of its anchor's formula, so a constant never matches it even when it
+        // holds the same 20: both B2 and C2 are flagged.
         var b2 = new CellAddress(sheet.Id, 2, 2);
         var c2 = new CellAddress(sheet.Id, 2, 3);
         sheet.SetCell(b2, new NumberValue(20));
@@ -88,14 +90,15 @@ public sealed class R150_GoToSpecialSpillOverlayTests
 
         // Before the fix, the base value read back as BlankValue, so B2 (a real 20, matching A2's
         // real 20) would be wrongly flagged as different too.
-        result.Should().Equal(c2);
+        result.Should().Equal(b2, c2);
     }
 
     [Fact]
     public void FindRowDifferences_ComparedCellIsSpillMember_ComparesRealValue()
     {
         var sheet = SpillSheet(out var anchor, out var member1, out var member2);
-        // Row 3: base column B3 holds 30, matching A3's spilled value of 30 -> no difference.
+        // Row 3: base column B3 holds the constant 30; A3's spilled 30 is part of a formula, and Excel
+        // never treats a formula as equal to a constant, so A3 is flagged.
         var b3 = new CellAddress(sheet.Id, 3, 2);
         sheet.SetCell(b3, new NumberValue(30));
 
@@ -104,9 +107,9 @@ public sealed class R150_GoToSpecialSpillOverlayTests
 
         var result = GoToSpecialService.Find(sheet, range, GoToSpecialKind.RowDifferences, activeCell);
 
-        // Before the fix, A3 (the spill member) read back as BlankValue while B3 is 30, so A3 was
-        // wrongly flagged as different from the base.
-        result.Should().BeEmpty();
+        // Excel (verified via COM): a formula never equals a constant, so the spill member A3 differs
+        // from the constant base B3 even though both read 30.
+        result.Should().Equal(new CellAddress(sheet.Id, 3, 1));
     }
 
     // ── F10: Column Differences has the identical bug for columns instead of rows ─────────────
@@ -134,7 +137,9 @@ public sealed class R150_GoToSpecialSpillOverlayTests
         // is compared to the column's own base row-2 value A2=20 -> different.
         // Column B: base row 2 for column B is B2=20; row 3 is B3=99 -> different.
         // Neither A2 nor B2 (the base cells) appear in the result.
-        result.Should().Contain(new CellAddress(sheet.Id, 3, 1)); // A3 differs from A2 (30 vs 20)
+        // Excel (verified via COM): spill members all belong to their anchor's formula, so A3 is NOT
+        // different from A2 even though the values (30 vs 20) are.
+        result.Should().NotContain(new CellAddress(sheet.Id, 3, 1));
         result.Should().Contain(b3); // B3 differs from B2 (99 vs 20)
         result.Should().NotContain(anchor);
         result.Should().NotContain(member1);
@@ -145,15 +150,14 @@ public sealed class R150_GoToSpecialSpillOverlayTests
     public void FindColumnDifferences_ComparedCellIsSpillMember_ComparesRealValue()
     {
         var sheet = SpillSheet(out var anchor, out var member1, out var member2);
-        // Column A: base row 1 (anchor, value 10). Row 3 (A3) is a spill member with value 30,
-        // which genuinely differs from the base and must still be flagged.
+        // Column A: base row 1 (anchor, value 10). A2/A3 are members of the anchor's spill: Excel
+        // (verified via COM) compares them as the same array formula, so nothing is flagged.
         var range = new GridRange(anchor, member2); // A1:A3
         var activeCell = anchor; // base row = row 1
 
         var result = GoToSpecialService.Find(sheet, range, GoToSpecialKind.ColumnDifferences, activeCell);
 
-        result.Should().Contain(member1); // A2 = 20, differs from base 10
-        result.Should().Contain(member2); // A3 = 30, differs from base 10
+        result.Should().BeEmpty();
 
         // Sibling no-regression: if instead the spill member's value matched the base, it must
         // NOT be flagged (proves we're comparing real values, not just "always different").

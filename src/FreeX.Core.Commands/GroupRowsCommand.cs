@@ -118,11 +118,25 @@ internal static class RowOutlineGroupScope
     /// selection isn't associated with any group.
     /// </summary>
     public static (uint Start, uint End, int Level)? Resolve(
-        IReadOnlyDictionary<uint, int> levels, uint selectionStart, uint selectionEnd)
+        IReadOnlyDictionary<uint, int> levels, uint selectionStart, uint selectionEnd, bool summaryBelow = true)
     {
         uint anchor = 0;
         var found = false;
-        for (var r = selectionStart; r <= selectionEnd; r++)
+
+        // A selected row that sits directly beside a DEEPER run on its summary side is that run's
+        // summary row (Excel: Hide Detail on a subtotal row collapses the detail group it sums, even
+        // though the subtotal row itself carries an outline level, as Data > Subtotal builds it).
+        if (selectionStart == selectionEnd)
+        {
+            var selectionLevel = levels.TryGetValue(selectionStart, out var own) ? own : 0;
+            var neighbour = summaryBelow ? selectionStart - 1 : selectionStart + 1;
+            if (selectionLevel > 0 && selectionStart > 0 && levels.TryGetValue(neighbour, out var neighbourLevel) && neighbourLevel > selectionLevel)
+            {
+                anchor = neighbour;
+                found = true;
+            }
+        }
+        for (var r = selectionStart; r <= selectionEnd && !found; r++)
         {
             if (levels.TryGetValue(r, out var lvl) && lvl > 0)
             {
@@ -359,7 +373,7 @@ public sealed class CollapseRowGroupCommand : IWorkbookCommand
 
         if (_selectionStart is { } selStart)
         {
-            if (RowOutlineGroupScope.Resolve(sheet.RowOutlineLevels, selStart, _selectionEnd ?? selStart) is not { } group)
+            if (RowOutlineGroupScope.Resolve(sheet.RowOutlineLevels, selStart, _selectionEnd ?? selStart, sheet.OutlineSummaryBelow ?? true) is not { } group)
                 return OutcomeFor(sheet);
 
             foreach (var (row, lvl) in sheet.RowOutlineLevels)
@@ -459,7 +473,7 @@ public sealed class ExpandRowGroupCommand : IWorkbookCommand
 
         if (_selectionStart is { } selStart)
         {
-            if (RowOutlineGroupScope.Resolve(sheet.RowOutlineLevels, selStart, _selectionEnd ?? selStart) is not { } group)
+            if (RowOutlineGroupScope.Resolve(sheet.RowOutlineLevels, selStart, _selectionEnd ?? selStart, sheet.OutlineSummaryBelow ?? true) is not { } group)
                 return OutcomeFor(sheet);
 
             var nestedHidden = RowGroupAnchorHelper.BuildNestedCollapsedHiddenSet(

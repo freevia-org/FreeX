@@ -146,8 +146,13 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
             // run-formatting-only edit on this address re-emit the OLD guide's <rPh> offsets
             // against the brand-new, textually-unrelated content (R78-meta-1).
             sheet.RichTextRuns.Remove(addr);
-            sheet.Hyperlinks.Remove(addr);
-            sheet.HyperlinkMetadata.Remove(addr);
+            // Excel (verified via COM and the saved <hyperlinks> part): typing new text or a formula over
+            // a hyperlink cell keeps the link on the cell; only entering an empty value drops it.
+            if (appliedCell.Value is BlankValue && !appliedCell.HasFormula)
+            {
+                sheet.Hyperlinks.Remove(addr);
+                sheet.HyperlinkMetadata.Remove(addr);
+            }
             sheet.CellPhoneticGuides.Remove(addr);
         }
 

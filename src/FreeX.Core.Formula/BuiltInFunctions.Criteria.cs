@@ -166,7 +166,12 @@ public static partial class BuiltInFunctions
             }
 
             if (IsWildcardCriteria(crit))
-                return new CriteriaMatcher(CriteriaMatcherKind.WildcardText, text: crit);
+            {
+                // Database / Advanced Filter criteria are implicit "begins with" matches even when
+                // the pattern holds wildcards (Excel, verified via COM: "*e" matches "Cherry" and
+                // "?pple" matches "Apple Pie"), so the pattern gets an implicit trailing "*".
+                return new CriteriaMatcher(CriteriaMatcherKind.WildcardText, text: textPrefixMatch ? crit + "*" : crit);
+            }
 
             if (TryParseCriteriaNumber(crit, out var numericCriteria))
                 return new CriteriaMatcher(CriteriaMatcherKind.NumericOrTextEquals, text: crit, number: FormulaEvaluator.RoundTo15SignificantDigits(numericCriteria));

@@ -406,7 +406,7 @@ public sealed class AdvancedFilterCommandTests
     }
 
     [Fact]
-    public void AdvancedFilter_RejectsCriteriaHeadersNotPresentInList()
+    public void AdvancedFilter_CriteriaHeaderNotInListMatchesNoRows()
     {
         var (wb, sheet, ctx) = Setup();
         SeedList(sheet);
@@ -419,7 +419,10 @@ public sealed class AdvancedFilterCommandTests
             CopyTo: null,
             UniqueRecordsOnly: false);
 
-        command.Apply(ctx).Success.Should().BeFalse();
+        // Excel (verified via COM): a label that is not a list field is a computed-criteria column; a
+        // plain value under it matches no row, and there is no error.
+        command.Apply(ctx).Success.Should().BeTrue();
+        for (uint r = 2; r <= 5; r++) sheet.FilterHiddenRows.Should().Contain(r);
     }
 
     [Fact]

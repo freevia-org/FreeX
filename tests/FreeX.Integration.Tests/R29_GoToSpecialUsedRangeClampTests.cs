@@ -78,12 +78,10 @@ public class R29_GoToSpecialUsedRangeClampTests
     }
 
     [Fact]
-    public void FindBlanks_SmallExplicitSelectionBeyondUsedRange_StillFindsBlanksInTheWholeSelection()
+    public void FindBlanks_SmallExplicitSelectionBeyondUsedRange_ReportsOnlyBlanksUpToTheLastCell()
     {
-        // Sibling already-working case (also pinned by
-        // GoToSpecialServiceTests.FindBlanks_ReturnsBlankAddressesInRange): an ordinary, modest,
-        // explicit selection must keep scanning its full literal extent even when part of it falls
-        // outside the sheet's used range -- only pathologically large selections get clamped.
+        // Excel (verified via COM): Blanks never reports cells beyond the sheet's last used
+        // row/column, so a selection A1:B1 over data that only reaches A1 finds nothing.
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
         var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 2));
@@ -91,6 +89,6 @@ public class R29_GoToSpecialUsedRangeClampTests
 
         var result = GoToSpecialService.Find(sheet, range, GoToSpecialKind.Blanks);
 
-        result.Should().Equal(new CellAddress(sheet.Id, 1, 2));
+        result.Should().BeEmpty();
     }
 }

@@ -512,7 +512,9 @@ public static class FillSeriesPlanner
         if (!fitted)
             return; // Mixed/non-numeric seed run, or (Growth) a zero/negative seed with no logarithm.
 
-        for (var i = seedCount; i < line.Count; i++)
+        // Excel (Range.DataSeries with Trend, verified via COM) replaces the WHOLE selection with the
+        // fitted line -- the seed cells themselves become their fitted values (1,2,4 -> 0.83,2.33,3.83).
+        for (var i = 0; i < line.Count; i++)
             edits.Add((line[i], Cell.FromValue(lineSeries(i - seedCount + 1))));
     }
 

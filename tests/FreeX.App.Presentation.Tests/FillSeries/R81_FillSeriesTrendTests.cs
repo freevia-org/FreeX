@@ -33,6 +33,9 @@ public sealed class R81_FillSeriesTrendTests
 
         var edits = FillSeriesPlanner.BuildLinearSeriesEdits(
             sheet, range, step: 1, FillSeriesDirection.Columns, trend: true);
+        // Excel (Range.DataSeries Trend, verified via COM) also rewrites the 4 seed cells with their fitted values.
+        edits.Take(4).Select(e => ((NumberValue)e.NewCell.Value).Value).Should().Equal([0.9, 2.3, 3.7, 5.1], (a, b) => Math.Abs(a - b) < 1e-9);
+        edits = [.. edits.Skip(4)];
 
         edits.Select(e => e.Address).Should().Equal(
             new CellAddress(sheet.Id, 5, 1),
@@ -64,6 +67,8 @@ public sealed class R81_FillSeriesTrendTests
             sheet,
             range,
             new FillSeriesOptions(Step: 1, SeriesIn: FillSeriesDirection.Columns, Type: FillSeriesType.Linear, Trend: true));
+        // Excel (Range.DataSeries Trend, verified via COM) also rewrites the 4 seed cells with their fitted values.
+        edits = [.. edits.Skip(4)];
 
         edits.Select(e => ((NumberValue)e.NewCell.Value).Value).Should().Equal(
             [6.5, 7.9, 9.3, 10.7], (actual, expected) => Math.Abs(actual - expected) < 1e-9);
@@ -85,6 +90,8 @@ public sealed class R81_FillSeriesTrendTests
 
         var edits = FillSeriesPlanner.BuildGrowthSeriesEdits(
             sheet, range, step: 2, FillSeriesDirection.Columns, trend: true);
+        // Excel (Range.DataSeries Trend, verified via COM) also rewrites the 4 seed cells with their fitted values.
+        edits = [.. edits.Skip(4)];
 
         edits.Select(e => e.Address).Should().Equal(
             new CellAddress(sheet.Id, 5, 1),
@@ -193,6 +200,8 @@ public sealed class R81_FillSeriesTrendTests
 
         var edits = FillSeriesPlanner.BuildLinearSeriesEdits(
             sheet, range, step: 1, FillSeriesDirection.Columns, trend: true);
+        // Excel also rewrites the seed cells with their fitted values; keep only the blank (extrapolated) rows here.
+        edits = [.. edits.Where(e => e.Address.Col == 2 ? e.Address.Row > 4 : e.Address.Row > 2)];
 
         var columnB = edits.Where(e => e.Address.Col == 2).Select(e => ((NumberValue)e.NewCell.Value).Value);
         var columnC = edits.Where(e => e.Address.Col == 3).Select(e => ((NumberValue)e.NewCell.Value).Value);

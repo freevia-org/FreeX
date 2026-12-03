@@ -18,7 +18,7 @@ namespace FreeX.Integration.Tests;
 public sealed class R40_ClearDeleteTests
 {
     [Fact]
-    public void ClearContentsCommand_OnHyperlinkedCell_ClearsValueButKeepsHyperlink()
+    public void ClearContentsCommand_OnHyperlinkedCell_ClearsValueAndHyperlink()
     {
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
@@ -35,10 +35,9 @@ public sealed class R40_ClearDeleteTests
 
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
         sheet.GetValue(cell).Should().Be(BlankValue.Instance);
-        // The hyperlink (and its metadata) must survive a plain Clear Contents -- Excel only drops
-        // it via Clear All / Clear Hyperlinks.
-        sheet.Hyperlinks.Should().ContainKey(cell).WhoseValue.Should().Be("https://example.com/");
-        sheet.HyperlinkMetadata.Should().ContainKey(cell);
+        // Excel (verified via COM and the saved <hyperlinks> part): Clear Contents drops the link.
+        sheet.Hyperlinks.Should().NotContainKey(cell);
+        sheet.HyperlinkMetadata.Should().NotContainKey(cell);
     }
 
     [Fact]

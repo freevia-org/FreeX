@@ -34,8 +34,13 @@ internal static class AdvancedFilterPlanBuilder
         // BuiltInFunctions.Database.TryEvaluateComputedCriterion's D-function fix.
         var firstListDataRow = listRange.Start.Row + 1;
         var result = new List<List<ICriteriaCheck>>();
+        // A criteria range holding only its header row has no condition at all, and Excel then keeps
+        // every list row (verified via COM) rather than reporting an error.
         if (criteriaRange.Start.Row >= criteriaRange.End.Row)
+        {
+            result.Add([]);
             return (result, null);
+        }
 
         // A blank header cell is Excel's convention for a computed/formula criteria column
         // ("Using computed criteria" in Advanced Filter): it has no field of its own (ListCol
@@ -50,8 +55,14 @@ internal static class AdvancedFilterPlanBuilder
                 criteriaColumns.Add((col, null));
                 continue;
             }
+            // A header that is not one of the list's field names is a "computed criteria" label (Excel,
+            // verified via COM): its formula cells are evaluated per row, and a plain value under it
+            // matches no row at all (never an error).
             if (!headers.TryGetValue(headerText, out var listCol))
-                return ([], $"Criteria header '{headerText}' was not found in the list range.");
+            {
+                criteriaColumns.Add((col, null));
+                continue;
+            }
 
             criteriaColumns.Add((col, listCol));
         }
@@ -77,14 +88,25 @@ internal static class AdvancedFilterPlanBuilder
                 // against and is ignored, same as an empty criteria cell in a mapped column.
                 var cell = sheet.GetCell(row, criteriaCol);
                 if (cell?.FormulaText is not { Length: > 0 } formulaText)
+                {
+                    // A plain value under a label that is not a list field can never match a row.
+                    if (!string.IsNullOrWhiteSpace(FilterValueFormatter.ToText(sheet.GetValue(criteriaRange.Start.Row, criteriaCol))) &&
+                        FilterValueFormatter.ToText(sheet.GetValue(row, criteriaCol)).Length > 0)
+                    {
+                        criteriaRow ??= new List<ICriteriaCheck>();
+                        criteriaRow.Add(new NeverMatchCriteriaCheck());
+                    }
+
                     continue;
+                }
 
                 criteriaRow ??= new List<ICriteriaCheck>();
                 criteriaRow.Add(new ComputedCriteriaCheck(sheet, formulaText, firstListDataRow, criteriaCol));
             }
 
-            if (criteriaRow is not null)
-                result.Add(criteriaRow);
+            // An entirely empty criteria row matches every list row (Excel, verified via COM), which
+            // also makes the whole filter match everything when it is OR-ed with other rows.
+            result.Add(criteriaRow ?? []);
         }
 
         return (result, null);
@@ -158,6 +180,11 @@ internal static class AdvancedFilterPlanBuilder
     internal interface ICriteriaCheck
     {
         bool Matches(Sheet listSheet, uint row);
+    }
+
+    internal sealed class NeverMatchCriteriaCheck : ICriteriaCheck
+    {
+        public bool Matches(Sheet listSheet, uint row) => false;
     }
 
     /// <summary>A plain field criterion: compares a single list column's value at the row.</summary>
