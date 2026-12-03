@@ -205,6 +205,30 @@ public static partial class FlashFillService
         if (TryLastFirstInitialEmailPattern(exampleSources, exampleOutputs) is { } lastInitialEmailPattern)
             patterns.Add(lastInitialEmailPattern);
 
+        // Generic two-column join (Excel, verified via COM: Austin|TX -> "Austin, TX"): whatever literal
+        // separator sits between the two columns in the first example is reused for every row, in either
+        // column order. Lowest priority, so every specific pattern above keeps winning when it fits.
+        if (exampleSources.Count > 0)
+        {
+            var first = exampleSources[0];
+            var output = exampleOutputs[0];
+            if (first[0].Length > 0 && first[1].Length > 0 &&
+                output.Length > first[0].Length + first[1].Length &&
+                output.StartsWith(first[0], StringComparison.Ordinal) && output.EndsWith(first[1], StringComparison.Ordinal))
+            {
+                var joiner = output[first[0].Length..^first[1].Length];
+                patterns.Add(s => s[0] + joiner + s[1]);
+            }
+
+            if (first[0].Length > 0 && first[1].Length > 0 &&
+                output.Length > first[0].Length + first[1].Length &&
+                output.StartsWith(first[1], StringComparison.Ordinal) && output.EndsWith(first[0], StringComparison.Ordinal))
+            {
+                var joiner = output[first[1].Length..^first[0].Length];
+                patterns.Add(s => s[1] + joiner + s[0]);
+            }
+        }
+
         foreach (var pattern in patterns)
         {
             var allExamplesMatch = true;
