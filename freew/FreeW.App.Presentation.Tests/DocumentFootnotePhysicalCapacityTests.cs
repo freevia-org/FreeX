@@ -24,7 +24,7 @@ public sealed class DocumentFootnotePhysicalCapacityTests
         plan.Pages.Select(page => page.PageNumber).Should().Equal(requests.Select(index => 3 + index * 2));
         plan.Pages.Select(page => page.AvailableHeightDip).Should().Equal(requests.Select(index => index % 2 == 0 ? 50d : 110d));
         plan.Pages.Should().OnlyContain(page => page.EstimatedHeightDip <= page.AvailableHeightDip);
-        string.Join(" ", plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text)).Should().Be(source);
+        string.Concat(plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text)).Should().Be(source);
         plan.Pages[0].Fragments[0].StartsNote.Should().BeTrue();
         plan.Pages[^1].Fragments[^1].EndsNote.Should().BeTrue();
         document.Footnotes[1].PlainText.Should().Be(source);

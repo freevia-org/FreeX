@@ -16,6 +16,7 @@ public sealed class DocumentFootnoteMeasuredFragmentTests
             {
                 measured.Add(request);
                 var words = request.Fragments.Sum(fragment => fragment.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+                // Boundary whitespace is now retained by the fragment, not invented by its caller.
                 // A deterministic host with three words per line, plus real ink extending below
                 // advance and above the line origin. Estimated character counts cannot decide fit.
                 var height = 7 + Math.Ceiling(words / 3d) * 20;
@@ -25,8 +26,8 @@ public sealed class DocumentFootnoteMeasuredFragmentTests
         plan.Pages.Should().HaveCountGreaterThan(3);
         plan.Pages.Should().OnlyContain(page => page.EstimatedHeightDip <= page.AvailableHeightDip);
         plan.Pages.Select(page => page.PageNumber).Should().Equal(Enumerable.Range(0, plan.Pages.Count).Select(i => 3 + i * 2));
-        plan.Pages[0].Fragments[0].Text.Split(' ').Should().HaveCount(6);
-        string.Join(" ", plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text)).Should().Be(source);
+        plan.Pages[0].Fragments[0].Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Should().HaveCount(6);
+        string.Concat(plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text)).Should().Be(source);
         plan.Pages.SelectMany(page => page.Fragments).Count(fragment => fragment.StartsNote).Should().Be(1);
         plan.Pages.SelectMany(page => page.Fragments).Count(fragment => fragment.EndsNote).Should().Be(1);
         measured.Should().Contain(request => request.Fragments[0].Text == source);
@@ -53,7 +54,7 @@ public sealed class DocumentFootnoteMeasuredFragmentTests
         var requests = new List<int>();
         var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(document, [1], 480,
             index => { requests.Add(index); return new(index + 4, index == 0 ? 30 : 10); },
-            request => new(request.Fragments.Sum(fragment => fragment.Text.Split(' ').Length) * 20, 0, 0));
+            request => new(request.Fragments.Sum(fragment => fragment.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length) * 20, 0, 0));
         plan.Pages.Should().BeEmpty(); plan.Failure.Should().NotBeNull();
         plan.Failure!.PhysicalPageIndex.Should().Be(5); plan.Failure.RequiredHeightDip.Should().Be(20);
         requests.Should().Equal(0, 1); document.Footnotes[1].PlainText.Should().Be("N0000 N0001 N0002");
@@ -77,7 +78,7 @@ public sealed class DocumentFootnoteMeasuredFragmentTests
         paragraph.Formatting = ParagraphFormatting.Default with { LineRule = LineSpacingRule.Exact,
             LineHeightPt = 20, IndentLeftPt = 18, FirstLineIndentPt = -9, SpaceAfterPt = 3, SpaceAfterIsSet = true };
         var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(document, [1], 480, i => new(i, 30),
-            request => new(request.Fragments.Sum(fragment => fragment.Text.Split(' ').Length) * 20, 0, 0));
+            request => new(request.Fragments.Sum(fragment => fragment.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length) * 20, 0, 0));
         plan.Failure.Should().BeNull(); plan.Pages.Should().HaveCount(3);
         foreach (var page in plan.Pages)
         {

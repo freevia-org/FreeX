@@ -86,7 +86,7 @@ public sealed class DocumentNoteRegionPlannerWordMetricsTests
         bands[1].SeparatorKind.Should().Be(DocumentFootnoteSeparatorKind.Continuation);
         bands[1].Fragments.Select(fragment => fragment.NoteId).Should().Equal(1, 2);
         bands[1].Fragments[0].Label.Should().BeNull("a continuation repeats no note number");
-        var words = string.Join(" ", bands.SelectMany(band => band.Fragments).Where(f => f.NoteId == 1).Select(f => f.Text));
+        var words = string.Concat(bands.SelectMany(band => band.Fragments).Where(f => f.NoteId == 1).Select(f => f.Text));
         words.Should().Be(longNote, "every word of the note appears once, in order");
     }
 

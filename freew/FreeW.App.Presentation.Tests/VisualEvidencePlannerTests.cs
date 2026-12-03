@@ -598,7 +598,7 @@ public sealed class VisualEvidencePlannerTests : IDisposable
         plan.Pages[1].SeparatorKind.Should().Be(DocumentFootnoteSeparatorKind.Continuation);
         plan.Pages.SelectMany(page => page.Fragments).Where(fragment => fragment.StartsNote)
             .Should().ContainSingle(fragment => fragment.Label == "1");
-        string.Join(" ", plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text))
+        string.Concat(plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text))
             .Should().Be(string.Join(" ", Enumerable.Range(1, 80).Select(i => $"word{i}")));
         plan.Pages[^1].Fragments[^1].EndsNote.Should().BeTrue();
     }
@@ -619,7 +619,7 @@ public sealed class VisualEvidencePlannerTests : IDisposable
             continuationAvailableHeightDip: 849);
 
         plan.Pages.Should().HaveCount(3);
-        string.Join(" ", plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text))
+        string.Concat(plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text))
             .Should().Be(sourceText);
         plan.Pages[0].SeparatorKind.Should().Be(DocumentFootnoteSeparatorKind.Initial);
         plan.Pages.Skip(1).Should().OnlyContain(page =>
