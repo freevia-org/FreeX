@@ -48,6 +48,23 @@ public sealed class ExcelTextNumberParserDateTimeLocaleTests
     }
 
     [Theory]
+    [InlineData("2024. 6. 20. 오전 9:15", 9)]
+    [InlineData("2024. 6. 20. 오전 12:15", 0)]
+    [InlineData("2024. 6. 20. 오후 9:15", 21)]
+    [InlineData("2024. 6. 20. 오후 12:15", 12)]
+    public void KoreanDesignatorFallback_ParsesWhenPlatformOmitsAmPmTokens(string text, int hour)
+    {
+        var culture = new CultureInfo("ko-KR");
+        culture.DateTimeFormat.AMDesignator = string.Empty;
+        culture.DateTimeFormat.PMDesignator = string.Empty;
+
+        ExcelTextNumberParser.TryParseCultureDateTimeWithDesignator(text, culture, out var dateTime)
+            .Should().BeTrue();
+
+        dateTime.Should().Be(new DateTime(2024, 6, 20, hour, 15, 0));
+    }
+
+    [Theory]
     [InlineData("g", false)]
     [InlineData("g", true)]
     [InlineData("d", false)]

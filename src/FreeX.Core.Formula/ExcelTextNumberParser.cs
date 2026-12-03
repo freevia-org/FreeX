@@ -235,32 +235,41 @@ internal static class ExcelTextNumberParser
         return TryParseCultureDateTimeWithDesignator(text, culture, out dateTime);
     }
 
-    private static bool TryParseCultureDateTimeWithDesignator(
+    internal static bool TryParseCultureDateTimeWithDesignator(
         string text,
         CultureInfo culture,
         out DateTime dateTime)
     {
         dateTime = default;
         var format = culture.DateTimeFormat;
-        if (format.AMDesignator.Length == 0 || format.PMDesignator.Length == 0)
+        string amDesignator = format.AMDesignator;
+        string pmDesignator = format.PMDesignator;
+        if (culture.Name.Equals("ko-KR", StringComparison.OrdinalIgnoreCase))
+        {
+            // Some ICU data versions expose Korean day periods without publishing them through
+            // DateTimeFormatInfo, even though Excel text still uses these localized tokens.
+            amDesignator = "오전";
+            pmDesignator = "오후";
+        }
+        if (amDesignator.Length == 0 || pmDesignator.Length == 0)
             return false;
 
         bool isPm;
         int designatorIndex;
         string designator;
-        int amIndex = text.IndexOf(format.AMDesignator, StringComparison.OrdinalIgnoreCase);
-        int pmIndex = text.IndexOf(format.PMDesignator, StringComparison.OrdinalIgnoreCase);
+        int amIndex = text.IndexOf(amDesignator, StringComparison.OrdinalIgnoreCase);
+        int pmIndex = text.IndexOf(pmDesignator, StringComparison.OrdinalIgnoreCase);
         if (amIndex >= 0 && pmIndex < 0)
         {
             isPm = false;
             designatorIndex = amIndex;
-            designator = format.AMDesignator;
+            designator = amDesignator;
         }
         else if (pmIndex >= 0 && amIndex < 0)
         {
             isPm = true;
             designatorIndex = pmIndex;
-            designator = format.PMDesignator;
+            designator = pmDesignator;
         }
         else
         {
@@ -270,7 +279,7 @@ internal static class ExcelTextNumberParser
         var dateText = text[..designatorIndex].TrimEnd();
         var clockText = text[(designatorIndex + designator.Length)..].TrimStart();
         if (dateText.Length == 0 || clockText.Length == 0 ||
-            !DateTime.TryParse(dateText, culture, DateTimeStyles.None, out var date) ||
+            !TryParseCultureDate(dateText, culture, out var date) ||
             !TryParseCultureClock(clockText, culture, out var hour, out var minute, out var second, out var fractionTicks))
             return false;
 
@@ -290,6 +299,43 @@ internal static class ExcelTextNumberParser
         return true;
     }
 
+    private static bool TryParseCultureDate(string text, CultureInfo culture, out DateTime date)
+    {
+        if (culture.Name.Equals("ko-KR", StringComparison.OrdinalIgnoreCase) &&
+            TryParseKoreanDottedDate(text, out date))
+            return true;
+
+        if (DateTime.TryParse(text, culture, DateTimeStyles.None, out date))
+            return true;
+
+        date = default;
+        return false;
+    }
+
+    private static bool TryParseKoreanDottedDate(string text, out DateTime date)
+    {
+        date = default;
+        // Korean's common Excel spelling is `yyyy. M. d.`. ICU versions that don't accept the
+        // trailing date separator in isolation can still be handled without guessing date order.
+        string[] components = text.TrimEnd(' ', '.').Split('.', StringSplitOptions.TrimEntries);
+        if (components.Length != 3 ||
+            components[0].Length != 4 ||
+            !TryParseAsciiInteger(components[0], out int year) ||
+            !TryParseAsciiInteger(components[1], out int month) ||
+            !TryParseAsciiInteger(components[2], out int day))
+            return false;
+
+        try
+        {
+            date = new DateTime(year, month, day);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
+
     private static bool TryParseCultureClock(
         string text,
         CultureInfo culture,
@@ -301,7 +347,10 @@ internal static class ExcelTextNumberParser
         hour = minute = second = 0;
         fractionTicks = 0;
 
-        string[] clockParts = text.Split(culture.DateTimeFormat.TimeSeparator, StringSplitOptions.None);
+        string separator = culture.DateTimeFormat.TimeSeparator;
+        if (separator.Length == 0 || !text.Contains(separator, StringComparison.Ordinal))
+            separator = ":";
+        string[] clockParts = text.Split(separator, StringSplitOptions.None);
         if (clockParts.Length is < 2 or > 3 ||
             !TryParseAsciiInteger(clockParts[0], out hour) ||
             !TryParseAsciiInteger(clockParts[1], out minute))
@@ -311,6 +360,8 @@ internal static class ExcelTextNumberParser
         {
             string secondText = clockParts[2];
             string decimalSeparator = culture.NumberFormat.NumberDecimalSeparator;
+            if (decimalSeparator.Length == 0)
+                decimalSeparator = ".";
             int decimalIndex = secondText.IndexOf(decimalSeparator, StringComparison.Ordinal);
             if (decimalIndex >= 0)
             {
