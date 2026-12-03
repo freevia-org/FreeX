@@ -54,4 +54,21 @@ public class FindReplaceExcelParityTests
 
         sheet.GetValue(addr).Should().BeOfType<NumberValue>().Which.Value.Should().BeApproximately(0.07, 1e-12);
     }
+
+    [Fact]
+    public void LookInFormulas_MatchesDateCellsByFormulaBarDateText()
+    {
+        var wb = new Workbook("t");
+        var sheet = wb.AddSheet("S");
+        var ctx = new TestCommandContext(wb);
+        var addr = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(addr, new NumberValue(45000));
+        new ApplyStyleCommand(sheet.Id, new GridRange(addr, addr), new StyleDiff(NumberFormat: "yyyy-mm-dd")).Apply(ctx);
+        var options = new FindOptions(Within: FindWithin.Sheet, CurrentSheetId: sheet.Id, LookIn: FindLookIn.Formulas);
+
+        // Excel matches the formula-bar text "3/15/2023", never the stored serial 45000.
+        FindReplaceService.Find(wb, "2023", options).Should().ContainSingle();
+        FindReplaceService.Find(wb, "3/15", options).Should().ContainSingle();
+        FindReplaceService.Find(wb, "45000", options).Should().BeEmpty();
+    }
 }
