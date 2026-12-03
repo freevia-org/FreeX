@@ -20,6 +20,7 @@ using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.Model;
+using FreeW.Core.IO;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
@@ -299,6 +300,9 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
     public Task NoteFontRibbonUsesDraftForStateExecutionFocusAndApplyUndo(bool endnote) => InWindow(window =>
     {
         var document = DocumentWithTarget(); var source = TargetParagraph();
+        source.Runs[1].HyperlinkUrl = "https://example.invalid/note";
+        source.Runs[1].HyperlinkTooltip = "note tooltip";
+        source.Runs[1].Formatting = source.Runs[1].Formatting with { LanguageTag = "en-US" };
         if (endnote) document.Endnotes[1] = new Endnote(1) { Content = { source } };
         else document.Footnotes[1] = new Footnote(1) { Content = { source } };
         ((Paragraph)document.Blocks[0]).Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
@@ -342,7 +346,17 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         window.Editor.CanUndo.Should().BeFalse();
         window.Editor.Redo();
         accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
-        accepted.Runs.Single(run => run.Text == "target").Formatting.Bold.Should().BeTrue();
+        var acceptedTarget = accepted.Runs.Single(run => run.Text == "target");
+        acceptedTarget.Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 });
+        acceptedTarget.HyperlinkUrl.Should().Be("https://example.invalid/note");
+        acceptedTarget.HyperlinkTooltip.Should().Be("note tooltip");
+        using var package = new MemoryStream(); DocxWriter.Write(document, package); package.Position = 0;
+        var reopened = DocxReader.Read(package);
+        var saved = (endnote ? reopened.Endnotes[1].Content : reopened.Footnotes[1].Content)[0]
+            .Runs.Single(run => run.Text == "target");
+        saved.Formatting.Bold.Should().BeTrue(); saved.Formatting.FontSizePt.Should().Be(24);
+        saved.Formatting.LanguageTag.Should().Be("en-US"); saved.HyperlinkUrl.Should().Be("https://example.invalid/note");
+        saved.HyperlinkTooltip.Should().Be("note tooltip");
     });
 
     [Fact]
