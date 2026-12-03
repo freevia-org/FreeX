@@ -11,6 +11,7 @@ public sealed class GroupRowsCommand : IWorkbookCommand
     private readonly bool _preserveExistingHierarchy;
     private Dictionary<uint, int>? _previousLevels;
     private HashSet<uint>? _previouslyHiddenByGroup;
+    private HashSet<uint>? _newlyManuallyHidden;
     private HashSet<uint>? _previousCollapsedAnchors;
 
     public string Label => _level > 0 ? "Group Rows" : "Ungroup Rows";
@@ -33,6 +34,7 @@ public sealed class GroupRowsCommand : IWorkbookCommand
 
         _previousLevels = [];
         _previouslyHiddenByGroup = [];
+        _newlyManuallyHidden = [];
         _previousCollapsedAnchors = [.. sheet.CollapsedAnchorRows];
         for (uint r = _startRow; r <= _endRow; r++)
         {
@@ -55,7 +57,14 @@ public sealed class GroupRowsCommand : IWorkbookCommand
             // nested subgroup previously justified hiding it -- un-hide it here regardless of the
             // target level, not only when ungrouping all the way to 0 (R58-commands-outline-group-6-1).
             if (newLevel < prev && sheet.GroupHiddenRows.Remove(r))
+            {
                 _previouslyHiddenByGroup.Add(r);
+                // Excel keeps the detail hidden after Ungroup of a collapsed group (full or partial,
+                // nested or not): the line simply stops being outline-hidden and becomes an ordinary
+                // hidden row, which Unhide restores. Measured via COM.
+                if (sheet.HiddenRows.Add(r))
+                    _newlyManuallyHidden.Add(r);
+            }
         }
 
         RowGroupAnchorHelper.RemoveInvalidAnchorsAffectedByRange(
@@ -99,6 +108,9 @@ public sealed class GroupRowsCommand : IWorkbookCommand
         if (_previouslyHiddenByGroup is not null)
             foreach (var r in _previouslyHiddenByGroup)
                 sheet.GroupHiddenRows.Add(r);
+        if (_newlyManuallyHidden is not null)
+            foreach (var r in _newlyManuallyHidden)
+                sheet.HiddenRows.Remove(r);
         if (_previousCollapsedAnchors is not null)
             RowGroupAnchorHelper.RestoreSet(sheet.CollapsedAnchorRows, _previousCollapsedAnchors);
     }

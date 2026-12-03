@@ -12,6 +12,16 @@ public sealed class SortOptionsPolicyTests
         SortOptionsDialogCatalog.Create(key => $"localized:{key}");
 
     [Fact]
+    public void TextAsNumber_FlowsFromDialogResultToCoreSortOptions()
+    {
+        var result = SortOptionsPolicy.CreateResult(false, false, Presentation.FirstKeySortOrders[0], null, textAsNumber: true);
+
+        result.TextAsNumber.Should().BeTrue();
+        SortOptionsPolicy.CreateCoreOptions(result).TextAsNumber.Should().BeTrue();
+        SortOptionsPolicy.CreateCoreOptions(new SortDialogOptions()).TextAsNumber.Should().BeFalse();
+    }
+
+    [Fact]
     public void ResolveFirstKeyOrderSelection_CanonicalizesValuesAndLocalizedLabels()
     {
         var byValue = SortOptionsPolicy.ResolveFirstKeyOrderSelection(

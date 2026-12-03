@@ -111,6 +111,13 @@ public sealed class PasteConditionalFormatsCommand : IWorkbookCommand
         // from a source range carrying no conditional-format rule yields none.
         if (pastedRules.Count == 0)
         {
+            // A supersede paste (merge:false) from a source with no rule still removes/shrinks the
+            // destination rules under the footprint; keep the snapshot so undo restores them.
+            var unchanged = targetSheet.ConditionalFormats.Count == _previousRules.Count &&
+                targetSheet.ConditionalFormats.Zip(_previousRules).All(pair => ReferenceEquals(pair.First, pair.Second));
+            if (!unchanged)
+                return new CommandOutcome(true);
+
             _previousRules = null;
             return new CommandOutcome(true, IsNoOp: true);
         }

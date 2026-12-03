@@ -26,6 +26,13 @@ public partial class MainWindow
 
     private void UngroupRowsMenuItem_Click(object sender, RoutedEventArgs e) => UngroupRowsBtn_Click(sender, e);
 
+    private void AutoOutlineMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryExecuteWorksheetLayout(_session.AutoOutlineSelection, "Auto Outline"))
+            return;
+        UpdateViewport();
+    }
+
     private void ClearOutlineMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (!TryExecuteWorksheetLayout(_session.ClearActiveWorksheetOutline, "Clear Outline"))

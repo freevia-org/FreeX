@@ -6,16 +6,17 @@ namespace FreeX.Core.Calc.Tests;
 /// <summary>Flash Fill (Range.FlashFill) outputs measured against real Excel via COM.</summary>
 public sealed class ExcelParityFlashFillProbeTests
 {
-    // Measured-but-not-pinned (FreeX differs from Excel on purpose or needs a deeper synthesis change):
-    //  - "john.smith@x.com" -> "john.smith" / "x.com": FreeX's learned program over-generalises (mary@y / org).
-    //  - "abcdef" -> "ef": the synthesiser prefers a constant over "last two characters".
-    //  - "09:05" / "02108": Excel drops the leading zero by converting to a number; FreeX keeps the text.
-    //  - one-example "jsmith@x.com": Excel copies the literal "j"; FreeX derives the first initial (mwatson).
+    // Still measured-but-not-pinned (FreeX differs from Excel on purpose):
+    //  - "09:05" / "02108": Excel converts the output to a number and so drops the leading zero; FreeX converts
+    //    round-trippable numbers (78701) but keeps zero-padded text, since silently losing digits is not sensible.
+    //  - "ID-007|ID-042" style erratic Excel output (unrelated digit pairs) is not matched.
     private static readonly string[] Names = ["John Smith", "Mary Jane Watson", "bob jones", "Ann Lee", "Carlos Diaz", "Dee Roe"];
     private static readonly string[] Four = ["John Smith", "Mary Watson", "bob jones", "Ann Lee"];
     private static readonly string[] Lower4 = ["john smith", "mary watson", "bob jones", "ann lee"];
     private static readonly string[] Cities = ["Austin, TX 78701", "Dallas, TX 75201", "Boston, MA 02108", "Reno, NV 89501"];
     private static readonly string[] Abc = ["abcdef", "ghijkl", "mnopqr", "stuvwx"];
+    private static readonly string[] Emails = ["john.smith@x.com", "mary.jones@y.org", "bob@z.net", "ann.lee@w.co"];
+    private static readonly string[] Handles = ["jsmith@x.com", "mwatson@y.org", "alee@z.net", "bjones@w.co"];
     private static readonly string[] Sku = ["shirt-red-xl", "pants-blue-m", "hat-green-s", "sock-black-l"];
 
     public static IEnumerable<object[]> Cases()
@@ -54,6 +55,13 @@ public sealed class ExcelParityFlashFillProbeTests
         yield return C("first 2 words", ["a b c d", "e f g h", "i j k l", "m n o p"], ["a b"], "a b | e f | i j | m n");
         yield return C("sku size", Sku, ["XL"], "XL | M | S | L");
         yield return C("sku color", Sku, ["red"], "red | blue | green | black");
+        yield return C("email local 1 ex", Emails, ["john.smith"], "john.smith | mary.jones | bob | ann.lee");
+        yield return C("email local 2 ex", Emails, ["john.smith", "mary.jones"], "john.smith | mary.jones | bob | ann.lee");
+        yield return C("email domain 1 ex", Emails, ["x.com"], "x.com | y.org | z.net | w.co");
+        yield return C("email domain 2 ex", Emails, ["x.com", "y.org"], "x.com | y.org | z.net | w.co");
+        yield return C("last two chars 1 ex", Abc, ["ef"], "ef | kl | qr | wx");
+        yield return C("last two chars 2 ex", Abc, ["ef", "kl"], "ef | kl | qr | wx");
+        yield return C("first letter of handle", Handles, ["j"], "j | m | a | b");
     }
 
     [Theory]
@@ -77,5 +85,22 @@ public sealed class ExcelParityFlashFillProbeTests
         var result = FlashFillService.FillFromColumns([[a[0], b[0]]], [example], remaining);
         var actual = result is null ? "(no pattern)" : string.Join(" | ", new[] { example }.Concat(result));
         actual.Should().Be(expected, label);
+    }
+
+    [Fact]
+    public void FlashFillOutputThatIsAPlainNumberLandsAsANumber_LeadingZerosStayText()
+    {
+        // Excel enters Flash Fill output like typed text: "78701" becomes a Double. Leading zeros ("02108") are
+        // kept as text here instead of being silently dropped the way Excel's own coercion does.
+        var (_, sheet, ctx) = TestWorkbookFixture.CreateContext();
+        for (var i = 0; i < Cities.Length; i++)
+            sheet.SetCell(new FreeX.Core.Model.CellAddress(sheet.Id, (uint)i + 1, 1), new FreeX.Core.Model.TextValue(Cities[i]));
+        sheet.SetCell(new FreeX.Core.Model.CellAddress(sheet.Id, 1, 2), new FreeX.Core.Model.NumberValue(78701));
+        sheet.SetCell(new FreeX.Core.Model.CellAddress(sheet.Id, 2, 2), new FreeX.Core.Model.NumberValue(75201));
+
+        new FlashFillCommand(sheet.Id, 2, 1, 1, (uint)Cities.Length).Apply(ctx).Success.Should().BeTrue();
+
+        sheet.GetValue(3, 2).Should().Be(new FreeX.Core.Model.TextValue("02108"));
+        sheet.GetValue(4, 2).Should().Be(new FreeX.Core.Model.NumberValue(89501));
     }
 }

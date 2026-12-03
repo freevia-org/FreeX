@@ -45,6 +45,7 @@ public static partial class FlashFillService
             ("TryEmailLocalPartWithoutPlusTag", e => TryEmailLocalPartWithoutPlusTag(e)),
             ("TryEmailDomainStem", e => TryEmailDomainStem(e)),
             ("TryEmailDomainSuffix", e => TryEmailDomainSuffix(e)),
+            ("TryEmailLocalPartOrDomain", e => TryEmailLocalPartOrDomain(e)),
             ("TryWebAddressCleanup", e => TryWebAddressCleanup(e)),
             ("TryUrlTrackingQueryCleanup", e => TryUrlTrackingQueryCleanup(e)),
             ("TryExtractFinalUrlPathSegmentStem", e => TryExtractFinalUrlPathSegmentStem(e)),
@@ -139,6 +140,27 @@ public static partial class FlashFillService
             return learned;
 
         return results;
+    }
+
+    /// <summary>
+    /// "Everything before the @" / "everything after the @" of an address. Excel reads these examples
+    /// ("john.smith" from "john.smith@x.com", "x.com" from the same) as splitting at the @ and not at the dots
+    /// inside the local part or domain, so rows such as "bob@z.net" give "bob" / "z.net" (measured via COM).
+    /// </summary>
+    private static Func<string, string?>? TryEmailLocalPartOrDomain(IReadOnlyList<(string Source, string Expected)> examples)
+    {
+        static bool SingleAt(string source) => source.IndexOf('@') > 0 && source.IndexOf('@') == source.LastIndexOf('@') && source.IndexOf('@') < source.Length - 1;
+
+        if (!examples.All(e => SingleAt(e.Source)))
+            return null;
+
+        if (examples.All(e => e.Expected == e.Source[..e.Source.IndexOf('@')]))
+            return s => s.IndexOf('@') is var at and > 0 ? s[..at] : null;
+
+        if (examples.All(e => e.Expected == e.Source[(e.Source.IndexOf('@') + 1)..]))
+            return s => s.IndexOf('@') is var at and >= 0 && at < s.Length - 1 ? s[(at + 1)..] : null;
+
+        return null;
     }
 
     [ThreadStatic]
