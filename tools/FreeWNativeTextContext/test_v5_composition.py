@@ -3,6 +3,8 @@ from pathlib import Path
 import copy
 import hashlib
 import tempfile
+import xml.etree.ElementTree as ET
+from unittest import mock
 import unittest
 
 import build_native as pins
@@ -79,7 +81,8 @@ class CompositionIdentityTests(unittest.TestCase):
         tool = Path(__file__).resolve().parent
         actual_pins = publisher.read_current_pins(tool, tool.parents[1])
         receipt = {**pins.dependency_manifest_fields(), "passed": True, "nativeSha256": self.library_hash,
-            "managedCases": 21, "failed": 0, "skipped": 0, "abiControls": 3,
+            "managedCases": 33, "selectionActionCases": 12, "exactPackaged33CaseIdentities": True,
+            "normalFixtureLoaded": True, "failed": 0, "skipped": 0, "abiControls": 3,
             "nativeFakeCasesPassed": True, "independentV4CapabilityOraclePassed": True,
             "nativeArchitectures": ["arm64", "x86_64"], "runtimeArchitecture": "arm64", "scratchRemoved": True,
             "verifierSourceSha256": pins.digest(tool / "verify_v5_composition.py"),
@@ -89,10 +92,81 @@ class CompositionIdentityTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             publisher.verify_composition_receipt(receipt, actual_pins, "b" * 64)
         # A partial suite or a missing independent baseline cannot substitute for the reviewed lane.
-        for field, value in [("managedCases", 20), ("independentV4CapabilityOraclePassed", False),
+        for field, value in [("managedCases", 21), ("selectionActionCases", 0), ("normalFixtureLoaded", False),
+                ("exactPackaged33CaseIdentities", False), ("independentV4CapabilityOraclePassed", False),
                 ("nativeFakeCasesPassed", False), ("verifierSourceSha256", "0" * 64)]:
             with self.subTest(field=field), self.assertRaises(RuntimeError):
                 publisher.verify_composition_receipt(dict(receipt, **{field: value}), actual_pins, self.library_hash)
+
+
+class ManagedRunHealthTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="freew-trx-proof-")
+        self.addCleanup(self.scratch.cleanup)
+        self.path = Path(self.scratch.name) / "run.trx"
+        self.baseline = Path(self.scratch.name) / "baseline.trx"
+        ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+        self.ns = ns
+        self.root = ET.Element(ns + "TestRun")
+        summary = ET.SubElement(self.root, ns + "ResultSummary", outcome="Completed")
+        ET.SubElement(summary, ns + "Counters", total="33", executed="33", passed="33", failed="0")
+        results = ET.SubElement(self.root, ns + "Results")
+        for i in range(33):
+            name = ("SelectionActionBridgeTests." if i < 12 else "GridBridgeTests.") + str(i)
+            ET.SubElement(results, ns + "UnitTestResult", testName=name, outcome="Passed")
+        self.write(); self.baseline.write_bytes(self.path.read_bytes())
+        self.patch = mock.patch.object(verifier, "PACKAGED_BASELINE_TRX_SHA256", pins.digest(self.baseline))
+        self.patch.start(); self.addCleanup(self.patch.stop)
+
+    def write(self):
+        ET.ElementTree(self.root).write(self.path, encoding="utf-8")
+
+    def test_complete_run_matches_actual_case_identities(self):
+        verifier.validate_managed_trx(self.path, self.baseline)
+
+    def test_host_abort_skipped_case_and_fatal_run_info_are_refused(self):
+        for mode in ["abort", "skip", "error", "failed", "timeout", "fatal"]:
+            with self.subTest(mode=mode):
+                original = self.path.read_bytes()
+                if mode == "abort":
+                    self.root.find(self.ns + "ResultSummary").set("outcome", "Failed")
+                elif mode == "skip":
+                    self.root.find(self.ns + "Results")[0].set("outcome", "NotExecuted")
+                else:
+                    info = ET.SubElement(self.root, self.ns + "RunInfo", outcome=mode.title())
+                    info.text = "fatal host data" if mode == "fatal" else "unexpected run condition"
+                self.write()
+                with self.assertRaises(RuntimeError): verifier.validate_managed_trx(self.path, self.baseline)
+                self.root = ET.fromstring(original); self.write()
+
+    def test_different_case_with_same_total_is_refused(self):
+        self.root.find(self.ns + "Results")[-1].set("testName", "different")
+        self.write()
+        with self.assertRaisesRegex(RuntimeError, "identities"):
+            verifier.validate_managed_trx(self.path, self.baseline)
+
+
+class DependencyPinTests(unittest.TestCase):
+    def test_central_versions_archive_and_complete_package_family_agree(self):
+        repo = Path(__file__).resolve().parents[2]
+        props = ET.parse(repo / "eng/dependencies/AvaloniaGrid.Packages.props").getroot()
+        self.assertEqual(pins.DEPENDENCY_PACKAGE_VERSION, props.findtext("PropertyGroup/AvaloniaGridVersion"))
+        self.assertEqual(pins.DEPENDENCY_ARCHIVE_SHA256, props.findtext("PropertyGroup/AvaloniaGridArchiveSha256"))
+        self.assertEqual(str(pins.DEPENDENCY_ARCHIVE_BYTES), props.findtext("PropertyGroup/AvaloniaGridArchiveBytes"))
+        rows = props.findall("ItemGroup/_AvaloniaGridPinnedPackage")
+        self.assertEqual({name + "." + pins.DEPENDENCY_PACKAGE_VERSION + ".nupkg" for name in pins.PACKAGE_IDS},
+                         {row.get("Include") for row in rows})
+        self.assertTrue(all(len(row.findtext("Sha256")) == 64 for row in rows))
+        central = ET.parse(repo / "Directory.Packages.props").getroot()
+        self.assertTrue(all(row.get("Version") == pins.DEPENDENCY_PACKAGE_VERSION
+            for row in central.findall("ItemGroup/PackageVersion") if row.get("Include") in pins.PACKAGE_IDS))
+
+    def test_previous_fontfeatures2_source_cannot_satisfy_selection_composition(self):
+        manifest = {**pins.dependency_manifest_fields(), "upstreamCommit": pins.COMMIT,
+            "idlSha256": pins.IDL_SHA256, "patchSha256": pins.PATCH_SHA256}
+        manifest["dependencyCommit"] = "ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
+        with self.assertRaisesRegex(RuntimeError, "provenance"):
+            verifier.validate_composition(manifest, manifest, "a" * 64)
 
 
 class ReviewPackageTests(unittest.TestCase):

@@ -1,8 +1,8 @@
 # FreeW Cocoa text-context and modifier safety bridge
 
-The text patch is composed onto custom dependency `12.0.5-freex.grid.6.fontfeatures.2`, exact local source `ca888278c0660dc092a09c4ec5c3533e73ab9b6d` (official base `a8dd6417fd8918570edefdbecd92d16ac7620069`). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds `FreeW_AvaloniaNative_TextContext_V1`. The composition preserves v5 Grid/readonly optional interfaces and the original COM vtables. All 21 reviewed packages remain immutable; this creates an app-local native override. The package's grid.6/fontfeatures tag does not rename the unchanged native Grid V5 interfaces, verifier receipt contract or text-context marker ABI V1.
+The text patch is composed onto custom dependency `12.0.5-freex.grid.6.fontfeatures.3`, exact local source `ba1cba4b1f87fec86020c60f3808d770f9eb6fdc` (official base `a8dd6417fd8918570edefdbecd92d16ac7620069`). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds `FreeW_AvaloniaNative_TextContext_V1`. The composition preserves v5 Grid/readonly optional interfaces and the original COM vtables. All 21 reviewed packages remain immutable; this creates an app-local native override. The package's grid.6/fontfeatures tag does not rename the unchanged native Grid V5 interfaces, verifier receipt contract or text-context marker ABI V1.
 
-The exact review ZIP is 15,817,504 bytes, SHA256 `63fd2f256ff50aef447ad821a68c0f413f693ac7ff283c39acaa502b164c31f4`. Its source tree is `97c0d3cf98238dbfb4cdca682374197543aa46f8`, cumulative dependency patch SHA256 `6eae7fcbcf33438461d320d033d40458bc6a585850218ab6e88fe0d81ef3205b`. The measured net10.0 `Avalonia.Native.dll` SHA256 is `4c322134383f610cf8884fd68cfaa2bfe1402754c4577fac9081827ad8bb2038`, with informational version `12.0.4+ca888278c0660dc092a09c4ec5c3533e73ab9b6d`; that assembly version is distinct from the package version. Canonical native bytes remain SHA256 `a59fb15c676592f1f8d7b53f862f26984b7c1c2764e6acbef86ae86c5bedc581`. These pins require fresh build, composition and publisher receipts; previous grid.5 receipts cannot be relabeled.
+The review ZIP includes 21 packages plus source, recipes, dependency lock, LICENSE and NOTICE (29 entries); the generic bootstrap extracts only the pinned package set. The exact review ZIP is 15,828,969 bytes, SHA256 `43be045b08f5fac55c15c7b0ccf73079924f958eeb7441911191489ce3648d14`. Its source tree is `68b378ceaad0846b5a85129e6ed3809240077bec`, cumulative dependency patch SHA256 `9f6246e254e03b4d91120e934b058f2abef8b59ea2bf2800cd6dc93936eca5e6`. The measured net10.0 `Avalonia.Native.dll` SHA256 is `f06312c81fccdc3c2172941830cee1abf0afd243219f45eb555046dc9a256266`, with informational version `12.0.4+ba1cba4b1f87fec86020c60f3808d770f9eb6fdc`; that assembly version is distinct from the package version. Canonical native bytes remain SHA256 `54e0ed6a7b79a399be4dc702d4f4aa7be981b2647330808f657dc2365b4f2c16`. These pins require fresh build, composition and publisher receipts; previous grid.5 receipts cannot be relabeled.
 
 This is a text-context safety contract. Inline preedit, native replacement ranges and Cocoa reset behavior remain separate IME work.
 
@@ -12,14 +12,14 @@ Use a reviewed read-only bare repository containing the exact private dependency
 
 ```sh
 TMPDIR='/Volumes/MacMini Work/Tmp' python3 tools/FreeWNativeTextContext/build_native.py \
-  --source-git <reviewed-read-only-bare-repository-containing-ca888278> \
+  --source-git <reviewed-read-only-bare-repository-containing-ba1cba4b> \
   --dotnet '/Volumes/MacMini Work/Internal Offload/dotnet-sdk-10.0.400/dotnet' \
   --packages '/Volumes/MacMini Work/Internal Offload/NuGet/packages' \
   --fallback-packages '/Volumes/MacMini Work/Internal Offload/Source Caches/Avalonia-grid-bridge-build/packages' \
   --fallback-packages "$HOME/.nuget/packages" \
-  --review-archive <external-cached-fontfeatures.2-review.zip> \
+  --review-archive <external-cached-fontfeatures.3-review.zip> \
   --stock-library <exact-canonical-v5-native-library> \
-  --output artifacts/freew-native-fontfeatures2-build-attempt1
+  --output artifacts/freew-native-fontfeatures3-build-attempt1
 ```
 
 Heavy commands use the repository throttle. Scratch folders are removed on success, failure or interruption; child commands are reaped before removal. Compiled libraries, manifests and verification logs stay in ignored artifacts. Existing source/prototype and NuGet fallback caches are read only. The generator restores from cached packages with no package feed configured; a missing dependency fails the task.
@@ -32,17 +32,18 @@ Require both `build-verification.json` with `result: passed` and a matching `v5-
 
 ```sh
 python3 tools/FreeWNativeTextContext/verify_v5_composition.py \
-  --source-git <reviewed-read-only-bare-repository-containing-ca888278> \
-  --review-archive <external-cached-fontfeatures.2-review.zip> \
-  --native-artifacts artifacts/freew-native-fontfeatures2-build-attempt1 \
+  --source-git <reviewed-read-only-bare-repository-containing-ba1cba4b> \
+  --review-archive <external-cached-fontfeatures.3-review.zip> \
+  --native-artifacts artifacts/freew-native-fontfeatures3-build-attempt1 \
   --baseline-native <exact-frozen-v4-native-oracle> \
+  --packaged-test-artifacts <completed-fontfeatures.3-package-consumer-artifacts> \
   --dotnet <external-sdk10.0.400>/dotnet \
   --packages <external-owned-consumer-package-cache> \
   --fallback-packages <existing-expanded-read-only-package-cache> \
-  --output artifacts/freew-native-fontfeatures2-composition-attempt1
+  --output artifacts/freew-native-fontfeatures3-composition-attempt1
 ```
 
-The verifier requires the schema-2 filename-keyed dictionary with the exact 21 package IDs, filenames and version, and checks every package's byte count and hash. It builds the original v5 native helpers and a fresh NuGet-only consumer, and checks actual loaded managed/composed-native hashes. It retains the three ABI controls, native Grid/readonly controls, all 21 managed/native cases and independent V4 capability oracle. The canonical packaged-pair recipe is unchanged. Runtime evidence is ARM64; x86_64 is build/structural/signature evidence only. These helpers establish no GUI, public AX or VoiceOver behavior. Heavy work uses the throttle; external scratch is removed on success/failure. The verifier disables persistent consumer servers; SDK shutdown stays coordinated with other sessions.
+The verifier requires the schema-2 filename-keyed dictionary with the exact 21 package IDs, filenames and version, and checks every package's byte count and hash. It builds the original v5 native helpers and a fresh NuGet-only consumer, and checks actual loaded managed/composed-native hashes. It retains the three ABI controls, native Grid/readonly controls, all 33 managed/native cases (including 12 selection-action cases) and independent V4 capability oracle. Supply `--packaged-test-artifacts` pointing to the authenticated .3 packaged-consumer directory. The test-only normal `Avalonia.UnitTests` fixture DLL/PDB is hash-bound; Core and other framework assemblies come exclusively from the immutable package feed. Raw TRX must be complete, all-passed, and match the actual packaged33 case identities. Actual loaded fixture and package-product paths/hashes are checked. The verifier retains test/fixture bytes; no fixture informational-version or SourceLink claim is inferred. The canonical packaged-pair recipe is unchanged. Runtime evidence is ARM64; x86_64 is build/structural/signature evidence only. These helpers establish no GUI, public AX or VoiceOver behavior. Heavy work uses the throttle; external scratch is removed on success/failure. The verifier disables persistent consumer servers; SDK shutdown stays coordinated with other sessions.
 
 Pre-signing and signed hashes are separate evidence. `FreeW.NativeTextContext.json` pins the signed library, dependency source/tree/review archive/complete patch, exact managed bridge, v5 IDL, text patch, generator and marker ABI. The publisher requires the exact composition verifier source hash and its complete successful receipt.
 
@@ -52,8 +53,8 @@ Pre-signing and signed hashes are separate evidence. `FreeW.NativeTextContext.js
 python3 tools/FreeWNativeTextContext/publish_app.py \
   --expected-commit <verified-full-source-commit> \
   --native-artifacts <verified-native-artifacts-directory> \
-  --source-git <reviewed-read-only-bare-repository-containing-ca888278> \
-  --output artifacts/freew-local-preview-fontfeatures2-attempt1 \
+  --source-git <reviewed-read-only-bare-repository-containing-ba1cba4b> \
+  --output artifacts/freew-local-preview-fontfeatures3-attempt1 \
   --dotnet <external-exact-sdk-directory>/dotnet \
   --sdk-version 10.0.400 \
   --runtime osx-arm64 \

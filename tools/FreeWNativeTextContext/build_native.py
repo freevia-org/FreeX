@@ -17,19 +17,19 @@ from xml.sax.saxutils import escape
 
 EXTERNAL = Path("/Volumes/MacMini Work")
 COMMIT = "a8dd6417fd8918570edefdbecd92d16ac7620069"
-DEPENDENCY_COMMIT = "ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
-DEPENDENCY_TREE = "97c0d3cf98238dbfb4cdca682374197543aa46f8"
-DEPENDENCY_PATCH_SHA256 = "6eae7fcbcf33438461d320d033d40458bc6a585850218ab6e88fe0d81ef3205b"
-DEPENDENCY_ARCHIVE_SHA256 = "63fd2f256ff50aef447ad821a68c0f413f693ac7ff283c39acaa502b164c31f4"
-DEPENDENCY_ARCHIVE_BYTES = 15817504
-DEPENDENCY_PACKAGE_VERSION = "12.0.5-freex.grid.6.fontfeatures.2"
-MANAGED_NATIVE_SHA256 = "4c322134383f610cf8884fd68cfaa2bfe1402754c4577fac9081827ad8bb2038"
-MANAGED_NATIVE_VERSION = "12.0.4+ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
-STOCK_SHA256 = "a59fb15c676592f1f8d7b53f862f26984b7c1c2764e6acbef86ae86c5bedc581"
-HEADER_SHA256 = "d45694e5fd5267d127522c8c97c79d84600056a4eb6bbc197d6298a33c063a76"
-AUTOMATION_SHA256 = "c8bc54643da4ed6e13c519dbeea497127c7e7eb746fa3948898b92bb6b23485f"
+DEPENDENCY_COMMIT = "ba1cba4b1f87fec86020c60f3808d770f9eb6fdc"
+DEPENDENCY_TREE = "68b378ceaad0846b5a85129e6ed3809240077bec"
+DEPENDENCY_PATCH_SHA256 = "9f6246e254e03b4d91120e934b058f2abef8b59ea2bf2800cd6dc93936eca5e6"
+DEPENDENCY_ARCHIVE_SHA256 = "43be045b08f5fac55c15c7b0ccf73079924f958eeb7441911191489ce3648d14"
+DEPENDENCY_ARCHIVE_BYTES = 15828969
+DEPENDENCY_PACKAGE_VERSION = "12.0.5-freex.grid.6.fontfeatures.3"
+MANAGED_NATIVE_SHA256 = "f06312c81fccdc3c2172941830cee1abf0afd243219f45eb555046dc9a256266"
+MANAGED_NATIVE_VERSION = "12.0.4+ba1cba4b1f87fec86020c60f3808d770f9eb6fdc"
+STOCK_SHA256 = "54e0ed6a7b79a399be4dc702d4f4aa7be981b2647330808f657dc2365b4f2c16"
+HEADER_SHA256 = "c2774d6f6eaa8cf4446859cb2b51ae3d9e61d4af73816f0e487083dc08592f7a"
+AUTOMATION_SHA256 = "590c28b7a840ed31872541e1b7f6bf508c3b167c72de7197860f1aaaf1f1ab27"
 SOURCE_SHA256 = "d435fc8c18e9f6259786a8c5c09bc5f528754a215c9ab97996505f1eb6aa4206"
-IDL_SHA256 = "f7222ba27a26d1f850fa7855e05e6ae06bdecd20613222c5729e2cefc9941948"
+IDL_SHA256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725"
 PATCH_SHA256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561"
 MARKER = "FreeW_AvaloniaNative_TextContext_V1"
 LIBRARY = "libAvaloniaNative.dylib"
@@ -165,7 +165,7 @@ def main():
     output.mkdir(parents=True)
     commands = []
     env = dict(os.environ)
-    env.update(DOTNET_ROOT=str(dotnet.parent), PATH=str(dotnet.parent) + os.pathsep + env.get("PATH", ""),
+    env.update(DOTNET_ROOT_ARM64=str(dotnet.parent), DOTNET_HOST_PATH=str(dotnet), DOTNET_DbgEnableMiniDump="0", COMPlus_DbgEnableMiniDump="0", DOTNET_ROOT=str(dotnet.parent), PATH=str(dotnet.parent) + os.pathsep + env.get("PATH", ""),
         TMPDIR=str(EXTERNAL / "Tmp"), NUGET_PACKAGES=str(packages),
         NUGET_FALLBACK_PACKAGES=";".join(str(path) for path in fallbacks),
         NUGET_HTTP_CACHE_PATH=str(packages.parent / "v3-cache"),
@@ -176,7 +176,9 @@ def main():
     def run(label, arguments, cwd=None, expected=0, kind=None):
         arguments = [str(value) for value in arguments]
         if kind:
-            arguments = throttle + ["-Kind", kind, "--"] + arguments
+            arguments = throttle + ["-Kind", kind, "--", "/usr/bin/env",
+                "DOTNET_ROOT=" + str(dotnet.parent), "DOTNET_ROOT_ARM64=" + str(dotnet.parent),
+                "DOTNET_HOST_PATH=" + str(dotnet)] + arguments
         stdout = output / (label + ".stdout.log")
         stderr = output / (label + ".stderr.log")
         record = {"label": label, "arguments": arguments, "expected_exit": expected}
@@ -186,7 +188,8 @@ def main():
             process = subprocess.Popen(arguments, cwd=cwd or repo, env=env, stdout=out, stderr=err,
                 start_new_session=True)
             try:
-                code = process.wait()
+                record.update(pid=process.pid, pgid=process.pid)
+                code = process.wait(timeout=900)
             except BaseException:
                 # Only this command's owned process group is stopped. Reap before scratch cleanup.
                 if process.poll() is None:

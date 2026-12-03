@@ -11,18 +11,18 @@ internal static class FreeWNativeTextContextCapability
 {
     internal const string UpstreamCommit = "a8dd6417fd8918570edefdbecd92d16ac7620069";
     internal const string PatchSha256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561";
-    internal const string IdlSha256 = "f7222ba27a26d1f850fa7855e05e6ae06bdecd20613222c5729e2cefc9941948";
-    internal const string DependencyCommit = "ca888278c0660dc092a09c4ec5c3533e73ab9b6d";
-    internal const string DependencyTree = "97c0d3cf98238dbfb4cdca682374197543aa46f8";
-    internal const string DependencyPatchSha256 = "6eae7fcbcf33438461d320d033d40458bc6a585850218ab6e88fe0d81ef3205b";
-    internal const string DependencyArchiveSha256 = "63fd2f256ff50aef447ad821a68c0f413f693ac7ff283c39acaa502b164c31f4";
-    internal const string ManagedNativeSha256 = "4c322134383f610cf8884fd68cfaa2bfe1402754c4577fac9081827ad8bb2038";
+    internal const string IdlSha256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725";
+    internal const string DependencyCommit = "ba1cba4b1f87fec86020c60f3808d770f9eb6fdc";
+    internal const string DependencyTree = "68b378ceaad0846b5a85129e6ed3809240077bec";
+    internal const string DependencyPatchSha256 = "9f6246e254e03b4d91120e934b058f2abef8b59ea2bf2800cd6dc93936eca5e6";
+    internal const string DependencyArchiveSha256 = "43be045b08f5fac55c15c7b0ccf73079924f958eeb7441911191489ce3648d14";
+    internal const string ManagedNativeSha256 = "f06312c81fccdc3c2172941830cee1abf0afd243219f45eb555046dc9a256266";
     internal const string LibraryFileName = "libAvaloniaNative.dylib";
     internal const string ManifestFileName = "FreeW.NativeTextContext.json";
     internal const string AssemblyHashKey = "FreeW.NativeTextContext.Sha256";
     internal const string MarkerSymbol = "FreeW_AvaloniaNative_TextContext_V1";
     internal const string MarkerAbi = "cdecl:int32(void)";
-    internal const string ManagedInformationalVersion = "12.0.4+ca888278c0660dc092a09c4ec5c3533e73ab9b6d";
+    internal const string ManagedInformationalVersion = "12.0.4+ba1cba4b1f87fec86020c60f3808d770f9eb6fdc";
     private static readonly Lazy<bool> CurrentProcessBridge = new(VerifyCurrentProcessBridge);
 
     internal static bool AllowsClient(TopLevel? topLevel) => AllowsBackend(

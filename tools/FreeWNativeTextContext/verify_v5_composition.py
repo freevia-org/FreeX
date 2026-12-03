@@ -6,6 +6,7 @@ both its canonical baseline and the distinct, hash-bound FreeW override.
 """
 import argparse
 import base64
+import collections
 import hashlib
 import io
 import json
@@ -39,15 +40,62 @@ def validate_composition(manifest, build, library_hash):
         raise RuntimeError("Composition is not a verified distinct universal macOS12 native build")
 
 
+
+FIXTURE_DLL_SHA256 = "8bd1d7fad5fc8514c88577f737d4665c40e8dfa770dfa929d82d675f984662ad"
+FIXTURE_PDB_SHA256 = "e2152c61d49635c3c9e856dadf76a9f197bc38327a7d595e79d34ab94c21708f"
+PACKAGED_BASELINE_TRX_SHA256 = "18900e2774fe3177329dd0db2d423f6db7679c0b77877e38b0d0cfd3741348b6"
+
+
+def validate_managed_trx(path, baseline):
+    ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+    def read(file):
+        root = ET.fromstring(Path(file).read_bytes())
+        summary = root.find("t:ResultSummary", ns)
+        rows = root.findall("t:Results/t:UnitTestResult", ns)
+        counters = summary.find("t:Counters", ns).attrib
+        if summary.get("outcome") != "Completed" or len(rows) != 33 \
+                or any(int(counters[k]) != 33 for k in ["total", "executed", "passed"]) \
+                or int(counters["failed"]) != 0 or any(r.get("outcome") != "Passed" for r in rows):
+            raise RuntimeError("Expected complete all33 managed/native controls without skips")
+        for info in root.findall(".//t:RunInfo", ns):
+            if info.get("outcome", "").casefold() in {"error", "failed", "aborted", "timeout", "fatal"} \
+                    or re.search(r"\b(fatal|aborted|timeout|timed out|unhandled exception)\b", " ".join(info.itertext()), re.I):
+                raise RuntimeError("Managed TRX has unhealthy run data")
+        if root.findall(".//t:ErrorInfo", ns):
+            raise RuntimeError("Managed TRX contains error data")
+        identities = collections.Counter(r.get("testName") for r in rows)
+        if sum(count for name, count in identities.items() if "SelectionActionBridgeTests." in name) != 12:
+            raise RuntimeError("Selection action cases are absent")
+        return identities
+    if pins.digest(Path(baseline)) != PACKAGED_BASELINE_TRX_SHA256:
+        raise RuntimeError("Packaged33 baseline differs")
+    if read(path) != read(baseline):
+        raise RuntimeError("Managed case identities differ from actual packaged33 baseline")
+
+
+def validate_fixture(directory):
+    for name, expected in [("Avalonia.UnitTests.dll", FIXTURE_DLL_SHA256),
+                           ("Avalonia.UnitTests.pdb", FIXTURE_PDB_SHA256)]:
+        if pins.digest(directory / "native-test-binaries" / name) != expected:
+            raise RuntimeError("Same-source normal test fixture differs: " + name)
+    files = list((directory / "native-trx").glob("*.trx"))
+    if len(files) != 1 or pins.digest(files[0]) != PACKAGED_BASELINE_TRX_SHA256:
+        raise RuntimeError("Actual packaged33 raw baseline differs")
+    return files[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ["source-git", "review-archive", "native-artifacts", "baseline-native", "dotnet", "packages", "output"]:
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--fallback-packages", action="append", default=[])
+    parser.add_argument("--packaged-test-artifacts", required=True, help="Authenticated .3 packaged33 fixture and raw baseline directory")
     args = parser.parse_args()
     bare, review, artifact, baseline, sdk, packages, output = [pins.external_path(getattr(args, n))
         for n in ["source_git", "review_archive", "native_artifacts", "baseline_native", "dotnet", "packages", "output"]]
     fallbacks = [pins.external_path(p) for p in args.fallback_packages]
+    fixture = pins.external_path(args.packaged_test_artifacts)
+    baseline_trx = validate_fixture(fixture)
     lock = pins.validate_review_archive(review)
     if pins.digest(baseline) != V4_SHA256:
         raise RuntimeError("Independent V4 oracle differs")
@@ -67,12 +115,14 @@ def main():
     result = {"passed": False, "nativeSha256": signed_hash, **pins.dependency_manifest_fields(),
         "verifierSourceSha256": pins.digest(Path(__file__).resolve()), "commands": commands}
     env = dict(os.environ)
-    env.update(DOTNET_ROOT=str(sdk.parent), PATH=str(sdk.parent) + os.pathsep + env.get("PATH", ""),
+    env.update(DOTNET_ROOT_ARM64=str(sdk.parent), DOTNET_HOST_PATH=str(sdk), DOTNET_DbgEnableMiniDump="0", COMPlus_DbgEnableMiniDump="0", DOTNET_ROOT=str(sdk.parent), PATH=str(sdk.parent) + os.pathsep + env.get("PATH", ""),
         NUGET_PACKAGES=str(packages), DOTNET_CLI_USE_MSBUILD_SERVER="0",
         DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1", GIT_NO_LAZY_FETCH="1")
 
     def run(label, kind, argv, cwd, expected=0):
-        command = (throttle + ["-Kind", kind, "--"] if kind else []) + list(map(str, argv))
+        command = (throttle + ["-Kind", kind, "--", "/usr/bin/env",
+            "DOTNET_ROOT=" + str(sdk.parent), "DOTNET_ROOT_ARM64=" + str(sdk.parent),
+            "DOTNET_HOST_PATH=" + str(sdk)] if kind else []) + list(map(str, argv))
         record = {"label": label, "argv": command, "expected": expected}
         commands.append(record)
         print(label + ": running", flush=True)
@@ -80,6 +130,7 @@ def main():
             child = subprocess.Popen(command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True)
             try:
+                record.update(pid=child.pid, pgid=child.pid)
                 code = child.wait(timeout=900)
             except BaseException:
                 if child.poll() is None:
@@ -166,8 +217,28 @@ def main():
             shutil.copy2(library, native)
             if pins.digest(native) != signed_hash:
                 raise RuntimeError("Composed native copy differs")
-            for name in ["GridBridgeTests.cs", "ValueReadOnlyBridgeTests.cs"]:
+            for name in ["GridBridgeTests.cs", "ValueReadOnlyBridgeTests.cs", "SelectionActionBridgeTests.cs"]:
                 shutil.copy2(source / "tests/Avalonia.Native.UnitTests" / name, owned / name)
+            for extension in ["dll", "pdb"]:
+                shutil.copy2(fixture / "native-test-binaries" / ("Avalonia.UnitTests." + extension), owned)
+            # Runtime observation is test-only. It does not modify any packaged framework assembly.
+            (owned / "FixtureObserver.cs").write_text('''using System;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+internal static class FixtureObserver
+{
+    [ModuleInitializer] internal static void Initialize() => AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+    {
+        var assembly = typeof(Avalonia.UnitTests.ScopedTestBase).Assembly;
+        File.WriteAllText(Environment.GetEnvironmentVariable("AVALONIA_FIXTURE_REPORT")!, JsonSerializer.Serialize(new {
+            location = assembly.Location,
+            sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly.Location))).ToLowerInvariant()
+        }));
+    };
+}
+''')
             (owned / "global.json").write_text(json.dumps({"sdk": {"version": "10.0.400", "rollForward": "disable"}}))
             project = ET.Element("Project", Sdk="Microsoft.NET.Sdk")
             properties = ET.SubElement(project, "PropertyGroup")
@@ -178,9 +249,16 @@ def main():
                 "EnableDefaultCompileItems": "false", "RestoreFallbackFolders": ";".join(map(str, fallbacks))}.items():
                 ET.SubElement(properties, key).text = value
             items = ET.SubElement(project, "ItemGroup")
-            for name in ["GridBridgeTests.cs", "ValueReadOnlyBridgeTests.cs"]:
+            for name in ["GridBridgeTests.cs", "ValueReadOnlyBridgeTests.cs", "SelectionActionBridgeTests.cs"]:
                 ET.SubElement(items, "Compile", Include=name)
-            for name, version in [("Avalonia", VERSION), ("Avalonia.Native", VERSION), ("xunit.v3.mtp-v2", "3.2.2")]:
+            ET.SubElement(items, "Compile", Include="FixtureObserver.cs")
+            reference = ET.SubElement(items, "Reference", Include="Avalonia.UnitTests")
+            ET.SubElement(reference, "HintPath").text = str(owned / "Avalonia.UnitTests.dll")
+            ET.SubElement(reference, "Private").text = "true"
+            for name, version in [("Avalonia", VERSION), ("Avalonia.Native", VERSION),
+                    ("Avalonia.Headless", VERSION), ("Avalonia.HarfBuzz", VERSION),
+                    ("Avalonia.Themes.Simple", VERSION), ("Moq", "4.20.72"),
+                    ("System.Reactive", "6.1.0"), ("xunit.v3.mtp-v2", "3.2.2")]:
                 ET.SubElement(items, "PackageReference", Include=name, Version=version)
             ET.ElementTree(project).write(owned / "BridgeTests.csproj", encoding="unicode")
             config = ET.Element("configuration")
@@ -210,6 +288,9 @@ def main():
             for name, digest in expected_managed.items():
                 if pins.digest(binary / (name + ".dll")) != digest:
                     raise RuntimeError("Consumer managed output differs")
+            if pins.digest(binary / "Avalonia.UnitTests.dll") != FIXTURE_DLL_SHA256 \
+                    or pins.digest(binary / "Avalonia.UnitTests.pdb") != FIXTURE_PDB_SHA256:
+                raise RuntimeError("Output test fixture DLL/PDB differs from measured normal fixture")
             env["AVALONIA_GRID_CAPABILITY_REPORT"] = str(output / "v4-oracle.json")
             env.pop("AVALONIA_GRID_CAPABILITY_BASELINE", None)
             run("v4-oracle", "Test", [fake, baseline], owned, expected=3)
@@ -223,10 +304,22 @@ def main():
                 raise RuntimeError("Independent selector capability oracle differs")
             env.update(AVALONIA_GRID_NATIVE_LIBRARY=str(native), AVALONIA_GRID_INTEROP_LIBRARY=str(interop),
                 AVALONIA_GRID_ASSEMBLY_MANIFEST=str(output / "loaded-assemblies.json"))
-            run("managed-native-controls", "Test", [sdk, binary / "Avalonia.Native.UnitTests.dll"], owned)
-            text = (output / "managed-native-controls.log").read_text()
-            if not all(re.search(pattern, text) for pattern in [r"total:\s*21\b", r"failed:\s*0\b", r"skipped:\s*0\b"]):
-                raise RuntimeError("Expected all21 managed/native controls with no skips")
+            env["AVALONIA_FIXTURE_REPORT"] = str(output / "loaded-fixture.json")
+            run("managed-native-controls", "Test", [sdk, binary / "Avalonia.Native.UnitTests.dll",
+                "--report-trx", "--results-directory", output / "test-results"], owned)
+            trxs = list((output / "test-results").glob("*.trx"))
+            if len(trxs) != 1:
+                raise RuntimeError("Expected one completed managed TRX")
+            validate_managed_trx(trxs[0], baseline_trx)
+            loaded_fixture = json.loads((output / "loaded-fixture.json").read_text())
+            if loaded_fixture.get("location") != str(binary / "Avalonia.UnitTests.dll") \
+                    or loaded_fixture.get("sha256") != FIXTURE_DLL_SHA256:
+                raise RuntimeError("Actual loaded normal test fixture differs")
+            retained = output / "test-binaries"; retained.mkdir()
+            for assembly in ["Avalonia.Native.UnitTests", "Avalonia.UnitTests"]:
+                for extension in ["dll", "pdb"]:
+                    shutil.copy2(binary / (assembly + "." + extension), retained)
+            shutil.copy2(owned / "FixtureObserver.cs", output)
             loaded = json.loads((output / "loaded-assemblies.json").read_text())
             if {a["name"]: a["sha256"] for a in loaded["assemblies"]} != expected_managed \
                     or any(not Path(a["location"]).is_relative_to(binary) for a in loaded["assemblies"]) \
@@ -234,7 +327,9 @@ def main():
                 raise RuntimeError("Actual loaded managed/native images differ")
             if pins.digest(library) != signed_hash or pins.digest(baseline) != V4_SHA256:
                 raise RuntimeError("Native input bytes changed")
-            result.update(passed=True, managedCases=21, failed=0, skipped=0, abiControls=3,
+            result.update(passed=True, managedCases=33, selectionActionCases=12, rawManagedTrxSha256=pins.digest(trxs[0]),
+                exactPackaged33CaseIdentities=True, sameSourceFixtureSha256=FIXTURE_DLL_SHA256,
+                sameSourceFixturePdbSha256=FIXTURE_PDB_SHA256, normalFixtureLoaded=True, failed=0, skipped=0, abiControls=3,
                 canonicalV5NativeSha256=pins.STOCK_SHA256, independentV4NativeSha256=V4_SHA256,
                 independentV4CapabilityOraclePassed=True, nativeFakeCasesPassed=True,
                 expectedManagedSha256=expected_managed, restoredCanonicalPackages=restored,

@@ -16,8 +16,8 @@ import sys
 import tempfile
 import zipfile
 
-MANAGED_NATIVE_SHA256 = "4c322134383f610cf8884fd68cfaa2bfe1402754c4577fac9081827ad8bb2038"
-MANAGED_NATIVE_VERSION = "12.0.4+ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
+MANAGED_NATIVE_SHA256 = "f06312c81fccdc3c2172941830cee1abf0afd243219f45eb555046dc9a256266"
+MANAGED_NATIVE_VERSION = "12.0.4+ba1cba4b1f87fec86020c60f3808d770f9eb6fdc"
 MANIFEST_NAME = "FreeW.NativeTextContext.json"
 METADATA_KEY = "FreeW.NativeTextContext.Sha256"
 LICENSE_NAME = "FreeW.NativeTextContext.LICENSE.txt"
@@ -103,7 +103,8 @@ def dependency_manifest_fields(pins):
 
 def verify_composition_receipt(receipt, pins, signed_hash):
     expected = {**dependency_manifest_fields(pins), "passed": True, "nativeSha256": signed_hash,
-        "managedCases": 21, "failed": 0, "skipped": 0, "abiControls": 3,
+        "managedCases": 33, "selectionActionCases": 12, "exactPackaged33CaseIdentities": True,
+        "normalFixtureLoaded": True, "failed": 0, "skipped": 0, "abiControls": 3,
         "nativeFakeCasesPassed": True, "independentV4CapabilityOraclePassed": True,
         "nativeArchitectures": ["arm64", "x86_64"], "runtimeArchitecture": "arm64", "scratchRemoved": True,
         "verifierSourceSha256": digest(Path(__file__).with_name("verify_v5_composition.py"))}
