@@ -28,7 +28,7 @@ public static partial class BuiltInFunctions
         // Excel's PRICE/YIELD: E (days in the coupon period), A (days since the previous coupon) and
         // DSC = E - A for every basis (measured against Excel; for the 30/360 bases this is exactly the
         // convention, for the actual bases it differs from ncd - settlement only around month ends).
-        double daysInPeriod = ExcelCouponPeriodDays(pcd, frequency, basis);
+        double daysInPeriod = ExcelCouponPeriodDays(pcd, ncd, frequency, basis);
         double daysSincePrevious = ExcelCouponDaysSincePrevious(pcd, settlement, basis);
         double a = daysInPeriod > 0 ? (daysInPeriod - daysSincePrevious) / daysInPeriod : 1.0;
         double accrued = daysInPeriod > 0 ? daysSincePrevious / daysInPeriod : 0.0;
@@ -319,7 +319,7 @@ public static partial class BuiltInFunctions
         // Build coupon schedule
         DateTime pcd = CouponDateBefore(sd, md, frequency);
         DateTime ncd = CouponDateAfter(sd, md, frequency);
-        double daysInPeriod = ExcelCouponPeriodDays(pcd, frequency, basis);
+        double daysInPeriod = ExcelCouponPeriodDays(pcd, ncd, frequency, basis);
         double daysSincePrevious = ExcelCouponDaysSincePrevious(pcd, sd, basis);
         double a = daysInPeriod > 0 ? (daysInPeriod - daysSincePrevious) / daysInPeriod : 1.0;
 
