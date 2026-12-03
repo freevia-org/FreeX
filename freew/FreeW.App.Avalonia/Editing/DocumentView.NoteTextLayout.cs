@@ -14,11 +14,23 @@ public sealed partial class DocumentView
     // native paint/PDF recording; measurement-only owners are retired after the observer returns.
     private sealed class NoteTextPlan(List<PreparedLiteralLine> lines, TextRunCache cache) : IDisposable
     {
+        private readonly List<TextRunCache> _caches = [cache];
         public IReadOnlyList<PreparedLiteralLine> Lines => lines;
+        public void Append(NoteTextPlan following)
+        {
+            lines.AddRange(following.Lines);
+            _caches.AddRange(following._caches);
+            following.ClearTransferredOwnership();
+        }
+        private void ClearTransferredOwnership() { lines.Clear(); _caches.Clear(); }
         public void Dispose()
         {
             try { foreach (var prepared in lines) prepared.Line.Dispose(); }
-            finally { cache.Dispose(); }
+            finally
+            {
+                try { foreach (var ownedCache in _caches) ownedCache.Dispose(); }
+                finally { lines.Clear(); _caches.Clear(); }
+            }
         }
     }
 
@@ -31,6 +43,12 @@ public sealed partial class DocumentView
         // A selected physical line ends here. The next physical line owns any following empty
         // line; do not let the paragraph source synthesize a second EOF line for this slice.
         public TextRun? GetTextRun(int textSourceIndex) => textSourceIndex < length ? source.GetTextRun(textSourceIndex) : null;
+    }
+
+    private sealed class NoteEmptyParagraphSource(int offset) : ITextSource
+    {
+        // A layout-only terminator creates a real font-owned strut, not an authored model run.
+        public TextRun? GetTextRun(int textSourceIndex) => textSourceIndex == offset ? new TextEndOfParagraph(1) : null;
     }
 
     private sealed class NoteJustification(double width) : JustificationProperties
@@ -209,10 +227,61 @@ public sealed partial class DocumentView
         var source = NoteTextSource(paragraph, out var spans);
         var defaults = spans.Count > 0 ? spans[0].Properties : NoteTextProperties(paragraph.Mark);
         var properties = NoteParagraphProperties(paragraph, TextWrapping.Wrap, defaults);
-        var formatted = FormatLiteralTextLines(source, properties,
+        var formatted = FormatLiteralTextLines(new NoteLineSource(source, paragraph.Text.Length), properties,
             line => (line == 0 ? firstInset : 0, Math.Max(1, width - (line == 0 ? firstInset : 0))),
             line => ApplyLineSpacing(line.Height, paragraph.Paragraph));
-        return new(formatted.Lines, formatted.ShapeCache);
+        var plan = new NoteTextPlan(formatted.Lines, formatted.ShapeCache);
+        try
+        {
+            if (paragraph.Text.Length == 0 || IsBodySoftLineBreak(paragraph.Text[^1]))
+                plan.Append(FormatEmptyNoteLine(paragraph, width, paragraph.Text.Length == 0 ? firstInset : 0,
+                    paragraph.Text.Length));
+            return plan;
+        }
+        catch { plan.Dispose(); throw; }
+    }
+
+    private NoteTextPlan FormatEmptyNoteLine(NoteParagraphText paragraph, double width, double firstInset, int sourceOffset = 0)
+    {
+        var cache = new TextRunCache();
+        TextLine? line = null;
+        var available = Math.Max(1, width - firstInset);
+        try
+        {
+            line = TextFormatter.Current.FormatLine(new NoteEmptyParagraphSource(sourceOffset), sourceOffset, available,
+                NoteParagraphProperties(paragraph, TextWrapping.NoWrap, NoteTextProperties(paragraph.Mark)), null, cache)
+                ?? throw new InvalidOperationException("The note formatter did not create its empty paragraph strut.");
+            return new([new(line, firstInset, available, ApplyLineSpacing(line.Height, paragraph.Paragraph))], cache);
+        }
+        catch
+        {
+            try { line?.Dispose(); }
+            finally { cache.Dispose(); }
+            throw;
+        }
+    }
+
+    private (int Length, double Width) ProbeNoteFirstLine(NoteParagraphText paragraph, double width)
+    {
+        var source = NoteTextSource(paragraph, out var spans);
+        var defaults = spans.Count > 0 ? spans[0].Properties : NoteTextProperties(paragraph.Mark);
+        var cache = new TextRunCache();
+        TextLine? line = null;
+        try
+        {
+            // Only request the first wrapped line. Formatting every remaining line here created
+            // repeated tail-line allocations before the selected physical line was even emitted.
+            line = TextFormatter.Current.FormatLine(new NoteLineSource(source, paragraph.Text.Length),
+                0, width, NoteParagraphProperties(paragraph, TextWrapping.Wrap, defaults), null, cache);
+            if (line is null || line.Length <= 0)
+                throw new InvalidOperationException("Note wrapping did not advance its source range.");
+            return (Math.Min(paragraph.Text.Length, line.Length), line.Width);
+        }
+        finally
+        {
+            try { line?.Dispose(); }
+            finally { cache.Dispose(); }
+        }
     }
 
     private static NoteParagraphText SliceNoteParagraph(NoteParagraphText paragraph, int start, int length, bool hyphen)
@@ -263,16 +332,8 @@ public sealed partial class DocumentView
         {
             var inset = start == 0 ? firstInset : 0;
             var available = Math.Max(1, width - inset);
-            int length;
-            double naturalWidth;
-            using (var probe = FormatNoteParagraph(SliceNoteParagraph(paragraph, start, paragraph.Text.Length - start, false), available, 0))
-            {
-                if (probe.Lines.Count == 0) yield break;
-                var first = probe.Lines[0].Line;
-                length = Math.Min(paragraph.Text.Length - start, first.Length);
-                naturalWidth = first.Width;
-            }
-            if (length <= 0) throw new InvalidOperationException("Note wrapping did not advance its source range.");
+            var (length, naturalWidth) = ProbeNoteFirstLine(
+                SliceNoteParagraph(paragraph, start, paragraph.Text.Length - start, false), available);
             var end = start + length;
             var hyphen = false;
             if (end < paragraph.Text.Length && !IsBodySoftLineBreak(paragraph.Text[end - 1]))
@@ -304,9 +365,8 @@ public sealed partial class DocumentView
         }
         if (paragraph.Text.Length > 0 && IsBodySoftLineBreak(paragraph.Text[^1]))
         {
-            // The authored final hard break has a real empty following line. Its mark strut is
-            // advanced by the caller, without introducing a synthetic source character/run.
-            yield return (new NoteTextPlan([], new TextRunCache()),
+            // Both automatic and ordinary wrapping use the same source-mark EOF strut.
+            yield return (FormatEmptyNoteLine(paragraph, width, 0),
                 paragraph with { Text = string.Empty, Styles = [] }, 0, false);
         }
     }
@@ -358,8 +418,6 @@ public sealed partial class DocumentView
                 void Place(NoteTextPlan plan, NoteParagraphText lineParagraph, double extraInset, bool wrapped = false)
                 {
                     owned.Add(plan);
-                    if (plan.Lines.Count == 0 && lineParagraph.Text.Length == 0)
-                        y += ApplyLineSpacing(Build("Ag", lineParagraph.Mark).Height, lineParagraph.Paragraph);
                     foreach (var prepared in plan.Lines)
                     {
                         var line = prepared.Line;
@@ -378,7 +436,7 @@ public sealed partial class DocumentView
                 }
 
                 if (paragraph.Text.Length == 0)
-                    y += ApplyLineSpacing(Build("Ag", paragraph.Mark).Height, pf);
+                    Place(FormatEmptyNoteLine(paragraph, available, firstInset), paragraph, 0);
                 else if (_doc.Page.AutoHyphenation && !pf.SuppressAutoHyphens)
                     foreach (var piece in FormatHyphenatedNote(paragraph, available, firstInset))
                         Place(piece.Plan, piece.Paragraph, piece.Inset, piece.Wrapped);
