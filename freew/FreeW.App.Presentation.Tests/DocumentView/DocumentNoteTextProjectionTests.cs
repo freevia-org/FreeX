@@ -200,7 +200,7 @@ public sealed class DocumentNoteTextProjectionTests
             offset += range.DisplayLengthUtf16;
         }
         Assert.Equal(expected.Length, offset);
-        Assert.Single(fragments.Where(fragment => fragment.Label is not null));
+        Assert.Single(fragments, fragment => fragment.Label is not null);
         foreach (var request in requests)
             Assert.All(request.Fragments, fragment => Assert.Equal(fragment.Text, fragment.TextRange!.Text));
         foreach (var page in pages.Where(page => page.HasContent))
