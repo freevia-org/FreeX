@@ -35,7 +35,9 @@ public sealed class ExcelTextNumberParserDateTimeLocaleTests
     [InlineData("de-DE", "20. 06. 2024 09:15:00", 9)]
     [InlineData("en-US", "6/20/2024 09:15:00", 9)]
     [InlineData("ko-KR", "2024. 6. 20. 오전 9:15", 9)]
+    [InlineData("ko-KR", "2024. 6. 20. 오전 12:15", 0)]
     [InlineData("ko-KR", "2024. 6. 20. 오후 9:15", 21)]
+    [InlineData("ko-KR", "2024. 6. 20. 오후 12:15", 12)]
     public void LocalizedShortDateTime_PreservesDateAndTime(string cultureName, string text, int hour)
     {
         using var scope = TestCultureScope.CurrentCulture(cultureName);

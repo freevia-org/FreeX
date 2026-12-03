@@ -221,12 +221,124 @@ internal static class ExcelTextNumberParser
         // DateTime.TryParse can reject a culture's own short date/time spelling on some
         // globalization backends (notably ko-KR's dotted date followed by 오전/오후). Its
         // explicit standard "g" patterns remain authoritative for these user-facing forms.
-        return DateTime.TryParseExact(
+        if (DateTime.TryParseExact(
             text,
             culture.DateTimeFormat.GetAllDateTimePatterns('g'),
             culture,
             DateTimeStyles.None,
-            out dateTime);
+            out dateTime))
+            return true;
+
+        // ICU and Windows can expose different "g" patterns for the same culture. When the
+        // input carries that culture's AM/PM designator, parse the date and clock separately so
+        // a backend-specific placement/pattern doesn't make otherwise valid localized text fail.
+        return TryParseCultureDateTimeWithDesignator(text, culture, out dateTime);
+    }
+
+    private static bool TryParseCultureDateTimeWithDesignator(
+        string text,
+        CultureInfo culture,
+        out DateTime dateTime)
+    {
+        dateTime = default;
+        var format = culture.DateTimeFormat;
+        if (format.AMDesignator.Length == 0 || format.PMDesignator.Length == 0)
+            return false;
+
+        bool isPm;
+        int designatorIndex;
+        string designator;
+        int amIndex = text.IndexOf(format.AMDesignator, StringComparison.OrdinalIgnoreCase);
+        int pmIndex = text.IndexOf(format.PMDesignator, StringComparison.OrdinalIgnoreCase);
+        if (amIndex >= 0 && pmIndex < 0)
+        {
+            isPm = false;
+            designatorIndex = amIndex;
+            designator = format.AMDesignator;
+        }
+        else if (pmIndex >= 0 && amIndex < 0)
+        {
+            isPm = true;
+            designatorIndex = pmIndex;
+            designator = format.PMDesignator;
+        }
+        else
+        {
+            return false;
+        }
+
+        var dateText = text[..designatorIndex].TrimEnd();
+        var clockText = text[(designatorIndex + designator.Length)..].TrimStart();
+        if (dateText.Length == 0 || clockText.Length == 0 ||
+            !DateTime.TryParse(dateText, culture, DateTimeStyles.None, out var date) ||
+            !TryParseCultureClock(clockText, culture, out var hour, out var minute, out var second, out var fractionTicks))
+            return false;
+
+        if (hour is < 1 or > 12)
+            return false;
+
+        if (isPm && hour < 12)
+            hour += 12;
+        else if (!isPm && hour == 12)
+            hour = 0;
+
+        dateTime = date.Date
+            .AddHours(hour)
+            .AddMinutes(minute)
+            .AddSeconds(second)
+            .AddTicks(fractionTicks);
+        return true;
+    }
+
+    private static bool TryParseCultureClock(
+        string text,
+        CultureInfo culture,
+        out int hour,
+        out int minute,
+        out int second,
+        out long fractionTicks)
+    {
+        hour = minute = second = 0;
+        fractionTicks = 0;
+
+        string[] clockParts = text.Split(culture.DateTimeFormat.TimeSeparator, StringSplitOptions.None);
+        if (clockParts.Length is < 2 or > 3 ||
+            !TryParseAsciiInteger(clockParts[0], out hour) ||
+            !TryParseAsciiInteger(clockParts[1], out minute))
+            return false;
+
+        if (clockParts.Length == 3)
+        {
+            string secondText = clockParts[2];
+            string decimalSeparator = culture.NumberFormat.NumberDecimalSeparator;
+            int decimalIndex = secondText.IndexOf(decimalSeparator, StringComparison.Ordinal);
+            if (decimalIndex >= 0)
+            {
+                string fraction = secondText[(decimalIndex + decimalSeparator.Length)..];
+                if (fraction.Length is < 1 or > 7 || !TryParseAsciiInteger(fraction, out int fractionValue))
+                    return false;
+                fractionTicks = fractionValue * (long)Math.Pow(10, 7 - fraction.Length);
+                secondText = secondText[..decimalIndex];
+            }
+
+            if (!TryParseAsciiInteger(secondText, out second))
+                return false;
+        }
+
+        return hour is >= 1 and <= 12 && minute <= 59 && second <= 59;
+    }
+
+    private static bool TryParseAsciiInteger(string text, out int value)
+    {
+        value = 0;
+        if (text.Length == 0)
+            return false;
+        foreach (char character in text)
+        {
+            if (character is < '0' or > '9')
+                return false;
+        }
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
 
     /// <summary>
