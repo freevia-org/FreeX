@@ -330,23 +330,33 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
         Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
         source.Runs.Select(run => run.Formatting).Should().Equal(raw);
-        draft.Undo(); draft.GetSelectionFormatting().Run.Bold.Should().BeFalse();
-        draft.Redo(); draft.GetSelectionFormatting().Run.Bold.Should().BeTrue();
+        draft.SelectedText.Should().Be("target", "the next Font command must still address selected text");
         Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
         var size = window.GetVisualDescendants().OfType<ComboBox>()
             .Single(control => Equals(control.Tag, "freew.font-size") && control.IsVisible);
         size.Text.Should().Be("22", "ribbon state must come from the selected note run, not the body");
         var input = size.GetVisualDescendants().OfType<TextBox>().Single();
+        draft.SelectedText.Should().Be("target", "typing format at a collapsed caret is not a selected-run edit");
         input.Focus().Should().BeTrue(); input.SelectAll(); window.KeyTextInput("24");
         window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r"); Dispatcher.UIThread.RunJobs();
         draft.GetSelectionFormatting().Run.FontSizePt.Should().Be(24);
+        draft.SelectedText.Should().Be("target");
+        DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 },
+            "the model run itself, not only pending typing format, must receive the selected size");
         window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
+        // Both actual formatting commands remain independently undoable. Generic formatting
+        // history may collapse selection, so inspect the model rather than a pending/caret seed.
+        draft.Undo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true });
+        draft.Undo(); DraftTarget().Formatting.Should().Be(raw[1]);
+        draft.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true });
+        draft.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 });
         Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
         source.Runs.Select(run => run.Formatting).Should().Equal(raw);
         var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
         apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
         var accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
         accepted.Runs.Single(run => run.Text == "target").Formatting.Bold.Should().BeTrue();
+        accepted.Runs.Single(run => run.Text == "target").Formatting.FontSizePt.Should().Be(24);
         window.Editor.SelectedText.Should().Be(bodyBefore.Selection);
         window.Editor.Undo();
         accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
@@ -365,6 +375,8 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         saved.Formatting.Bold.Should().BeTrue(); saved.Formatting.FontSizePt.Should().Be(24);
         saved.Formatting.LanguageTag.Should().Be("en-US"); saved.HyperlinkUrl.Should().Be("https://example.invalid/note");
         saved.HyperlinkTooltip.Should().Be("note tooltip");
+
+        Run DraftTarget() => ((Paragraph)draft.Document.Blocks.Single()).Runs.Single(run => run.Text == "target");
     });
 
     [Fact]
