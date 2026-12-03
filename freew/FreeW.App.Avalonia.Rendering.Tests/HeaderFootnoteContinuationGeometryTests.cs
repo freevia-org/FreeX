@@ -49,7 +49,10 @@ public sealed class HeaderFootnoteContinuationGeometryTests
         paint.Runs.Should().NotBeEmpty().And.OnlyContain(run => run.NonzeroGlyphs && run.Ink.Height > 0);
         paint.Runs.Where(run => run.Color == HeaderInk || run.Color == BodyInk)
             .Should().OnlyContain(run => run.FontHash == font);
-        Words(string.Concat(paint.Runs.Where(run => run.Color != HeaderInk && run.Color != BodyInk).Select(run => run.Text)), 'N')
+        paint.Runs.Where(run => run.Color == Colors.Black).Should().OnlyContain(run =>
+            run.Text == "1 " || Regex.IsMatch(run.Text, @"^N\d{4}\s*$"),
+            "the fixture's black drawings must be actual note content/marker, not ruler or editor chrome");
+        Words(string.Concat(paint.Runs.Where(run => run.Color == Colors.Black).Select(run => run.Text)), 'N')
             .Should().Equal(noteWords, "each source note word must be painted once in physical-page order");
         var continuationPages = paint.Pages.Where(page => PageRuns(paint, page).All(run => run.Color != BodyInk)).ToArray();
         if (scenario != "short-note") continuationPages.Should().NotBeEmpty("the fixture must exercise note-only physical pages");
@@ -93,7 +96,7 @@ public sealed class HeaderFootnoteContinuationGeometryTests
             var runs = PageRuns(paint, paper).ToArray();
             var header = runs.Where(run => run.Color == HeaderInk).ToArray();
             var body = runs.Where(run => run.Color == BodyInk).ToArray();
-            var note = runs.Where(run => run.Color != HeaderInk && run.Color != BodyInk).ToArray();
+            var note = runs.Where(run => run.Color == Colors.Black).ToArray();
             if (scenario == "no-header") header.Should().BeEmpty();
             else header.Should().NotBeEmpty();
             if (header.Length > 0)
@@ -174,7 +177,7 @@ public sealed class HeaderFootnoteContinuationGeometryTests
             document.Header = Header("HSECTIONTWO", 3);
             document.Blocks.Add(Text("B0001", BodyInk));
         }
-        document.Footnotes.Add(1, new Footnote(1, string.Join(" ", Enumerable.Range(0, scenario == "short-note" ? 8 : 600)
+        document.Footnotes.Add(1, new Footnote(1, string.Join(" ", Enumerable.Range(0, scenario == "short-note" ? 8 : 1000)
             .Select(index => $"N{index:0000}"))));
         return document;
     }
@@ -217,6 +220,9 @@ public sealed class HeaderFootnoteContinuationGeometryTests
         {
             if (node.GlyphRun is not { } glyph || node.Foreground is not ISolidColorBrush brush
                 || string.IsNullOrWhiteSpace(glyph.Characters.Span.ToString())) return;
+            // The public control also paints gray ruler labels. Only the fixture's explicit
+            // body/header colors and the note emitter's black ink belong to document content.
+            if (brush.Color != HeaderInk && brush.Color != BodyInk && brush.Color != Colors.Black) return;
             captures[node] = new(glyph.Characters.Span.ToString(), brush.Color, glyph.InkBounds,
                 DocumentEmbeddedFontTests.FontHash(glyph.GlyphTypeface), glyph.GlyphInfos.All(info => info.GlyphIndex != 0));
         }))
