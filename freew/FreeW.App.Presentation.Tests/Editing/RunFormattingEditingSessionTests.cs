@@ -177,11 +177,12 @@ public sealed class RunFormattingEditingSessionTests
     public void PairedRenderersDelegateBodyRangeFormattingPolicyToPresentation()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx");
-        var rendererSources = new[]
-        {
-            Path.Combine(root, "freew", "FreeW.App.Host", "Editing", "DocumentView.cs"),
-            Path.Combine(root, "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"),
-        }.Select(File.ReadAllText).ToArray();
+        var rendererSources = new[] { "FreeW.App.Host", "FreeW.App.Avalonia" }
+            .Select(renderer => string.Join("\n", Directory.EnumerateFiles(
+                Path.Combine(root, "freew", renderer, "Editing"), "DocumentView*.cs")
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .Select(File.ReadAllText)))
+            .ToArray();
 
         var wpf = rendererSources[0];
         var avalonia = rendererSources[1];

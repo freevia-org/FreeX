@@ -605,16 +605,29 @@ public sealed class DocumentEditingSession
     public bool TryApplyRunFormatting(
         IReadOnlyList<DocumentTextRange> ranges,
         Func<RunFormatting, RunFormatting> transform,
+        string undoLabel = "Character Formatting") =>
+        TryApplyRunFormatting(ranges, [], transform, undoLabel);
+
+    /// <summary>
+    /// Applies a transform to exact body ranges and independently selected paragraph marks in one
+    /// undo step. Mark seeds are raw authored values; empty literal runs are never materialized or edited.
+    /// </summary>
+    public bool TryApplyRunFormatting(
+        IReadOnlyList<DocumentTextRange> ranges,
+        IReadOnlyList<int> selectedParagraphMarkBlockIndices,
+        Func<RunFormatting, RunFormatting> transform,
         string undoLabel = "Character Formatting")
     {
         ArgumentNullException.ThrowIfNull(ranges);
+        ArgumentNullException.ThrowIfNull(selectedParagraphMarkBlockIndices);
         ArgumentNullException.ThrowIfNull(transform);
         ArgumentException.ThrowIfNullOrWhiteSpace(undoLabel);
         var resolved = ResolveBodyTextRanges(ranges);
-        if (resolved.Count == 0)
+        var marks = ResolveParagraphIndices(selectedParagraphMarkBlockIndices);
+        if (resolved.Count == 0 && marks.Count == 0)
             return false;
 
-        ExecuteRunFormatting(resolved, transform, undoLabel);
+        ExecuteRunFormatting(resolved, marks, transform, undoLabel);
         return true;
     }
 
@@ -650,21 +663,33 @@ public sealed class DocumentEditingSession
         IReadOnlyList<DocumentTextRange> ranges,
         Func<RunFormatting, bool> isSet,
         Func<RunFormatting, bool, RunFormatting> set,
+        string undoLabel = "Character Formatting") =>
+        TryToggleRunFormatting(ranges, [], isSet, set, undoLabel);
+
+    /// <summary>
+    /// Toggles body ranges and selected paragraph marks together. Only when every covered raw run
+    /// and raw mark seed matches isSet is the value cleared; styles are not flattened into direct data.
+    /// </summary>
+    public bool TryToggleRunFormatting(
+        IReadOnlyList<DocumentTextRange> ranges,
+        IReadOnlyList<int> selectedParagraphMarkBlockIndices,
+        Func<RunFormatting, bool> isSet,
+        Func<RunFormatting, bool, RunFormatting> set,
         string undoLabel = "Character Formatting")
     {
         ArgumentNullException.ThrowIfNull(ranges);
+        ArgumentNullException.ThrowIfNull(selectedParagraphMarkBlockIndices);
         ArgumentNullException.ThrowIfNull(isSet);
         ArgumentNullException.ThrowIfNull(set);
         ArgumentException.ThrowIfNullOrWhiteSpace(undoLabel);
         var resolved = ResolveBodyTextRanges(ranges);
-        if (resolved.Count == 0)
+        var marks = ResolveParagraphIndices(selectedParagraphMarkBlockIndices);
+        if (resolved.Count == 0 && marks.Count == 0)
             return false;
 
-        var target = !RunRangesAllMatch(resolved, isSet);
-        ExecuteRunFormatting(
-            resolved,
-            formatting => set(formatting, target),
-            undoLabel);
+        var target = !(RunRangesAllMatch(resolved, isSet)
+            && marks.All(index => isSet(ParagraphMarkFormatting.GetRawSeed((Paragraph)Document.Blocks[index]))));
+        ExecuteRunFormatting(resolved, marks, formatting => set(formatting, target), undoLabel);
         return true;
     }
 
@@ -2067,13 +2092,29 @@ public sealed class DocumentEditingSession
     private void ExecuteRunFormatting(
         IReadOnlyList<DocumentTextRange> ranges,
         Func<RunFormatting, RunFormatting> transform,
+        string undoLabel) => ExecuteRunFormatting(ranges, [], transform, undoLabel);
+
+    private void ExecuteRunFormatting(
+        IReadOnlyList<DocumentTextRange> ranges,
+        IReadOnlyList<int> selectedParagraphMarks,
+        Func<RunFormatting, RunFormatting> transform,
         string undoLabel)
     {
         var commands = CreateRunFormattingCommands(
             ranges,
             transform,
             undoLabel,
-            skipUnchangedRanges: true);
+            skipUnchangedRanges: true).ToList();
+        var document = Document;
+        foreach (var index in selectedParagraphMarks)
+        {
+            var source = (Paragraph)document.Blocks[index];
+            var before = ParagraphMarkFormatting.GetRawSeed(source);
+            var after = transform(before);
+            if (after != before)
+                commands.Add(new SetParagraphMarkFormattingCommand(document, source,
+                    current => index < current.Blocks.Count ? current.Blocks[index] as Paragraph : null, after));
+        }
         if (commands.Count > 0)
             DocumentUndoGroupExecutor.Execute(_commands, commands, undoLabel);
     }
