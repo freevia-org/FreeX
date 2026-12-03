@@ -181,7 +181,7 @@ public sealed class R37_OutlineUngroupAndNestedSubtotalTests
     }
 
     [Fact]
-    public void NestedSubtotal_SecondPassDifferentGroupBy_ReplaceUnchecked_InsertsExactlyTwoRegionTotals()
+    public void NestedSubtotal_SecondPassDifferentGroupBy_ReplaceUnchecked_SubtotalsEachRunLikeExcel()
     {
         var (wb, sheet) = BuildRegionCitySheet();
         var ctx = new TestCommandContext(wb);
@@ -203,19 +203,18 @@ public sealed class R37_OutlineUngroupAndNestedSubtotalTests
         new SubtotalCommand(sheet.Id, range2, groupByColumnOffset: 0, subtotalColumnOffset: 2)
             .Apply(ctx).Success.Should().BeTrue();
 
-        // Correct nested result: exactly 2 new Region subtotal rows, each placed right after the
-        // LAST City-total row in that region (not one after every pre-existing subtotal/grand-total
-        // row, which is what the bug produced -- 6 group spans instead of 2).
-        sheet.GetValue(7, 1).Should().Be(new TextValue("East Total"), "placed right after the last East-region City subtotal (Springfield Total)");
-        sheet.GetCell(7, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C2:C6)");
-        sheet.GetValue(11, 1).Should().Be(new TextValue("West Total"), "placed right after the last West-region City subtotal (Denver Total)");
-        sheet.GetCell(11, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C8:C10)");
-
-        // No spurious extra subtotal rows were inserted after every prior subtotal/grand-total row:
-        // the table grew by exactly 3 rows this pass (2 region totals + this pass's own grand total),
-        // not 7 (one after each of the 4 pre-existing subtotal/grand-total rows, plus a grand total).
-        sheet.GetValue(13, 1).Should().Be(new TextValue("Grand Total"));
-        sheet.GetValue(14, 1).Should().BeOfType<BlankValue>("nothing should be inserted past this pass's own grand total");
+        // Excel (verified via COM, see ExcelParityOutlineProbeTests): the earlier City totals separate
+        // each region's detail into runs, and every run gets its own region subtotal row directly
+        // above that City total; the single existing Grand Total is kept (its range grows), not duplicated.
+        sheet.GetValue(4, 1).Should().Be(new TextValue("East Total"));
+        sheet.GetCell(4, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C2:C3)");
+        sheet.GetValue(5, 2).Should().Be(new TextValue("Boston Total"));
+        sheet.GetValue(7, 1).Should().Be(new TextValue("East Total"));
+        sheet.GetCell(7, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C6:C6)");
+        sheet.GetValue(11, 1).Should().Be(new TextValue("West Total"));
+        sheet.GetCell(11, 3)!.FormulaText.Should().Be("SUBTOTAL(9,C9:C10)");
+        sheet.GetValue(13, 2).Should().Be(new TextValue("Grand Total"));
+        sheet.GetValue(14, 1).Should().BeOfType<BlankValue>("nothing should be inserted past the existing grand total");
         sheet.GetCell(14, 1).Should().BeNull();
     }
 

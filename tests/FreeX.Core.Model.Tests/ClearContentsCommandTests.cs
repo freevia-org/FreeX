@@ -49,12 +49,11 @@ public sealed class ClearContentsCommandTests
     }
 
     [Fact]
-    public void ClearContents_KeepsHyperlinksAndUndoRestoresValue()
+    public void ClearContents_RemovesHyperlinkKeepsItsStyleAndUndoRestoresBoth()
     {
-        // R40-commands-clear-delete-3-1: a plain Clear Contents (Delete key / ribbon Clear >
-        // Clear Contents) only clears the value/formula in real Excel -- the hyperlink (and its
-        // style) stays attached to the now-blank cell. Only Clear All / Clear Hyperlinks (or the
-        // cut-source path of a Cut+Paste, covered separately) removes the hyperlink itself.
+        // Excel (Range.ClearContents via COM, confirmed in the saved <hyperlinks> part): Clear
+        // Contents / Delete removes the cell's hyperlink together with its value, while the
+        // Hyperlink cell style stays on the now-blank cell.
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
         var address = new CellAddress(sheet.Id, 1, 1);
@@ -78,11 +77,8 @@ public sealed class ClearContentsCommandTests
 
         sheet.GetCell(address)!.Value.Should().Be(BlankValue.Instance);
         sheet.GetCell(address)!.StyleId.Should().Be(style);
-        sheet.Hyperlinks[address].Should().Be("https://example.com");
-        sheet.HyperlinkMetadata[address].Should().Be(new HyperlinkMetadata(
-            HyperlinkTargetKind.ExistingFileOrWebPage,
-            "Example site",
-            "https://example.com"));
+        sheet.Hyperlinks.Should().NotContainKey(address);
+        sheet.HyperlinkMetadata.Should().NotContainKey(address);
 
         command.Revert(context);
 

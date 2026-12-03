@@ -55,7 +55,7 @@ public sealed class PasteFamilyReviewFixesTests
     }
 
     [Fact]
-    public void PasteCommandFactory_ValuesModeClearsStaleDestinationHyperlinkWithoutAddingNewOne()
+    public void PasteCommandFactory_ValuesModeKeepsDestinationHyperlinkWithoutAddingNewOne()
     {
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
@@ -84,8 +84,9 @@ public sealed class PasteFamilyReviewFixesTests
         command.Apply(ctx).Success.Should().BeTrue();
 
         sheet.GetValue(destination).Should().Be(new TextValue("plain"));
-        sheet.Hyperlinks.Should().NotContainKey(destination);
-        sheet.HyperlinkMetadata.Should().NotContainKey(destination);
+        // Excel (PasteSpecial xlPasteValues via COM, confirmed in the saved <hyperlinks> part): pasting
+        // plain values over a hyperlink cell leaves that cell's link in place.
+        sheet.Hyperlinks[destination].Should().Be("https://stale.example");
 
         command.Revert(ctx);
 

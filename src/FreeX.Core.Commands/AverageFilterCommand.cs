@@ -103,11 +103,11 @@ public sealed class AverageFilterCommand : IWorkbookCommand
                     continue;
                 }
 
-                if (sheet.GetValue(row, filterCol) is NumberValue number)
+                if (FilterNumeric.TryGet(sheet.GetValue(row, filterCol), out var number))
                 {
-                    values[offset] = number.Value;
+                    values[offset] = number;
                     numericCount++;
-                    sum += number.Value;
+                    sum += number;
                 }
                 else
                 {

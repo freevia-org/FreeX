@@ -4,7 +4,7 @@ namespace FreeX.Core.Commands;
 
 internal sealed record SubtotalPlan(
     IReadOnlyList<SubtotalInsertionPlan> GroupRows,
-    SubtotalInsertionPlan GrandTotalRow,
+    SubtotalInsertionPlan? GrandTotalRow,
     IReadOnlyList<uint> PageBreakRows);
 
 internal readonly record struct SubtotalInsertionPlan(
@@ -23,11 +23,33 @@ internal static class SubtotalPlanBuilder
         bool summaryBelowData,
         int functionNumber = 9)
     {
-        var groups = GetGroups(sheet, range, groupByColumnOffset);
+        var groups = GetGroups(sheet, range, groupByColumnOffset, summaryBelowData);
         var caption = FunctionCaption(functionNumber);
+        // A previous (non-replacing) pass leaves its Grand Total as the range's last row; the new grand
+        // total goes directly above it (Excel, verified via COM) instead of after it.
+        var priorGrandTotalAtEnd = groups.Count > 0 && range.RowCount > 2 &&
+            SubtotalRowFinder.Find(sheet, range.Start.Sheet, range).Contains(range.End.Row);
+        // When that prior grand total already uses this pass's function, Excel keeps it as the one
+        // grand total (its range simply grows with the inserted rows) instead of adding a second one.
+        var keepPriorGrandTotal = priorGrandTotalAtEnd && PriorGrandUsesFunction(sheet, range, functionNumber);
         return summaryBelowData
-            ? BuildSummaryBelowPlan(range, groups, pageBreakBetweenGroups, caption)
+            ? BuildSummaryBelowPlan(range, groups, pageBreakBetweenGroups, caption, priorGrandTotalAtEnd, keepPriorGrandTotal)
             : BuildSummaryAbovePlan(range, groups, pageBreakBetweenGroups, caption);
+    }
+
+    private static bool PriorGrandUsesFunction(Sheet sheet, GridRange range, int functionNumber)
+    {
+        for (var col = range.Start.Col; col <= range.End.Col; col++)
+        {
+            var formula = sheet.GetCell(range.End.Row, col)?.FormulaText;
+            if (formula is null || !formula.StartsWith("SUBTOTAL(", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var comma = formula.IndexOf(',');
+            if (comma > 9 && int.TryParse(formula.AsSpan(9, comma - 9), out var existing))
+                return existing % 100 == functionNumber % 100;
+        }
+
+        return false;
     }
 
     /// <summary>The word Excel puts after the group label ("a Count", "Grand Average"); Sum keeps "Total".</summary>
@@ -55,7 +77,9 @@ internal static class SubtotalPlanBuilder
         GridRange range,
         IReadOnlyList<GroupSpan> groups,
         bool pageBreakBetweenGroups,
-        string caption)
+        string caption,
+        bool priorGrandTotalAtEnd = false,
+        bool keepPriorGrandTotal = false)
     {
         var groupRows = new List<SubtotalInsertionPlan>(groups.Count);
         var pageBreakRows = pageBreakBetweenGroups
@@ -78,16 +102,19 @@ internal static class SubtotalPlanBuilder
             }
         }
 
-        uint grandTotalRow = range.End.Row + (uint)groups.Count + 1;
+        uint grandTotalRow = range.End.Row + (uint)groups.Count + (priorGrandTotalAtEnd ? 0u : 1u);
         var grandTotal = new SubtotalInsertionPlan(
             grandTotalRow,
             $"Grand {caption}",
             range.Start.Row + 1,
+            priorGrandTotalAtEnd
+                ? groups[^1].EndRow + (uint)groups.Count - 1
+                :
             // Excel's Grand Total stops at the last data row: above the final group's own subtotal row,
             // or below it when trailing rows (an empty group-by cell) follow the last group.
             range.End.Row + (uint)groups.Count - (groups.Count > 0 && groups[^1].EndRow == range.End.Row ? 1u : 0u));
 
-        return new SubtotalPlan(groupRows, grandTotal, pageBreakRows);
+        return new SubtotalPlan(groupRows, keepPriorGrandTotal ? null : grandTotal, pageBreakRows);
     }
 
     private static SubtotalPlan BuildSummaryAbovePlan(
@@ -128,7 +155,7 @@ internal static class SubtotalPlanBuilder
         return new SubtotalPlan(groupRows, grandTotal, pageBreakRows);
     }
 
-    private static List<GroupSpan> GetGroups(Sheet sheet, GridRange range, uint groupByColumnOffset)
+    private static List<GroupSpan> GetGroups(Sheet sheet, GridRange range, uint groupByColumnOffset, bool excelSeparators)
     {
         var groupColumn = range.Start.Col + groupByColumnOffset;
         var groups = new List<GroupSpan>();
@@ -161,23 +188,68 @@ internal static class SubtotalPlanBuilder
             ? range.End.Row - 1
             : range.End.Row;
 
-        var currentLabel = FormatLabel(GetGroupValue(sheet, range, groupStart, groupColumn));
+        if (!excelSeparators)
+        {
+            // Summary-above nested passes keep the earlier transparent-continuation behaviour (Excel's
+            // layout for that shape has not been measured).
+            var legacyLabel = FormatLabel(GetGroupValue(sheet, range, groupStart, groupColumn));
+            for (uint row = groupStart + 1; row <= scanEnd; row++)
+            {
+                if (existingSubtotalRows.Contains(row))
+                    continue;
+
+                var label = FormatLabel(GetGroupValue(sheet, range, row, groupColumn));
+                if (string.Equals(label, legacyLabel, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                AddGroup(groups, new GroupSpan(legacyLabel, groupStart, row - 1));
+                groupStart = row;
+                legacyLabel = label;
+            }
+
+            AddGroup(groups, new GroupSpan(legacyLabel, groupStart, scanEnd));
+            return groups;
+        }
+
+        // Excel (verified via COM) treats every subtotal row left by an earlier pass as a separator: the run
+        // of detail rows before it is closed (its new subtotal row lands right above the old one), and
+        // detail rows after it start a fresh group even when their label repeats.
+        string? currentLabel = FormatLabel(GetGroupValue(sheet, range, groupStart, groupColumn));
+        var groupLastDetail = groupStart;
 
         for (uint row = groupStart + 1; row <= scanEnd; row++)
         {
             if (existingSubtotalRows.Contains(row))
+            {
+                if (currentLabel is not null)
+                    AddGroup(groups, new GroupSpan(currentLabel, groupStart, groupLastDetail));
+                currentLabel = null;
                 continue;
+            }
 
             var label = FormatLabel(GetGroupValue(sheet, range, row, groupColumn));
-            if (string.Equals(label, currentLabel, StringComparison.OrdinalIgnoreCase))
+            if (currentLabel is null)
+            {
+                groupStart = row;
+                groupLastDetail = row;
+                currentLabel = label;
                 continue;
+            }
 
-            AddGroup(groups, new GroupSpan(currentLabel, groupStart, row - 1));
+            if (string.Equals(label, currentLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                groupLastDetail = row;
+                continue;
+            }
+
+            AddGroup(groups, new GroupSpan(currentLabel, groupStart, groupLastDetail));
             groupStart = row;
+            groupLastDetail = row;
             currentLabel = label;
         }
 
-        AddGroup(groups, new GroupSpan(currentLabel, groupStart, scanEnd));
+        if (currentLabel is not null)
+            AddGroup(groups, new GroupSpan(currentLabel, groupStart, groupLastDetail));
         return groups;
     }
 

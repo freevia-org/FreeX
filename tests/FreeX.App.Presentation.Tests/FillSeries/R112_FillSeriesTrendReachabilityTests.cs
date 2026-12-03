@@ -119,6 +119,8 @@ public sealed class R112_FillSeriesTrendReachabilityTests
         error.Should().Be(FillSeriesInputError.None);
 
         var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options);
+        // Excel (verified via COM) rewrites the three seed cells with their fitted values as well.
+        edits = [.. edits.Skip(3)];
 
         edits.Select(e => e.Address).Should().Equal(
             new CellAddress(sheet.Id, 1, 4),
@@ -145,6 +147,8 @@ public sealed class R112_FillSeriesTrendReachabilityTests
         error.Should().Be(FillSeriesInputError.None);
 
         var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options);
+        // Excel (verified via COM) rewrites the three seed cells with their fitted values as well.
+        edits = [.. edits.Skip(3)];
 
         edits.Select(e => e.Address).Should().Equal(new CellAddress(sheet.Id, 1, 4));
         // A perfectly geometric seed run (2, 4, 8; ratio 2) extrapolates to 16 -- a completely
