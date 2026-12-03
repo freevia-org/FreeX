@@ -67,7 +67,7 @@ public sealed class R15_filter_a_Tests
     }
 
     [Fact]
-    public void AdvancedFilter_PlainWildcardCriterion_MatchesPatternAgainstWholeValue()
+    public void AdvancedFilter_PlainWildcardCriterion_MatchesPatternAsPrefix()
     {
         var (_, sheet, ctx) = Setup();
         var sid = sheet.Id;
@@ -86,7 +86,7 @@ public sealed class R15_filter_a_Tests
 
         sheet.FilterHiddenRows.Should().NotContain(2u); // "Smith" matches Sm?th
         sheet.FilterHiddenRows.Should().NotContain(3u); // "Smyth" matches Sm?th
-        sheet.FilterHiddenRows.Should().Contain(4u); // "Smithsonian" is longer than the pattern, hidden
+        sheet.FilterHiddenRows.Should().NotContain(4u); // Excel (COM): plain criteria are begins-with, even with wildcards
     }
 
     [Fact]
