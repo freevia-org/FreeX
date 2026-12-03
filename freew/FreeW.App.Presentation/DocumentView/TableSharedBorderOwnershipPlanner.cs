@@ -15,9 +15,9 @@ public sealed record TableSharedBorderOwnership(int CellId,
     IReadOnlyList<TableSharedBorderInterval> DefaultEdges);
 
 /// <summary>
-/// Resolves only opposing authored positive borders within a single table's rendered occurrences.
-/// It neither changes source geometry nor resolves missing/nil inheritance. Retained intervals keep
-/// their original along-edge origin so the caller can clip without restarting a dash pattern.
+/// Resolves opposing authored positive borders and their generic table-edge overlap within one
+/// table's rendered occurrences. It neither changes source geometry nor resolves missing/nil inheritance.
+/// Retained intervals keep their original along-edge origin so the caller can clip without restarting a dash pattern.
 /// </summary>
 public static class TableSharedBorderOwnershipPlanner
 {
@@ -47,13 +47,21 @@ public static class TableSharedBorderOwnershipPlanner
             foreach (var side in Sides)
             {
                 var model = ModelEdge(cell.Borders, side);
-                if (model is not null) edges.Add(new Edge(state, side, model));
+                if (model is not null || cell.HasDefaultBorder) edges.Add(new Edge(state, side, model));
             }
         }
 
-        // Separate borders never compete. Unknown spacing must not be interpreted as zero.
+        // Positive spacing retains complete independent borders. Null is the current direct/legacy
+        // omitted-zero convention, not a proof of a wider style cascade; nonfinite spacing is unresolved.
         if (cellSpacingPt is { } spacing && (spacing > 0 || !double.IsFinite(spacing)))
             return Finish(states);
+
+        // An authored cell edge supersedes its own generic table edge even at the outer perimeter.
+        // Otherwise a thinner/dashed positive stroke can expose gray generic shoulders underneath it.
+        foreach (var edge in edges)
+            if (edge.State.Cell.HasDefaultBorder && IsPositive(edge))
+                edge.State.RemovedDefault.Add(new(edge.Side, 0,
+                    edge.Vertical ? edge.State.Cell.Height : edge.State.Cell.Width));
 
         foreach (var orientation in new[] { false, true })
         {
@@ -102,13 +110,17 @@ public static class TableSharedBorderOwnershipPlanner
             if (position > previous && before.Count == 1 && after.Count == 1)
             {
                 var first = before.Min!; var second = after.Min!;
-                if (!ReferenceEquals(first.State, second.State) && Coincident(first.Coordinate, second.Coordinate)
-                    && TryWinner(first, second, compatibility, out var winner))
+                if (!ReferenceEquals(first.State, second.State) && Coincident(first.Coordinate, second.Coordinate))
                 {
-                    var loser = ReferenceEquals(winner, first) ? second : first;
-                    loser.State.RemovedPositive.Add(new(loser.Side, previous - loser.Start, position - loser.Start));
-                    first.State.RemovedDefault.Add(new(first.Side, previous - first.Start, position - first.Start));
-                    second.State.RemovedDefault.Add(new(second.Side, previous - second.Start, position - second.Start));
+                    if (TryWinner(first, second, compatibility, out var winner))
+                    {
+                        var loser = ReferenceEquals(winner, first) ? second : first;
+                        loser.State.RemovedPositive.Add(new(loser.Side, previous - loser.Start, position - loser.Start));
+                    }
+                    else if (IsPositive(first) && IsGenericOnly(second))
+                        second.State.RemovedDefault.Add(new(second.Side, previous - second.Start, position - second.Start));
+                    else if (IsGenericOnly(first) && IsPositive(second))
+                        first.State.RemovedDefault.Add(new(first.Side, previous - first.Start, position - first.Start));
                 }
             }
             while (index < events.Count && events[index].Position == position)
@@ -124,13 +136,14 @@ public static class TableSharedBorderOwnershipPlanner
     private static bool TryWinner(Edge before, Edge after, bool compatibility, out Edge winner)
     {
         winner = before;
-        if (Suppressed(before.State.Cell.Borders, before.Side) || Suppressed(after.State.Cell.Borders, after.Side)
-            || !TryWeight(before.Model, out var firstWeight, out var firstRank)
-            || !TryWeight(after.Model, out var secondWeight, out var secondRank)) return false;
+        if (before.Model is not { } firstModel || after.Model is not { } secondModel
+            || Suppressed(before.State.Cell.Borders, before.Side) || Suppressed(after.State.Cell.Borders, after.Side)
+            || !TryWeight(firstModel, out var firstWeight, out var firstRank)
+            || !TryWeight(secondModel, out var secondWeight, out var secondRank)) return false;
         if (compatibility) { winner = after; return true; }
         if (firstWeight != secondWeight) { winner = firstWeight > secondWeight ? before : after; return true; }
         if (firstRank != secondRank) { winner = firstRank < secondRank ? before : after; return true; }
-        if (!TryRgb(before.Model.ColorHex, out var firstRgb) || !TryRgb(after.Model.ColorHex, out var secondRgb)) return false;
+        if (!TryRgb(firstModel.ColorHex, out var firstRgb) || !TryRgb(secondModel.ColorHex, out var secondRgb)) return false;
         var firstBrightness = new[] { firstRgb.R + firstRgb.B + 2 * firstRgb.G, firstRgb.B + 2 * firstRgb.G, firstRgb.G };
         var secondBrightness = new[] { secondRgb.R + secondRgb.B + 2 * secondRgb.G, secondRgb.B + 2 * secondRgb.G, secondRgb.G };
         for (var index = 0; index < firstBrightness.Length; index++)
@@ -139,6 +152,12 @@ public static class TableSharedBorderOwnershipPlanner
         // Right/Bottom belongs to the left/above cell, the ordinary reading-order winner.
         return true;
     }
+
+    private static bool IsPositive(Edge edge) => edge.Model is { } model
+        && !Suppressed(edge.State.Cell.Borders, edge.Side) && TryWeight(model, out _, out _);
+
+    private static bool IsGenericOnly(Edge edge) => edge.Model is null && edge.State.Cell.HasDefaultBorder
+        && !Suppressed(edge.State.Cell.Borders, edge.Side);
 
     private static bool TryWeight(CellBorderEdge edge, out double weight, out int rank)
     {
@@ -219,11 +238,11 @@ public static class TableSharedBorderOwnershipPlanner
         public List<TableSharedBorderInterval> RemovedDefault { get; } = new();
     }
 
-    private sealed class Edge(CellState state, TableCellBorderVisualEdge side, CellBorderEdge model)
+    private sealed class Edge(CellState state, TableCellBorderVisualEdge side, CellBorderEdge? model)
     {
         public CellState State { get; } = state;
         public TableCellBorderVisualEdge Side { get; } = side;
-        public CellBorderEdge Model { get; } = model;
+        public CellBorderEdge? Model { get; } = model;
         public bool Vertical => Side is TableCellBorderVisualEdge.Left or TableCellBorderVisualEdge.Right;
         public bool Before => Side is TableCellBorderVisualEdge.Right or TableCellBorderVisualEdge.Bottom;
         public double Coordinate => Side switch

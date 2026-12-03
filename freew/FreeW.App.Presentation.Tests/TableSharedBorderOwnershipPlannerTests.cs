@@ -71,7 +71,7 @@ public sealed class TableSharedBorderOwnershipPlannerTests
             new TableSharedBorderInterval(TableCellBorderVisualEdge.Right, 0, 10),
             new TableSharedBorderInterval(TableCellBorderVisualEdge.Right, 20, 30));
         // Local20 retains distance along the original dashed edge; a caller must not restart at0.
-        Default(result, 1, TableCellBorderVisualEdge.Right).Should().Equal(Positive(result, 1, TableCellBorderVisualEdge.Right));
+        Default(result, 1, TableCellBorderVisualEdge.Right).Should().BeEmpty("an authored edge masks its own generic even on the retained positive tails");
         Positive(result, 2, TableCellBorderVisualEdge.Left).Should().Equal(new TableSharedBorderInterval(TableCellBorderVisualEdge.Left, 0, 10));
         Default(result, 2, TableCellBorderVisualEdge.Left).Should().BeEmpty();
     }
@@ -148,7 +148,7 @@ public sealed class TableSharedBorderOwnershipPlannerTests
             new(2, 10 + 7 * ulp, 0, 10, 10, new CellBorders { Left = Edge(BorderLineStyle.Double) }, true),
             new(3, 10 + 14 * ulp, 0, 10, 10, new CellBorders { Left = Edge(BorderLineStyle.Wave) }, true)], null, false);
         Positive(result, 1, TableCellBorderVisualEdge.Right).Should().BeEmpty();
-        Default(result, 3, TableCellBorderVisualEdge.Left).Should().ContainSingle();
+        Default(result, 3, TableCellBorderVisualEdge.Left).Should().BeEmpty("the unpaired authored edge masks only its own generic");
         Positive(result, 3, TableCellBorderVisualEdge.Left).Should().ContainSingle();
     }
 
@@ -158,7 +158,7 @@ public sealed class TableSharedBorderOwnershipPlannerTests
         var unresolved = Pair(Edge(color: "auto"), Edge(color: "#010203"));
         Positive(unresolved, 1, TableCellBorderVisualEdge.Right).Should().ContainSingle();
         Positive(unresolved, 2, TableCellBorderVisualEdge.Left).Should().ContainSingle();
-        Default(unresolved, 1, TableCellBorderVisualEdge.Right).Should().ContainSingle();
+        Default(unresolved, 1, TableCellBorderVisualEdge.Right).Should().BeEmpty("unknown brightness does not undo authored-cell over generic-table precedence");
         AssertWinner(Pair(Edge(color: "auto"), Edge(BorderLineStyle.Double, color: "theme:accent1")), false);
         AssertWinner(Pair(Edge(color: "auto"), Edge(color: "theme:accent1"), compatibility: true), false);
     }
@@ -219,7 +219,7 @@ public sealed class TableSharedBorderOwnershipPlannerTests
         var height = Math.BitIncrement(1d) - 1;
         var result = TableSharedBorderOwnershipPlanner.Build([new(1, 0, 1, 1, height,
             new CellBorders { Top = Edge(), Bottom = Edge() }, true)], null, false);
-        result[0].PositiveEdges.Should().HaveCount(2); result[0].DefaultEdges.Should().HaveCount(4);
+        result[0].PositiveEdges.Should().HaveCount(2); result[0].DefaultEdges.Should().HaveCount(2);
     }
 
     [Theory]
@@ -253,9 +253,62 @@ public sealed class TableSharedBorderOwnershipPlannerTests
         var cells = Enumerable.Range(0, 4096).Select(i => new TableSharedBorderCell(i, i * 10, 0, 10, 10, source, true)).ToArray();
         var result = TableSharedBorderOwnershipPlanner.Build(cells, null, false);
         result.SelectMany(owner => owner.PositiveEdges).Should().HaveCount(3 * cells.Length + 1);
-        result.SelectMany(owner => owner.DefaultEdges).Should().HaveCount(2 * cells.Length + 2);
+        result.SelectMany(owner => owner.DefaultEdges).Should().BeEmpty("all four sides of every cell are authored");
         cells.Should().OnlyContain(cell => ReferenceEquals(cell.Borders, source));
         source.Right.Should().BeSameAs(edge); source.NoRight.Should().BeFalse();
+    }
+
+    [Fact]
+    public void OnePositiveOverridesBothItsOwnGenericAndTheOpposingGenericOnlyNeighbor()
+    {
+        var result = TableSharedBorderOwnershipPlanner.Build([
+            new(1, 0, 0, 10, 10, new CellBorders { Right = Edge(width: .1) }, true),
+            new(2, 10, 0, 10, 10, null, true)], null, false);
+        Positive(result, 1, TableCellBorderVisualEdge.Right).Should().ContainSingle();
+        Positive(result, 2, TableCellBorderVisualEdge.Left).Should().BeEmpty();
+        Default(result, 1, TableCellBorderVisualEdge.Right).Should().BeEmpty();
+        Default(result, 2, TableCellBorderVisualEdge.Left).Should().BeEmpty();
+        result.Should().OnlyContain(owner => owner.DefaultEdges.Count == 3,
+            "all unrelated generic perimeter edges remain intact");
+    }
+
+    [Fact]
+    public void OuterPositiveMasksItsOwnWiderGenericWithoutAnyNeighbor()
+    {
+        var result = TableSharedBorderOwnershipPlanner.Build([
+            new(1, 20, 40, 30, 10, new CellBorders { Top = Edge(BorderLineStyle.Dashed, .1) }, true)], 0, false);
+        Positive(result, 1, TableCellBorderVisualEdge.Top).Should().Equal(new TableSharedBorderInterval(TableCellBorderVisualEdge.Top, 0, 30));
+        Default(result, 1, TableCellBorderVisualEdge.Top).Should().BeEmpty();
+        result[0].DefaultEdges.Select(edge => edge.Edge).Should().Equal(TableCellBorderVisualEdge.Bottom,
+            TableCellBorderVisualEdge.Left, TableCellBorderVisualEdge.Right);
+    }
+
+    [Fact]
+    public void ShortPositiveMasksOnlyItsOverlapOfALongerGenericNeighbor()
+    {
+        var result = TableSharedBorderOwnershipPlanner.Build([
+            new(1, 50, 100, 10, 30, null, true),
+            new(2, 60, 110, 10, 10, new CellBorders { Left = Edge() }, true)], null, false);
+        Default(result, 1, TableCellBorderVisualEdge.Right).Should().Equal(
+            new TableSharedBorderInterval(TableCellBorderVisualEdge.Right, 0, 10),
+            new TableSharedBorderInterval(TableCellBorderVisualEdge.Right, 20, 30));
+        Default(result, 2, TableCellBorderVisualEdge.Left).Should().BeEmpty();
+        Positive(result, 2, TableCellBorderVisualEdge.Left).Should().Equal(new TableSharedBorderInterval(TableCellBorderVisualEdge.Left, 0, 10));
+        Default(result, 1, TableCellBorderVisualEdge.Left).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void SuppressedOrUnknownOpposingAbsenceDoesNotBecomeAGenericCandidate()
+    {
+        var result = TableSharedBorderOwnershipPlanner.Build([
+            new(1, 0, 0, 10, 10, new CellBorders { Right = Edge() }, true),
+            new(2, 10, 0, 10, 10, new CellBorders { NoLeft = true }, true)], null, false);
+        Default(result, 1, TableCellBorderVisualEdge.Right).Should().BeEmpty();
+        Default(result, 2, TableCellBorderVisualEdge.Left).Should().ContainSingle("typed nil/none cascade is outside this contract");
+        var noDefault = TableSharedBorderOwnershipPlanner.Build([
+            new(1, 0, 0, 10, 10, new CellBorders { Right = Edge() }, true),
+            new(2, 10, 0, 10, 10, null, false)], null, false);
+        noDefault[1].DefaultEdges.Should().BeEmpty(); noDefault[1].PositiveEdges.Should().BeEmpty();
     }
 
     private static IReadOnlyList<TableSharedBorderOwnership> Pair(CellBorderEdge left, CellBorderEdge right,
