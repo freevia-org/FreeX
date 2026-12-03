@@ -79,7 +79,7 @@ internal static class NativeGlyphPaintAttribution
             SaveMask(Path.Combine(evidenceDirectory, name + "-actual-mask.png"), actual.Width, actual.Height, actualSupport);
             SaveMask(Path.Combine(evidenceDirectory, name + "-reference-mask.png"), actual.Width, actual.Height, referenceSupport);
             File.WriteAllText(Path.Combine(evidenceDirectory, name + "-attribution.json"),
-                JsonSerializer.Serialize(new { observation, original = first, alternate = second },
+                JsonSerializer.Serialize(new { observation, original = first.Select(EvidenceGlyph), alternate = second.Select(EvidenceGlyph) },
                     new JsonSerializerOptions { WriteIndented = true }));
         }
         referenceSupport.Length.Should().BeGreaterThan(10, "the independent owned native glyphs must paint");
@@ -90,6 +90,18 @@ internal static class NativeGlyphPaintAttribution
             name, scale, string.Join(",", observation.FirstUnexpected));
         return observation;
     }
+
+    // Empty glyph ink is legitimate. Serialize its coordinates rather than computed
+    // Rect.Size.AspectRatio, which is NaN for an empty space and is not part of this oracle.
+    private static object EvidenceGlyph(Glyph glyph) => new
+    {
+        glyph.Text, glyph.Color, glyph.Opacity, glyph.FontHash, glyph.Simulations,
+        glyph.EmSize, glyph.BidiLevel, glyph.Baseline,
+        Ink = new { glyph.Ink.X, glyph.Ink.Y, glyph.Ink.Width, glyph.Ink.Height },
+        glyph.Transform,
+        Clips = glyph.Clips.Select(rect => new { rect.X, rect.Y, rect.Width, rect.Height }),
+        glyph.Glyphs,
+    };
 
     private static Glyph[] Capture(DocumentView view)
     {
