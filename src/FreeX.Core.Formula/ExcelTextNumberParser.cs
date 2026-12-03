@@ -203,7 +203,8 @@ internal static class ExcelTextNumberParser
         // This blocks bare month names ("March", "Monday") which .NET's DateTime parser accepts
         // as current-year dates, producing a result that changes year-to-year — Excel yields #VALUE!.
         if (ContainsAsciiDigit(trimmed) &&
-            DateTime.TryParse(dateTimeText, culture, DateTimeStyles.None, out var dt))
+            (DateTime.TryParse(dateTimeText, culture, DateTimeStyles.None, out var dt) ||
+             TryParseCultureGeneralDateTime(dateTimeText, culture, out dt)))
         {
             number = IsTimeOnlyText(trimmed, culture)
                 ? dt.TimeOfDay.TotalDays
@@ -213,6 +214,182 @@ internal static class ExcelTextNumberParser
 
         number = 0;
         return false;
+    }
+
+    private static bool TryParseCultureGeneralDateTime(string text, CultureInfo culture, out DateTime dateTime)
+    {
+        // DateTime.TryParse can reject a culture's own short date/time spelling on some
+        // globalization backends (notably ko-KR's dotted date followed by 오전/오후). Its
+        // explicit standard "g" patterns remain authoritative for these user-facing forms.
+        if (DateTime.TryParseExact(
+            text,
+            culture.DateTimeFormat.GetAllDateTimePatterns('g'),
+            culture,
+            DateTimeStyles.None,
+            out dateTime))
+            return true;
+
+        // ICU and Windows can expose different "g" patterns for the same culture. When the
+        // input carries that culture's AM/PM designator, parse the date and clock separately so
+        // a backend-specific placement/pattern doesn't make otherwise valid localized text fail.
+        return TryParseCultureDateTimeWithDesignator(text, culture, out dateTime);
+    }
+
+    internal static bool TryParseCultureDateTimeWithDesignator(
+        string text,
+        CultureInfo culture,
+        out DateTime dateTime)
+    {
+        dateTime = default;
+        var format = culture.DateTimeFormat;
+        string amDesignator = format.AMDesignator;
+        string pmDesignator = format.PMDesignator;
+        if (culture.Name.Equals("ko-KR", StringComparison.OrdinalIgnoreCase))
+        {
+            // Some ICU data versions expose Korean day periods without publishing them through
+            // DateTimeFormatInfo, even though Excel text still uses these localized tokens.
+            amDesignator = "오전";
+            pmDesignator = "오후";
+        }
+        if (amDesignator.Length == 0 || pmDesignator.Length == 0)
+            return false;
+
+        bool isPm;
+        int designatorIndex;
+        string designator;
+        int amIndex = text.IndexOf(amDesignator, StringComparison.OrdinalIgnoreCase);
+        int pmIndex = text.IndexOf(pmDesignator, StringComparison.OrdinalIgnoreCase);
+        if (amIndex >= 0 && pmIndex < 0)
+        {
+            isPm = false;
+            designatorIndex = amIndex;
+            designator = amDesignator;
+        }
+        else if (pmIndex >= 0 && amIndex < 0)
+        {
+            isPm = true;
+            designatorIndex = pmIndex;
+            designator = pmDesignator;
+        }
+        else
+        {
+            return false;
+        }
+
+        var dateText = text[..designatorIndex].TrimEnd();
+        var clockText = text[(designatorIndex + designator.Length)..].TrimStart();
+        if (dateText.Length == 0 || clockText.Length == 0 ||
+            !TryParseCultureDate(dateText, culture, out var date) ||
+            !TryParseCultureClock(clockText, culture, out var hour, out var minute, out var second, out var fractionTicks))
+            return false;
+
+        if (hour is < 1 or > 12)
+            return false;
+
+        if (isPm && hour < 12)
+            hour += 12;
+        else if (!isPm && hour == 12)
+            hour = 0;
+
+        dateTime = date.Date
+            .AddHours(hour)
+            .AddMinutes(minute)
+            .AddSeconds(second)
+            .AddTicks(fractionTicks);
+        return true;
+    }
+
+    private static bool TryParseCultureDate(string text, CultureInfo culture, out DateTime date)
+    {
+        if (culture.Name.Equals("ko-KR", StringComparison.OrdinalIgnoreCase) &&
+            TryParseKoreanDottedDate(text, out date))
+            return true;
+
+        if (DateTime.TryParse(text, culture, DateTimeStyles.None, out date))
+            return true;
+
+        date = default;
+        return false;
+    }
+
+    private static bool TryParseKoreanDottedDate(string text, out DateTime date)
+    {
+        date = default;
+        // Korean's common Excel spelling is `yyyy. M. d.`. ICU versions that don't accept the
+        // trailing date separator in isolation can still be handled without guessing date order.
+        string[] components = text.TrimEnd(' ', '.').Split('.', StringSplitOptions.TrimEntries);
+        if (components.Length != 3 ||
+            components[0].Length != 4 ||
+            !TryParseAsciiInteger(components[0], out int year) ||
+            !TryParseAsciiInteger(components[1], out int month) ||
+            !TryParseAsciiInteger(components[2], out int day))
+            return false;
+
+        try
+        {
+            date = new DateTime(year, month, day);
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryParseCultureClock(
+        string text,
+        CultureInfo culture,
+        out int hour,
+        out int minute,
+        out int second,
+        out long fractionTicks)
+    {
+        hour = minute = second = 0;
+        fractionTicks = 0;
+
+        string separator = culture.DateTimeFormat.TimeSeparator;
+        if (separator.Length == 0 || !text.Contains(separator, StringComparison.Ordinal))
+            separator = ":";
+        string[] clockParts = text.Split(separator, StringSplitOptions.None);
+        if (clockParts.Length is < 2 or > 3 ||
+            !TryParseAsciiInteger(clockParts[0], out hour) ||
+            !TryParseAsciiInteger(clockParts[1], out minute))
+            return false;
+
+        if (clockParts.Length == 3)
+        {
+            string secondText = clockParts[2];
+            string decimalSeparator = culture.NumberFormat.NumberDecimalSeparator;
+            if (decimalSeparator.Length == 0)
+                decimalSeparator = ".";
+            int decimalIndex = secondText.IndexOf(decimalSeparator, StringComparison.Ordinal);
+            if (decimalIndex >= 0)
+            {
+                string fraction = secondText[(decimalIndex + decimalSeparator.Length)..];
+                if (fraction.Length is < 1 or > 7 || !TryParseAsciiInteger(fraction, out int fractionValue))
+                    return false;
+                fractionTicks = fractionValue * (long)Math.Pow(10, 7 - fraction.Length);
+                secondText = secondText[..decimalIndex];
+            }
+
+            if (!TryParseAsciiInteger(secondText, out second))
+                return false;
+        }
+
+        return hour is >= 1 and <= 12 && minute <= 59 && second <= 59;
+    }
+
+    private static bool TryParseAsciiInteger(string text, out int value)
+    {
+        value = 0;
+        if (text.Length == 0)
+            return false;
+        foreach (char character in text)
+        {
+            if (character is < '0' or > '9')
+                return false;
+        }
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
 
     /// <summary>
