@@ -274,6 +274,13 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
     {
         var document = DocumentWithTarget();
         var source = TargetParagraph();
+        source.StyleId = "NoteInheritedSize";
+        document.Styles[source.StyleId] = new DocumentStyle
+        {
+            Id = source.StyleId, Name = "Note inherited size", Run = Format(22),
+        };
+        source.Runs[1].Formatting = source.Runs[1].Formatting with { FontSizePt = null };
+        source.Runs[1].Formatting.FontSizePt.Should().BeNull("the actual dialog must resolve the note style");
         if (endnote) document.Endnotes[1] = new Endnote(1) { Content = { source } };
         else document.Footnotes[1] = new Footnote(1) { Content = { source } };
         ((Paragraph)document.Blocks[0]).Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
@@ -292,6 +299,7 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         Snapshot(draft).Should().BeEquivalentTo(draftBefore);
         Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
         source.Runs.Select(run => run.Formatting).Should().Equal(raw);
+        source.Runs[1].Formatting.FontSizePt.Should().BeNull("Cancel must not materialize the inherited size");
     });
 
     [Theory]
