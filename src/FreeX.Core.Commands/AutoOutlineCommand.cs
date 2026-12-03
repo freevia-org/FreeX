@@ -45,10 +45,9 @@ public sealed class AutoOutlineCommand : IWorkbookCommand
     public CommandOutcome Apply(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
-        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatRows) is { } rowsBlocked)
-            return rowsBlocked;
-        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatColumns) is { } columnsBlocked)
-            return columnsBlocked;
+        // Excel disables every outline-building command on a protected sheet whatever the allow-list says.
+        if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
+            return protectedOutcome;
 
         var rowCandidates = new List<Candidate>();
         var columnCandidates = new List<Candidate>();

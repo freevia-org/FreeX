@@ -75,6 +75,8 @@ public sealed class DeleteRowsCommand : IWorkbookCommand, IAffectedCellsCommand,
         var sheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.DeleteRows) is { } protectedOutcome)
             return protectedOutcome;
+        if (CommandGuards.RejectIfLockedCellsInRows(ctx.Workbook, sheet, _startRow, _startRow + _count - 1) is { } lockedRows)
+            return lockedRows;
 
         uint endRow = _startRow + _count - 1;
 

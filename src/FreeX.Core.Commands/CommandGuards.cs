@@ -74,6 +74,46 @@ public static class CommandGuards
             : new CommandOutcome(false, SheetProtectedMessage);
     }
 
+    /// <summary>
+    /// Excel refuses to delete rows on a protected sheet when ANY cell of those rows is locked, even
+    /// with "Delete rows" allowed. Cells past the used range hold the default (locked) style, so an
+    /// otherwise-unlocked row still counts as locked only when its used-range cells are.
+    /// </summary>
+    public static CommandOutcome? RejectIfLockedCellsInRows(Workbook workbook, Sheet sheet, uint startRow, uint endRow)
+    {
+        if (!sheet.IsProtected)
+            return null;
+
+        var used = sheet.GetUsedRange();
+        var lastCol = Math.Max(used?.End.Col ?? 1u, 1u);
+        var lastUsedRow = used?.End.Row ?? 0u;
+        var scanEnd = Math.Min(endRow, Math.Max(lastUsedRow, startRow));
+        for (var row = startRow; row <= scanEnd; row++)
+            for (uint col = 1; col <= lastCol; col++)
+                if (!CanEditCell(workbook, sheet, new CellAddress(sheet.Id, row, col)))
+                    return RejectSheetProtected();
+
+        return null;
+    }
+
+    /// <summary>Column counterpart of <see cref="RejectIfLockedCellsInRows"/>.</summary>
+    public static CommandOutcome? RejectIfLockedCellsInColumns(Workbook workbook, Sheet sheet, uint startCol, uint endCol)
+    {
+        if (!sheet.IsProtected)
+            return null;
+
+        var used = sheet.GetUsedRange();
+        var lastRow = Math.Max(used?.End.Row ?? 1u, 1u);
+        var lastUsedCol = used?.End.Col ?? 0u;
+        var scanEnd = Math.Min(endCol, Math.Max(lastUsedCol, startCol));
+        for (var col = startCol; col <= scanEnd; col++)
+            for (uint row = 1; row <= lastRow; row++)
+                if (!CanEditCell(workbook, sheet, new CellAddress(sheet.Id, row, col)))
+                    return RejectSheetProtected();
+
+        return null;
+    }
+
     public static CommandOutcome? RejectIfWorkbookStructureProtected(Workbook workbook)
     {
         return workbook.IsStructureProtected
