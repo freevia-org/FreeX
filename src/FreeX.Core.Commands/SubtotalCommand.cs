@@ -269,7 +269,7 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
         if (_summaryBelowData)
             AddPlannedPageBreaks(sheet, plan);
 
-        if (!ApplyInsertAndEdit(ctx, plan.GrandTotalRow, affected))
+        if (plan.GrandTotalRow is { } grandTotalPlan && !ApplyInsertAndEdit(ctx, grandTotalPlan, affected))
         {
             Revert(ctx);
             return CommandGuards.RejectCouldNotInsertSubtotalRow();
@@ -319,7 +319,7 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
     /// </remarks>
     private void ApplyGroupOutline(Sheet sheet, SubtotalPlan plan)
     {
-        var insertedRowCount = (uint)plan.GroupRows.Count + 1;
+        var insertedRowCount = (uint)plan.GroupRows.Count + (plan.GrandTotalRow is null ? 0u : 1u);
         var finalRange = new GridRange(
             _range.Start,
             new CellAddress(_range.Start.Sheet, _range.End.Row + insertedRowCount, _range.End.Col));
@@ -336,7 +336,7 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
         // it strictly before the first group-total row — both are simply the total row furthest from
         // the detail rows on the "outside" of the whole block.
         var grandTotalRow = _summaryBelowData
-            ? finalRange.End.Row
+            ? plan.GrandTotalRow?.InsertRow ?? finalRange.End.Row
             : finalRange.Start.Row + 1;
 
         // The deepest level any prior pass left in this range (grand total excluded — it always

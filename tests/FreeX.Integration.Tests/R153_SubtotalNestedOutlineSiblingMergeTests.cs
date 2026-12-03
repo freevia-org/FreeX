@@ -78,39 +78,32 @@ public sealed class R153_SubtotalNestedOutlineSiblingMergeTests
         new SubtotalCommand(sheet.Id, range2, groupByColumnOffset: 1, subtotalColumnOffset: 2, summaryBelowData: true)
             .Apply(ctx).Success.Should().BeTrue();
 
-        // Sanity: confirm the resulting physical layout (East's block absorbs pass 1's East Total
-        // as the tail of its own "Ann" span, per SubtotalPlanBuilder's existing, documented
-        // handling of leftover subtotal rows -- not part of this finding) before asserting on the
-        // outline levels the finding is actually about.
+        // Excel (verified via COM): pass 2's Person subtotals land directly under their detail runs, above
+        // pass 1's region totals, and the existing Grand Total is kept (not duplicated).
         sheet.GetValue(2, 2).Should().Be(new TextValue("Ann"), "sanity: East's raw rows are untouched by pass 2");
-        sheet.GetValue(5, 1).Should().Be(new TextValue("East Total"), "sanity: pass 1's East Total is still at row 5, unmoved by pass 2's own inserts (all of which land at or after it)");
-        sheet.GetValue(6, 2).Should().Be(new TextValue("Ann Total"), "sanity: pass 2's own Person subtotal for East lands right after pass 1's East Total");
-        sheet.GetValue(10, 1).Should().Be(new TextValue("West Total"), "sanity: pass 1's West Total, shifted down by pass 2's East-side insert");
-        sheet.GetValue(11, 2).Should().Be(new TextValue("Carol Total"), "sanity: pass 2's own Person subtotal for West");
-        sheet.GetValue(12, 1).Should().Be(new TextValue("Grand Total"), "sanity: pass 1's preserved grand total, shifted down intact");
-        sheet.GetValue(13, 2).Should().Be(new TextValue("Grand Total"), "sanity: pass 2's own new grand total, appended at the very end");
-        sheet.GetCell(14, 1).Should().BeNull("sanity: nothing past pass 2's own grand total");
+        sheet.GetValue(5, 2).Should().Be(new TextValue("Ann Total"), "sanity: pass 2's Person subtotal for East sits right under East's detail");
+        sheet.GetValue(6, 1).Should().Be(new TextValue("East Total"), "sanity: pass 1's East Total, pushed down by pass 2's insert");
+        sheet.GetValue(10, 2).Should().Be(new TextValue("Carol Total"), "sanity: pass 2's own Person subtotal for West");
+        sheet.GetValue(11, 1).Should().Be(new TextValue("West Total"), "sanity: pass 1's West Total, shifted down");
+        sheet.GetValue(12, 1).Should().Be(new TextValue("Grand Total"), "sanity: the single Grand Total, kept at the end");
+        sheet.GetCell(13, 1).Should().BeNull("sanity: no second grand total is added");
 
-        // THE FIX: pass 1's own total/grand-total rows must stay at level 0 -- untouched by pass
-        // 2 -- so they keep acting as the boundary that separates East's group from West's.
-        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(1, "East Total (pass 1's own) keeps its level, not promoted to the new total level");
-        sheet.RowOutlineLevels.GetValueOrDefault(10u).Should().Be(1, "West Total (pass 1's own) must likewise keep its level");
-        sheet.RowOutlineLevels.GetValueOrDefault(12u).Should().Be(0, "pass 1's own preserved Grand Total must stay level 0, not be swept into the same run as the region totals");
+        // Pass 1's own total/grand-total rows keep their levels (region totals level 1, grand level 0),
+        // pass 2's own totals nest one level deeper, and detail rows go one level below that.
+        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(1, "East Total (pass 1's own) keeps its level");
+        sheet.RowOutlineLevels.GetValueOrDefault(11u).Should().Be(1, "West Total (pass 1's own) keeps its level");
+        sheet.RowOutlineLevels.GetValueOrDefault(12u).Should().Be(0, "the Grand Total stays level 0");
+        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(2, "Ann Total is pass 2's own new total row");
+        sheet.RowOutlineLevels.GetValueOrDefault(10u).Should().Be(2, "Carol Total is likewise pass 2's own new total row");
+        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(3, "raw detail rows nest one level per pass");
 
-        // Pass 2's own brand-new total rows correctly DO become an intermediate level (one level
-        // shallower than the freshly-marked detail rows), so they remain collapsible in their own
-        // right without being confused with the level-0 region boundaries.
-        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(2, "Ann Total is pass 2's own new total row, so it becomes the intermediate level");
-        sheet.RowOutlineLevels.GetValueOrDefault(11u).Should().Be(2, "Carol Total is likewise pass 2's own new total row");
-        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(3, "raw detail rows get promoted to the new, deeper detail level (Excel nests one level per pass)");
-
-        // THE USER GESTURE: put the cursor on "East Total" (row 5) and collapse -- exactly what
+        // THE USER GESTURE: put the cursor on "East Total" (row 6) and collapse -- exactly what
         // the ribbon's Collapse Group button and the row-outline gutter's "-" button both do.
-        new CollapseRowGroupCommand(sheet.Id, level: 0, selectionStart: 5)
+        new CollapseRowGroupCommand(sheet.Id, level: 0, selectionStart: 6)
             .Apply(ctx).Success.Should().BeTrue();
 
-        // Only East's own three raw detail rows collapse.
-        sheet.GroupHiddenRows.Should().BeEquivalentTo([2u, 3u, 4u],
+        // Only the level-2 group directly above East Total collapses (East's detail and Ann Total).
+        sheet.GroupHiddenRows.Should().BeEquivalentTo([2u, 3u, 4u, 5u],
             "collapsing at East Total must hide exactly East's own detail rows, matching the single-level " +
             "behavior -- not spill into West's sibling group, West's own total, Ann Total, or either grand total");
     }

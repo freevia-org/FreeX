@@ -140,4 +140,44 @@ public sealed class ExcelParityOutlineProbeTests
         engine.RecalculateAllFormulas(wb);
         string.Join(" ", Enumerable.Range(1, 6).Select(r => ((NumberValue)sheet.GetValue((uint)r, 3)).Value)).Should().Be("55 43 7 43 55 10");
     }
+
+    [Fact]
+    public void SecondNonReplacingSubtotalPassNestsLikeExcel()
+    {
+        var (_, sheet, ctx) = Load();
+        new SubtotalCommand(sheet.Id, Range(sheet, 7, 3), 0, 1, 9).Apply(ctx).Success.Should().BeTrue();
+        new SubtotalCommand(sheet.Id, Range(sheet, 11, 3), 0, 2, 3).Apply(ctx).Success.Should().BeTrue();
+        Dump(sheet, 15, 3).Should().Be("r1 L1=Dept|Sales|Units ; r2 L4=East|10|1 ; r3 L4=East|20|2 ; r4 L3=East Count||=SUBTOTAL(3,C2:C3) ; r5 L2=East Total|=SUBTOTAL(9,B2:B3)| ; r6 L4=North|5|3 ; r7 L4=North|15|4 ; r8 L3=North Count||=SUBTOTAL(3,C6:C7) ; r9 L2=North Total|=SUBTOTAL(9,B6:B7)| ; r10 L4=West|30|5 ; r11 L4=West|40|6 ; r12 L3=West Count||=SUBTOTAL(3,C10:C11) ; r13 L2=West Total|=SUBTOTAL(9,B10:B11)| ; r14 L1=Grand Count||=SUBTOTAL(3,C2:C11) ; r15 L1=Grand Total|=SUBTOTAL(9,B2:B11)|");
+    }
+
+    private static (Sheet Sheet, ICommandContext Ctx) LoadThreeColumn(string[][] rows)
+    {
+        var (_, sheet, ctx) = TestWorkbookFixture.CreateContext("nested");
+        for (var i = 0; i < rows.Length; i++)
+            for (var j = 0; j < 3; j++)
+            {
+                var a = new CellAddress(sheet.Id, (uint)i + 1, (uint)j + 1);
+                if (i > 0 && j == 2) sheet.SetCell(a, new NumberValue(double.Parse(rows[i][j], System.Globalization.CultureInfo.InvariantCulture)));
+                else sheet.SetCell(a, new TextValue(rows[i][j]));
+            }
+        return (sheet, ctx);
+    }
+
+    [Fact]
+    public void NestedFinerPassSplitsRunsAtEarlierSubtotalRowsLikeExcel()
+    {
+        var (sheet, ctx) = LoadThreeColumn([["Region", "Person", "Sales"], ["East", "Ann", "10"], ["East", "Ann", "20"], ["East", "Ann", "30"], ["West", "Carol", "40"], ["West", "Carol", "50"], ["West", "Carol", "60"]]);
+        new SubtotalCommand(sheet.Id, Range(sheet, 7, 3), 0, 2, 9).Apply(ctx).Success.Should().BeTrue();
+        new SubtotalCommand(sheet.Id, Range(sheet, 10, 3), 1, 2, 9).Apply(ctx).Success.Should().BeTrue();
+        Dump(sheet, 13, 3).Should().Be("r1 L1=Region|Person|Sales ; r2 L4=East|Ann|10 ; r3 L4=East|Ann|20 ; r4 L4=East|Ann|30 ; r5 L3=|Ann Total|=SUBTOTAL(9,C2:C4) ; r6 L2=East Total||=SUBTOTAL(9,C2:C4) ; r7 L4=West|Carol|40 ; r8 L4=West|Carol|50 ; r9 L4=West|Carol|60 ; r10 L3=|Carol Total|=SUBTOTAL(9,C7:C9) ; r11 L2=West Total||=SUBTOTAL(9,C7:C9) ; r12 L1=Grand Total||=SUBTOTAL(9,C2:C9) ; r13 L1=||");
+    }
+
+    [Fact]
+    public void NestedCoarserPassSubtotalsEachDetailRunAboveTheCityTotals()
+    {
+        var (sheet, ctx) = LoadThreeColumn([["Region", "City", "Amount"], ["East", "Boston", "10"], ["East", "Boston", "15"], ["East", "Springfield", "20"], ["West", "Denver", "25"], ["West", "Denver", "30"]]);
+        new SubtotalCommand(sheet.Id, Range(sheet, 6, 3), 1, 2, 9).Apply(ctx).Success.Should().BeTrue();
+        new SubtotalCommand(sheet.Id, Range(sheet, 10, 3), 0, 2, 9).Apply(ctx).Success.Should().BeTrue();
+        Dump(sheet, 14, 3).Should().Be("r1 L1=Region|City|Amount ; r2 L4=East|Boston|10 ; r3 L4=East|Boston|15 ; r4 L3=East Total||=SUBTOTAL(9,C2:C3) ; r5 L2=|Boston Total|=SUBTOTAL(9,C2:C3) ; r6 L4=East|Springfield|20 ; r7 L3=East Total||=SUBTOTAL(9,C6:C6) ; r8 L2=|Springfield Total|=SUBTOTAL(9,C6:C6) ; r9 L4=West|Denver|25 ; r10 L4=West|Denver|30 ; r11 L3=West Total||=SUBTOTAL(9,C9:C10) ; r12 L2=|Denver Total|=SUBTOTAL(9,C9:C10) ; r13 L1=|Grand Total|=SUBTOTAL(9,C2:C10) ; r14 L1=||");
+    }
 }
