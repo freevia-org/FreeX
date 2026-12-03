@@ -7,8 +7,10 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -200,6 +202,78 @@ public sealed class AvaloniaClickedCellContextActionTests
             clicked.ShowRowGrandTotals.Should().BeFalse();
         }
     });
+
+    [Fact]
+    public Task PivotFieldContextMenu_CollapsesTheEntireVisibleFieldAndSupportsUndo() => Run(async window =>
+    {
+        var (sheet, pivot) = AddTwoLevelPivot(window);
+        var adornment = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(window.Session.Workbook, sheet)
+            .First(item => item.ShowExpandCollapseButton);
+
+        var build = typeof(MainWindow).GetMethod(
+            "BuildWorksheetCellContextMenuFor",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var menu = (ContextMenu)build.Invoke(window, [adornment.Cell])!;
+        var submenu = menu.Items.OfType<MenuItem>().Single(item =>
+            item.Header?.ToString() == "_Expand/Collapse");
+        submenu.Items.OfType<MenuItem>().Single(item =>
+                item.Header?.ToString() == "Collapse Entire _Field")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 0 && state.Expanded == false);
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 1 && state.Expanded == false);
+        window.Session.IsDirty.Should().BeTrue();
+        window.Session.UndoLastEdit().Success.Should().BeTrue();
+        pivot.RowFields[0].ItemStates.Should().BeNull();
+        window.Session.RedoLastEdit().Success.Should().BeTrue();
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 0 && state.Expanded == false);
+        pivot.RowFields[0].ItemStates.Should().Contain(state => state.ItemIndex == 1 && state.Expanded == false);
+    });
+
+    private static (Sheet Sheet, PivotTableModel Pivot) AddTwoLevelPivot(MainWindow window)
+    {
+        var sheet = window.Session.ActiveSheet;
+        sheet.SetCell(Address(sheet, 1, 1), new TextValue("Region"));
+        sheet.SetCell(Address(sheet, 1, 2), new TextValue("Quarter"));
+        sheet.SetCell(Address(sheet, 1, 3), new TextValue("Amount"));
+        var rows = new (string Region, string Quarter, double Amount)[]
+        {
+            ("East", "Q1", 10), ("East", "Q2", 15), ("West", "Q1", 20), ("West", "Q2", 25)
+        };
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var row = (uint)(index + 2);
+            sheet.SetCell(Address(sheet, row, 1), new TextValue(rows[index].Region));
+            sheet.SetCell(Address(sheet, row, 2), new TextValue(rows[index].Quarter));
+            sheet.SetCell(Address(sheet, row, 3), new NumberValue(rows[index].Amount));
+        }
+
+        var cache = new PivotCacheModel { CacheId = 1 };
+        cache.Fields.Add(new PivotCacheFieldModel("Region", SharedItemCount: 2, ContainsString: true,
+            SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Quarter", SharedItemCount: 2, ContainsString: true,
+            SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        window.Session.Workbook.PivotCaches.Add(cache);
+
+        var pivot = new PivotTableModel
+        {
+            Name = "FieldWidePivot",
+            CacheId = 1,
+            SourceRange = new GridRange(Address(sheet, 1, 1), Address(sheet, 5, 3)),
+            TargetRange = new GridRange(Address(sheet, 2, 5), Address(sheet, 12, 12)),
+            ShowExpandCollapseButtons = true,
+            ShowRowGrandTotals = true,
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+        sheet.PivotTables.Add(pivot);
+        PivotTableRefreshService.Refresh(window.Session.Workbook, sheet, pivot);
+        return (sheet, pivot);
+    }
 
     private static async Task ExecuteContextAction(MainWindow window, string action, CellAddress clicked)
     {

@@ -6,19 +6,9 @@ using FreeX.Core.Model;
 namespace FreeX.App.Presentation.Tests.PivotUI;
 
 /// <summary>
-/// R92-app-pivot-drilldown-5-1: before this round, <see cref="PivotFieldModel"/>/<see cref="PivotTableModel"/>
-/// had no expand/collapse concept at all, and <see cref="PivotGridAdornmentPlanner"/> hardcoded
-/// <c>IsExpanded: true</c> for every row-label adornment regardless of anything -- the drawn +/- glyph
-/// was decorative. These tests exercise the real product entry point
-/// (<see cref="PivotTableRefreshService.Refresh"/> materializing real pivot cells, then
-/// <see cref="PivotGridAdornmentPlanner.BuildRowLabelAdornments"/> reading them) with a real
-/// <see cref="PivotCollapseState"/> to prove a collapsed item's adornment now actually reports
-/// collapsed.
-///
-/// SCOPE: this is a partial fix -- the collapse state here is session-only (not yet parsed from /
-/// written to the .xlsx <c>&lt;item e="0"/&gt;</c> attribute) and nothing yet hides a collapsed
-/// item's descendant rows at pivot-refresh time or wires a click handler to it. See
-/// <see cref="PivotCollapseState"/>'s class doc comment for the exact remaining gaps.
+/// R92-app-pivot-drilldown-5-1 coverage for planner-backed expand/collapse state.
+/// Legacy session-state tests remain useful for older callers, while the latest test verifies
+/// that persisted cache-item state drives the adornment and exposes its command target.
 /// </summary>
 public sealed class R92_PivotCollapseStateTests
 {
@@ -51,6 +41,11 @@ public sealed class R92_PivotCollapseStateTests
         var workbook = new Workbook("PivotCollapseState");
         var sheet = workbook.AddSheet("Data");
         SeedSalesData(sheet);
+        var cache = new PivotCacheModel { CacheId = 1 };
+        cache.Fields.Add(new PivotCacheFieldModel("Region", ContainsString: true, SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Quarter", ContainsString: true, SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        workbook.PivotCaches.Add(cache);
         var pivot = new PivotTableModel
         {
             Name = "PT1",
@@ -65,6 +60,53 @@ public sealed class R92_PivotCollapseStateTests
         pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
         sheet.PivotTables.Add(pivot);
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+        return (workbook, sheet, pivot);
+    }
+
+    private static (Workbook Workbook, Sheet Sheet, PivotTableModel Pivot) BuildGroupedRangePivot()
+    {
+        var workbook = new Workbook("GroupedRangeAdornment");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new TextValue("Price"));
+        sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new TextValue("Product"));
+        sheet.SetCell(CellAddress.Parse("C1", sheet.Id), new TextValue("Amount"));
+        var rows = new (double Price, string Product, double Amount)[]
+        {
+            (5, "A", 5), (15, "A", 15), (17, "B", 17), (25, "C", 25),
+        };
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var row = (uint)(index + 2);
+            sheet.SetCell(CellAddress.Parse($"A{row}", sheet.Id), new NumberValue(rows[index].Price));
+            sheet.SetCell(CellAddress.Parse($"B{row}", sheet.Id), new TextValue(rows[index].Product));
+            sheet.SetCell(CellAddress.Parse($"C{row}", sheet.Id), new NumberValue(rows[index].Amount));
+        }
+
+        var cache = new PivotCacheModel { CacheId = 1 };
+        cache.Fields.Add(new PivotCacheFieldModel(
+            "Price", ContainsNumber: true, SharedItems: ["5", "15", "17", "25"],
+            SharedItemKinds: ['n', 'n', 'n', 'n'], Grouping: PivotFieldGrouping.NumberRange,
+            GroupStart: 0, GroupInterval: 10));
+        cache.Fields.Add(new PivotCacheFieldModel("Product", ContainsString: true, SharedItems: ["A", "B", "C"], SharedItemKinds: ['s', 's', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        workbook.PivotCaches.Add(cache);
+
+        var pivot = new PivotTableModel
+        {
+            Name = "GroupedRangePivot",
+            CacheId = 1,
+            SourceRange = Range(sheet, 1, 1, 5, 3),
+            TargetRange = Range(sheet, 2, 4, 10, 7),
+            ReportLayout = PivotReportLayout.Compact,
+            ShowExpandCollapseButtons = true,
+            ShowSubtotals = false,
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0, Grouping: PivotFieldGrouping.NumberRange, GroupStart: 0, GroupInterval: 10));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+        sheet.PivotTables.Add(pivot);
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
         return (workbook, sheet, pivot);
     }
 
@@ -111,15 +153,86 @@ public sealed class R92_PivotCollapseStateTests
     [Fact]
     public void BuildRowLabelAdornments_NoCollapseStateSupplied_AllAdornmentsStillReportExpanded()
     {
-        // No-regression sibling: omitting the new optional parameter must reproduce the exact
-        // pre-fix always-expanded behavior for every existing caller (WPF/Avalonia shells) that
-        // has not been updated to own a PivotCollapseState yet.
+        // With no persisted item states and no legacy session state, every item defaults to expanded.
         var (workbook, sheet, _) = BuildTwoLevelCompactPivot();
 
         var adornments = PivotGridAdornmentPlanner.BuildRowLabelAdornments(workbook, sheet);
 
         adornments.Should().NotBeEmpty();
         adornments.Where(a => a.ShowExpandCollapseButton).Should().OnlyContain(a => a.IsExpanded);
+    }
+
+    [Fact]
+    public void BuildRowLabelAdornments_UsesPersistedItemStateAndExposesCommandTarget()
+    {
+        var (workbook, sheet, pivot) = BuildTwoLevelCompactPivot();
+        pivot.RowFields[0] = pivot.RowFields[0] with
+        {
+            ItemStates = [new PivotFieldItemState(0, Expanded: false)]
+        };
+
+        var eastAdornment = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(workbook, sheet)
+            .Single(adornment => adornment.ShowExpandCollapseButton && LabelText(sheet, adornment) == "East");
+
+        eastAdornment.IsExpanded.Should().BeFalse();
+        eastAdornment.PivotTableName.Should().Be(pivot.Name);
+        eastAdornment.SourceFieldIndex.Should().Be(0);
+        eastAdornment.ItemIndex.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(PivotReportLayout.Compact)]
+    [InlineData(PivotReportLayout.Outline)]
+    [InlineData(PivotReportLayout.Tabular)]
+    public void BuildRowLabelAdornments_CollapsedLastParentKeepsExpandTarget(PivotReportLayout layout)
+    {
+        var (workbook, sheet, pivot) = BuildTwoLevelCompactPivot();
+        pivot.ReportLayout = layout;
+        pivot.RowFields[0] = pivot.RowFields[0] with
+        {
+            ItemStates = [new PivotFieldItemState(1, Expanded: false)]
+        };
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        var west = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(workbook, sheet)
+            .Single(adornment => LabelText(sheet, adornment) == "West");
+
+        west.ShowExpandCollapseButton.Should().BeTrue();
+        west.IsExpanded.Should().BeFalse();
+        west.ItemIndex.Should().Be(1);
+    }
+
+    [Fact]
+    public void BuildRowLabelAdornments_GroupedLabelTargetsAllMatchingSharedItems()
+    {
+        var (workbook, sheet, pivot) = BuildGroupedRangePivot();
+
+        var expandedBand = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(workbook, sheet)
+            .Single(adornment => LabelText(sheet, adornment) == "10-19");
+
+        expandedBand.ShowExpandCollapseButton.Should().BeTrue();
+        expandedBand.ItemIndex.Should().BeNull("one displayed grouped label maps to multiple raw cache items");
+        expandedBand.ItemIndices.Should().Equal(1, 2);
+
+        pivot.RowFields[0] = pivot.RowFields[0] with
+        {
+            ItemStates =
+            [
+                new PivotFieldItemState(1, Expanded: false),
+                new PivotFieldItemState(2, Expanded: false),
+            ]
+        };
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        var collapsedBand = PivotGridAdornmentPlanner
+            .BuildRowLabelAdornments(workbook, sheet)
+            .Single(adornment => LabelText(sheet, adornment) == "10-19");
+        collapsedBand.ShowExpandCollapseButton.Should().BeTrue();
+        collapsedBand.IsExpanded.Should().BeFalse();
+        collapsedBand.ItemIndices.Should().Equal(1, 2);
     }
 
     [Fact]

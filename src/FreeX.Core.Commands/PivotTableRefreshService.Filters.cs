@@ -401,7 +401,7 @@ public static partial class PivotTableRefreshService
         return null;
     }
 
-    private static string GroupKeyText(ScalarValue value, PivotFieldModel field) =>
+    internal static string GroupKeyText(ScalarValue value, PivotFieldModel field) =>
         GroupKeyText(value, field.Grouping, field.GroupStart, field.GroupEnd, field.GroupInterval);
 
     /// <summary>
