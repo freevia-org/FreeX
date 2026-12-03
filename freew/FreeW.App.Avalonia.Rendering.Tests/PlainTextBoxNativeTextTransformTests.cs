@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 using SkiaSharp;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
