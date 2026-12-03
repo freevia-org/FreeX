@@ -369,6 +369,11 @@ expand/collapse button visibility separately from `PrintExpandCollapseButtons`. 
 display/print flags independently, the Options dialog places display flags on the Display tab and the print flag on the
 Printing tab, sheet cloning carries them, and XLSX load/save round-trips the attributes without deriving values from one
 another.
+Individual row- and column-field item expansion is persisted through the field's native `d` flag and an undoable
+`SetPivotFieldItemExpandedCommand`. Refresh projects collapsed row groups into aggregate rows and collapsed column
+groups into aggregate columns, while grand totals continue to use their underlying source records. WPF and Avalonia
+render interactive +/- targets for both axes from the shared adornment planner; column-field expansion state also
+round-trips through XLSX.
 `PivotTableModel.EnableDrill` models Excel's "Enable Show Details" PivotTable data option and maps to OOXML
 `enableDrill`. The Options dialog exposes the setting on the Data tab, `ConfigurePivotTableOptionsCommand` snapshots it
 for undo, and `DrillDownPivotTableCommand` refuses to create a detail sheet when the option is disabled. This keeps the

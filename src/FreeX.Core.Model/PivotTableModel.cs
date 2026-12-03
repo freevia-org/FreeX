@@ -492,7 +492,16 @@ public sealed record PivotFieldModel(
     /// no per-field override (e.g. a non-axis field, which never carries these attributes); callers fall
     /// back to <see cref="PivotTableModel.ReportLayout"/>.
     /// </summary>
-    PivotReportLayout? ReportLayout = null);
+    PivotReportLayout? ReportLayout = null,
+    /// <summary>
+    /// OOXML per-item expansion flags from this field's &lt;items&gt; collection. ItemIndex is the
+    /// source shared-item index (the item's x attribute); Expanded (d) and HideDetails (sd) are
+    /// independent optional flags and must not be inferred as opposites. Null preserves absence.
+    /// </summary>
+    IReadOnlyList<PivotFieldItemState>? ItemStates = null);
+
+/// <summary>Per-cache-item expansion metadata stored on a PivotFieldModel.</summary>
+public sealed record PivotFieldItemState(int ItemIndex, bool? Expanded = null, bool? HideDetails = null);
 
 public enum PivotFieldGrouping
 {

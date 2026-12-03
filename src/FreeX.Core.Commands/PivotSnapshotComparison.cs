@@ -9,8 +9,8 @@ namespace FreeX.Core.Commands;
 /// <para>Every pivot snapshot is a record of lists captured with <c>ToList()</c>, so record equality
 /// compares them by reference and always reports "changed" -- the same trap the AutoFilter models
 /// carried (r253-r255), for the fifth and sixth model family. The lists themselves hold records, and
-/// of those only <see cref="PivotFieldModel"/> carries a collection member of its own
-/// (<c>SelectedItems</c>); the rest are scalars throughout, so <c>EqualityComparer&lt;T&gt;.Default</c>
+/// of those <see cref="PivotFieldModel"/> carries collection members of its own
+/// (<c>SelectedItems</c> and <c>ItemStates</c>); the rest are scalars throughout, so <c>EqualityComparer&lt;T&gt;.Default</c>
 /// is the right comparison for their elements and stays right as scalar members are added.
 /// <c>R256_PivotSnapshotComparisonCoverageContractTests</c> fails if that stops being true.</para>
 /// </summary>
@@ -36,13 +36,32 @@ internal static class PivotSnapshotComparison
     }
 
     /// <summary>
-    /// <see cref="PivotFieldModel.SelectedItems"/> is the field's checkbox filter, and it is rebuilt
-    /// rather than shared whenever a dialog re-applies a selection -- so it is stripped to a shared
-    /// instance and compared by content, leaving record equality to cover the seventeen scalars.
+    /// <see cref="PivotFieldModel.SelectedItems"/> and <see cref="PivotFieldModel.ItemStates"/> are
+    /// rebuilt rather than shared whenever a command changes field state, so both are stripped to
+    /// shared instances and compared by content, leaving record equality to cover the scalar members.
     /// </summary>
     private static bool SameField(PivotFieldModel left, PivotFieldModel right) =>
-        (left with { SelectedItems = NoStrings }) == (right with { SelectedItems = NoStrings })
-        && SameStrings(left.SelectedItems, right.SelectedItems);
+        (left with { SelectedItems = NoStrings, ItemStates = NoItemStates })
+            == (right with { SelectedItems = NoStrings, ItemStates = NoItemStates })
+        && SameStrings(left.SelectedItems, right.SelectedItems)
+        && SameItemStates(left.ItemStates, right.ItemStates);
+
+    private static readonly IReadOnlyList<PivotFieldItemState> NoItemStates = [];
+
+    private static bool SameItemStates(
+        IReadOnlyList<PivotFieldItemState>? left,
+        IReadOnlyList<PivotFieldItemState>? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null) return false;
+        if (left.Count != right.Count) return false;
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (left[i] != right[i])
+                return false;
+        }
+        return true;
+    }
 
     /// <summary>
     /// For element types with no collection member of their own, where record equality IS content

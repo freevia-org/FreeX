@@ -1,5 +1,7 @@
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using FreeX.App.Presentation.PivotUI;
 using FreeX.Core.Model;
 
 namespace FreeX.App.UI;
@@ -110,14 +112,109 @@ public partial class GridView
             if (size <= 0)
                 continue;
 
-            var indent = Math.Clamp(adornment.IndentLevel, 0, 15) * 8.0;
+            var rect = GetPivotRowLabelAdornmentButtonRect(adornment, row, column, size);
+            DrawPivotExpandCollapseButton(dc, rect, adornment.IsExpanded);
+        }
+    }
+
+    private void RenderPivotColumnLabelAdornments(DrawingContext dc)
+    {
+        if (Viewport is null || PivotColumnLabelAdornments is not { Count: > 0 } adornments)
+            return;
+
+        foreach (var adornment in adornments)
+        {
+            if (!adornment.ShowExpandCollapseButton ||
+                FindRowMetric(Viewport.RowMetrics, adornment.Cell.Row) is not { } row ||
+                FindColMetric(Viewport.ColMetrics, adornment.Cell.Col) is not { } column)
+                continue;
+
+            var size = Math.Min(PivotExpandCollapseButtonSize, Math.Max(0, Math.Min(row.Height, column.Width) - 4));
+            if (size <= 0)
+                continue;
+
             var rect = new Rect(
-                ActualRowHeaderWidth + column.LeftOffset + 2 + indent,
+                ActualRowHeaderWidth + column.LeftOffset + 2,
                 EffectiveColHeaderHeight + row.TopOffset + Math.Max(0, (row.Height - size) / 2),
                 size,
                 size);
             DrawPivotExpandCollapseButton(dc, rect, adornment.IsExpanded);
         }
+    }
+
+    private Rect GetPivotRowLabelAdornmentButtonRect(
+        PivotRowLabelAdornment adornment,
+        RowMetric row,
+        ColMetric column,
+        double size)
+    {
+        var indent = Math.Clamp(adornment.IndentLevel, 0, 15) * 8.0;
+        return new Rect(
+            ActualRowHeaderWidth + column.LeftOffset + 2 + indent,
+            EffectiveColHeaderHeight + row.TopOffset + Math.Max(0, (row.Height - size) / 2),
+            size,
+            size);
+    }
+
+    private bool TryHitTestPivotRowLabelExpandCollapseButton(
+        Point pos,
+        out PivotRowLabelAdornment adornment)
+    {
+        adornment = default;
+        if (Viewport is null || PivotRowLabelAdornments is not { Count: > 0 } buttons)
+            return false;
+
+        foreach (var button in buttons)
+        {
+            if (!button.ShowExpandCollapseButton ||
+                FindRowMetric(Viewport.RowMetrics, button.Cell.Row) is not { } row ||
+                FindColMetric(Viewport.ColMetrics, button.Cell.Col) is not { } column)
+            {
+                continue;
+            }
+
+            var size = Math.Min(PivotExpandCollapseButtonSize, Math.Max(0, Math.Min(row.Height, column.Width) - 4));
+            if (size <= 0 || !RectHitTest.ContainsInclusive(GetPivotRowLabelAdornmentButtonRect(button, row, column, size), pos))
+                continue;
+
+            adornment = button;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryHitTestPivotColumnLabelExpandCollapseButton(
+        Point pos,
+        out PivotColumnLabelAdornment adornment)
+    {
+        adornment = default;
+        if (Viewport is null || PivotColumnLabelAdornments is not { Count: > 0 } buttons)
+            return false;
+
+        foreach (var button in buttons)
+        {
+            if (!button.ShowExpandCollapseButton ||
+                FindRowMetric(Viewport.RowMetrics, button.Cell.Row) is not { } row ||
+                FindColMetric(Viewport.ColMetrics, button.Cell.Col) is not { } column)
+                continue;
+
+            var size = Math.Min(PivotExpandCollapseButtonSize, Math.Max(0, Math.Min(row.Height, column.Width) - 4));
+            if (size <= 0)
+                continue;
+
+            var rect = new Rect(
+                ActualRowHeaderWidth + column.LeftOffset + 2,
+                EffectiveColHeaderHeight + row.TopOffset + Math.Max(0, (row.Height - size) / 2),
+                size,
+                size);
+            if (!RectHitTest.ContainsInclusive(rect, pos))
+                continue;
+
+            adornment = button;
+            return true;
+        }
+        return false;
     }
 
     private bool TryHitTestPivotHeaderDropdownButton(Point pos, out CellAddress headerCell)
@@ -143,18 +240,17 @@ public partial class GridView
 
     private double GetPivotRowLabelAdornmentTextPadding(uint row, uint col)
     {
-        if (PivotRowLabelAdornments is not { Count: > 0 } adornments)
-            return 0;
-
-        foreach (var adornment in adornments)
+        if (PivotRowLabelAdornments is { Count: > 0 } adornments)
         {
-            if (adornment.Cell.Row == row &&
-                adornment.Cell.Col == col &&
-                adornment.ReserveTextPadding)
+            foreach (var adornment in adornments)
             {
-                return PivotExpandCollapseButtonReserve;
+                if (adornment.Cell.Row == row && adornment.Cell.Col == col && adornment.ReserveTextPadding)
+                    return PivotExpandCollapseButtonReserve;
             }
         }
+
+        if (PivotColumnLabelAdornments?.Any(adornment => adornment.Cell.Row == row && adornment.Cell.Col == col) == true)
+            return PivotExpandCollapseButtonReserve;
 
         return 0;
     }

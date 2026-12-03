@@ -19,7 +19,11 @@ public sealed class WorkbookApplicationCommandRouteCoverageTests
     {
         var actions = Enum.GetValues<WorksheetContextMenuAction>()
             .Where(action => action >= WorksheetContextMenuAction.Cut &&
-                action <= WorksheetContextMenuAction.ClearContents)
+                action <= WorksheetContextMenuAction.ClearContents &&
+                // Pivot field-wide actions are dispatched by the desktop hosts with the
+                // clicked-cell field target, not through the generic worksheet router.
+                action is not WorksheetContextMenuAction.CollapseEntirePivotField and
+                    not WorksheetContextMenuAction.ExpandEntirePivotField)
             .ToArray();
 
         actions.Should().HaveCount(58);

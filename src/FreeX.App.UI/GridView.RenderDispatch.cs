@@ -78,6 +78,7 @@ public partial class GridView
         RenderCells(dc);
         RenderSplitPaneCells(dc);
         RenderPivotRowLabelAdornments(dc);
+        RenderPivotColumnLabelAdornments(dc);
         RenderAutoFilterButtons(dc);
         RenderPivotHeaderDropdownButtons(dc);
         RenderViewportContinuation(dc);

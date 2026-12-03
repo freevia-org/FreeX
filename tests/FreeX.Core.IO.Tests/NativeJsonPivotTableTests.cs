@@ -126,6 +126,14 @@ public sealed class NativeJsonPivotTableTests
             DragToPage: true,
             DragToData: false,
             ShowDropDowns: false));
+        pivot.RowFields[0] = pivot.RowFields[0] with
+        {
+            ItemStates =
+            [
+                new PivotFieldItemState(0, Expanded: false, HideDetails: true),
+                new PivotFieldItemState(1, Expanded: true, HideDetails: false)
+            ]
+        };
         pivot.ColumnFields.Add(new PivotFieldModel(1, Grouping: PivotFieldGrouping.Month, GroupStart: 1, GroupEnd: 12, GroupInterval: 1));
         pivot.PageFields.Add(new PivotFieldModel(2, SelectedItem: "Retail", MultipleItemSelectionAllowed: false));
         pivot.DataFields.Add(new PivotDataFieldModel(

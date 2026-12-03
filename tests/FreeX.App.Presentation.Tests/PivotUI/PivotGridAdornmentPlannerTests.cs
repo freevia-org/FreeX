@@ -211,6 +211,11 @@ public sealed class PivotGridAdornmentPlannerTests
         var workbook = new Workbook("PivotGridAdornmentMultiLevel");
         var sheet    = workbook.AddSheet("Data");
         SeedSalesData(sheet);
+        var cache = new PivotCacheModel { CacheId = 1 };
+        cache.Fields.Add(new PivotCacheFieldModel("Region", ContainsString: true, SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Quarter", ContainsString: true, SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+        cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+        workbook.PivotCaches.Add(cache);
         var pivot = new PivotTableModel
         {
             Name = "PT1",

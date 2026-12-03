@@ -1489,6 +1489,14 @@ public sealed partial class NativeJsonAdapter
         public bool? DragToPage { get; set; }
         public bool? DragToData { get; set; }
         public bool? ShowDropDowns { get; set; }
+        public List<PivotFieldItemStateDto>? ItemStates { get; set; }
+    }
+
+    private class PivotFieldItemStateDto
+    {
+        public int ItemIndex { get; set; }
+        public bool? Expanded { get; set; }
+        public bool? HideDetails { get; set; }
     }
 
     private class PivotDataFieldDto

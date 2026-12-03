@@ -13,6 +13,7 @@ public sealed record WorksheetViewportAdornments(
     IReadOnlyList<PivotHeaderDropdownTarget> PivotHeaderDropdowns,
     IReadOnlyDictionary<(uint Row, uint Col), PivotHeaderDropdownTarget> PivotHeaderDropdownTargets,
     IReadOnlyList<PivotRowLabelAdornment> PivotRowLabelAdornments,
+    IReadOnlyList<PivotColumnLabelAdornment> PivotColumnLabelAdornments,
     IReadOnlySet<CellAddress>? HyperlinkCells,
     IReadOnlyDictionary<CellAddress, string>? HyperlinkTooltips);
 
@@ -27,6 +28,8 @@ public sealed class WorksheetViewportAdornmentCache
         Array.AsReadOnly(Array.Empty<PivotHeaderDropdownTarget>());
     private static readonly ReadOnlyCollection<PivotRowLabelAdornment> EmptyPivotRows =
         Array.AsReadOnly(Array.Empty<PivotRowLabelAdornment>());
+    private static readonly ReadOnlyCollection<PivotColumnLabelAdornment> EmptyPivotColumns =
+        Array.AsReadOnly(Array.Empty<PivotColumnLabelAdornment>());
     private static readonly WorksheetViewportAdornments Empty = new(
         PinnedNoteAddresses: null,
         AutoFilterRange: null,
@@ -34,6 +37,7 @@ public sealed class WorksheetViewportAdornmentCache
         PivotHeaderDropdowns: EmptyPivotHeaders,
         PivotHeaderDropdownTargets: FrozenDictionary<(uint Row, uint Col), PivotHeaderDropdownTarget>.Empty,
         PivotRowLabelAdornments: EmptyPivotRows,
+        PivotColumnLabelAdornments: EmptyPivotColumns,
         HyperlinkCells: null,
         HyperlinkTooltips: null);
 
@@ -98,6 +102,7 @@ public sealed class WorksheetViewportAdornmentCache
         var pivotHeaderLookup = pivotHeaders.ToFrozenDictionary(
             static target => (target.HeaderCell.Row, target.HeaderCell.Col));
         var pivotRows = Freeze(PivotGridAdornmentPlanner.BuildRowLabelAdornments(workbook, sheet));
+        var pivotColumns = Freeze(PivotGridAdornmentPlanner.BuildColumnLabelAdornments(workbook, sheet));
 
         var hyperlinkCells = new HashSet<CellAddress>(sheet.Hyperlinks.Count);
         var hyperlinkTooltips = new Dictionary<CellAddress, string>(sheet.Hyperlinks.Count);
@@ -122,6 +127,7 @@ public sealed class WorksheetViewportAdornmentCache
             pivotHeaders,
             pivotHeaderLookup,
             pivotRows,
+            pivotColumns,
             hyperlinkCells.ToFrozenSet(),
             hyperlinkTooltips.ToFrozenDictionary());
     }

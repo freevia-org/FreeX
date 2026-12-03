@@ -631,6 +631,7 @@ public partial class MainWindow
         _pivotHeaderDropdownTargets = adornments.PivotHeaderDropdownTargets;
         SheetGrid.PivotHeaderDropdowns = adornments.PivotHeaderDropdowns;
         SheetGrid.PivotRowLabelAdornments = adornments.PivotRowLabelAdornments;
+        SheetGrid.PivotColumnLabelAdornments = adornments.PivotColumnLabelAdornments;
         SheetGrid.FormulaTraceSheetId = _currentSheetId;
         SheetGrid.FormulaTraceArrows = _formulaTraceArrows;
         SheetGrid.HyperlinkCells = adornments.HyperlinkCells;

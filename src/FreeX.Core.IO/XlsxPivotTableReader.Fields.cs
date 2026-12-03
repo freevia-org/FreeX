@@ -233,8 +233,36 @@ internal static partial class XlsxPivotTableReader
                         : null,
                     // R75-io-pivottable-layout-4-3: this field's own compact/outline report form, kept
                     // separate from PivotTableModel.ReportLayout (previously only a table-wide value).
-                    ReadPivotFieldReportLayout(field))))
+                    ReadPivotFieldReportLayout(field),
+                    ReadPivotFieldItemStates(field, workbookNs))))
             .ToDictionary(pair => pair.Key, pair => pair.Value);
+    }
+
+    private static IReadOnlyList<PivotFieldItemState>? ReadPivotFieldItemStates(XElement field, XNamespace workbookNs)
+    {
+        var items = field.Element(workbookNs + "items")?.Elements(workbookNs + "item");
+        if (items is null)
+            return null;
+
+        var result = new List<PivotFieldItemState>();
+        foreach (var item in items)
+        {
+            var index = XlsxXmlAttributeReader.ReadIntAttribute(item, "x");
+            if (index is not >= 0)
+                continue;
+
+            var expanded = ReadOptionalBoolAttribute(item, "d");
+            var hideDetails = ReadOptionalBoolAttribute(item, "sd");
+            if (expanded is null && hideDetails is null)
+                continue;
+
+            result.Add(new PivotFieldItemState(
+                index.Value,
+                expanded,
+                hideDetails));
+        }
+
+        return result.Count == 0 ? null : result;
     }
 
     // Sibling of XlsxPivotTableReader.Converters.cs's ReadPivotReportLayout(XElement root), scoped to a
@@ -404,7 +432,8 @@ internal static partial class XlsxPivotTableReader
             GroupEndDate: null,
             ShowSubtotals: metadata?.ShowSubtotals,
             SubtotalPlacement: metadata?.SubtotalPlacement,
-            ReportLayout: metadata?.ReportLayout);
+            ReportLayout: metadata?.ReportLayout,
+            ItemStates: metadata?.ItemStates);
 
     private static IReadOnlyList<string>? ReadNativePivotFieldSelection(
         IReadOnlyDictionary<int, IReadOnlyList<string>>? nativeFieldSelections,
@@ -446,5 +475,6 @@ internal static partial class XlsxPivotTableReader
         bool? ShowDropDowns,
         bool? ShowSubtotals,
         PivotSubtotalPlacement? SubtotalPlacement,
-        PivotReportLayout? ReportLayout);
+        PivotReportLayout? ReportLayout,
+        IReadOnlyList<PivotFieldItemState>? ItemStates);
 }
