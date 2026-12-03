@@ -51,6 +51,7 @@ public sealed class NoteReferenceMarkPaintingTests
             var regularHash = DocumentEmbeddedFontTests.Hash(regular);
             var boldHash = DocumentEmbeddedFontTests.Hash(bold);
             using var view = BodyTableGlyphPdfSaveTests.Layout(document);
+            view.ShowRuler = false; // Document digit counts exclude optional ruler chrome, not note text.
 
             // Independent, real bundled-font positive control before asserting marker policy.
             // The font must actually draw the requested digit at the explicit authored size.
