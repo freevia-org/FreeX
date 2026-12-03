@@ -23605,10 +23605,29 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
-    // Shared footnote/endnote insert: create the note and place its marker at the caret offset. The
-    // host-paragraph creation fallback and note insertion share one undo group.
+    // Shared footnote/endnote insert: retain an active cell owner; otherwise keep the existing body
+    // host-paragraph fallback and its grouped note insertion.
     private void InsertNote(string text, bool footnote)
     {
+        if (_cellCaret is { } cell)
+        {
+            if (cell.TableBlock < 0 || cell.TableBlock >= _doc.Blocks.Count
+                || _doc.Blocks[cell.TableBlock] is not Table table
+                || TableGridProjection.At(table, cell.Row, cell.Col) is not { } target
+                || cell.ParaIdx < 0 || cell.ParaIdx >= target.Cell.Paragraphs.Count)
+                return;
+
+            // Cell carets use logical grid columns; the model command requires a cell index.
+            var id = footnote ? _doc.NextFootnoteId() : _doc.NextEndnoteId();
+            var command = new InsertTableCellNoteCommand(id, footnote, text, cell.TableBlock,
+                cell.Row, target.CellIndex, cell.ParaIdx, cell.Offset);
+            _bus.Execute(command);
+            var markerLength = id.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
+            PlaceCaretInCell(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx,
+                command.EffectiveInsertionOffset + markerLength);
+            return;
+        }
+
         var hostIndex = ResolveReferenceHostBlock(createIfMissing: false);
         var offset = hostIndex >= 0
             ? Math.Clamp(ReferenceInsertionOffset(hostIndex), 0, BlockLength(hostIndex))
