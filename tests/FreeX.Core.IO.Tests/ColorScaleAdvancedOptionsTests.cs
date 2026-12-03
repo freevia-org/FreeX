@@ -147,7 +147,7 @@ public sealed class ColorScaleAdvancedOptionsTests
         rule.RuleType.Should().Be(CfRuleType.ColorScale);
         rule.MinColor.Should().Be(new RgbColor(19, 120, 221));
         rule.MidColor.Should().Be(new RgbColor(10, 20, 30));
-        rule.MaxColor.Should().Be(new RgbColor(69, 131, 193));
+        rule.MaxColor.Should().Be(new RgbColor(69, 131, 192));
     }
 
     private static XElement[] SavedColorScaleColors(Workbook workbook)
@@ -210,7 +210,7 @@ public sealed class ColorScaleAdvancedOptionsTests
         // assertion got wrong.
         colors[0].Attribute("rgb")!.Value.Should().Be(ToArgb(new RgbColor(200, 100, 50)));
         colors[1].Attribute("rgb")!.Value.Should().Be(ToArgb(new RgbColor(10, 20, 30)));
-        colors[2].Attribute("rgb")!.Value.Should().Be(ToArgb(new RgbColor(69, 131, 193)));
+        colors[2].Attribute("rgb")!.Value.Should().Be(ToArgb(new RgbColor(69, 131, 192)));
 
         colors.Should().AllSatisfy(color =>
             color.Attribute("indexed").Should().BeNull(

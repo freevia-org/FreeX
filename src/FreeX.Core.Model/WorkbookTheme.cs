@@ -26,20 +26,20 @@ public sealed record WorkbookTheme(
         {
             [WorkbookThemeColorSlot.Dark1] = new(0, 0, 0),
             [WorkbookThemeColorSlot.Light1] = new(255, 255, 255),
-            [WorkbookThemeColorSlot.Dark2] = new(68, 84, 106),
-            [WorkbookThemeColorSlot.Light2] = new(231, 230, 230),
+            [WorkbookThemeColorSlot.Dark2] = new(14, 40, 65),
+            [WorkbookThemeColorSlot.Light2] = new(232, 232, 232),
             [WorkbookThemeColorSlot.Accent1] = new(21, 96, 130),
             [WorkbookThemeColorSlot.Accent2] = new(233, 113, 50),
             [WorkbookThemeColorSlot.Accent3] = new(25, 107, 36),
             [WorkbookThemeColorSlot.Accent4] = new(15, 158, 213),
             [WorkbookThemeColorSlot.Accent5] = new(160, 43, 147),
             [WorkbookThemeColorSlot.Accent6] = new(78, 167, 46),
-            [WorkbookThemeColorSlot.Hyperlink] = new(5, 99, 193),
-            [WorkbookThemeColorSlot.FollowedHyperlink] = new(149, 79, 114)
+            [WorkbookThemeColorSlot.Hyperlink] = new(70, 120, 134),
+            [WorkbookThemeColorSlot.FollowedHyperlink] = new(150, 96, 125)
         };
 
     public static WorkbookTheme Office { get; } =
-        new("Office", "Aptos Display", "Aptos", "Office", OfficeColors, AlternateColorSchemes: []);
+        new("Office", "Aptos Display", "Aptos Narrow", "Office", OfficeColors, AlternateColorSchemes: []);
 
     /// <summary>
     /// Returns the theme font name for the given font scheme, or null when the scheme is None.

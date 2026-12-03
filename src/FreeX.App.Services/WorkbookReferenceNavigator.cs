@@ -85,6 +85,13 @@ public static class WorkbookReferenceNavigator
         Func<string, SheetId, GridRange?>? resolveScopedName,
         out GridRange range)
     {
+        // Excel's Name Box / Go To rejects a half-typed range such as "B2:" or ":B2" outright.
+        if (text.Trim() is { Length: > 1 } edge && (edge[0] == ':' || edge[^1] == ':'))
+        {
+            range = default;
+            return false;
+        }
+
         if (TryParseAddress(text, defaultSheetId, out var address))
         {
             range = new GridRange(address, address);

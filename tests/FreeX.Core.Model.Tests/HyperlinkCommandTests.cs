@@ -246,6 +246,7 @@ public sealed class HyperlinkCommandTests
         var sheet = wb.AddSheet("Sheet1");
         var ctx = new TestCommandContext(wb);
         var addr = new CellAddress(sheet.Id, 1, 1);
+        new ApplyStyleCommand(sheet.Id, new GridRange(addr, addr), new StyleDiff(Locked: false)).Apply(ctx);
         sheet.IsProtected = true;
         sheet.ProtectionPermissions.Add(SheetProtectionPermission.InsertHyperlinks);
 

@@ -50,6 +50,24 @@ internal static class FindReplaceSearchPlanner
             : null;
     }
 
+    /// <summary>
+    /// Excel's "Look in: Formulas" matches a date/time-formatted number against its formula-bar text, which is
+    /// the date in the locale short form ("3/15/2023", with a time part when present) rather than the stored
+    /// serial number. Measured through COM (Range.Find, xlFormulas).
+    /// </summary>
+    internal static string? DateEntryText(Cell cell, Workbook workbook)
+    {
+        if (cell.HasFormula || cell.Value is not NumberValue number)
+            return null;
+        var format = workbook.GetStyle(cell.StyleId).NumberFormat;
+        if (string.IsNullOrEmpty(format) || !FreeX.Core.Formula.NumberFormatter.IsDateTimeNumberFormat(format))
+            return null;
+        var value = number.Value;
+        var hasTime = Math.Abs(value - Math.Floor(value)) > 1e-9;
+        var pattern = value < 1 ? "h:mm:ss AM/PM" : hasTime ? "m/d/yyyy h:mm:ss AM/PM" : "m/d/yyyy";
+        return FreeX.Core.Formula.NumberFormatter.Format(number, pattern);
+    }
+
     public static IEnumerable<SearchText> EnumerateSearchTexts(Sheet sheet, FindLookIn lookIn,
         Workbook? workbook = null,
         bool skipNumberValues = false)
@@ -103,6 +121,10 @@ internal static class FindReplaceSearchPlanner
             else if (lookIn == FindLookIn.Formulas && workbook is not null && PercentEntryText(cell, workbook) is { } percentText)
             {
                 text = percentText;
+            }
+            else if (lookIn == FindLookIn.Formulas && workbook is not null && DateEntryText(cell, workbook) is { } dateText)
+            {
+                text = dateText;
             }
             else if (lookIn == FindLookIn.Values && workbook is not null)
             {

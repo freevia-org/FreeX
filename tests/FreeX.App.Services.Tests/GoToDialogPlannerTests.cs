@@ -195,4 +195,15 @@ public sealed class GoToDialogPlannerTests
 
         range.Should().Be(scopedRange);
     }
+
+    [Theory]
+    [InlineData("B2:")]
+    [InlineData(":B2")]
+    [InlineData(" B2: ")]
+    public void TryParseReferenceRange_RejectsHalfTypedRangeLikeExcel(string text)
+    {
+        var sheetId = new Workbook("t").AddSheet("Sheet1").Id;
+
+        GoToDialogPlanner.TryParseReferenceRange(text, sheetId, null, out _).Should().BeFalse();
+    }
 }

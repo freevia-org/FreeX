@@ -190,66 +190,75 @@ public static class CellStyleDiffPlanner
                 FontColor: new CellColor(156, 0, 6)),
             CellStylePreset.Neutral => new StyleDiff(
                 FillColor: new CellColor(255, 235, 156),
-                FontColor: new CellColor(156, 101, 0)),
+                FontColor: new CellColor(156, 87, 0)),
+            // Every value below is the one real Excel reports for the built-in style (Range.Style via
+            // COM, current Office theme): fills, fonts and border colours as literal RGB, headings in the
+            // theme's Dark 2 text colour, and no border at all on the "N% - Accent n" family.
             CellStylePreset.Input => BoxedStyle(
-                fillColor: new CellColor(255, 255, 204),
-                fontColor: CellColor.Black,
+                fillColor: new CellColor(255, 204, 153),
+                fontColor: new CellColor(63, 63, 118),
                 bold: false,
-                numberFormat: "#,##0.00"),
+                numberFormat: "General",
+                border: new CellBorder(BorderStyle.Thin, new CellColor(127, 127, 127))),
             CellStylePreset.Output => BoxedStyle(
                 fillColor: new CellColor(242, 242, 242),
-                fontColor: CellColor.Black,
+                fontColor: new CellColor(63, 63, 63),
                 bold: true,
-                numberFormat: "#,##0.00"),
+                numberFormat: "General",
+                border: new CellBorder(BorderStyle.Thin, new CellColor(63, 63, 63))),
             CellStylePreset.Calculation => BoxedStyle(
-                fillColor: new CellColor(242, 220, 219),
-                fontColor: CellColor.Black,
+                fillColor: new CellColor(242, 242, 242),
+                fontColor: new CellColor(250, 125, 0),
                 bold: true,
-                numberFormat: "#,##0.00"),
-            CellStylePreset.CheckCell => new StyleDiff(
-                FillColor: new CellColor(252, 228, 214),
-                FontColor: new CellColor(156, 87, 0),
-                Bold: true,
-                NumberFormat: "General",
-                BorderBottom: ThinGrayBorder()),
+                numberFormat: "General",
+                border: new CellBorder(BorderStyle.Thin, new CellColor(127, 127, 127))),
+            CellStylePreset.CheckCell => BoxedStyle(
+                fillColor: new CellColor(165, 165, 165),
+                fontColor: CellColor.White,
+                bold: true,
+                numberFormat: "General",
+                border: new CellBorder(BorderStyle.Double, new CellColor(63, 63, 63))),
             CellStylePreset.LinkedCell => new StyleDiff(
-                FillColor: new CellColor(221, 235, 247),
-                FontColor: new CellColor(5, 99, 193),
-                Underline: true,
+                FontColor: new CellColor(250, 125, 0),
+                ClearFill: true,
+                Underline: false,
                 DoubleUnderline: false,
                 Strikethrough: false,
                 Bold: false,
                 NumberFormat: "General",
-                BorderBottom: ThinGrayBorder()),
+                BorderBottom: new CellBorder(BorderStyle.Double, new CellColor(255, 128, 1))),
             CellStylePreset.ExplanatoryText => new StyleDiff(
-                FillColor: new CellColor(242, 242, 242),
-                FontColor: new CellColor(89, 89, 89),
+                ClearFill: true,
+                FontColor: new CellColor(127, 127, 127),
                 Italic: true,
                 Bold: false,
                 NumberFormat: "General"),
             CellStylePreset.Heading1 => new StyleDiff(
                 Bold: true,
                 FontSize: 15,
-                FontColor: CellColor.Black,
+                FontThemeColor: new WorkbookThemeColorReference(WorkbookThemeColorSlot.Dark2),
                 ClearFill: true,
-                BorderBottom: new CellBorder(BorderStyle.Medium, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
+                BorderBottom: new CellBorder(BorderStyle.Thick, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
             CellStylePreset.Heading2 => new StyleDiff(
                 Bold: true,
-                FontSize: 14,
-                FontColor: CellColor.Black,
+                FontSize: 13,
+                FontThemeColor: new WorkbookThemeColorReference(WorkbookThemeColorSlot.Dark2),
                 ClearFill: true,
-                BorderBottom: new CellBorder(BorderStyle.Thin, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
-            CellStylePreset.Note => new StyleDiff(
-                FillColor: new CellColor(255, 255, 204),
-                BorderBottom: new CellBorder(BorderStyle.Thin, CellColor.Black)),
+                BorderBottom: new CellBorder(BorderStyle.Thick, theme.ResolveColor(WorkbookThemeColorSlot.Accent1, 0.5))),
+            CellStylePreset.Note => BoxedStyle(
+                fillColor: new CellColor(255, 255, 204),
+                fontColor: CellColor.Black,
+                bold: false,
+                numberFormat: "General",
+                border: new CellBorder(BorderStyle.Thin, new CellColor(178, 178, 178))),
             CellStylePreset.WarningText => new StyleDiff(
-                FillColor: new CellColor(255, 192, 0),
-                FontColor: CellColor.Black,
-                Bold: true),
+                ClearFill: true,
+                FontColor: new CellColor(255, 0, 0),
+                Bold: false),
             CellStylePreset.Total => new StyleDiff(
                 Bold: true,
-                BorderTop: new CellBorder(BorderStyle.Thin, CellColor.Black),
-                BorderBottom: new CellBorder(BorderStyle.Double, CellColor.Black)),
+                BorderTop: new CellBorder(BorderStyle.Thin, theme.GetColor(WorkbookThemeColorSlot.Accent1)),
+                BorderBottom: new CellBorder(BorderStyle.Double, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
             CellStylePreset.Accent1_20 => AccentDepth(theme, WorkbookThemeColorSlot.Accent1, 0.8),
             CellStylePreset.Accent2_20 => AccentDepth(theme, WorkbookThemeColorSlot.Accent2, 0.8),
             CellStylePreset.Accent3_20 => AccentDepth(theme, WorkbookThemeColorSlot.Accent3, 0.8),
@@ -270,18 +279,18 @@ public static class CellStyleDiffPlanner
             CellStylePreset.Accent6_60 => AccentDepth(theme, WorkbookThemeColorSlot.Accent6, 0.4),
             CellStylePreset.Heading3 => new StyleDiff(
                 Bold: true,
-                FontSize: 12,
-                FontColor: CellColor.Black,
+                FontSize: 11,
+                FontThemeColor: new WorkbookThemeColorReference(WorkbookThemeColorSlot.Dark2),
                 ClearFill: true,
-                BorderBottom: new CellBorder(BorderStyle.Thin, theme.GetColor(WorkbookThemeColorSlot.Accent1))),
+                BorderBottom: new CellBorder(BorderStyle.Medium, theme.ResolveColor(WorkbookThemeColorSlot.Accent1, 0.4))),
             CellStylePreset.Heading4 => new StyleDiff(
                 Bold: true,
-                FontColor: CellColor.Black,
+                FontThemeColor: new WorkbookThemeColorReference(WorkbookThemeColorSlot.Dark2),
                 ClearFill: true),
             CellStylePreset.Title => new StyleDiff(
-                Bold: true,
+                Bold: false,
                 FontSize: 18,
-                FontColor: CellColor.Black,
+                FontThemeColor: new WorkbookThemeColorReference(WorkbookThemeColorSlot.Dark2),
                 ClearFill: true),
             // Number-format-only presets: Excel's Currency/Comma family style entries touch only the
             // Number category (alignment, font, border, fill and protection are all left untouched),
@@ -309,9 +318,8 @@ public static class CellStyleDiffPlanner
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null)
         };
 
-    private static StyleDiff BoxedStyle(CellColor fillColor, CellColor fontColor, bool bold, string numberFormat)
+    private static StyleDiff BoxedStyle(CellColor fillColor, CellColor fontColor, bool bold, string numberFormat, CellBorder border)
     {
-        var border = ThinGrayBorder();
         return new StyleDiff(
             FillColor: fillColor,
             FontColor: fontColor,
@@ -326,9 +334,5 @@ public static class CellStyleDiffPlanner
     private static StyleDiff AccentDepth(WorkbookTheme theme, WorkbookThemeColorSlot slot, double tint) =>
         new(
             FillThemeColor: new WorkbookThemeColorReference(slot, tint),
-            FontColor: CellColor.Black,
-            BorderBottom: new CellBorder(BorderStyle.Thin, theme.GetColor(slot)));
-
-    private static CellBorder ThinGrayBorder() =>
-        new(BorderStyle.Thin, new CellColor(128, 128, 128));
+            FontColor: CellColor.Black);
 }

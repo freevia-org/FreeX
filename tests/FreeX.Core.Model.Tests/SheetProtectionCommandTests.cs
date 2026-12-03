@@ -435,6 +435,8 @@ public class SheetProtectionCommandTests
         var (_, sheet, ctx) = Setup();
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("delete"));
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("keep"));
+        // Excel also needs every cell of the deleted rows unlocked.
+        new ApplyStyleCommand(sheet.Id, new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 3)), new StyleDiff(Locked: false)).Apply(ctx);
         sheet.IsProtected = true;
         sheet.ProtectionPermissions.Add(SheetProtectionPermission.DeleteRows);
 
@@ -451,6 +453,7 @@ public class SheetProtectionCommandTests
         var (_, sheet, ctx) = Setup();
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("delete"));
         sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("keep"));
+        new ApplyStyleCommand(sheet.Id, new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 3)), new StyleDiff(Locked: false)).Apply(ctx);
         sheet.IsProtected = true;
         sheet.ProtectionPermissions.Add(SheetProtectionPermission.DeleteColumns);
 

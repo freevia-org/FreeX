@@ -36,18 +36,7 @@ public sealed class MoveSheetsCommand : IWorkbookCommand, IWholeWorkbookRecalcCo
         if (selectedIds.Count == 0)
             return new CommandOutcome(false, "Source sheet was not found.");
 
-        // R139-workbook-protection: an individually-protected sheet must refuse Move even as part
-        // of a grouped multi-sheet move -- mirrors MoveSheetCommand's single-sheet guard, but this
-        // command reorders sheets directly rather than delegating to MoveSheetCommand per sheet.
-        foreach (var id in selectedIds)
-        {
-            if (ctx.Workbook.GetSheet(id) is { } candidate &&
-                CommandGuards.RejectIfProtected(candidate) is { } sheetProtectedOutcome)
-            {
-                return sheetProtectedOutcome;
-            }
-        }
-
+        // Measured against Excel: Protect Sheet alone does not stop moving tabs.
         _previousOrder = currentOrder;
         var remaining = currentOrder.Where(id => !selectedSet.Contains(id)).ToList();
         var selectedBeforeTarget = currentOrder

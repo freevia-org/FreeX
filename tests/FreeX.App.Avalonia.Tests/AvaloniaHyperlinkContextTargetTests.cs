@@ -204,6 +204,14 @@ public sealed class AvaloniaHyperlinkContextTargetTests
         session.CanUndo.Should().BeFalse();
     });
 
+    private static void Unlock(Workbook workbook, Sheet sheet, CellAddress address)
+    {
+        var cell = sheet.GetCell(address)!;
+        var style = workbook.GetStyle(cell.StyleId).Clone();
+        style.Locked = false;
+        cell.StyleId = workbook.RegisterStyle(style);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -216,6 +224,8 @@ public sealed class AvaloniaHyperlinkContextTargetTests
         await ClickMenu(window, "Hyperlink", clicked);
         var dialog = Dialog(window);
         Find<TextBox>(dialog, "HyperlinkTargetTextBox").Text = "https://example.test/protected";
+        // Excel only lets "Insert hyperlinks" write into an UNLOCKED cell.
+        Unlock(window.Session.Workbook, sheet, clicked);
         sheet.IsProtected = true;
         if (allowed) sheet.ProtectionPermissions.Add(SheetProtectionPermission.InsertHyperlinks);
         else sheet.ProtectionPermissions.Remove(SheetProtectionPermission.InsertHyperlinks);
@@ -356,6 +366,7 @@ public sealed class AvaloniaHyperlinkContextTargetTests
         Find<TextBox>(dialog, "HyperlinkTargetTextBox").Text = "https://example.test/accepted";
         await Finish(dialog, true);
         window.Session.SelectCell(next);
+        Unlock(window.Session.Workbook, sheet, next);
         sheet.IsProtected = true;
         if (allowed) sheet.ProtectionPermissions.Add(SheetProtectionPermission.InsertHyperlinks);
         else sheet.ProtectionPermissions.Remove(SheetProtectionPermission.InsertHyperlinks);

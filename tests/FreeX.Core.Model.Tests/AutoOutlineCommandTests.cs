@@ -25,6 +25,22 @@ public class AutoOutlineCommandTests
         string.Join(",", Enumerable.Range(1, (int)n).Select(c => (s.ColOutlineLevels.TryGetValue((uint)c, out var l) ? l : 0) + 1));
 
     [Fact]
+    public void ReplacingCollapsedOutline_KeepsDetailRowsHidden()
+    {
+        var (s, ctx) = Setup();
+        for (uint r = 1; r <= 3; r++) N(s, r, 1, r);
+        F(s, 4, 1, "SUM(A1:A3)");
+        new AutoOutlineCommand(s.Id).Apply(ctx).Success.Should().BeTrue();
+        foreach (var r in new uint[] { 1, 2, 3 }) s.GroupHiddenRows.Add(r);
+        s.CollapsedAnchorRows.Add(4);
+
+        new AutoOutlineCommand(s.Id).Apply(ctx).Success.Should().BeTrue();
+
+        s.GroupHiddenRows.Should().BeEquivalentTo(new uint[] { 1, 2, 3 });
+        s.CollapsedAnchorRows.Should().BeEquivalentTo(new uint[] { 4 });
+    }
+
+    [Fact]
     public void Subtotals_AndGrandTotalOfSubtotals_NestThreeLevels()
     {
         var (s, ctx) = Setup();

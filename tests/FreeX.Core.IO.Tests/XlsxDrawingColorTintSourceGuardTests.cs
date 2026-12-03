@@ -104,13 +104,14 @@ public sealed class XlsxDrawingColorTintSourceGuardTests
             .Should()
             .Contain("WorkbookThemeTint.Apply(color, tint)");
 
-        // Positive theme tint must resolve through HSL luminance modulation (lumMod/lumOff),
-        // mirroring the DrawingML lumMod/lumOff XlsxDrawingColorTint writes — never the DrawingML
-        // <a:tint> linear-RGB-toward-white blend (DrawingMlColorTransform.ApplyTint), which
-        // desaturates and does not match Excel's styles.xml tint attribute (ECMA-376 §18.8.19).
+        // Positive theme tint must resolve through HSL luminance modulation (Excel's integer 0..240 HLS
+        // scale, measured through COM) -- never the DrawingML <a:tint> linear-RGB-toward-white blend
+        // (DrawingMlColorTransform.ApplyTint), which desaturates and does not match Excel's styles.xml
+        // tint attribute (ECMA-376 §18.8.19).
         TestWorkspaceFiles.ReadCoreModelRepoSource("WorkbookThemeTint.cs")
             .Should()
-            .Contain("DrawingMlColorTransform.ApplyLuminance")
+            .Contain("RgbToHls")
+            .And.Contain("HlsToRgb")
             .And.NotContain("DrawingMlColorTransform.ApplyTint");
     }
 

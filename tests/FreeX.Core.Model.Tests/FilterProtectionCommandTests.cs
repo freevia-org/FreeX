@@ -112,7 +112,7 @@ public sealed class FilterProtectionCommandTests
     }
 
     [Fact]
-    public void ToggleWorksheetAutoFilterCommand_UsesUseAutoFilterProtectionPermission()
+    public void ToggleWorksheetAutoFilterCommand_IsRefusedOnProtectedSheetEvenWithUseAutoFilterPermission()
     {
         var (_, sheet, ctx, range) = SetupFilterRange();
         sheet.IsProtected = true;
@@ -122,10 +122,11 @@ public sealed class FilterProtectionCommandTests
 
         sheet.ProtectionPermissions.Add(SheetProtectionPermission.UseAutoFilter);
 
+        // Measured against Excel: AutoFilter cannot be turned on or off on a protected sheet.
         var outcome = new ToggleWorksheetAutoFilterCommand(sheet.Id, range).Apply(ctx);
 
-        outcome.Success.Should().BeTrue();
-        sheet.AutoFilter.Should().NotBeNull();
+        outcome.Success.Should().BeFalse();
+        sheet.AutoFilter.Should().BeNull();
     }
 
     [Fact]

@@ -98,17 +98,9 @@ public sealed class ClearWorksheetOutlineCommand : IWorkbookCommand
                              sheet.GroupHiddenCols.Count != 0 ||
                              sheet.CollapsedAnchorCols.Count != 0;
 
-        if (touchesRows &&
-            !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.FormatRows))
-        {
+        // Excel's Clear Outline is disabled on a protected sheet whatever the allow-list says.
+        if (touchesRows || touchesColumns)
             return new CommandOutcome(false, "The sheet is protected.");
-        }
-
-        if (touchesColumns &&
-            !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.FormatColumns))
-        {
-            return new CommandOutcome(false, "The sheet is protected.");
-        }
 
         return null;
     }

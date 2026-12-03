@@ -254,10 +254,10 @@ public sealed partial class PivotTableRefreshServiceTests
 
         Text(sheet, "E5").Should().Be("East Total");
         sheet.GetCell(Addr(sheet, "F5"))!.Value.Should().Be(BlankValue.Instance);
-        AssertPivotTotalStyle(workbook, sheet, "E5", new CellColor(193, 229, 245));
-        AssertPivotTotalStyle(workbook, sheet, "F5", new CellColor(193, 229, 245));
-        AssertPivotTotalStyle(workbook, sheet, "G5", new CellColor(193, 229, 245));
-        AssertPivotTotalStyle(workbook, sheet, "H5", new CellColor(193, 229, 245));
+        AssertPivotTotalStyle(workbook, sheet, "E5", new CellColor(192, 230, 245));
+        AssertPivotTotalStyle(workbook, sheet, "F5", new CellColor(192, 230, 245));
+        AssertPivotTotalStyle(workbook, sheet, "G5", new CellColor(192, 230, 245));
+        AssertPivotTotalStyle(workbook, sheet, "H5", new CellColor(192, 230, 245));
     }
 
     [Fact]
@@ -534,20 +534,20 @@ public sealed partial class PivotTableRefreshServiceTests
 
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
-        workbook.GetStyle(sheet.GetCell(Addr(sheet, "E2"))!.StyleId).FillColor.Should().Be(new CellColor(19, 80, 27));
-        workbook.GetStyle(sheet.GetCell(Addr(sheet, "G5"))!.StyleId).FillColor.Should().Be(new CellColor(194, 241, 200));
-        workbook.GetStyle(sheet.GetCell(Addr(sheet, "G9"))!.StyleId).FillColor.Should().Be(new CellColor(194, 241, 200));
-        workbook.GetStyle(sheet.GetCell(Addr(sheet, "F3"))!.StyleId).FillColor.Should().Be(new CellColor(224, 248, 228));
+        workbook.GetStyle(sheet.GetCell(Addr(sheet, "E2"))!.StyleId).FillColor.Should().Be(new CellColor(18, 80, 26));
+        workbook.GetStyle(sheet.GetCell(Addr(sheet, "G5"))!.StyleId).FillColor.Should().Be(new CellColor(193, 240, 200));
+        workbook.GetStyle(sheet.GetCell(Addr(sheet, "G9"))!.StyleId).FillColor.Should().Be(new CellColor(193, 240, 200));
+        workbook.GetStyle(sheet.GetCell(Addr(sheet, "F3"))!.StyleId).FillColor.Should().Be(new CellColor(224, 248, 227));
     }
 
     [Theory]
     [InlineData("PivotStyleMedium2", 21, 96, 130, 224, 242, 250)]
-    [InlineData("PivotStyleLight16", 202, 238, 251, 242, 251, 254)]
-    [InlineData("PivotStyleMedium10", 233, 113, 50, 253, 241, 235)]
+    [InlineData("PivotStyleLight16", 202, 237, 251, 241, 251, 254)]
+    [InlineData("PivotStyleMedium10", 233, 113, 50, 253, 240, 234)]
     [InlineData("PivotStyleMedium17", 112, 48, 160, 243, 235, 250)]
     [InlineData("PivotStyleDark7", 31, 78, 121, 232, 240, 248)]
-    [InlineData("PivotStyleLight9", 193, 229, 245, 240, 248, 253)]
-    [InlineData("PivotStyleLight14", 217, 242, 208, 246, 252, 243)]
+    [InlineData("PivotStyleLight9", 192, 230, 245, 239, 248, 252)]
+    [InlineData("PivotStyleLight14", 218, 242, 208, 245, 252, 243)]
     public void Refresh_MapsAdditionalBuiltInPivotStyleFamilies(string styleName, byte headerR, byte headerG, byte headerB, byte stripeR, byte stripeG, byte stripeB)
     {
         var workbook = new Workbook("PivotStyleFamilyExpansionTest");
@@ -603,7 +603,7 @@ public sealed partial class PivotTableRefreshServiceTests
         workbook.GetStyle(sheet.GetCell(Addr(sheet, "E3"))!.StyleId)
             .FillColor.Should().Be(new CellColor(220, 240, 252));
         workbook.GetStyle(sheet.GetCell(Addr(sheet, "F5"))!.StyleId)
-            .FillColor.Should().Be(new CellColor(150, 211, 246));
+            .FillColor.Should().Be(new CellColor(149, 210, 247));
     }
 
     [Fact]
@@ -1025,7 +1025,7 @@ public sealed partial class PivotTableRefreshServiceTests
         PivotTableRefreshService.ApplyLoadedPivotStyles(workbook);
 
         workbook.GetStyle(sheet.GetCell(Addr(sheet, "A4"))!.StyleId)
-            .FillColor.Should().Be(new CellColor(193, 229, 245));
+            .FillColor.Should().Be(new CellColor(192, 230, 245));
         // A5 is a label column (col < firstDataColumn); Medium9 has BodyFill=null so the
         // col-gate prevents stripe from bleeding onto label cells — label stays un-filled.
         workbook.GetStyle(sheet.GetCell(Addr(sheet, "A5"))!.StyleId)

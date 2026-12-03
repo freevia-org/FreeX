@@ -5,11 +5,9 @@ using FluentAssertions;
 namespace FreeX.Core.Model.Tests;
 
 /// <summary>
-/// R139-workbook-protection (freex-workbook-protection lens, finding F1): the command layer
-/// previously only checked <see cref="Workbook.IsStructureProtected"/> before renaming, deleting,
-/// moving, hiding, or duplicating a sheet's own tab -- an individually-protected sheet (Review >
-/// Protect Sheet, no workbook structure protection) could still be silently renamed/deleted/moved/
-/// hidden/duplicated. These tests exercise the same command-layer entry points a real user reaches
+/// Measured against real Excel (COM): Protect Sheet alone does NOT stop renaming, deleting, moving,
+/// hiding or copying the sheet's tab; only workbook structure protection does. An earlier round
+/// (R139) pinned the opposite; these tests now pin the Excel behaviour. They exercise the same command-layer entry points a real user reaches
 /// (RenameSheetCommand/RemoveSheetCommand/MoveSheetCommand/MoveSheetsCommand/SetSheetHiddenCommand/
 /// DuplicateSheetCommand.Apply -- the same commands WorkbookSession's RenameActiveSheet/
 /// DeleteSelectedSheets/MoveActiveSheetTo/HideActiveSheet/DuplicateSelectedSheets funnel into from
@@ -37,17 +35,15 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
     // ---------------------------------------------------------------------------
 
     [Fact]
-    public void RenameSheetCommand_RejectsIndividuallyProtectedSheet()
+    public void RenameSheetCommand_AllowsIndividuallyProtectedSheet()
     {
         var (wb, protectedSheet, _) = MakeWorkbookWithOneProtectedSheet();
-        var originalName = protectedSheet.Name;
         var command = new RenameSheetCommand(protectedSheet.Id, "Renamed");
 
         var outcome = command.Apply(new TestCommandContext(wb));
 
-        outcome.Success.Should().BeFalse(because: "an individually-protected sheet must refuse Rename of its own tab");
-        outcome.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        protectedSheet.Name.Should().Be(originalName, because: "a rejected rename must not mutate the sheet");
+        outcome.Success.Should().BeTrue(because: "Excel allows, an individually-protected sheet can Rename of its own tab");
+        protectedSheet.Name.Should().Be("Renamed");
     }
 
     [Fact]
@@ -67,16 +63,15 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
     // ---------------------------------------------------------------------------
 
     [Fact]
-    public void RemoveSheetCommand_RejectsIndividuallyProtectedSheet()
+    public void RemoveSheetCommand_AllowsIndividuallyProtectedSheet()
     {
         var (wb, protectedSheet, _) = MakeWorkbookWithOneProtectedSheet();
         var command = new RemoveSheetCommand(protectedSheet.Id);
 
         var outcome = command.Apply(new TestCommandContext(wb));
 
-        outcome.Success.Should().BeFalse(because: "an individually-protected sheet must refuse Delete of its own tab");
-        outcome.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        wb.Sheets.Should().Contain(s => s.Id == protectedSheet.Id, because: "a rejected delete must not remove the sheet");
+        outcome.Success.Should().BeTrue(because: "Excel allows, an individually-protected sheet can Delete of its own tab");
+        wb.Sheets.Should().NotContain(s => s.Id == protectedSheet.Id);
     }
 
     [Fact]
@@ -96,7 +91,7 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
     // ---------------------------------------------------------------------------
 
     [Fact]
-    public void MoveSheetCommand_RejectsIndividuallyProtectedSheet()
+    public void MoveSheetCommand_AllowsIndividuallyProtectedSheet()
     {
         var (wb, protectedSheet, _) = MakeWorkbookWithOneProtectedSheet();
         protectedSheet.Should().BeSameAs(wb.Sheets[0]);
@@ -104,9 +99,8 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
 
         var outcome = command.Apply(new TestCommandContext(wb));
 
-        outcome.Success.Should().BeFalse(because: "an individually-protected sheet must refuse Move of its own tab");
-        outcome.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        wb.Sheets[0].Id.Should().Be(protectedSheet.Id, because: "a rejected move must not reorder the sheets");
+        outcome.Success.Should().BeTrue(because: "Excel allows, an individually-protected sheet can Move of its own tab");
+        wb.Sheets[1].Id.Should().Be(protectedSheet.Id);
     }
 
     [Fact]
@@ -141,15 +135,14 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
     // ---------------------------------------------------------------------------
 
     [Fact]
-    public void MoveSheetsCommand_RejectsWhenAnySelectedSheetIsProtected()
+    public void MoveSheetsCommand_AllowsProtectedSheets()
     {
         var (wb, protectedSheet, otherSheet) = MakeWorkbookWithOneProtectedSheet();
         var command = new MoveSheetsCommand([protectedSheet.Id, otherSheet.Id], insertBeforeIndex: 0);
 
         var outcome = command.Apply(new TestCommandContext(wb));
 
-        outcome.Success.Should().BeFalse(because: "a grouped move that includes an individually-protected sheet must be refused entirely");
-        outcome.ErrorMessage.Should().NotBeNullOrWhiteSpace();
+        outcome.Success.Should().BeTrue(because: "Excel allows moving a protected sheet's tab");
     }
 
     [Fact]
@@ -169,16 +162,15 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
     // ---------------------------------------------------------------------------
 
     [Fact]
-    public void SetSheetHiddenCommand_Hide_RejectsIndividuallyProtectedSheet()
+    public void SetSheetHiddenCommand_Hide_AllowsIndividuallyProtectedSheet()
     {
         var (wb, protectedSheet, _) = MakeWorkbookWithOneProtectedSheet();
         var command = new SetSheetHiddenCommand(protectedSheet.Id, hidden: true);
 
         var outcome = command.Apply(new TestCommandContext(wb));
 
-        outcome.Success.Should().BeFalse(because: "an individually-protected sheet must refuse Hide of its own tab");
-        outcome.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        protectedSheet.IsHidden.Should().BeFalse(because: "a rejected hide must not mutate the sheet");
+        outcome.Success.Should().BeTrue(because: "Excel allows, an individually-protected sheet can Hide of its own tab");
+        protectedSheet.IsHidden.Should().BeTrue();
     }
 
     [Fact]
@@ -217,7 +209,7 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
     // ---------------------------------------------------------------------------
 
     [Fact]
-    public void DuplicateSheetCommand_RejectsIndividuallyProtectedSheet()
+    public void DuplicateSheetCommand_AllowsIndividuallyProtectedSheet()
     {
         var (wb, protectedSheet, _) = MakeWorkbookWithOneProtectedSheet();
         var sheetCountBefore = wb.Sheets.Count;
@@ -225,9 +217,8 @@ public class R139_SheetOwnProtectionBlocksTabOperationsTests
 
         var outcome = command.Apply(new TestCommandContext(wb));
 
-        outcome.Success.Should().BeFalse(because: "an individually-protected sheet must refuse Duplicate of its own tab");
-        outcome.ErrorMessage.Should().NotBeNullOrWhiteSpace();
-        wb.Sheets.Count.Should().Be(sheetCountBefore, because: "a rejected duplicate must not add a copy");
+        outcome.Success.Should().BeTrue(because: "Excel allows, an individually-protected sheet can Duplicate of its own tab");
+        wb.Sheets.Count.Should().Be(sheetCountBefore + 1);
     }
 
     [Fact]

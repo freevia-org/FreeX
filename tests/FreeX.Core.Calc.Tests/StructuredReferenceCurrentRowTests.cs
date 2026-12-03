@@ -189,4 +189,33 @@ public sealed class StructuredReferenceCurrentRowTests
         sheet.GetValue(c2).Should().Be(new NumberValue(11));
         sheet.GetValue(c3).Should().Be(new NumberValue(22));
     }
+
+    [Fact]
+    public void Recalculate_LongFormThisRowSingleColumn_InArithmetic_IsPerRowScalarNotSpill()
+    {
+        var workbook = new Workbook("ThisRowArithmetic");
+        var sheet = workbook.AddSheet("Data");
+        var engine = new RecalcEngine(new DependencyGraph(), new FormulaEvaluator());
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Amount"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Double"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(10));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(20));
+        var table = new StructuredTableModel
+        {
+            Id = 1, Name = "Sales", DisplayName = "Sales",
+            Range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2)),
+        };
+        table.Columns.Add(new StructuredTableColumnModel(1, "Amount"));
+        table.Columns.Add(new StructuredTableColumnModel(2, "Double"));
+        sheet.StructuredTables.Add(table);
+        var b2 = new CellAddress(sheet.Id, 2, 2);
+        var b3 = new CellAddress(sheet.Id, 3, 2);
+        sheet.SetFormula(b2, "Sales[[#This Row],[Amount]]*2");
+        sheet.SetFormula(b3, "Sales[[#This Row],[Amount]]*2");
+
+        engine.RecalculateAllFormulas(workbook);
+
+        sheet.GetValue(b2).Should().Be(new NumberValue(20));
+        sheet.GetValue(b3).Should().Be(new NumberValue(40));
+    }
 }

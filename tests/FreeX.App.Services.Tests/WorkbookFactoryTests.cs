@@ -108,7 +108,7 @@ public sealed class WorkbookFactoryTests
         font.Element(ns + "name")!.Attribute("val")!.Value.Should().Be("Aptos Narrow");
         font.Element(ns + "sz")!.Attribute("val")!.Value.Should().Be("11");
         font.Element(ns + "scheme").Should().BeNull();
-        workbook.Theme.MinorFontName.Should().Be("Aptos");
+        workbook.Theme.MinorFontName.Should().Be("Aptos Narrow");
     }
 
     [Fact]

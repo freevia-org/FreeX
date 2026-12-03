@@ -105,7 +105,7 @@ public sealed class Backlog_convert_to_range_Tests
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
 
         var rewritten = sheet.GetCell(innerFormulaAddress)!.FormulaText;
-        rewritten.Should().Be("$B$2*2");
+        rewritten.Should().Be("Sheet1!$B2*2");
 
         var recalc = new RecalcEngine(new DependencyGraph(), new FormulaEvaluator());
         recalc.RecalculateAllFormulas(wb);
@@ -131,7 +131,7 @@ public sealed class Backlog_convert_to_range_Tests
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
 
         var rewritten = sheet1.GetCell(thisRowAddress)!.FormulaText;
-        rewritten.Should().Be("$B$3*2");
+        rewritten.Should().Be("Sheet1!$B3*2");
 
         var recalc = new RecalcEngine(new DependencyGraph(), new FormulaEvaluator());
         recalc.RecalculateAllFormulas(wb);

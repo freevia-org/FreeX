@@ -83,7 +83,7 @@ public sealed class MergeCellsCommand : IWorkbookCommand, IAffectedCellsCommand,
         }
 
         var sheet = ctx.GetSheet(_sheetId);
-        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatCells) is { } protectedOutcome)
+        if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
             return protectedOutcome;
 
         // Excel refuses outright to merge a selection that touches ANY cell of a live dynamic-array
@@ -389,7 +389,7 @@ public sealed class UnmergeCellsCommand : IWorkbookCommand
     public CommandOutcome Apply(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
-        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatCells) is { } protectedOutcome)
+        if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
             return protectedOutcome;
 
         // R116: matches CellMergePlanner's NoOpWorkbookCommand convention -- unmerging a range that

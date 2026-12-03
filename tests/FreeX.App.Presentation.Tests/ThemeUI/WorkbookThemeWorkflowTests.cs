@@ -17,10 +17,10 @@ public sealed class WorkbookThemeWorkflowTests
 
         WorkbookThemeCatalog.FontPresets.Select(option => (option.Label, option.MajorFontName, option.MinorFontName))
             .Should().Equal(
-                ("Office", "Aptos Display", "Aptos"),
+                ("Office", "Aptos Display", "Aptos Narrow"),
                 ("Arial", "Arial", "Arial"),
                 ("Times New Roman", "Times New Roman", "Times New Roman"),
-                ("Customize Fonts...", "Aptos Display", "Aptos"));
+                ("Customize Fonts...", "Aptos Display", "Aptos Narrow"));
 
         WorkbookThemeCatalog.EffectPresets.Select(option => (option.Label, option.EffectsName))
             .Should().Equal(

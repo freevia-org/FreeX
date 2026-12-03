@@ -79,7 +79,7 @@ public class MergeCellsCommandTests
     }
 
     [Fact]
-    public void Merge_AllowsProtectedSheetWithFormatCellsPermission()
+    public void Merge_IsRefusedOnProtectedSheetEvenWithFormatCellsPermission()
     {
         var (_, sheet, ctx) = Setup();
         sheet.IsProtected = true;
@@ -90,8 +90,9 @@ public class MergeCellsCommandTests
 
         var outcome = new MergeCellsCommand(sheet.Id, range).Apply(ctx);
 
-        outcome.Success.Should().BeTrue();
-        sheet.MergedRegions.Should().ContainSingle().Which.Should().Be(range);
+        // Measured against Excel: Merge cells is disabled on any protected sheet.
+        outcome.Success.Should().BeFalse();
+        sheet.MergedRegions.Should().BeEmpty();
     }
 
     [Fact]
@@ -142,7 +143,7 @@ public class MergeCellsCommandTests
     }
 
     [Fact]
-    public void Unmerge_AllowsProtectedSheetWithFormatCellsPermission()
+    public void Unmerge_IsRefusedOnProtectedSheetEvenWithFormatCellsPermission()
     {
         var (_, sheet, ctx) = Setup();
         sheet.IsProtected = true;
@@ -154,8 +155,8 @@ public class MergeCellsCommandTests
 
         var outcome = new UnmergeCellsCommand(sheet.Id, range).Apply(ctx);
 
-        outcome.Success.Should().BeTrue();
-        sheet.MergedRegions.Should().BeEmpty();
+        outcome.Success.Should().BeFalse();
+        sheet.MergedRegions.Should().ContainSingle();
     }
 
     [Fact]
