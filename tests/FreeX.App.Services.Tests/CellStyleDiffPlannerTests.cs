@@ -105,12 +105,10 @@ public sealed class CellStyleDiffPlannerTests
     }
 
     [Theory]
-    [InlineData(CellStylePreset.Input, 255, 255, 204, false, "#,##0.00")]
-    [InlineData(CellStylePreset.Output, 242, 242, 242, true, "#,##0.00")]
-    [InlineData(CellStylePreset.Calculation, 242, 220, 219, true, "#,##0.00")]
-    [InlineData(CellStylePreset.CheckCell, 252, 228, 214, true, "General")]
-    [InlineData(CellStylePreset.LinkedCell, 221, 235, 247, false, "General")]
-    [InlineData(CellStylePreset.ExplanatoryText, 242, 242, 242, false, "General")]
+    [InlineData(CellStylePreset.Input, 255, 204, 153, false, "General")]
+    [InlineData(CellStylePreset.Output, 242, 242, 242, true, "General")]
+    [InlineData(CellStylePreset.Calculation, 242, 242, 242, true, "General")]
+    [InlineData(CellStylePreset.CheckCell, 165, 165, 165, true, "General")]
     public void CellStylePreset_ModelingPresets_HaveExpectedStyleTraits(
         CellStylePreset preset,
         byte fillR,
@@ -129,7 +127,7 @@ public sealed class CellStyleDiffPlannerTests
     [Theory]
     [InlineData(CellStylePreset.Good, 198, 239, 206, 0, 97, 0)]
     [InlineData(CellStylePreset.Bad, 255, 199, 206, 156, 0, 6)]
-    [InlineData(CellStylePreset.Neutral, 255, 235, 156, 156, 101, 0)]
+    [InlineData(CellStylePreset.Neutral, 255, 235, 156, 156, 87, 0)]
     public void CellStylePreset_StatusPresets_ApplyExpectedColorsWithoutResettingUnrelatedFields(
         CellStylePreset preset,
         byte fillR,
@@ -173,23 +171,35 @@ public sealed class CellStyleDiffPlannerTests
         heading1.FillColor.Should().BeNull();
         heading1.FillThemeColor.Should().BeNull();
         heading1.ClearFill.Should().BeTrue();
-        heading1.FontColor.Should().Be(CellColor.Black);
+        heading1.FontThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Dark2));
         heading1.BorderBottom.Should().NotBeNull();
-        heading1.BorderBottom!.Value.Style.Should().Be(BorderStyle.Medium);
+        heading1.BorderBottom!.Value.Style.Should().Be(BorderStyle.Thick);
         heading2.Bold.Should().BeTrue();
-        heading2.FontSize.Should().Be(14);
+        heading2.FontSize.Should().Be(13);
         heading2.FillColor.Should().BeNull();
         heading2.ClearFill.Should().BeTrue();
         heading2.BorderBottom.Should().NotBeNull();
-        heading2.BorderBottom!.Value.Style.Should().Be(BorderStyle.Thin);
+        heading2.BorderBottom!.Value.Style.Should().Be(BorderStyle.Thick);
         note.FillColor.Should().Be(new CellColor(255, 255, 204));
-        note.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, CellColor.Black));
-        warning.FillColor.Should().Be(new CellColor(255, 192, 0));
-        warning.FontColor.Should().Be(CellColor.Black);
-        warning.Bold.Should().BeTrue();
+        note.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, new CellColor(178, 178, 178)));
+        warning.FillColor.Should().BeNull();
+        warning.FontColor.Should().Be(new CellColor(255, 0, 0));
+        warning.Bold.Should().BeFalse();
         total.Bold.Should().BeTrue();
-        total.BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, CellColor.Black));
-        total.BorderBottom.Should().Be(new CellBorder(BorderStyle.Double, CellColor.Black));
+        total.BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, new CellColor(21, 96, 130)));
+        total.BorderBottom.Should().Be(new CellBorder(BorderStyle.Double, new CellColor(21, 96, 130)));
+    }
+
+    [Theory]
+    [InlineData(CellStylePreset.LinkedCell)]
+    [InlineData(CellStylePreset.ExplanatoryText)]
+    [InlineData(CellStylePreset.WarningText)]
+    public void CellStylePreset_NoFillPresets_ClearTheFill(CellStylePreset preset)
+    {
+        var diff = CellStyleDiffPlanner.GetCellStylePresetDiff(preset);
+
+        diff.ClearFill.Should().BeTrue();
+        diff.FillColor.Should().BeNull();
     }
 
     [Fact]
@@ -201,10 +211,11 @@ public sealed class CellStyleDiffPlannerTests
         {
             var diff = CellStyleDiffPlanner.GetCellStylePresetDiff(preset);
 
-            diff.BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, new CellColor(128, 128, 128)));
-            diff.BorderRight.Should().Be(new CellBorder(BorderStyle.Thin, new CellColor(128, 128, 128)));
-            diff.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, new CellColor(128, 128, 128)));
-            diff.BorderLeft.Should().Be(new CellBorder(BorderStyle.Thin, new CellColor(128, 128, 128)));
+            var expected = new CellBorder(BorderStyle.Thin, preset == CellStylePreset.Output ? new CellColor(63, 63, 63) : new CellColor(127, 127, 127));
+            diff.BorderTop.Should().Be(expected);
+            diff.BorderRight.Should().Be(expected);
+            diff.BorderBottom.Should().Be(expected);
+            diff.BorderLeft.Should().Be(expected);
         }
     }
 
@@ -219,7 +230,7 @@ public sealed class CellStyleDiffPlannerTests
 
         var result = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.LinkedCell).ApplyTo(styled);
 
-        result.Underline.Should().BeTrue();
+        result.Underline.Should().BeFalse();
         result.DoubleUnderline.Should().BeFalse();
         result.Strikethrough.Should().BeFalse();
     }
@@ -291,8 +302,8 @@ public sealed class CellStyleDiffPlannerTests
             diff.FillColor.Should().BeNull();
             diff.FillThemeColor.Should().NotBeNull();
             diff.FontColor.Should().Be(CellColor.Black);
-            diff.BorderBottom.Should().NotBeNull();
-            diff.BorderBottom!.Value.Style.Should().Be(BorderStyle.Thin);
+            // Excel's "N% - Accent n" styles carry no border.
+            diff.BorderBottom.Should().BeNull();
         });
     }
 
@@ -316,7 +327,7 @@ public sealed class CellStyleDiffPlannerTests
         diff.FillColor.Should().BeNull();
         diff.FillThemeColor.Should().Be(new WorkbookThemeColorReference(slot, expectedTint));
         diff.FillThemeColor!.Value.Resolve(theme).Should().Be(theme.ResolveColor(slot, expectedTint));
-        diff.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, theme.GetColor(slot)));
+        diff.BorderBottom.Should().BeNull();
         diff.FontColor.Should().Be(CellColor.Black);
     }
 
