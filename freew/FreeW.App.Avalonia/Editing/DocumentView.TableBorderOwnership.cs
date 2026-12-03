@@ -116,6 +116,10 @@ public sealed partial class DocumentView
                         interval.EndDip - interval.StartDip, item.Rect.Height + 2 * margin)
                     : new Rect(item.Rect.Left - margin, item.Rect.Top + interval.StartDip,
                         item.Rect.Width + 2 * margin, interval.EndDip - interval.StartDip);
+                // Keep the logical transform authoritative when the backend restores its
+                // clip canvas. In particular, a HiDPI physical matrix is not a new logical
+                // transform for the text drawn after these borders. Dispose clip first.
+                using var transformScope = context.PushTransform(Matrix.Identity);
                 using var scope = context.PushClip(clip);
                 DrawCellEdgeLine(context, edge, item.Rect);
             }
