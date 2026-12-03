@@ -77,6 +77,7 @@ public sealed class FontDialogKeyboardShortcutTests
             editor.FindNext("target").Should().BeTrue();
             editor.SelectedText.Should().Be("target");
             Focus(window, editor);
+            AssertSelectedTargetSourceAndDialogSeed(editor);
             var before = Snapshot(editor);
 
             Press(window, Primary);
@@ -121,7 +122,9 @@ public sealed class FontDialogKeyboardShortcutTests
         SelectTab(window, "home");
         var combo = window.GetVisualDescendants().OfType<ComboBox>()
             .Single(control => Equals(control.Tag, "freew.font-family") && control.IsVisible);
-        var input = combo.GetVisualDescendants().OfType<TextBox>().Single();
+        combo.IsEditable.Should().BeTrue(); combo.ApplyTemplate(); window.UpdateLayout();
+        var input = combo.GetVisualDescendants().OfType<TextBox>()
+            .Single(control => control.Name == "PART_EditableTextBox" && control.IsVisible);
         input.IsVisible.Should().BeTrue(); input.IsEnabled.Should().BeTrue();
         input.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
         window.FocusManager!.GetFocusedElement().Should().BeSameAs(input);
@@ -237,6 +240,7 @@ public sealed class FontDialogKeyboardShortcutTests
         var split = window.GetVisualDescendants().OfType<DocumentView>()
             .Single(editor => !ReferenceEquals(editor, window.Editor) && editor.IsVisible);
         split.FindNext("target").Should().BeTrue(); Focus(window, split);
+        AssertSelectedTargetSourceAndDialogSeed(split);
         var bodyBefore = Snapshot(window.Editor); var splitBefore = Snapshot(split);
 
         Press(window, Primary);
@@ -319,8 +323,33 @@ public sealed class FontDialogKeyboardShortcutTests
 
     private static void SelectTab(MainWindow window, string id)
     {
-        window.GetLogicalDescendants().OfType<TabItem>().Single(tab => Equals(tab.Tag, id)).IsSelected = true;
-        window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var tabs = window.GetVisualDescendants().OfType<TabControl>()
+            .Single(control => control.Items.OfType<TabItem>().Any(tab => Equals(tab.Tag, id)));
+        var selected = tabs.Items.OfType<TabItem>().Single(tab => Equals(tab.Tag, id));
+        // Use the owning selector, as the real ribbon navigation does; changing only the
+        // item's IsSelected flag does not establish the TabControl's presented content.
+        tabs.SelectedItem = selected;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        tabs.SelectedItem.Should().BeSameAs(selected); selected.IsSelected.Should().BeTrue();
+        var content = selected.Content.Should().BeAssignableTo<Control>().Which;
+        content.IsVisible.Should().BeTrue(); TopLevel.GetTopLevel(content).Should().BeSameAs(window);
+    }
+
+    private static void AssertSelectedTargetSourceAndDialogSeed(DocumentView editor)
+    {
+        editor.SelectedText.Should().Be("target");
+        var snapshot = editor.GetSelectionRichSnapshot();
+        snapshot.Document.Should().BeSameAs(editor.Document);
+        var range = snapshot.Ranges.Should().ContainSingle().Which;
+        range.Paragraph.PlainText.Should().Be("before target after");
+        range.StartOffset.Should().Be(7); range.EndOffset.Should().Be(13);
+        range.IncludesParagraphMark.Should().BeFalse();
+        range.Paragraph.Runs.Single(run => run.Text == "target").Formatting.FontSizePt.Should().Be(22);
+        var selected = DocumentSelectionFormattingPlanner.ResolveSelectedFormatting(snapshot.Document, snapshot.Ranges);
+        selected.Should().ContainSingle().Which.FontSizePt.Should().Be(22);
+        var seed = editor.GetSelectionFormatting();
+        seed.SizeIndeterminate.Should().BeFalse();
+        seed.Run.FontSizePt.Should().Be(22, "the Font dialog must seed the selected run, not the preceding insertion run");
     }
 
     private sealed record State(string Text, string Selection, RunFormatting Formatting,
