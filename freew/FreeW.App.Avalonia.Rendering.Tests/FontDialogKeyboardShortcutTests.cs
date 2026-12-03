@@ -17,6 +17,7 @@ using Free.Shared.AppServices;
 using Free.Shared.Ribbon.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Dialogs;
+using FreeW.App.Presentation;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.Model;
 
@@ -263,6 +264,96 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         launcher.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
         window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
         Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SelectedNoteDraftOwnsFontDialogAndCancelPreservesBothHistories(bool endnote) => InWindow(window =>
+    {
+        var document = DocumentWithTarget();
+        var source = TargetParagraph();
+        if (endnote) document.Endnotes[1] = new Endnote(1) { Content = { source } };
+        else document.Footnotes[1] = new Footnote(1) { Content = { source } };
+        Load(window, document);
+        window.Editor.FindNext("before").Should().BeTrue(); Focus(window, window.Editor);
+        var bodyBefore = Snapshot(window.Editor); var raw = source.Runs.Select(run => run.Formatting).ToArray();
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        pane.ShowAndSelect(!endnote, 1); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+        draft.FindNext("target").Should().BeTrue(); Focus(window, draft);
+        var draftBefore = Snapshot(draft);
+
+        Press(window, Primary);
+
+        var dialog = OwnedFontDialog(window); SizeBox(dialog).Text.Should().Be("22"); Cancel(dialog);
+        Snapshot(draft).Should().BeEquivalentTo(draftBefore);
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        source.Runs.Select(run => run.Formatting).Should().Equal(raw);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NoteFontRibbonUsesDraftForStateExecutionFocusAndApplyUndo(bool endnote) => InWindow(window =>
+    {
+        var document = DocumentWithTarget(); var source = TargetParagraph();
+        if (endnote) document.Endnotes[1] = new Endnote(1) { Content = { source } };
+        else document.Footnotes[1] = new Footnote(1) { Content = { source } };
+        Load(window, document); window.Editor.FindNext("before").Should().BeTrue(); Focus(window, window.Editor);
+        var bodyBefore = Snapshot(window.Editor); var raw = source.Runs.Select(run => run.Formatting).ToArray();
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        pane.ShowAndSelect(!endnote, 1); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+        draft.FindNext("target").Should().BeTrue(); Focus(window, draft); SelectTab(window, "home");
+        var bold = window.GetVisualDescendants().OfType<ToggleButton>()
+            .Single(button => Equals(button.Tag, "freew.bold") && button.IsVisible);
+        bold.IsChecked.Should().BeFalse(); bold.Focus().Should().BeTrue();
+
+        bold.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+
+        draft.GetSelectionFormatting().Run.Bold.Should().BeTrue(); bold.IsChecked.Should().BeTrue();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        source.Runs.Select(run => run.Formatting).Should().Equal(raw);
+        draft.Undo(); draft.GetSelectionFormatting().Run.Bold.Should().BeFalse();
+        draft.Redo(); draft.GetSelectionFormatting().Run.Bold.Should().BeTrue();
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+        var accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
+        accepted.Runs.Single(run => run.Text == "target").Formatting.Bold.Should().BeTrue();
+        window.Editor.SelectedText.Should().Be(bodyBefore.Selection);
+        window.Editor.Undo();
+        accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
+        accepted.Runs.Select(run => run.Formatting).Should().Equal(raw);
+        window.Editor.CanUndo.Should().BeFalse();
+        window.Editor.Redo();
+        accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
+        accepted.Runs.Single(run => run.Text == "target").Formatting.Bold.Should().BeTrue();
+    });
+
+    [Fact]
+    public Task SwitchingSelectedNoteWhileFontIsOpenRefusesTheCapturedDraftTarget() => InWindow(window =>
+    {
+        var document = DocumentWithTarget();
+        document.Footnotes[1] = new Footnote(1) { Content = { TargetParagraph() } };
+        document.Footnotes[2] = new Footnote(2, "second note");
+        Load(window, document); var bodyBefore = Snapshot(window.Editor);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        pane.ShowAndSelect(true, 1); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+        draft.FindNext("target").Should().BeTrue(); Focus(window, draft); Press(window, Primary);
+        var dialog = OwnedFontDialog(window); SizeBox(dialog).Text = "30";
+        pane.ShowAndSelect(true, 2); var replacement = Snapshot(draft);
+        dialog.GetLogicalDescendants().OfType<Button>().Distinct<Button>(ReferenceEqualityComparer.Instance)
+            .Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        Snapshot(draft).Should().BeEquivalentTo(replacement);
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        document.Footnotes[1].Content[0].Runs.Single(run => run.Text == "target").Formatting.FontSizePt.Should().Be(22);
+        document.Footnotes[2].PlainText.Should().Be("second note");
     });
 
     private static RawInputModifiers Primary => OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;

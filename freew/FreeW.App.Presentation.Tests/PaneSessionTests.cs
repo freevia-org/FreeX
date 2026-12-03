@@ -322,6 +322,62 @@ public sealed class DocumentNotesPaneSessionTests
         written[0].Should().NotBeSameAs(bold, "the pane hands the document a clone, not the editor's instance");
     }
 
+    [Fact]
+    public void Note_editor_retains_named_style_theme_and_embedded_font_context_without_source_aliasing()
+    {
+        var document = TextDocument.CreateEmpty();
+        var style = new DocumentStyle { Id = "NoteFace", Name = "Note face", Run = RunFormatting.Default with
+            { FontFamily = "Owned note font", FontSizePt = 22, ColorHex = "#235F91" } };
+        document.Styles[style.Id] = style;
+        document.EmbeddedFonts.Add(new EmbeddedFont("Owned note font", [1, 2, 3], [4, 5, 6]));
+        document.Footnotes[1] = new Footnote(1);
+        var source = new Paragraph { StyleId = style.Id, Runs = { new Run("target") } };
+        document.Footnotes[1].Content.Add(source);
+        var session = new DocumentNotesPaneSession(() => document,
+            new DocumentNotesPaneMutationActions((_, _, _) => true, (_, _) => true));
+
+        var wrapper = session.ShowAndSelect(true, 1).State.EditorDocument!;
+        var paragraph = (Paragraph)wrapper.Blocks.Single();
+        var resolved = DocumentRunFormattingResolver.Resolve(wrapper, paragraph, paragraph.Runs.Single());
+        resolved.FontSizePt.Should().Be(22); resolved.FontFamily.Should().Be("Owned note font");
+        resolved.ColorHex.Should().Be("#235F91");
+        wrapper.Theme.Should().Be(document.Theme);
+        wrapper.EmbeddedFonts.Should().Equal(document.EmbeddedFonts);
+        paragraph.Should().NotBeSameAs(source); paragraph.Runs.Single().Should().NotBeSameAs(source.Runs.Single());
+        wrapper.Styles.Remove(style.Id); document.Styles.Should().ContainKey(style.Id);
+        paragraph.Runs[0].Text = "draft"; source.PlainText.Should().Be("target");
+    }
+
+    [Fact]
+    public void Replacing_selected_note_with_same_id_refuses_draft_apply_and_delete()
+    {
+        var document = TextDocument.CreateEmpty(); document.Footnotes[1] = new Footnote(1, "original");
+        var mutations = 0;
+        var session = new DocumentNotesPaneSession(() => document,
+            new DocumentNotesPaneMutationActions((_, _, _) => { mutations++; return true; },
+                (_, _) => { mutations++; return true; }));
+        var wrapper = session.ShowAndSelect(true, 1).State.EditorDocument!;
+        document.Footnotes[1] = new Footnote(1, "replacement");
+
+        session.Apply(wrapper.Blocks).MutationApplied.Should().BeFalse();
+        session.DeleteSelected().MutationApplied.Should().BeFalse();
+        mutations.Should().Be(0); document.Footnotes[1].PlainText.Should().Be("replacement");
+    }
+
+    [Fact]
+    public void Replacing_source_document_refuses_old_draft_even_when_note_id_matches()
+    {
+        var document = TextDocument.CreateEmpty(); document.Endnotes[1] = new Endnote(1, "original");
+        var mutations = 0;
+        var session = new DocumentNotesPaneSession(() => document,
+            new DocumentNotesPaneMutationActions((_, _, _) => { mutations++; return true; }, (_, _) => true));
+        var wrapper = session.ShowAndSelect(false, 1).State.EditorDocument!;
+        document = TextDocument.CreateEmpty(); document.Endnotes[1] = new Endnote(1, "new document");
+
+        session.Apply(wrapper.Blocks).MutationApplied.Should().BeFalse(); mutations.Should().Be(0);
+        document.Endnotes[1].PlainText.Should().Be("new document");
+    }
+
     private static bool Replace(
         TextDocument document,
         int id,
