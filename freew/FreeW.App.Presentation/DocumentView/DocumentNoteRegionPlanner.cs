@@ -127,10 +127,26 @@ public sealed record DocumentFootnoteContinuationPlan(
     IReadOnlyList<DocumentFootnoteContinuationPagePlan> Pages)
 {
     public bool HasContinuation => Pages.Count > 1;
+    /// <summary>No partial pages are published when even one source unit cannot fit.</summary>
+    public DocumentFootnoteLayoutFailure? Failure { get; init; }
 }
 
 /// <summary>The measured note-band capacity of one candidate physical page (zero-based).</summary>
 public sealed record DocumentFootnotePageCapacity(int PhysicalPageIndex, double AvailableHeightDip);
+
+public sealed record DocumentFootnoteMeasureRequest(DocumentFootnotePageCapacity Capacity,
+    DocumentFootnoteSeparatorKind SeparatorKind,
+    IReadOnlyList<DocumentFootnoteContinuationFragment> Fragments);
+
+/// <summary>Scalar metrics copied from the host's actual wrapping and painted ink.</summary>
+public readonly record struct DocumentFootnoteMeasurement(double AdvanceHeightDip, double InkTopDip, double InkBottomDip)
+{
+    public double TopInsetDip => Math.Max(0, -InkTopDip);
+    public double RequiredHeightDip => Math.Max(AdvanceHeightDip, InkBottomDip) + TopInsetDip;
+}
+
+public sealed record DocumentFootnoteLayoutFailure(int NoteId, int PhysicalPageIndex,
+    double AvailableHeightDip, double RequiredHeightDip);
 
 /// <summary>
 /// One physical page after long-footnote continuation pages are inserted into the body-page sequence.
@@ -369,8 +385,12 @@ public static class DocumentNoteRegionPlanner
     }
 
     /// <summary>The metrics of one footnote (its first paragraph with text); null when it has none to read.</summary>
-    private static NoteTextMetrics? ResolveSingleFootnoteMetrics(TextDocument document, int id)
+    private static NoteTextMetrics? ResolveSingleFootnoteMetrics(TextDocument document, int id) =>
+        ResolveSingleFootnoteMetrics(document, id, out _);
+
+    private static NoteTextMetrics? ResolveSingleFootnoteMetrics(TextDocument document, int id, out bool authored)
     {
+        authored = false;
         {
             if (!document.Footnotes.TryGetValue(id, out var footnote))
                 return null;
@@ -389,6 +409,7 @@ public static class DocumentNoteRegionPlanner
                 if (run.FontSizePt is not { } sizePt || sizePt <= 0
                     || (textRun.Formatting.FontSizePt is null && !StyleChainSetsFontSize(document, paragraph.StyleId)))
                     return NoteTextMetrics.Default;
+                authored = true;
 
                 var paragraphFormatting = DocumentParagraphFormattingResolver.Resolve(document, paragraph);
                 var multiple = paragraphFormatting.LineRule == LineSpacingRule.Multiple
@@ -483,6 +504,24 @@ public static class DocumentNoteRegionPlanner
         IReadOnlyList<int> footnoteIds,
         double contentWidthDip,
         Func<int, DocumentFootnotePageCapacity> capacityForFragment)
+        => BuildFootnoteContinuationCore(document, footnoteIds, contentWidthDip, capacityForFragment, null);
+
+    /// <summary>Fits source prefixes with actual host metrics, before consuming any source words.</summary>
+    public static DocumentFootnoteContinuationPlan BuildFootnoteContinuation(
+        TextDocument document,
+        IReadOnlyList<int> footnoteIds,
+        double contentWidthDip,
+        Func<int, DocumentFootnotePageCapacity> capacityForFragment,
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure)
+    {
+        ArgumentNullException.ThrowIfNull(measure);
+        return BuildFootnoteContinuationCore(document, footnoteIds, contentWidthDip, capacityForFragment, measure);
+    }
+
+    private static DocumentFootnoteContinuationPlan BuildFootnoteContinuationCore(
+        TextDocument document, IReadOnlyList<int> footnoteIds, double contentWidthDip,
+        Func<int, DocumentFootnotePageCapacity> capacityForFragment,
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement>? measure)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
@@ -491,6 +530,17 @@ public static class DocumentNoteRegionPlanner
         var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip);
         if (rows.Count == 0)
             return new DocumentFootnoteContinuationPlan([]);
+        if (measure is not null)
+        {
+            // Unauthored notes retain the host's real default face/metrics. Known note styles
+            // travel with every fragment instead of being silently replaced by region defaults.
+            var measuredRows = rows.Select(row =>
+            {
+                var metrics = ResolveSingleFootnoteMetrics(document, row.NoteId, out var authored);
+                return authored && metrics is { } known ? row with { Layout = LayoutOf(known) } : row;
+            }).ToArray();
+            return BuildMeasuredFootnoteContinuation(measuredRows, capacityForFragment, measure);
+        }
 
         var lineHeight = NoteTextFontSizePt * PxPerPoint * 1.25;
         var charsPerLine = ApproximateContinuationCharsPerLine(contentWidthDip);
@@ -536,7 +586,7 @@ public static class DocumentNoteRegionPlanner
                     text,
                     state.StartsNote,
                     endsNote,
-                    estimatedHeight));
+                    estimatedHeight) { Layout = state.Row.Layout });
                 state.StartsNote = false;
                 remainingHeight -= estimatedHeight;
 
@@ -562,6 +612,101 @@ public static class DocumentNoteRegionPlanner
         return new DocumentFootnoteContinuationPlan(pages);
     }
 
+    private static DocumentFootnoteContinuationPlan BuildMeasuredFootnoteContinuation(
+        IReadOnlyList<DocumentNoteRegionRow> rows,
+        Func<int, DocumentFootnotePageCapacity> capacityForFragment,
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure)
+    {
+        var states = rows.Select(row => new FootnoteFragmentState(row,
+            row.Text.ReplaceLineEndings(" ").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList())).ToArray();
+        var pages = new List<DocumentFootnoteContinuationPagePlan>();
+        var stateIndex = 0;
+        var continues = false;
+        while (stateIndex < states.Length)
+        {
+            var capacity = capacityForFragment(pages.Count);
+            ArgumentNullException.ThrowIfNull(capacity);
+            ArgumentOutOfRangeException.ThrowIfNegative(capacity.PhysicalPageIndex);
+            if (!double.IsFinite(capacity.AvailableHeightDip) || capacity.AvailableHeightDip < 0)
+                throw new ArgumentOutOfRangeException(nameof(capacityForFragment));
+            var separator = pages.Count == 0 || (pages.Count == 1 && !pages[0].HasContent)
+                ? DocumentFootnoteSeparatorKind.Initial
+                : continues ? DocumentFootnoteSeparatorKind.Continuation : DocumentFootnoteSeparatorKind.None;
+            var fragments = new List<DocumentFootnoteContinuationFragment>();
+            var occupied = new DocumentFootnoteMeasurement();
+            while (stateIndex < states.Length)
+            {
+                var state = states[stateIndex];
+                var count = state.RemainingWords.Count;
+                (DocumentFootnoteContinuationFragment Fragment, DocumentFootnoteMeasurement Metrics) Candidate(int words)
+                {
+                    var fragment = new DocumentFootnoteContinuationFragment(state.Row.NoteId, state.Row.SequenceIndex,
+                        state.StartsNote ? state.Row.Label : null, string.Join(" ", state.RemainingWords.Take(words)),
+                        state.StartsNote, words == count, 0) { Layout = state.Row.Layout };
+                    var metrics = measure(new(capacity, separator, fragments.Append(fragment).ToArray()));
+                    if (!double.IsFinite(metrics.AdvanceHeightDip) || metrics.AdvanceHeightDip < 0
+                        || !double.IsFinite(metrics.InkTopDip) || !double.IsFinite(metrics.InkBottomDip)
+                        || metrics.InkBottomDip < metrics.InkTopDip || !double.IsFinite(metrics.RequiredHeightDip))
+                        throw new ArgumentOutOfRangeException(nameof(measure), "The host returned invalid note geometry.");
+                    return (fragment, metrics);
+                }
+
+                // Try the full remainder separately: its final word has no continuation space.
+                // Every other prefix retains that space, so its wrap progression is monotone.
+                var best = Candidate(count);
+                var bestCount = best.Metrics.RequiredHeightDip <= capacity.AvailableHeightDip ? count : -1;
+                if (bestCount < 0 && count > 1)
+                {
+                    var low = 1; var high = count - 1;
+                    while (low <= high)
+                    {
+                        var middle = low + (high - low) / 2;
+                        var trial = Candidate(middle);
+                        if (trial.Metrics.RequiredHeightDip <= capacity.AvailableHeightDip)
+                        { best = trial; bestCount = middle; low = middle + 1; }
+                        else high = middle - 1;
+                    }
+                }
+                if (bestCount < 0)
+                {
+                    if (fragments.Count > 0) break;
+                    var minimum = Candidate(Math.Min(1, count));
+                    // A body reference may leave too little initial note space. Defer once to a
+                    // full continuation page without consuming its marker or any source words.
+                    // Never emit empty continuation pages in search of a fabricated fit.
+                    if (pages.Count == 0)
+                    {
+                        pages.Add(new(capacity.PhysicalPageIndex + 1, DocumentFootnoteSeparatorKind.None,
+                            capacity.AvailableHeightDip, 0, []));
+                        break;
+                    }
+                    return new DocumentFootnoteContinuationPlan([])
+                    {
+                        Failure = new(state.Row.NoteId, capacity.PhysicalPageIndex, capacity.AvailableHeightDip,
+                            minimum.Metrics.RequiredHeightDip),
+                    };
+                }
+
+                fragments.Add(best.Fragment with
+                {
+                    EstimatedHeightDip = Math.Max(0, best.Metrics.AdvanceHeightDip - occupied.AdvanceHeightDip),
+                });
+                occupied = best.Metrics;
+                state.RemainingWords.RemoveRange(0, bestCount);
+                state.StartsNote = false;
+                if (!best.Fragment.EndsNote) break;
+                stateIndex++;
+            }
+            if (fragments.Count == 0) continue; // Only the single initial deferral above.
+            // Every other successful iteration consumes source or completes an empty note;
+            // an unfit continuation returns an atomic typed failure.
+            continues = !fragments[^1].EndsNote;
+            pages.Add(new(capacity.PhysicalPageIndex + 1, separator, capacity.AvailableHeightDip,
+                occupied.RequiredHeightDip, fragments));
+        }
+        return new(pages);
+    }
+
     /// <summary>
     /// Converts one physical continuation fragment into the ordinary renderer-neutral note-region
     /// shape. Hosts must render this plan instead of rebuilding the full source footnote, otherwise
@@ -579,7 +724,7 @@ public static class DocumentNoteRegionPlanner
                 fragment.SequenceIndex,
                 fragment.Label ?? string.Empty,
                 fragment.Text,
-                fragment.EstimatedHeightDip))
+                fragment.EstimatedHeightDip) { Layout = fragment.Layout })
             .ToList();
         var hasSeparator = page.SeparatorKind is not DocumentFootnoteSeparatorKind.None;
         return new DocumentNoteRegionPlan(

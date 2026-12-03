@@ -169,6 +169,7 @@ public sealed partial class DocumentView : Control
     // the map is deliberately kept separate from _pageCount because body layout still advances in
     // logical page slots while its rendered coordinates use the physical page map.
     private readonly Dictionary<int, DocumentFootnoteContinuationPlan> _footnoteContinuationByBodyPage = new();
+    private DocumentFootnoteLayoutFailure? _footnoteLayoutFailure;
     private DocumentFootnotePhysicalPagePlan _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
     private int[] _bodyBlockSectionAssignments = [];
     private int[] _bodySectionPageCounts = [];
@@ -3498,6 +3499,12 @@ public sealed partial class DocumentView : Control
         if (_laidOutWidth < 0 || _placed.Count == 0)
             Relayout(FallbackWidth);
 
+        if (_footnoteLayoutFailure is { } failure)
+            throw new NotSupportedException($"Footnote {failure.NoteId} cannot fit the available note area on page {failure.PhysicalPageIndex + 1}.");
+        if (_doc.Footnotes.Count > 0 && _headerBodyReservationStatus is not
+            (DocumentHeaderBodyAreaStatus.Unchanged or DocumentHeaderBodyAreaStatus.Reserved))
+            throw new NotSupportedException("Footnote PDF export requires a supported, converged header and note layout.");
+
         var pageWidthPt = _doc.Page.WidthPt > 0 ? _doc.Page.WidthPt : 612;
         var pageHeightPt = _doc.Page.HeightPt > 0 ? _doc.Page.HeightPt : 792;
         var pageHeightPx = pageHeightPt * PxPerPoint;
@@ -6709,6 +6716,7 @@ public sealed partial class DocumentView : Control
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
         _physicalHeaderBodyAreas.Clear();
         _footnoteCapacityReference = null;
+        _footnoteLayoutFailure = null;
         _bodyBlockSectionAssignments = ComputeBlockSectionAssignments();
         _bodySectionPageCounts = Enumerable.Repeat(1, Math.Max(1, _doc.Sections.Count)).ToArray();
         _bodyPageCount = 0;
@@ -8545,25 +8553,54 @@ public sealed partial class DocumentView : Control
         double x,
         double y,
         double availWidth,
-        bool emitItems)
+        bool emitItems,
+        NoteRowLayout layout = default,
+        Action<NoteRenderItem>? observeItem = null)
     {
-        var noteFmt = RunFormatting.Default with { FontSizePt = NoteFontSizePt };
-        var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
-        var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
-        var right = x + availWidth;
-
-        void AddItem(string text, RunFormatting formatting, double itemX, double itemY)
+        var noteFmt = RunFormatting.Default with
         {
-            if (emitItems && !string.IsNullOrEmpty(text))
-                _noteItems.Add(new NoteRenderItem { Text = text, Fmt = formatting, X = itemX, Y = itemY });
+            FontSizePt = layout.IsSpecified ? layout.FontSizePt : NoteFontSizePt,
+            FontFamily = layout.IsSpecified ? layout.FontFamily : null,
+        };
+        var numFmt  = noteFmt with { VerticalAlign = VerticalAlign.Superscript };
+        var lineH = layout.IsSpecified && layout.LineHeightDip > 0
+            ? layout.LineHeightDip : Math.Max(1, Build("Ag", noteFmt).Height);
+        var right = x + availWidth;
+        var pendingLine = new List<(NoteRenderItem Item, bool Marker)>();
+
+        void Publish(NoteRenderItem item)
+        {
+            observeItem?.Invoke(item);
+            if (emitItems) _noteItems.Add(item);
+        }
+        void AddItem(string text, RunFormatting formatting, double itemX, double itemY, bool marker = false)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var item = new NoteRenderItem { Text = text, Fmt = formatting, X = itemX, Y = itemY };
+            if (layout.IsSpecified && layout.Justified) pendingLine.Add((item, marker));
+            else Publish(item);
+        }
+        void FlushLine(bool wrapped)
+        {
+            var words = pendingLine.Where(item => !item.Marker).Select(item => item.Item).ToArray();
+            if (wrapped && words.Length > 1)
+            {
+                var end = words.Max(item => item.X + Build(item.Text.TrimEnd(), item.Fmt).WidthIncludingTrailingWhitespace);
+                var gap = Math.Max(0, right - end) / (words.Length - 1);
+                for (var index = 1; index < words.Length; index++) words[index].X += gap * index;
+            }
+            foreach (var item in pendingLine) Publish(item.Item);
+            pendingLine.Clear();
         }
 
         // Emit the number marker first (superscript), then the text flows after it on the same line.
         var numText = string.IsNullOrEmpty(number) ? string.Empty : number + " ";
         var numWidth = BuildForLayout(numText, numFmt).WidthIncludingTrailingWhitespace;
-        AddItem(numText, numFmt, x, y);
+        var indent = layout.IsSpecified ? Math.Max(0, layout.IndentDip) : 0;
+        var hanging = layout.IsSpecified ? Math.Clamp(layout.HangingDip, 0, indent) : 0;
+        AddItem(numText, numFmt, x + indent - hanging, y, marker: true);
 
-        var textLeft = x + numWidth;
+        var textLeft = x + indent + (hanging > 0 ? 0 : numWidth);
         var penX = textLeft;
         var lineVisibleRight = textLeft;
         var lineY = y;
@@ -8576,6 +8613,7 @@ public sealed partial class DocumentView : Control
             if (!first)
             {
                 // New paragraph in the note: break to a fresh line at the text-left indent.
+                FlushLine(wrapped: false);
                 lineY += lineH;
                 penX = textLeft;
                 lineVisibleRight = textLeft;
@@ -8634,6 +8672,7 @@ public sealed partial class DocumentView : Control
                         {
                             var fragment = core[segmentStart..automaticBreakAt] + "-";
                             AddItem(fragment, noteFmt, penX, lineY);
+                            FlushLine(wrapped: true);
                             lineY += lineH;
                             penX = textLeft;
                             lineVisibleRight = textLeft;
@@ -8645,6 +8684,7 @@ public sealed partial class DocumentView : Control
 
                         if (lineHasContent)
                         {
+                            FlushLine(wrapped: true);
                             lineY += lineH;
                             penX = textLeft;
                             lineVisibleRight = textLeft;
@@ -8667,6 +8707,7 @@ public sealed partial class DocumentView : Control
                         if (hardBreakAt > segmentStart && hardBreakAt < core.Length)
                         {
                             AddItem(core[segmentStart..hardBreakAt], noteFmt, penX, lineY);
+                            FlushLine(wrapped: true);
                             lineY += lineH;
                             penX = textLeft;
                             lineVisibleRight = textLeft;
@@ -8690,6 +8731,7 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        FlushLine(wrapped: false);
         return lineY + lineH;
     }
 
@@ -8704,6 +8746,7 @@ public sealed partial class DocumentView : Control
             _footnoteContinuationByBodyPage.ToDictionary(pair => pair.Key, pair => pair.Value), _footnotePhysicalPagePlan);
         _footnoteBandHeightByPage.Clear();
         _footnoteContinuationByBodyPage.Clear();
+        _footnoteLayoutFailure = null;
         if (_doc.Footnotes.Count == 0) return;
 
         // Group footnote ids by the page hosting their reference (using first-pass placed positions).
@@ -8735,19 +8778,28 @@ public sealed partial class DocumentView : Control
                         && !capacityReference.Continuations.ContainsKey(pg + 1))
                         physical = PhysicalBodyPage(pg + 1);
                     return FootnoteCapacityForPhysicalPage(index, physical);
-                });
+                }, request => MeasureFootnotePage(request.Fragments));
 
+            if (plan.Failure is { } failure)
+            {
+                // Publish no partial allocation. The editor may retain its legacy readable projection,
+                // but an unfit note never becomes a successful overlapping/truncated PDF.
+                _footnoteLayoutFailure = failure;
+                _footnoteBandHeightByPage.Clear();
+                _footnoteContinuationByBodyPage.Clear();
+                return;
+            }
             if (plan.Pages.Count == 0)
                 continue;
 
             // Keep the first body page's reservation equal to the actual planned fragment, rather than
-            // the entire logical note. Normal one-page notes retain the existing rendering path below.
+            // the entire logical note. One-page notes use the same measured paint path as continuations.
             _footnoteBandHeightByPage[pg] = Math.Min(
                 plan.Pages[0].AvailableHeightDip,
-                MeasureFootnoteFragmentHeight(plan.Pages[0]) + FootnoteBodyReserveSafetyDip);
+                plan.Pages[0].HasContent ? MeasureFootnoteFragmentHeight(plan.Pages[0]) + FootnoteBodyReserveSafetyDip : 0);
+            _footnoteContinuationByBodyPage[pg] = plan;
             if (plan.HasContinuation)
             {
-                _footnoteContinuationByBodyPage[pg] = plan;
                 var nextBodyPage = pg + 1;
                 if (!byPage.ContainsKey(nextBodyPage))
                 {
@@ -9069,55 +9121,91 @@ public sealed partial class DocumentView : Control
 
     private void BuildFootnoteContinuationItems()
     {
-        const double DefaultHfDistancePt = 36.0;
-        var footerDistPt = _doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : DefaultHfDistancePt;
-        var footerDistDip = footerDistPt * PxPerPoint;
         var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
-
         foreach (var (logicalBodyPage, continuation) in _footnoteContinuationByBodyPage.OrderBy(pair => pair.Key))
         {
             for (var fragmentPageIndex = 0; fragmentPageIndex < continuation.Pages.Count; fragmentPageIndex++)
             {
                 var page = continuation.Pages[fragmentPageIndex];
+                if (!page.HasContent) continue;
                 var physicalPage = PhysicalPageForFootnoteFragment(logicalBodyPage, fragmentPageIndex);
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
-                var pageBottom = pageTop + _pageHeightPx;
-                var footnoteBottom = Math.Min(pageBottom - _marginBottomDip, pageBottom - footerDistDip);
+                var footnoteBottom = pageTop + FootnoteBottomRelativeToPage();
                 var headerInset = _physicalHeaderBodyAreas.TryGetValue(physicalPage, out var headerArea)
                     ? headerArea.TopInsetDip : 0;
                 var contentTop = pageTop + _marginTopDip + headerInset;
-                var bandHeight = Math.Min(page.AvailableHeightDip, footnoteBottom - contentTop);
-                if (_footnotePhysicalPagePlan.Pages.Any(item => item.PhysicalPageIndex == physicalPage
-                    && item.LogicalBodyPageIndex is not null))
-                    bandHeight = Math.Min(bandHeight, MeasureFootnoteFragmentHeight(page));
-                var bandTop = Math.Max(contentTop, footnoteBottom - bandHeight);
-
+                var capacity = Math.Max(0, Math.Min(page.AvailableHeightDip, footnoteBottom - contentTop));
+                var measurement = MeasureFootnotePage(page.Fragments);
+                if (measurement.RequiredHeightDip > capacity)
+                {
+                    _footnoteLayoutFailure = new(page.Fragments[0].NoteId, physicalPage, capacity,
+                        measurement.RequiredHeightDip);
+                    _headerBodyReservationStatus = DocumentHeaderBodyAreaStatus.FootnoteContinuationUnsupported;
+                    _noteItems.Clear();
+                    _noteSeparators.Clear();
+                    return;
+                }
+                var hasBody = _footnotePhysicalPagePlan.Pages.Any(item => item.PhysicalPageIndex == physicalPage
+                    && item.LogicalBodyPageIndex is not null);
+                var bandHeight = hasBody ? measurement.RequiredHeightDip : capacity;
+                var bandTop = footnoteBottom - bandHeight;
                 if (page.SeparatorKind != DocumentFootnoteSeparatorKind.None)
                     _noteSeparators.Add((_contentLeft, _contentLeft + separatorWidth, bandTop));
-
-                var y = bandTop + FootnoteTopPadding;
-                foreach (var fragment in page.Fragments)
-                {
-                    y = LayoutNoteContent(
-                        fragment.Label ?? string.Empty,
-                        [new Paragraph(fragment.EndsNote ? fragment.Text : fragment.Text + " ")],
-                        _contentLeft,
-                        y,
-                        _contentWidth);
-                }
+                LayoutFootnotePageContent(page.Fragments, bandTop + measurement.TopInsetDip, emitItems: true);
             }
         }
     }
 
-    private double MeasureFootnoteFragmentHeight(DocumentFootnoteContinuationPagePlan page)
+    private double FootnoteBottomRelativeToPage()
     {
-        var height = FootnoteTopPadding;
-        foreach (var fragment in page.Fragments)
-            height += LayoutNoteContentCore(fragment.Label ?? string.Empty,
-                [new Paragraph(fragment.EndsNote ? fragment.Text : fragment.Text + " ")],
-                _contentLeft, 0, _contentWidth, emitItems: false);
-        return height;
+        const double DefaultHfDistancePt = 36;
+        var footerDistance = (_doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : DefaultHfDistancePt) * PxPerPoint;
+        return _pageHeightPx - Math.Max(_marginBottomDip, footerDistance);
     }
+
+    private double LayoutFootnotePageContent(IReadOnlyList<DocumentFootnoteContinuationFragment> fragments,
+        double originY, bool emitItems, Action<NoteRenderItem>? observeItem = null)
+    {
+        if (fragments.Count == 0) return originY;
+        var y = originY + FootnoteTopPadding;
+        for (var index = 0; index < fragments.Count; index++)
+        {
+            var fragment = fragments[index];
+            y = LayoutNoteContentCore(fragment.Label ?? string.Empty,
+                [new Paragraph(fragment.EndsNote ? fragment.Text : fragment.Text + " ")],
+                _contentLeft, y, _contentWidth, emitItems, fragment.Layout, observeItem);
+            if (fragment.EndsNote)
+                y += fragment.Layout.IsSpecified && !double.IsNaN(fragment.Layout.GapAfterDip)
+                    ? Math.Max(0, fragment.Layout.GapAfterDip)
+                    : index + 1 < fragments.Count ? FootnoteInterNoteSpacing : FootnoteTrailingPadding;
+        }
+        return y;
+    }
+
+    private DocumentFootnoteMeasurement MeasureFootnotePage(IReadOnlyList<DocumentFootnoteContinuationFragment> fragments)
+    {
+        var inkTop = double.PositiveInfinity;
+        var inkBottom = double.NegativeInfinity;
+        var advance = LayoutFootnotePageContent(fragments, 0, emitItems: false, observeItem: note =>
+        {
+            var (formatting, y) = ResolveNoteDrawPosition(note);
+            var text = Build(note.Text, formatting, note.Fmt);
+            // These public black-box metrics are calculated from the actual GlyphRun ink. Reading
+            // OverhangAfter first computes both metrics in one owned TextLine enumeration; that
+            // enumeration disposes its lines. Retain only scalar values, never borrowed glyph data.
+            var after = text.OverhangAfter;
+            var extent = text.Extent;
+            if (extent <= 0) return;
+            var bottom = y + text.Height + after;
+            inkTop = Math.Min(inkTop, bottom - extent);
+            inkBottom = Math.Max(inkBottom, bottom);
+        });
+        return new(advance, double.IsPositiveInfinity(inkTop) ? 0 : inkTop,
+            double.IsNegativeInfinity(inkBottom) ? 0 : inkBottom);
+    }
+
+    private double MeasureFootnoteFragmentHeight(DocumentFootnoteContinuationPagePlan page)
+        => MeasureFootnotePage(page.Fragments).RequiredHeightDip;
 
     private static (RunFormatting Formatting, double Y) ResolveNoteDrawPosition(NoteRenderItem note)
     {

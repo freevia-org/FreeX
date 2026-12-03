@@ -74,6 +74,13 @@ public sealed partial class DocumentView
             var sameInsets = desired.Length == _surfacePlan.HeaderBodyAreas.Count
                 && desired.All(area => Math.Abs(area.TopInsetDip
                     - _surfacePlan.BodyTopInsetDip(area.LogicalPageIndex)) < .01);
+            if (_footnoteLayoutFailure is not null)
+            {
+                // Keep the measured header constraints. Removing them and retrying would conceal
+                // an unfit note; the PDF boundary explicitly refuses this unsupported projection.
+                _headerBodyReservationStatus = DocumentHeaderBodyAreaStatus.FootnoteContinuationUnsupported;
+                return;
+            }
             var bodyStable = sameInsets || (_surfacePlan.HeaderBodyAreas.Count == 0 && desired.All(area => area.TopInsetDip == 0));
             if (bodyStable && (_doc.Footnotes.Count == 0 || (samePhysicalAreas && FootnoteCapacitiesMatchPhysicalPages())))
             {
@@ -189,9 +196,12 @@ public sealed partial class DocumentView
     {
         var available = _physicalHeaderBodyAreas.TryGetValue(physicalPage, out var area)
             ? area.AvailableBodyHeightDip : _surfacePlan.TextAreaHeightDip;
-        var minimum = Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height;
-        return new(physicalPage, Math.Max(minimum,
-            fragmentIndex == 0 ? available * .75 : available - FootnoteTopPadding));
+        var inset = area?.TopInsetDip ?? 0;
+        available = Math.Max(0, Math.Min(available,
+            FootnoteBottomRelativeToPage() - _marginTopDip - inset));
+        // The measured request includes its separator-to-text padding. Never fabricate a minimum
+        // capacity larger than the actual header/footer-constrained page.
+        return new(physicalPage, fragmentIndex == 0 ? available * .75 : available);
     }
 
     private bool FootnoteCapacitiesMatchPhysicalPages()

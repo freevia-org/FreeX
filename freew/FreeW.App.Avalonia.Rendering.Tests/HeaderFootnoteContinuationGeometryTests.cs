@@ -28,6 +28,7 @@ public sealed class HeaderFootnoteContinuationGeometryTests
     [InlineData("inline-table")]
     [InlineData("short-note")]
     [InlineData("no-header")]
+    [InlineData("styled-note")]
     public Task ActualHeaderBodyAndNoteInkRemainSeparatedOnEveryPhysicalPage(string scenario) => Session.Dispatch(() =>
     {
         var source = Document(scenario);
@@ -52,6 +53,13 @@ public sealed class HeaderFootnoteContinuationGeometryTests
         paint.Runs.Where(run => run.Color == Colors.Black).Should().OnlyContain(run =>
             run.Text == "1 " || Regex.IsMatch(run.Text, @"^N\d{4}\s*$"),
             "the fixture's black drawings must be actual note content/marker, not ruler or editor chrome");
+        if (scenario == "styled-note")
+        {
+            var actualNoteText = paint.Runs.Where(run => run.Color == Colors.Black && run.Text.StartsWith('N')).ToArray();
+            actualNoteText.Should().NotBeEmpty().And.OnlyContain(run => run.FontHash == font
+                && Math.Abs(run.EmSizeDip / DipPerPoint - 16) < .0001,
+                "the measured fragment must retain the authored note face and size on every physical page");
+        }
         Words(string.Concat(paint.Runs.Where(run => run.Color == Colors.Black).Select(run => run.Text)), 'N')
             .Should().Equal(noteWords, "each source note word must be painted once in physical-page order");
         var continuationPages = paint.Pages.Where(page => PageRuns(paint, page).All(run => run.Color != BodyInk)).ToArray();
@@ -156,6 +164,26 @@ public sealed class HeaderFootnoteContinuationGeometryTests
         }
     }, CancellationToken.None);
 
+    [Fact]
+    public Task IntrinsicallyUnfitNoteRefusesPdfWithoutMutatingTheSourceOrTarget() => Session.Dispatch(() =>
+    {
+        var source = Document("short-note");
+        var paragraph = source.Footnotes[1].Content[0];
+        var run = paragraph.Runs[0];
+        run.Formatting = DocumentEmbeddedFontTests.Formatting() with { FontSizePt = 300 };
+        var formatting = run.Formatting;
+        var text = run.Text;
+        using var view = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
+        view.LoadDocument(source);
+        view.Measure(new Size(900, 1600)); view.Arrange(new Rect(0, 0, 900, 1600));
+        using var output = new MemoryStream();
+        Action save = () => FreeWAvaloniaPdfExport.Save(view, output);
+        save.Should().Throw<NotSupportedException>().WithMessage("*Footnote*cannot fit*");
+        output.Length.Should().Be(0);
+        paragraph.Runs.Should().ContainSingle().Which.Should().BeSameAs(run);
+        run.Text.Should().Be(text); run.Formatting.Should().Be(formatting);
+    }, CancellationToken.None);
+
     private static TextDocument Document(string scenario)
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
@@ -181,8 +209,16 @@ public sealed class HeaderFootnoteContinuationGeometryTests
             document.Header = Header("HSECTIONTWO", 3);
             document.Blocks.Add(Text("B0001", BodyInk));
         }
-        document.Footnotes.Add(1, new Footnote(1, string.Join(" ", Enumerable.Range(0, scenario == "short-note" ? 8 : 1000)
+        document.Footnotes.Add(1, new Footnote(1, string.Join(" ", Enumerable.Range(0, scenario == "short-note" ? 8 : scenario == "styled-note" ? 80 : 1000)
             .Select(index => $"N{index:0000}"))));
+        if (scenario == "styled-note")
+        {
+            var note = document.Footnotes[1].Content[0];
+            note.Runs[0].Formatting = DocumentEmbeddedFontTests.Formatting() with { FontSizePt = 16 };
+            note.Formatting = ParagraphFormatting.Default with { LineRule = LineSpacingRule.Exact,
+                LineHeightPt = 20, IndentLeftPt = 18, FirstLineIndentPt = -9, SpaceAfterPt = 3,
+                SpaceAfterIsSet = true, Alignment = FreeW.Core.Model.TextAlignment.Justify };
+        }
         return document;
     }
 
