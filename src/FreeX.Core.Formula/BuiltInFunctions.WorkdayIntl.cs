@@ -122,7 +122,8 @@ public static partial class BuiltInFunctions
         double rawDays = ToNumber(daysValue);
         if (!double.IsFinite(rawDays)) return ErrorValue.Num;
         if (rawDays < int.MinValue + 1 || rawDays > int.MaxValue) return ErrorValue.Num;
-        int days = (int)Math.Floor(rawDays);
+        // Excel truncates fractional offsets toward zero for WORKDAY.INTL too.
+        int days = (int)Math.Truncate(rawDays);
         // Every day a weekend ("1111111"): NETWORKDAYS.INTL is 0 and WORKDAY.INTL with 0 days is the start date, but
         // a non-zero day count can never be satisfied (#VALUE!).
         if (days != 0 && mask.All(m => m)) return ErrorValue.Value;

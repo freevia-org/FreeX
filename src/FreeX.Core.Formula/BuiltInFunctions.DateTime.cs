@@ -794,7 +794,9 @@ public static partial class BuiltInFunctions
         double rawDays = ToNumber(daysValue);
         if (!double.IsFinite(rawDays)) return ErrorValue.Num;
         if (rawDays < int.MinValue + 1 || rawDays > int.MaxValue) return ErrorValue.Num;
-        return WorkdayScalar(startDate, (int)Math.Floor(rawDays), holidays, uses1904DateSystem);
+        // Excel truncates a fractional workday offset toward zero. Floor would move a negative
+        // fraction to an extra prior workday (for example -1.5 becomes -2 instead of -1).
+        return WorkdayScalar(startDate, (int)Math.Truncate(rawDays), holidays, uses1904DateSystem);
     }
 
     private static ScalarValue WorkdayScalar(ScalarValue startDate, int days, HashSet<double> holidays, bool uses1904DateSystem)
