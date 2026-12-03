@@ -1,5 +1,6 @@
 using System.Text;
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -30,10 +31,10 @@ public sealed partial class DocumentView
             || CurrentParagraph() is not { } source || !source.Runs.Any(run => run.NoteReferenceMark is not null))
             return false;
         // A recognized but unsupported draft target must not fall through to ordinary body edits.
-        // Selection replacement and structural revisions require their own source-owned planning.
+        // Cross-paragraph selection and structural revisions retain their existing refusals.
         if (IsEditingLocked || TrackChangesEnabled || _cellCaret is not null || _hfCaret is not null
             || _shapeCaret is not null || _selectedFloating is not null || _selectedInlineObject is not null
-            || SelectedCellRange is not null || NormalizedSelection() is not null || source.BlockContentControl is not null
+            || SelectedCellRange is not null || source.BlockContentControl is not null
             || source.DropCap is not null || source.PreservedNumbering is not null
             || source.ParagraphFormatRevision is not null || source.MarkRevision != RevisionKind.None
             || source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField
@@ -41,16 +42,33 @@ public sealed partial class DocumentView
             || !source.Runs.All(run => SupportsNoteDraftSplitRun(run, note.Kind)))
             return true;
 
-        var offset = NoteDraftSourceOffset(source, _caret.Offset);
-        if (offset is null) return true;
-        var block = _caret.Block;
-        if (source.PlainText.Length == 0 && source.Formatting.ListKind != ListKind.None)
+        var selection = NormalizedSelection();
+        var start = selection?.Start ?? _caret; var end = selection?.End ?? _caret;
+        if (start.Block != end.Block || start.Block != _caret.Block) return true;
+        var startOffset = NoteDraftSourceOffset(source, start.Offset);
+        var endOffset = NoteDraftSourceOffset(source, end.Offset);
+        if (startOffset is null || endOffset is null || endOffset < startOffset) return true;
+        var block = start.Block;
+        var remaining = source;
+        if (selection is not null)
         {
-            var remaining = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
-            remaining.Formatting = source.Formatting.ListLevel == 0
-                ? source.Formatting with { ListKind = ListKind.None, ListLevel = 0 }
-                : source.Formatting with { ListLevel = source.Formatting.ListLevel - 1 };
-            ExecuteTextEditWithCaretHistory(new ReplaceBlocksCommand(block, 1, [remaining]), () =>
+            var display = DocumentDisplaySelectionPlanner.Plan(
+                BuildDisplaySelectionSpans(new(source, block)), start.Offset, end.Offset);
+            // This slice replaces selected literal text. Selecting/removing the automatic marker
+            // itself needs a separately specified anchor-edit policy, not a zero-length deletion.
+            if (!display.CanMutate || display.WholeAtomicRuns.Count > 0) return true;
+            var deletion = StoryParagraphRunEditPlanner.PlanReplace(source, startOffset.Value, endOffset.Value, []);
+            if (deletion is null) return true;
+            remaining = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+            deletion.ApplyTo(remaining);
+        }
+        if (remaining.PlainText.Length == 0 && remaining.Formatting.ListKind != ListKind.None)
+        {
+            var listed = DocumentModelCloner.CloneParagraph(remaining, RevisionClonePolicy.Preserve);
+            listed.Formatting = remaining.Formatting.ListLevel == 0
+                ? remaining.Formatting with { ListKind = ListKind.None, ListLevel = 0 }
+                : remaining.Formatting with { ListLevel = remaining.Formatting.ListLevel - 1 };
+            ExecuteTextEditWithCaretHistory(new ReplaceBlocksCommand(block, 1, [listed]), () =>
             {
                 ClearPendingFontFormatting(); _caret = new DocPosition(block, 0); _selectionAnchor = _caret;
             });
@@ -59,7 +77,7 @@ public sealed partial class DocumentView
 
         // The canonical planner conserves zero-width runs and authored paragraph marks. It owns
         // source-boundary placement; this does not assert Word's unmeasured zero-marker affinity.
-        var split = StoryParagraphRunEditPlanner.PlanSplit(source, offset.Value);
+        var split = StoryParagraphRunEditPlanner.PlanSplit(remaining, startOffset.Value);
         if (split is null) return true;
         if (source.StyleId is { } styleId && _doc.Styles.TryGetValue(styleId, out var style)
             && style.NextStyleId is { } nextStyle && _doc.Styles.ContainsKey(nextStyle))
