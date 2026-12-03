@@ -129,6 +129,9 @@ public sealed record DocumentFootnoteContinuationPlan(
     public bool HasContinuation => Pages.Count > 1;
 }
 
+/// <summary>The measured note-band capacity of one candidate physical page (zero-based).</summary>
+public sealed record DocumentFootnotePageCapacity(int PhysicalPageIndex, double AvailableHeightDip);
+
 /// <summary>
 /// One physical page after long-footnote continuation pages are inserted into the body-page sequence.
 /// A body page can carry the initial footnote fragment; continuation-only pages have no body-page index.
@@ -467,9 +470,23 @@ public static class DocumentNoteRegionPlanner
         double contentWidthDip,
         double firstAvailableHeightDip,
         double continuationAvailableHeightDip)
+        => BuildFootnoteContinuation(document, footnoteIds, contentWidthDip, index =>
+            new DocumentFootnotePageCapacity(Math.Max(1, firstPageNumber) - 1 + index,
+                index == 0 ? firstAvailableHeightDip : continuationAvailableHeightDip));
+
+    /// <summary>
+    /// Allocates each fragment against its own physical page. A host may iterate this schedule when
+    /// inserted pages change header slots or the final fragment resumes on a following body page.
+    /// </summary>
+    public static DocumentFootnoteContinuationPlan BuildFootnoteContinuation(
+        TextDocument document,
+        IReadOnlyList<int> footnoteIds,
+        double contentWidthDip,
+        Func<int, DocumentFootnotePageCapacity> capacityForFragment)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
+        ArgumentNullException.ThrowIfNull(capacityForFragment);
 
         var rows = BuildRows(document, footnoteIds, isFootnote: true, contentWidthDip);
         if (rows.Count == 0)
@@ -482,14 +499,16 @@ public static class DocumentNoteRegionPlanner
             row.Text.ReplaceLineEndings(" ").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList())).ToList();
         var pages = new List<DocumentFootnoteContinuationPagePlan>();
         var stateIndex = 0;
-        var pageNumber = Math.Max(1, firstPageNumber);
         var continuesPriorPage = false;
 
         while (stateIndex < states.Count)
         {
-            var available = Math.Max(lineHeight, pages.Count == 0
-                ? firstAvailableHeightDip
-                : continuationAvailableHeightDip);
+            var capacity = capacityForFragment(pages.Count);
+            ArgumentNullException.ThrowIfNull(capacity);
+            ArgumentOutOfRangeException.ThrowIfNegative(capacity.PhysicalPageIndex);
+            if (!double.IsFinite(capacity.AvailableHeightDip))
+                throw new ArgumentOutOfRangeException(nameof(capacityForFragment));
+            var available = Math.Max(lineHeight, capacity.AvailableHeightDip);
             var separator = pages.Count == 0
                 ? DocumentFootnoteSeparatorKind.Initial
                 : continuesPriorPage
@@ -533,7 +552,7 @@ public static class DocumentNoteRegionPlanner
 
             continuesPriorPage = !fragments[^1].EndsNote;
             pages.Add(new DocumentFootnoteContinuationPagePlan(
-                pageNumber++,
+                capacity.PhysicalPageIndex + 1,
                 separator,
                 available,
                 Math.Ceiling(available - remainingHeight),

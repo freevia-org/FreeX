@@ -56,6 +56,9 @@ public sealed class HeaderFootnoteContinuationGeometryTests
             .Should().Equal(noteWords, "each source note word must be painted once in physical-page order");
         var continuationPages = paint.Pages.Where(page => PageRuns(paint, page).All(run => run.Color != BodyInk)).ToArray();
         if (scenario != "short-note") continuationPages.Should().NotBeEmpty("the fixture must exercise note-only physical pages");
+        foreach (var paper in continuationPages)
+            PageRuns(paint, paper).Should().Contain(run => run.Color == Colors.Black && run.Text.StartsWith('N'),
+                "these fixtures contain no authored odd/even blank pages; inserted pages must carry actual note ink");
         if (scenario == "first-even")
         {
             HeaderText(paint, paint.Pages[0]).Should().Contain("HFIRST");

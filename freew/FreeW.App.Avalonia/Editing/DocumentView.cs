@@ -6705,6 +6705,8 @@ public sealed partial class DocumentView : Control
         _footnoteBandHeightByPage.Clear(); // DB1/DB2
         _footnoteContinuationByBodyPage.Clear();
         _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
+        _physicalHeaderBodyAreas.Clear();
+        _footnoteCapacityReference = null;
         _bodyBlockSectionAssignments = ComputeBlockSectionAssignments();
         _bodySectionPageCounts = Enumerable.Repeat(1, Math.Max(1, _doc.Sections.Count)).ToArray();
         _bodyPageCount = 0;
@@ -8696,6 +8698,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private void ComputeFootnoteContinuationPlans()
     {
+        var capacityReference = _footnoteCapacityReference ?? new FootnoteCapacityReference(
+            _footnoteContinuationByBodyPage.ToDictionary(pair => pair.Key, pair => pair.Value), _footnotePhysicalPagePlan);
         _footnoteBandHeightByPage.Clear();
         _footnoteContinuationByBodyPage.Clear();
         if (_doc.Footnotes.Count == 0) return;
@@ -8710,22 +8714,26 @@ public sealed partial class DocumentView : Control
             list.Add(id);
         }
 
-        foreach (var (pg, ids) in byPage)
+        foreach (var (pg, ids) in byPage.OrderBy(pair => pair.Key))
         {
             // Word gives an overflowing note most of its reference page after the reference itself,
             // then carries only the remainder to later pages. A smaller band leaves later body
             // paragraphs below the reference, which reverses that ownership.
-            var firstBand = Math.Max(
-                Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height,
-                AvailableBodyHeightForPage(pg) * 0.75);
-            var continuationBand = Math.Max(firstBand, _layoutTextAreaHeight - FootnoteTopPadding);
             var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(
                 _doc,
                 ids,
-                pg + 1,
                 _contentWidth,
-                firstBand,
-                continuationBand);
+                index =>
+                {
+                    int PhysicalBodyPage(int logical) => capacityReference.PhysicalPages.PhysicalPageCount > 0
+                        ? capacityReference.PhysicalPages.PhysicalPageForBodyPage(logical) : logical;
+                    var physical = PhysicalBodyPage(pg) + index;
+                    if (index > 0 && capacityReference.Continuations.TryGetValue(pg, out var previous)
+                        && index == previous.Pages.Count - 1 && pg + 1 < _bodyPageCount
+                        && !capacityReference.Continuations.ContainsKey(pg + 1))
+                        physical = PhysicalBodyPage(pg + 1);
+                    return FootnoteCapacityForPhysicalPage(index, physical);
+                });
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -8733,8 +8741,8 @@ public sealed partial class DocumentView : Control
             // Keep the first body page's reservation equal to the actual planned fragment, rather than
             // the entire logical note. Normal one-page notes retain the existing rendering path below.
             _footnoteBandHeightByPage[pg] = Math.Min(
-                firstBand,
-                plan.Pages[0].EstimatedHeightDip + FootnoteTopPadding + FootnoteBodyReserveSafetyDip);
+                plan.Pages[0].AvailableHeightDip,
+                MeasureFootnoteFragmentHeight(plan.Pages[0]) + FootnoteBodyReserveSafetyDip);
             if (plan.HasContinuation)
             {
                 _footnoteContinuationByBodyPage[pg] = plan;
@@ -8742,8 +8750,8 @@ public sealed partial class DocumentView : Control
                 if (!byPage.ContainsKey(nextBodyPage))
                 {
                     _footnoteBandHeightByPage[nextBodyPage] = Math.Min(
-                        continuationBand,
-                        plan.Pages[^1].EstimatedHeightDip + FootnoteTopPadding + FootnoteBodyReserveSafetyDip);
+                        plan.Pages[^1].AvailableHeightDip,
+                        MeasureFootnoteFragmentHeight(plan.Pages[^1]) + FootnoteBodyReserveSafetyDip);
                 }
             }
         }
@@ -9073,8 +9081,14 @@ public sealed partial class DocumentView : Control
                 var pageTop = _surfacePlan.PageTopDip(physicalPage);
                 var pageBottom = pageTop + _pageHeightPx;
                 var footnoteBottom = Math.Min(pageBottom - _marginBottomDip, pageBottom - footerDistDip);
-                var bandHeight = Math.Min(page.AvailableHeightDip, footnoteBottom - (pageTop + _marginTopDip));
-                var bandTop = Math.Max(pageTop + _marginTopDip, footnoteBottom - bandHeight);
+                var headerInset = _physicalHeaderBodyAreas.TryGetValue(physicalPage, out var headerArea)
+                    ? headerArea.TopInsetDip : 0;
+                var contentTop = pageTop + _marginTopDip + headerInset;
+                var bandHeight = Math.Min(page.AvailableHeightDip, footnoteBottom - contentTop);
+                if (_footnotePhysicalPagePlan.Pages.Any(item => item.PhysicalPageIndex == physicalPage
+                    && item.LogicalBodyPageIndex is not null))
+                    bandHeight = Math.Min(bandHeight, MeasureFootnoteFragmentHeight(page));
+                var bandTop = Math.Max(contentTop, footnoteBottom - bandHeight);
 
                 if (page.SeparatorKind != DocumentFootnoteSeparatorKind.None)
                     _noteSeparators.Add((_contentLeft, _contentLeft + separatorWidth, bandTop));
@@ -9091,6 +9105,16 @@ public sealed partial class DocumentView : Control
                 }
             }
         }
+    }
+
+    private double MeasureFootnoteFragmentHeight(DocumentFootnoteContinuationPagePlan page)
+    {
+        var height = FootnoteTopPadding;
+        foreach (var fragment in page.Fragments)
+            height += LayoutNoteContentCore(fragment.Label ?? string.Empty,
+                [new Paragraph(fragment.EndsNote ? fragment.Text : fragment.Text + " ")],
+                _contentLeft, 0, _contentWidth, emitItems: false);
+        return height;
     }
 
     private int PhysicalPageForBodyPage(int logicalBodyPage)

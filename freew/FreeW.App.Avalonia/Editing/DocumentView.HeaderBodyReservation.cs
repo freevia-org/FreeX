@@ -7,6 +7,13 @@ public sealed partial class DocumentView
 {
     private sealed record HeaderBodyMeasurement(int PhysicalPageIndex, double FlowEndDip,
         bool HasFloatingTable, int SectionIndex, int SectionRelativePage, int SectionPageCount);
+    private sealed record PhysicalHeaderBodyArea(int PhysicalPageIndex, double TopInsetDip,
+        double AvailableBodyHeightDip, DocumentHeaderBodyAreaStatus Status);
+    private sealed record FootnoteCapacityReference(
+        IReadOnlyDictionary<int, DocumentFootnoteContinuationPlan> Continuations,
+        DocumentFootnotePhysicalPagePlan PhysicalPages);
+    private readonly Dictionary<int, PhysicalHeaderBodyArea> _physicalHeaderBodyAreas = new();
+    private FootnoteCapacityReference? _footnoteCapacityReference;
 
     private DocumentHeaderBodyAreaStatus _headerBodyReservationStatus;
     private int _headerBodyReservationPassCount;
@@ -30,6 +37,20 @@ public sealed partial class DocumentView
         {
             _headerBodyReservationPassCount++;
             var physical = MeasureHeaderBodyAreas();
+            var physicalAreas = physical.Select(measurement =>
+            {
+                var area = DocumentHeaderBodyAreaPlanner.Build(measurement.PhysicalPageIndex,
+                    authoredTopMargin, _surfacePlan.TextAreaHeightDip,
+                    measurement.FlowEndDip, measurement.HasFloatingTable);
+                return new PhysicalHeaderBodyArea(measurement.PhysicalPageIndex, area.TopInsetDip,
+                    area.AvailableBodyHeightDip, area.Status);
+            }).ToArray();
+            var samePhysicalAreas = physicalAreas.Length == _physicalHeaderBodyAreas.Count
+                && physicalAreas.All(area => _physicalHeaderBodyAreas.TryGetValue(area.PhysicalPageIndex, out var previous)
+                    && Math.Abs(area.TopInsetDip - previous.TopInsetDip) < .01
+                    && Math.Abs(area.AvailableBodyHeightDip - previous.AvailableBodyHeightDip) < .01);
+            _physicalHeaderBodyAreas.Clear();
+            foreach (var area in physicalAreas) _physicalHeaderBodyAreas.Add(area.PhysicalPageIndex, area);
             var desired = Enumerable.Range(0, Math.Max(1, _bodyPageCount)).Select(logical =>
             {
                 var index = _footnotePhysicalPagePlan.PhysicalPageCount > 0
@@ -40,26 +61,27 @@ public sealed partial class DocumentView
                     measurement?.HasFloatingTable == true);
             }).ToArray();
 
-            // Continuation-only note pages currently have one uniform capacity. Their per-fragment
-            // header capacity must migrate before positive header reservations can be applied safely.
-            var unsupportedContinuation = _footnotePhysicalPagePlan.Pages.Any(page =>
-                page.LogicalBodyPageIndex is null && physical.Any(item =>
-                    item.PhysicalPageIndex == page.PhysicalPageIndex
-                    && item.FlowEndDip > authoredTopMargin));
-            if (unsupportedContinuation)
+            // These are the same unsupported header geometries as on ordinary body pages. Do not
+            // silently treat a floating/overfull continuation header as an empty header.
+            var unsupported = physicalAreas.FirstOrDefault(area => area.Status is not
+                (DocumentHeaderBodyAreaStatus.Unchanged or DocumentHeaderBodyAreaStatus.Reserved));
+            if (_footnotePhysicalPagePlan.Pages.Any(page => page.IsContinuationOnly) && unsupported is not null)
             {
-                RestoreOriginalHeaderBodyArea(textWidth, desired,
-                    DocumentHeaderBodyAreaStatus.FootnoteContinuationUnsupported);
+                RestoreOriginalHeaderBodyArea(textWidth, desired, unsupported.Status);
                 return;
             }
 
             var sameInsets = desired.Length == _surfacePlan.HeaderBodyAreas.Count
                 && desired.All(area => Math.Abs(area.TopInsetDip
                     - _surfacePlan.BodyTopInsetDip(area.LogicalPageIndex)) < .01);
-            if (sameInsets || (_surfacePlan.HeaderBodyAreas.Count == 0 && desired.All(area => area.TopInsetDip == 0)))
+            var bodyStable = sameInsets || (_surfacePlan.HeaderBodyAreas.Count == 0 && desired.All(area => area.TopInsetDip == 0));
+            if (bodyStable && (_doc.Footnotes.Count == 0 || (samePhysicalAreas && FootnoteCapacitiesMatchPhysicalPages())))
             {
                 _surfacePlan = _surfacePlan with { HeaderBodyAreas = desired };
                 _headerBodyReservationStatus = StatusFor(desired);
+                if (_headerBodyReservationStatus == DocumentHeaderBodyAreaStatus.Unchanged
+                    && physicalAreas.Any(area => area.Status == DocumentHeaderBodyAreaStatus.Reserved))
+                    _headerBodyReservationStatus = DocumentHeaderBodyAreaStatus.Reserved;
                 return;
             }
             _surfacePlan = _surfacePlan with { HeaderBodyAreas = desired };
@@ -78,7 +100,13 @@ public sealed partial class DocumentView
     private void RestoreOriginalHeaderBodyArea(double textWidth,
         IReadOnlyList<DocumentHeaderBodyAreaPlan> plans, DocumentHeaderBodyAreaStatus status)
     {
-        var hadReservation = _surfacePlan.HeaderBodyAreas.Any(plan => plan.TopInsetDip > 0);
+        var hadReservation = _surfacePlan.HeaderBodyAreas.Any(plan => plan.TopInsetDip > 0)
+            || _physicalHeaderBodyAreas.Values.Any(plan => plan.TopInsetDip > 0);
+        foreach (var (index, area) in _physicalHeaderBodyAreas.ToArray())
+            _physicalHeaderBodyAreas[index] = area with
+            {
+                TopInsetDip = 0, AvailableBodyHeightDip = _surfacePlan.TextAreaHeightDip, Status = status,
+            };
         _surfacePlan = _surfacePlan with
         {
             HeaderBodyAreas = plans.Select(plan => plan with
@@ -125,28 +153,61 @@ public sealed partial class DocumentView
 
     private void ReflowBodyWithHeaderArea(double textWidth)
     {
-        ResetBodyLayoutArtifacts();
-        _footnoteBandHeightByPage.Clear();
-        _footnoteContinuationByBodyPage.Clear();
-        _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
-        RunBodyLayoutBlocks(textWidth);
-        _pageCount = CalculateBodyPageCount();
-        _bodyPageCount = _pageCount;
-        _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
-        if (HasVisibleBodySectionPagesFields())
+        var previousReference = _footnoteCapacityReference;
+        _footnoteCapacityReference = new(_footnoteContinuationByBodyPage.ToDictionary(pair => pair.Key, pair => pair.Value),
+            _footnotePhysicalPagePlan);
+        try
         {
-            StabilizeBodySectionPageLayout(textWidth);
-        }
-        else if (_doc.Footnotes.Count > 0)
-        {
-            ComputeFootnoteContinuationPlans();
-            RebuildFootnotePhysicalPagePlan();
             ResetBodyLayoutArtifacts();
+            _footnoteBandHeightByPage.Clear();
+            _footnoteContinuationByBodyPage.Clear();
+            _footnotePhysicalPagePlan = DocumentFootnotePhysicalPagePlan.Empty;
             RunBodyLayoutBlocks(textWidth);
-            _bodyPageCount = CalculateBodyPageCount();
-            RebuildFootnotePhysicalPagePlan();
-            _pageCount = _footnotePhysicalPagePlan.PhysicalPageCount;
+            _pageCount = CalculateBodyPageCount();
+            _bodyPageCount = _pageCount;
             _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
+            if (HasVisibleBodySectionPagesFields())
+            {
+                StabilizeBodySectionPageLayout(textWidth);
+            }
+            else if (_doc.Footnotes.Count > 0)
+            {
+                ComputeFootnoteContinuationPlans();
+                RebuildFootnotePhysicalPagePlan();
+                ResetBodyLayoutArtifacts();
+                RunBodyLayoutBlocks(textWidth);
+                _bodyPageCount = CalculateBodyPageCount();
+                RebuildFootnotePhysicalPagePlan();
+                _pageCount = _footnotePhysicalPagePlan.PhysicalPageCount;
+                _contentHeight = _surfacePlan.ScrollableHeightForPages(_pageCount);
+            }
         }
+        finally { _footnoteCapacityReference = previousReference; }
+    }
+
+    private DocumentFootnotePageCapacity FootnoteCapacityForPhysicalPage(int fragmentIndex, int physicalPage)
+    {
+        var available = _physicalHeaderBodyAreas.TryGetValue(physicalPage, out var area)
+            ? area.AvailableBodyHeightDip : _surfacePlan.TextAreaHeightDip;
+        var minimum = Build("Ag", RunFormatting.Default with { FontSizePt = NoteFontSizePt }).Height;
+        return new(physicalPage, Math.Max(minimum,
+            fragmentIndex == 0 ? available * .75 : available - FootnoteTopPadding));
+    }
+
+    private bool FootnoteCapacitiesMatchPhysicalPages()
+    {
+        foreach (var (bodyPage, plan) in _footnoteContinuationByBodyPage)
+            for (var index = 0; index < plan.Pages.Count; index++)
+            {
+                var physical = PhysicalPageForFootnoteFragment(bodyPage, index);
+                // New pages are provisional until the next complete header measurement. A changed
+                // final-fragment receiving page must likewise be allocated again at its own capacity.
+                if (!_physicalHeaderBodyAreas.ContainsKey(physical)) return false;
+                var capacity = FootnoteCapacityForPhysicalPage(index, physical);
+                if (plan.Pages[index].PageNumber != physical + 1
+                    || Math.Abs(plan.Pages[index].AvailableHeightDip - capacity.AvailableHeightDip) >= .01)
+                    return false;
+            }
+        return true;
     }
 }
