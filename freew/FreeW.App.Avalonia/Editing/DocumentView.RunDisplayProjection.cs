@@ -16,12 +16,27 @@ public sealed partial class DocumentView
         ArgumentNullException.ThrowIfNull(displayNumber);
         // A state-only pane render may retain the same draft. Refresh its display context without
         // replacing that editor's selection, pending formatting, or command history.
-        if (!ReferenceEquals(document, _doc)) LoadDocument(document);
+        var freshDraft = !ReferenceEquals(document, _doc);
+        if (freshDraft) LoadDocument(document);
         var context = new NoteDraftDisplayContext(document, kind, displayNumber);
         if (_noteDraftDisplayContext == context) return;
         _noteDraftDisplayContext = context;
         ClearBodyTextLines();
         ClearCellTextLayouts();
+        // Opening a note starts text entry after its authored leading reference, not before it.
+        // Do this only for a fresh wrapper's actual first run; state-only renders, later-paragraph
+        // markers, and markers following ordinary text must not move an existing caret/selection.
+        if (freshDraft && CurrentParagraph() is { } first && first.Runs.FirstOrDefault() is { } leading
+            && leading.NoteReferenceMark == kind && leading.Text.Length == 0)
+        {
+            var display = ResolveRunDisplayProjection(first, leading, 0, _caret.Block, isTableCell: false);
+            if (!display.IsHidden && display.DisplayText.Length > 0)
+            {
+                _caret = _caret with { Offset = display.DisplayText.Length };
+                _selectionAnchor = _caret;
+                CaretMoved?.Invoke();
+            }
+        }
         InvalidateLayoutAndVisual();
     }
 
