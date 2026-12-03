@@ -100,6 +100,11 @@ public sealed class AutoOutlineCommand : IWorkbookCommand
             ApplyLevels(sheet.ColOutlineLevels, columnGroups);
         }
 
+        PruneHidden(sheet.RowOutlineLevels, sheet.GroupHiddenRows, sheet.CollapsedAnchorRows,
+            _scope is { } prs ? prs.Start.Row : 1, _scope is { } pre ? pre.End.Row : uint.MaxValue);
+        PruneHidden(sheet.ColOutlineLevels, sheet.GroupHiddenCols, sheet.CollapsedAnchorCols,
+            _scope is { } pcs ? pcs.Start.Col : 1, _scope is { } pce ? pce.End.Col : uint.MaxValue);
+
         // Re-running Auto Outline over an outline it already produced changes nothing; say so, so the
         // command bus does not push an undo entry (which would discard a redo the user still has).
         var unchanged =
@@ -154,8 +159,14 @@ public sealed class AutoOutlineCommand : IWorkbookCommand
     {
         foreach (var key in levels.Keys.Where(k => k >= from && k <= to).ToList())
             levels.Remove(key);
-        groupHidden.RemoveWhere(k => k >= from && k <= to);
-        anchors.RemoveWhere(k => k >= from && k <= to);
+        // Excel keeps rows hidden when Auto Outline replaces a collapsed outline; hidden state is
+        // pruned after the new levels are applied (see PruneHidden), not cleared here.
+    }
+
+    private static void PruneHidden(Dictionary<uint, int> levels, HashSet<uint> groupHidden, HashSet<uint> anchors, uint from, uint to)
+    {
+        groupHidden.RemoveWhere(k => k >= from && k <= to && !levels.ContainsKey(k));
+        anchors.RemoveWhere(k => k >= from && k <= to && !groupHidden.Contains(k - 1) && !groupHidden.Contains(k + 1));
     }
 
     private static void ApplyLevels(Dictionary<uint, int> levels, IReadOnlyList<(uint Start, uint End)> groups)

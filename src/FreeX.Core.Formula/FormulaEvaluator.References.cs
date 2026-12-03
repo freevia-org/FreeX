@@ -880,7 +880,9 @@ public sealed partial class FormulaEvaluator
             var resolvedRange = TryResolveStructuredReferenceRange(structured, context);
             return resolvedRange is null
                 ? ErrorValue.Name
-                : BuildRangeValueOrError(resolvedRange.Value, context);
+                : IsSingleCellThisRow(structured, resolvedRange.Value)
+                    ? ReadSingleCellValue(resolvedRange.Value, context)
+                    : BuildRangeValueOrError(resolvedRange.Value, context);
         }
 
         if (node is StructuredCurrentRowReferenceNode currentRow)
@@ -897,7 +899,22 @@ public sealed partial class FormulaEvaluator
             ? node.ColumnName.Contains("#This Row", StringComparison.OrdinalIgnoreCase) &&
               StructuredReferenceResolver.IsQualifiedCurrentRowOutsideDataBody(context.CurrentWorkbook, context.CurrentSheet, context.CurrentCellAddress, node.TableName)
                 ? ErrorValue.Value : ErrorValue.Name
-            : BuildRangeValueOrError(range.Value, context);
+            : IsSingleCellThisRow(node, range.Value)
+                ? ReadSingleCellValue(range.Value, context)
+                : BuildRangeValueOrError(range.Value, context);
+    }
+
+    // Excel treats Table[[#This Row],[Col]] as a one-cell reference: arithmetic on it yields the
+    // per-row scalar, never a (1x1) array that the spill machinery would reject with #SPILL!.
+    private static bool IsSingleCellThisRow(StructuredReferenceNode node, FreeX.Core.Model.GridRange range) =>
+        node.ColumnName.Contains("#This Row", StringComparison.OrdinalIgnoreCase) &&
+        range.Start.Row == range.End.Row && range.Start.Col == range.End.Col;
+
+    private static ScalarValue ReadSingleCellValue(FreeX.Core.Model.GridRange range, IEvalContext context)
+    {
+        var sheetName = context.TryGetSheetName(range.Start.Sheet);
+        return sheetName is null ? context.GetCellValue(range.Start.Row, range.Start.Col)
+            : context.GetCellValue(sheetName, range.Start.Row, range.Start.Col);
     }
 
     private static ScalarValue EvaluateCurrentRowReference(StructuredCurrentRowReferenceNode node, IEvalContext context)
