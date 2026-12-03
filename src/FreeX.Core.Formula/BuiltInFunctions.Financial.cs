@@ -120,15 +120,24 @@ public static partial class BuiltInFunctions
     }
 
     /// <summary>
-    /// Days in the coupon period E that Excel's bond functions use: the actual length of the period
-    /// starting at <paramref name="pcd"/> (pcd plus 12/frequency months, day clamped) for basis 1, a fixed
+    /// Days in the scheduled coupon period E that Excel's bond functions use for basis 1, a fixed
     /// 365/frequency for basis 3 and 360/frequency otherwise.
     /// </summary>
-    private static double ExcelCouponPeriodDays(DateTime pcd, int frequency, int basis)
+    private static double ExcelCouponPeriodDays(DateTime pcd, DateTime ncd, int frequency, int basis)
     {
-        if (basis == 1) return (pcd.AddMonths(12 / frequency) - pcd).TotalDays;
+        if (basis == 1) return (ncd - pcd).TotalDays;
         if (basis == 3) return 365.0 / frequency;
         return 360.0 / frequency;
+    }
+
+    /// <summary>
+    /// COUPDAYS basis 1 follows Excel's period count from the prior coupon date plus the coupon
+    /// interval, even when the maturity-anchored schedule's next date has a different day of month.
+    /// </summary>
+    private static double ExcelCoupdaysPeriodDays(DateTime pcd, int frequency, int basis)
+    {
+        if (basis == 1) return (pcd.AddMonths(12 / frequency) - pcd).TotalDays;
+        return ExcelCouponPeriodDays(pcd, pcd.AddMonths(12 / frequency), frequency, basis);
     }
 
     /// <summary>Days from the previous coupon date to settlement (A in Excel's PRICE/DURATION formulas).</summary>

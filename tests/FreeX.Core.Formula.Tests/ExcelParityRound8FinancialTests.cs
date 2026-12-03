@@ -61,6 +61,9 @@ public class ExcelParityRound8FinancialTests
     [InlineData("=COUPDAYBS(DATE(2020,2,29),DATE(2025,8,31),2,0)", 0)]
     [InlineData("=COUPDAYBS(DATE(2020,1,15),DATE(2025,2,28),1,0)", 315)]     // a last-day-of-February start counts as day 30
     [InlineData("=COUPDAYS(DATE(2020,1,15),DATE(2025,2,28),1,1)", 365)]
+    [InlineData("=COUPDAYS(DATE(2024,3,15),DATE(2025,2,28),4,1)", 90)]       // Excel advances from the prior coupon for COUPDAYS basis 1
+    [InlineData("=COUPDAYS(DATE(2024,8,1),DATE(2025,2,28),4,1)", 92)]
+    [InlineData("=COUPDAYSNC(DATE(2024,3,15),DATE(2025,2,28),4,1)", 77)]
     public void CouponDayCounts_FollowExcel(string formula, double expected)
     {
         Eval(formula).Should().BeOfType<NumberValue>().Which.Value.Should().Be(expected);
@@ -74,6 +77,9 @@ public class ExcelParityRound8FinancialTests
     [InlineData("=YIELD(DATE(2020,1,15),DATE(2025,6,30),0.05,95,100,4)", 0.0608311021174)]
     [InlineData("=DURATION(DATE(2020,1,15),DATE(2025,6,30),0.05,0.06,1,3)", 4.76448631521)]
     [InlineData("=MDURATION(DATE(2020,1,15),DATE(2025,6,30),0.05,0.06,1,3)", 4.49479841058)]
+    [InlineData("=PRICE(DATE(2024,3,15),DATE(2025,2,28),0.05,0.06,100,4,1)", 99.07330151868493)]
+    [InlineData("=DURATION(DATE(2024,3,15),DATE(2025,2,28),0.05,0.06,4,1)", 0.9407695788077308)]
+    [InlineData("=MDURATION(DATE(2024,3,15),DATE(2025,2,28),0.05,0.06,4,1)", 0.9268665801061389)]
     public void BondPricing_UsesExcelCouponTerms(string formula, double expected)
     {
         Eval(formula).Should().BeOfType<NumberValue>().Which.Value.Should().BeApproximately(expected, 1e-7);
