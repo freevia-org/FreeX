@@ -28674,7 +28674,7 @@ public sealed partial class DocumentView : Control
         /// <summary>Run formatting (note body ~9pt, or superscript for the number prefix).</summary>
         public RunFormatting Fmt = RunFormatting.Default;
         /// <summary>Owned by the note plan, together with the cache backing its shaped runs.</summary>
-        public TextLine? Line;
+        public global::Avalonia.Media.TextFormatting.TextLine? Line;
         public NoteParagraphText? NoteParagraph;
         /// <summary>Top-left X in page-space coordinates.</summary>
         public double X;
