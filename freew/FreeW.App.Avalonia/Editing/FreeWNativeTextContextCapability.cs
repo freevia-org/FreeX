@@ -12,17 +12,17 @@ internal static class FreeWNativeTextContextCapability
     internal const string UpstreamCommit = "a8dd6417fd8918570edefdbecd92d16ac7620069";
     internal const string PatchSha256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561";
     internal const string IdlSha256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725";
-    internal const string DependencyCommit = "ba1cba4b1f87fec86020c60f3808d770f9eb6fdc";
-    internal const string DependencyTree = "68b378ceaad0846b5a85129e6ed3809240077bec";
-    internal const string DependencyPatchSha256 = "9f6246e254e03b4d91120e934b058f2abef8b59ea2bf2800cd6dc93936eca5e6";
-    internal const string DependencyArchiveSha256 = "43be045b08f5fac55c15c7b0ccf73079924f958eeb7441911191489ce3648d14";
-    internal const string ManagedNativeSha256 = "f06312c81fccdc3c2172941830cee1abf0afd243219f45eb555046dc9a256266";
+    internal const string DependencyCommit = "a5e154f3ebfe29ca13c37815e738d6e7cad1906c";
+    internal const string DependencyTree = "00bb220d07dfca4d2999dda2a68685b56ca61cbe";
+    internal const string DependencyPatchSha256 = "04beba8d4491a116f774ce673b59be3f5bbdf5b2d10d1d19647768522aac5cd0";
+    internal const string DependencyArchiveSha256 = "44d241da42afb2462251ffb91870fd3823d8d0e64f1fb94fe477531398d2bf5e";
+    internal const string ManagedNativeSha256 = "bf1975c2cbd8dfc2e236f8ee50ff6e581f814bb7d71134895597363fcd914e31";
     internal const string LibraryFileName = "libAvaloniaNative.dylib";
     internal const string ManifestFileName = "FreeW.NativeTextContext.json";
     internal const string AssemblyHashKey = "FreeW.NativeTextContext.Sha256";
     internal const string MarkerSymbol = "FreeW_AvaloniaNative_TextContext_V1";
     internal const string MarkerAbi = "cdecl:int32(void)";
-    internal const string ManagedInformationalVersion = "12.0.4+ba1cba4b1f87fec86020c60f3808d770f9eb6fdc";
+    internal const string ManagedInformationalVersion = "12.0.4+a5e154f3ebfe29ca13c37815e738d6e7cad1906c";
     private static readonly Lazy<bool> CurrentProcessBridge = new(VerifyCurrentProcessBridge);
 
     internal static bool AllowsClient(TopLevel? topLevel) => AllowsBackend(
