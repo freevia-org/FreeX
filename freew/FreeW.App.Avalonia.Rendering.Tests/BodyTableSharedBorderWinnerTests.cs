@@ -305,14 +305,17 @@ public sealed class BodyTableSharedBorderWinnerTests
         original.Should().Contain(rect => rect.Height > 90 * DipPerPoint, "a real merged edge must span both physical rows");
         var png = LivePixels(view);
         using var image = SKBitmap.Decode(png);
+        var png2x = LivePixels(view, pixelsPerDip: 2);
+        using var image2x = SKBitmap.Decode(png2x);
         using var output = new MemoryStream();
         FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
         Observe("merged-split", fixture, frame, png, output.ToArray(), null);
+        Observe("merged-split-2x", fixture, frame, png2x, null, null);
         using var pdf = PdfDocument.Open(output.ToArray());
         pdf.NumberOfPages.Should().Be(1);
         var bands = SavedBands(pdf);
         Observe("merged-split", fixture, frame, png, output.ToArray(), bands);
-        AssertNativeMergedCellText(image, frame);
+        AssertNativeMergedCellText(frame, (image, PixelsPerDip), (image2x, 2));
         // Upper single sz4 wins. Lower dashed sz12 ties the long dotted sz12 at
         // fixed weight1; dotted has precedence. All widths are valid eighth-point values.
         // The long green edge's origin is still row1, not the row2 split at47pt.
@@ -332,7 +335,7 @@ public sealed class BodyTableSharedBorderWinnerTests
         lowerRight.Paragraphs.Single().PlainText.Should().Be("lower");
     }, CancellationToken.None);
 
-    private static void AssertNativeMergedCellText(SKBitmap image, Frame frame)
+    private static void AssertNativeMergedCellText(Frame frame, params (SKBitmap Image, int Scale)[] captures)
     {
         var middleY = frame.TopDip + 47 * DipPerPoint;
         var bottomY = frame.TopDip + 94 * DipPerPoint;
@@ -345,25 +348,25 @@ public sealed class BodyTableSharedBorderWinnerTests
             (Name: "lower", Bounds: new Rect(frame.SharedDip + 2, middleY + 2,
                 frame.RightDip - frame.SharedDip - 4, bottomY - middleY - 4)),
         };
-        var observations = cells.Select(cell =>
+        var observations = captures.SelectMany(capture => cells.Select(cell =>
         {
             var count = 0;
-            for (var y = (int)Math.Ceiling(cell.Bounds.Top * PixelsPerDip); y < cell.Bounds.Bottom * PixelsPerDip; y++)
-                for (var x = (int)Math.Ceiling(cell.Bounds.Left * PixelsPerDip); x < cell.Bounds.Right * PixelsPerDip; x++)
+            for (var y = (int)Math.Ceiling(cell.Bounds.Top * capture.Scale); y < cell.Bounds.Bottom * capture.Scale; y++)
+                for (var x = (int)Math.Ceiling(cell.Bounds.Left * capture.Scale); x < cell.Bounds.Right * capture.Scale; x++)
                 {
-                    var pixel = image.GetPixel(x, y);
+                    var pixel = capture.Image.GetPixel(x, y);
                     // Authored text is #602B80. Allow its antialiased mixtures with white,
                     // but exclude the #800080 border (B==R), green/blue edges and neutral ink.
                     if (pixel.Red > pixel.Green + 15 && pixel.Blue > pixel.Red + 10 && pixel.Red < 200) count++;
                 }
-            return new { cell.Name, cell.Bounds, textPigmentPixels = count };
-        }).ToArray();
+            return new { capture.Scale, cell.Name, cell.Bounds, textPigmentPixels = count };
+        })).ToArray();
         if (Environment.GetEnvironmentVariable("FREEX_SHARED_BORDER_EVIDENCE") is { Length: > 0 } directory)
             File.WriteAllText(Path.Combine(directory, "merged-native-text-rois.json"),
                 JsonSerializer.Serialize(observations, new JsonSerializerOptions { WriteIndented = true }));
         foreach (var cell in observations)
             cell.textPigmentPixels.Should().BeGreaterThan(20,
-                "the actual native bitmap must paint authored '{0}' inside its physical cell, not merely preserve borders or PDF text", cell.Name);
+                "the actual {0}x native bitmap must paint authored '{1}' inside its physical cell, not merely preserve borders or PDF text", cell.Scale, cell.Name);
     }
 
     private static Point PixelCenter(Point requested) => new(
@@ -483,9 +486,9 @@ public sealed class BodyTableSharedBorderWinnerTests
         }
     }
 
-    private static byte[] LivePixels(DocumentView view)
+    private static byte[] LivePixels(DocumentView view, int pixelsPerDip = PixelsPerDip)
     {
-        using var bitmap = new RenderTargetBitmap(new PixelSize(816 * PixelsPerDip, 1200 * PixelsPerDip), new Vector(288, 288));
+        using var bitmap = new RenderTargetBitmap(new PixelSize(816 * pixelsPerDip, 1200 * pixelsPerDip), new Vector(96 * pixelsPerDip, 96 * pixelsPerDip));
         using (var context = bitmap.CreateDrawingContext()) view.Render(context);
         using var stream = new MemoryStream(); bitmap.Save(stream); return stream.ToArray();
     }
