@@ -80,12 +80,13 @@ public sealed class GoToSpecialServiceTests
     {
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
-        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 2));
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
 
         var result = GoToSpecialService.Find(sheet, range, GoToSpecialKind.Blanks);
 
-        result.Should().Equal(new CellAddress(sheet.Id, 1, 2));
+        result.Should().Equal(new CellAddress(sheet.Id, 1, 2), new CellAddress(sheet.Id, 2, 1));
     }
 
     [Fact]
@@ -272,12 +273,10 @@ public sealed class GoToSpecialServiceTests
     }
 
     [Fact]
-    public void FindBlanks_BoundedSelectionOverThreshold_IsNotClampedToUsedRange()
+    public void FindBlanks_BoundedSelectionOverThreshold_IsLimitedToTheLastCell()
     {
-        // Regression for goto-special-usedrange-clamp-overreach: an explicit, fully bounded
-        // selection (never touching the sheet's nominal row/column boundary) over the
-        // 1,000,000-cell direct-scan threshold must still be scanned in full, not silently
-        // narrowed to the sheet's used range.
+        // Excel (Range.SpecialCells(xlCellTypeBlanks), verified via COM) only ever reports blanks
+        // inside the rectangle from A1 to the sheet's last cell, however large the selection is.
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1)); // tiny used range
@@ -286,7 +285,7 @@ public sealed class GoToSpecialServiceTests
 
         var result = GoToSpecialService.Find(sheet, range, GoToSpecialKind.Blanks);
 
-        result.Should().Contain(farBelowUsedRange);
+        result.Should().NotContain(farBelowUsedRange);
     }
 
     [Fact]
