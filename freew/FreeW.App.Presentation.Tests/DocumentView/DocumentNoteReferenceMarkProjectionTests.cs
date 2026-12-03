@@ -49,7 +49,7 @@ public sealed class DocumentNoteReferenceMarkProjectionTests
         var row = Assert.Single(region.Rows);
         var projection = row.TextProjection!;
         Assert.NotNull(projection);
-        var span = Assert.Single(projection.Spans.Where(item => ReferenceEquals(item.SourceRun, marker)));
+        var span = Assert.Single(projection.Spans, item => ReferenceEquals(item.SourceRun, marker));
 
         // Establish exact source ownership and raw spelling before the display-policy assertions.
         Assert.Equal(runs, paragraph.Runs); Assert.Same(raw, marker.Formatting);
