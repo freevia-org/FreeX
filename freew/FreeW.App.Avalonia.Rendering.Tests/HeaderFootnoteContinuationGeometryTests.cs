@@ -288,7 +288,9 @@ public sealed class HeaderFootnoteContinuationGeometryTests
                 {
                     letter.StartBaseLine.Y.Should().BeApproximately(baseline, .02,
                         "note text and the superscript marker must use their actual painted baseline, not the source em size");
-                    letter.PointSize.Should().BeApproximately(note.EmSizeDip / DipPerPoint, .0001);
+                    // This fixture has no text-matrix scaling. FontSize is the raw Tf value;
+                    // PdfPig's derived PointSize is a different measurement (5.25 for Tf5.247).
+                    letter.FontSize.Should().BeApproximately(note.EmSizeDip / DipPerPoint, .0001);
                 }
                 offset += text.Length;
             }
