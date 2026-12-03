@@ -40,7 +40,7 @@ public sealed class PdfGlyphDrawingDecorationRecorderTests
         var glyphs = Nodes(native, Matrix.Identity).Where(x => x.Drawing is GlyphRunDrawing).ToArray();
         var strokes = Nodes(native, Matrix.Identity).Where(x => x.Drawing is GeometryDrawing).ToArray();
         glyphs.Should().NotBeEmpty(); strokes.Should().NotBeEmpty();
-        strokes.Should().OnlyContain(x => x.Drawing is GeometryDrawing { Geometry: LineGeometry, Pen: not null, Brush: null });
+        strokes.All(x => x.Drawing is GeometryDrawing { Geometry: LineGeometry, Pen: not null, Brush: null }).Should().BeTrue();
         var paper = Paper(view, document);
         using var legacy = view.AcquireEmbeddedFontExport();
         using var fonts = new DocumentView.ShapedPdfExportSource(legacy.Open);
@@ -143,8 +143,8 @@ public sealed class PdfGlyphDrawingDecorationRecorderTests
             context.DrawText(text, new Point(60, 70));
             context.DrawLine(new Pen(Brushes.Black, 2), new Point(40, 40), new Point(40, 40));
         }
-        Nodes(Record(Draw), Matrix.Identity).Should().Contain(x => x.Drawing is GeometryDrawing
-            { Geometry: LineGeometry line } && line.StartPoint == line.EndPoint);
+        Nodes(Record(Draw), Matrix.Identity).Any(x => x.Drawing is GeometryDrawing
+            { Geometry: LineGeometry line } && line.StartPoint == line.EndPoint).Should().BeTrue();
         using var legacy = view.AcquireEmbeddedFontExport();
         using var fonts = new DocumentView.ShapedPdfExportSource(legacy.Open);
         view.TryRecordPdfGlyphText(Draw, 0, 792, fonts, out var operations).Should().BeTrue();
@@ -169,7 +169,7 @@ public sealed class PdfGlyphDrawingDecorationRecorderTests
         using var view = Layout(DocumentEmbeddedFontTests.Document());
         var text = view.Build("e\u0301", DocumentEmbeddedFontTests.Formatting());
         var gradient = new LinearGradientBrush
-        { GradientStops = [new GradientStop(Colors.Red, 0), new GradientStop(Colors.Blue, 1)] };
+        { GradientStops = [new global::Avalonia.Media.GradientStop(Colors.Red, 0), new global::Avalonia.Media.GradientStop(Colors.Blue, 1)] };
         void Draw(DrawingContext context)
         {
             // Successful primitives on both sides make this an atomicity test, not
