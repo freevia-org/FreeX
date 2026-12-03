@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -10,6 +11,7 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
+using Free.Shared.Ribbon.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.Options;
@@ -326,13 +328,27 @@ public sealed class FontDialogKeyboardShortcutTests
         var tabs = window.GetVisualDescendants().OfType<TabControl>()
             .Single(control => control.Items.OfType<TabItem>().Any(tab => Equals(tab.Tag, id)));
         var selected = tabs.Items.OfType<TabItem>().Single(tab => Equals(tab.Tag, id));
-        // Use the owning selector, as the real ribbon navigation does; changing only the
-        // item's IsSelected flag does not establish the TabControl's presented content.
-        tabs.SelectedItem = selected;
+        // The real Fluent template must prepare containers before TabControl can present
+        // selected content. A SelectedItem reference alone does not establish that setup.
+        tabs.Template.Should().NotBeNull(); tabs.ApplyTemplate();
+        var items = tabs.GetVisualDescendants().OfType<ItemsPresenter>()
+            .Single(presenter => presenter.Name == "PART_ItemsPresenter");
+        items.ApplyTemplate();
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        tabs.ContainerFromIndex(tabs.Items.IndexOf(selected)).Should().BeSameAs(selected);
+        var keyTip = id switch { "home" => "H", "view" => "W", _ => throw new ArgumentOutOfRangeException(nameof(id)) };
+        AvaloniaRibbonRenderer.TryActivateTopLevelKeyTip(tabs, keyTip).Should().BeTrue();
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         tabs.SelectedItem.Should().BeSameAs(selected); selected.IsSelected.Should().BeTrue();
         var content = selected.Content.Should().BeAssignableTo<Control>().Which;
-        content.IsVisible.Should().BeTrue(); TopLevel.GetTopLevel(content).Should().BeSameAs(window);
+        tabs.SelectedContent.Should().BeSameAs(content);
+        var host = tabs.GetVisualDescendants().OfType<ContentPresenter>()
+            .Single(presenter => presenter.Name == "PART_SelectedContentHost");
+        host.Content.Should().BeSameAs(content); host.Child.Should().BeSameAs(content);
+        host.IsVisible.Should().BeTrue(); content.IsVisible.Should().BeTrue();
+        content.GetVisualAncestors().OfType<Control>().Should().OnlyContain(ancestor => ancestor.IsVisible);
+        TopLevel.GetTopLevel(content).Should().BeSameAs(window);
+        content.Bounds.Width.Should().BeGreaterThan(0); content.Bounds.Height.Should().BeGreaterThan(0);
     }
 
     private static void AssertSelectedTargetSourceAndDialogSeed(DocumentView editor)
