@@ -297,7 +297,7 @@ public sealed partial class DocumentView
         else foreach (var span in target.Spans)
         {
             foreach (var format in FontRangeFormats(span.Paragraph, span.Start, span.End)) yield return format;
-            if (span.IncludesMark) yield return FontParagraphMarkSeed(span.Paragraph);
+            if (span.IncludesMark) yield return ParagraphMarkFormatting.GetRawSeed(span.Paragraph);
         }
     }
 
@@ -332,24 +332,12 @@ public sealed partial class DocumentView
             if (target.Owner == FontOwner.Body) _pendingRunFmt = formatting;
             return;
         }
-        if (!FontTargetFormats(target).Any(format => transform(format) != format)) return;
         if (target.Owner == FontOwner.Body)
         {
-            var ownsGroup = !_bus.IsUndoGroupOpen;
-            if (ownsGroup) _bus.BeginUndoGroup();
-            try
-            {
-                _editingSession.TryApplyRunFormatting(target.BodyRanges!, transform);
-                foreach (var command in FontMarkCommands(target, transform)) _bus.Execute(command);
-                if (ownsGroup) _bus.CommitUndoGroup("Character Formatting");
-            }
-            catch
-            {
-                if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
-                throw;
-            }
+            _editingSession.TryApplyRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), transform);
             return;
         }
+        if (!FontTargetFormats(target).Any(format => transform(format) != format)) return;
         if (target.Shape is { } shape)
         {
             var paragraphs = shape.Shape.TextParagraphs.Select((paragraph, index) =>
@@ -391,37 +379,26 @@ public sealed partial class DocumentView
     {
         foreach (var span in target.Spans.Where(span => span.IncludesMark))
         {
-            var seed = FontParagraphMarkSeed(span.Paragraph);
+            var seed = ParagraphMarkFormatting.GetRawSeed(span.Paragraph);
             var after = transform(seed);
             if (after != seed)
-                yield return new FontParagraphMarkCommand(span.Paragraph, span.Read, after);
+                yield return new SetParagraphMarkFormattingCommand(target.Document, span.Paragraph, _ => span.Read(), after);
         }
     }
 
-    private static RunFormatting FontParagraphMarkSeed(Paragraph paragraph) =>
-        paragraph.MarkFormatting ?? (paragraph.Runs.Count > 0 && paragraph.Runs.All(run =>
-            run.Text.Length == 0 && !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Control is null)
-                ? paragraph.Runs[^1].Formatting : RunFormatting.Default);
-
-    private sealed class FontParagraphMarkCommand(Paragraph source, Func<Paragraph?> read, RunFormatting after) : IDocumentCommand
-    {
-        private RunFormatting? _before;
-        public string Label => "Character Formatting";
-        public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
-        private void Validate()
-        {
-            if (!ReferenceEquals(read(), source))
-                throw new InvalidOperationException("The selected paragraph mark no longer belongs to its font target.");
-        }
-        public void Apply(IDocumentCommandContext context)
-        { Validate(); _before = source.MarkFormatting; source.MarkFormatting = after; }
-        public void Revert(IDocumentCommandContext context)
-        { Validate(); source.MarkFormatting = _before; }
-    }
+    private static IReadOnlyList<int> FontBodyMarkBlockIndices(FontTarget target) =>
+        target.Spans.Select((span, index) => (span, index))
+            .Where(item => item.span.IncludesMark)
+            .Select(item => target.BodyRanges![item.index].Start.BlockIndex).ToArray();
 
     private void ToggleTargetRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
         if (ActiveFontTarget() is not { } target) return;
+        if (target.Owner == FontOwner.Body && !target.Collapsed)
+        {
+            _editingSession.TryToggleRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), get, set);
+            return;
+        }
         var formats = target.Collapsed ? new[] { FontCaretFormatting(target) } : FontTargetFormats(target).ToArray();
         if (formats.Length == 0) return;
         var allSet = formats.All(get);

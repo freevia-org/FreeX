@@ -117,6 +117,33 @@ public sealed class FontFormattingTargetRoutingTests
         view.Undo(); empty.MarkFormatting.Should().BeNull(); view.CanUndo.Should().BeFalse();
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BodyToggleIncludesSelectedMarksAndLeavesTheFinalUnselectedMarkUntouched(bool selectedMarkBold) => Run(() =>
+    {
+        var doc = BaseDocument(); var first = Text("first"); var last = Text("last");
+        var textFormat = Initial with { Bold = true };
+        first.Runs[0].Formatting = textFormat; last.Runs[0].Formatting = textFormat;
+        var selectedMark = Initial with { Bold = selectedMarkBold, FontSizePt = 19 };
+        var finalMark = Initial with { Bold = !selectedMarkBold, FontSizePt = 27 };
+        first.MarkFormatting = selectedMark; last.MarkFormatting = finalMark;
+        doc.Blocks.Add(first); doc.Blocks.Add(last);
+        using var view = Layout(doc); view.SelectAllText(); view.ToggleBold();
+        var desired = !selectedMarkBold;
+        first.Runs.Single().Formatting.Should().Be(textFormat with { Bold = desired });
+        last.Runs.Single().Formatting.Should().Be(textFormat with { Bold = desired });
+        first.MarkFormatting.Should().Be(selectedMark with { Bold = desired });
+        last.MarkFormatting.Should().BeSameAs(finalMark);
+        view.Undo(); view.CanUndo.Should().BeFalse();
+        first.Runs.Single().Formatting.Should().Be(textFormat);
+        last.Runs.Single().Formatting.Should().Be(textFormat);
+        first.MarkFormatting.Should().BeSameAs(selectedMark); last.MarkFormatting.Should().BeSameAs(finalMark);
+        view.Redo(); first.MarkFormatting!.Bold.Should().Be(desired);
+        first.Runs.Single().Formatting.Bold.Should().Be(desired);
+        last.MarkFormatting.Should().BeSameAs(finalMark);
+    });
+
     [Fact]
     public Task BodyLiteralFormattingBesideAnAtomicFieldPreservesTheFieldAndUnselectedMetadata() => Run(() =>
     {
