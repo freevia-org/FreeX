@@ -150,6 +150,7 @@ public sealed partial class DocumentView
 
     private static bool IsUnicodeLiteralRun(Run run) =>
         run.FieldKind == RunFieldKind.None && run.ComplexField is null && run.FootnoteId is null && run.EndnoteId is null
+        && run.NoteReferenceMark is null
         && run.Equation is null && run.Image is null && run.Shape is null && run.DrawingGroup is null
         && run.Chart is null && run.WordArt is null && run.SmartArt is null && run.EmbeddedObject is null;
 

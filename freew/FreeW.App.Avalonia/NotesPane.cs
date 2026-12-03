@@ -135,8 +135,11 @@ internal sealed partial class NotesPane : Border
         _subEditor.IsVisible = state.HasSelection;
         _apply.IsVisible = state.CanApply;
         _delete.IsVisible = state.CanDelete;
-        if (state.EditorDocument is { } editorDocument)
-            _subEditor.LoadDocument(editorDocument);
+        if (state.EditorDocument is { } editorDocument && selected is not null)
+            _subEditor.LoadNoteDraftDocument(editorDocument,
+                selected.Key.IsFootnote ? FreeW.Core.Model.NoteReferenceMarkKind.Footnote
+                    : FreeW.Core.Model.NoteReferenceMarkKind.Endnote,
+                _ownerEditor.ResolveNoteDraftDisplayNumber(selected.Key.Id, selected.Key.IsFootnote));
     }
 
     private void ApplySelected()

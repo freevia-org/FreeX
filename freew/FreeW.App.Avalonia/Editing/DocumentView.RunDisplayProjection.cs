@@ -6,6 +6,24 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private sealed record NoteDraftDisplayContext(TextDocument Document, NoteReferenceMarkKind Kind, string Number);
+    private NoteDraftDisplayContext? _noteDraftDisplayContext;
+
+    /// <summary>Loads the normal notes-pane draft with display-only numbering from its owning editor.</summary>
+    internal void LoadNoteDraftDocument(TextDocument document, NoteReferenceMarkKind kind, string displayNumber)
+    {
+        ArgumentNullException.ThrowIfNull(displayNumber);
+        // A state-only pane render may retain the same draft. Refresh its display context without
+        // replacing that editor's selection, pending formatting, or command history.
+        if (!ReferenceEquals(document, _doc)) LoadDocument(document);
+        var context = new NoteDraftDisplayContext(document, kind, displayNumber);
+        if (_noteDraftDisplayContext == context) return;
+        _noteDraftDisplayContext = context;
+        ClearBodyTextLines();
+        ClearCellTextLayouts();
+        InvalidateLayoutAndVisual();
+    }
+
     internal sealed record RunDisplayToken(
         Run SourceRun,
         int SourceRunIndex,
@@ -104,7 +122,15 @@ public sealed partial class DocumentView
         }
 
         var content = source.Text;
-        if (source.ComplexField is not null)
+        if (source.NoteReferenceMark is { } reference)
+        {
+            // Typed note-side marks outside a matching note draft are ignored. They never become
+            // body references, authored digits, or an instruction to force superscript formatting.
+            content = _noteDraftDisplayContext is { } note && ReferenceEquals(note.Document, _doc)
+                && note.Kind == reference ? note.Number : string.Empty;
+            atomic = true;
+        }
+        else if (source.ComplexField is not null)
         {
             var field = BuildBodyComplexFieldDisplayPlan(blockIndex, source);
             content = field.Text;

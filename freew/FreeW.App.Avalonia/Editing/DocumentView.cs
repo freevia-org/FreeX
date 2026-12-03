@@ -634,6 +634,7 @@ public sealed partial class DocumentView : Control
 
     public void LoadDocument(TextDocument document)
     {
+        _noteDraftDisplayContext = null;
         ReleaseEmbeddedFonts();
         ClearBodyTextLines();
         ClearCellTextLayouts();
@@ -8539,10 +8540,11 @@ public sealed partial class DocumentView : Control
     /// layout), NOT the raw internal <see cref="Run.FootnoteId"/>/<see cref="Run.EndnoteId"/>. Mirrors
     /// the WPF host's identically-named helper so both shells show the same number.
     /// </summary>
-    private static string ResolveNoteBodyMarkDisplayNumber(TextDocument document, int noteId, bool isFootnote)
+    private static string ResolveNoteBodyMarkDisplayNumber(TextDocument document, int noteId, bool isFootnote,
+        IReadOnlyList<int>? pageGroupIds = null)
     {
         var options = isFootnote ? document.FootnoteNumbering : document.EndnoteNumbering;
-        var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote);
+        var sequenceById = DocumentNoteRegionPlanner.ComputeSequenceById(document, isFootnote, pageGroupIds);
         var sequence = sequenceById.TryGetValue(noteId, out var resolvedSequence)
             ? resolvedSequence
             : Math.Max(1, options.StartAt);
@@ -8611,7 +8613,7 @@ public sealed partial class DocumentView : Control
         Action<NoteRenderItem>? observeItem = null,
         DocumentNoteTextRange? sourceRange = null)
     {
-        sourceRange ??= ResolveNoteTextRange(content);
+        sourceRange ??= ResolveNoteTextRange(content, number);
         if (sourceRange is not null)
             return LayoutRichNoteContent(number, sourceRange, x, y, availWidth, emitItems, layout, observeItem);
 
@@ -20134,6 +20136,7 @@ public sealed partial class DocumentView : Control
         && run.ComplexField is null
         && run.FootnoteId is null
         && run.EndnoteId is null
+        && run.NoteReferenceMark is null
         && run.CommentId is null
         && !run.IsCommentReference
         && !run.IsPageBreak
@@ -20189,6 +20192,7 @@ public sealed partial class DocumentView : Control
         && left.ComplexField is null && right.ComplexField is null
         && left.FootnoteId is null && right.FootnoteId is null
         && left.EndnoteId is null && right.EndnoteId is null
+        && left.NoteReferenceMark is null && right.NoteReferenceMark is null
         && left.CommentId is null && right.CommentId is null
         && !left.IsCommentReference && !right.IsCommentReference
         && !left.IsPageBreak && !right.IsPageBreak
@@ -26014,8 +26018,11 @@ public sealed partial class DocumentView : Control
             _doc,
             target.Paragraph,
             target.Offset);
+        var run = ParagraphMarkFormatting.CanUseRawSeedForTyping(target.Paragraph)
+            ? ResolveRunFmt(ParagraphMarkFormatting.GetRawSeed(target.Paragraph), target.Paragraph, null)
+            : formatting.Run;
         var pending = PendingFontFormattingForCurrentCaret(target.Paragraph, target.Offset);
-        return (pending is null ? formatting.Run : ResolveRunFmt(pending, target.Paragraph, null), formatting.Paragraph);
+        return (pending is null ? run : ResolveRunFmt(pending, target.Paragraph, null), formatting.Paragraph);
     }
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
@@ -27411,6 +27418,7 @@ public sealed partial class DocumentView : Control
         !IsEditingLocked
         && paragraph.Runs.All(r => r.Image is null && r.Equation is null
             && r.FootnoteId is null && r.EndnoteId is null
+            && r.NoteReferenceMark is null
             && !IsFloatingDrawingRun(r));
 
     private static bool IsPlainTextEditable(Paragraph paragraph) =>
@@ -27428,6 +27436,7 @@ public sealed partial class DocumentView : Control
         !HasLockedContentControl(paragraph)
         && paragraph.Runs.All(r => r.Image is null && r.Equation is null && r.FieldKind == RunFieldKind.None
             && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null
+            && r.NoteReferenceMark is null
             && !IsFloatingDrawingRun(r));
 
     /// <summary>
@@ -27886,6 +27895,10 @@ public sealed partial class DocumentView : Control
 
     private static RunFormatting ActiveFormatting(Paragraph paragraph, int offset)
     {
+        // A typed note-side anchor has display glyphs but no literal text. Its character style and
+        // superscript size must never become the next literal's typing/ribbon seed.
+        if (ParagraphMarkFormatting.CanUseRawSeedForTyping(paragraph))
+            return ParagraphMarkFormatting.GetRawSeed(paragraph);
         var cells = ParaCells(paragraph);
         if (cells.Count == 0)
         {

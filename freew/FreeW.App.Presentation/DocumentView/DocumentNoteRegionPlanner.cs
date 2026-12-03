@@ -1079,14 +1079,15 @@ public static class DocumentNoteRegionPlanner
                 continue;
             }
 
-            var projection = DocumentNoteTextProjection.Create(document, id, isFootnote
-                ? DocumentNoteRegionKind.Footnotes : DocumentNoteRegionKind.Endnotes);
-            var text = projection.Text;
             var sequence = sequenceById.TryGetValue(id, out var resolvedSequence)
                 ? resolvedSequence
                 : Math.Max(1, options.StartAt);
-            var label = HasAutomaticReferenceMark(document, id, isFootnote)
-                ? ComputeDisplayNumber(sequence, options)
+            var displayNumber = ComputeDisplayNumber(sequence, options);
+            var projection = DocumentNoteTextProjection.Create(document, id, isFootnote
+                ? DocumentNoteRegionKind.Footnotes : DocumentNoteRegionKind.Endnotes, displayNumber);
+            var text = projection.Text;
+            var label = !projection.HasExplicitReferenceMark && HasAutomaticReferenceMark(document, id, isFootnote)
+                ? displayNumber
                 : string.Empty;
             // A footnote takes the layout of its own paragraph style; endnotes (and a footnote with nothing
             // authored to read) keep the region's metrics.

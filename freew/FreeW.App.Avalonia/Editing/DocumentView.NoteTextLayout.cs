@@ -99,20 +99,43 @@ public sealed partial class DocumentView
         if (!_noteTextDiagnostics.Contains(message, StringComparer.Ordinal)) _noteTextDiagnostics.Add(message);
     }
 
-    private DocumentNoteTextRange? ResolveNoteTextRange(IReadOnlyList<Paragraph> content)
+    internal string ResolveNoteDraftDisplayNumber(int id, bool footnote)
+    {
+        if (_laidOutWidth < 0) Relayout(FallbackWidth);
+        if (footnote)
+        {
+            // Final physical note fragments already own the page-sensitive shared sequence.
+            var fragment = _footnoteContinuationByBodyPage.Values.SelectMany(plan => plan.Pages)
+                .SelectMany(page => page.Fragments).FirstOrDefault(item => item.NoteId == id);
+            if (fragment is not null)
+                return ComputeNoteDisplayNumber(fragment.SequenceIndex, _doc.FootnoteNumbering);
+        }
+        IReadOnlyList<int>? pageIds = null;
+        if (footnote && _viewMode == DocumentViewMode.PrintLayout
+            && _doc.FootnoteNumbering.NumberRestart == NoteNumberRestart.EachPage)
+        {
+            var page = ResolveNoteReferencePage(id, footnote: true);
+            pageIds = _doc.Footnotes.Keys.Where(other => ResolveNoteReferencePage(other, footnote: true) == page).ToArray();
+        }
+        return ResolveNoteBodyMarkDisplayNumber(_doc, id, footnote, pageIds);
+    }
+
+    private DocumentNoteTextRange? ResolveNoteTextRange(IReadOnlyList<Paragraph> content, string displayNumber)
     {
         // Content is already canonical at the endnote/full-note entry points. Never recover source
         // ownership by matching repeated text, field results, or a reconstructed paragraph.
         foreach (var pair in _doc.Footnotes)
             if (ReferenceEquals(pair.Value.Content, content))
             {
-                var projection = DocumentNoteTextProjection.Create(_doc, pair.Key, DocumentNoteRegionKind.Footnotes);
+                var projection = DocumentNoteTextProjection.Create(_doc, pair.Key, DocumentNoteRegionKind.Footnotes,
+                    displayNumber.Length > 0 ? displayNumber : ResolveNoteBodyMarkDisplayNumber(_doc, pair.Key, isFootnote: true));
                 return projection.Slice(0, projection.Text.Length);
             }
         foreach (var pair in _doc.Endnotes)
             if (ReferenceEquals(pair.Value.Content, content))
             {
-                var projection = DocumentNoteTextProjection.Create(_doc, pair.Key, DocumentNoteRegionKind.Endnotes);
+                var projection = DocumentNoteTextProjection.Create(_doc, pair.Key, DocumentNoteRegionKind.Endnotes,
+                    displayNumber.Length > 0 ? displayNumber : ResolveNoteBodyMarkDisplayNumber(_doc, pair.Key, isFootnote: false));
                 return projection.Slice(0, projection.Text.Length);
             }
         return null;
@@ -129,6 +152,7 @@ public sealed partial class DocumentView
         {
             if (span.ParagraphIndex == paragraph.ParagraphIndex && span.IsAtomic
                 && span.DisplayLengthUtf16 > 0 && span.Kind != DocumentNoteTextSpanKind.FieldDisplay
+                && span.Kind != DocumentNoteTextSpanKind.NoteReferenceMark
                 && span.Kind != DocumentNoteTextSpanKind.Hidden)
                 NoteTextDiagnostic("An inline object in a note cannot yet be rendered by the retained text layout.");
             if (span.ParagraphIndex != paragraph.ParagraphIndex || span.SourceRun is null
@@ -387,7 +411,7 @@ public sealed partial class DocumentView
             FontFamily = layout.IsSpecified ? layout.FontFamily : null,
             VerticalAlign = VerticalAlign.Superscript,
         };
-        var markerText = number.Length == 0 ? string.Empty : number + " ";
+        var markerText = range.Projection.HasExplicitReferenceMark || number.Length == 0 ? string.Empty : number + " ";
         var markerWidth = markerText.Length == 0 ? 0 : BuildForLayout(markerText, marker).WidthIncludingTrailingWhitespace;
         var firstParagraph = true;
         try

@@ -12,6 +12,7 @@ public enum DocumentNoteTextSpanKind
     ParagraphBreak,
     FieldDisplay,
     Hidden,
+    NoteReferenceMark,
 }
 
 /// <summary>
@@ -49,12 +50,14 @@ public sealed record DocumentNoteTextParagraph(
 /// <summary>
 /// An immutable display snapshot referencing the original note/paragraph/run objects. Rebuild it
 /// after source edits; it neither mutates those objects nor substitutes cloned paragraphs. The
-/// automatic reference label is deliberately outside this text/source coordinate space.
+/// legacy automatic reference label is outside this coordinate space. An explicit note-side marker
+/// owns an atomic display interval at its authored source-run position, without changing its empty text.
 /// </summary>
 public sealed class DocumentNoteTextProjection
 {
     private DocumentNoteTextProjection(int noteId, DocumentNoteRegionKind kind, Footnote? footnote,
-        Endnote? endnote, string text, DocumentNoteTextSpan[] spans, DocumentNoteTextParagraph[] paragraphs)
+        Endnote? endnote, string text, DocumentNoteTextSpan[] spans, DocumentNoteTextParagraph[] paragraphs,
+        bool hasExplicitReferenceMark)
     {
         NoteId = noteId;
         Kind = kind;
@@ -63,6 +66,7 @@ public sealed class DocumentNoteTextProjection
         Text = text;
         Spans = Array.AsReadOnly(spans);
         Paragraphs = Array.AsReadOnly(paragraphs);
+        HasExplicitReferenceMark = hasExplicitReferenceMark;
     }
 
     public int NoteId { get; }
@@ -72,10 +76,32 @@ public sealed class DocumentNoteTextProjection
     public string Text { get; }
     public IReadOnlyList<DocumentNoteTextSpan> Spans { get; }
     public IReadOnlyList<DocumentNoteTextParagraph> Paragraphs { get; }
+    /// <summary>Any authored note-side marker suppresses the legacy synthesized leading label.</summary>
+    public bool HasExplicitReferenceMark { get; }
 
     public static DocumentNoteTextProjection Create(TextDocument document, int noteId, DocumentNoteRegionKind kind)
     {
         ArgumentNullException.ThrowIfNull(document);
+        var footnote = kind switch
+        {
+            DocumentNoteRegionKind.Footnotes => true,
+            DocumentNoteRegionKind.Endnotes => false,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        var options = footnote ? document.FootnoteNumbering : document.EndnoteNumbering;
+        // Callers without a physical page use the existing shared sequence approximation. A page
+        // region supplies its already-resolved number through the overload below instead.
+        var sequence = DocumentNoteRegionPlanner.ComputeSequenceById(document, footnote);
+        return Create(document, noteId, kind, DocumentNoteRegionPlanner.ComputeDisplayNumber(
+            sequence.TryGetValue(noteId, out var value) ? value : Math.Max(1, options.StartAt), options));
+    }
+
+    /// <summary>Uses the owning region's resolved number, including its physical-page restart policy.</summary>
+    public static DocumentNoteTextProjection Create(TextDocument document, int noteId,
+        DocumentNoteRegionKind kind, string displayNumber)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(displayNumber);
         Footnote? footnote = null;
         Endnote? endnote = null;
         IReadOnlyList<Paragraph> content;
@@ -120,6 +146,16 @@ public sealed class DocumentNoteTextProjection
                         text.Length, string.Empty, formatting, DocumentNoteTextSpanKind.Hidden, true));
                     continue;
                 }
+                if (run.NoteReferenceMark is { } reference)
+                {
+                    // A marker of the other story kind is ignored, not assigned this note's number.
+                    var markerText = reference == (kind == DocumentNoteRegionKind.Footnotes
+                        ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote) ? displayNumber : string.Empty;
+                    spans.Add(new(paragraph, paragraphIndex, run, runIndex, 0, run.Text.Length,
+                        text.Length, markerText, formatting, DocumentNoteTextSpanKind.NoteReferenceMark, true));
+                    text.Append(markerText);
+                    continue;
+                }
                 var display = DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
                 var atomic = run.FieldCodeVisible || StoryParagraphRunEditPlanner.IsAtomic(run);
                 if (run.FieldCodeVisible || run.FieldKind != RunFieldKind.None || run.ComplexField is not null)
@@ -148,7 +184,8 @@ public sealed class DocumentNoteTextProjection
             paragraphs.Add(new(paragraph, paragraphIndex, paragraphStart, text.Length - paragraphStart,
                 DocumentParagraphFormattingResolver.Resolve(document, paragraph), mark));
         }
-        return new(noteId, kind, footnote, endnote, text.ToString(), spans.ToArray(), paragraphs.ToArray());
+        return new(noteId, kind, footnote, endnote, text.ToString(), spans.ToArray(), paragraphs.ToArray(),
+            content.Any(paragraph => paragraph.Runs.Any(run => run.NoteReferenceMark is not null)));
     }
 
     public DocumentNoteTextRange Slice(int displayStartUtf16, int displayLengthUtf16)
