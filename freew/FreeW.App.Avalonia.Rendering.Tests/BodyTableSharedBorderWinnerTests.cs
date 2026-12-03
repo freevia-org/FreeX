@@ -116,8 +116,13 @@ public sealed class BodyTableSharedBorderWinnerTests
         var gapSamples = 0;
         for (var alongPt = 20d; alongPt < 40; alongPt += 0.25)
         {
-            var actual = Pixel(image, new Point(frame.LeftDip, frame.TopDip + alongPt * DipPerPoint));
-            var point = PdfPoint(fixture.Document, frame, frame.LeftDip, frame.TopDip + alongPt * DipPerPoint);
+            // The PNG oracle samples a pixel, not the requested continuous point. Compare
+            // PDF ink at that exact pixel center; a dash endpoint may lie between them.
+            var requested = new Point(frame.LeftDip, frame.TopDip + alongPt * DipPerPoint);
+            var sampled = new Point((Math.Floor(requested.X * PixelsPerDip) + 0.5) / PixelsPerDip,
+                (Math.Floor(requested.Y * PixelsPerDip) + 0.5) / PixelsPerDip);
+            var actual = Pixel(image, sampled);
+            var point = PdfPoint(fixture.Document, frame, sampled.X, sampled.Y);
             // Compare only full-coverage native pixel interiors, not anti-alias boundary colors.
             if (Near(actual, ink))
             {
