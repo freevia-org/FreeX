@@ -45,7 +45,8 @@ public static class SortOptionsPolicy
         bool caseSensitive,
         bool leftToRight,
         SortOptionsFirstKeyOrderChoice? selectedChoice,
-        string? editorText)
+        string? editorText,
+        bool textAsNumber = false)
     {
         var firstKeySortOrder = selectedChoice?.Value;
         if (string.IsNullOrWhiteSpace(firstKeySortOrder))
@@ -55,7 +56,7 @@ public static class SortOptionsPolicy
                 : editorText.Trim();
         }
 
-        return new SortDialogOptions(caseSensitive, leftToRight, firstKeySortOrder);
+        return new SortDialogOptions(caseSensitive, leftToRight, firstKeySortOrder) { TextAsNumber = textAsNumber };
     }
 
     public static IReadOnlyList<CoreSortKey> ApplyFirstKeySortOrder(
@@ -72,6 +73,6 @@ public static class SortOptionsPolicy
     public static SortOptions CreateCoreOptions(SortDialogOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return new SortOptions(options.CaseSensitive, options.LeftToRight);
+        return new SortOptions(options.CaseSensitive, options.LeftToRight) { TextAsNumber = options.TextAsNumber };
     }
 }

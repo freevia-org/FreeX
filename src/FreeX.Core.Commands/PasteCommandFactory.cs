@@ -514,6 +514,12 @@ public static class PasteCommandFactory
             var specialHyperlinks = specialCarriesFormatting ? richContentSourceSheet?.Hyperlinks : null;
             var specialHyperlinkMetadata = specialCarriesFormatting ? richContentSourceSheet?.HyperlinkMetadata : null;
             var specialPhoneticGuides = specialCarriesFormatting ? richContentSourceSheet?.CellPhoneticGuides : null;
+            // Excel (COM-verified): Paste Special > All with an arithmetic operation carries the
+            // source's hyperlink and conditional format (superseding the destination's) just like it
+            // carries the number format and fill; only the cell VALUE is combined.
+            var carriesOperationCompanions = mode == PasteCellsMode.All &&
+                options.Operation != PasteSpecialOperation.None &&
+                ContentKindCarriesRichTextRuns(options.ContentKind);
 
             var pasteSpecialCommand = new PasteSpecialCellsCommand(
                 targetSheetId,
@@ -526,7 +532,11 @@ public static class PasteCommandFactory
                 specialRichTextRuns,
                 specialHyperlinks,
                 specialHyperlinkMetadata,
-                specialPhoneticGuides);
+                specialPhoneticGuides)
+            {
+                OperationHyperlinks = carriesOperationCompanions ? richContentSourceSheet?.Hyperlinks : null,
+                OperationHyperlinkMetadata = carriesOperationCompanions ? richContentSourceSheet?.HyperlinkMetadata : null,
+            };
 
             var specialExtraCommands = new List<IWorkbookCommand>();
             if (specialCarriesFormatting && sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
@@ -632,6 +642,8 @@ public static class PasteCommandFactory
                 var operationFootprint = new GridRange(
                     destination,
                     new CellAddress(targetSheetId, destination.Row + pasteRows - 1, destination.Col + pasteCols - 1));
+                specialExtraCommands.Add(new PasteConditionalFormatsCommand(
+                    targetSheetId, sourceRange, destination, options.Transpose, merge: mergeConditionalFormats, sourceAreas: sourceAreas));
                 specialExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, destination, options.Transpose, sourceAreas));
                 if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, operationFootprint))
                 {
@@ -882,13 +894,9 @@ public static class PasteCommandFactory
             return false;
         }
 
-        var destinationValue = targetSheet?.GetCell(destinationAddress)?.Value ?? BlankValue.Instance;
-        if (PasteArithmetic.ApplyOperation(destinationValue, sourceCell.Value, operation, workbook.Uses1904DateSystem) is null)
-        {
-            styleId = default;
-            return false;
-        }
-
+        // Excel (COM-verified): the arithmetic being a no-op for a cell (text destination, text source,
+        // blank with blank) leaves only its VALUE alone -- the pasted formatting, hyperlink and
+        // conditional format still replace the destination's, so the style edit is queued regardless.
         var destinationStyle = PasteCommandCellFactory.GetDestinationStyle(targetSheet, destinationAddress);
         styleId = contentKind switch
         {
@@ -1023,12 +1031,34 @@ public static class PasteCommandFactory
                 }
             }
 
-            var specialCommand = new PasteSpecialCellsCommand(targetSheetId, sourceCells, tiledPairs, options);
+            var tiledCarriesOperationCompanions = mode == PasteCellsMode.All && ContentKindCarriesRichTextRuns(options.ContentKind);
+            var specialCommand = new PasteSpecialCellsCommand(targetSheetId, sourceCells, tiledPairs, options)
+            {
+                OperationHyperlinks = tiledCarriesOperationCompanions ? richContentSourceSheet?.Hyperlinks : null,
+                OperationHyperlinkMetadata = tiledCarriesOperationCompanions ? richContentSourceSheet?.HyperlinkMetadata : null,
+            };
             var operationExtraCommands = new List<IWorkbookCommand>();
             if (mergedRegionCommands is not null)
                 operationExtraCommands.AddRange(mergedRegionCommands);
             if (operationFormatEdits is { Count: > 0 })
                 operationExtraCommands.Add(new PasteFormatsCommand(targetSheetId, operationFormatEdits));
+            if (tiledCarriesOperationCompanions && sourceSheet is not null)
+            {
+                // Tiled counterpart of the non-tiled operation carry: conditional format, data
+                // validation and comment of the copied block, anchored once like the plain tiled paste.
+                var operationTiledFootprint = new GridRange(
+                    destination,
+                    new CellAddress(targetSheetId, destination.Row + targetRows - 1, destination.Col + targetCols - 1));
+                operationExtraCommands.Add(new PasteConditionalFormatsCommand(
+                    targetSheetId, sourceRange, destination, options.Transpose,
+                    merge: options.ContentKind == PasteSpecialContentKind.AllMergingConditionalFormats, sourceAreas: sourceAreas));
+                operationExtraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, destination, options.Transpose, sourceAreas));
+                if (ShouldCarryComments(sourceSheet, sourceRange, targetSheet, operationTiledFootprint))
+                {
+                    operationExtraCommands.AddRange(BuildTiledCommentCarryCommands(
+                        targetSheetId, sourceRange, destination, targetRows, targetCols, operationTiledFootprint, options.Transpose, sourceAreas));
+                }
+            }
 
             return operationExtraCommands.Count == 0
                 ? specialCommand

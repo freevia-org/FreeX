@@ -95,6 +95,18 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// Data ▸ Outline ▸ Group ▸ Auto Outline: builds the outline from summary formulas (whole sheet
+    /// for a single-cell selection, otherwise the selected range).
+    /// </summary>
+    private void AutoOutlineSelection()
+    {
+        var result = _session.AutoOutlineSelection();
+        RefreshShell(result.Success
+            ? UiText.Get("Outline_AutoOutlineStatus")
+            : result.ErrorMessage ?? UiText.Get("Outline_AutoOutlineFailed"));
+    }
+
+    /// <summary>
     /// Data ▸ Outline ▸ Clear Outline: always clears the whole worksheet's outline (group
     /// structure on every row and column), regardless of the current selection.
     /// </summary>

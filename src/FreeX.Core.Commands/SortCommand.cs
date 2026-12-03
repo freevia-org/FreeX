@@ -19,7 +19,16 @@ public enum SortOn
 
 public sealed record SortKey(uint ColumnOffset, bool Ascending, SortOn SortOn = SortOn.CellValues, CellColor? TargetColor = null, CustomSortOrder? CustomOrder = null, CfIconOverride? TargetIcon = null);
 
-public sealed record SortOptions(bool CaseSensitive = false, bool LeftToRight = false);
+public sealed record SortOptions(bool CaseSensitive = false, bool LeftToRight = false)
+{
+    /// <summary>
+    /// Excel's "Sort anything that looks like a number, as a number" (Range.Sort DataOption =
+    /// xlSortTextAsNumbers): text that parses as a number (including "(5)", "$5", "1,000", "5%",
+    /// dates and padded text) sorts as that number together with real numbers. Init-only so existing
+    /// positional callers keep binary compatibility.
+    /// </summary>
+    public bool TextAsNumber { get; init; }
+}
 
 /// <summary>
 /// Sorts the rows of a rectangular range by a specified column, ascending or descending.
@@ -464,7 +473,7 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
 
                 var keyAddrA = new CellAddress(_sheetId, startRow + (uint)a.OriginalIndex, startCol + (uint)index);
                 var keyAddrB = new CellAddress(_sheetId, startRow + (uint)b.OriginalIndex, startCol + (uint)index);
-                var cmp = CompareKey(ctx.Workbook, sheet, keyAddrA, a.Payloads[index].Cell, a.Payloads[index].EffectiveValue, keyAddrB, b.Payloads[index].Cell, b.Payloads[index].EffectiveValue, sortOn, targetColor, targetIcon, customOrder, _options.CaseSensitive);
+                var cmp = CompareKey(ctx.Workbook, sheet, keyAddrA, a.Payloads[index].Cell, a.Payloads[index].EffectiveValue, keyAddrB, b.Payloads[index].Cell, b.Payloads[index].EffectiveValue, sortOn, targetColor, targetIcon, customOrder, _options.CaseSensitive, _options.TextAsNumber);
                 if (cmp != 0)
                     return ascending ? cmp : -cmp;
             }
@@ -709,7 +718,7 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
 
                 var keyAddrA = new CellAddress(_sheetId, startRow + (uint)index, startCol + (uint)a.OriginalIndex);
                 var keyAddrB = new CellAddress(_sheetId, startRow + (uint)index, startCol + (uint)b.OriginalIndex);
-                var cmp = CompareKey(workbook, sheet, keyAddrA, a.Payloads[index].Cell, a.Payloads[index].EffectiveValue, keyAddrB, b.Payloads[index].Cell, b.Payloads[index].EffectiveValue, sortOn, targetColor, targetIcon, customOrder, _options.CaseSensitive);
+                var cmp = CompareKey(workbook, sheet, keyAddrA, a.Payloads[index].Cell, a.Payloads[index].EffectiveValue, keyAddrB, b.Payloads[index].Cell, b.Payloads[index].EffectiveValue, sortOn, targetColor, targetIcon, customOrder, _options.CaseSensitive, _options.TextAsNumber);
                 if (cmp != 0)
                     return ascending ? cmp : -cmp;
             }
@@ -1534,7 +1543,7 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
             sheet.HiddenCols.Add(col);
     }
 
-    private static int CompareKey(Workbook workbook, Sheet sheet, CellAddress addressA, Cell? a, ScalarValue aValue, CellAddress addressB, Cell? b, ScalarValue bValue, SortOn sortOn, CellColor? targetColor, CfIconOverride? targetIcon, CustomSortOrder? customOrder, bool caseSensitive)
+    private static int CompareKey(Workbook workbook, Sheet sheet, CellAddress addressA, Cell? a, ScalarValue aValue, CellAddress addressB, Cell? b, ScalarValue bValue, SortOn sortOn, CellColor? targetColor, CfIconOverride? targetIcon, CustomSortOrder? customOrder, bool caseSensitive, bool textAsNumber = false)
     {
         if (targetColor is not null && sortOn is SortOn.CellColor or SortOn.FontColor)
         {
@@ -1571,7 +1580,7 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
             // R78-commands-sort-multikey-5-2: same reasoning applies to Cell Icon with no target
             // icon chosen — two different icons have no inherent ordering without a pinned icon.
             SortOn.CellColor or SortOn.FontColor or SortOn.CellIcon => 0,
-            _ => CompareScalar(aValue, bValue, customOrder, caseSensitive)
+            _ => CompareScalar(aValue, bValue, customOrder, caseSensitive, textAsNumber)
         };
     }
 
@@ -2039,10 +2048,15 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
     private static bool IsBlank(ScalarValue value) =>
         value is BlankValue;
 
+    private static ScalarValue TextAsNumberValue(ScalarValue value) =>
+        value is TextValue text && ExcelTextNumberParser.TryParse(text.Value, out var parsed, false)
+            ? new NumberValue(parsed)
+            : value;
+
     /// <summary>
     /// Sort comparison mirroring Excel's order: numbers/dates, text, booleans, errors, blanks last.
     /// </summary>
-    private static int CompareScalar(ScalarValue a, ScalarValue b, CustomSortOrder? customOrder, bool caseSensitive)
+    private static int CompareScalar(ScalarValue a, ScalarValue b, CustomSortOrder? customOrder, bool caseSensitive, bool textAsNumber = false)
     {
         // R65-commands-sort-6-1: a custom list ("First key sort order") overrides the default
         // numbers-before-text type hierarchy entirely — in Excel, EVERY custom-list member (in
@@ -2058,6 +2072,12 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
             if (aMember) return -1; // list member before any non-member (including numbers)
             if (bMember) return 1;
             // Neither is a list member — fall through to the normal type hierarchy below.
+        }
+
+        if (textAsNumber)
+        {
+            a = TextAsNumberValue(a);
+            b = TextAsNumberValue(b);
         }
 
         bool aNum = a is NumberValue or DateTimeValue;

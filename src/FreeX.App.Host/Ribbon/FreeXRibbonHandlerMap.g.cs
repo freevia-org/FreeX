@@ -168,6 +168,7 @@ public partial class MainWindow
             ["Clear Contents"] = new(static (owner, sender, eventArgs) => owner.ClearValuesMenuItem_Click(sender, eventArgs), nameof(ClearValuesMenuItem_Click)),
             ["Clear Formats"] = new(static (owner, sender, eventArgs) => owner.ClearFormatsMenuItem_Click(sender, eventArgs), nameof(ClearFormatsMenuItem_Click)),
             ["Clear Hyperlinks"] = new(static (owner, sender, eventArgs) => owner.ClearHyperlinksMenuItem_Click(sender, eventArgs), nameof(ClearHyperlinksMenuItem_Click)),
+            [FreeXRibbonCommandIds.DataOutlineAutoOutline] = new(static (owner, sender, eventArgs) => owner.AutoOutlineMenuItem_Click(sender, eventArgs), nameof(AutoOutlineMenuItem_Click)),
             [FreeXRibbonCommandIds.DataOutlineClear] = new(static (owner, sender, eventArgs) => owner.ClearOutlineMenuItem_Click(sender, eventArgs), nameof(ClearOutlineMenuItem_Click)),
             [FreeXRibbonCommandIds.PageLayoutPrintAreaClear] = new(static (owner, sender, eventArgs) => owner.PrintAreaClearMenuItem_Click(sender, eventArgs), nameof(PrintAreaClearMenuItem_Click)),
             ["Clear Rules"] = new(static (owner, sender, eventArgs) => owner.CfClearRulesMenuItem_Click(sender, eventArgs), nameof(CfClearRulesMenuItem_Click)),

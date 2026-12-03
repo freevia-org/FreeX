@@ -198,7 +198,10 @@ public static class FreeXRibbonDefinition
                 .SplitButton(
                     FreeXRibbonCommandIds.DataOutlineGroup,
                     "Group",
-                    new RibbonMenu([new RibbonMenuItem("Group", FreeXRibbonCommandIds.DataOutlineGroupRows, "G", "G")]),
+                    new RibbonMenu([
+                        new RibbonMenuItem("Group", FreeXRibbonCommandIds.DataOutlineGroupRows, "G", "G"),
+                        new RibbonMenuItem("Auto Outline", FreeXRibbonCommandIds.DataOutlineAutoOutline, "A", "A"),
+                    ]),
                     control => control with
                     {
                         PreferredLayout = RibbonCommandLayoutKind.Large,

@@ -79,11 +79,10 @@ public sealed class R58_PartialUngroupCollapsedSubgroupCleanupTests
         sheet.CollapsedAnchorCols.Should().NotContain(13u);
     }
 
-    // Sibling no-regression: a plain single-level (non-nested) Ungroup collapsed group must still
-    // fully un-hide its rows and clear its anchor, exactly as before this fix (this already worked
-    // via the _level == 0 path).
+    // Excel (COM-verified): a plain single-level Ungroup of a collapsed group leaves its rows hidden
+    // (they become ordinarily hidden rows) and clears the group's anchor.
     [Fact]
-    public void Ungroup_FullDecrementToZeroOfCollapsedGroup_StillUnhidesRowsAndClearsAnchor()
+    public void Ungroup_FullDecrementToZeroOfCollapsedGroup_KeepsRowsHiddenAndClearsAnchor()
     {
         var (sheet, ctx) = Setup();
 
@@ -95,7 +94,9 @@ public sealed class R58_PartialUngroupCollapsedSubgroupCleanupTests
 
         outcome.Success.Should().BeTrue();
         sheet.RowOutlineLevels.Should().NotContainKey(3);
-        sheet.IsRowEffectivelyHidden(3).Should().BeFalse();
+        sheet.IsRowEffectivelyHidden(3).Should().BeTrue();
+        sheet.GroupHiddenRows.Should().BeEmpty();
+        sheet.HiddenRows.Should().Contain([2u, 3u, 4u]);
         sheet.CollapsedAnchorRows.Should().BeEmpty();
     }
 
@@ -118,5 +119,41 @@ public sealed class R58_PartialUngroupCollapsedSubgroupCleanupTests
 
         for (uint r = 20; r <= 25; r++)
             sheet.GroupHiddenRows.Should().Contain(r, "the unrelated collapsed group must remain hidden -- Group elsewhere must not un-hide it");
+    }
+
+    // Excel (COM-verified): the detail columns of a collapsed group also stay hidden after Ungroup, and
+    // a partial (nested) ungroup keeps the still-collapsed inner rows hidden too.
+    [Fact]
+    public void Ungroup_CollapsedColumnGroup_KeepsColumnsHiddenAsOrdinaryHiddenColumns()
+    {
+        var (sheet, ctx) = Setup();
+        new GroupColumnsCommand(sheet.Id, 2, 4, 1).Apply(ctx);
+        new CollapseColGroupCommand(sheet.Id, 1).Apply(ctx);
+
+        var command = new GroupColumnsCommand(sheet.Id, 2, 4, 0);
+        command.Apply(ctx);
+
+        sheet.ColOutlineLevels.Should().BeEmpty();
+        sheet.GroupHiddenCols.Should().BeEmpty();
+        sheet.HiddenCols.Should().Contain([2u, 3u, 4u]);
+
+        command.Revert(ctx);
+        sheet.HiddenCols.Should().BeEmpty();
+        sheet.GroupHiddenCols.Should().Contain([2u, 3u, 4u]);
+    }
+
+    [Fact]
+    public void Ungroup_PartialRowsOfCollapsedGroup_KeepAllRowsHidden()
+    {
+        var (sheet, ctx) = Setup();
+        new GroupRowsCommand(sheet.Id, 2, 5, 1).Apply(ctx);
+        new CollapseRowGroupCommand(sheet.Id, 1).Apply(ctx);
+
+        new GroupRowsCommand(sheet.Id, 2, 3, 0).Apply(ctx);
+
+        for (uint r = 2; r <= 5; r++)
+            sheet.IsRowEffectivelyHidden(r).Should().BeTrue($"Excel keeps row {r} hidden");
+        sheet.RowOutlineLevels.Should().NotContainKey(2u);
+        sheet.RowOutlineLevels[4].Should().Be(1);
     }
 }

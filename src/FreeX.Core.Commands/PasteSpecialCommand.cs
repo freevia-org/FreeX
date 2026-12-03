@@ -70,6 +70,17 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
     public string Label => "Paste Special";
 
+    /// <summary>
+    /// Source hyperlinks to carry with an arithmetic Operation paste of "All" (Excel replaces the
+    /// destination hyperlink with the source's, or removes it when the source has none, for every
+    /// pasted cell even when the arithmetic itself leaves the value untouched). Init-only so the
+    /// public constructors keep their binary signature; null keeps the destination hyperlinks.
+    /// </summary>
+    public IReadOnlyDictionary<CellAddress, string>? OperationHyperlinks { get; init; }
+
+    /// <summary>Companion of <see cref="OperationHyperlinks"/> for the hyperlink metadata.</summary>
+    public IReadOnlyDictionary<CellAddress, HyperlinkMetadata>? OperationHyperlinkMetadata { get; init; }
+
     /// <inheritdoc/>
     public int EstimatedBytes =>
         (int)Math.Min((long)(_tiledDestinations?.Count ?? _sourceCells.Count) * BytesPerCell + (_headerRename?.EstimatedBytes ?? 0), int.MaxValue);
@@ -163,7 +174,8 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
             if (mergeRegion is { } region && !region.Start.Equals(address))
                 continue;
 
-            sheet.SetCell(address, cell);
+            if (cell is not null)
+                sheet.SetCell(address, cell);
 
             // An arithmetic Operation paste only changes the destination cell's numeric value (see
             // TryBuildCell) — it must leave whatever hyperlink/rich-text runs already sat at the
@@ -191,6 +203,18 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
                     sheet.CellPhoneticGuides[address] = newPhoneticGuide;
                 else
                     sheet.CellPhoneticGuides.Remove(address);
+            }
+            else if (OperationHyperlinks is not null)
+            {
+                if (OperationHyperlinks.TryGetValue(sourceAddress, out var operationHyperlink))
+                    sheet.Hyperlinks[address] = operationHyperlink;
+                else
+                    sheet.Hyperlinks.Remove(address);
+
+                if (OperationHyperlinkMetadata is not null && OperationHyperlinkMetadata.TryGetValue(sourceAddress, out var operationMetadata))
+                    sheet.HyperlinkMetadata[address] = operationMetadata;
+                else
+                    sheet.HyperlinkMetadata.Remove(address);
             }
 
             affected.Add(address);
@@ -221,7 +245,7 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
             snapshot.Restore(sheet);
     }
 
-    private IEnumerable<(CellAddress Address, Cell Cell, CellAddress SourceAddress)> BuildDestinationCells(Workbook workbook, Sheet sheet)
+    private IEnumerable<(CellAddress Address, Cell? Cell, CellAddress SourceAddress)> BuildDestinationCells(Workbook workbook, Sheet sheet)
     {
         if (_tiledDestinations is not null)
         {
@@ -236,6 +260,8 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
                 if (TryBuildCell(workbook, sheet, destination, sourceCell, out var cell))
                     yield return (destination, cell, sourceAddress);
+                else if (OperationHyperlinks is not null)
+                    yield return (destination, null, sourceAddress);
             }
 
             yield break;
@@ -256,6 +282,8 @@ public sealed class PasteSpecialCellsCommand : IWorkbookCommand, IEstimatesMemor
 
             if (TryBuildCell(workbook, sheet, destination, sourceCell, out var cell))
                 yield return (destination, cell, sourceAddress);
+            else if (OperationHyperlinks is not null)
+                yield return (destination, null, sourceAddress);
         }
     }
 

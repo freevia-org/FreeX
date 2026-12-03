@@ -3100,6 +3100,16 @@ public sealed partial class WorkbookSession : IDisposable
                 "Clear Outline",
                 sheetId => new ClearWorksheetOutlineCommand(sheetId)));
 
+    /// <summary>
+    /// Data > Group > Auto Outline: outlines the whole sheet for a single-cell selection, otherwise
+    /// only the formulas inside the selected range (see <see cref="AutoOutlineCommand"/>).
+    /// </summary>
+    public WorkbookCellEditResult AutoOutlineSelection() =>
+        ExecuteCommandPreservingSelection(
+            CreateGroupedSheetCommand(
+                "Auto Outline",
+                sheetId => new AutoOutlineCommand(sheetId, SelectedRange)));
+
     public WorkbookCellEditResult SetSelectedOutlineGroupsCollapsed(bool collapse) =>
         ExecuteRepeatableStructureCommand(() =>
             CreateSelectionSizingCommand(

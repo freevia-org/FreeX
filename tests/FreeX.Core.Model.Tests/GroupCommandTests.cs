@@ -489,7 +489,11 @@ public class GroupCommandTests
 
         new GroupRowsCommand(sheet.Id, 2, 4, 0).Apply(ctx);
 
-        sheet.IsRowEffectivelyHidden(3).Should().BeFalse();
+        // Excel (COM-verified): ungrouping a collapsed group leaves its rows hidden -- they stop
+        // being outline-hidden and become ordinarily hidden rows that Unhide brings back.
+        sheet.IsRowEffectivelyHidden(3).Should().BeTrue();
+        sheet.GroupHiddenRows.Should().BeEmpty();
+        sheet.HiddenRows.Should().Contain([2u, 3u, 4u]);
         sheet.RowOutlineLevels.Should().NotContainKey(3);
         sheet.CollapsedAnchorRows.Should().BeEmpty();
     }

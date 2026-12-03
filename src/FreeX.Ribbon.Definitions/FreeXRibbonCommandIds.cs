@@ -103,6 +103,7 @@ public static class FreeXRibbonCommandIds
     public const string DataOutlineUngroup = "data.outline.ungroup";
     public const string DataOutlineUngroupRows = "data.outline.ungroupRows";
     public const string DataOutlineClear = "data.outline.clear";
+    public const string DataOutlineAutoOutline = "data.outline.autoOutline";
 
     public const string ReviewProtectSheet = "review.protectSheet";
     public const string ReviewTranslate = "Translate";

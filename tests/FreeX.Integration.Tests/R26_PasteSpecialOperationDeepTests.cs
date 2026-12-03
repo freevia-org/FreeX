@@ -419,11 +419,10 @@ public sealed class R26_PasteSpecialOperationDeepTests
     }
 
     [Fact]
-    public void AllExceptBorders_WithOperation_DestinationNonNumeric_NoOpLeavesFormatUntouchedToo()
+    public void AllExceptBorders_WithOperation_DestinationNonNumeric_KeepsValueButStillPastesFormat()
     {
-        // Guards the no-op path: when the arithmetic itself is a no-op (destination is non-numeric
-        // text), Excel leaves the destination's value AND format entirely untouched -- the new
-        // format-merge must not fire just because a source cell exists.
+        // Excel (COM-verified): when the arithmetic itself is a no-op (destination is non-numeric
+        // text) only the VALUE is left alone -- the source formatting is still pasted.
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
         var ctx = new TestCommandContext(wb);
@@ -457,7 +456,7 @@ public sealed class R26_PasteSpecialOperationDeepTests
 
         sheet.GetValue(destination).Should().Be(new TextValue("keep me"));
         var pastedStyle = wb.GetStyle(sheet.GetCell(destination)!.StyleId);
-        pastedStyle.Bold.Should().BeFalse("a no-op arithmetic paste must leave the destination's format untouched too");
+        pastedStyle.Bold.Should().BeTrue("a no-op arithmetic paste still carries the source formatting, as Excel does");
     }
 
     [Fact]

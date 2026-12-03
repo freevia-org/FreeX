@@ -83,7 +83,17 @@ public sealed class FlashFillCommand : IWorkbookCommand, IEstimatesMemory
             // Flash Fill can concatenate several source columns into one generated value, so an
             // inferred pattern applied across wide/long source text could otherwise produce a
             // result past Excel's 32,767-character cell limit.
-            var newCell = Cell.FromValue(new TextValue(PasteCommandFactory.TruncateToExcelCellTextLimit(filled[i])));
+            var filledText = PasteCommandFactory.TruncateToExcelCellTextLimit(filled[i]);
+            var existingStyle = sheet.GetCell(addr)?.StyleId ?? sheet.GetStyleOnly(addr.Row, addr.Col);
+            var isTextFormatted = existingStyle is { } styleId && ctx.Workbook.GetStyle(styleId).NumberFormat == "@";
+            // Excel enters Flash Fill output like typed text, so a plain number ("78701", "-4.5") lands as a
+            // number (measured via COM: the cells report Double and SUM over them works). Only values that
+            // survive the round trip are converted: leading zeros ("02108") stay text rather than silently
+            // losing digits, unlike Excel's own coercion.
+            ScalarValue filledValue = !isTextFormatted && TryParsePlainRoundTripNumber(filledText, out var filledNumber)
+                ? new NumberValue(filledNumber)
+                : new TextValue(filledText);
+            var newCell = Cell.FromValue(filledValue);
             sheet.SetCell(addr, newCell);
             affected.Add(addr);
         }
@@ -100,6 +110,25 @@ public sealed class FlashFillCommand : IWorkbookCommand, IEstimatesMemory
         catch (InvalidOperationException ex) { Revert(ctx); return new CommandOutcome(false, ex.Message); }
         affected.AddRange(_headerRename.Affected);
         return new CommandOutcome(true, AffectedCells: affected);
+    }
+
+    private static bool TryParsePlainRoundTripNumber(string text, out double value)
+    {
+        value = 0;
+        if (text.Length is 0 or > 15)
+            return false;
+
+        var digits = text.StartsWith('-') ? text[1..] : text;
+        if (digits.Length == 0 || !digits.All(ch => ch is >= '0' and <= '9' or '.'))
+            return false;
+        if (digits.Count(ch => ch == '.') > 1 || digits[0] == '.' || digits[^1] == '.' || (digits.Length > 1 && digits[0] == '0' && digits[1] != '.'))
+            return false;
+
+        if (!double.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out value))
+            return false;
+
+        return value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) == text;
     }
 
     /// <summary>

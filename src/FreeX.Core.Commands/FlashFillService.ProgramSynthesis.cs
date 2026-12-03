@@ -543,12 +543,20 @@ public static partial class FlashFillService
                         var ends = SynthPositionsFor(source, b, examples, column);
                         foreach (var start in starts)
                         {
-                            // Very short slices are only believable as the start of a token (initials, 2-letter codes).
-                            if (b - a <= 2 && start is not SynthTokenPos { End: false, Offset: 0 })
+                            // Very short slices are only believable as the start of a token (initials, 2-letter codes)...
+                            var shortSlice = b - a <= 2 && start is not SynthTokenPos { End: false, Offset: 0 };
+                            if (shortSlice && examples.Count > 1)
                                 continue;
 
                             foreach (var end in ends)
+                            {
+                                // ...except that with a single example Excel reads a short piece of the input as a
+                                // character-offset slice (last two characters of "abcdef", ...) rather than a constant.
+                                if (shortSlice && !(start is SynthAbsPos && end is SynthAbsPos))
+                                    continue;
+
                                 atoms.Add(new SynthSubAtom(column, start, end, transform) { SampleLength = b - a });
+                            }
                         }
                     }
                 }
