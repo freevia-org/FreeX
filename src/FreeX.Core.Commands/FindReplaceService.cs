@@ -399,7 +399,9 @@ public static class FindReplaceService
         {
             FindLookIn.Formulas => cell.HasFormula
                 ? "=" + cell.FormulaText
-                : (workbook is null ? null : FindReplaceSearchPlanner.PercentEntryText(cell, workbook)) ?? GetDisplayText(cell.Value),
+                : (workbook is null ? null : FindReplaceSearchPlanner.PercentEntryText(cell, workbook))
+                  ?? (workbook is null ? null : FindReplaceSearchPlanner.DateEntryText(cell, workbook))
+                  ?? GetDisplayText(cell.Value),
             FindLookIn.Values => cell.HasFormula
                 ? null
                 : workbook is not null
@@ -412,7 +414,7 @@ public static class FindReplaceService
         // GetDisplayTextFormatted) -- see the DateTimeValue time-of-day preservation below.
         var usedInvariantDisplayText = lookIn switch
         {
-            FindLookIn.Formulas => !cell.HasFormula && (workbook is null || FindReplaceSearchPlanner.PercentEntryText(cell, workbook) is null),
+            FindLookIn.Formulas => !cell.HasFormula && (workbook is null || (FindReplaceSearchPlanner.PercentEntryText(cell, workbook) is null && FindReplaceSearchPlanner.DateEntryText(cell, workbook) is null)),
             FindLookIn.Values => !cell.HasFormula && workbook is null,
             _ => false
         };

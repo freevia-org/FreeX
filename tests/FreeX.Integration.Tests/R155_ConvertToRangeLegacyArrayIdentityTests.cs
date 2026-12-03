@@ -79,7 +79,7 @@ public sealed class R155_ConvertToRangeLegacyArrayIdentityTests
         command.Apply(context).Success.Should().BeTrue();
 
         var d1Cell = sheet.GetCell(d1)!;
-        d1Cell.FormulaText.Should().Be("SUM($B$2:$B$3)",
+        d1Cell.FormulaText.Should().Be("SUM(Sheet1!$B$2:$B$3)",
             "the structured reference must be lowered before the table model disappears");
 
         d1Cell.LegacyArrayRows.Should().Be(2u,
@@ -130,7 +130,7 @@ public sealed class R155_ConvertToRangeLegacyArrayIdentityTests
         command.Apply(context).Success.Should().BeTrue();
 
         var d1Cell = sheet.GetCell(d1)!;
-        d1Cell.FormulaText.Should().Be("SUM($B$2:$B$3)");
+        d1Cell.FormulaText.Should().Be("SUM(Sheet1!$B$2:$B$3)");
         d1Cell.ArrayMode.Should().Be(FormulaArrayMode.Dynamic);
         d1Cell.LegacyArrayRows.Should().Be(0u);
         d1Cell.LegacyArrayCols.Should().Be(0u);

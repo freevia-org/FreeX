@@ -176,14 +176,14 @@ public sealed class R143_CellStyleMissingBuiltinPresetsTests
         heading3.Bold.Should().BeTrue();
         heading3.ClearFill.Should().BeTrue();
         heading3.BorderBottom.Should().NotBeNull();
-        heading3.BorderBottom!.Value.Style.Should().Be(BorderStyle.Thin);
+        heading3.BorderBottom!.Value.Style.Should().Be(BorderStyle.Medium);
 
         heading4.Bold.Should().BeTrue();
         heading4.ClearFill.Should().BeTrue();
         // Heading 4 (unlike Heading 1-3) is not underscored by a border in Excel.
         heading4.BorderBottom.Should().BeNull();
 
-        title.Bold.Should().BeTrue();
+        title.Bold.Should().BeFalse("Excel's Title style is not bold");
         title.FontSize.Should().Be(18);
         title.ClearFill.Should().BeTrue();
     }
@@ -197,13 +197,13 @@ public sealed class R143_CellStyleMissingBuiltinPresetsTests
         // LinkedCell, an Accent tint) as the "did not break neighbouring behaviour" sibling.
         var total = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.Total);
         total.Bold.Should().BeTrue();
-        total.BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, CellColor.Black));
-        total.BorderBottom.Should().Be(new CellBorder(BorderStyle.Double, CellColor.Black));
+        total.BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, new CellColor(21, 96, 130)));
+        total.BorderBottom.Should().Be(new CellBorder(BorderStyle.Double, new CellColor(21, 96, 130)));
 
         var linkedCell = CellStyleDiffPlanner.GetCellStylePresetDiff(CellStylePreset.LinkedCell);
-        linkedCell.FillColor.Should().Be(new CellColor(221, 235, 247));
-        linkedCell.FontColor.Should().Be(new CellColor(5, 99, 193));
-        linkedCell.Underline.Should().BeTrue();
+        linkedCell.ClearFill.Should().BeTrue();
+        linkedCell.FontColor.Should().Be(new CellColor(250, 125, 0));
+        linkedCell.Underline.Should().BeFalse();
 
         var accent1_20 = CellStyleDiffPlanner.GetCellStylePresetDiff(
             CellStylePreset.Accent1_20, WorkbookTheme.Office);

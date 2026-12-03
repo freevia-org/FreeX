@@ -68,6 +68,6 @@ public sealed class R33CellStyleThemePresetTests
         result.FillThemeColor.Should().BeNull();
         result.Bold.Should().BeTrue();
         result.FontSize.Should().Be(15);
-        result.BorderBottom.Style.Should().Be(BorderStyle.Medium);
+        result.BorderBottom.Style.Should().Be(BorderStyle.Thick);
     }
 }

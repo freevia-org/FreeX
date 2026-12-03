@@ -29,7 +29,8 @@ public sealed class GroupColumnsCommand : IWorkbookCommand
     public CommandOutcome Apply(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
-        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatColumns) is { } protectedOutcome)
+        // Excel disables Group/Ungroup on a protected sheet whatever the allow-list says.
+        if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
             return protectedOutcome;
 
         _previousLevels = [];

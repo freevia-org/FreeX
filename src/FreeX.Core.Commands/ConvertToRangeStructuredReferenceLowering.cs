@@ -42,6 +42,10 @@ internal static class ConvertToRangeStructuredReferenceLowering
     /// formula text changes has its pre-rewrite text recorded in <paramref name="snapshot"/> so the
     /// caller can restore it verbatim on undo.
     /// </summary>
+    // Excel writes the sheet qualifier even for a same-sheet cell formula (measured through COM); the
+    // conditional-format / chart / data-validation formula paths keep the unqualified same-sheet form.
+    [ThreadStatic] private static bool s_qualifyOwnSheet;
+
     internal static void LowerAllFormulas(
         Workbook workbook,
         Sheet tableSheet,
@@ -56,7 +60,10 @@ internal static class ConvertToRangeStructuredReferenceLowering
                 if (cell?.FormulaText is null)
                     continue;
 
-                var lowered = LowerFormula(cell.FormulaText, workbook, tableSheet, table, address);
+                string? lowered;
+                s_qualifyOwnSheet = true;
+                try { lowered = LowerFormula(cell.FormulaText, workbook, tableSheet, table, address); }
+                finally { s_qualifyOwnSheet = false; }
                 if (lowered is null)
                     continue;
 
@@ -278,6 +285,16 @@ internal static class ConvertToRangeStructuredReferenceLowering
             case StructuredCurrentRowReferenceNode scr:
                 return LowerCurrentRowReference(scr, workbook, tableSheet, table, hostAddress, ref changed);
 
+            case NamedRangeNode nr when string.IsNullOrEmpty(nr.SheetQualifier) &&
+                                        (string.Equals(nr.Name, table.Name, StringComparison.OrdinalIgnoreCase) ||
+                                         string.Equals(nr.Name, table.DisplayName, StringComparison.OrdinalIgnoreCase)):
+                // A bare table name (=ROWS(Table1)) means the table's data body.
+                var body = StructuredReferenceResolver.Resolve(workbook, tableSheet, table.Name, "#Data", hostAddress);
+                if (body is null)
+                    return node;
+                changed = true;
+                return BuildReferenceNode(body.Value, tableSheet, hostAddress);
+
             case BinaryOpNode b:
                 return b with
                 {
@@ -318,7 +335,8 @@ internal static class ConvertToRangeStructuredReferenceLowering
             return sr; // couldn't resolve (e.g. already-invalid selector) — leave the text as-is.
 
         changed = true;
-        return BuildReferenceNode(range.Value, tableSheet, hostAddress);
+        return BuildReferenceNode(range.Value, tableSheet, hostAddress,
+            rowRelative: sr.ColumnName.Contains("#This Row", StringComparison.OrdinalIgnoreCase));
     }
 
     private static FormulaNode LowerCurrentRowReference(
@@ -338,7 +356,7 @@ internal static class ConvertToRangeStructuredReferenceLowering
             return scr;
 
         changed = true;
-        return BuildReferenceNode(new GridRange(address.Value, address.Value), tableSheet, hostAddress);
+        return BuildReferenceNode(new GridRange(address.Value, address.Value), tableSheet, hostAddress, rowRelative: true);
     }
 
     /// <summary>
@@ -362,20 +380,19 @@ internal static class ConvertToRangeStructuredReferenceLowering
     }
 
     /// <summary>
-    /// Builds the absolute A1 replacement for a resolved structured-reference range. Excel always
-    /// emits absolute ($) coordinates when lowering a structured reference, and adds an explicit
-    /// sheet qualifier only when the table lives on a different sheet than the formula referencing
-    /// it (same convention <see cref="FormulaRewriter"/> uses for sheet-qualified ranges: the range
-    /// carries <c>SheetName</c>, and so does its Start endpoint).
+    /// Builds the A1 replacement for a resolved structured-reference range. Measured against Excel
+    /// (ListObject.Unlist): coordinates are absolute ($), except that a this-row reference keeps a
+    /// relative row ($B2) so the formula still fills down, and the sheet qualifier is ALWAYS written,
+    /// even when the formula sits on the table's own sheet.
     /// </summary>
-    private static FormulaNode BuildReferenceNode(GridRange range, Sheet tableSheet, CellAddress hostAddress)
+    private static FormulaNode BuildReferenceNode(GridRange range, Sheet tableSheet, CellAddress hostAddress, bool rowRelative = false)
     {
-        var sheetName = range.Start.Sheet == hostAddress.Sheet ? null : tableSheet.Name;
+        var sheetName = s_qualifyOwnSheet || range.Start.Sheet != hostAddress.Sheet ? tableSheet.Name : null;
         var start = new CellRefNode(
             CellAddress.NumberToColumnName(range.Start.Col),
             range.Start.Row,
             IsColAbsolute: true,
-            IsRowAbsolute: true,
+            IsRowAbsolute: !rowRelative,
             SheetName: sheetName);
 
         if (range.Start == range.End)
@@ -385,7 +402,7 @@ internal static class ConvertToRangeStructuredReferenceLowering
             CellAddress.NumberToColumnName(range.End.Col),
             range.End.Row,
             IsColAbsolute: true,
-            IsRowAbsolute: true);
+            IsRowAbsolute: !rowRelative);
 
         return new RangeRefNode(start, end, SheetName: sheetName);
     }
