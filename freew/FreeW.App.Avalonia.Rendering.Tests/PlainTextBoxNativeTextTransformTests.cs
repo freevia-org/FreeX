@@ -60,8 +60,6 @@ public sealed class PlainTextBoxNativeTextTransformTests
         logicalAfter.Runs.Should().Equal(logicalBefore.Runs,
             "native raster scale must not change source glyph IDs, font, em size or logical positions");
         boxControl.Count.Should().BeGreaterThan(20); bodyControl.Count.Should().BeGreaterThan(20);
-        AssertWithinLogicalBounds(boxControl, boxBounds);
-        AssertWithinLogicalBounds(bodyControl, bodyBounds);
         fixture.Document.Blocks.Single().Should().BeSameAs(fixture.Anchor);
         fixture.Anchor.Runs.Should().HaveCount(2);
         fixture.Anchor.Runs[1].Shape.Should().BeSameAs(fixture.Shape);
@@ -69,19 +67,30 @@ public sealed class PlainTextBoxNativeTextTransformTests
 
         // These are actual native pixels from the SAME view at 1x and 2x/3x. Coordinates come
         // from that control and the recorded logical glyphs, never PDF or guessed font metrics.
-        AssertNativePlacement(boxHigh, boxControl, boxBounds, scale, "textbox");
-        AssertNativePlacement(bodyHigh, bodyControl, bodyBounds, scale, "body after the textbox clip");
+        foreach (var target in new[] { BoxColor, BodyColor })
+        {
+            var paired = Document(target);
+            var pairedBefore = Snapshot(paired);
+            using var pairedView = BodyTableGlyphPdfSaveTests.Layout(paired.Document);
+            var directory = Environment.GetEnvironmentVariable("FREEX_TEXTBOX_TRANSFORM_EVIDENCE");
+            var name = "textbox-" + scale + "x-" + (target == BoxColor ? "textbox" : "body");
+            NativeGlyphPaintAttribution.AssertPlacement(view, pairedView, controlPng,
+                DocumentEmbeddedFontTests.FontBytes(fixture.Document, false), target, 1, name + "-1x", directory);
+            NativeGlyphPaintAttribution.AssertPlacement(view, pairedView, highPng,
+                DocumentEmbeddedFontTests.FontBytes(fixture.Document, false), target, scale, name + "-native", directory);
+            Snapshot(paired).Should().Be(pairedBefore);
+        }
     }, CancellationToken.None);
 
     private sealed record Fixture(TextDocument Document, Paragraph Anchor, Shape Shape);
 
-    private static Fixture Document()
+    private static Fixture Document(Color? recolor = null)
     {
         var document = DocumentEmbeddedFontTests.Document();
         document.Blocks.Clear();
         var format = DocumentEmbeddedFontTests.Formatting() with { FontSizePt = 18 };
         var text = new Paragraph(); text.Runs.Clear();
-        text.Runs.Add(new Run(BoxText, format with { ColorHex = "#602B80" }));
+        text.Runs.Add(new Run(BoxText, format with { ColorHex = Hex(recolor == BoxColor ? NativeGlyphPaintAttribution.Alternate(BoxColor) : BoxColor) }));
         var box = new Shape(ShapeKind.TextBox, 180, 60, "#FFFFFF")
         {
             OutlineColorHex = "#000000", OutlineWidthPt = 0.5,
@@ -95,7 +104,7 @@ public sealed class PlainTextBoxNativeTextTransformTests
         };
         box.TextParagraphs.Add(text);
         var anchor = new Paragraph(); anchor.Runs.Clear();
-        anchor.Runs.Add(new Run(BodyText, format with { ColorHex = "#16713D" }));
+        anchor.Runs.Add(new Run(BodyText, format with { ColorHex = Hex(recolor == BodyColor ? NativeGlyphPaintAttribution.Alternate(BodyColor) : BodyColor) }));
         anchor.Runs.Add(Run.FromShape(box)); document.Blocks.Add(anchor);
         return new(document, anchor, box);
     }
@@ -178,26 +187,7 @@ public sealed class PlainTextBoxNativeTextTransformTests
             (right - left + 1) / (double)scale, (bottom - top + 1) / (double)scale));
     }
 
-    private static void AssertWithinLogicalBounds(NativeInk ink, Rect bounds)
-    {
-        bounds.Width.Should().BeGreaterThan(0); bounds.Height.Should().BeGreaterThan(0);
-        ink.Bounds.Left.Should().BeGreaterThanOrEqualTo(bounds.Left - 2);
-        ink.Bounds.Top.Should().BeGreaterThanOrEqualTo(bounds.Top - 2);
-        ink.Bounds.Right.Should().BeLessThanOrEqualTo(bounds.Right + 2);
-        ink.Bounds.Bottom.Should().BeLessThanOrEqualTo(bounds.Bottom + 2);
-    }
-
-    private static void AssertNativePlacement(NativeInk high, NativeInk control, Rect logical, int scale, string pigment)
-    {
-        high.Count.Should().BeGreaterThan(20 * scale * scale, "actual {0}x {1} text must paint", scale, pigment);
-        AssertWithinLogicalBounds(high, logical);
-        high.Bounds.Left.Should().BeApproximately(control.Bounds.Left, 1.5);
-        high.Bounds.Top.Should().BeApproximately(control.Bounds.Top, 1.5);
-        high.Bounds.Right.Should().BeApproximately(control.Bounds.Right, 1.5);
-        high.Bounds.Bottom.Should().BeApproximately(control.Bounds.Bottom, 1.5);
-        (high.Count / (double)(scale * scale)).Should().BeInRange(control.Count * 0.65, control.Count * 1.45,
-            "native coverage may rasterize differently but must retain the same source text");
-    }
+    private static string Hex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 
     private sealed record SourceState(string BodyText, RunFormatting BodyFormat, string BoxText, RunFormatting BoxFormat,
         double Width, double Height, string? Fill, string? Outline, double OutlineWidth,

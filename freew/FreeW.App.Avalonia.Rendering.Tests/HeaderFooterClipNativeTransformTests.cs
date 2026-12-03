@@ -58,7 +58,7 @@ public sealed class HeaderFooterClipNativeTransformTests
         Evidence(name, controlPng, scaledPng, new
         {
             footer, scale, expectedFontHash, before, between, after, geometryProblems, controlInk, scaledInk,
-            qualification = "The SAME view/model/layout is rendered at1x and HiDPI. Expected ROIs come only from public native glyph ink/clip geometry, never PDF coordinates or assumed font metrics. Body draws before HF; second cell and trailing story paragraph draw after a table-item clip. Note source is retained, but native note placement is untested because the current note renderer does not preserve the authored pigment.",
+            qualification = "The SAME view/model/layout is rendered at1x and HiDPI. Expected ROIs come only from public native glyph ink/clip geometry, never PDF coordinates or assumed font metrics. Body draws before HF; second cell and trailing story paragraph draw after a table-item clip. Full-frame paired-color differences are attributed to a target against independently owned native glyph references; unchanged note/ruler LCD pixels are not classified as target paint.",
         });
 
         // The layout/control relationship is proved before inspecting HiDPI placement.
@@ -77,8 +77,24 @@ public sealed class HeaderFooterClipNativeTransformTests
             before.Where(item => item.Ink == ink).Should().OnlyContain(item => item.Clips.Length > 0
                 && item.Clips.All(clip => clip.Contains(item.InkBounds)),
                 "these are real clipped HF-table glyphs whose intended ink fits the owning cell");
-        AssertPlacement(controlInk, "1x native control");
-        AssertPlacement(scaledInk, scale + "x native draw after equivalent logical geometry");
+        foreach (var target in fixture.Targets)
+        {
+            var paired = Create(footer, target.Key);
+            var pairedRuns = paired.Paragraphs.SelectMany(paragraph => paragraph.Runs).ToArray();
+            var pairedText = pairedRuns.Select(run => run.Text).ToArray();
+            var pairedFormatting = pairedRuns.Select(run => run.Formatting).ToArray();
+            using var pairedView = BodyTableGlyphPdfSaveTests.Layout(paired.Document);
+            var directory = Environment.GetEnvironmentVariable("FREEX_HF_CLIP_NATIVE_EVIDENCE");
+            // Healthy 1x attribution is required before interpreting the HiDPI result.
+            NativeGlyphPaintAttribution.AssertPlacement(view, pairedView, controlPng, originalFont,
+                target.Key, 1, name + "-" + target.Value + "-1x", directory);
+            NativeGlyphPaintAttribution.AssertPlacement(view, pairedView, scaledPng, originalFont,
+                target.Key, scale, name + "-" + target.Value + "-native", directory);
+            paired.Paragraphs.SelectMany(paragraph => paragraph.Runs).Should().Equal(pairedRuns);
+            pairedRuns.Select(run => run.Text).Should().Equal(pairedText);
+            for (var index = 0; index < pairedRuns.Length; index++)
+                pairedRuns[index].Formatting.Should().BeSameAs(pairedFormatting[index]);
+        }
 
         fixture.Story.OrderedBlocks.Should().Equal(rootBlocks);
         fixture.Story.OrderedBlocks![0].Should().BeSameAs(fixture.Table);
@@ -100,19 +116,19 @@ public sealed class HeaderFooterClipNativeTransformTests
     private sealed record Fixture(TextDocument Document, HeaderFooter Story, Table Table,
         Paragraph Body, Paragraph After, Paragraph Note, Paragraph[] Paragraphs, Dictionary<Color, string> Targets);
 
-    private static Fixture Create(bool footer)
+    private static Fixture Create(bool footer, Color? recolor = null)
     {
         var document = DocumentEmbeddedFontTests.Document();
         document.Blocks.Clear();
         document.DefaultRun = DocumentEmbeddedFontTests.Formatting();
         document.Page.MarginTopPt = document.Page.MarginBottomPt = 96;
         document.Page.HeaderDistancePt = document.Page.FooterDistancePt = 24;
-        var body = Text("BODY_NATIVE", BodyInk);
-        body.Runs.Add(Run.FootnoteReference(1, DocumentEmbeddedFontTests.Formatting() with { ColorHex = Hex(BodyInk) }));
+        var body = Text("BODY_NATIVE", BodyInk, recolor);
+        body.Runs.Add(Run.FootnoteReference(1, Formatting(BodyInk, recolor)));
         document.Blocks.Add(body);
         var note = new Footnote(1, "NOTE_NATIVE");
         var noteParagraph = note.Content.Single();
-        noteParagraph.Runs.Clear(); noteParagraph.Runs.Add(new Run("NOTE_NATIVE", Formatting(NoteInk)));
+        noteParagraph.Runs.Clear(); noteParagraph.Runs.Add(new Run("NOTE_NATIVE", Formatting(NoteInk, recolor)));
         noteParagraph.Formatting = ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceAfterPt = 0 };
         document.Footnotes.Add(1, note);
         var table = Table.Create(1, 2);
@@ -122,11 +138,11 @@ public sealed class HeaderFooterClipNativeTransformTests
         table.Rows[0].HeightPt = 30; table.Rows[0].HeightRule = TableRowHeightRule.Exact;
         var first = table.Rows[0].Cells[0].Paragraphs.Single();
         var second = table.Rows[0].Cells[1].Paragraphs.Single();
-        first.Runs.Clear(); first.Runs.Add(new Run("FIRST_CELL", Formatting(FirstInk)));
-        second.Runs.Clear(); second.Runs.Add(new Run("SECOND_CELL", Formatting(SecondInk)));
+        first.Runs.Clear(); first.Runs.Add(new Run("FIRST_CELL", Formatting(FirstInk, recolor)));
+        second.Runs.Clear(); second.Runs.Add(new Run("SECOND_CELL", Formatting(SecondInk, recolor)));
         foreach (var paragraph in new[] { first, second })
             paragraph.Formatting = ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceAfterPt = 0 };
-        var following = Text("AFTER_HF", AfterInk);
+        var following = Text("AFTER_HF", AfterInk, recolor);
         var story = HeaderFooter.FromOrderedBlocks([table, following]);
         if (footer) document.Footer = story; else document.Header = story;
         return new(document, story, table, body, following, noteParagraph,
@@ -135,13 +151,14 @@ public sealed class HeaderFooterClipNativeTransformTests
                 [AfterInk] = "AFTER_HF" });
     }
 
-    private static Paragraph Text(string text, Color ink)
+    private static Paragraph Text(string text, Color ink, Color? recolor = null)
     {
         var paragraph = new Paragraph
         { Formatting = ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceAfterPt = 0 } };
-        paragraph.Runs.Add(new Run(text, Formatting(ink))); return paragraph;
+        paragraph.Runs.Add(new Run(text, Formatting(ink, recolor))); return paragraph;
     }
-    private static RunFormatting Formatting(Color ink) => DocumentEmbeddedFontTests.Formatting() with { ColorHex = Hex(ink) };
+    private static RunFormatting Formatting(Color ink, Color? recolor = null) => DocumentEmbeddedFontTests.Formatting() with
+    { ColorHex = Hex(recolor == ink ? NativeGlyphPaintAttribution.Alternate(ink) : ink) };
     private static string Hex(Color ink) => $"#{ink.R:X2}{ink.G:X2}{ink.B:X2}";
 
     private sealed record FrozenRun(string Text, Color Ink, string FontSHA256, Rect InkBounds, GlyphInfo[] Glyphs);
@@ -225,15 +242,6 @@ public sealed class HeaderFooterClipNativeTransformTests
                 bounds[color] = bounds[color] is { } previous ? previous.Union(pixelRect) : pixelRect;
             }
         return targets.Select(target => new PixelObservation(target.Value, target.Key, counts[target.Key], outside[target.Key], bounds[target.Key])).ToArray();
-    }
-
-    private static void AssertPlacement(PixelObservation[] observations, string label)
-    {
-        foreach (var item in observations)
-        {
-            item.Pixels.Should().BeGreaterThan(10, "{0} must actually paint colored '{1}'", label, item.Text);
-            item.OutsideIntendedInk.Should().Be(0, "{0} must keep '{1}' inside its identical logical glyph geometry (pixel-derived AA allowance only)", label, item.Text);
-        }
     }
 
     private static byte[] NativePixels(DocumentView view, int scale)
