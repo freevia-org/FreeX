@@ -3500,10 +3500,10 @@ public sealed partial class DocumentView : Control
             Relayout(FallbackWidth);
 
         if (_footnoteLayoutFailure is { } failure)
-            throw new NotSupportedException($"Footnote {failure.NoteId} cannot fit the available note area on page {failure.PhysicalPageIndex + 1}.");
+            throw new NotSupportedException($"Footnote text cannot fit on page {failure.PhysicalPageIndex + 1}. Reduce its font size or increase the available page area before exporting.");
         if (_doc.Footnotes.Count > 0 && _headerBodyReservationStatus is not
             (DocumentHeaderBodyAreaStatus.Unchanged or DocumentHeaderBodyAreaStatus.Reserved))
-            throw new NotSupportedException("Footnote PDF export requires a supported, converged header and note layout.");
+            throw new NotSupportedException("The footnotes cannot be exported with the current page layout. Adjust the page margins or note formatting and try again.");
 
         var pageWidthPt = _doc.Page.WidthPt > 0 ? _doc.Page.WidthPt : 612;
         var pageHeightPt = _doc.Page.HeightPt > 0 ? _doc.Page.HeightPt : 792;
