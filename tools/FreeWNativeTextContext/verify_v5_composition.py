@@ -224,6 +224,7 @@ def main():
             # Runtime observation is test-only. It does not modify any packaged framework assembly.
             (owned / "FixtureObserver.cs").write_text('''using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -231,7 +232,15 @@ internal static class FixtureObserver
 {
     [ModuleInitializer] internal static void Initialize() => AppDomain.CurrentDomain.ProcessExit += (_, _) =>
     {
-        var assembly = typeof(Avalonia.UnitTests.ScopedTestBase).Assembly;
+        var fixtures = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(a => a.GetName().Name == "Avalonia.UnitTests").ToArray();
+        if (fixtures.Length != 1)
+        {
+            File.WriteAllText(Environment.GetEnvironmentVariable("AVALONIA_FIXTURE_REPORT")!,
+                JsonSerializer.Serialize(new { error = "Expected one already-loaded normal fixture", count = fixtures.Length }));
+            return;
+        }
+        var assembly = fixtures[0];
         File.WriteAllText(Environment.GetEnvironmentVariable("AVALONIA_FIXTURE_REPORT")!, JsonSerializer.Serialize(new {
             location = assembly.Location,
             sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly.Location))).ToLowerInvariant()
