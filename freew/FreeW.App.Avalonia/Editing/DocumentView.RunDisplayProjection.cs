@@ -60,8 +60,8 @@ public sealed partial class DocumentView
         var selection = NormalizedSelection();
         var start = selection?.Start ?? _caret; var end = selection?.End ?? _caret;
         if (start.Block != end.Block || start.Block != _caret.Block) return true;
-        var startOffset = NoteDraftSourceOffset(source, start.Offset);
-        var endOffset = NoteDraftSourceOffset(source, end.Offset);
+        var startOffset = NoteDraftSourceOffset(source, start.Block, start.Offset);
+        var endOffset = NoteDraftSourceOffset(source, end.Block, end.Offset);
         if (startOffset is null || endOffset is null || endOffset < startOffset) return true;
         var block = start.Block;
         var remaining = source;
@@ -115,14 +115,14 @@ public sealed partial class DocumentView
         && run.FootnoteId is null && run.EndnoteId is null
         && (run.NoteReferenceMark is null || run.NoteReferenceMark == kind && run.Text.Length == 0);
 
-    private int? NoteDraftSourceOffset(Paragraph paragraph, int displayOffset)
+    private int? NoteDraftSourceOffset(Paragraph paragraph, int blockIndex, int displayOffset)
     {
         if (displayOffset < 0) return null;
         var displayStart = 0; var sourceStart = 0;
         for (var index = 0; index < paragraph.Runs.Count; index++)
         {
             var run = paragraph.Runs[index];
-            var projection = ResolveRunDisplayProjection(paragraph, run, index, _caret.Block, isTableCell: false);
+            var projection = ResolveRunDisplayProjection(paragraph, run, index, blockIndex, isTableCell: false);
             if (projection.IsHidden) return null;
             var displayEnd = displayStart + projection.DisplayText.Length;
             if (displayOffset >= displayStart && displayOffset <= displayEnd)
@@ -140,6 +140,91 @@ public sealed partial class DocumentView
             displayStart = displayEnd; sourceStart += run.Text.Length;
         }
         return displayOffset == displayStart ? sourceStart : null;
+    }
+
+    private bool HasNoteDraftDisplayContext =>
+        _noteDraftDisplayContext is { } note && ReferenceEquals(note.Document, _doc);
+
+    private bool HasNoteDraftDisplayOffsets(int firstBlock, int? lastBlock = null)
+    {
+        if (!HasNoteDraftDisplayContext) return false;
+        for (var block = firstBlock; block <= (lastBlock ?? firstBlock); block++)
+        {
+            if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Paragraph paragraph)
+                continue;
+            for (var index = 0; index < paragraph.Runs.Count; index++)
+            {
+                var run = paragraph.Runs[index];
+                if (run.NoteReferenceMark is not null
+                    && ResolveRunDisplayProjection(paragraph, run, index, block, isTableCell: false)
+                        .DisplayText.Length != run.Text.Length)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private bool TryMapNoteDraftFindRange(int blockIndex, int sourceStart, int sourceLength,
+        out int displayStart, out int displayEnd)
+    {
+        displayStart = displayEnd = 0;
+        if (blockIndex < 0 || blockIndex >= _doc.Blocks.Count
+            || _doc.Blocks[blockIndex] is not Paragraph paragraph || sourceStart < 0
+            || sourceLength <= 0 || sourceStart > paragraph.PlainText.Length
+            || sourceLength > paragraph.PlainText.Length - sourceStart)
+            return false;
+
+        var sourceEnd = sourceStart + sourceLength;
+        var runSourceStart = 0; var runDisplayStart = 0; var mappedLength = 0;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            var projection = ResolveRunDisplayProjection(paragraph, run, index, blockIndex, isTableCell: false);
+            if (projection.IsHidden) return false;
+            var runSourceEnd = runSourceStart + run.Text.Length;
+            var overlapStart = Math.Max(sourceStart, runSourceStart);
+            var overlapEnd = Math.Min(sourceEnd, runSourceEnd);
+            if (overlapStart < overlapEnd)
+            {
+                // Source ownership disambiguates a literal boundary beside an empty marker. A
+                // displayed atomic run inside the source match must not silently join its selection.
+                if (projection.IsAtomic
+                    || !TryLiteralDisplayBoundary(run, projection, overlapStart - runSourceStart, out var localStart)
+                    || !TryLiteralDisplayBoundary(run, projection, overlapEnd - runSourceStart, out var localEnd))
+                    return false;
+                var start = runDisplayStart + localStart;
+                var end = runDisplayStart + localEnd;
+                if (mappedLength == 0) displayStart = start;
+                else if (start != displayEnd) return false;
+                displayEnd = end;
+                mappedLength += overlapEnd - overlapStart;
+                if (overlapEnd == sourceEnd) return mappedLength == sourceLength;
+            }
+            runSourceStart = runSourceEnd;
+            runDisplayStart += projection.DisplayText.Length;
+        }
+        return false;
+    }
+
+    private static bool TryLiteralDisplayBoundary(Run run, RunDisplayProjection projection,
+        int sourceOffset, out int displayOffset)
+    {
+        displayOffset = -1;
+        if (SplitsDisplaySelectionSurrogate(run.Text, sourceOffset)) return false;
+        if (projection.DisplayToModelBoundaries is { } boundaries)
+        {
+            if (boundaries.Count != projection.DisplayText.Length + 1) return false;
+            for (var index = 0; index < boundaries.Count; index++)
+            {
+                if (boundaries[index] != sourceOffset) continue;
+                if (displayOffset >= 0) return false; // No guessed affinity for an ambiguous map.
+                displayOffset = index;
+            }
+        }
+        else if (projection.DisplayText.Length == run.Text.Length)
+            displayOffset = sourceOffset;
+        return displayOffset >= 0 && displayOffset <= projection.DisplayText.Length
+            && !SplitsDisplaySelectionSurrogate(projection.DisplayText, displayOffset);
     }
 
     internal sealed record RunDisplayToken(

@@ -815,6 +815,16 @@ public sealed partial class DocumentView : Control
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var bodyResumeOffset = _caret.Offset;
+        if (HasNoteDraftDisplayOffsets(_caret.Block) && _hfCaret is null && _cellCaret is null)
+        {
+            if (_caret.Block < 0 || _caret.Block >= _doc.Blocks.Count
+                || _doc.Blocks[_caret.Block] is not Paragraph paragraph
+                || NoteDraftSourceOffset(paragraph, _caret.Block, _caret.Offset) is not { } sourceOffset)
+                return false;
+            bodyResumeOffset = sourceOffset;
+        }
+
         // The caret may be parked on a graphic or comment mark a previous Find Next selected: it has no
         // text extent, so the search resumes after that object, not after the offset it sits at.
         var resumeAfterMarkRun = CurrentFindMarkMatch() is { } onMark
@@ -857,11 +867,11 @@ public sealed partial class DocumentView : Control
         else
         {
             var cell = CurrentFindReplaceTableCellPosition();
-            hit = Stage(FindReplaceWalkStage.Body, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun);
+            hit = Stage(FindReplaceWalkStage.Body, _caret.Block, bodyResumeOffset, cell, null, resumeAfterMarkRun);
             nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
             hit ??= nested is null
                 ? Stage(FindReplaceWalkStage.HeaderFooter, 0, 0, null, null, -1)
-                    ?? Stage(FindReplaceWalkStage.WrappedBody, _caret.Block, _caret.Offset, cell, null, resumeAfterMarkRun)
+                    ?? Stage(FindReplaceWalkStage.WrappedBody, _caret.Block, bodyResumeOffset, cell, null, resumeAfterMarkRun)
                 : null;
         }
 
@@ -875,7 +885,7 @@ public sealed partial class DocumentView : Control
         if (hit is not { } found)
             return false;
 
-        SelectFindReplaceMatch(found);
+        if (!SelectFindReplaceMatch(found)) return false;
         Focus();
         InvalidateVisual();
         ScrollToCaretRequested?.Invoke();
@@ -1007,13 +1017,13 @@ public sealed partial class DocumentView : Control
     /// clears the body/cell caret fields (including <see cref="_selectionAnchor"/>), which
     /// <c>ReplaceAllCore</c>'s restrict-to-selection bookkeeping accounts for.
     /// </summary>
-    private void SelectFindReplaceMatch(FindReplaceMatch hit)
+    private bool SelectFindReplaceMatch(FindReplaceMatch hit)
     {
-        PlaceFindReplaceSelection(hit);
+        if (!PlaceFindReplaceSelection(hit)) return false;
         if (!hit.IsMarkOnly)
         {
             _findMark = null;
-            return;
+            return true;
         }
 
         // A graphic or a comment mark has no text extent, so the selection above is a caret parked at the
@@ -1022,6 +1032,7 @@ public sealed partial class DocumentView : Control
         _findMark = new FindMarkState(hit, CaptureFindMarkCaret());
         if (!hit.IsInHeaderFooter && !hit.IsInTableCell)
             SelectFoundInlineDrawingObject(hit);
+        return true;
     }
 
     /// <summary>
@@ -1085,8 +1096,19 @@ public sealed partial class DocumentView : Control
 
     private FindMarkState? _findMark;
 
-    private void PlaceFindReplaceSelection(FindReplaceMatch hit)
+    private bool PlaceFindReplaceSelection(FindReplaceMatch hit)
     {
+        var bodyStart = hit.Start;
+        var bodyEnd = hit.Start + hit.Length;
+        if (!hit.IsInHeaderFooter && !hit.IsInTableCell
+            && HasNoteDraftDisplayOffsets(hit.Block, hit.IsSpanning ? hit.EndBlock : null))
+        {
+            // Only exact literal selections are supported in the projected draft. Refuse an
+            // unmappable hit before changing any caret; raw source offsets are not display offsets.
+            if (hit.IsSpanning || hit.IsMarkOnly
+                || !TryMapNoteDraftFindRange(hit.Block, hit.Start, hit.Length, out bodyStart, out bodyEnd))
+                return false;
+        }
         if (hit.IsInHeaderFooter)
         {
             var target = new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true,
@@ -1094,7 +1116,7 @@ public sealed partial class DocumentView : Control
                 hit.HeaderFooterParagraphIndex!.Value, DisplaySectionIndex: _doc.Sections.Count - 1);
             PlaceCaretInHeaderFooter(target, hit.Start);
             PlaceCaretInHeaderFooter(target, hit.Start + hit.Length, extendSelection: true);
-            return;
+            return true;
         }
 
         // Find Next left the header/footer for the body (the search wrapped, or walked on past it): the
@@ -1115,15 +1137,16 @@ public sealed partial class DocumentView : Control
                 anchor.TableBlock, anchor.Row, anchor.Col, anchor.ParaIdx, anchor.Offset));
             _caret = new DocPosition(hit.Block, FindCellGlyphOffset(
                 caret.TableBlock, caret.Row, caret.Col, caret.ParaIdx, caret.Offset));
-            return;
+            return true;
         }
 
         _cellCaret = null;
         _cellAnchor = null;
-        _selectionAnchor = new DocPosition(hit.Block, hit.Start);
+        _selectionAnchor = new DocPosition(hit.Block, bodyStart);
         _caret = hit.IsSpanning
             ? new DocPosition(hit.EndBlock!.Value, hit.EndOffset!.Value)
-            : new DocPosition(hit.Block, hit.Start + hit.Length);
+            : new DocPosition(hit.Block, bodyEnd);
+        return true;
     }
 
     /// <summary>
