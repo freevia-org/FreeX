@@ -23611,20 +23611,14 @@ public sealed partial class DocumentView : Control
     {
         if (_cellCaret is { } cell)
         {
-            if (cell.TableBlock < 0 || cell.TableBlock >= _doc.Blocks.Count
-                || _doc.Blocks[cell.TableBlock] is not Table table
-                || TableGridProjection.At(table, cell.Row, cell.Col) is not { } target
-                || cell.ParaIdx < 0 || cell.ParaIdx >= target.Cell.Paragraphs.Count)
+            var cellResult = TableEdits.InsertNote(
+                new DocumentTableCellAddress(cell.TableBlock, cell.Row, cell.Col),
+                cell.ParaIdx, cell.Offset, text, footnote);
+            if (!cellResult.Applied)
                 return;
 
-            // Cell carets use logical grid columns; the model command requires a cell index.
-            var id = footnote ? _doc.NextFootnoteId() : _doc.NextEndnoteId();
-            var command = new InsertTableCellNoteCommand(id, footnote, text, cell.TableBlock,
-                cell.Row, target.CellIndex, cell.ParaIdx, cell.Offset);
-            _bus.Execute(command);
-            var markerLength = id.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
             PlaceCaretInCell(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx,
-                command.EffectiveInsertionOffset + markerLength);
+                cellResult.TextOffset);
             return;
         }
 
