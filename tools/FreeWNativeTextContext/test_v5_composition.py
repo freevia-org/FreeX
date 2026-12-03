@@ -82,7 +82,9 @@ class CompositionIdentityTests(unittest.TestCase):
         actual_pins = publisher.read_current_pins(tool, tool.parents[1])
         receipt = {**pins.dependency_manifest_fields(), "passed": True, "nativeSha256": self.library_hash,
             "managedCases": 33, "selectionActionCases": 12, "exactPackaged33CaseIdentities": True,
-            "normalFixtureLoaded": True, "failed": 0, "skipped": 0, "abiControls": 3,
+            "normalFixtureLoaded": True, "selectionAbiExtensionPassed": True,
+            "abiCheckerSourceSha256": pins.digest(tool / "verify_selection_abi.py"),
+            "failed": 0, "skipped": 0, "abiControls": 3,
             "nativeFakeCasesPassed": True, "independentV4CapabilityOraclePassed": True,
             "nativeArchitectures": ["arm64", "x86_64"], "runtimeArchitecture": "arm64", "scratchRemoved": True,
             "verifierSourceSha256": pins.digest(tool / "verify_v5_composition.py"),
@@ -93,7 +95,8 @@ class CompositionIdentityTests(unittest.TestCase):
             publisher.verify_composition_receipt(receipt, actual_pins, "b" * 64)
         # A partial suite or a missing independent baseline cannot substitute for the reviewed lane.
         for field, value in [("managedCases", 21), ("selectionActionCases", 0), ("normalFixtureLoaded", False),
-                ("exactPackaged33CaseIdentities", False), ("independentV4CapabilityOraclePassed", False),
+                ("exactPackaged33CaseIdentities", False), ("selectionAbiExtensionPassed", False),
+                ("abiCheckerSourceSha256", "0" * 64), ("independentV4CapabilityOraclePassed", False),
                 ("nativeFakeCasesPassed", False), ("verifierSourceSha256", "0" * 64)]:
             with self.subTest(field=field), self.assertRaises(RuntimeError):
                 publisher.verify_composition_receipt(dict(receipt, **{field: value}), actual_pins, self.library_hash)

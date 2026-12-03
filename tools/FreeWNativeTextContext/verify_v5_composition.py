@@ -113,7 +113,8 @@ def main():
     git = ["git", "--git-dir=" + str(bare)]
     commands = []
     result = {"passed": False, "nativeSha256": signed_hash, **pins.dependency_manifest_fields(),
-        "verifierSourceSha256": pins.digest(Path(__file__).resolve()), "commands": commands}
+        "verifierSourceSha256": pins.digest(Path(__file__).resolve()),
+        "abiCheckerSourceSha256": pins.digest(Path(__file__).with_name("verify_selection_abi.py")), "commands": commands}
     env = dict(os.environ)
     env.update(DOTNET_ROOT_ARM64=str(sdk.parent), DOTNET_HOST_PATH=str(sdk), DOTNET_DbgEnableMiniDump="0", COMPlus_DbgEnableMiniDump="0", DOTNET_ROOT=str(sdk.parent), PATH=str(sdk.parent) + os.pathsep + env.get("PATH", ""),
         NUGET_PACKAGES=str(packages), DOTNET_CLI_USE_MSBUILD_SERVER="0",
@@ -180,10 +181,15 @@ def main():
                     or pins.digest(source / "src/Avalonia.Native/avn.idl") != pins.IDL_SHA256:
                 raise RuntimeError("Composed native source is not v5 plus the exact text patch")
             shutil.copy2(artifact / "avalonia-native.h", source / "native/Avalonia.Native/inc/avalonia-native.h")
-            # The original ABI fixture's git-show calls read only the existing bare object store.
-            env.update(GIT_DIR=str(bare), GIT_WORK_TREE=str(source), GIT_OPTIONAL_LOCKS="0")
-            run("abi-source-controls", "Preflight", ["python3", source / "native/Avalonia.Native/tests/test_grid_bridge_contract.py"], source)
-            env.pop("GIT_DIR"); env.pop("GIT_WORK_TREE")
+            # Keep the immutable vendor oracle unchanged. Its whole-Press identity assumption
+            # predates selection; the client adapter preserves all three original contracts and
+            # allows only the reviewed optional extension with exact precedence/live role guards.
+            run("abi-source-controls", "Preflight", ["python3", tool / "verify_selection_abi.py",
+                "--source", source, "--source-git", bare, "--report", output / "abi-source-controls.json"], source)
+            abi = json.loads((output / "abi-source-controls.json").read_text())
+            if abi.get("passed") is not True or abi.get("originalAbiControls") != 3 \
+                    or abi.get("exactOptionalSelectionExtension") is not True:
+                raise RuntimeError("Client original ABI/selection compatibility checks are incomplete")
             helpers = source / "native/Avalonia.Native/tests"
             fake = owned / "GridBridgeNativeTests"
             interop = owned / "libGridBridgeManagedInterop.dylib"
@@ -336,7 +342,7 @@ internal static class FixtureObserver
                 raise RuntimeError("Actual loaded managed/native images differ")
             if pins.digest(library) != signed_hash or pins.digest(baseline) != V4_SHA256:
                 raise RuntimeError("Native input bytes changed")
-            result.update(passed=True, managedCases=33, selectionActionCases=12, rawManagedTrxSha256=pins.digest(trxs[0]),
+            result.update(passed=True, selectionAbiExtensionPassed=True, managedCases=33, selectionActionCases=12, rawManagedTrxSha256=pins.digest(trxs[0]),
                 exactPackaged33CaseIdentities=True, sameSourceFixtureSha256=FIXTURE_DLL_SHA256,
                 sameSourceFixturePdbSha256=FIXTURE_PDB_SHA256, normalFixtureLoaded=True, failed=0, skipped=0, abiControls=3,
                 canonicalV5NativeSha256=pins.STOCK_SHA256, independentV4NativeSha256=V4_SHA256,

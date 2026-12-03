@@ -104,7 +104,9 @@ def dependency_manifest_fields(pins):
 def verify_composition_receipt(receipt, pins, signed_hash):
     expected = {**dependency_manifest_fields(pins), "passed": True, "nativeSha256": signed_hash,
         "managedCases": 33, "selectionActionCases": 12, "exactPackaged33CaseIdentities": True,
-        "normalFixtureLoaded": True, "failed": 0, "skipped": 0, "abiControls": 3,
+        "normalFixtureLoaded": True, "selectionAbiExtensionPassed": True,
+        "abiCheckerSourceSha256": digest(Path(__file__).with_name("verify_selection_abi.py")),
+        "failed": 0, "skipped": 0, "abiControls": 3,
         "nativeFakeCasesPassed": True, "independentV4CapabilityOraclePassed": True,
         "nativeArchitectures": ["arm64", "x86_64"], "runtimeArchitecture": "arm64", "scratchRemoved": True,
         "verifierSourceSha256": digest(Path(__file__).with_name("verify_v5_composition.py"))}
