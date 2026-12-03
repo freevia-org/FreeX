@@ -369,6 +369,20 @@ public sealed record RunFormatting
     public double CharacterSpacingPt { get; init; }
 
     /// <summary>
+    /// Distinguishes an authored zero character-spacing reset from an omitted zero that inherits.
+    /// Nonzero values already mean authored spacing and do not need this marker.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CharacterSpacingExplicitZero { get; init; }
+
+    /// <summary>Authors character spacing, including a zero reset, without changing other fields.</summary>
+    public RunFormatting WithCharacterSpacingPt(double points) => this with
+    {
+        CharacterSpacingPt = points,
+        CharacterSpacingExplicitZero = points == 0,
+    };
+
+    /// <summary>
     /// Character width scale in percent (rPr/w:w): 150 stretches every glyph to one and a half times its width,
     /// 50 condenses it to half. <c>0</c> (the default) means "not set" (inherit, and 100 percent when nothing
     /// above sets it) and emits no <c>w:w</c>, so existing runs round-trip unchanged; an explicit 100 is a real
@@ -391,6 +405,20 @@ public sealed record RunFormatting
     /// unchanged. The writer converts to half-points for <c>w:position/@w:val</c>.
     /// </summary>
     public double PositionPt { get; init; }
+
+    /// <summary>
+    /// Distinguishes an authored baseline/zero position from an omitted zero that inherits.
+    /// Nonzero values already mean authored position and do not need this marker.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PositionExplicitZero { get; init; }
+
+    /// <summary>Authors position, including a baseline reset, without changing other fields.</summary>
+    public RunFormatting WithPositionPt(double points) => this with
+    {
+        PositionPt = points,
+        PositionExplicitZero = points == 0,
+    };
 
     /// <summary>
     /// OpenType ligature mode (rPr/w14:ligatures). Defaults to <see cref="LigatureMode.None"/>, which emits

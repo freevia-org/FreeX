@@ -110,14 +110,20 @@ public static class DocumentRunFormattingResolver
             ? direct.VerticalAlign
             : inherited.VerticalAlign,
         Rtl = inherited.Rtl || direct.Rtl,
-        CharacterSpacingPt = direct.CharacterSpacingPt != 0
+        CharacterSpacingPt = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
             ? direct.CharacterSpacingPt
             : inherited.CharacterSpacingPt,
+        CharacterSpacingExplicitZero = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
+            ? direct.CharacterSpacingPt == 0 && direct.CharacterSpacingExplicitZero
+            : inherited.CharacterSpacingPt == 0 && inherited.CharacterSpacingExplicitZero,
         KerningMinSizePt = direct.KerningMinSizePt ?? inherited.KerningMinSizePt,
         CharacterScalePercent = direct.CharacterScalePercent != 0
             ? direct.CharacterScalePercent
             : inherited.CharacterScalePercent,
-        PositionPt = direct.PositionPt != 0 ? direct.PositionPt : inherited.PositionPt,
+        PositionPt = direct.PositionPt != 0 || direct.PositionExplicitZero ? direct.PositionPt : inherited.PositionPt,
+        PositionExplicitZero = direct.PositionPt != 0 || direct.PositionExplicitZero
+            ? direct.PositionPt == 0 && direct.PositionExplicitZero
+            : inherited.PositionPt == 0 && inherited.PositionExplicitZero,
         Ligatures = direct.Ligatures != LigatureMode.None ? direct.Ligatures : inherited.Ligatures,
         NumberForm = direct.NumberForm != NumberForm.Default ? direct.NumberForm : inherited.NumberForm,
         NumberSpacing = direct.NumberSpacing != NumberSpacing.Default ? direct.NumberSpacing : inherited.NumberSpacing,

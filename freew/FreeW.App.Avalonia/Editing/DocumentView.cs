@@ -22890,11 +22890,10 @@ public sealed partial class DocumentView : Control
     /// preserving every basic run-formatting property. The caller owns the surrounding undo group.
     /// </summary>
     public void ApplyAdvancedFontFormatting(RunFormatting formatting) =>
-        ApplyRunFormatting(current => current with
+        ApplyRunFormatting(current => current.WithCharacterSpacingPt(formatting.CharacterSpacingPt)
+            .WithPositionPt(formatting.PositionPt) with
         {
-            CharacterSpacingPt = formatting.CharacterSpacingPt,
             KerningMinSizePt = formatting.KerningMinSizePt,
-            PositionPt = formatting.PositionPt,
             Ligatures = formatting.Ligatures,
             StylisticSet = formatting.StylisticSet,
             NumberForm = formatting.NumberForm,
@@ -22910,9 +22909,11 @@ public sealed partial class DocumentView : Control
     {
         ArgumentNullException.ThrowIfNull(formatting);
         ArgumentNullException.ThrowIfNull(beforeDialog);
-        var spacingChanged = formatting.CharacterSpacingPt != beforeDialog.CharacterSpacingPt;
+        var spacingChanged = formatting.CharacterSpacingPt != beforeDialog.CharacterSpacingPt
+            || formatting.CharacterSpacingExplicitZero != beforeDialog.CharacterSpacingExplicitZero;
         var kerningChanged = formatting.KerningMinSizePt != beforeDialog.KerningMinSizePt;
-        var positionChanged = formatting.PositionPt != beforeDialog.PositionPt;
+        var positionChanged = formatting.PositionPt != beforeDialog.PositionPt
+            || formatting.PositionExplicitZero != beforeDialog.PositionExplicitZero;
         var ligaturesChanged = formatting.Ligatures != beforeDialog.Ligatures;
         var stylisticSetChanged = formatting.StylisticSet != beforeDialog.StylisticSet;
         var numberFormChanged = formatting.NumberForm != beforeDialog.NumberForm;
@@ -22920,11 +22921,14 @@ public sealed partial class DocumentView : Control
         if (!(spacingChanged || kerningChanged || positionChanged || ligaturesChanged
             || stylisticSetChanged || numberFormChanged || numberSpacingChanged))
             return;
+        var authored = formatting.WithCharacterSpacingPt(formatting.CharacterSpacingPt).WithPositionPt(formatting.PositionPt);
         ApplyRunFormatting(current => current with
         {
-            CharacterSpacingPt = spacingChanged ? formatting.CharacterSpacingPt : current.CharacterSpacingPt,
+            CharacterSpacingPt = spacingChanged ? authored.CharacterSpacingPt : current.CharacterSpacingPt,
+            CharacterSpacingExplicitZero = spacingChanged ? authored.CharacterSpacingExplicitZero : current.CharacterSpacingExplicitZero,
             KerningMinSizePt = kerningChanged ? formatting.KerningMinSizePt : current.KerningMinSizePt,
-            PositionPt = positionChanged ? formatting.PositionPt : current.PositionPt,
+            PositionPt = positionChanged ? authored.PositionPt : current.PositionPt,
+            PositionExplicitZero = positionChanged ? authored.PositionExplicitZero : current.PositionExplicitZero,
             Ligatures = ligaturesChanged ? formatting.Ligatures : current.Ligatures,
             StylisticSet = stylisticSetChanged ? formatting.StylisticSet : current.StylisticSet,
             NumberForm = numberFormChanged ? formatting.NumberForm : current.NumberForm,

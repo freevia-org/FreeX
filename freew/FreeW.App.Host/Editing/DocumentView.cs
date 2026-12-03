@@ -5382,12 +5382,19 @@ public sealed partial class DocumentView : RichTextBox
             VerticalAlign = fmt.VerticalAlign != original.VerticalAlign ? fmt.VerticalAlign : run.VerticalAlign,
             ColorHex = fmt.ColorHex != original.ColorHex ? fmt.ColorHex : run.ColorHex,
             CharacterSpacingPt = fmt.CharacterSpacingPt != original.CharacterSpacingPt
-                ? fmt.CharacterSpacingPt
-                : run.CharacterSpacingPt,
+                || fmt.CharacterSpacingExplicitZero != original.CharacterSpacingExplicitZero
+                    ? fmt.CharacterSpacingPt : run.CharacterSpacingPt,
+            CharacterSpacingExplicitZero = fmt.CharacterSpacingPt != original.CharacterSpacingPt
+                || fmt.CharacterSpacingExplicitZero != original.CharacterSpacingExplicitZero
+                    ? fmt.WithCharacterSpacingPt(fmt.CharacterSpacingPt).CharacterSpacingExplicitZero
+                    : run.CharacterSpacingExplicitZero,
             KerningMinSizePt = fmt.KerningMinSizePt != original.KerningMinSizePt
                 ? fmt.KerningMinSizePt
                 : run.KerningMinSizePt,
-            PositionPt = fmt.PositionPt != original.PositionPt ? fmt.PositionPt : run.PositionPt,
+            PositionPt = fmt.PositionPt != original.PositionPt || fmt.PositionExplicitZero != original.PositionExplicitZero
+                ? fmt.PositionPt : run.PositionPt,
+            PositionExplicitZero = fmt.PositionPt != original.PositionPt || fmt.PositionExplicitZero != original.PositionExplicitZero
+                ? fmt.WithPositionPt(fmt.PositionPt).PositionExplicitZero : run.PositionExplicitZero,
             Ligatures = fmt.Ligatures != original.Ligatures ? fmt.Ligatures : run.Ligatures,
             StylisticSet = fmt.StylisticSet != original.StylisticSet ? fmt.StylisticSet : run.StylisticSet,
             NumberForm = fmt.NumberForm != original.NumberForm ? fmt.NumberForm : run.NumberForm,
