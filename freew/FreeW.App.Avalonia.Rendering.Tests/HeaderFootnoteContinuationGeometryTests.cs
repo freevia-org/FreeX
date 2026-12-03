@@ -91,6 +91,7 @@ public sealed class HeaderFootnoteContinuationGeometryTests
                 number, words = SavedWords(pdf.GetPage(number)).Select(word => new { word.Text, word.Top, word.Bottom }),
             }),
         }));
+        AssertNoteBaselines(pdf, paint, source.Page.HeightPt);
 
         // Inspect every physical page, including pages without a body paragraph. No private status,
         // estimated line height, copied PDF coordinate, or expected page count decides separation.
@@ -227,6 +228,7 @@ public sealed class HeaderFootnoteContinuationGeometryTests
             // body/header colors and the note emitter's black ink belong to document content.
             if (brush.Color != HeaderInk && brush.Color != BodyInk && brush.Color != Colors.Black) return;
             captures[node] = new(glyph.Characters.Span.ToString(), brush.Color, glyph.InkBounds,
+                glyph.BaselineOrigin, glyph.FontRenderingEmSize,
                 DocumentEmbeddedFontTests.FontHash(glyph.GlyphTypeface), glyph.GlyphInfos.All(info => info.GlyphIndex != 0));
         }))
         { using var context = drawing.Open(); view.Render(context); }
@@ -240,7 +242,7 @@ public sealed class HeaderFootnoteContinuationGeometryTests
             {
                 if (child is DrawingGroup nested) Visit(nested, transform);
                 else if (child is GlyphRunDrawing glyph && captures.TryGetValue(glyph, out var run))
-                    runs.Add(run with { Ink = run.Ink.TransformToAABB(transform) });
+                    runs.Add(run with { Ink = run.Ink.TransformToAABB(transform), Baseline = run.Baseline.Transform(transform) });
                 else if (child is GeometryDrawing { Brush: ISolidColorBrush { Color: var color }, Geometry: { } geometry }
                     && color == Colors.White)
                 {
@@ -262,13 +264,45 @@ public sealed class HeaderFootnoteContinuationGeometryTests
             return new SavedWord(match.Value, token.Max(letter => letter.GlyphRectangle.Top), token.Min(letter => letter.GlyphRectangle.Bottom));
         }).ToArray();
     }
+    private static void AssertNoteBaselines(PdfDocument pdf, Paint paint, double pageHeightPt)
+    {
+        for (var index = 0; index < paint.Pages.Length; index++)
+        {
+            var paper = paint.Pages[index];
+            var notes = PageRuns(paint, paper).Where(run => run.Color == Colors.Black).ToArray();
+            var letters = pdf.GetPage(index + 1).Letters.Where(letter =>
+            {
+                var (red, green, blue) = letter.Color.ToRGBValues();
+                return red == 0 && green == 0 && blue == 0 && !string.IsNullOrWhiteSpace(letter.Value);
+            }).ToArray();
+            var offset = 0;
+            foreach (var note in notes)
+            {
+                var text = note.Text.Trim();
+                var saved = letters.Skip(offset).Take(text.Length).ToArray();
+                string.Concat(saved.Select(letter => letter.Value)).Should().Be(text,
+                    "the actual painted note run, including its marker, must have its own saved glyphs");
+                saved[0].StartBaseLine.X.Should().BeApproximately((note.Baseline.X - paper.X) / DipPerPoint, .02);
+                var baseline = pageHeightPt - (note.Baseline.Y - paper.Y) / DipPerPoint;
+                foreach (var letter in saved)
+                {
+                    letter.StartBaseLine.Y.Should().BeApproximately(baseline, .02,
+                        "note text and the superscript marker must use their actual painted baseline, not the source em size");
+                    letter.PointSize.Should().BeApproximately(note.EmSizeDip / DipPerPoint, .0001);
+                }
+                offset += text.Length;
+            }
+            offset.Should().Be(letters.Length, "no saved black note glyph may escape its actual source-run comparison");
+        }
+    }
     private static void SaveEvidence(string name, byte[] bytes)
     {
         if (Environment.GetEnvironmentVariable("FREEX_HEADER_FOOTNOTE_EVIDENCE") is { Length: > 0 } directory)
             File.WriteAllBytes(Path.Combine(directory, name), bytes);
     }
     private sealed record Paint(Rect[] Pages, PaintedRun[] Runs);
-    private sealed record PaintedRun(string Text, Color Color, Rect Ink, string FontHash, bool NonzeroGlyphs);
+    private sealed record PaintedRun(string Text, Color Color, Rect Ink, Point Baseline, double EmSizeDip,
+        string FontHash, bool NonzeroGlyphs);
     private sealed record SavedWord(string Text, double Top, double Bottom);
     private sealed record RunSource(Run Run, string Text, RunFormatting Formatting, RunFieldKind FieldKind);
     private sealed record ParagraphSource(Paragraph Paragraph, ParagraphFormatting Formatting, RunFormatting? Mark, RunSource[] Runs);

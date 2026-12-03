@@ -4383,20 +4383,22 @@ public sealed partial class DocumentView : Control
         // The live Avalonia layout has already resolved page ownership, field text, wrapping, and
         // note bands. Carry those same text regions into the PDF model so export does not silently
         // lose document chrome that Print Preview visibly shows.
-        void AddTextRegion(string text, RunFormatting fmt, double xDip, double yDip)
+        void AddNoteRegion(NoteRenderItem note)
         {
+            var text = note.Text;
             if (string.IsNullOrEmpty(text))
                 return;
 
-            var pageIndex = PageIndexFromPageSpaceY(yDip);
+            var pageIndex = PageIndexFromPageSpaceY(note.Y);
             if (pageIndex < 0)
                 return;
 
             EnsurePage(pageIndex);
+            var (fmt, drawY) = ResolveNoteDrawPosition(note);
             var fontSizePt = fmt.FontSizePt ?? DefaultFontSizePt;
-            var xPt = (xDip - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
-            var yWithinPagePx = yDip - _surfacePlan.PageTopDip(pageIndex);
-            var yPt = pageHeightPt - (yWithinPagePx / PxPerPoint + fontSizePt) + fmt.PositionPt;
+            var xPt = (note.X - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
+            var baseline = drawY + Build(text, fmt, note.Fmt).Baseline;
+            var yPt = pageHeightPt - ((baseline - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint);
             var face = fmt.Bold ? Free.Shared.Pdf.PdfFontFace.Bold : Free.Shared.Pdf.PdfFontFace.Regular;
             pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
                 Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, PdfFontFamilyForFormatting(text, fmt)));
@@ -4471,7 +4473,7 @@ public sealed partial class DocumentView : Control
         }
 
         foreach (var item in _noteItems)
-            AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+            AddNoteRegion(item);
 
         foreach (var (x1Dip, x2Dip, yDip) in _noteSeparators)
         {
@@ -9117,6 +9119,18 @@ public sealed partial class DocumentView : Control
         return height;
     }
 
+    private static (RunFormatting Formatting, double Y) ResolveNoteDrawPosition(NoteRenderItem note)
+    {
+        var formatting = note.Fmt;
+        var y = note.Y;
+        if (note.Fmt.VerticalAlign == VerticalAlign.Superscript)
+        {
+            formatting = formatting with { FontSizePt = (formatting.FontSizePt ?? NoteFontSizePt) * SuperSubScale };
+            y -= (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * .15;
+        }
+        return (formatting, y + RunBaselinePositionPlanner.ResolveOffsetDip(formatting, PxPerPoint));
+    }
+
     private int PhysicalPageForBodyPage(int logicalBodyPage)
     {
         return _footnotePhysicalPagePlan.PhysicalPageForBodyPage(logicalBodyPage);
@@ -13109,16 +13123,7 @@ public sealed partial class DocumentView : Control
             foreach (var note in _noteItems)
             {
                 if (string.IsNullOrEmpty(note.Text)) continue;
-                var drawFmt = note.Fmt;
-                var drawY = note.Y;
-                // Render the superscript number prefix smaller + raised, mirroring the body super/subscript draw.
-                if (note.Fmt.VerticalAlign == VerticalAlign.Superscript)
-                {
-                    var sz = (drawFmt.FontSizePt ?? NoteFontSizePt) * SuperSubScale;
-                    drawFmt = drawFmt with { FontSizePt = sz };
-                    drawY = note.Y - (note.Fmt.FontSizePt ?? NoteFontSizePt) * PxPerPoint * 0.15;
-                }
-                drawY += RunBaselinePositionPlanner.ResolveOffsetDip(drawFmt, PxPerPoint);
+                var (drawFmt, drawY) = ResolveNoteDrawPosition(note);
                 context.DrawText(Build(note.Text, drawFmt, note.Fmt), new Point(note.X, drawY));
             }
 
