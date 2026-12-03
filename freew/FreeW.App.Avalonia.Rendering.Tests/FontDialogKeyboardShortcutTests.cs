@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Xunit.Abstractions;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -21,7 +22,7 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
-public sealed class FontDialogKeyboardShortcutTests
+public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
@@ -350,9 +351,21 @@ public sealed class FontDialogKeyboardShortcutTests
         dialog.IsVisible.Should().BeTrue(); dialog.Owner.Should().BeSameAs(owner); return dialog;
     }
 
-    private static ComboBox SizeBox(FontDialog dialog) => dialog.GetLogicalDescendants().OfType<ComboBox>()
-        .Single(control => AutomationProperties.GetAutomationId(control)
-            == FontDialogPlanner.Surface.Field(FontDialogFieldKind.FontSize).AutomationId);
+    private ComboBox SizeBox(FontDialog dialog)
+    {
+        var matches = dialog.GetLogicalDescendants().OfType<ComboBox>()
+            .Where(control => AutomationProperties.GetAutomationId(control)
+                == FontDialogPlanner.Surface.Field(FontDialogFieldKind.FontSize).AutomationId).ToArray();
+        var distinct = matches.Distinct<ComboBox>(ReferenceEqualityComparer.Instance).ToArray();
+        output.WriteLine($"Size field logical matches={matches.Length}; distinct references={distinct.Length}; "
+            + $"all same reference={matches.Length > 0 && matches.All(control => ReferenceEquals(control, matches[0]))}");
+        // TabItem.Content and the active content presenter can expose the same logical field.
+        // Distinct control identities with this automation id must still fail the single-field proof.
+        var field = distinct.Should().ContainSingle().Which;
+        field.IsVisible.Should().BeTrue();
+        dialog.GetVisualDescendants().OfType<ComboBox>().Should().Contain(field);
+        return field;
+    }
 
     private static void Cancel(FontDialog dialog)
     {
