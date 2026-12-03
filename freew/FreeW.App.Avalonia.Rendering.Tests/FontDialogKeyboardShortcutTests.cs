@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -270,6 +271,9 @@ public sealed class FontDialogKeyboardShortcutTests
         var application = global::Avalonia.Application.Current
             ?? throw new InvalidOperationException("The normal Skia test application must be initialized.");
         var priorStyles = application.Styles.ToArray();
+        var normalApplicationStyles = priorStyles;
+        Exception? primaryError = null;
+        var cleanupErrors = new List<Exception>();
         var fluent = new FluentTheme();
         MainWindow? window = null;
         application.Styles.Add(fluent);
@@ -285,25 +289,38 @@ public sealed class FontDialogKeyboardShortcutTests
             {
                 Width = 1400, Height = 1000,
             };
-            window.Show(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            window.IsVisible.Should().BeTrue(); action(window);
+            window.Show(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            window.IsVisible.Should().BeTrue();
+            // Each Dispatch owns a fresh PerTest Application. Normal shell startup installs
+            // application-owned popup styles once; keep them consistent with its installer until
+            // the headless scope disposes that application. Only Fluent belongs to this fixture.
+            var startedStyles = application.Styles.Where(style => !ReferenceEquals(style, fluent)).ToArray();
+            startedStyles.Take(priorStyles.Length).Should().Equal(priorStyles);
+            normalApplicationStyles = startedStyles;
+            action(window);
         }
+        catch (Exception error) { primaryError = error; }
         finally
         {
-            try
+            if (window is not null)
             {
-                if (window is not null)
+                foreach (var child in window.OwnedWindows.ToArray())
                 {
-                    foreach (var child in window.OwnedWindows.ToArray()) child.Close();
-                    window.Close(); Dispatcher.UIThread.RunJobs();
+                    try { child.Close(); }
+                    catch (Exception error) { cleanupErrors.Add(error); }
                 }
+                try { window.Close(); Dispatcher.UIThread.RunJobs(); }
+                catch (Exception error) { cleanupErrors.Add(error); }
             }
-            finally
-            {
-                application.Styles.Remove(fluent).Should().BeTrue();
-                application.Styles.Should().Equal(priorStyles);
-            }
+            try { application.Styles.Remove(fluent).Should().BeTrue(); }
+            catch (Exception error) { cleanupErrors.Add(error); }
+            try { application.Styles.Should().Equal(normalApplicationStyles); }
+            catch (Exception error) { cleanupErrors.Add(error); }
         }
+        if (primaryError is not null && cleanupErrors.Count > 0)
+            throw new AggregateException("The shortcut fixture and its cleanup both failed.", new[] { primaryError }.Concat(cleanupErrors));
+        if (primaryError is not null) ExceptionDispatchInfo.Capture(primaryError).Throw();
+        if (cleanupErrors.Count > 0) throw new AggregateException("The shortcut fixture cleanup failed.", cleanupErrors);
     }, CancellationToken.None);
 
     private static void Load(MainWindow window, TextDocument document)
