@@ -141,11 +141,14 @@ public sealed partial class DocumentView
         if (source.Control is not null || source.MoveRevisionId is not null)
             return true;
         var tracked = TrackChangesEnabled;
-        var insertion = DisplaySelectionInsertion(source, text, tracked, RevisionAuthor,
+        // A textless note anchor can supply display glyphs, but never a literal's character style
+        // or tiny superscript format. Use the same raw paragraph typing seed as ordinary input.
+        var prototype = ParagraphMarkFormatting.CanUseRawSeedForTyping(address.Model)
+            ? StoryParagraphRunEditPlanner.TypingRun(address.Model, offset, string.Empty) : source;
+        var insertion = DisplaySelectionInsertion(prototype, text, tracked, RevisionAuthor,
             tracked ? _editingSession.RevisionDateXmlForEdit() : null);
         insertion.Formatting = PendingFontFormattingForCurrentCaret(address.Model, offset)
-            ?? (ParagraphMarkFormatting.IsOrdinaryEmpty(address.Model)
-                ? ParagraphMarkFormatting.GetRawSeed(address.Model) : source.Formatting);
+            ?? prototype.Formatting;
         if (literal is null || modelOffset == 0 || modelOffset == source.Text.Length)
         {
             insertion.HyperlinkUrl = null;
