@@ -352,9 +352,14 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
                 deepestExistingLevel = existingLevel;
         }
 
+        // Excel (verified via COM) builds a THREE-level outline for a single Data > Subtotal pass: the
+        // grand total stays at level 0, the group-total rows are level 1 and the detail rows level 2,
+        // so the outline pane offers the 1/2/3 buttons. A further (non-replacing) pass nests one level
+        // deeper: its detail rows go one below the deepest existing level and its own group totals take
+        // the level the old detail rows had, while the prior pass's totals keep theirs.
         var isNestedPass = deepestExistingLevel > 0;
-        var detailLevel = OutlineGroupingService.GetGroupedOutlineLevel(deepestExistingLevel, 1, preserveExistingHierarchy: true);
-        var intermediateLevel = Math.Max(1, detailLevel - 1);
+        var totalLevel = Math.Max(1, deepestExistingLevel);
+        var detailLevel = OutlineGroupingService.GetGroupedOutlineLevel(totalLevel, 1, preserveExistingHierarchy: true);
 
         for (var row = finalRange.Start.Row + 1; row <= finalRange.End.Row; row++)
         {
@@ -364,31 +369,13 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
             }
             else if (totalRows.Contains(row))
             {
-                // A first pass keeps its own group-total rows at level 0, exactly like Excel's
-                // single-level Data > Subtotal (and the existing regression tests pin this down).
-                // Only once a prior pass has already built an outline here (isNestedPass) does a
-                // subtotal row need to move off level 0: it sits one level shallower than the
-                // freshly-marked detail rows, so it can still be collapsed to on its own via the
-                // outline pane before collapsing all the way to the grand total.
-                //
-                // R153-subtotal-nested-outline-sibling-merge: that "move off level 0" must apply
-                // only to totals THIS pass itself just inserted/rewrote -- never to a total row a
-                // PRIOR pass already placed here. A prior pass's own group-total row (e.g. "East
-                // Total") always carries an existing RowOutlineLevels entry of exactly 0 at this
-                // point (first-pass totals are pinned at 0 above, and no later pass has touched it
-                // since -- this very branch is the only thing that ever promotes a total row off
-                // 0). Re-stamping it to intermediateLevel would erase the level-0 gap that used to
-                // separate it from its sibling group (e.g. "West Total"'s block), so
-                // RowOutlineGroupScope.Resolve's "walk while level >= anchor" scan can no longer
-                // tell one outer group from the next and merges the whole run. A brand-new total
-                // row from this pass has no such entry (or, if InsertRowsCommand's
-                // ExtendOutlineGroupIntoInsertedIndexes happened to seed it from a surrounding
-                // detail run, a nonzero one) -- either way it is not 0, so it correctly falls
-                // through to intermediateLevel.
-                var isPriorPassTotalRow = sheet.RowOutlineLevels.TryGetValue(row, out var existingTotalRowLevel)
-                    && existingTotalRowLevel == 0;
+                // A total row a PRIOR pass already placed keeps its own (shallower) level; only the
+                // totals this pass inserted (no entry yet, or one seeded from the surrounding detail
+                // run that is not shallower than this pass's total level) are stamped.
+                var hasExisting = sheet.RowOutlineLevels.TryGetValue(row, out var existingTotalRowLevel);
+                var isPriorPassTotalRow = isNestedPass && hasExisting && existingTotalRowLevel < totalLevel;
                 if (!isPriorPassTotalRow)
-                    sheet.RowOutlineLevels[row] = isNestedPass ? intermediateLevel : 0;
+                    sheet.RowOutlineLevels[row] = totalLevel;
             }
             else
             {

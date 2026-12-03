@@ -67,8 +67,8 @@ public sealed class R153_SubtotalNestedOutlineSiblingMergeTests
         sheet.GetValue(5, 1).Should().Be(new TextValue("East Total"), "sanity: pass 1's East subtotal");
         sheet.GetValue(9, 1).Should().Be(new TextValue("West Total"), "sanity: pass 1's West subtotal");
         sheet.GetValue(10, 1).Should().Be(new TextValue("Grand Total"), "sanity: pass 1's grand total");
-        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(0, "sanity: first pass keeps its own totals at level 0");
-        sheet.RowOutlineLevels.GetValueOrDefault(9u).Should().Be(0);
+        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(1, "sanity: first pass puts its own totals at outline level 1 (Excel: outlineLevel=1)");
+        sheet.RowOutlineLevels.GetValueOrDefault(9u).Should().Be(1);
 
         // Pass 2 (nested): Data > Subtotal "at each change in Person" (offset 1), Sum of Sales,
         // still summary below data, "Replace current subtotals" UNCHECKED -- i.e. simply run again
@@ -93,16 +93,16 @@ public sealed class R153_SubtotalNestedOutlineSiblingMergeTests
 
         // THE FIX: pass 1's own total/grand-total rows must stay at level 0 -- untouched by pass
         // 2 -- so they keep acting as the boundary that separates East's group from West's.
-        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(0, "East Total (pass 1's own) must stay the level-0 boundary between East and West, not be promoted to an intermediate level");
-        sheet.RowOutlineLevels.GetValueOrDefault(10u).Should().Be(0, "West Total (pass 1's own) must likewise stay level 0");
+        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(1, "East Total (pass 1's own) keeps its level, not promoted to the new total level");
+        sheet.RowOutlineLevels.GetValueOrDefault(10u).Should().Be(1, "West Total (pass 1's own) must likewise keep its level");
         sheet.RowOutlineLevels.GetValueOrDefault(12u).Should().Be(0, "pass 1's own preserved Grand Total must stay level 0, not be swept into the same run as the region totals");
 
         // Pass 2's own brand-new total rows correctly DO become an intermediate level (one level
         // shallower than the freshly-marked detail rows), so they remain collapsible in their own
         // right without being confused with the level-0 region boundaries.
-        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(1, "Ann Total is pass 2's own new total row, so it becomes the intermediate level");
-        sheet.RowOutlineLevels.GetValueOrDefault(11u).Should().Be(1, "Carol Total is likewise pass 2's own new total row");
-        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(2, "raw detail rows get promoted to the new, deeper detail level");
+        sheet.RowOutlineLevels.GetValueOrDefault(6u).Should().Be(2, "Ann Total is pass 2's own new total row, so it becomes the intermediate level");
+        sheet.RowOutlineLevels.GetValueOrDefault(11u).Should().Be(2, "Carol Total is likewise pass 2's own new total row");
+        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(3, "raw detail rows get promoted to the new, deeper detail level (Excel nests one level per pass)");
 
         // THE USER GESTURE: put the cursor on "East Total" (row 5) and collapse -- exactly what
         // the ribbon's Collapse Group button and the row-outline gutter's "-" button both do.
@@ -131,10 +131,10 @@ public sealed class R153_SubtotalNestedOutlineSiblingMergeTests
         sheet.GetValue(9, 1).Should().Be(new TextValue("West Total"));
         sheet.GetValue(10, 1).Should().Be(new TextValue("Grand Total"));
 
-        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(0);
-        sheet.RowOutlineLevels.GetValueOrDefault(9u).Should().Be(0);
+        sheet.RowOutlineLevels.GetValueOrDefault(5u).Should().Be(1);
+        sheet.RowOutlineLevels.GetValueOrDefault(9u).Should().Be(1);
         sheet.RowOutlineLevels.GetValueOrDefault(10u).Should().Be(0);
-        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(1);
+        sheet.RowOutlineLevels.GetValueOrDefault(2u).Should().Be(2);
 
         new CollapseRowGroupCommand(sheet.Id, level: 0, selectionStart: 5)
             .Apply(ctx).Success.Should().BeTrue();
