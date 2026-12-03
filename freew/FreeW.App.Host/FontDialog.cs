@@ -93,7 +93,7 @@ internal static class FontDialog
         };
 
         var colorBox = new ComboBox { MinWidth = surface.Field(FontDialogFieldKind.Color).MinWidth, Margin = ToThickness(layout.FieldControlMargin) };
-        foreach (var color in FontDialogPlanner.ColorChoices)
+        foreach (var color in session.ColorChoices)
             colorBox.Items.Add(color.Label);
         colorBox.SelectedIndex = state.ColorIndex;
 

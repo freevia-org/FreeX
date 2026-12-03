@@ -156,6 +156,34 @@ public sealed class FontDialogNumberDefaultResetTests(Xunit.Abstractions.ITestOu
         actual.Select(info => info.GlyphAdvance).Should().Equal(off.Select(info => info.GlyphAdvance));
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(3, "#FF0000")]
+    public Task PublicExplicitColorChoiceReplacesTheCustomSeedAndRemainsUndoable(int index, string? expected) =>
+        Session.Dispatch(() => WithDialog(Document(Property.NumberForm), (view, dialog, complete) =>
+        {
+            var before = OnlyParagraph(view.Document).Runs.Single().Formatting;
+            before.ColorHex.Should().Be("#602B80");
+            dialog.GetLogicalDescendants().OfType<TabControl>().Distinct<TabControl>(ReferenceEqualityComparer.Instance)
+                .Single().SelectedIndex = 0;
+            dialog.UpdateLayout();
+            var color = dialog.GetLogicalDescendants().OfType<ComboBox>()
+                .Where(control => AutomationProperties.GetAutomationId(control) == FontDialogPlanner.Surface.Field(FontDialogFieldKind.Color).AutomationId)
+                .Distinct<ComboBox>(ReferenceEqualityComparer.Instance).Single();
+            color.IsVisible.Should().BeTrue();
+            color.SelectedIndex.Should().Be(FontDialogPlanner.ColorChoices.Count);
+            color.Items.Should().HaveCount(FontDialogPlanner.ColorChoices.Count + 1);
+            color.SelectedIndex = index; Accept(dialog); complete();
+            var after = OnlyParagraph(view.Document).Runs.Single().Formatting;
+            after.ColorHex.Should().Be(expected); after.TextEffects.Should().Be(before.TextEffects);
+            after.NoProof.Should().Be(before.NoProof); after.NumberForm.Should().Be(before.NumberForm);
+            after.NumberSpacing.Should().Be(before.NumberSpacing);
+            view.CanUndo.Should().BeTrue(); view.Undo();
+            OnlyParagraph(view.Document).Runs.Single().Formatting.Should().Be(before); view.CanUndo.Should().BeFalse();
+            view.Redo(); OnlyParagraph(view.Document).Runs.Single().Formatting.Should().Be(after);
+            OnlyParagraph(Read(Write(view.Document))).Runs.Single().Formatting.ColorHex.Should().Be(expected);
+        }), CancellationToken.None);
+
     private static IEnumerable<GlyphRunDrawing> GlyphDrawings(DrawingGroup group)
     {
         foreach (var child in group.Children)

@@ -194,7 +194,7 @@ public sealed class FontDialogPlannerTests
 
         state.FontFamilyText.Should().BeEmpty();
         state.FontSizeText.Should().BeEmpty();
-        state.ColorIndex.Should().Be(0);
+        FontDialogPlanner.BuildColorChoices(current.ColorHex)[state.ColorIndex].Hex.Should().Be("#123456");
         state.CharacterSpacingText.Should().Be("0");
         state.KerningMinSizeText.Should().BeEmpty();
         state.PositionText.Should().Be("0");

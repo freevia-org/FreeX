@@ -126,7 +126,7 @@ public sealed class FontDialog : FreeWDialogWindow
             editable: true);
         _sizeBox.Text = state.FontSizeText;
         _colorBox = Combo(
-            FontDialogPlanner.ColorChoices.Select(choice => choice.Label),
+            _session.ColorChoices.Select(choice => choice.Label),
             state.ColorIndex,
             minWidth: Surface.Field(FontDialogFieldKind.Color).MinWidth);
 

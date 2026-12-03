@@ -347,6 +347,7 @@ public sealed class FontDialogSession
 
         _selection = selection;
         _culture = culture;
+        ColorChoices = FontDialogPlanner.BuildColorChoices(selection.Run.ColorHex);
         _plannerInitialState = FontDialogPlanner.BuildInitialState(selection.Run, culture);
         InitialState = new FontDialogControlState(
             selection.FamilyIndeterminate ? string.Empty : _plannerInitialState.FontFamilyText,
@@ -377,6 +378,9 @@ public sealed class FontDialogSession
     public RunFormatting Original => _selection.Run;
 
     public FontDialogControlState InitialState { get; }
+
+    /// <summary>The unchanged preset palette plus this session's exact custom seed, if needed.</summary>
+    public IReadOnlyList<FontDialogColorChoice> ColorChoices { get; }
 
     public FontDialogVerticalAlignmentState PlanVerticalAlignmentToggle(
         bool superscript,
@@ -967,8 +971,10 @@ public static class FontDialogPlanner
             stylisticSet = parsedSet;
         }
 
-        // The visible default choice is both the legacy inherited state and an authored reset.
-        // Preserve the original value at an untouched index, including explicit-default spelling.
+        // Keep a custom seed in this dialog catalog, without changing the preset palette.
+        var colorChoices = BuildColorChoices(current.ColorHex);
+        var colorIndex = Math.Clamp(input.ColorIndex, 0, colorChoices.Count - 1);
+        // An untouched default index preserves omission or the original authored reset.
         var numberFormIndex = Math.Clamp(input.NumberFormIndex, 0, NumberFormChoices.Count - 1);
         var numberSpacingIndex = Math.Clamp(input.NumberSpacingIndex, 0, NumberSpacingChoices.Count - 1);
         result = current with
@@ -988,7 +994,8 @@ public static class FontDialogPlanner
                 : input.Subscript
                     ? VerticalAlign.Subscript
                     : VerticalAlign.Baseline,
-            ColorHex = ChoiceAt(ColorChoices, input.ColorIndex).Hex,
+            ColorHex = colorIndex == ColorIndexFor(current.ColorHex)
+                ? current.ColorHex : colorChoices[colorIndex].Hex,
             CharacterSpacingPt = characterSpacingPt,
             CharacterSpacingExplicitZero = characterSpacingPt != current.CharacterSpacingPt
                 ? characterSpacingPt == 0 : current.CharacterSpacingExplicitZero,
@@ -1027,17 +1034,18 @@ public static class FontDialogPlanner
     private static string FormatOptionalPoints(double? value, CultureInfo culture) =>
         value.HasValue ? FormatPoints(value.Value, culture) : string.Empty;
 
+    /// <summary>Builds a local display catalog without changing the shared preset palette.</summary>
+    public static IReadOnlyList<FontDialogColorChoice> BuildColorChoices(string? currentHex) =>
+        currentHex is not null && !ColorChoices.Any(choice => string.Equals(choice.Hex, currentHex, StringComparison.OrdinalIgnoreCase))
+            ? ColorChoices.Append(new FontDialogColorChoice($"Custom ({currentHex})", currentHex)).ToArray()
+            : ColorChoices;
+
     private static int ColorIndexFor(string? hex)
     {
-        if (hex is null)
-            return 0;
-
-        for (var i = 0; i < ColorChoices.Count; i++)
-        {
-            if (string.Equals(ColorChoices[i].Hex, hex, StringComparison.OrdinalIgnoreCase))
+        var choices = BuildColorChoices(hex);
+        for (var i = 0; i < choices.Count; i++)
+            if (string.Equals(choices[i].Hex, hex, StringComparison.OrdinalIgnoreCase))
                 return i;
-        }
-
         return 0;
     }
 

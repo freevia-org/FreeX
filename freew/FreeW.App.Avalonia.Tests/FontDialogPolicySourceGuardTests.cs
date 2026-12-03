@@ -18,7 +18,7 @@ public sealed class FontDialogPolicySourceGuardTests
         source.Should().Contain("ExecuteApplyPlan(");
         source.Should().Contain("FontDialogApplyCommand.SetFamily");
         source.Should().Contain("FontDialogPlanner.SizeChoices");
-        source.Should().Contain("FontDialogPlanner.ColorChoices");
+        source.Should().Contain("_session.ColorChoices");
         source.Should().Contain("FontDialogPlanner.LigatureChoices");
         source.Should().Contain("FontDialogPlanner.NumberFormChoices");
         source.Should().Contain("FontDialogPlanner.NumberSpacingChoices");
