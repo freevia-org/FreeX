@@ -6979,6 +6979,9 @@ Changing cell value: {2}</value>
   <data name="SortOptions_CaseSensitive" xml:space="preserve">
     <value>_Case sensitive</value>
   </data>
+  <data name="SortOptions_TextAsNumber" xml:space="preserve">
+    <value>Sort anything that looks like a number, as a number</value>
+  </data>
   <data name="HeaderFooter_DatePage1" xml:space="preserve">
     <value>Date, Page 1</value>
   </data>
@@ -20983,6 +20986,12 @@ and {0} more.</value>
   </data>
   <data name="NumberFormat_TimeSuccessAction" xml:space="preserve">
     <value>Applied Time format to</value>
+  </data>
+  <data name="Outline_AutoOutlineStatus" xml:space="preserve">
+    <value>Created an automatic outline.</value>
+  </data>
+  <data name="Outline_AutoOutlineFailed" xml:space="preserve">
+    <value>Could not create an outline.</value>
   </data>
   <data name="Outline_ClearedStatus" xml:space="preserve">
     <value>Cleared the worksheet outline.</value>

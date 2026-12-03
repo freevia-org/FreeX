@@ -11,6 +11,7 @@ public sealed class GroupColumnsCommand : IWorkbookCommand
     private readonly bool _preserveExistingHierarchy;
     private Dictionary<uint, int>? _previousLevels;
     private HashSet<uint>? _previouslyHiddenByGroup;
+    private HashSet<uint>? _newlyManuallyHidden;
     private HashSet<uint>? _previousCollapsedAnchors;
 
     public string Label => _level > 0 ? "Group Columns" : "Ungroup Columns";
@@ -33,6 +34,7 @@ public sealed class GroupColumnsCommand : IWorkbookCommand
 
         _previousLevels = [];
         _previouslyHiddenByGroup = [];
+        _newlyManuallyHidden = [];
         _previousCollapsedAnchors = [.. sheet.CollapsedAnchorCols];
         for (uint c = _startCol; c <= _endCol; c++)
         {
@@ -55,7 +57,14 @@ public sealed class GroupColumnsCommand : IWorkbookCommand
             // nested subgroup previously justified hiding it -- un-hide it here regardless of the
             // target level, not only when ungrouping all the way to 0 (R58-commands-outline-group-6-1).
             if (newLevel < prev && sheet.GroupHiddenCols.Remove(c))
+            {
                 _previouslyHiddenByGroup.Add(c);
+                // Excel keeps the detail hidden after Ungroup of a collapsed group (full or partial,
+                // nested or not): the line simply stops being outline-hidden and becomes an ordinary
+                // hidden column, which Unhide restores. Measured via COM.
+                if (sheet.HiddenCols.Add(c))
+                    _newlyManuallyHidden.Add(c);
+            }
         }
 
         ColumnGroupAnchorHelper.RemoveInvalidAnchorsAffectedByRange(
@@ -94,6 +103,9 @@ public sealed class GroupColumnsCommand : IWorkbookCommand
         if (_previouslyHiddenByGroup is not null)
             foreach (var c in _previouslyHiddenByGroup)
                 sheet.GroupHiddenCols.Add(c);
+        if (_newlyManuallyHidden is not null)
+            foreach (var c in _newlyManuallyHidden)
+                sheet.HiddenCols.Remove(c);
         if (_previousCollapsedAnchors is not null)
             ColumnGroupAnchorHelper.RestoreSet(sheet.CollapsedAnchorCols, _previousCollapsedAnchors);
     }

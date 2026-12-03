@@ -9,6 +9,7 @@ namespace FreeX.App.Host;
 public sealed class SortOptionsDialog : Window
 {
     private readonly CheckBox _caseSensitiveBox;
+    private readonly CheckBox _textAsNumberBox;
     private readonly ComboBox _firstKeySortOrderBox;
     private readonly RadioButton _topToBottomButton;
     private readonly RadioButton _leftToRightButton;
@@ -22,7 +23,7 @@ public sealed class SortOptionsDialog : Window
         var presentation = SortOptionsDialogCatalog.Create(UiText.Get);
         Title = presentation.Title;
         Width = 330;
-        Height = 260;
+        Height = 290;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
@@ -39,6 +40,14 @@ public sealed class SortOptionsDialog : Window
             Margin = new Thickness(0, 0, 0, 10)
         };
         body.Children.Add(_caseSensitiveBox);
+
+        _textAsNumberBox = new CheckBox
+        {
+            Content = new TextBlock { Text = presentation.TextAsNumber, TextWrapping = TextWrapping.Wrap },
+            IsChecked = current.TextAsNumber,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        body.Children.Add(_textAsNumberBox);
 
         // R91-commands-sort-customlist-5-3: real Excel's "First key sort order" combo also accepts an
         // arbitrary user-authored Custom List (Data > Sort > Options > Custom List..., or File >
@@ -108,7 +117,8 @@ public sealed class SortOptionsDialog : Window
                 _caseSensitiveBox.IsChecked == true,
                 _leftToRightButton.IsChecked == true,
                 _firstKeySortOrderBox.SelectedItem as SortOptionsFirstKeyOrderChoice,
-                _firstKeySortOrderBox.Text);
+                _firstKeySortOrderBox.Text,
+                _textAsNumberBox.IsChecked == true);
             DialogResult = true;
         }, buttonWidth: 72);
         buttons.VerticalAlignment = VerticalAlignment.Bottom;
