@@ -1,0 +1,348 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Free.Shared.AppServices;
+using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.Dialogs;
+using FreeW.App.Presentation.Options;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Rendering.Tests;
+
+public sealed class FontDialogKeyboardShortcutTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+
+    [Theory]
+    [InlineData(true, KeyModifiers.Meta, true)]
+    [InlineData(true, KeyModifiers.Control, false)]
+    [InlineData(true, KeyModifiers.None, false)]
+    [InlineData(true, KeyModifiers.Meta | KeyModifiers.Shift, false)]
+    [InlineData(true, KeyModifiers.Meta | KeyModifiers.Alt, false)]
+    [InlineData(true, KeyModifiers.Meta | KeyModifiers.Shift | KeyModifiers.Alt, false)]
+    [InlineData(true, KeyModifiers.Control | KeyModifiers.Meta, false)]
+    [InlineData(true, KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift, false)]
+    [InlineData(false, KeyModifiers.Control, true)]
+    [InlineData(false, KeyModifiers.Meta, false)]
+    [InlineData(false, KeyModifiers.None, false)]
+    [InlineData(false, KeyModifiers.Control | KeyModifiers.Shift, false)]
+    [InlineData(false, KeyModifiers.Control | KeyModifiers.Alt, false)]
+    [InlineData(false, KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Alt, false)]
+    [InlineData(false, KeyModifiers.Control | KeyModifiers.Meta, false)]
+    [InlineData(false, KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Shift, false)]
+    public void NativeModifierPolicyKeepsCommandAndPhysicalControlDistinct(
+        bool isMacOS, KeyModifiers modifiers, bool expected) =>
+        FreeWKeyboardGestures.IsFontDialog(new KeyEventArgs { Key = Key.D, KeyModifiers = modifiers }, isMacOS)
+            .Should().Be(expected);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NativeFontGestureDoesNotAliasOtherKeysOrCommandRedo(bool isMacOS)
+    {
+        var args = new KeyEventArgs { Key = Key.Z, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift };
+        FreeWKeyboardGestures.IsFontDialog(args, isMacOS).Should().BeFalse();
+        FreeWKeyboardGestures.IsCommandRedo(args).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("body")]
+    [InlineData("cell")]
+    [InlineData("header")]
+    public Task NativePrimaryOpensExistingDialogForTheSelectedTextOwnerAndCancelPreservesIt(string surface) =>
+        InWindow(window =>
+        {
+            var document = BaseDocument();
+            var target = TargetParagraph();
+            if (surface == "body") document.Blocks.Add(target);
+            else
+            {
+                document.Blocks.Add(new Paragraph { Runs = { new Run("outer sentinel", Format(14)) } });
+                if (surface == "cell") document.Blocks.Add(TableWith(target));
+                else document.Header = new HeaderFooter { Paragraphs = { target } };
+            }
+            Load(window, document);
+            var editor = window.Editor;
+            if (surface == "cell") editor.PlaceCaretInCell(1, 0, 0, 0, 0);
+            else if (surface == "header") editor.PlaceCaretInHeaderFooter(false, 0, 0);
+            editor.FindNext("target").Should().BeTrue();
+            editor.SelectedText.Should().Be("target");
+            Focus(window, editor);
+            var before = Snapshot(editor);
+
+            Press(window, Primary);
+
+            var dialog = OwnedFontDialog(window);
+            SizeBox(dialog).Text.Should().Be("22");
+            Cancel(dialog);
+            Snapshot(editor).Should().BeEquivalentTo(before);
+        });
+
+    [Theory]
+    [InlineData("wrong-primary")]
+    [InlineData("shift")]
+    [InlineData("alt")]
+    [InlineData("both-primary")]
+    [InlineData("shift-alt")]
+    public Task OtherNativeChordsDoNotOpenFontOrMutateTheSelection(string variant) => InWindow(window =>
+    {
+        Load(window, DocumentWithTarget());
+        window.Editor.FindNext("target").Should().BeTrue(); Focus(window, window.Editor);
+        var before = Snapshot(window.Editor);
+        var modifiers = variant switch
+        {
+            "wrong-primary" => OperatingSystem.IsMacOS() ? RawInputModifiers.Control : RawInputModifiers.Meta,
+            "shift" => Primary | RawInputModifiers.Shift,
+            "alt" => Primary | RawInputModifiers.Alt,
+            "both-primary" => RawInputModifiers.Control | RawInputModifiers.Meta,
+            _ => Primary | RawInputModifiers.Shift | RawInputModifiers.Alt,
+        };
+
+        Press(window, modifiers);
+
+        window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        Snapshot(window.Editor).Should().BeEquivalentTo(before);
+    });
+
+    [Fact]
+    public Task FocusedRibbonTextInputCannotFallBackToAStaleDocumentSelection() => InWindow(window =>
+    {
+        Load(window, DocumentWithTarget());
+        window.Editor.FindNext("target").Should().BeTrue(); Focus(window, window.Editor);
+        SelectTab(window, "home");
+        var combo = window.GetVisualDescendants().OfType<ComboBox>()
+            .Single(control => Equals(control.Tag, "freew.font-family") && control.IsVisible);
+        var input = combo.GetVisualDescendants().OfType<TextBox>().Single();
+        input.IsVisible.Should().BeTrue(); input.IsEnabled.Should().BeTrue();
+        input.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(input);
+        var before = Snapshot(window.Editor);
+
+        Press(window, Primary);
+
+        window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        Snapshot(window.Editor).Should().BeEquivalentTo(before);
+    });
+
+    [Fact]
+    public Task ReadOnlyNestedFindCueCannotOpenFontForTheOuterBody() => InWindow(window =>
+    {
+        var document = BaseDocument();
+        document.Blocks.Add(new Paragraph { Runs = { new Run("outer sentinel", Format(14)) } });
+        var outer = TableWith(new Paragraph("outer cell"));
+        outer.Rows[0].Cells[0].NestedTables.Add(TableWith(TargetParagraph()));
+        document.Blocks.Add(outer); Load(window, document);
+        var editor = window.Editor;
+        editor.FindNext("target").Should().BeTrue();
+        editor.FindNestedMatch.Should().NotBeNull("the public find route must establish a nested cue");
+        Focus(window, editor);
+        editor.FindNestedCueRect().Should().NotBeNull("the current caret must still own the visible readonly cue");
+        var before = Snapshot(editor);
+
+        Press(window, Primary);
+
+        window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        editor.FindNestedMatch.Should().NotBeNull();
+        Snapshot(editor).Should().BeEquivalentTo(before);
+    });
+
+    [Fact]
+    public Task LockedDocumentTextDoesNotOpenTheFormattingDialog() => InWindow(window =>
+    {
+        Load(window, DocumentWithTarget());
+        var editor = window.Editor; editor.FindNext("target").Should().BeTrue();
+        editor.SetProtection(ProtectionMode.ReadOnly); editor.IsEditingLocked.Should().BeTrue();
+        Focus(window, editor); var before = Snapshot(editor);
+
+        Press(window, Primary);
+
+        window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        Snapshot(editor).Should().BeEquivalentTo(before);
+    });
+
+    [Fact]
+    public Task EligibilityRefusesAnInvalidOrderedOwnerAfterAValidSetupAndRecoversAfterRepair() => InWindow(window =>
+    {
+        var document = BaseDocument();
+        document.Blocks.Add(new Paragraph("outer sentinel"));
+        document.Header = HeaderFooter.FromOrderedBlocks(new Block[] { TableWith(TargetParagraph()) });
+        Load(window, document); var editor = window.Editor;
+        editor.PlaceCaretInHeaderFooter(false, 0, 0); Focus(window, editor);
+        HeaderFooter.ValidateOrderedDocumentOwnership(editor.Document);
+        editor.CanOpenFontDialogForCurrentTextTarget().Should().BeTrue();
+        var sharedTable = (Table)editor.Document.Header!.OrderedBlocks!.Single();
+        editor.Document.Blocks.Add(sharedTable); // Explicit public corruption only after proving the valid owner.
+        try
+        {
+            Action validate = () => HeaderFooter.ValidateOrderedDocumentOwnership(editor.Document);
+            validate.Should().Throw<HeaderFooterIntegrityException>();
+            editor.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse();
+            editor.CanUndo.Should().BeFalse();
+            window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        }
+        finally { editor.Document.Blocks.Remove(sharedTable); }
+        HeaderFooter.ValidateOrderedDocumentOwnership(editor.Document);
+        editor.CanOpenFontDialogForCurrentTextTarget().Should().BeTrue();
+    });
+
+    [Fact]
+    public Task DrawingSelectionIsRefusedButActualShapeTextUsesItsOwnDialogSeed() => InWindow(window =>
+    {
+        var document = BaseDocument();
+        var shape = new Shape(ShapeKind.TextBox, 144, 108, "#FFFFFF")
+        {
+            Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront },
+        };
+        shape.TextParagraphs.Add(new Paragraph { Runs = { new Run("shape target", Format(26)) } });
+        var paragraph = new Paragraph { Runs = { new Run("outer sentinel", Format(14)) } };
+        paragraph.Runs.Add(new Run(shape.PlainText) { Shape = shape }); document.Blocks.Add(paragraph);
+        Load(window, document); var editor = window.Editor;
+        editor.SelectFloating(0, 1); Focus(window, editor);
+        editor.SelectedDrawingObjectInfo.Should().NotBeNull(); editor.ShapeTextCaretInfo.Should().BeNull();
+        var objectBefore = Snapshot(editor);
+
+        Press(window, Primary);
+
+        window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        Snapshot(editor).Should().BeEquivalentTo(objectBefore);
+        editor.EnterSelectedShapeTextEditing().Should().BeTrue(); editor.SelectAllText();
+        editor.ShapeTextCaretInfo.Should().NotBeNull(); editor.SelectedText.Should().Be("shape target");
+        Focus(window, editor); var textBefore = Snapshot(editor);
+
+        Press(window, Primary);
+
+        var dialog = OwnedFontDialog(window); SizeBox(dialog).Text.Should().Be("26"); Cancel(dialog);
+        Snapshot(editor).Should().BeEquivalentTo(textBefore);
+    });
+
+    [Fact]
+    public Task FocusedSplitEditorOwnsKeyboardAndRibbonAndInvalidLastOwnerDoesNotRetryBody() => InWindow(window =>
+    {
+        Load(window, DocumentWithTarget());
+        window.Editor.FindNext("before").Should().BeTrue(); Focus(window, window.Editor);
+        SelectTab(window, "view");
+        var splitButton = window.GetVisualDescendants().OfType<ToggleButton>()
+            .Single(control => Equals(control.Tag, "freew.split-window") && control.IsVisible);
+        splitButton.IsEnabled.Should().BeTrue(); splitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        var split = window.GetVisualDescendants().OfType<DocumentView>()
+            .Single(editor => !ReferenceEquals(editor, window.Editor) && editor.IsVisible);
+        split.FindNext("target").Should().BeTrue(); Focus(window, split);
+        var bodyBefore = Snapshot(window.Editor); var splitBefore = Snapshot(split);
+
+        Press(window, Primary);
+
+        var dialog = OwnedFontDialog(window); SizeBox(dialog).Text.Should().Be("22"); Cancel(dialog);
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore); Snapshot(split).Should().BeEquivalentTo(splitBefore);
+        Focus(window, split); SelectTab(window, "home");
+        var launcher = window.GetVisualDescendants().OfType<Button>()
+            .Single(control => Equals(control.Tag, "freew.font-dialog") && control.IsVisible);
+        launcher.Focus().Should().BeTrue();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(launcher);
+        launcher.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+        dialog = OwnedFontDialog(window); SizeBox(dialog).Text.Should().Be("22"); Cancel(dialog);
+        Focus(window, split); launcher.Focus().Should().BeTrue(); split.IsEnabled = false;
+        launcher.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+        window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+    });
+
+    private static RawInputModifiers Primary => OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+
+    private static Task InWindow(Action<MainWindow> action) => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
+            promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave), suppressStartupRecoveryOffer: true)
+        {
+            Width = 1400, Height = 1000,
+        };
+        // Scope normal control templates to this window; do not mutate the assembly's Skia application.
+        window.Styles.Add(new FluentTheme());
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            window.IsVisible.Should().BeTrue(); action(window);
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            window.Close(); Dispatcher.UIThread.RunJobs();
+        }
+    }, CancellationToken.None);
+
+    private static void Load(MainWindow window, TextDocument document)
+    {
+        window.Editor.LoadDocument(document); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        window.Editor.IsVisible.Should().BeTrue();
+    }
+
+    private static void Focus(MainWindow window, DocumentView editor)
+    {
+        editor.IsVisible.Should().BeTrue(); editor.IsEnabled.Should().BeTrue();
+        TopLevel.GetTopLevel(editor).Should().BeSameAs(window);
+        editor.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+    }
+
+    private static void Press(Window window, RawInputModifiers modifiers)
+    {
+        window.KeyPress(Key.D, modifiers, PhysicalKey.D, null);
+        window.KeyRelease(Key.D, RawInputModifiers.None, PhysicalKey.D, null);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static FontDialog OwnedFontDialog(Window owner)
+    {
+        var dialog = owner.OwnedWindows.OfType<FontDialog>().Should().ContainSingle().Which;
+        dialog.IsVisible.Should().BeTrue(); dialog.Owner.Should().BeSameAs(owner); return dialog;
+    }
+
+    private static ComboBox SizeBox(FontDialog dialog) => dialog.GetLogicalDescendants().OfType<ComboBox>()
+        .Single(control => AutomationProperties.GetAutomationId(control)
+            == FontDialogPlanner.Surface.Field(FontDialogFieldKind.FontSize).AutomationId);
+
+    private static void Cancel(FontDialog dialog)
+    {
+        dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsCancel)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs(); dialog.IsVisible.Should().BeFalse();
+    }
+
+    private static void SelectTab(MainWindow window, string id)
+    {
+        window.GetLogicalDescendants().OfType<TabItem>().Single(tab => Equals(tab.Tag, id)).IsSelected = true;
+        window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+    }
+
+    private sealed record State(string Text, string Selection, RunFormatting Formatting,
+        bool CanUndo, bool CanRedo, (int, int, string, Avalonia.Rect)? Drawing, (int, int, int, int, int)? ShapeCaret);
+
+    private static State Snapshot(DocumentView editor) => new(editor.Document.PlainText, editor.SelectedText,
+        editor.GetSelectionFormatting().Run, editor.CanUndo, editor.CanRedo, editor.SelectedDrawingObjectInfo, editor.ShapeTextCaretInfo);
+
+    private static RunFormatting Format(double size) => DocumentEmbeddedFontTests.Formatting() with { FontSizePt = size, NoProof = true };
+    private static Paragraph TargetParagraph() => new()
+    {
+        Runs = { new Run("before ", Format(14)), new Run("target", Format(22)), new Run(" after", Format(14)) },
+    };
+
+    private static TextDocument BaseDocument()
+    {
+        var doc = DocumentEmbeddedFontTests.Document(); doc.Blocks.Clear(); doc.Styles.Clear(); doc.DefaultRun = RunFormatting.Default; return doc;
+    }
+
+    private static TextDocument DocumentWithTarget() { var doc = BaseDocument(); doc.Blocks.Add(TargetParagraph()); return doc; }
+    private static Table TableWith(Paragraph paragraph)
+    {
+        var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0]; cell.Paragraphs.Clear(); cell.Paragraphs.Add(paragraph); return table;
+    }
+}

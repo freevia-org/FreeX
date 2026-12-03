@@ -31,6 +31,24 @@ public sealed partial class DocumentView
     private FontTarget? _executingFontTarget;
     private PendingFontFormatting? _pendingFontFormatting;
 
+    internal bool CanOpenFontDialogForCurrentTextTarget()
+    {
+        // Drawing-object selection can retain a body caret. Only actual shape-text editing owns
+        // text formatting; selecting the enclosing object must not retarget that stale body caret.
+        if (_shapeCaret is null && (_selectedInlineObject is not null || _selectedFloating is not null
+            || _selectedFloatingGroupChild is not null || _selectedFloatingObjects.Count > 0))
+            return false;
+        try
+        {
+            return ResolveFontTarget() is { } target && FontTargetIsValid(target);
+        }
+        catch (HeaderFooterIntegrityException)
+        {
+            // Availability refuses an invalid story owner; capture/edit contracts keep reporting it.
+            return false;
+        }
+    }
+
     public FontFormattingTarget CaptureFontFormattingTarget()
     {
         var target = ResolveFontTarget(); // Canonicalize story owners before capturing the caret stamp.

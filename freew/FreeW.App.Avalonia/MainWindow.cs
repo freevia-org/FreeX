@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.VisualTree;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -720,7 +721,41 @@ public sealed partial class MainWindow : Window
     /// Wired to <c>freew.font-dialog</c> ribbon command (Home → Font group).
     /// </summary>
     private Task OpenFontDialogAsync() =>
-        FontDialog.ShowAndApplyAsync(this, _editor);
+        TryResolveFontDialogEditor(allowLastFocused: true, out var editor)
+            ? OpenFontDialogAsync(editor) : Task.CompletedTask;
+
+    private Task OpenFontDialogAsync(DocumentView editor) =>
+        FontDialog.ShowAndApplyAsync(this, editor);
+
+    private bool TryOpenFontDialogFromKeyboard()
+    {
+        if (!TryResolveFontDialogEditor(allowLastFocused: false, out var editor))
+            return false;
+        RunUiTask(() => OpenFontDialogAsync(editor));
+        return true;
+    }
+
+    private bool TryResolveFontDialogEditor(bool allowLastFocused, out DocumentView editor)
+    {
+        editor = null!;
+        var focused = FocusManager?.GetFocusedElement();
+        var candidate = focused as DocumentView;
+        if (candidate is null)
+        {
+            if (!allowLastFocused
+                || focused is Visual visual && visual.GetVisualAncestors().OfType<DocumentView>().Any())
+                return false;
+            // Ribbon focus may leave text, but a known invalid owner must never retry the main body.
+            candidate = _lastFocusedDocumentEditor ?? _editor;
+        }
+        if ((!ReferenceEquals(candidate, _editor) && !ReferenceEquals(candidate, _splitEditor))
+            || !candidate.IsVisible || !candidate.IsEnabled
+            || !ReferenceEquals(TopLevel.GetTopLevel(candidate), this)
+            || !candidate.CanOpenFontDialogForCurrentTextTarget())
+            return false;
+        editor = candidate;
+        return true;
+    }
 
     private async Task OpenChangeCaseDialogAsync()
     {
@@ -3312,6 +3347,14 @@ public sealed partial class MainWindow : Window
         {
             _applicationCommands.Execute(FreeWKeyboardCommand.Redo);
             e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.D)
+        {
+            if (FreeWKeyboardGestures.IsFontDialog(e, OperatingSystem.IsMacOS())
+                && TryOpenFontDialogFromKeyboard())
+                e.Handled = true;
             return;
         }
 
