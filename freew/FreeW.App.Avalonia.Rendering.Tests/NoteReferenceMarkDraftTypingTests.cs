@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -87,14 +88,24 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 AssertDraftMarker(paragraph); draft.Redo();
                 paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
                 paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
-                AssertDraftMarker(paragraph); draft.Undo();
+                AssertDraftMarker(paragraph);
 
-                // Pending explicit formatting remains the higher-priority source at this caret.
+                // Establish an unambiguous nonempty body insertion target. This separate pending
+                // control must not prescribe an empty paragraph's authored-mark Font slot policy.
+                draft.FindNext("X").Should().BeTrue(); draft.SelectedText.Should().Be("X");
+                var end = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End };
+                draft.RaiseEvent(end); end.Handled.Should().BeTrue();
+                draft.SelectedText.Should().BeEmpty(); paragraph.PlainText.Should().Be("X");
+                draft.GetCaretFormatting().Run.FontSizePt.Should().Be(20);
                 var target = draft.CaptureFontFormattingTarget();
                 draft.TryExecuteFontFormatting(target, "Font", () => draft.SetSelectionFontSize(28)).Should().BeTrue();
+                paragraph.MarkFormatting.Should().Be(rawMark);
+                paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
                 draft.InsertText("P");
                 paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
                 Observe("pending-input", new { endnote, runs = Runs(paragraph), paragraph.MarkFormatting });
+                paragraph.PlainText.Should().Be("XP");
+                paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
                 paragraph.Runs.Single(run => run.Text == "P").Formatting.Should().Be(rawMark with { FontSizePt = 28 });
                 AssertDraftMarker(paragraph); AssertOriginal();
                 var apply = pane.GetVisualDescendants().OfType<Button>()
@@ -102,7 +113,7 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
                 apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
                 var applied = (endnote ? source.Endnotes[id].Content : source.Footnotes[id].Content).Single();
-                applied.Should().NotBeSameAs(note); applied.PlainText.Should().Be("P");
+                applied.Should().NotBeSameAs(note); applied.PlainText.Should().Be("XP");
                 AssertDraftMarker(applied);
                 applied.Runs.Single(run => run.Text == "P").Formatting.Should().Be(rawMark with { FontSizePt = 28 });
                 applied.MarkFormatting.Should().Be(rawMark);
@@ -111,7 +122,7 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 undone.PlainText.Should().BeEmpty(); AssertDraftMarker(undone);
                 owner.Redo();
                 var redone = (endnote ? source.Endnotes[id].Content : source.Footnotes[id].Content).Single();
-                redone.PlainText.Should().Be("P"); AssertDraftMarker(redone);
+                redone.PlainText.Should().Be("XP"); AssertDraftMarker(redone);
                 source.Blocks.Should().ContainSingle().Which.Should().BeSameAs(body);
                 source.EmbeddedFonts.Should().ContainSingle().Which.Should().BeSameAs(font);
                 DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, false)).Should().Be(regularHash);
