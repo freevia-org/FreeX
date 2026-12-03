@@ -310,6 +310,7 @@ public static class DocumentModelCloner
         TableFormula = source.TableFormula,
         FootnoteId = source.FootnoteId,
         EndnoteId = source.EndnoteId,
+        NoteReferenceMark = source.NoteReferenceMark,
         CommentId = source.CommentId,
         IsCommentReference = source.IsCommentReference,
         IsPageBreak = source.IsPageBreak,

@@ -664,6 +664,13 @@ public static class PictureStyleCatalog
 /// </summary>
 public sealed record SubDocumentReference(string Target);
 
+/// <summary>The automatic reference mark authored inside a note, distinct from a body reference id.</summary>
+public enum NoteReferenceMarkKind
+{
+    Footnote,
+    Endnote,
+}
+
 public sealed class Run(string text, RunFormatting? formatting = null)
 {
     private string _text = text;
@@ -970,6 +977,13 @@ public sealed class Run(string text, RunFormatting? formatting = null)
     /// <see cref="FootnoteId"/> but collected at the document end (word/endnotes.xml).
     /// </summary>
     public int? EndnoteId { get; set; }
+
+    /// <summary>
+    /// A text-empty automatic mark inside note content (<c>w:footnoteRef</c>/<c>w:endnoteRef</c>).
+    /// Its position, raw <see cref="Formatting"/> and character <see cref="StyleId"/> are authored data.
+    /// Unlike <see cref="FootnoteId"/>/<see cref="EndnoteId"/>, it does not point from the body to a note.
+    /// </summary>
+    public NoteReferenceMarkKind? NoteReferenceMark { get; set; }
 
     /// <summary>
     /// When set, this run is covered by the review comment with this id in
@@ -1535,7 +1549,11 @@ public sealed record ContentControl(
 public sealed class Footnote(int id)
 {
     public int Id { get; } = id;
-    /// <summary>Whether the note body contains Word's automatic w:footnoteRef marker.</summary>
+    /// <summary>
+    /// Requests a legacy initial <c>w:footnoteRef</c> when Content contains no explicit
+    /// <see cref="Run.NoteReferenceMark"/>. Explicit runs retain their own authored position;
+    /// removing them while this flag remains true restores the legacy initial marker on save.
+    /// </summary>
     public bool HasAutomaticReferenceMark { get; set; } = true;
     public List<Paragraph> Content { get; } = [];
 
@@ -1552,7 +1570,11 @@ public sealed class Footnote(int id)
 public sealed class Endnote(int id)
 {
     public int Id { get; } = id;
-    /// <summary>Whether the note body contains Word's automatic w:endnoteRef marker.</summary>
+    /// <summary>
+    /// Requests a legacy initial <c>w:endnoteRef</c> when Content contains no explicit
+    /// <see cref="Run.NoteReferenceMark"/>. Explicit runs retain their own authored position;
+    /// removing them while this flag remains true restores the legacy initial marker on save.
+    /// </summary>
     public bool HasAutomaticReferenceMark { get; set; } = true;
     public List<Paragraph> Content { get; } = [];
 

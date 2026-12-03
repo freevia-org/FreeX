@@ -594,6 +594,7 @@ public static class DocumentCompare
         || run.DrawingGroup is not null
         || run.FootnoteId is not null
         || run.EndnoteId is not null
+        || run.NoteReferenceMark is not null
         || run.IsCommentReference
         || run.IsPageBreak
         || run.IsColumnBreak

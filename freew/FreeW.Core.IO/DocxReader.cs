@@ -5004,9 +5004,31 @@ public static partial class DocxReader
             paragraph.Runs.Add(breakRun);
         }
 
+        void AddNoteReferenceFragment(NoteReferenceMarkKind kind)
+        {
+            AddTextFragment();
+            var markerRun = new Run(string.Empty, formatting)
+            {
+                NoteReferenceMark = kind,
+                StyleId = runStyleId,
+                HyperlinkUrl = hyperlinkUrl,
+                HyperlinkAnchor = hyperlinkAnchor,
+                HyperlinkTooltip = hyperlinkTooltip,
+                CommentId = commentId,
+                Control = control,
+            };
+            ApplyRevision(markerRun);
+            ApplyFormatRevision(markerRun, rPr);
+            paragraph.Runs.Add(markerRun);
+        }
+
         foreach (var child in r.Elements())
         {
-            if (child.Name == W + "t" || child.Name == W + "delText")
+            if (child.Name == W + "footnoteRef")
+                AddNoteReferenceFragment(NoteReferenceMarkKind.Footnote);
+            else if (child.Name == W + "endnoteRef")
+                AddNoteReferenceFragment(NoteReferenceMarkKind.Endnote);
+            else if (child.Name == W + "t" || child.Name == W + "delText")
                 text.Append(ReadLiteralRunText(child));
             else if (child.Name == W + "softHyphen")
                 text.Append(Hyphenator.SoftHyphen);

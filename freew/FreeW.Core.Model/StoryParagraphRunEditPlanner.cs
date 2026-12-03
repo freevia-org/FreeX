@@ -233,8 +233,10 @@ public static class StoryParagraphRunEditPlanner
         // Only character formatting has a remote fallback. A field between the caret and a
         // literal prevents inheriting that literal's control, hyperlink or character-style identity.
         // An ordinary empty paragraph types from its authored mark, without resolving styles.
-        // Empty controls and atomic content keep their existing adjacent-run rules.
-        var formatting = ParagraphMarkFormatting.IsOrdinaryEmpty(source) ? ParagraphMarkFormatting.GetRawSeed(source)
+        // A note-side mark is a zero-width anchor, not a typing-format prototype. A paragraph
+        // containing only these marks and empty literals may still type from its authored mark.
+        // Other atomic content and empty controls keep their existing adjacent-run rules.
+        var formatting = ParagraphMarkFormatting.CanUseRawSeedForTyping(source) ? ParagraphMarkFormatting.GetRawSeed(source)
             : prototype?.Formatting
                 ?? candidates.FirstOrDefault(run => !IsAtomic(run))?.Formatting ?? RunFormatting.Default;
         return new Run(text, formatting)
@@ -247,7 +249,9 @@ public static class StoryParagraphRunEditPlanner
         };
     }
 
-    public static bool IsAtomic(Run run) =>
+    public static bool IsAtomic(Run run) => run.NoteReferenceMark is not null || HasOtherAtomicContent(run);
+
+    internal static bool HasOtherAtomicContent(Run run) =>
         run.FieldKind != RunFieldKind.None || run.ComplexField is not null || run.TableFormula is not null
         || run.CrossReference is not null || run.Citation is not null || run.Image is not null
         || run.Equation is not null || run.Shape is not null || run.WordArt is not null || run.Chart is not null

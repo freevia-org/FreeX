@@ -304,6 +304,7 @@ public static class RevisionEditPlanner
         ComplexField = source.ComplexField,
         FootnoteId = source.FootnoteId,
         EndnoteId = source.EndnoteId,
+        NoteReferenceMark = source.NoteReferenceMark,
         CommentId = source.CommentId,
         IsCommentReference = source.IsCommentReference,
         IsPageBreak = source.IsPageBreak,
@@ -417,7 +418,8 @@ public static class RevisionEditPlanner
         || run.DrawingGroup is not null
         || run.Control is not null
         || run.Ruby is not null
-        || run.SubDocument is not null;
+        || run.SubDocument is not null
+        || run.NoteReferenceMark is not null;
 
     /// <summary>
     /// Replaces the plain-text span [<paramref name="start"/>, start + <paramref name="length"/>)

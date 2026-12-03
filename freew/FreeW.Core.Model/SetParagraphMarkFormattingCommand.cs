@@ -11,6 +11,20 @@ public static class ParagraphMarkFormatting
             run.Text.Length == 0 && !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Control is null);
     }
 
+    /// <summary>
+    /// Whether empty text may use the raw paragraph-mark seed for typing. A note-side reference
+    /// mark is an anchor, not a character-style or formatting prototype; other atomic content
+    /// and content-control owners retain their existing insertion rules.
+    /// </summary>
+    public static bool CanUseRawSeedForTyping(Paragraph paragraph)
+    {
+        ArgumentNullException.ThrowIfNull(paragraph);
+        return IsOrdinaryEmpty(paragraph)
+            || (paragraph.Runs.Any(run => run.NoteReferenceMark is not null)
+                && paragraph.Runs.All(run => run.Text.Length == 0 && run.Control is null
+                    && !StoryParagraphRunEditPlanner.HasOtherAtomicContent(run)));
+    }
+
     public static RunFormatting GetRawSeed(Paragraph paragraph)
     {
         ArgumentNullException.ThrowIfNull(paragraph);

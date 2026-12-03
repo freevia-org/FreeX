@@ -2393,9 +2393,11 @@ public static partial class DocxWriter
             ? new List<XElement> { new XElement(W + "p") }
             : content.Select(paragraph => BuildParagraph(paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides)).ToList();
 
-        if (includeReferenceMark)
+        if (includeReferenceMark && !content.SelectMany(paragraph => paragraph.Runs)
+                .Any(run => run.NoteReferenceMark is not null))
         {
-            // Keep the automatic marker after pPr and before the authored note text.
+            // Legacy notes without an explicit mark retain their synthesized initial marker.
+            // Explicit runs own their original position and formatting instead.
             var referenceRun = new XElement(W + "r", new XElement(W + referenceElementName));
             var properties = paragraphs[0].Element(W + "pPr");
             if (properties is null)
@@ -4516,7 +4518,11 @@ public static partial class DocxWriter
         }
         if (rPr is not null)
             r.Add(rPr);
-        if (run.PreservedDrawing is { } preservedDrawing)
+        // Note-side marks use the raw rPr/style above, including formatting revisions. Body
+        // references have their separate MarkerRun path, which intentionally forces superscript.
+        if (run.NoteReferenceMark is { } noteMark)
+            r.Add(new XElement(W + (noteMark == NoteReferenceMarkKind.Footnote ? "footnoteRef" : "endnoteRef")));
+        else if (run.PreservedDrawing is { } preservedDrawing)
             r.Add(BuildPreservedDrawing(preservedDrawing, drawings.PreservedDrawingRelIds));
         else if (run.DrawingGroup is not null)
             r.Add(BuildDrawingGroupDrawing(run.DrawingGroup, drawings, hyperlinks, preservedNumbering, restartOverrides));
