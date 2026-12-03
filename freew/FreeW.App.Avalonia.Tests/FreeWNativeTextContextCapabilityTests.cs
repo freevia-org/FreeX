@@ -15,9 +15,11 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData("12.0.5-freex.grid.5", false)]
     [InlineData("12.0.4+69230de91e1582f0402b61686eccbbe0d1dc3f4a", false)]
     [InlineData("12.0.5-freex.grid.6.fontfeatures.5", false)]
+    [InlineData("12.0.5-freex.grid.6.fontfeatures.6", false)]
     [InlineData("12.0.4+ca888278c0660dc092a09c4ec5c3533e73ab9b6d", false)]
     [InlineData("12.0.4+ba1cba4b1f87fec86020c60f3808d770f9eb6fdc", false)]
-    [InlineData("12.0.4+ad23af581c0ba1eb5a22fe88c4fc2ef60f6f2bb9", true)]
+    [InlineData("12.0.4+ad23af581c0ba1eb5a22fe88c4fc2ef60f6f2bb9", false)]
+    [InlineData("12.0.4+d7ad175aa06db4d7ddd6470920aa07b6fabfefda", true)]
     public void ManagedBridgeMustMatchTheExactPackageAndSourceCommit(string? version, bool compatible) =>
         FreeWNativeTextContextCapability.MatchesManagedVersion(version).Should().Be(compatible);
 
@@ -28,7 +30,8 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData("fa456fa2c677be2bab21eb0fc0cf2385547fa58a7c8f32d72bad8df59a8d260f", false)]
     [InlineData("4c322134383f610cf8884fd68cfaa2bfe1402754c4577fac9081827ad8bb2038", false)]
     [InlineData("f06312c81fccdc3c2172941830cee1abf0afd243219f45eb555046dc9a256266", false)]
-    [InlineData("c9493e4b52b5f3e83791b89b3fea9f58ef82fdc75d617321a9336733bf980028", true)]
+    [InlineData("c9493e4b52b5f3e83791b89b3fea9f58ef82fdc75d617321a9336733bf980028", false)]
+    [InlineData("0356b2d456d03aa5e47d888f51302d4b65b7e36980995fa0ffb4b3c0af8a7974", true)]
     public void MatchingVersionAlsoRequiresTheExactManagedBridgeBytes(string? hash, bool expected) =>
         FreeWNativeTextContextCapability.MatchesManagedBridge(FreeWNativeTextContextCapability.ManagedInformationalVersion, hash)
             .Should().Be(expected);

@@ -43,9 +43,9 @@ def validate_composition(manifest, build, library_hash):
 
 
 
-FIXTURE_DLL_SHA256 = "5c06838eb3ccb2e9c400d1612bf945b9c8d2d739344a6c296121a23db961fc60"
-FIXTURE_PDB_SHA256 = "61b75a4f728271980041d3d95c7ca02c52e2dab2a80bc34aa9db9d23f5891bc0"
-PACKAGED_BASELINE_TRX_SHA256 = "503c6281ad8af4b225a174f9d70295f744c9b84bfb40c4c86f07d886af0814bf"
+FIXTURE_DLL_SHA256 = "8797c6d2aa7c1945f5b18111f186e9d9f00669b1c2a638a505630050d61b95b8"
+FIXTURE_PDB_SHA256 = "331e2b293d9e8555812bc8dcbc37905ed315de0c665aab21cb52da3264823857"
+PACKAGED_BASELINE_TRX_SHA256 = "b23a53ae5d91997f59b19af73bd6a8a5542b49ee1fe11964c77909607df35985"
 
 
 def validate_managed_trx(path, baseline):
@@ -96,7 +96,7 @@ def main():
     for name in ["source-git", "review-archive", "native-artifacts", "baseline-native", "dotnet", "packages", "output"]:
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--fallback-packages", action="append", default=[])
-    parser.add_argument("--packaged-test-artifacts", required=True, help="Authenticated .4 packaged33 fixture and raw baseline directory")
+    parser.add_argument("--packaged-test-artifacts", required=True, help="Authenticated .6 packaged33 fixture and raw baseline directory")
     args = parser.parse_args()
     bare, review, artifact, baseline, sdk, packages, output = [pins.external_path(getattr(args, n))
         for n in ["source_git", "review_archive", "native_artifacts", "baseline_native", "dotnet", "packages", "output"]]

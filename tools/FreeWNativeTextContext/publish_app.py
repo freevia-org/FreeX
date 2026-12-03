@@ -16,8 +16,8 @@ import sys
 import tempfile
 import zipfile
 
-MANAGED_NATIVE_SHA256 = "c9493e4b52b5f3e83791b89b3fea9f58ef82fdc75d617321a9336733bf980028"
-MANAGED_NATIVE_VERSION = "12.0.4+ad23af581c0ba1eb5a22fe88c4fc2ef60f6f2bb9"
+MANAGED_NATIVE_SHA256 = "0356b2d456d03aa5e47d888f51302d4b65b7e36980995fa0ffb4b3c0af8a7974"
+MANAGED_NATIVE_VERSION = "12.0.4+d7ad175aa06db4d7ddd6470920aa07b6fabfefda"
 MANIFEST_NAME = "FreeW.NativeTextContext.json"
 METADATA_KEY = "FreeW.NativeTextContext.Sha256"
 LICENSE_NAME = "FreeW.NativeTextContext.LICENSE.txt"
