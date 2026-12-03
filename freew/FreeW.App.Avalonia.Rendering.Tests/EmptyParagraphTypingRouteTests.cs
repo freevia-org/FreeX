@@ -102,8 +102,8 @@ public sealed class EmptyParagraphTypingRouteTests
             view.Undo(); shape.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(paragraph);
             view.ShapeTextCaretInfo.Should().Be(initialCaret);
             paragraph.Runs.Should().HaveCount(emptyRun ? 1 : 0); view.CanUndo.Should().BeFalse();
-            // The generic public command must also choose the shape before the bookmarked outer body.
-            view.InsertParagraphBreak(); shape.TextParagraphs.Should().HaveCount(2);
+            // Re-enter through the public routed key after undo; the outer bookmarked body stays untouched.
+            Send(view, Key.Enter); shape.TextParagraphs.Should().HaveCount(2);
             doc.Blocks.Should().ContainSingle().Which.Should().BeSameAs(outer);
             outer.Runs[0].Text.Should().Be("outer"); outer.BookmarkNames.Should().Equal("OuterOwner");
             view.Undo(); view.ShapeTextCaretInfo.Should().Be(initialCaret);
