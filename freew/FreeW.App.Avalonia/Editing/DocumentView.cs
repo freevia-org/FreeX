@@ -13287,11 +13287,11 @@ public sealed partial class DocumentView : Control
             foreach (var note in _noteItems)
             {
                 if (string.IsNullOrEmpty(note.Text)) continue;
-            if (note.Line is { } line)
-            {
-                line.Draw(context, new Point(note.X, note.Y));
-                continue;
-            }
+                if (note.Line is { } line)
+                {
+                    line.Draw(context, new Point(note.X, note.Y));
+                    continue;
+                }
                 var (drawFmt, drawY) = ResolveNoteDrawPosition(note);
                 context.DrawText(Build(note.Text, drawFmt, note.Fmt), new Point(note.X, drawY));
             }
@@ -28609,9 +28609,6 @@ public sealed partial class DocumentView : Control
         public int StopIndex;
         public string Text = string.Empty;
         public RunFormatting Fmt = RunFormatting.Default;
-        /// <summary>Owned by the note plan, together with the cache backing its shaped runs.</summary>
-        public TextLine? Line;
-        public NoteParagraphText? NoteParagraph;
         public int ModelStart;
         public InlineImage? Image;
         public string? ImageSignature;
@@ -28676,6 +28673,9 @@ public sealed partial class DocumentView : Control
         public string Text = string.Empty;
         /// <summary>Run formatting (note body ~9pt, or superscript for the number prefix).</summary>
         public RunFormatting Fmt = RunFormatting.Default;
+        /// <summary>Owned by the note plan, together with the cache backing its shaped runs.</summary>
+        public TextLine? Line;
+        public NoteParagraphText? NoteParagraph;
         /// <summary>Top-left X in page-space coordinates.</summary>
         public double X;
         /// <summary>Top Y in page-space coordinates.</summary>
