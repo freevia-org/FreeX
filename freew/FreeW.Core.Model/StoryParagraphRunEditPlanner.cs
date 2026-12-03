@@ -232,8 +232,11 @@ public static class StoryParagraphRunEditPlanner
             : next is not null && !IsAtomic(next) ? next : null);
         // Only character formatting has a remote fallback. A field between the caret and a
         // literal prevents inheriting that literal's control, hyperlink or character-style identity.
-        var formatting = prototype?.Formatting
-            ?? candidates.FirstOrDefault(run => !IsAtomic(run))?.Formatting ?? RunFormatting.Default;
+        // An ordinary empty paragraph types from its authored mark, without resolving styles.
+        // Empty controls and atomic content keep their existing adjacent-run rules.
+        var formatting = ParagraphMarkFormatting.IsOrdinaryEmpty(source) ? ParagraphMarkFormatting.GetRawSeed(source)
+            : prototype?.Formatting
+                ?? candidates.FirstOrDefault(run => !IsAtomic(run))?.Formatting ?? RunFormatting.Default;
         return new Run(text, formatting)
         {
             StyleId = prototype?.StyleId,

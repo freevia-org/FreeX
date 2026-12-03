@@ -3,11 +3,18 @@ namespace FreeW.Core.Model;
 /// <summary>Reads the raw seed for an explicit paragraph-mark formatting edit, without resolving styles.</summary>
 public static class ParagraphMarkFormatting
 {
+    /// <summary>True when the paragraph has no text, atomic content, or run content-control owner.</summary>
+    public static bool IsOrdinaryEmpty(Paragraph paragraph)
+    {
+        ArgumentNullException.ThrowIfNull(paragraph);
+        return paragraph.Runs.All(run =>
+            run.Text.Length == 0 && !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Control is null);
+    }
+
     public static RunFormatting GetRawSeed(Paragraph paragraph)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
-        return paragraph.MarkFormatting ?? (paragraph.Runs.Count > 0 && paragraph.Runs.All(run =>
-            run.Text.Length == 0 && !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Control is null)
+        return paragraph.MarkFormatting ?? (paragraph.Runs.Count > 0 && IsOrdinaryEmpty(paragraph)
                 ? paragraph.Runs[^1].Formatting : RunFormatting.Default);
     }
 }
