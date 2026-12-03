@@ -45,7 +45,7 @@ public static partial class BuiltInFunctions
             !TryGetFinancialDate(maturity, out DateTime md)) return ErrorValue.Num;
         if (sd >= md) return ErrorValue.Num;
         DateTime pcd = CouponDateBefore(sd, md, frequency);
-        return NumberResult(ExcelCouponPeriodDays(pcd, frequency, basis));
+        return NumberResult(ExcelCoupdaysPeriodDays(pcd, frequency, basis));
     }
 
     private static ScalarValue Coupdaysnc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
@@ -70,7 +70,7 @@ public static partial class BuiltInFunctions
         {
             // Excel derives the 30/360 US days-to-next-coupon as E minus the days since the previous one.
             DateTime pcd = CouponDateBefore(sd, md, frequency);
-            return NumberResult(ExcelCouponPeriodDays(pcd, frequency, basis) - ExcelCouponDaysSincePrevious(pcd, sd, basis));
+            return NumberResult(ExcelCouponPeriodDays(pcd, ncd, frequency, basis) - ExcelCouponDaysSincePrevious(pcd, sd, basis));
         }
 
         return NumberResult(CouponDayCount(sd, ncd, basis));
