@@ -41,6 +41,12 @@ public sealed class SetParagraphMarkFormattingCommand : IDocumentCommand, IDocum
     public string Label => "Character Formatting";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
 
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        Validate(context);
+        return _source.MarkFormatting != _after;
+    }
+
     public void Apply(IDocumentCommandContext context)
     {
         Validate(context);

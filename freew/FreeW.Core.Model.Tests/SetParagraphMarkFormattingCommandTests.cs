@@ -2,6 +2,106 @@ namespace FreeW.Core.Model.Tests;
 
 public sealed class SetParagraphMarkFormattingCommandTests
 {
+    [Fact]
+    public void EqualRawValue_IsANoOpWithoutReplacingTheRawSlotOrAddingHistory()
+    {
+        var (document, paragraph) = Document();
+        var before = paragraph.MarkFormatting!;
+        var equal = before with { };
+        equal.Should().NotBeSameAs(before);
+        var context = new Context(document);
+        var command = Command(document, paragraph, equal);
+        var bus = new DocumentCommandBus(context);
+        var changes = 0;
+        bus.Changed += () => changes++;
+
+        command.HasEffect(context).Should().BeFalse();
+        bus.Execute(command);
+
+        paragraph.MarkFormatting.Should().BeSameAs(before);
+        changes.Should().Be(0);
+        bus.CanUndo.Should().BeFalse();
+        bus.CanRedo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void EqualRawValue_PreservesAnExistingRedoEntry()
+    {
+        var (document, paragraph) = Document();
+        var before = paragraph.MarkFormatting!;
+        var after = RawFormatting("after");
+        var bus = new DocumentCommandBus(new Context(document));
+        bus.Execute(Command(document, paragraph, after));
+        bus.Undo().Should().BeTrue();
+        var changes = 0;
+        bus.Changed += () => changes++;
+
+        bus.Execute(Command(document, paragraph, before with { }));
+
+        paragraph.MarkFormatting.Should().BeSameAs(before);
+        changes.Should().Be(0);
+        bus.CanUndo.Should().BeFalse();
+        bus.CanRedo.Should().BeTrue();
+        bus.Redo().Should().BeTrue();
+        paragraph.MarkFormatting.Should().BeSameAs(after);
+    }
+
+    [Fact]
+    public void NullToExplicitDefault_IsARealRawMaterializationWithUndoAndRedo()
+    {
+        var (document, paragraph) = Document();
+        paragraph.MarkFormatting = null;
+        var context = new Context(document);
+        var command = Command(document, paragraph, RunFormatting.Default);
+        var bus = new DocumentCommandBus(context);
+
+        command.HasEffect(context).Should().BeTrue();
+        bus.Execute(command);
+
+        paragraph.MarkFormatting.Should().BeSameAs(RunFormatting.Default);
+        bus.CanUndo.Should().BeTrue();
+        bus.Undo().Should().BeTrue();
+        paragraph.MarkFormatting.Should().BeNull();
+        bus.Redo().Should().BeTrue();
+        paragraph.MarkFormatting.Should().BeSameAs(RunFormatting.Default);
+    }
+
+    [Fact]
+    public void HasEffect_WrongDocumentIsRefusedBeforeResolvingAnEqualRawValue()
+    {
+        var (document, paragraph) = Document();
+        var (otherDocument, otherParagraph) = Document();
+        var before = paragraph.MarkFormatting!;
+        var otherBefore = otherParagraph.MarkFormatting;
+        var calls = 0;
+        var command = new SetParagraphMarkFormattingCommand(document, paragraph,
+            _ => { calls++; return paragraph; }, before with { });
+
+        var inspect = () => command.HasEffect(new Context(otherDocument));
+
+        inspect.Should().Throw<InvalidOperationException>();
+        calls.Should().Be(0);
+        paragraph.MarkFormatting.Should().BeSameAs(before);
+        otherParagraph.MarkFormatting.Should().BeSameAs(otherBefore);
+    }
+
+    [Fact]
+    public void HasEffect_StaleOwnerIsRefusedEvenWhenItsRawValueEqualsTheRequestedValue()
+    {
+        var (document, paragraph) = Document();
+        var before = paragraph.MarkFormatting!;
+        var command = Command(document, paragraph, before with { });
+        var replacement = (Paragraph)DocumentMerge.CloneBlock(paragraph);
+        document.Blocks[0] = replacement;
+        var replacementBefore = replacement.MarkFormatting;
+
+        var inspect = () => command.HasEffect(new Context(document));
+
+        inspect.Should().Throw<InvalidOperationException>();
+        paragraph.MarkFormatting.Should().BeSameAs(before);
+        replacement.MarkFormatting.Should().BeSameAs(replacementBefore);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -201,8 +301,10 @@ public sealed class SetParagraphMarkFormattingCommandTests
         noResolver.Should().Throw<ArgumentNullException>();
         noAfter.Should().Throw<ArgumentNullException>();
         var command = Command(document, paragraph, after);
+        var hasEffect = () => command.HasEffect(null!);
         var apply = () => command.Apply(null!);
         var revert = () => command.Revert(null!);
+        hasEffect.Should().Throw<ArgumentNullException>();
         apply.Should().Throw<ArgumentNullException>();
         revert.Should().Throw<ArgumentNullException>();
         var seed = () => ParagraphMarkFormatting.GetRawSeed(null!);
