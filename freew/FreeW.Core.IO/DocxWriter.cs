@@ -8658,8 +8658,8 @@ public static partial class DocxWriter
         if (BuildRunColorElement(f) is { } color)
             rPr.Add(color);
         // w:spacing (character spacing, expand/condense) — value in twentieths of a point (dxa), signed.
-        // Emitted only when non-zero so default runs round-trip byte-unchanged.
-        if (f.CharacterSpacingPt != 0)
+        // An omitted zero stays absent; an explicitly authored zero resets inherited spacing.
+        if (f.CharacterSpacingPt != 0 || f.CharacterSpacingExplicitZero)
             rPr.Add(new XElement(W + "spacing", new XAttribute(W + "val", PointsToDxa(f.CharacterSpacingPt))));
         if (f.CharacterScalePercent > 0)
             rPr.Add(new XElement(W + "w", new XAttribute(W + "val", f.CharacterScalePercent)));
@@ -8668,8 +8668,8 @@ public static partial class DocxWriter
         if (f.KerningMinSizePt is { } kern && kern >= 0)
             rPr.Add(new XElement(W + "kern", new XAttribute(W + "val", PointsToHalfPoints(kern))));
         // w:position (raised/lowered baseline) — value in half-points, signed (positive raised). Emitted
-        // only when non-zero.
-        if (f.PositionPt != 0)
+        // for nonzero values or an explicitly authored baseline reset.
+        if (f.PositionPt != 0 || f.PositionExplicitZero)
             rPr.Add(new XElement(W + "position", new XAttribute(W + "val", PointsToHalfPoints(f.PositionPt))));
         if (f.FontSizePt is { } size)
         {
@@ -10554,13 +10554,13 @@ public static partial class DocxWriter
             rPr.Add(new XElement(W + "webHidden"));
         if (BuildRunColorElement(f) is { } color)
             rPr.Add(color);
-        if (f.CharacterSpacingPt != 0)
+        if (f.CharacterSpacingPt != 0 || f.CharacterSpacingExplicitZero)
             rPr.Add(new XElement(W + "spacing", new XAttribute(W + "val", PointsToDxa(f.CharacterSpacingPt))));
         if (f.CharacterScalePercent > 0)
             rPr.Add(new XElement(W + "w", new XAttribute(W + "val", f.CharacterScalePercent)));
         if (f.KerningMinSizePt is { } kern && kern > 0)
             rPr.Add(new XElement(W + "kern", new XAttribute(W + "val", PointsToHalfPoints(kern))));
-        if (f.PositionPt != 0)
+        if (f.PositionPt != 0 || f.PositionExplicitZero)
             rPr.Add(new XElement(W + "position", new XAttribute(W + "val", PointsToHalfPoints(f.PositionPt))));
         if (f.FontSizePt is { } size)
         {

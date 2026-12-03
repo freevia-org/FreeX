@@ -510,8 +510,10 @@ public sealed class FontDialogSession
             commands.Add(new FontDialogApplyCommand.ApplyAdvanced(original with
             {
                 CharacterSpacingPt = formatting.CharacterSpacingPt,
+                CharacterSpacingExplicitZero = formatting.CharacterSpacingExplicitZero,
                 KerningMinSizePt = formatting.KerningMinSizePt,
                 PositionPt = formatting.PositionPt,
+                PositionExplicitZero = formatting.PositionExplicitZero,
                 Ligatures = formatting.Ligatures,
                 StylisticSet = formatting.StylisticSet,
                 NumberForm = formatting.NumberForm,
@@ -535,8 +537,10 @@ public sealed class FontDialogSession
 
     private static bool AdvancedFormattingChanged(RunFormatting original, RunFormatting planned) =>
         original.CharacterSpacingPt != planned.CharacterSpacingPt ||
+        original.CharacterSpacingExplicitZero != planned.CharacterSpacingExplicitZero ||
         original.KerningMinSizePt != planned.KerningMinSizePt ||
         original.PositionPt != planned.PositionPt ||
+        original.PositionExplicitZero != planned.PositionExplicitZero ||
         original.Ligatures != planned.Ligatures ||
         original.StylisticSet != planned.StylisticSet ||
         original.NumberForm != planned.NumberForm ||
@@ -982,8 +986,11 @@ public static class FontDialogPlanner
                     : VerticalAlign.Baseline,
             ColorHex = ChoiceAt(ColorChoices, input.ColorIndex).Hex,
             CharacterSpacingPt = characterSpacingPt,
+            CharacterSpacingExplicitZero = characterSpacingPt != current.CharacterSpacingPt
+                ? characterSpacingPt == 0 : current.CharacterSpacingExplicitZero,
             KerningMinSizePt = kerningMinSizePt,
             PositionPt = positionPt,
+            PositionExplicitZero = positionPt != current.PositionPt ? positionPt == 0 : current.PositionExplicitZero,
             Ligatures = ChoiceAt(LigatureChoices, input.LigatureIndex).Mode,
             StylisticSet = stylisticSet,
             NumberForm = ChoiceAt(NumberFormChoices, input.NumberFormIndex).Form,

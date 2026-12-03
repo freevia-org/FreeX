@@ -3127,6 +3127,10 @@ public static partial class DocxReader
         return (run, paragraph);
     }
 
+    private static bool IsExplicitZeroInteger(string? value) =>
+        value is not null && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer)
+        && integer == 0;
+
     private static RunFormatting OverlayRunFormatting(RunFormatting inherited, RunFormatting direct) => direct with
     {
         Bold = direct.Bold || inherited.Bold,
@@ -3150,6 +3154,15 @@ public static partial class DocxReader
             ? direct.ThemeColor
             : inherited.ThemeColor,
         HighlightColorHex = direct.HighlightColorHex ?? inherited.HighlightColorHex,
+        CharacterSpacingPt = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
+            ? direct.CharacterSpacingPt : inherited.CharacterSpacingPt,
+        CharacterSpacingExplicitZero = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
+            ? direct.CharacterSpacingPt == 0 && direct.CharacterSpacingExplicitZero
+            : inherited.CharacterSpacingPt == 0 && inherited.CharacterSpacingExplicitZero,
+        PositionPt = direct.PositionPt != 0 || direct.PositionExplicitZero ? direct.PositionPt : inherited.PositionPt,
+        PositionExplicitZero = direct.PositionPt != 0 || direct.PositionExplicitZero
+            ? direct.PositionPt == 0 && direct.PositionExplicitZero
+            : inherited.PositionPt == 0 && inherited.PositionExplicitZero,
         CharacterBorder = direct.CharacterBorder ?? inherited.CharacterBorder,
         CharacterShadingHex = direct.CharacterShadingHex ?? inherited.CharacterShadingHex,
         CharacterShadingPattern = direct.CharacterShadingHex is not null
@@ -9238,14 +9251,16 @@ public static partial class DocxReader
                 "subscript" => VerticalAlign.Subscript,
                 _ => VerticalAlign.Baseline
             },
-            // w:spacing is in dxa (twentieths of a point); 0 / absent means no advanced spacing.
+            // w:spacing is in dxa; authored zero resets inheritance, while omission retains it.
             CharacterSpacingPt = spacing is null ? 0 : DxaToPoints(spacing),
+            CharacterSpacingExplicitZero = IsExplicitZeroInteger(spacing),
             // w:w is a percentage (1..600) of the normal glyph width; absent means inherit (0).
             CharacterScalePercent = ReadCharacterScalePercent(rPr),
             // w:kern is in half-points; absent means no kerning threshold (null).
             KerningMinSizePt = kern is null ? null : HalfPointsToPoints(kern),
-            // w:position is in half-points, signed; 0 / absent means baseline.
+            // w:position is in signed half-points; an authored zero resets inherited position.
             PositionPt = position is null ? 0 : (ParseInt(position) / 2.0),
+            PositionExplicitZero = IsExplicitZeroInteger(position),
             Ligatures = LigatureModeFromToken(ligatures),
             NumberForm = NumberFormFromToken(numForm),
             NumberSpacing = NumberSpacingFromToken(numSpacing),
@@ -9663,16 +9678,22 @@ public static partial class DocxReader
                     ? defaultRun.VerticalAlign
                     : document.DefaultRun.VerticalAlign,
                 Rtl = defaultRun.Rtl || document.DefaultRun.Rtl,
-                CharacterSpacingPt = defaultRun.CharacterSpacingPt != 0
+                CharacterSpacingPt = defaultRun.CharacterSpacingPt != 0 || defaultRun.CharacterSpacingExplicitZero
                     ? defaultRun.CharacterSpacingPt
                     : document.DefaultRun.CharacterSpacingPt,
+                CharacterSpacingExplicitZero = defaultRun.CharacterSpacingPt != 0 || defaultRun.CharacterSpacingExplicitZero
+                    ? defaultRun.CharacterSpacingPt == 0 && defaultRun.CharacterSpacingExplicitZero
+                    : document.DefaultRun.CharacterSpacingPt == 0 && document.DefaultRun.CharacterSpacingExplicitZero,
                 CharacterScalePercent = defaultRun.CharacterScalePercent != 0
                     ? defaultRun.CharacterScalePercent
                     : document.DefaultRun.CharacterScalePercent,
                 KerningMinSizePt = defaultRun.KerningMinSizePt ?? document.DefaultRun.KerningMinSizePt,
-                PositionPt = defaultRun.PositionPt != 0
+                PositionPt = defaultRun.PositionPt != 0 || defaultRun.PositionExplicitZero
                     ? defaultRun.PositionPt
                     : document.DefaultRun.PositionPt,
+                PositionExplicitZero = defaultRun.PositionPt != 0 || defaultRun.PositionExplicitZero
+                    ? defaultRun.PositionPt == 0 && defaultRun.PositionExplicitZero
+                    : document.DefaultRun.PositionPt == 0 && document.DefaultRun.PositionExplicitZero,
                 Ligatures = defaultRun.Ligatures != LigatureMode.None
                     ? defaultRun.Ligatures
                     : document.DefaultRun.Ligatures,
