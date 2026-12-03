@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media;
@@ -256,6 +257,24 @@ public sealed class NoteReferenceMarkPaintingTests
         File.WriteAllBytes(Path.Combine(directory, stem + ".png"), png);
         File.WriteAllBytes(Path.Combine(directory, stem + ".pdf"), pdf);
         File.WriteAllText(Path.Combine(directory, stem + ".json"), JsonSerializer.Serialize(scalar,
-            new JsonSerializerOptions { WriteIndented = true }));
+            new JsonSerializerOptions { WriteIndented = true, Converters = { new EvidenceRectConverter() } }));
+    }
+
+    // Rect exposes computed Size/AspectRatio members, including NaN for zero-ink whitespace.
+    // Record only actual geometry; WriteNumber still rejects non-finite coordinates or extents.
+    private sealed class EvidenceRectConverter : JsonConverter<Rect>
+    {
+        public override Rect Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException("Evidence rectangles are write-only.");
+
+        public override void Write(Utf8JsonWriter writer, Rect value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber(nameof(Rect.X), value.X);
+            writer.WriteNumber(nameof(Rect.Y), value.Y);
+            writer.WriteNumber(nameof(Rect.Width), value.Width);
+            writer.WriteNumber(nameof(Rect.Height), value.Height);
+            writer.WriteEndObject();
+        }
     }
 }
