@@ -83,6 +83,8 @@ class CompositionIdentityTests(unittest.TestCase):
         receipt = {**pins.dependency_manifest_fields(), "passed": True, "nativeSha256": self.library_hash,
             "managedCases": 33, "selectionActionCases": 12, "exactPackaged33CaseIdentities": True,
             "normalFixtureLoaded": True, "selectionAbiExtensionPassed": True,
+            "historicalV4OracleScopeSeparated": True,
+            "v4OracleHarnessSourceSha256": verifier.V4_ORACLE_HARNESS_SHA256,
             "abiCheckerSourceSha256": pins.digest(tool / "verify_selection_abi.py"),
             "failed": 0, "skipped": 0, "abiControls": 3,
             "nativeFakeCasesPassed": True, "independentV4CapabilityOraclePassed": True,
@@ -96,6 +98,7 @@ class CompositionIdentityTests(unittest.TestCase):
         # A partial suite or a missing independent baseline cannot substitute for the reviewed lane.
         for field, value in [("managedCases", 21), ("selectionActionCases", 0), ("normalFixtureLoaded", False),
                 ("exactPackaged33CaseIdentities", False), ("selectionAbiExtensionPassed", False),
+                ("historicalV4OracleScopeSeparated", False), ("v4OracleHarnessSourceSha256", "0" * 64),
                 ("abiCheckerSourceSha256", "0" * 64), ("independentV4CapabilityOraclePassed", False),
                 ("nativeFakeCasesPassed", False), ("verifierSourceSha256", "0" * 64)]:
             with self.subTest(field=field), self.assertRaises(RuntimeError):
@@ -170,6 +173,14 @@ class DependencyPinTests(unittest.TestCase):
         manifest["dependencyCommit"] = "ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
         with self.assertRaisesRegex(RuntimeError, "provenance"):
             verifier.validate_composition(manifest, manifest, "a" * 64)
+
+
+class HistoricalOracleSourceTests(unittest.TestCase):
+    def test_changed_historical_source_is_refused_before_compilation(self):
+        data = b"historical helper stand-in"
+        with mock.patch.object(verifier, "V4_ORACLE_HARNESS_SHA256", hashlib.sha256(data).hexdigest()):
+            verifier.validate_v4_oracle_source(data)
+            with self.assertRaises(RuntimeError): verifier.validate_v4_oracle_source(data + b" changed")
 
 
 class ReviewPackageTests(unittest.TestCase):

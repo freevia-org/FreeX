@@ -25,6 +25,8 @@ import build_native as pins
 
 V4_SHA256 = "f494027f9a5825ca503854febd3046e7fbbf3aa2a8f7eb390d5aa545152f4b6e"
 VERSION = pins.DEPENDENCY_PACKAGE_VERSION
+V4_ORACLE_HARNESS_COMMIT = "ca888278c0660dc092a09c4ec5c3533e73ab9b6d"
+V4_ORACLE_HARNESS_SHA256 = "73d4a7af9b56458692fa45fbc513905b1e065253a773fca122fa202110d80d3c"
 
 
 def validate_composition(manifest, build, library_hash):
@@ -71,6 +73,11 @@ def validate_managed_trx(path, baseline):
         raise RuntimeError("Packaged33 baseline differs")
     if read(path) != read(baseline):
         raise RuntimeError("Managed case identities differ from actual packaged33 baseline")
+
+
+def validate_v4_oracle_source(data):
+    if hashlib.sha256(data).hexdigest() != V4_ORACLE_HARNESS_SHA256:
+        raise RuntimeError("Historical V4 oracle helper source differs")
 
 
 def validate_fixture(directory):
@@ -199,6 +206,18 @@ def main():
                 "-I", source / "native/Avalonia.Native/src/OSX"]
             run("fake-helper-build", "Build", common + [helpers / "GridBridgeNativeTests.mm", "-o", fake], owned)
             run("interop-helper-build", "Build", common + ["-dynamiclib", helpers / "GridBridgeManagedInterop.mm", "-o", interop], owned)
+            # V4 predates selection actions. Keep its original falsification helper exact;
+            # the new helper still exercises all selection cases against stock .3 and composition.
+            historical_source = owned / "GridBridgeNativeTests.V4Oracle.mm"
+            run("v4-oracle-source", None, git + ["show", V4_ORACLE_HARNESS_COMMIT +
+                ":native/Avalonia.Native/tests/GridBridgeNativeTests.mm"], owned)
+            historical_data = (output / "v4-oracle-source.log").read_bytes()
+            validate_v4_oracle_source(historical_data)
+            historical_source.write_bytes(historical_data)
+            historical_fake = owned / "GridBridgeNativeTests.V4Oracle"
+            run("v4-oracle-helper-build", "Build", common + [historical_source, "-o", historical_fake], owned)
+            for path in [fake, interop, historical_fake]:
+                shutil.copy2(path, output / path.name)
             feed = owned / "feed"
             feed.mkdir()
             package_paths = {}
@@ -308,7 +327,7 @@ internal static class FixtureObserver
                 raise RuntimeError("Output test fixture DLL/PDB differs from measured normal fixture")
             env["AVALONIA_GRID_CAPABILITY_REPORT"] = str(output / "v4-oracle.json")
             env.pop("AVALONIA_GRID_CAPABILITY_BASELINE", None)
-            run("v4-oracle", "Test", [fake, baseline], owned, expected=3)
+            run("v4-oracle", "Test", [historical_fake, baseline], owned, expected=3)
             env["AVALONIA_GRID_CAPABILITY_BASELINE"] = str(output / "v4-oracle.json")
             for name, path in [("canonical-v5", canonical), ("composition", native)]:
                 env["AVALONIA_GRID_CAPABILITY_REPORT"] = str(output / (name + "-capabilities.json"))
@@ -342,7 +361,10 @@ internal static class FixtureObserver
                 raise RuntimeError("Actual loaded managed/native images differ")
             if pins.digest(library) != signed_hash or pins.digest(baseline) != V4_SHA256:
                 raise RuntimeError("Native input bytes changed")
-            result.update(passed=True, selectionAbiExtensionPassed=True, managedCases=33, selectionActionCases=12, rawManagedTrxSha256=pins.digest(trxs[0]),
+            result.update(passed=True, historicalV4OracleScopeSeparated=True,
+                v4OracleHarnessSourceCommit=V4_ORACLE_HARNESS_COMMIT,
+                v4OracleHarnessSourceSha256=V4_ORACLE_HARNESS_SHA256,
+                selectionAbiExtensionPassed=True, managedCases=33, selectionActionCases=12, rawManagedTrxSha256=pins.digest(trxs[0]),
                 exactPackaged33CaseIdentities=True, sameSourceFixtureSha256=FIXTURE_DLL_SHA256,
                 sameSourceFixturePdbSha256=FIXTURE_PDB_SHA256, normalFixtureLoaded=True, failed=0, skipped=0, abiControls=3,
                 canonicalV5NativeSha256=pins.STOCK_SHA256, independentV4NativeSha256=V4_SHA256,
