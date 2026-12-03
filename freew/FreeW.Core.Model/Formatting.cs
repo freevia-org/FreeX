@@ -87,16 +87,16 @@ public enum LigatureMode
 /// <summary>
 /// OpenType number-form style for a run (rPr/w14:numForm). <see cref="Default"/> emits nothing (existing
 /// runs round-trip unchanged); <see cref="Lining"/> / <see cref="OldStyle"/> map to the <c>w14:val</c>
-/// tokens <c>lining</c> / <c>oldStyle</c> (<see cref="Default"/> would be <c>default</c>).
+/// tokens <c>lining</c> / <c>oldStyle</c>. <see cref="NumberForm.DefaultExplicit"/> authors <c>default</c> to override inheritance.
 /// </summary>
-public enum NumberForm { Default, Lining, OldStyle }
+public enum NumberForm { Default, Lining, OldStyle, DefaultExplicit }
 
 /// <summary>
 /// OpenType number-spacing style for a run (rPr/w14:numSpacing). <see cref="Default"/> emits nothing
 /// (existing runs round-trip unchanged); <see cref="Proportional"/> / <see cref="Tabular"/> map to the
-/// <c>w14:val</c> tokens <c>proportional</c> / <c>tabular</c> (<see cref="Default"/> would be <c>default</c>).
+/// <c>w14:val</c> tokens <c>proportional</c> / <c>tabular</c>. <see cref="NumberSpacing.DefaultExplicit"/> authors <c>default</c> to override inheritance.
 /// </summary>
-public enum NumberSpacing { Default, Proportional, Tabular }
+public enum NumberSpacing { Default, Proportional, Tabular, DefaultExplicit }
 
 /// <summary>
 /// Border line style (the <c>w:val</c> token shared by <c>w:pBdr</c>/<c>w:pgBorders</c>/<c>w:tblBorders</c>

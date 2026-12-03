@@ -303,10 +303,11 @@ public static class DocumentRunAccessibilityFormatter
         if (formatting.Ligatures != LigatureMode.None)
             parts.Add(DescribeLigatures(formatting.Ligatures));
         if (formatting.NumberForm != NumberForm.Default)
-            parts.Add(formatting.NumberForm == NumberForm.OldStyle ? "old-style numerals" : "lining numerals");
+            parts.Add(formatting.NumberForm == NumberForm.DefaultExplicit ? "default numerals"
+                : formatting.NumberForm == NumberForm.OldStyle ? "old-style numerals" : "lining numerals");
         if (formatting.NumberSpacing != NumberSpacing.Default)
-            parts.Add(formatting.NumberSpacing == NumberSpacing.Tabular
-                ? "tabular numeral spacing"
+            parts.Add(formatting.NumberSpacing == NumberSpacing.DefaultExplicit ? "default numeral spacing"
+                : formatting.NumberSpacing == NumberSpacing.Tabular ? "tabular numeral spacing"
                 : "proportional numeral spacing");
         if (formatting.StylisticSet is { } stylisticSet)
             parts.Add($"stylistic set {stylisticSet.ToString(CultureInfo.InvariantCulture)}");

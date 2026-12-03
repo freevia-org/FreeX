@@ -152,6 +152,7 @@ public class TypographyRoundTripTests
     }
 
     [Theory]
+    [InlineData(NumberForm.DefaultExplicit, "default")]
     [InlineData(NumberForm.Lining, "lining")]
     [InlineData(NumberForm.OldStyle, "oldStyle")]
     public void NumberForm_RoundTrips(NumberForm form, string expectedToken)
@@ -163,6 +164,7 @@ public class TypographyRoundTripTests
     }
 
     [Theory]
+    [InlineData(NumberSpacing.DefaultExplicit, "default")]
     [InlineData(NumberSpacing.Proportional, "proportional")]
     [InlineData(NumberSpacing.Tabular, "tabular")]
     public void NumberSpacing_RoundTrips(NumberSpacing spacing, string expectedToken)

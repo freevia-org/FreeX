@@ -967,6 +967,10 @@ public static class FontDialogPlanner
             stylisticSet = parsedSet;
         }
 
+        // The visible default choice is both the legacy inherited state and an authored reset.
+        // Preserve the original value at an untouched index, including explicit-default spelling.
+        var numberFormIndex = Math.Clamp(input.NumberFormIndex, 0, NumberFormChoices.Count - 1);
+        var numberSpacingIndex = Math.Clamp(input.NumberSpacingIndex, 0, NumberSpacingChoices.Count - 1);
         result = current with
         {
             FontFamily = fontFamily.Length > 0 ? fontFamily : null,
@@ -993,8 +997,12 @@ public static class FontDialogPlanner
             PositionExplicitZero = positionPt != current.PositionPt ? positionPt == 0 : current.PositionExplicitZero,
             Ligatures = ChoiceAt(LigatureChoices, input.LigatureIndex).Mode,
             StylisticSet = stylisticSet,
-            NumberForm = ChoiceAt(NumberFormChoices, input.NumberFormIndex).Form,
-            NumberSpacing = ChoiceAt(NumberSpacingChoices, input.NumberSpacingIndex).Spacing,
+            NumberForm = numberFormIndex == NumberFormIndexFor(current.NumberForm) ? current.NumberForm
+                : ChoiceAt(NumberFormChoices, numberFormIndex).Form is NumberForm.Default
+                    ? NumberForm.DefaultExplicit : ChoiceAt(NumberFormChoices, numberFormIndex).Form,
+            NumberSpacing = numberSpacingIndex == NumberSpacingIndexFor(current.NumberSpacing) ? current.NumberSpacing
+                : ChoiceAt(NumberSpacingChoices, numberSpacingIndex).Spacing is NumberSpacing.Default
+                    ? NumberSpacing.DefaultExplicit : ChoiceAt(NumberSpacingChoices, numberSpacingIndex).Spacing,
         };
 
         return true;
@@ -1046,6 +1054,7 @@ public static class FontDialogPlanner
 
     private static int NumberFormIndexFor(NumberForm form)
     {
+        if (form == NumberForm.DefaultExplicit) return 0;
         for (var i = 0; i < NumberFormChoices.Count; i++)
         {
             if (NumberFormChoices[i].Form == form)
@@ -1057,6 +1066,7 @@ public static class FontDialogPlanner
 
     private static int NumberSpacingIndexFor(NumberSpacing spacing)
     {
+        if (spacing == NumberSpacing.DefaultExplicit) return 0;
         for (var i = 0; i < NumberSpacingChoices.Count; i++)
         {
             if (NumberSpacingChoices[i].Spacing == spacing)

@@ -477,11 +477,12 @@ internal static class Ooxml
         _ => LigatureMode.None
     };
 
-    /// <summary>Maps a <see cref="NumberForm"/> to its w14:numForm/@w14:val token, or null for the default.</summary>
+    /// <summary>Maps a <see cref="NumberForm"/> to its w14:numForm/@w14:val token, or null for the inherited default.</summary>
     public static string? NumberFormToken(NumberForm form) => form switch
     {
         NumberForm.Lining => "lining",
         NumberForm.OldStyle => "oldStyle",
+        NumberForm.DefaultExplicit => "default",
         _ => null
     };
 
@@ -490,14 +491,16 @@ internal static class Ooxml
     {
         "lining" => NumberForm.Lining,
         "oldStyle" => NumberForm.OldStyle,
+        "default" => NumberForm.DefaultExplicit,
         _ => NumberForm.Default
     };
 
-    /// <summary>Maps a <see cref="NumberSpacing"/> to its w14:numSpacing/@w14:val token, or null for the default.</summary>
+    /// <summary>Maps a <see cref="NumberSpacing"/> to its w14:numSpacing/@w14:val token, or null for the inherited default.</summary>
     public static string? NumberSpacingToken(NumberSpacing spacing) => spacing switch
     {
         NumberSpacing.Proportional => "proportional",
         NumberSpacing.Tabular => "tabular",
+        NumberSpacing.DefaultExplicit => "default",
         _ => null
     };
 
@@ -506,6 +509,7 @@ internal static class Ooxml
     {
         "proportional" => NumberSpacing.Proportional,
         "tabular" => NumberSpacing.Tabular,
+        "default" => NumberSpacing.DefaultExplicit,
         _ => NumberSpacing.Default
     };
 
