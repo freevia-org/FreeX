@@ -417,6 +417,36 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         document.Footnotes[1].PlainText.Should().Be("replacement owner");
     });
 
+    [Fact]
+    public Task ReplacingCanonicalNoteWhileFontIsOpenWithoutReloadRefusesDraftMutation() => InWindow(window =>
+    {
+        var document = DocumentWithTarget();
+        var original = new Footnote(1) { Content = { TargetParagraph() } };
+        document.Footnotes[1] = original;
+        ((Paragraph)document.Blocks[0]).Runs.Add(Run.FootnoteReference(1));
+        Load(window, document); var bodyBefore = Snapshot(window.Editor);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        pane.ShowAndSelect(true, 1); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+        draft.FindNext("target").Should().BeTrue(); Focus(window, draft);
+        var wrapper = draft.Document; var draftBefore = Snapshot(draft);
+        Press(window, Primary); var dialog = OwnedFontDialog(window); SizeBox(dialog).Text = "30";
+        var replacement = new Footnote(1, "replacement owner");
+        document.Footnotes[1] = replacement; // Deliberately no pane refresh or wrapper reload.
+        draft.Document.Should().BeSameAs(wrapper);
+
+        dialog.GetLogicalDescendants().OfType<Button>().Distinct<Button>(ReferenceEqualityComparer.Instance)
+            .Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        draft.Document.Should().BeSameAs(wrapper);
+        Snapshot(draft).Should().BeEquivalentTo(draftBefore);
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        document.Footnotes[1].Should().BeSameAs(replacement);
+        replacement.PlainText.Should().Be("replacement owner");
+        original.Content[0].Runs.Single(run => run.Text == "target").Formatting.FontSizePt.Should().Be(22);
+    });
+
     private static RawInputModifiers Primary => OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     private static Task InWindow(Action<MainWindow> action) => Session.Dispatch(() =>
