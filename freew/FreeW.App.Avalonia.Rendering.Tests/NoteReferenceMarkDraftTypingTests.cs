@@ -68,6 +68,7 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 draftMarker.Text.Should().BeEmpty(); draftMarker.Formatting.Should().Be(markerFormatting);
                 draftMarker.StyleId.Should().Be("marker-character"); paragraph.MarkFormatting.Should().Be(rawMark);
                 paragraph.PlainText.Should().BeEmpty(); draft.CanUndo.Should().BeFalse();
+                draft.ShowRuler = false;
                 var initialGlyphs = NoteReferenceMarkPaintingTests.Glyphs(draft.Render);
                 Observe("initial-display", new { endnote, glyphs = initialGlyphs, sourceRuns = Runs(note) });
                 AssertOriginal();
