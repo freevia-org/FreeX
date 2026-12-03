@@ -140,6 +140,240 @@ public sealed class BodyTableSharedBorderWinnerTests
         AssertUnchanged(fixture);
     }, CancellationToken.None);
 
+    [Fact]
+    public Task AuthoredPositiveSupersedesGenericOnlyNeighborAndOwnOuterGrid() => Session.Dispatch(() =>
+    {
+        Fixture Make(bool generic)
+        {
+            var value = Create(BorderLineStyle.Dashed, "#008800");
+            var thin = new CellBorderEdge(BorderLineStyle.Single, "#000000", 0.125); // valid sz1
+            value.Cells[0].Borders = value.Cells[0].Borders! with { Left = thin, Right = thin };
+            value.Cells[1].Borders = value.Cells[1].Borders! with { Left = null }; // omitted, not NoLeft
+            value.Table.Formatting = value.Table.Formatting with { Borders = generic };
+            return value;
+        }
+        var fixture = Make(true); var reference = Make(false);
+        using var view = Paint.Layout(fixture.Document);
+        using var referenceView = Paint.Layout(reference.Document);
+        var frame = FrameFor(view); var referenceFrame = FrameFor(referenceView);
+        frame.Should().Be(referenceFrame, "default-grid availability must not move this fixture's authored physical edges");
+        var png = LivePixels(view); var referencePng = LivePixels(referenceView);
+        using var image = SKBitmap.Decode(png); using var referenceImage = SKBitmap.Decode(referencePng);
+        using var output = new MemoryStream(); using var referenceOutput = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+        FreeWAvaloniaPdfExport.Save(referenceView, referenceOutput).Backend.Should().Be(PdfExportBackend.Skia);
+        Observe("positive-generic", fixture, frame, png, output.ToArray(), null);
+        Observe("positive-isolated", reference, referenceFrame, referencePng, referenceOutput.ToArray(), null);
+        using var pdf = PdfDocument.Open(output.ToArray()); using var referencePdf = PdfDocument.Open(referenceOutput.ToArray());
+        var bands = SavedBands(pdf); var expectedBands = SavedBands(referencePdf);
+        Observe("positive-generic", fixture, frame, png, output.ToArray(), bands);
+        Observe("positive-isolated", reference, referenceFrame, referencePng, referenceOutput.ToArray(), expectedBands);
+        foreach (var edgeX in new[] { frame.LeftDip, frame.SharedDip })
+        {
+            var x = (int)Math.Floor(edgeX * PixelsPerDip);
+            var top = (int)Math.Ceiling((frame.TopDip + 20 * DipPerPoint) * PixelsPerDip);
+            var bottom = (int)Math.Floor((frame.TopDip + 40 * DipPerPoint) * PixelsPerDip);
+            for (var y = top; y < bottom; y++)
+                for (var column = x - 4; column <= x + 4; column++)
+                    image.GetPixel(column, y).Should().Be(referenceImage.GetPixel(column, y),
+                        "a generic fallback must not add gray shoulders beside an authored positive edge, including its anti-alias coverage");
+            var center = PdfPoint(fixture.Document, frame, edgeX, frame.TopDip + 30 * DipPerPoint);
+            var roi = new Rect(center.X - 1, center.Y - 10, 2, 20);
+            var allBands = bands.Concat(expectedBands).Where(band => band.Bounds.Intersects(roi)).ToArray();
+            var xs = Cuts(roi.Left, roi.Right, allBands.SelectMany(band => new[] { band.Bounds.Left, band.Bounds.Right }));
+            var ys = Cuts(roi.Top, roi.Bottom, allBands.SelectMany(band => new[] { band.Bounds.Top, band.Bounds.Bottom }));
+            for (var row = 1; row < ys.Length; row++)
+                for (var col = 1; col < xs.Length; col++)
+                {
+                    var point = new Point((xs[col - 1] + xs[col]) / 2, (ys[row - 1] + ys[row]) / 2);
+                    VisibleAt(bands, point).Should().Be(VisibleAt(expectedBands, point),
+                        "visible PDF ink must equal the isolated authored edge, not its wider generic underpaint");
+                }
+        }
+        fixture.Cells[0].Borders!.Right!.WidthPt.Should().Be(0.125);
+        fixture.Cells[1].Borders!.Left.Should().BeNull();
+        fixture.Cells[1].Borders!.NoLeft.Should().BeFalse("an omitted generic-only side is not an authored suppression");
+        fixture.Table.Formatting.Borders.Should().BeTrue();
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ResolvedWinnerIsNotRedrawnByDefaultGridOrLaterCellFill() => Session.Dispatch(() =>
+    {
+        var fixture = Create(BorderLineStyle.Dashed, "#008800");
+        fixture.Table.Formatting = fixture.Table.Formatting with { Borders = true };
+        foreach (var cell in fixture.Cells) cell.ShadingColorHex = "#FFF0E0";
+        using var view = Paint.Layout(fixture.Document);
+        var frame = FrameFor(view);
+        var png = LivePixels(view);
+        using var image = SKBitmap.Decode(png);
+        using var output = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+        Observe("grid-fill", fixture, frame, png, output.ToArray(), null);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        var bands = SavedBands(pdf);
+        Observe("grid-fill", fixture, frame, png, output.ToArray(), bands);
+        foreach (var crossPt in new[] { -0.125, 0.125 })
+        {
+            var sample = PixelCenter(new(frame.SharedDip + crossPt * DipPerPoint, frame.TopDip + 30 * DipPerPoint));
+            Near(Pixel(image, sample), Colors.Black).Should().BeTrue("the resolved 0.5pt rule must survive on BOTH sides of its centerline after fills");
+            VisibleAt(bands, PdfPoint(fixture.Document, frame, sample.X, sample.Y)).Should().Be(Colors.Black);
+        }
+        foreach (var crossPt in new[] { -0.5, 0.5 })
+        {
+            var sample = PixelCenter(new(frame.SharedDip + crossPt * DipPerPoint, frame.TopDip + 30 * DipPerPoint));
+            var fill = Color.Parse("#FFF0E0");
+            Near(Pixel(image, sample), fill).Should().BeTrue("generic grid or losing patterned ink must not protrude outside the winning band");
+            VisibleAt(bands, PdfPoint(fixture.Document, frame, sample.X, sample.Y)).Should().Be(fill);
+        }
+        fixture.Cells.Should().OnlyContain(cell => cell.ShadingColorHex == "#FFF0E0");
+        AssertUnchanged(fixture);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ExplicitCompatibilityKeepsTheFollowingCellPattern() => Session.Dispatch(() =>
+    {
+        var fixture = Create(BorderLineStyle.Dashed, "#008800");
+        fixture.Document.CompatibilityFlags.Add("useSingleBorderforContiguousCells");
+        using var view = Paint.Layout(fixture.Document);
+        var frame = FrameFor(view);
+        var png = LivePixels(view);
+        using var image = SKBitmap.Decode(png);
+        using var output = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+        Observe("compat-following", fixture, frame, png, output.ToArray(), null);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        var bands = SavedBands(pdf);
+        Observe("compat-following", fixture, frame, png, output.ToArray(), bands);
+        AssertPatternMatchesOuter(image, bands, fixture.Document, frame, frame.SharedDip, 20, 40, Color.Parse("#008800"));
+        fixture.Document.CompatibilityFlags.Should().ContainSingle().Which.Should().Be("useSingleBorderforContiguousCells");
+        AssertUnchanged(fixture);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task PositiveCellSpacingRetainsSeparateVisibleEdges() => Session.Dispatch(() =>
+    {
+        var fixture = Create(BorderLineStyle.Dashed, "#008800");
+        fixture.Table.CellSpacingPt = 4;
+        using var view = Paint.Layout(fixture.Document);
+        var frame = FrameFor(view, expectedWidthPt: null);
+        var black = VerticalEdges(view, Colors.Black).Should().ContainSingle().Which;
+        var green = VerticalEdges(view, Color.Parse("#008800")).MaxBy(rect => rect.X);
+        (green.X - black.X).Should().BeGreaterThan(DipPerPoint, "the fixture needs distinct physical edges and a real visible gap");
+        var png = LivePixels(view);
+        using var image = SKBitmap.Decode(png);
+        using var output = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+        Observe("positive-spacing", fixture, frame, png, output.ToArray(), null);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        var bands = SavedBands(pdf);
+        Observe("positive-spacing", fixture, frame, png, output.ToArray(), bands);
+        var blackFrame = frame with { LeftDip = black.X, RightDip = black.X };
+        AssertLiveWinner(image, blackFrame, Colors.Black, 0.5);
+        AssertSavedWinner(bands, fixture.Document, blackFrame, Colors.Black, 0.5);
+        AssertPatternMatchesOuter(image, bands, fixture.Document, frame, green.X, 20, 40, Color.Parse("#008800"));
+        var gap = PixelCenter(new((black.X + green.X) / 2, frame.TopDip + 30 * DipPerPoint));
+        Near(Pixel(image, gap), Colors.White).Should().BeTrue();
+        VisibleAt(bands, PdfPoint(fixture.Document, frame, gap.X, gap.Y)).Should().Be(Colors.White);
+        fixture.Table.CellSpacingPt.Should().Be(4);
+        fixture.Cells.Select(cell => cell.Borders).Should().Equal(fixture.Borders);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task MergedEdgeSplitsWinnersWithoutRestartingItsOriginalPattern() => Session.Dispatch(() =>
+    {
+        var fixture = Create(BorderLineStyle.Dotted, "#008800");
+        var table = fixture.Table;
+        var lower = Table.Create(1, 2).Rows[0]; table.Rows.Add(lower);
+        foreach (var row in table.Rows) { row.HeightPt = 47; row.HeightRule = TableRowHeightRule.Exact; }
+        fixture.Cells[0].VerticalMerge = VerticalMergeState.Restart;
+        lower.Cells[0].VerticalMerge = VerticalMergeState.Continue;
+        var mergedBorders = fixture.Cells[0].Borders! with
+            { Right = new CellBorderEdge(BorderLineStyle.Dotted, "#008800", 1.5) };
+        var upperBorders = fixture.Cells[1].Borders! with
+            { Left = new CellBorderEdge(BorderLineStyle.Single, "#000000", 0.5) };
+        fixture.Cells[0].Borders = mergedBorders;
+        fixture.Cells[1].Borders = upperBorders;
+        var lowerRight = lower.Cells[1];
+        lowerRight.Paragraphs.Single().Runs.Clear();
+        lowerRight.Paragraphs.Single().Runs.Add(new Run("lower", fixture.Formatting[0]));
+        var weak = new CellBorders { Left = new CellBorderEdge(BorderLineStyle.Dashed, "#800080", 1.5),
+            NoTop = true, NoBottom = true, NoRight = true };
+        lowerRight.Borders = weak;
+        using var view = Paint.Layout(fixture.Document);
+        var frame = FrameFor(view);
+        var original = VerticalEdges(view, Color.Parse("#008800"));
+        original.Should().Contain(rect => rect.Height > 90 * DipPerPoint, "a real merged edge must span both physical rows");
+        var png = LivePixels(view);
+        using var image = SKBitmap.Decode(png);
+        using var output = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+        Observe("merged-split", fixture, frame, png, output.ToArray(), null);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        pdf.NumberOfPages.Should().Be(1);
+        var bands = SavedBands(pdf);
+        Observe("merged-split", fixture, frame, png, output.ToArray(), bands);
+        // Upper single sz4 wins. Lower dashed sz12 ties the long dotted sz12 at
+        // fixed weight1; dotted has precedence. All widths are valid eighth-point values.
+        // The long green edge's origin is still row1, not the row2 split at47pt.
+        AssertLiveWinner(image, frame, Colors.Black, 0.5);
+        AssertSavedWinner(bands, fixture.Document, frame, Colors.Black, 0.5);
+        AssertPatternMatchesOuter(image, bands, fixture.Document, frame, frame.SharedDip, 55, 88, Color.Parse("#008800"));
+        table.Rows.Should().HaveCount(2);
+        table.ColumnWidthsPt.Should().Equal(90d, 90d);
+        table.CellSpacingPt.Should().Be(0);
+        fixture.Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Restart);
+        lower.Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Continue);
+        fixture.Cells[0].Borders.Should().BeSameAs(mergedBorders);
+        fixture.Cells[1].Borders.Should().BeSameAs(upperBorders);
+        lowerRight.Borders.Should().BeSameAs(weak);
+        weak.Left!.Style.Should().Be(BorderLineStyle.Dashed);
+        weak.Left.WidthPt.Should().Be(1.5);
+        lowerRight.Paragraphs.Single().PlainText.Should().Be("lower");
+    }, CancellationToken.None);
+
+    private static Point PixelCenter(Point requested) => new(
+        (Math.Floor(requested.X * PixelsPerDip) + 0.5) / PixelsPerDip,
+        (Math.Floor(requested.Y * PixelsPerDip) + 0.5) / PixelsPerDip);
+
+    private static void AssertPatternMatchesOuter(SKBitmap image, Band[] bands, TextDocument document,
+        Frame frame, double edgeXDip, double fromPt, double toPt, Color ink)
+    {
+        var inkSamples = 0; var gapSamples = 0;
+        for (var alongPt = fromPt; alongPt < toPt; alongPt += 0.25)
+        {
+            var reference = PixelCenter(new(frame.LeftDip, frame.TopDip + alongPt * DipPerPoint));
+            var sample = PixelCenter(new(edgeXDip, frame.TopDip + alongPt * DipPerPoint));
+            var outer = Pixel(image, reference);
+            if (!Near(outer, ink) && !Near(outer, Colors.White)) continue;
+            var expected = Near(outer, ink) ? ink : Colors.White;
+            Near(Pixel(image, sample), expected).Should().BeTrue("the retained segment must keep the original outer edge's along-distance/phase");
+            VisibleAt(bands, PdfPoint(document, frame, sample.X, sample.Y)).Should().Be(expected,
+                "public Save must retain actual ink AND gaps at the original along-distance");
+            if (expected == ink) inkSamples++; else gapSamples++;
+        }
+        inkSamples.Should().BeGreaterThan(10);
+        gapSamples.Should().BeGreaterThan(3);
+    }
+
+    private static Rect[] VerticalEdges(DocumentView view, Color ink)
+    {
+        var drawing = new DrawingGroup();
+        using (var context = drawing.Open()) view.Render(context);
+        var edges = new List<Rect>(); Visit(drawing, Matrix.Identity); return edges.ToArray();
+        void Visit(DrawingGroup group, Matrix parent)
+        {
+            var transform = (group.Transform?.Value ?? Matrix.Identity) * parent;
+            foreach (var child in group.Children)
+                if (child is DrawingGroup nested) Visit(nested, transform);
+                else if (child is GeometryDrawing { Geometry: { } geometry, Brush: null,
+                    Pen: { Brush: ISolidColorBrush brush } } && brush.Color == ink)
+                {
+                    var rect = geometry.Bounds.TransformToAABB(transform);
+                    if (rect.Width == 0 && rect.Height > 0) edges.Add(rect);
+                }
+        }
+    }
+
     private sealed record Fixture(TextDocument Document, Table Table, TableCell[] Cells,
         CellBorders[] Borders, Paragraph[] Paragraphs, Run[] Runs, RunFormatting[] Formatting);
     private sealed record Frame(double LeftDip, double RightDip, double TopDip, Rect Paper)
@@ -184,7 +418,7 @@ public sealed class BodyTableSharedBorderWinnerTests
             paragraphs.Select(paragraph => paragraph.Runs.Single().Formatting).ToArray());
     }
 
-    private static Frame FrameFor(DocumentView view)
+    private static Frame FrameFor(DocumentView view, double? expectedWidthPt = 180)
     {
         var drawing = new DrawingGroup();
         using (var context = drawing.Open()) view.Render(context);
@@ -194,7 +428,7 @@ public sealed class BodyTableSharedBorderWinnerTests
         var left = markers.Min(rect => rect.Left); var right = markers.Max(rect => rect.Right);
         var top = markers[0].Y;
         markers.Should().OnlyContain(rect => rect.Height == 0 && Math.Abs(rect.Y - top) < 0.001);
-        ((right - left) / DipPerPoint).Should().BeApproximately(180, 0.001);
+        if (expectedWidthPt is { } expected) ((right - left) / DipPerPoint).Should().BeApproximately(expected, 0.001);
         var paper = Paint.Capture(context => view.Render(context)).Paper
             ?? throw new InvalidOperationException("Actual paper origin was not recorded.");
         return new(left, right, top, paper);
@@ -312,7 +546,8 @@ public sealed class BodyTableSharedBorderWinnerTests
                 var width = (double)path.LineWidth;
                 width.Should().BeGreaterThan(0); double.IsFinite(width).Should().BeTrue();
                 var dash = path.LineDashPattern?.Array.Select(value => (double)value).ToArray() ?? [];
-                (path.LineDashPattern?.Phase ?? 0).Should().Be(0);
+                var phase = (double)(path.LineDashPattern?.Phase ?? 0);
+                double.IsFinite(phase).Should().BeTrue();
                 foreach (var line in lines)
                 {
                     var vertical = Math.Abs(line.From.X - line.To.X) < 0.000001;
@@ -324,10 +559,13 @@ public sealed class BodyTableSharedBorderWinnerTests
                     var length = Math.Abs(end - start);
                     if (dash.Length > 0) { dash.Should().HaveCount(2); dash.Should().OnlyContain(value => double.IsFinite(value) && value > 0); }
                     var step = dash.Length == 0 ? length + 1 : dash[0] + dash[1];
-                    for (var offset = 0d; offset < length; offset += step)
+                    var normalizedPhase = dash.Length == 0 ? 0 : (phase % step + step) % step;
+                    for (var offset = -normalizedPhase; offset < length; offset += step)
                     {
-                        var inkLength = dash.Length == 0 ? length : Math.Min(dash[0], length - offset);
-                        var a = start + direction * offset; var b = a + direction * inkLength;
+                        var inkEnd = Math.Min(length, offset + (dash.Length == 0 ? length : dash[0]));
+                        var inkStart = Math.Max(0, offset);
+                        if (inkEnd <= inkStart) continue;
+                        var a = start + direction * inkStart; var b = start + direction * inkEnd;
                         var bounds = vertical ? new Rect(line.From.X - width / 2, Math.Min(a, b), width, Math.Abs(a - b))
                             : new Rect(Math.Min(a, b), line.From.Y - width / 2, Math.Abs(a - b), width);
                         bands.Count.Should().BeLessThan(10000, "the bounded fixture must not create an unbounded dash expansion");
@@ -383,7 +621,13 @@ public sealed class BodyTableSharedBorderWinnerTests
         File.WriteAllText(Path.Combine(directory, name + ".json"), JsonSerializer.Serialize(new
         {
             frame, explicitCellSpacingPt = fixture.Table.CellSpacingPt,
-            authoredBorders = fixture.Borders, savedOrderedInkBands = bands,
+            authoredBorders = fixture.Cells.Select(cell => cell.Borders).ToArray(),
+            authoredTableRows = fixture.Table.Rows.Select(row => new
+            {
+                row.HeightPt, row.HeightRule,
+                cells = row.Cells.Select(cell => new { cell.VerticalMerge, cell.Borders, cell.PlainText }).ToArray(),
+            }).ToArray(),
+            savedOrderedInkBands = bands,
             qualification = "Native samples are actual composited pixels; PDF verdict is ordered opaque rectangular ink, not stroke/path cardinality. No new Word export or universal conflict policy claimed.",
         }, new JsonSerializerOptions { WriteIndented = true }));
     }

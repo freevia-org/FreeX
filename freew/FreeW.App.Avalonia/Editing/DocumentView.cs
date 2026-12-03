@@ -3897,8 +3897,21 @@ public sealed partial class DocumentView : Control
             BorderLineStyle style,
             Rect sourceRect,
             Rect clippedRect,
-            double pageTopDip)
+            double pageTopDip,
+            TableSharedBorderInterval? interval = null)
         {
+            if (interval is not null)
+            {
+                var horizontal = edge is TableCellBorderVisualEdge.Top or TableCellBorderVisualEdge.Bottom;
+                var start = Math.Max(horizontal ? clippedRect.Left : clippedRect.Top,
+                    (horizontal ? sourceRect.Left : sourceRect.Top) + interval.StartDip);
+                var end = Math.Min(horizontal ? clippedRect.Right : clippedRect.Bottom,
+                    (horizontal ? sourceRect.Left : sourceRect.Top) + interval.EndDip);
+                if (end <= start) return;
+                clippedRect = horizontal
+                    ? new Rect(start, clippedRect.Top, end - start, clippedRect.Height)
+                    : new Rect(clippedRect.Left, start, clippedRect.Width, end - start);
+            }
             var edgeIsOnPage = edge switch
             {
                 TableCellBorderVisualEdge.Top => sourceRect.Top >= pageTopDip - 0.01
@@ -3970,10 +3983,12 @@ public sealed partial class DocumentView : Control
             {
                 // Match the corresponding body-cell pen and the Word border control ratios.
                 // Wave retains its existing fallback; single/double geometry is unchanged.
+                var alongOffsetPt = (edge is TableCellBorderVisualEdge.Top or TableCellBorderVisualEdge.Bottom
+                    ? clippedRect.Left - sourceRect.Left : clippedRect.Top - sourceRect.Top) / PxPerPoint;
                 var dash = style switch
                 {
-                    BorderLineStyle.Dashed => new Free.Shared.Pdf.PdfDashPattern([3 * widthPt, widthPt], Phase: 0),
-                    BorderLineStyle.Dotted => new Free.Shared.Pdf.PdfDashPattern([widthPt, widthPt], Phase: 0),
+                    BorderLineStyle.Dashed => new Free.Shared.Pdf.PdfDashPattern([3 * widthPt, widthPt], Phase: alongOffsetPt),
+                    BorderLineStyle.Dotted => new Free.Shared.Pdf.PdfDashPattern([widthPt, widthPt], Phase: alongOffsetPt),
                     _ => null,
                 };
                 AddLine(0, dash);
@@ -3985,7 +4000,9 @@ public sealed partial class DocumentView : Control
             Rect sourceRect,
             IBrush? fill,
             bool hasTableBorder,
-            TableCellBorderVisualPlan? cellBorderPlan)
+            TableCellBorderVisualPlan? cellBorderPlan,
+            TableSharedBorderOwnership? ownership,
+            int paintLayer)
         {
             var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
             var pageBottomDip = pageTopDip + _pageHeightPx;
@@ -4007,17 +4024,19 @@ public sealed partial class DocumentView : Control
             var widthPt = clippedRect.Width / PxPerPoint;
             var heightPt = clippedRect.Height / PxPerPoint;
 
-            if (fill is ISolidColorBrush solid && solid.Color.A > 0)
+            if (paintLayer == 0 && fill is ISolidColorBrush solid && solid.Color.A > 0)
             {
                 ops.Add(new Free.Shared.Pdf.PdfFillRect(
                     xPt, yPt, widthPt, heightPt, SolidBrushColor(solid)));
             }
 
+            if (paintLayer == 0) return;
             var tableBorderColor = new Free.Shared.Pdf.PdfColor(0x9A, 0x9A, 0x9A);
             var tableBorderWidthPt = 0.75 / PxPerPoint;
-            if (hasTableBorder)
+            if (paintLayer == 1 && hasTableBorder)
             {
-                var fullyInsidePage = sourceRect.Left >= _pageLeft - 0.01
+                var fullyInsidePage = (ownership is null || HasWholeDefaultBodyBorder(ownership, sourceRect))
+                    && sourceRect.Left >= _pageLeft - 0.01
                     && sourceRect.Right <= _pageLeft + _pageWidth + 0.01
                     && sourceRect.Top >= pageTopDip - 0.01
                     && sourceRect.Bottom <= pageBottomDip + 0.01;
@@ -4035,41 +4054,30 @@ public sealed partial class DocumentView : Control
                 }
                 else
                 {
-                    foreach (var edge in new[]
+                    var intervals = ownership?.DefaultEdges ?? new[]
                     {
-                        TableCellBorderVisualEdge.Top,
-                        TableCellBorderVisualEdge.Bottom,
-                        TableCellBorderVisualEdge.Left,
-                        TableCellBorderVisualEdge.Right,
-                    })
-                    {
-                        AddTableEdge(
-                            ops,
-                            edge,
-                            "#9A9A9A",
-                            0.75,
-                            BorderLineStyle.Single,
-                            sourceRect,
-                            clippedRect,
-                            pageTopDip);
-                    }
+                        new TableSharedBorderInterval(TableCellBorderVisualEdge.Top, 0, sourceRect.Width),
+                        new TableSharedBorderInterval(TableCellBorderVisualEdge.Bottom, 0, sourceRect.Width),
+                        new TableSharedBorderInterval(TableCellBorderVisualEdge.Left, 0, sourceRect.Height),
+                        new TableSharedBorderInterval(TableCellBorderVisualEdge.Right, 0, sourceRect.Height),
+                    };
+                    foreach (var interval in intervals)
+                        AddTableEdge(ops, interval.Edge, "#9A9A9A", 0.75, BorderLineStyle.Single,
+                            sourceRect, clippedRect, pageTopDip, interval);
                 }
             }
 
-            if (cellBorderPlan is null)
+            if (paintLayer != 2 || cellBorderPlan is null)
                 return;
 
             foreach (var edge in cellBorderPlan.Edges.Where(edge => edge.IsVisible))
             {
-                AddTableEdge(
-                    ops,
-                    edge.Edge,
-                    edge.ColorHex,
-                    edge.WidthDip,
-                    edge.Style,
-                    sourceRect,
-                    clippedRect,
-                    pageTopDip);
+                var intervals = ownership?.PositiveEdges.Where(interval => interval.Edge == edge.Edge)
+                    ?? new[] { new TableSharedBorderInterval(edge.Edge, 0,
+                        edge.Edge is TableCellBorderVisualEdge.Top or TableCellBorderVisualEdge.Bottom ? sourceRect.Width : sourceRect.Height) };
+                foreach (var interval in intervals)
+                    AddTableEdge(ops, edge.Edge, edge.ColorHex, edge.WidthDip, edge.Style,
+                        sourceRect, clippedRect, pageTopDip, interval);
             }
         }
 
@@ -4078,16 +4086,20 @@ public sealed partial class DocumentView : Control
         for (var pageIndex = 0; pageIndex < tablePageCount; pageIndex++)
         {
             EnsureTablePage(pageIndex);
-            foreach (var (rect, fill, border, cellBorderPlan) in _rects)
-            {
-                var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
-                var pageBottomDip = pageTopDip + _pageHeightPx;
-                if (rect.Bottom <= pageTopDip || rect.Top >= pageBottomDip
-                    || rect.Right <= _pageLeft || rect.Left >= _pageLeft + _pageWidth)
-                    continue;
-
-                AddTableOpsForPage(pageIndex, rect, fill, border, cellBorderPlan);
-            }
+            EnsureBodyTableBorderOwnership();
+            foreach (var batch in BodyTableBorderBatches())
+                foreach (var paintLayer in new[] { 0, 1, 2 })
+                    foreach (var index in batch)
+                    {
+                        var item = _rects[index];
+                        var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
+                        var pageBottomDip = pageTopDip + _pageHeightPx;
+                        if (item.Rect.Bottom <= pageTopDip || item.Rect.Top >= pageBottomDip
+                            || item.Rect.Right <= _pageLeft || item.Rect.Left >= _pageLeft + _pageWidth)
+                            continue;
+                        AddTableOpsForPage(pageIndex, item.Rect, item.Fill, item.Border, item.CellBorderPlan,
+                            _bodyTableBorderOwnership.GetValueOrDefault(index), paintLayer);
+                    }
 
             if (tableOpsByPage[pageIndex].Count > 0)
             {
@@ -6706,6 +6718,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _rects.Clear();
+        ClearBodyTableBorderOwnership();
         _paragraphDecorations.Clear();
         _images.Clear();
         _floatingImages.Clear();
@@ -7165,6 +7178,7 @@ public sealed partial class DocumentView : Control
             _automaticHyphenGlyphs[i] = item with { X = point.X, Y = point.Y };
         }
 
+        _bodyTableBorderOwnershipDirty = true;
         for (var i = 0; i < _rects.Count; i++)
         {
             var item = _rects[i];
@@ -7370,6 +7384,7 @@ public sealed partial class DocumentView : Control
             };
         }
 
+        _bodyTableBorderOwnershipDirty = true;
         for (var i = 0; i < _rects.Count; i++)
         {
             var item = _rects[i];
@@ -7773,6 +7788,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _rects.Clear();
+        ClearBodyTableBorderOwnership();
         _paragraphDecorations.Clear();
         _images.Clear();
         _floatingImages.Clear();
@@ -10719,6 +10735,7 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
+        var tableBorderSources = new List<BodyTableBorderSource>();
         var importedTableCellSpacing = UsesImportedOrdinaryTableCellSpacing(table);
         var cols = Math.Max(1, table.ColumnCount);
         var colWidths = ComputeColumnWidths(blockIndex, table, cols, textWidth);
@@ -11026,6 +11043,7 @@ public sealed partial class DocumentView : Control
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
                 var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
+                tableBorderSources.Add(new(_rects.Count, cellModel.Borders));
                 _rects.Add((rect, fill, borders, cellBorderPlan.HasVisibleEdges ? cellBorderPlan : null));
                 _cellHits.Add((rect, blockIndex, r, startCol));
 
@@ -11214,6 +11232,7 @@ public sealed partial class DocumentView : Control
             RenderTableRow(r);
         }
 
+        RegisterBodyTableBorderGroup(tableBorderSources, table);
         if (floatingVisualYOffsetDip is > 0)
             _layoutContentY += floatingVisualYOffsetDip.Value;
         _layoutContentY += 8;
@@ -12810,16 +12829,18 @@ public sealed partial class DocumentView : Control
         foreach (var (rect, shadingHex, border) in _paragraphDecorations)
             DrawParagraphDecoration(context, rect, shadingHex, border);
 
-        // Table fills + borders sit beneath the text.
-        foreach (var (rect, fill, border, cellBorderPlan) in _rects)
+        // Resolve physical ownership after all note/page moves. Keep batches table-local:
+        // all fills precede that table's shared edges, without changing other tables' z-order.
+        EnsureBodyTableBorderOwnership();
+        foreach (var batch in BodyTableBorderBatches())
         {
-            if (fill is not null)
-                context.FillRectangle(fill, rect);
-            if (border)
-                context.DrawRectangle(null, TableBorderPen, rect);
-            // AV-TBL4: per-edge cell borders drawn on top of the table-level border.
-            if (cellBorderPlan is not null)
-                DrawCellBorderEdges(context, rect, cellBorderPlan);
+            foreach (var index in batch)
+            {
+                var item = _rects[index];
+                if (item.Fill is not null) context.FillRectangle(item.Fill, item.Rect);
+            }
+            foreach (var index in batch) DrawBodyTableDefaultBorders(context, index);
+            foreach (var index in batch) DrawBodyTablePositiveBorders(context, index);
         }
 
         // AV-COL: draw column rules (vertical divider lines in each inter-column gap) when enabled.
