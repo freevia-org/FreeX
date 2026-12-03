@@ -12663,6 +12663,9 @@ public sealed partial class DocumentView : Control
         // Clip to the page sheet: an un-clipped long watermark string (fontSize floors at 24pt) can extend
         // past the page rect onto the grey desk / an adjacent page. Word tiles+clips watermarks via a brush
         // so they never overflow the page — mirror that here with a hard clip to pageRect.
+        // Restore the logical transform after PopClip so subsequent body text does not
+        // compose Skia's physical DPI transform a second time.
+        using var transformScope = context.PushTransform(Matrix.Identity);
         using var clip = context.PushClip(pageRect);
 
         var centerX = pageRect.X + plan.CenterXDip;
