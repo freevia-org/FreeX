@@ -4,6 +4,7 @@ using Avalonia.Media;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
