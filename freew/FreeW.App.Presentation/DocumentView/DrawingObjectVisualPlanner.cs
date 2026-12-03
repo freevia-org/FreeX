@@ -261,6 +261,9 @@ public static class DrawingObjectTextLayoutPlanner
             {
                 var run = paragraph.Runs[runPosition];
                 var text = run.Text ?? string.Empty;
+                // An authored empty visual run still supplies its insertion-point/line metrics.
+                if (text.Length == 0)
+                    current.LineHeight = Math.Max(current.LineHeight, lineHeight(run.Formatting));
                 hasRun = true;
                 current.CaretStops.Add(new TextLayoutCaret(
                     run.ParagraphIndex, run.RunIndex, 0, current.Width, run.Formatting));

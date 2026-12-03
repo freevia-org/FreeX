@@ -143,7 +143,9 @@ public sealed partial class DocumentView
         var tracked = TrackChangesEnabled;
         var insertion = DisplaySelectionInsertion(source, text, tracked, RevisionAuthor,
             tracked ? _editingSession.RevisionDateXmlForEdit() : null);
-        insertion.Formatting = _pendingRunFmt ?? source.Formatting;
+        insertion.Formatting = PendingFontFormattingForCurrentCaret(address.Model, offset)
+            ?? (ParagraphMarkFormatting.IsOrdinaryEmpty(address.Model)
+                ? ParagraphMarkFormatting.GetRawSeed(address.Model) : source.Formatting);
         if (literal is null || modelOffset == 0 || modelOffset == source.Text.Length)
         {
             insertion.HyperlinkUrl = null;
@@ -158,7 +160,7 @@ public sealed partial class DocumentView
                 address.ParagraphIndex, Rebuild);
         ExecuteTextEditWithCaretHistory(command, () =>
         {
-            _pendingRunFmt = null;
+            ClearPendingFontFormatting();
             PlaceDisplaySelectionCaret(address, editedOffset);
         });
         return true;

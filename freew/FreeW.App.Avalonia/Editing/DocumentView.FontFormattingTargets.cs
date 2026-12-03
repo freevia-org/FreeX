@@ -469,16 +469,21 @@ public sealed partial class DocumentView
         return inserted;
     }
 
-    private bool TryInsertPendingShapeFontText(
+    private bool TryInsertShapeFontText(
         (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset) caret, string text)
     {
         if (!TryGetShapeTextTarget(caret.BlockIndex, caret.RunIndex, _activeShapeTextChildPath, out _, out var shape)
             || caret.TextParagraphIndex < 0 || caret.TextParagraphIndex >= shape.TextParagraphs.Count) return false;
         var paragraph = shape.TextParagraphs[caret.TextParagraphIndex];
         var offset = ShapeTextOffset(shape, caret);
-        if (PendingFontFormattingForCurrentCaret(paragraph, offset) is not { } formatting) return false;
+        var formatting = PendingFontFormattingForCurrentCaret(paragraph, offset);
+        if (formatting is null && !ParagraphMarkFormatting.IsOrdinaryEmpty(paragraph)) return false;
+        if (!IsValidShapeTextPosition(shape, caret)
+            || paragraph.Runs.ElementAtOrDefault(caret.TextRunIndex) is { } currentRun && !IsShapeTextRunEditable(currentRun)) return true;
+        // A recognized empty/pending shape owner must refuse, never use a stale body or scalar route.
+        if (!ShapeTextParagraphAllowsEditing(caret.BlockIndex, caret.RunIndex, paragraph, _activeShapeTextChildPath)) return true;
         var insertion = StoryParagraphRunEditPlanner.TypingRun(paragraph, offset, text);
-        insertion.Formatting = formatting;
+        if (formatting is not null) insertion.Formatting = formatting;
         var plan = StoryParagraphRunEditPlanner.PlanReplace(paragraph, offset, offset, [insertion],
             StoryParagraphAtomicEditPolicy.RejectPartial);
         if (plan is null) return true; // Recognized pending owner refuses; never fall back to another format.
