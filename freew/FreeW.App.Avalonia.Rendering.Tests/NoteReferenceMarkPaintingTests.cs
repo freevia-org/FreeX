@@ -63,6 +63,9 @@ public sealed class NoteReferenceMarkPaintingTests
             var png = Pixels(view);
             using var bitmap = SKBitmap.Decode(png);
             var purplePixels = marked.Sum(run => CountPurple(bitmap, run.Ink.Inflate(2)));
+            var beforePixels = PixelInk(bitmap, before, IsBlack);
+            var markerPixels = PixelInk(bitmap, marked, IsPurple);
+            var afterPixels = PixelInk(bitmap, after, IsBlack);
             using var fonts = view.AcquireEmbeddedFontExport();
             using var shapedFonts = new DocumentView.ShapedPdfExportSource(fonts.Open);
             var content = view.BuildPdfContentForSave(shapedFonts);
@@ -80,7 +83,8 @@ public sealed class NoteReferenceMarkPaintingTests
                 && Math.Round(rgb.Item3 * 255) == 0x80).ToArray();
             Observe(endnote, styled, png, bytes, new
             {
-                reference, native, nativeText, marked, before, after, purplePixels, regularHash, boldHash,
+                reference, native, nativeText, marked, before, after, purplePixels,
+                beforePixels, markerPixels, afterPixels, regularHash, boldHash,
                 modelText, savedText,
                 markerOps = markerOps.Select(text => new { text.Text, text.X, text.Y, text.FontSize,
                     text.Face, text.Color, fontHash = text.Shaping?.FontSha256, glyphs = text.Shaping?.Glyphs }),
@@ -128,8 +132,18 @@ public sealed class NoteReferenceMarkPaintingTests
             nativeText.Should().Contain(Before + "3" + After);
             nativeText.Count(character => character == '3').Should().Be(2,
                 "the body reference and one authored note-side marker must not gain a synthesized third label");
-            marked.Min(run => run.Ink.Left).Should().BeGreaterThan(before.Max(run => run.Ink.Right));
-            marked.Max(run => run.Ink.Right).Should().BeLessThan(after.Min(run => run.Ink.Left));
+            // TextLine places adjacent runs by glyph advances. Skia's InkBounds uses fixed edging
+            // and hinting and can overlap even when the actual painted glyphs have clear gaps.
+            var marker = marked.Should().ContainSingle().Which;
+            before.Concat(marked).Concat(after).All(run => run.AdvanceEndX > run.OriginX
+                && Math.Abs(run.AdvanceEndY - run.OriginY) < .000001
+                && Math.Abs(run.OriginY - marker.OriginY) < .000001).Should().BeTrue();
+            before.Max(run => run.AdvanceEndX).Should().BeApproximately(marker.OriginX, .000001);
+            marker.AdvanceEndX.Should().BeApproximately(after.Min(run => run.OriginX), .000001);
+            beforePixels.Count.Should().BeGreaterThan(0); markerPixels.Count.Should().BeGreaterThan(0);
+            afterPixels.Count.Should().BeGreaterThan(0);
+            beforePixels.Right.Should().BeLessThan(markerPixels.Left);
+            markerPixels.Right.Should().BeLessThan(afterPixels.Left);
             purplePixels.Should().BeGreaterThan(3, "the authored marker must reach actual native pixels");
             report.Backend.Should().Be(PdfExportBackend.Skia);
             string.Concat(markerOps.Select(text => text.Text)).Should().Be("3");
@@ -183,7 +197,8 @@ public sealed class NoteReferenceMarkPaintingTests
         return new(document, paragraphs, note, marker, effective);
     }
 
-    internal sealed record Painted(string Text, Color Color, Rect Ink, double EmSizeDip, string FontHash, bool NonzeroGlyphs);
+    internal sealed record Painted(string Text, Color Color, Rect Ink, double EmSizeDip, string FontHash,
+        bool NonzeroGlyphs, double OriginX, double OriginY, double AdvanceEndX, double AdvanceEndY);
 
     internal static Painted[] Glyphs(Action<DrawingContext> paint)
     {
@@ -196,8 +211,11 @@ public sealed class NoteReferenceMarkPaintingTests
                 || string.IsNullOrEmpty(glyph.Characters.Span.ToString())) return;
             if (!faces.TryGetValue(glyph.GlyphTypeface, out var hash))
                 faces.Add(glyph.GlyphTypeface, hash = DocumentEmbeddedFontTests.FontHash(glyph.GlyphTypeface));
+            var origin = glyph.BaselineOrigin;
+            var advance = glyph.GlyphInfos.Sum(info => info.GlyphAdvance);
             copied[node] = new(glyph.Characters.Span.ToString(), brush.Color, glyph.InkBounds,
-                glyph.FontRenderingEmSize, hash, glyph.GlyphInfos.All(info => info.GlyphIndex != 0));
+                glyph.FontRenderingEmSize, hash, glyph.GlyphInfos.All(info => info.GlyphIndex != 0),
+                origin.X, origin.Y, origin.X + advance, origin.Y);
         }))
         { using var context = drawing.Open(); paint(context); }
         return Visit(drawing, Matrix.Identity).ToArray();
@@ -209,7 +227,12 @@ public sealed class NoteReferenceMarkPaintingTests
                 if (child is DrawingGroup nested)
                     foreach (var nestedRun in Visit(nested, matrix)) yield return nestedRun;
                 else if (child is GlyphRunDrawing glyph && copied.TryGetValue(glyph, out var run))
-                    yield return run with { Ink = run.Ink.TransformToAABB(matrix) };
+                {
+                    var origin = matrix.Transform(new Point(run.OriginX, run.OriginY));
+                    var end = matrix.Transform(new Point(run.AdvanceEndX, run.AdvanceEndY));
+                    yield return run with { Ink = run.Ink.TransformToAABB(matrix),
+                        OriginX = origin.X, OriginY = origin.Y, AdvanceEndX = end.X, AdvanceEndY = end.Y };
+                }
         }
     }
 
@@ -237,6 +260,32 @@ public sealed class NoteReferenceMarkPaintingTests
             if (pixel.Alpha == 255 && pixel.Blue > pixel.Red + 15 && pixel.Red > pixel.Green + 15) count++;
         }
         return count;
+    }
+
+    private sealed record PixelExtent(int Count, int Left, int Right);
+
+    private static bool IsPurple(SKColor pixel) => pixel.Alpha == 255
+        && pixel.Blue > pixel.Red + 15 && pixel.Red > pixel.Green + 15;
+
+    private static bool IsBlack(SKColor pixel) => pixel.Alpha == 255
+        && Math.Max(pixel.Red, Math.Max(pixel.Green, pixel.Blue)) < 180
+        && Math.Max(pixel.Red, Math.Max(pixel.Green, pixel.Blue))
+            - Math.Min(pixel.Red, Math.Min(pixel.Green, pixel.Blue)) <= 2;
+
+    private static PixelExtent PixelInk(SKBitmap image, IEnumerable<Painted> runs, Func<SKColor, bool> matches)
+    {
+        var pixels = new HashSet<(int X, int Y)>();
+        foreach (var run in runs)
+        {
+            // The conservative box identifies this source glyph's search region only. Ordering is
+            // established independently from its actual pigment pixels, never from that box edge.
+            var bounds = run.Ink.Inflate(2);
+            for (var y = Math.Max(0, (int)Math.Floor(bounds.Top)); y < Math.Min(image.Height, (int)Math.Ceiling(bounds.Bottom)); y++)
+            for (var x = Math.Max(0, (int)Math.Floor(bounds.Left)); x < Math.Min(image.Width, (int)Math.Ceiling(bounds.Right)); x++)
+                if (matches(image.GetPixel(x, y))) pixels.Add((x, y));
+        }
+        return pixels.Count == 0 ? new(0, 0, -1)
+            : new(pixels.Count, pixels.Min(pixel => pixel.X), pixels.Max(pixel => pixel.X));
     }
 
     private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> source)
