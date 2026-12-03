@@ -39,7 +39,7 @@ public sealed class ToggleWorksheetAutoFilterCommand : IWorkbookCommand, IEstima
         var sheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectInvalidFilterRange(_sheetId, _range, filterColOffset: 0) is { } invalidRange)
             return invalidRange;
-        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is { } protectedOutcome)
+        if (CommandGuards.RejectIfProtected(sheet) is { } protectedOutcome)
             return protectedOutcome;
         // r586: without this the command produced a workbook FreeX could not reload.
         if (CommandGuards.RejectFilterRangeOverlappingStructuredTable(sheet, _range) is { } tableOverlap)

@@ -73,7 +73,7 @@ public class GroupCommandTests
     }
 
     [Fact]
-    public void GroupRows_AllowsProtectedSheetWithFormatRowsPermission()
+    public void GroupRows_IsRefusedOnProtectedSheetEvenWithFormatRowsPermission()
     {
         var (_, sheet, ctx) = Setup();
         sheet.IsProtected = true;
@@ -81,9 +81,8 @@ public class GroupCommandTests
 
         var outcome = new GroupRowsCommand(sheet.Id, 2, 5, 1).Apply(ctx);
 
-        outcome.Success.Should().BeTrue();
-        sheet.RowOutlineLevels[2].Should().Be(1);
-        sheet.RowOutlineLevels[5].Should().Be(1);
+        outcome.Success.Should().BeFalse();
+        sheet.RowOutlineLevels.Should().BeEmpty();
     }
 
     [Fact]
@@ -311,7 +310,7 @@ public class GroupCommandTests
     }
 
     [Fact]
-    public void GroupColumns_AllowsProtectedSheetWithFormatColumnsPermission()
+    public void GroupColumns_IsRefusedOnProtectedSheetEvenWithFormatColumnsPermission()
     {
         var (_, sheet, ctx) = Setup();
         sheet.IsProtected = true;
@@ -319,9 +318,9 @@ public class GroupCommandTests
 
         var outcome = new GroupColumnsCommand(sheet.Id, 2, 4, 1).Apply(ctx);
 
-        outcome.Success.Should().BeTrue();
-        sheet.ColOutlineLevels[2].Should().Be(1);
-        sheet.ColOutlineLevels[4].Should().Be(1);
+        // Measured against Excel: Group is disabled on any protected sheet.
+        outcome.Success.Should().BeFalse();
+        sheet.ColOutlineLevels.Should().BeEmpty();
     }
 
     [Fact]

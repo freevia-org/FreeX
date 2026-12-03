@@ -544,6 +544,8 @@ public sealed class DeleteColumnsCommand : IWorkbookCommand, IAffectedCellsComma
         var sheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.DeleteColumns) is { } protectedOutcome)
             return protectedOutcome;
+        if (CommandGuards.RejectIfLockedCellsInColumns(ctx.Workbook, sheet, _startCol, _startCol + _count - 1) is { } lockedColumns)
+            return lockedColumns;
 
         uint endCol = _startCol + _count - 1;
 

@@ -41,6 +41,9 @@ public sealed class SetHyperlinkCommand : IWorkbookCommand
         var sheet = ctx.GetSheet(_sheetId);
         if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.InsertHyperlinks) is { } protectedOutcome)
             return protectedOutcome;
+        // Excel only lets "Insert hyperlinks" add a hyperlink to an unlocked cell.
+        if (!CommandGuards.CanEditCell(ctx.Workbook, sheet, _address))
+            return CommandGuards.RejectSheetProtected();
 
         _oldCell = sheet.GetCell(_address)?.Clone();
         _hadOldTarget = sheet.Hyperlinks.TryGetValue(_address, out _oldTarget);

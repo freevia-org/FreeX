@@ -6916,12 +6916,12 @@ public sealed class WorkbookSessionTests
         session.ActiveCell.Should().Be(a1);
         session.SelectedRange.Should().Be(new GridRange(a1, b1));
         var a1Style = workbook.GetStyle(sheet.GetCell(a1)!.StyleId);
-        a1Style.FillColor.Should().Be(new CellColor(255, 255, 204));
-        a1Style.NumberFormat.Should().Be("#,##0.00");
+        a1Style.FillColor.Should().Be(new CellColor(255, 204, 153));
+        a1Style.NumberFormat.Should().Be("General");
         a1Style.BorderBottom.Style.Should().Be(BorderStyle.Thin);
         var b1StyleOnly = sheet.GetStyleOnly(b1.Row, b1.Col);
         b1StyleOnly.Should().NotBeNull();
-        workbook.GetStyle(b1StyleOnly!.Value).FillColor.Should().Be(new CellColor(255, 255, 204));
+        workbook.GetStyle(b1StyleOnly!.Value).FillColor.Should().Be(new CellColor(255, 204, 153));
 
         var undo = session.UndoLastEdit();
 
@@ -6952,7 +6952,7 @@ public sealed class WorkbookSessionTests
         style.FillColor.Should().BeNull();
         style.FillThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2, 0.6));
         style.ResolveFillColor(workbook.Theme).Should().Be(workbook.Theme.ResolveColor(WorkbookThemeColorSlot.Accent2, 0.6));
-        style.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, workbook.Theme.GetColor(WorkbookThemeColorSlot.Accent2)));
+        style.BorderBottom.Style.Should().Be(BorderStyle.None, "Excel's N% - Accent n styles carry no border");
         style.FontColor.Should().Be(CellColor.Black);
 
         // Regression for R33-commands-cellstyles-themes-1: the fill must be a live theme

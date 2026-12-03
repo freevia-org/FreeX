@@ -364,7 +364,7 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
         if (!insertOutcome.Success)
             return insertOutcome;
 
-        ReplaceStructuredTables(sheet, BuildTablesAfterInsert(_previousTables, table.Id, insertRow));
+        ReplaceStructuredTables(sheet, BuildTablesAfterInsert(_previousTables, table.Id, insertRow, DefaultTotalsColumns(sheet, table)));
 
         _refreshCommand = new RefreshStructuredTableTotalsCommand(_sheetId, table.Id);
         var refreshOutcome = _refreshCommand.Apply(ctx);
@@ -497,7 +497,8 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
     private static IEnumerable<StructuredTableModel> BuildTablesAfterInsert(
         IReadOnlyList<StructuredTableModel> tables,
         int targetTableId,
-        uint insertRow)
+        uint insertRow,
+        IReadOnlyList<StructuredTableColumnModel>? targetColumns = null)
     {
         foreach (var table in tables)
         {
@@ -510,7 +511,8 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
                         new CellAddress(table.Range.End.Sheet, table.Range.End.Row + 1, table.Range.End.Col)),
                     totalsRowShown: true,
                     totalsRowCount: 1,
-                    updateTotalsRowCount: true);
+                    updateTotalsRowCount: true,
+                    columnsOverride: targetColumns);
                 continue;
             }
 
@@ -580,6 +582,50 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
         return new GridRange(
             range.Start,
             new CellAddress(range.End.Sheet, range.End.Row - 1, range.End.Col));
+    }
+
+    /// <summary>
+    /// Measured against Excel: turning the totals row on for a table that has never had one puts the
+    /// label "Total" in the first column and, in the last column, SUBTOTAL(109) when that column's data
+    /// is numeric (numbers, dates, numeric formulas) or SUBTOTAL(103) otherwise (text, booleans, mixed
+    /// or empty). A one-column table gets just the function. A table whose columns already carry any
+    /// totals definition (e.g. re-showing a hidden row, or one loaded from a file) is left alone.
+    /// </summary>
+    private static IReadOnlyList<StructuredTableColumnModel>? DefaultTotalsColumns(Sheet sheet, StructuredTableModel table)
+    {
+        if (table.Columns.Count == 0 ||
+            table.Columns.Any(c => !string.IsNullOrWhiteSpace(c.TotalsRowLabel) ||
+                                   !string.IsNullOrWhiteSpace(c.TotalsRowFunction) ||
+                                   !string.IsNullOrWhiteSpace(c.TotalsRowFormula)))
+        {
+            return null;
+        }
+
+        var columns = table.Columns.ToList();
+        var last = columns.Count - 1;
+        var headerRows = (uint)Math.Clamp(table.HeaderRowCount ?? 1, 0, checked((int)table.Range.RowCount));
+        var anyNumber = false;
+        var anyOther = false;
+        var col = table.Range.Start.Col + (uint)last;
+        for (var row = table.Range.Start.Row + headerRows; row <= table.Range.End.Row; row++)
+        {
+            switch (sheet.GetValue(row, col))
+            {
+                case NumberValue:
+                    anyNumber = true;
+                    break;
+                case BlankValue:
+                    break;
+                default:
+                    anyOther = true;
+                    break;
+            }
+        }
+
+        columns[last] = columns[last] with { TotalsRowFunction = anyNumber && !anyOther ? "sum" : "count" };
+        if (last > 0)
+            columns[0] = columns[0] with { TotalsRowLabel = "Total" };
+        return columns;
     }
 
     private static StructuredTableModel CopyWith(

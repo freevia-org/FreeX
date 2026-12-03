@@ -20,8 +20,7 @@ public sealed partial class CellStyleDiffPlannerTests
             diff.FillColor.Should().BeNull();
             diff.FillThemeColor.Should().NotBeNull();
             diff.FontColor.Should().Be(CellColor.Black);
-            diff.BorderBottom.Should().NotBeNull();
-            diff.BorderBottom!.Value.Style.Should().Be(BorderStyle.Thin);
+            diff.BorderBottom.Should().BeNull();
         });
     }
 
@@ -45,7 +44,7 @@ public sealed partial class CellStyleDiffPlannerTests
         diff.FillColor.Should().BeNull();
         diff.FillThemeColor.Should().Be(new WorkbookThemeColorReference(slot, expectedTint));
         diff.FillThemeColor!.Value.Resolve(theme).Should().Be(theme.ResolveColor(slot, expectedTint));
-        diff.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, theme.GetColor(slot)));
+        diff.BorderBottom.Should().BeNull();
         diff.FontColor.Should().Be(CellColor.Black);
     }
 
