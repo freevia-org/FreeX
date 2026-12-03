@@ -351,7 +351,9 @@ public sealed partial class DocumentView
                 var markerInset = firstParagraph && markerText.Length > 0 ? markerWidth : 0;
                 if (firstParagraph && markerText.Length > 0)
                     Publish(new NoteRenderItem { Text = markerText, Fmt = marker, X = left + firstIndent, Y = y });
-                var firstInset = firstIndent + markerInset;
+                // A hanging note marker occupies the hanging area; its text begins at the
+                // paragraph's normal indent, matching the existing number/tab reservation.
+                var firstInset = markerInset > 0 && firstIndent < 0 ? 0 : firstIndent + markerInset;
 
                 void Place(NoteTextPlan plan, NoteParagraphText lineParagraph, double extraInset, bool wrapped = false)
                 {
