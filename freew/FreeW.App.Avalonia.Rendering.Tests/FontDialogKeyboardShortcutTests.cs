@@ -275,6 +275,7 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         var source = TargetParagraph();
         if (endnote) document.Endnotes[1] = new Endnote(1) { Content = { source } };
         else document.Footnotes[1] = new Footnote(1) { Content = { source } };
+        ((Paragraph)document.Blocks[0]).Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
         Load(window, document);
         window.Editor.FindNext("before").Should().BeTrue(); Focus(window, window.Editor);
         var bodyBefore = Snapshot(window.Editor); var raw = source.Runs.Select(run => run.Formatting).ToArray();
@@ -300,6 +301,7 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         var document = DocumentWithTarget(); var source = TargetParagraph();
         if (endnote) document.Endnotes[1] = new Endnote(1) { Content = { source } };
         else document.Footnotes[1] = new Footnote(1) { Content = { source } };
+        ((Paragraph)document.Blocks[0]).Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
         Load(window, document); window.Editor.FindNext("before").Should().BeTrue(); Focus(window, window.Editor);
         var bodyBefore = Snapshot(window.Editor); var raw = source.Runs.Select(run => run.Formatting).ToArray();
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
@@ -349,6 +351,8 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         var document = DocumentWithTarget();
         document.Footnotes[1] = new Footnote(1) { Content = { TargetParagraph() } };
         document.Footnotes[2] = new Footnote(2, "second note");
+        ((Paragraph)document.Blocks[0]).Runs.Add(Run.FootnoteReference(1));
+        ((Paragraph)document.Blocks[0]).Runs.Add(Run.FootnoteReference(2));
         Load(window, document); var bodyBefore = Snapshot(window.Editor);
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
         pane.ShowAndSelect(true, 1); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
@@ -364,6 +368,31 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
         document.Footnotes[1].Content[0].Runs.Single(run => run.Text == "target").Formatting.FontSizePt.Should().Be(22);
         document.Footnotes[2].PlainText.Should().Be("second note");
+    });
+
+    [Fact]
+    public Task ReplacedNoteOwnerCannotMakeARepeatedFontLauncherClickFallBackToTheBody() => InWindow(window =>
+    {
+        var document = DocumentWithTarget();
+        document.Footnotes[1] = new Footnote(1) { Content = { TargetParagraph() } };
+        ((Paragraph)document.Blocks[0]).Runs.Add(Run.FootnoteReference(1));
+        Load(window, document); var bodyBefore = Snapshot(window.Editor);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        pane.ShowAndSelect(true, 1); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+        draft.FindNext("target").Should().BeTrue(); Focus(window, draft);
+        document.Footnotes[1] = new Footnote(1, "replacement owner");
+        SelectTab(window, "home");
+        var launcher = window.GetVisualDescendants().OfType<Button>()
+            .Single(button => Equals(button.Tag, "freew.font-dialog") && button.IsVisible);
+        launcher.Focus().Should().BeTrue();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            launcher.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+            window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
+        }
+        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        document.Footnotes[1].PlainText.Should().Be("replacement owner");
     });
 
     private static RawInputModifiers Primary => OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
