@@ -128,10 +128,13 @@ public sealed class CellBorderAbsenceRoundTripTests
             var properties = cell.Element(W + "tcPr");
             if (properties is null) { properties = new XElement(W + "tcPr"); cell.AddFirst(properties); }
             var borders = new XElement(W + "tcBorders");
-            if (token is not null) borders.Add(new XElement(W + name, new XAttribute(W + "val", token)));
             var controlName = name == "right" ? "top" : "right";
-            borders.Add(new XElement(W + controlName, new XAttribute(W + "val", "double"),
-                new XAttribute(W + "sz", 12), new XAttribute(W + "color", "123456")));
+            var control = new XElement(W + controlName, new XAttribute(W + "val", "double"),
+                new XAttribute(W + "sz", 12), new XAttribute(W + "color", "123456"));
+            // CT_TcBorders uses top, left, bottom, right order, even in reader-input fixtures.
+            if (name == "right") borders.Add(control);
+            if (token is not null) borders.Add(new XElement(W + name, new XAttribute(W + "val", token)));
+            if (name != "right") borders.Add(control);
             properties.Add(borders);
             entry.Delete();
             using var output = zip.CreateEntry("word/document.xml").Open();
