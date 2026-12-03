@@ -157,11 +157,15 @@ public sealed partial class DocumentView
                     var opacity = brush.Opacity * color.A / 255d;
                     children.Add(opacity == 1 ? text : new PdfOpacityGroup(opacity, [text]));
                 }
-                else if (!(allowControlShading && drawing is GeometryDrawing { Pen: null } geometry
-                    && ReferenceEquals(geometry.Brush, ContentControlShadeBrush)))
-                    return false;
-                // Only the case callback's exact editor-control shade brush may be omitted.
-                // Other geometry (including any future text decoration) requires an explicit adapter.
+                else if (drawing is GeometryDrawing geometry)
+                {
+                    // Preserve the exact editor-control shade omission; authored backgrounds
+                    // and decorations must pass the explicit geometry adapter below.
+                    if (allowControlShading && geometry.Pen is null
+                        && ReferenceEquals(geometry.Brush, ContentControlShadeBrush)) continue;
+                    if (!AppendGeometry(geometry, transform, children)) return false;
+                }
+                else return false;
             }
             IReadOnlyList<PdfDrawOp> grouped = children;
             if (group.ClipGeometry is { } clip)
@@ -179,6 +183,70 @@ public sealed partial class DocumentView
             if (group.Opacity != 1) grouped = [new PdfOpacityGroup(group.Opacity, grouped)];
             target.AddRange(grouped);
             return true;
+        }
+
+        bool AppendGeometry(GeometryDrawing drawing, Matrix parent, List<PdfDrawOp> target)
+        {
+            if (drawing.Geometry is not { } geometry) return false;
+            var geometryTransform = geometry.Transform?.Value ?? Matrix.Identity;
+            if (!Translation(geometryTransform)) return false;
+            var transform = geometryTransform * parent;
+            if (!Translation(transform)) return false;
+            if (geometry is LineGeometry line)
+            {
+                if (drawing.Brush is not null || drawing.Pen is not { } pen || !SupportedPen(pen)) return false;
+                var start = line.StartPoint.Transform(transform);
+                var end = line.EndPoint.Transform(transform);
+                if (!Finite(start) || !Finite(end)) return false;
+                // A zero-length flat-cap line is a native no-op. Validate its pen and
+                // transform first, so unsupported dot/cap paint is never silently lost.
+                if (start == end) return true;
+                Paint(new PdfLine(PdfX(start.X), PdfY(start.Y), PdfX(end.X), PdfY(end.Y),
+                    Color(pen.Brush!), pen.Thickness / PxPerPoint), pen.Brush!, target);
+                return true;
+            }
+            if (geometry is not RectangleGeometry { RadiusX: 0, RadiusY: 0 } rectangle) return false;
+            var rect = rectangle.Rect;
+            if (!double.IsFinite(rect.Width) || !double.IsFinite(rect.Height) || rect.Width <= 0 || rect.Height <= 0
+                || drawing.Brush is null && drawing.Pen is null
+                || drawing.Brush is not null && !Solid(drawing.Brush)
+                || drawing.Pen is { } stroke && (!SupportedPen(stroke) || stroke.LineJoin != PenLineJoin.Miter
+                    || !double.IsFinite(stroke.MiterLimit) || stroke.MiterLimit < 2)) return false;
+            var topLeft = rect.TopLeft.Transform(transform);
+            var bottomRight = rect.BottomRight.Transform(transform);
+            if (!Finite(topLeft) || !Finite(bottomRight)) return false;
+            // Orthogonal corners retain their full miter with either backend's default
+            // when the source limit is at least 2. Other join/limit policies are not represented.
+            if (drawing.Brush is { } fill)
+                Paint(new PdfFillRect(PdfX(topLeft.X), PdfY(bottomRight.Y), rect.Width / PxPerPoint,
+                    rect.Height / PxPerPoint, Color(fill)), fill, target);
+            if (drawing.Pen is { } outline)
+                Paint(new PdfStrokeRect(PdfX(topLeft.X), PdfY(bottomRight.Y), rect.Width / PxPerPoint,
+                    rect.Height / PxPerPoint, Color(outline.Brush!), outline.Thickness / PxPerPoint), outline.Brush!, target);
+            return true;
+        }
+
+        double PdfX(double x) => (x - _surfacePlan.RenderedPageLeftDip(pageIndex)) / PxPerPoint;
+        double PdfY(double y) => pageHeightPt - (y - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint;
+        static bool Translation(Matrix matrix) => matrix.M11 == 1 && matrix.M22 == 1
+            && matrix.M12 == 0 && matrix.M21 == 0 && matrix.M13 == 0 && matrix.M23 == 0 && matrix.M33 == 1
+            && double.IsFinite(matrix.M31) && double.IsFinite(matrix.M32);
+        static bool Finite(Point point) => double.IsFinite(point.X) && double.IsFinite(point.Y);
+        static bool Solid(IBrush? brush) => brush is ISolidColorBrush solid
+            && double.IsFinite(solid.Opacity) && solid.Opacity is >= 0 and <= 1;
+        static bool SupportedPen(IPen pen) => Solid(pen.Brush) && pen.LineCap == PenLineCap.Flat
+            && double.IsFinite(pen.Thickness) && pen.Thickness > 0
+            && (pen.DashStyle?.Dashes?.Count ?? 0) == 0 && (pen.DashStyle?.Offset ?? 0) == 0;
+        static PdfColor Color(IBrush brush)
+        {
+            var color = ((ISolidColorBrush)brush).Color;
+            return new PdfColor(color.R, color.G, color.B);
+        }
+        static void Paint(PdfDrawOp operation, IBrush brush, List<PdfDrawOp> target)
+        {
+            var solid = (ISolidColorBrush)brush;
+            var opacity = solid.Opacity * solid.Color.A / 255d;
+            target.Add(opacity == 1 ? operation : new PdfOpacityGroup(opacity, [operation]));
         }
     }
 

@@ -398,13 +398,12 @@ public sealed class HeaderFooterGlyphPdfSaveTests
     [InlineData("empty")]
     [InlineData("geometry")]
     [InlineData("scaled")]
-    [InlineData("decorated")]
+    [InlineData("dashed-geometry")]
     public Task NormalDrawingRecorderDeclinesUnrepresentedOrEmptyOutput(string scenario) => Session.Dispatch(() =>
     {
         using var view = new DocumentView(); view.LoadDocument(DocumentEmbeddedFontTests.Document());
         view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200));
         var text = view.Build("e\u0301", DocumentEmbeddedFontTests.Formatting());
-        if (scenario == "decorated") text.SetTextDecorations(TextDecorations.Underline);
         using var legacy = view.AcquireEmbeddedFontExport();
         using var source = new DocumentView.ShapedPdfExportSource(legacy.Open);
         view.TryRecordPdfGlyphText(context =>
@@ -413,6 +412,9 @@ public sealed class HeaderFooterGlyphPdfSaveTests
             if (scenario == "geometry") { context.FillRectangle(Brushes.Black, new Rect(10, 10, 20, 20)); return; }
             using var transform = context.PushTransform(scenario == "scaled" ? Matrix.CreateScale(2, 1) : Matrix.Identity);
             context.DrawText(text, new Point(10, 10));
+            if (scenario == "dashed-geometry")
+                context.DrawLine(new Pen(Brushes.Black, 1, new DashStyle([2d, 1d], 0)),
+                    new Point(10, 30), new Point(40, 30));
         }, 0, 792, source, out var operations).Should().BeFalse();
         operations.Should().BeEmpty();
         source.Diagnostics.Should().Contain(message => message.Contains("text may look different") && !message.Contains("fonts:"));
