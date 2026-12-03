@@ -312,6 +312,7 @@ public sealed class BodyTableSharedBorderWinnerTests
         pdf.NumberOfPages.Should().Be(1);
         var bands = SavedBands(pdf);
         Observe("merged-split", fixture, frame, png, output.ToArray(), bands);
+        AssertNativeMergedCellText(image, frame);
         // Upper single sz4 wins. Lower dashed sz12 ties the long dotted sz12 at
         // fixed weight1; dotted has precedence. All widths are valid eighth-point values.
         // The long green edge's origin is still row1, not the row2 split at47pt.
@@ -330,6 +331,40 @@ public sealed class BodyTableSharedBorderWinnerTests
         weak.Left.WidthPt.Should().Be(1.5);
         lowerRight.Paragraphs.Single().PlainText.Should().Be("lower");
     }, CancellationToken.None);
+
+    private static void AssertNativeMergedCellText(SKBitmap image, Frame frame)
+    {
+        var middleY = frame.TopDip + 47 * DipPerPoint;
+        var bottomY = frame.TopDip + 94 * DipPerPoint;
+        var cells = new[]
+        {
+            (Name: "left", Bounds: new Rect(frame.LeftDip + 2, frame.TopDip + 2,
+                frame.SharedDip - frame.LeftDip - 4, bottomY - frame.TopDip - 4)),
+            (Name: "right", Bounds: new Rect(frame.SharedDip + 2, frame.TopDip + 2,
+                frame.RightDip - frame.SharedDip - 4, middleY - frame.TopDip - 4)),
+            (Name: "lower", Bounds: new Rect(frame.SharedDip + 2, middleY + 2,
+                frame.RightDip - frame.SharedDip - 4, bottomY - middleY - 4)),
+        };
+        var observations = cells.Select(cell =>
+        {
+            var count = 0;
+            for (var y = (int)Math.Ceiling(cell.Bounds.Top * PixelsPerDip); y < cell.Bounds.Bottom * PixelsPerDip; y++)
+                for (var x = (int)Math.Ceiling(cell.Bounds.Left * PixelsPerDip); x < cell.Bounds.Right * PixelsPerDip; x++)
+                {
+                    var pixel = image.GetPixel(x, y);
+                    // Authored text is #602B80. Allow its antialiased mixtures with white,
+                    // but exclude the #800080 border (B==R), green/blue edges and neutral ink.
+                    if (pixel.Red > pixel.Green + 15 && pixel.Blue > pixel.Red + 10 && pixel.Red < 200) count++;
+                }
+            return new { cell.Name, cell.Bounds, textPigmentPixels = count };
+        }).ToArray();
+        if (Environment.GetEnvironmentVariable("FREEX_SHARED_BORDER_EVIDENCE") is { Length: > 0 } directory)
+            File.WriteAllText(Path.Combine(directory, "merged-native-text-rois.json"),
+                JsonSerializer.Serialize(observations, new JsonSerializerOptions { WriteIndented = true }));
+        foreach (var cell in observations)
+            cell.textPigmentPixels.Should().BeGreaterThan(20,
+                "the actual native bitmap must paint authored '{0}' inside its physical cell, not merely preserve borders or PDF text", cell.Name);
+    }
 
     private static Point PixelCenter(Point requested) => new(
         (Math.Floor(requested.X * PixelsPerDip) + 0.5) / PixelsPerDip,
