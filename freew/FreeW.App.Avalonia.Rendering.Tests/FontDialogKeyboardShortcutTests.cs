@@ -367,10 +367,15 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         return field;
     }
 
-    private static void Cancel(FontDialog dialog)
+    private void Cancel(FontDialog dialog)
     {
-        dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsCancel)
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var matches = dialog.GetLogicalDescendants().OfType<Button>().Where(button => button.IsCancel).ToArray();
+        var distinct = matches.Distinct<Button>(ReferenceEqualityComparer.Instance).ToArray();
+        output.WriteLine($"Cancel logical matches={matches.Length}; distinct references={distinct.Length}");
+        var cancel = distinct.Should().ContainSingle().Which;
+        cancel.IsVisible.Should().BeTrue();
+        dialog.GetVisualDescendants().OfType<Button>().Should().Contain(cancel);
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs(); dialog.IsVisible.Should().BeFalse();
     }
 
