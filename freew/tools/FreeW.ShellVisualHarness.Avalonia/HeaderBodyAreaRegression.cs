@@ -314,8 +314,19 @@ internal static class HeaderBodyAreaRegression
                     document.Footnotes.Add(1, new Footnote(1, string.Concat(Enumerable.Repeat("continued note words ", 600))));
                     var view = View(document);
                     Check(view.PageCount > 1, "actual note must have continuation-only physical pages");
-                    Check(Status(view) == (blanks == 0 ? "Unchanged" : "FootnoteContinuationUnsupported"), "continuation capacity boundary must be explicit");
-                    Check(Areas(view).All(area => area.TopInsetDip == 0), "unsupported continuation must retain whole-pass original body geometry");
+                    Check(Status(view) == (blanks == 0 ? "Unchanged" : "Reserved"), "continuation pages must compose with supported header reservations");
+                    if (blanks > 0)
+                    {
+                        Check(Areas(view).All(area => area.TopInsetDip > 0), "note continuation must not discard body-page header clearance");
+                        var surface = Surface(view);
+                        foreach (var note in Collection(view, "_noteItems"))
+                        {
+                            var y = (double)Field(note, "Y")!;
+                            var page = surface.PageIndexFromPageSpaceY(y);
+                            Check(y >= surface.PageTopDip(page) + HeaderPaintEnd(view, page, 10) - .05,
+                                "every physical note fragment must start after its own complete header flow");
+                        }
+                    }
                     Save(view, $"note-continuation-header-{blanks}", output);
                 });
 
