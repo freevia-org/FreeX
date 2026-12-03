@@ -2844,33 +2844,73 @@ public enum TableCellVerticalAlignment
 
 /// <summary>
 /// Per-edge cell borders (<c>tc/tcPr/w:tcBorders</c>). Each edge is a nullable <see cref="CellBorderEdge"/>
-/// so that only explicitly set edges are emitted. All-null means inherit table-level borders.
+/// so that only explicitly set edges are emitted. Null edges with unspecified absence inherit;
+/// explicit none and nil tokens remain distinct raw data.
 /// Immutable record so it can be compared and copied cleanly.
 /// </summary>
 public sealed record CellBorders
 {
-    /// <summary>Top edge border, or null to inherit.</summary>
+    private CellBorderAbsence _topAbsence;
+    private CellBorderAbsence _bottomAbsence;
+    private CellBorderAbsence _leftAbsence;
+    private CellBorderAbsence _rightAbsence;
+
+    /// <summary>Top edge border, or null to use <see cref="TopAbsence"/> or inherit.</summary>
     public CellBorderEdge? Top { get; init; }
-    /// <summary>Bottom edge border, or null to inherit.</summary>
+    /// <summary>Bottom edge border, or null to use <see cref="BottomAbsence"/> or inherit.</summary>
     public CellBorderEdge? Bottom { get; init; }
-    /// <summary>Left edge border, or null to inherit.</summary>
+    /// <summary>Left edge border, or null to use <see cref="LeftAbsence"/> or inherit.</summary>
     public CellBorderEdge? Left { get; init; }
-    /// <summary>Right edge border, or null to inherit.</summary>
+    /// <summary>Right edge border, or null to use <see cref="RightAbsence"/> or inherit.</summary>
     public CellBorderEdge? Right { get; init; }
 
-    /// <summary>The top edge is explicitly removed (<c>w:top w:val="nil"/"none"</c>) rather than inherited.</summary>
-    public bool NoTop { get; init; }
-    /// <summary>The bottom edge is explicitly removed rather than inherited.</summary>
-    public bool NoBottom { get; init; }
-    /// <summary>The left edge is explicitly removed rather than inherited.</summary>
-    public bool NoLeft { get; init; }
-    /// <summary>The right edge is explicitly removed rather than inherited.</summary>
-    public bool NoRight { get; init; }
+    /// <summary>Authored non-visible top token; a positive <see cref="Top"/> takes write precedence.</summary>
+    public CellBorderAbsence TopAbsence { get => _topAbsence; init => _topAbsence = value; }
+    /// <summary>Authored non-visible bottom token; a positive <see cref="Bottom"/> takes write precedence.</summary>
+    public CellBorderAbsence BottomAbsence { get => _bottomAbsence; init => _bottomAbsence = value; }
+    /// <summary>Authored non-visible left token; a positive <see cref="Left"/> takes write precedence.</summary>
+    public CellBorderAbsence LeftAbsence { get => _leftAbsence; init => _leftAbsence = value; }
+    /// <summary>Authored non-visible right token; a positive <see cref="Right"/> takes write precedence.</summary>
+    public CellBorderAbsence RightAbsence { get => _rightAbsence; init => _rightAbsence = value; }
 
-    /// <summary>True when no edge is set or explicitly removed (nothing to emit).</summary>
+    // Compatibility aliases share the typed state, rather than holding independent flags. Setting true
+    // authors nil; false restores omission. If both APIs are initialized, the last assignment wins.
+    /// <summary>Compatibility alias: either explicit none/nil is true; setting true authors nil.</summary>
+    public bool NoTop
+    {
+        get => _topAbsence != CellBorderAbsence.Unspecified;
+        init => _topAbsence = value ? CellBorderAbsence.Nil : CellBorderAbsence.Unspecified;
+    }
+    /// <summary>Compatibility alias for <see cref="BottomAbsence"/>.</summary>
+    public bool NoBottom
+    {
+        get => _bottomAbsence != CellBorderAbsence.Unspecified;
+        init => _bottomAbsence = value ? CellBorderAbsence.Nil : CellBorderAbsence.Unspecified;
+    }
+    /// <summary>Compatibility alias for <see cref="LeftAbsence"/>.</summary>
+    public bool NoLeft
+    {
+        get => _leftAbsence != CellBorderAbsence.Unspecified;
+        init => _leftAbsence = value ? CellBorderAbsence.Nil : CellBorderAbsence.Unspecified;
+    }
+    /// <summary>Compatibility alias for <see cref="RightAbsence"/>.</summary>
+    public bool NoRight
+    {
+        get => _rightAbsence != CellBorderAbsence.Unspecified;
+        init => _rightAbsence = value ? CellBorderAbsence.Nil : CellBorderAbsence.Unspecified;
+    }
+
+    /// <summary>True when neither a positive edge nor an explicit absence is authored (nothing to emit).</summary>
     public bool IsEmpty => Top is null && Bottom is null && Left is null && Right is null
         && !NoTop && !NoBottom && !NoLeft && !NoRight;
 }
+
+/// <summary>
+/// Authored cell-border absence token. None and nil remain distinct for DOCX round trips;
+/// this raw state does not itself resolve table-style inheritance or adjacent-border conflicts.
+/// </summary>
+public enum CellBorderAbsence { Unspecified, None, Nil }
+
 
 /// <summary>
 /// A single edge of a <see cref="CellBorders"/> — style, colour and width, mirroring <see cref="ParagraphBorder"/>

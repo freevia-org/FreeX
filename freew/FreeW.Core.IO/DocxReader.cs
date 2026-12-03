@@ -5586,15 +5586,20 @@ public static partial class DocxReader
         var left = ReadEdge("left");
         var bottom = ReadEdge("bottom");
         var right = ReadEdge("right");
-        // An explicit nil/none edge REMOVES the inherited table border on that side (layout tables
-        // hide their grid this way); it is not the same as an absent edge, which inherits.
-        bool IsRemoved(string name) =>
-            tcBorders.Element(W + name)?.Attribute(W + "val")?.Value is "none" or "nil";
+        // Preserve the literal absence token. Their inheritance/conflict semantics differ; do not
+        // collapse none into nil merely because both have no direct positive edge.
+        CellBorderAbsence ReadAbsence(string name) =>
+            tcBorders.Element(W + name)?.Attribute(W + "val")?.Value switch
+            {
+                "none" => CellBorderAbsence.None,
+                "nil" => CellBorderAbsence.Nil,
+                _ => CellBorderAbsence.Unspecified,
+            };
         var result = new CellBorders
         {
             Top = top, Left = left, Bottom = bottom, Right = right,
-            NoTop = IsRemoved("top"), NoLeft = IsRemoved("left"),
-            NoBottom = IsRemoved("bottom"), NoRight = IsRemoved("right")
+            TopAbsence = ReadAbsence("top"), LeftAbsence = ReadAbsence("left"),
+            BottomAbsence = ReadAbsence("bottom"), RightAbsence = ReadAbsence("right")
         };
         return result.IsEmpty ? null : result;
     }

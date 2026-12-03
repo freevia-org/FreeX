@@ -3087,12 +3087,13 @@ public static partial class DocxWriter
     private static XElement BuildCellBordersElement(CellBorders borders)
     {
         var tcBorders = new XElement(W + "tcBorders");
-        void Edge(string name, CellBorderEdge? edge, bool removed)
+        void Edge(string name, CellBorderEdge? edge, CellBorderAbsence absence)
         {
             if (edge is null)
             {
-                if (removed)
-                    tcBorders.Add(new XElement(W + name, new XAttribute(W + "val", "nil")));
+                if (absence is CellBorderAbsence.None or CellBorderAbsence.Nil)
+                    tcBorders.Add(new XElement(W + name, new XAttribute(W + "val",
+                        absence == CellBorderAbsence.None ? "none" : "nil")));
                 return;
             }
             tcBorders.Add(new XElement(W + name,
@@ -3101,10 +3102,10 @@ public static partial class DocxWriter
                 new XAttribute(W + "space", 0),
                 new XAttribute(W + "color", edge.ColorHex.TrimStart('#'))));
         }
-        Edge("top", borders.Top, borders.NoTop);
-        Edge("left", borders.Left, borders.NoLeft);
-        Edge("bottom", borders.Bottom, borders.NoBottom);
-        Edge("right", borders.Right, borders.NoRight);
+        Edge("top", borders.Top, borders.TopAbsence);
+        Edge("left", borders.Left, borders.LeftAbsence);
+        Edge("bottom", borders.Bottom, borders.BottomAbsence);
+        Edge("right", borders.Right, borders.RightAbsence);
         return tcBorders;
     }
 
