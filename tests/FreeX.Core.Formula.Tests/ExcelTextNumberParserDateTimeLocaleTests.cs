@@ -28,20 +28,21 @@ public sealed class ExcelTextNumberParserDateTimeLocaleTests
     }
 
     [Theory]
-    [InlineData("bg-BG", "20.06.2024 09:15:00")]
-    [InlineData("bg-BG", "20. 06. 2024 09:15:00")]
-    [InlineData("fr-FR", "20/06/2024 09:15:00")]
-    [InlineData("de-DE", "20.06.2024 09:15:00")]
-    [InlineData("de-DE", "20. 06. 2024 09:15:00")]
-    [InlineData("en-US", "6/20/2024 09:15:00")]
-    [InlineData("ko-KR", "2024. 6. 20. 오전 9:15")]
-    public void LocalizedShortDateTime_PreservesDateAndTime(string cultureName, string text)
+    [InlineData("bg-BG", "20.06.2024 09:15:00", 9)]
+    [InlineData("bg-BG", "20. 06. 2024 09:15:00", 9)]
+    [InlineData("fr-FR", "20/06/2024 09:15:00", 9)]
+    [InlineData("de-DE", "20.06.2024 09:15:00", 9)]
+    [InlineData("de-DE", "20. 06. 2024 09:15:00", 9)]
+    [InlineData("en-US", "6/20/2024 09:15:00", 9)]
+    [InlineData("ko-KR", "2024. 6. 20. 오전 9:15", 9)]
+    [InlineData("ko-KR", "2024. 6. 20. 오후 9:15", 21)]
+    public void LocalizedShortDateTime_PreservesDateAndTime(string cultureName, string text, int hour)
     {
         using var scope = TestCultureScope.CurrentCulture(cultureName);
 
         ExcelTextNumberParser.TryParse(text, out var number).Should().BeTrue();
 
-        number.Should().BeApproximately(new DateTime(2024, 6, 20, 9, 15, 0).ToOADate(), 1e-9);
+        number.Should().BeApproximately(new DateTime(2024, 6, 20, hour, 15, 0).ToOADate(), 1e-9);
     }
 
     [Theory]

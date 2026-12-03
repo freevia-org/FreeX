@@ -203,7 +203,8 @@ internal static class ExcelTextNumberParser
         // This blocks bare month names ("March", "Monday") which .NET's DateTime parser accepts
         // as current-year dates, producing a result that changes year-to-year — Excel yields #VALUE!.
         if (ContainsAsciiDigit(trimmed) &&
-            DateTime.TryParse(dateTimeText, culture, DateTimeStyles.None, out var dt))
+            (DateTime.TryParse(dateTimeText, culture, DateTimeStyles.None, out var dt) ||
+             TryParseCultureGeneralDateTime(dateTimeText, culture, out dt)))
         {
             number = IsTimeOnlyText(trimmed, culture)
                 ? dt.TimeOfDay.TotalDays
@@ -213,6 +214,19 @@ internal static class ExcelTextNumberParser
 
         number = 0;
         return false;
+    }
+
+    private static bool TryParseCultureGeneralDateTime(string text, CultureInfo culture, out DateTime dateTime)
+    {
+        // DateTime.TryParse can reject a culture's own short date/time spelling on some
+        // globalization backends (notably ko-KR's dotted date followed by 오전/오후). Its
+        // explicit standard "g" patterns remain authoritative for these user-facing forms.
+        return DateTime.TryParseExact(
+            text,
+            culture.DateTimeFormat.GetAllDateTimePatterns('g'),
+            culture,
+            DateTimeStyles.None,
+            out dateTime);
     }
 
     /// <summary>
