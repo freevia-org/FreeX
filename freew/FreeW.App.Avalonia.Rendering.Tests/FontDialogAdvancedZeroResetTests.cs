@@ -27,7 +27,8 @@ public sealed class FontDialogAdvancedZeroResetTests
     [InlineData(Property.CharacterSpacing, true)]
     [InlineData(Property.Position, false)]
     [InlineData(Property.Position, true)]
-    public void ImportedOmissionAndExplicitZeroRemainDistinctOverAnInheritedTwo(Property property, bool explicitZero)
+    public Task ImportedOmissionAndExplicitZeroRemainDistinctOverAnInheritedTwo(Property property, bool explicitZero) =>
+        Session.Dispatch(() =>
     {
         var package = ImportedPackage(property, explicitZero);
         SavedValue(package, property).Should().Be(explicitZero ? "0" : null);
@@ -44,7 +45,7 @@ public sealed class FontDialogAdvancedZeroResetTests
         var reopened = Read(saved);
         Value(reopened.Styles[StyleId].Run, property).Should().Be(2);
         Effective(reopened, property).Should().Be(explicitZero ? 0 : 2);
-    }
+    }, CancellationToken.None);
 
     [Theory]
     [InlineData(Property.CharacterSpacing)]
