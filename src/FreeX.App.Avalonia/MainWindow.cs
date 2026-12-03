@@ -1516,6 +1516,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Show Detail"] = ShowOutlineDetail,
                     ["Hide Detail"] = HideOutlineDetail,
                     [FreeXRibbonCommandIds.DataOutlineClear] = ClearWorksheetOutline,
+                    [FreeXRibbonCommandIds.DataOutlineAutoOutline] = AutoOutlineSelection,
                     [FreeXRibbonCommandIds.DataOutlineGroupRows] = GroupSelectedRows,
                     [FreeXRibbonCommandIds.DataOutlineUngroupRows] = UngroupSelection,
 
@@ -22117,14 +22118,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var dialog = new Window
         {
             Title = presentation.Title,
-            // WPF SortOptionsDialog is a 330x260 *outer* NoResize window; Avalonia sizes the client
+            // WPF SortOptionsDialog is a 330x290 *outer* NoResize window; Avalonia sizes the client
             // area, so take the Windows caption/frame off both axes.
             Width = 330 - WpfNoResizeFrameWidth,
-            Height = 260 - WpfNoResizeClientFrameHeight,
+            Height = 290 - WpfNoResizeClientFrameHeight,
             MinWidth = 330 - WpfNoResizeFrameWidth,
-            MinHeight = 260 - WpfNoResizeClientFrameHeight,
+            MinHeight = 290 - WpfNoResizeClientFrameHeight,
             MaxWidth = 330 - WpfNoResizeFrameWidth,
-            MaxHeight = 260 - WpfNoResizeClientFrameHeight,
+            MaxHeight = 290 - WpfNoResizeClientFrameHeight,
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ShowInTaskbar = false,
@@ -22142,6 +22143,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         StripContentMnemonic(caseSensitiveBox);
         AvaloniaCompactDialogChrome.ApplyCompactCheckBox(caseSensitiveBox, AvaloniaCompactDialogChrome.WindowsStyle);
         AutomationProperties.SetAutomationId(caseSensitiveBox, "SortOptionsCaseSensitiveCheckBox");
+
+        var textAsNumberBox = new CheckBox
+        {
+            Content = new TextBlock { Text = presentation.TextAsNumber, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            IsChecked = current.TextAsNumber,
+            Margin = new Thickness(0, 0, 0, 10),
+        };
+        AvaloniaCompactDialogChrome.ApplyCompactCheckBox(textAsNumberBox, AvaloniaCompactDialogChrome.WindowsStyle);
+        AutomationProperties.SetAutomationId(textAsNumberBox, "SortOptionsTextAsNumberCheckBox");
 
         var firstKeySelection = SortOptionsPolicy.ResolveFirstKeyOrderSelection(
             current.FirstKeySortOrder,
@@ -22212,7 +22222,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 caseSensitiveBox.IsChecked == true,
                 leftToRightButton.IsChecked == true,
                 selectedFirstKeyChoice,
-                firstKeyEditorText);
+                firstKeyEditorText,
+                textAsNumberBox.IsChecked == true);
             dialog.Close();
         };
         cancelButton.Click += (_, _) => dialog.Close();
@@ -22236,6 +22247,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             Children =
             {
                 caseSensitiveBox,
+                textAsNumberBox,
                 new TextBlock { Text = StripDisplayMnemonic(presentation.FirstKeySortOrderLabel), FontSize = 12, Margin = new Thickness(0, 0, 0, 3) },
                 firstKeyBox,
                 new GroupBox
@@ -22254,7 +22266,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 },
             },
         };
-        var orientation = (GroupBox)body.Children[3];
+        var orientation = (GroupBox)body.Children[4];
         AvaloniaCompactDialogChrome.ApplyGroupBox(
             orientation,
             AvaloniaCompactDialogChrome.WindowsStyle,

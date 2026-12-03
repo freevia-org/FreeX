@@ -395,6 +395,7 @@ public class ProtectionGuardCoverageTests
         ["SetRowOutlineGroupCollapsedCommand"] = "Row outline collapsed; view state; audit pending.",
         ["SetColumnOutlineGroupCollapsedCommand"] = "Column outline collapsed; view state; audit pending.",
         ["ClearWorksheetOutlineCommand"] = "Outline clear; view state; audit pending.",
+        ["AutoOutlineCommand"] = "Auto outline; rejects protected sheets without Format Rows/Columns; view state.",
 
         // Misc metadata
         ["SetFormulaErrorCheckingRuleCommand"] = "Formula error rule; metadata; not protection-blocked.",

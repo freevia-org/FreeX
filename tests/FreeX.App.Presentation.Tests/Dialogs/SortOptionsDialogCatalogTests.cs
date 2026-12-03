@@ -16,6 +16,7 @@ public sealed class SortOptionsDialogCatalogTests
         presentation.SortTopToBottom.Should().Be("localized:SortOptions_SortTopToBottom");
         presentation.SortLeftToRight.Should().Be("localized:SortOptions_SortLeftToRight");
         presentation.Orientation.Should().Be("localized:SortOptions_Orientation");
+        presentation.TextAsNumber.Should().Be("localized:SortOptions_TextAsNumber");
         presentation.FirstKeySortOrders.Should().Equal(
             new SortOptionsFirstKeyOrderChoice("localized:SortOptions_FirstKeyNormal", "Normal"),
             new SortOptionsFirstKeyOrderChoice("localized:SortOptions_FirstKeySunToSatShort", "Sun, Mon, Tue, Wed, Thu, Fri, Sat"),

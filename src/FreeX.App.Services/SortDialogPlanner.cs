@@ -28,7 +28,11 @@ public sealed record SortIconChoice(string Label);
 public sealed record SortDialogOptions(
     bool CaseSensitive = false,
     bool LeftToRight = false,
-    string FirstKeySortOrder = SortOptionsDialogCatalog.NormalFirstKeySortOrder);
+    string FirstKeySortOrder = SortOptionsDialogCatalog.NormalFirstKeySortOrder)
+{
+    /// <summary>"Sort anything that looks like a number, as a number" (init-only: keeps the positional ctor binary compatible).</summary>
+    public bool TextAsNumber { get; init; }
+}
 
 public sealed record SortDialogCommandPlan(
     IReadOnlyList<CoreSortKey> SortKeys,

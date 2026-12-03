@@ -12,7 +12,11 @@ public sealed record SortOptionsDialogPresentation(
     string SortTopToBottom,
     string SortLeftToRight,
     string Orientation,
-    IReadOnlyList<SortOptionsFirstKeyOrderChoice> FirstKeySortOrders);
+    IReadOnlyList<SortOptionsFirstKeyOrderChoice> FirstKeySortOrders)
+{
+    /// <summary>Label of the "sort anything that looks like a number, as a number" check box (init-only to keep the ctor stable).</summary>
+    public string TextAsNumber { get; init; } = "";
+}
 
 /// <summary>Renderer-neutral localized text and ordered choices for the Sort Options dialog.</summary>
 public static class SortOptionsDialogCatalog
@@ -25,6 +29,7 @@ public static class SortOptionsDialogCatalog
 
     public const string TitleResourceKey = "SortOptions_SortOptions";
     public const string CaseSensitiveResourceKey = "SortOptions_CaseSensitive";
+    public const string TextAsNumberResourceKey = "SortOptions_TextAsNumber";
     public const string FirstKeySortOrderLabelResourceKey = "SortOptions_FirstKeySortOrderLabel";
     public const string SortTopToBottomResourceKey = "SortOptions_SortTopToBottom";
     public const string SortLeftToRightResourceKey = "SortOptions_SortLeftToRight";
@@ -52,6 +57,9 @@ public static class SortOptionsDialogCatalog
                 new(localize(LongDayFirstKeyResourceKey), LongDayFirstKeySortOrder),
                 new(localize(ShortMonthFirstKeyResourceKey), ShortMonthFirstKeySortOrder),
                 new(localize(LongMonthFirstKeyResourceKey), LongMonthFirstKeySortOrder)
-            ]);
+            ])
+        {
+            TextAsNumber = localize(TextAsNumberResourceKey),
+        };
     }
 }
