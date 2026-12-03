@@ -210,8 +210,10 @@ public sealed class RichNotePdfFormattingTests
     {
         if (actual is null) return false;
         var (red, green, blue) = actual.ToRGBValues();
-        return Math.Abs(red * 255 - expected.R) < .01 && Math.Abs(green * 255 - expected.G) < .01
-            && Math.Abs(blue * 255 - expected.B) < .01;
+        // PDF color operands are decimal fractions. Compare their recovered authored
+        // eight-bit channels; decimal serialization can round by more than .01 of a byte.
+        return Math.Round(red * 255) == expected.R && Math.Round(green * 255) == expected.G
+            && Math.Round(blue * 255) == expected.B;
     }
 
     private static IEnumerable<PdfDrawOp> Flatten(IEnumerable<PdfDrawOp> operations)
