@@ -884,6 +884,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // Maps (row, col) → the portable target model used to open the pivot header dropdown menu.
     private Dictionary<(uint Row, uint Col), PivotHeaderDropdownTargetModel> _pivotHeaderDropdownTargets = [];
     private IReadOnlyList<PivotRowLabelAdornment> _pivotRowLabelAdornments = [];
+    private IReadOnlyList<PivotColumnLabelAdornment> _pivotColumnLabelAdornments = [];
     private string? _formulaBoxEditOriginalText;
     private bool _isApplyingFormulaBoxText;
     private bool _isOpening;
@@ -1075,6 +1076,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
         _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
         _session.WorkbookChanged += Session_WorkbookChanged;
+        PivotRowLabelExpansionRequested += OnPivotRowLabelExpansionRequested;
 
         PrepareOptionalStartupState(startupArguments);
 
@@ -9712,7 +9714,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 zoomFactor,
                 cellHeight);
         }
-        return DecoratePivotHeaderCell(DecorateAutoFilterHeaderCell(border, address, zoomFactor), address, zoomFactor);
+        return DecoratePivotHeaderCell(
+            DecorateAutoFilterHeaderCell(
+                DecoratePivotRowLabelCell(border, address, zoomFactor), address, zoomFactor),
+            address,
+            zoomFactor);
     }
 
     private bool IsCellDoubleClick(CellAddress address, int frameworkClickCount)
@@ -11953,6 +11959,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var address = clickedCell ?? _session.ActiveCell;
         var state = WorksheetContextMenuPlanner.ResolveWorksheetState(sheet, address) with
         {
+            PivotFieldExpandCollapseTarget = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
+                _session.Workbook, sheet, address),
             Clipboard = _clipboardMarqueeRange is null
                 ? WorksheetContextMenuClipboardState.None
                 : _clipboardMarqueeIsCut
@@ -12011,6 +12019,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         try
         {
             if (!Enum.TryParse<WorksheetContextMenuAction>(commandId.Value, out var action))
+                return;
+
+            if (TryExecutePivotFieldExpandCollapseAction(action, targetAddress))
                 return;
 
             if (TryExecuteTableStructureContextMenuAction(action))

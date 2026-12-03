@@ -104,11 +104,19 @@ public sealed class ContextMenuInteractionValidationTests
     }
 
     [Fact]
-    public void Inventory_CoversEveryPlannerActionIncludingWorksheetShowNotes()
+    public void Inventory_CoversEveryGenericPlannerActionIncludingWorksheetShowNotes()
     {
         var inventory = MainWindow.BuildContextMenuValidationInventory();
 
-        AssertActionSet<WorksheetContextMenuAction>(inventory, "context-menu.worksheet", WorksheetContextMenuAction.None);
+        // Field-wide pivot actions carry a clicked-cell target and use the host-specific dispatch path;
+        // this inventory covers generic worksheet actions only. Their targeted plans are exercised by
+        // the WPF and Avalonia pivot context-menu tests.
+        AssertActionSet<WorksheetContextMenuAction>(
+            inventory,
+            "context-menu.worksheet",
+            WorksheetContextMenuAction.None,
+            WorksheetContextMenuAction.CollapseEntirePivotField,
+            WorksheetContextMenuAction.ExpandEntirePivotField);
         inventory.Should().Contain(row =>
             row.FamilyId == "context-menu.worksheet" &&
             row.ActionKey == nameof(WorksheetContextMenuAction.ShowNotes));

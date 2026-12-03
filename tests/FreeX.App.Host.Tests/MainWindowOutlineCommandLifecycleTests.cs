@@ -7,6 +7,7 @@ using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
+using FreeX.App.Presentation.PivotUI;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FreeX.App.Host.Tests;
@@ -103,6 +104,97 @@ public sealed class MainWindowOutlineCommandLifecycleTests
         });
     }
 
+    [Fact]
+    public void PivotRowLabelExpandCollapseRequested_UsesMutationLifecycleAndUndo()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            var pivot = harness.SeedTwoLevelPivot();
+            var adornment = PivotGridAdornmentPlanner
+                .BuildRowLabelAdornments(harness.CurrentWorkbook, harness.CurrentSheet)
+                .First(item => item.ShowExpandCollapseButton);
+            var sourceItemIndex = adornment.ItemIndices!.Single();
+            var before = harness.CaptureLifecycle();
+
+            harness.Invoke("OnPivotRowLabelExpandCollapseRequested", adornment.Cell, false);
+
+            pivot.RowFields[0].ItemStates.Should().Contain(state =>
+                state.ItemIndex == sourceItemIndex && state.Expanded == false);
+            harness.AssertLifecycleAdvanced(before, expectRepeatable: false);
+
+            harness.Undo().Should().BeTrue();
+            (pivot.RowFields[0].ItemStates ?? []).Should().NotContain(state =>
+                state.ItemIndex == sourceItemIndex && state.Expanded == false);
+            harness.Sibling.RefreshCount.Should().Be(2);
+        });
+    }
+
+    [Fact]
+    public void PivotColumnLabelExpandCollapseRequested_UsesMutationLifecycleAndUndo()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            var pivot = harness.SeedTwoLevelColumnPivot();
+            var adornment = PivotGridAdornmentPlanner
+                .BuildColumnLabelAdornments(harness.CurrentWorkbook, harness.CurrentSheet)
+                .First(item => item.ShowExpandCollapseButton);
+            var sourceItemIndex = adornment.ItemIndices!.Single();
+            var before = harness.CaptureLifecycle();
+
+            harness.Invoke("OnPivotColumnLabelExpandCollapseRequested", adornment.Cell, false);
+
+            pivot.ColumnFields[0].ItemStates.Should().Contain(state =>
+                state.ItemIndex == sourceItemIndex && state.Expanded == false);
+            harness.AssertLifecycleAdvanced(before, expectRepeatable: false);
+
+            harness.Undo().Should().BeTrue();
+            (pivot.ColumnFields[0].ItemStates ?? []).Should().NotContain(state =>
+                state.ItemIndex == sourceItemIndex && state.Expanded == false);
+            harness.Sibling.RefreshCount.Should().Be(2);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PivotFieldContextAction_CollapsesTheWholeRowOrColumnFieldAndUndoRestoresIt(bool columnField)
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            var pivot = columnField ? harness.SeedTwoLevelColumnPivot() : harness.SeedTwoLevelPivot();
+            var address = columnField
+                ? PivotGridAdornmentPlanner.BuildColumnLabelAdornments(harness.CurrentWorkbook, harness.CurrentSheet)
+                    .First(item => item.ShowExpandCollapseButton).Cell
+                : PivotGridAdornmentPlanner.BuildRowLabelAdornments(harness.CurrentWorkbook, harness.CurrentSheet)
+                    .First(item => item.ShowExpandCollapseButton).Cell;
+            var target = PivotGridAdornmentPlanner.FindExpandCollapseTarget(
+                harness.CurrentWorkbook, harness.CurrentSheet, address);
+            target.Should().NotBeNull();
+            target!.Value.Axis.Should().Be(columnField ? PivotFieldAxis.Column : PivotFieldAxis.Row);
+            var field = columnField ? pivot.ColumnFields[0] : pivot.RowFields[0];
+            var itemCount = harness.CurrentWorkbook.PivotCaches.Single(cache => cache.CacheId == pivot.CacheId)
+                .Fields[field.SourceFieldIndex].SharedItems!.Count;
+            var before = harness.CaptureLifecycle();
+
+            harness.Invoke(
+                "TryExecutePivotFieldExpandCollapseAction",
+                WorksheetContextMenuAction.CollapseEntirePivotField,
+                address);
+
+            var updatedField = columnField ? pivot.ColumnFields[0] : pivot.RowFields[0];
+            updatedField.ItemStates.Should().HaveCount(itemCount);
+            updatedField.ItemStates.Should().OnlyContain(state => state.Expanded == false);
+            harness.AssertLifecycleAdvanced(before, expectRepeatable: false);
+
+            harness.Undo().Should().BeTrue();
+            (columnField ? pivot.ColumnFields[0] : pivot.RowFields[0]).ItemStates.Should().BeNull();
+            harness.Sibling.RefreshCount.Should().Be(2);
+        });
+    }
+
     private readonly record struct LifecycleSnapshot(int DirtyGeneration, ulong NavigationRevision);
 
     private sealed class MainWindowHarness : IDisposable
@@ -141,7 +233,7 @@ public sealed class MainWindowOutlineCommandLifecycleTests
             }
         }
 
-        private Workbook CurrentWorkbook => _window.Session.Workbook;
+        public Workbook CurrentWorkbook => _window.Session.Workbook;
 
         public static MainWindowHarness Create()
         {
@@ -198,6 +290,84 @@ public sealed class MainWindowOutlineCommandLifecycleTests
             CurrentSheet.CollapsedAnchorRows.UnionWith([5u, 10u]);
         }
 
+        public PivotTableModel SeedTwoLevelPivot()
+        {
+            var sheet = CurrentSheet;
+            sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new TextValue("Region"));
+            sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new TextValue("Quarter"));
+            sheet.SetCell(CellAddress.Parse("C1", sheet.Id), new TextValue("Amount"));
+            SetPivotSourceRow(sheet, 2, "East", "Q1", 10);
+            SetPivotSourceRow(sheet, 3, "East", "Q2", 15);
+            SetPivotSourceRow(sheet, 4, "West", "Q1", 20);
+            SetPivotSourceRow(sheet, 5, "West", "Q2", 25);
+
+            var cache = new PivotCacheModel { CacheId = 1 };
+            cache.Fields.Add(new PivotCacheFieldModel(
+                "Region", ContainsString: true, SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+            cache.Fields.Add(new PivotCacheFieldModel(
+                "Quarter", ContainsString: true, SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+            cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+            CurrentWorkbook.PivotCaches.Add(cache);
+
+            var pivot = new PivotTableModel
+            {
+                Name = "PT1",
+                CacheId = 1,
+                SourceRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("C5", sheet.Id)),
+                TargetRange = new GridRange(CellAddress.Parse("E2", sheet.Id), CellAddress.Parse("I12", sheet.Id)),
+                ReportLayout = PivotReportLayout.Compact,
+                ShowExpandCollapseButtons = true,
+            };
+            pivot.RowFields.Add(new PivotFieldModel(0));
+            pivot.RowFields.Add(new PivotFieldModel(1));
+            pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+            sheet.PivotTables.Add(pivot);
+            PivotTableRefreshService.Refresh(CurrentWorkbook, sheet, pivot);
+            return pivot;
+        }
+
+        public PivotTableModel SeedTwoLevelColumnPivot()
+        {
+            var sheet = CurrentSheet;
+            sheet.SetCell(CellAddress.Parse("A1", sheet.Id), new TextValue("Region"));
+            sheet.SetCell(CellAddress.Parse("B1", sheet.Id), new TextValue("Quarter"));
+            sheet.SetCell(CellAddress.Parse("C1", sheet.Id), new TextValue("Amount"));
+            SetPivotSourceRow(sheet, 2, "East", "Q1", 10);
+            SetPivotSourceRow(sheet, 3, "East", "Q2", 15);
+            SetPivotSourceRow(sheet, 4, "West", "Q1", 20);
+            SetPivotSourceRow(sheet, 5, "West", "Q2", 25);
+
+            var cache = new PivotCacheModel { CacheId = 1 };
+            cache.Fields.Add(new PivotCacheFieldModel(
+                "Region", ContainsString: true, SharedItems: ["East", "West"], SharedItemKinds: ['s', 's']));
+            cache.Fields.Add(new PivotCacheFieldModel(
+                "Quarter", ContainsString: true, SharedItems: ["Q1", "Q2"], SharedItemKinds: ['s', 's']));
+            cache.Fields.Add(new PivotCacheFieldModel("Amount", ContainsNumber: true));
+            CurrentWorkbook.PivotCaches.Add(cache);
+
+            var pivot = new PivotTableModel
+            {
+                Name = "PTColumns",
+                CacheId = 1,
+                SourceRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("C5", sheet.Id)),
+                TargetRange = new GridRange(CellAddress.Parse("E2", sheet.Id), CellAddress.Parse("N12", sheet.Id)),
+                ShowExpandCollapseButtons = true,
+            };
+            pivot.ColumnFields.Add(new PivotFieldModel(0));
+            pivot.ColumnFields.Add(new PivotFieldModel(1));
+            pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+            sheet.PivotTables.Add(pivot);
+            PivotTableRefreshService.Refresh(CurrentWorkbook, sheet, pivot);
+            return pivot;
+        }
+
+        private static void SetPivotSourceRow(Sheet sheet, uint row, string region, string quarter, double amount)
+        {
+            sheet.SetCell(CellAddress.Parse($"A{row}", sheet.Id), new TextValue(region));
+            sheet.SetCell(CellAddress.Parse($"B{row}", sheet.Id), new TextValue(quarter));
+            sheet.SetCell(CellAddress.Parse($"C{row}", sheet.Id), new NumberValue(amount));
+        }
+
         public void SelectWholeColumns(uint startCol, uint endCol)
         {
             var sheetId = CurrentSheet.Id;
@@ -209,14 +379,14 @@ public sealed class MainWindowOutlineCommandLifecycleTests
         public LifecycleSnapshot CaptureLifecycle() =>
             new(_window.Session.DirtyGeneration, NavigationRevision);
 
-        public void AssertLifecycleAdvanced(LifecycleSnapshot before)
+        public void AssertLifecycleAdvanced(LifecycleSnapshot before, bool expectRepeatable = true)
         {
             _window.Session.IsDirty.Should().BeTrue();
             _window.Session.DirtyGeneration.Should().Be(before.DirtyGeneration + 1);
             NavigationRevision.Should().BeGreaterThan(before.NavigationRevision);
             Sibling.RefreshCount.Should().Be(1);
             _commandBus.GetUndoStackDepth(CurrentWorkbook.Id).Should().Be(1);
-            _commandBus.CanRepeat(CurrentWorkbook.Id).Should().BeTrue();
+            _commandBus.CanRepeat(CurrentWorkbook.Id).Should().Be(expectRepeatable);
         }
 
         public void Invoke(string methodName, params object?[] arguments)

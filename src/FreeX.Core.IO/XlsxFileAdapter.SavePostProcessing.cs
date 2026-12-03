@@ -745,6 +745,7 @@ public sealed partial class XlsxFileAdapter
 
                 var changed = RewritePreservedPivotFieldAxes(root, pivot, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotFieldItemFilters(root, cache, fieldMetadata, workbookNs);
+                changed |= RewritePreservedPivotFieldItemExpansion(root, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotPageFieldSelections(root, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotValueAndLabelFilters(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotGrandTotals(root, pivot);
@@ -1348,6 +1349,69 @@ public sealed partial class XlsxFileAdapter
         }
 
         return changed;
+    }
+
+    private static bool RewritePreservedPivotFieldItemExpansion(
+        XElement pivotTableDefinitionRoot,
+        PreservedPivotFieldMetadata fieldMetadata,
+        XNamespace workbookNs)
+    {
+        var pivotFieldsElement = pivotTableDefinitionRoot.Element(workbookNs + "pivotFields");
+        if (pivotFieldsElement is null)
+            return false;
+
+        var pivotFieldElements = pivotFieldsElement.Elements(workbookNs + "pivotField").ToList();
+        var changed = false;
+        for (var fieldIndex = 0; fieldIndex < pivotFieldElements.Count; fieldIndex++)
+        {
+            if (!fieldMetadata.FieldBySourceFieldIndex.TryGetValue(fieldIndex, out var model) ||
+                model.ItemStates is not { Count: > 0 } states)
+            {
+                continue;
+            }
+
+            var stateByIndex = states
+                .Where(state => state.ItemIndex >= 0)
+                .GroupBy(state => state.ItemIndex)
+                .ToDictionary(group => group.Key, group => group.Last());
+            var items = pivotFieldElements[fieldIndex]
+                .Element(workbookNs + "items")?
+                .Elements(workbookNs + "item") ?? [];
+            foreach (var item in items)
+            {
+                var rawIndex = XlsxXmlAttributeReader.ReadIntAttribute(item, "x");
+                if (rawIndex is not { } index || !stateByIndex.TryGetValue(index, out var state))
+                    continue;
+
+                changed |= RewriteOptionalBoolAttribute(item, "d", state.Expanded);
+                changed |= RewriteOptionalBoolAttribute(item, "sd", state.HideDetails);
+            }
+        }
+
+        return changed;
+    }
+
+    private static bool RewriteOptionalBoolAttribute(XElement element, string name, bool? value)
+    {
+        var attribute = element.Attribute(name);
+        if (value is null)
+        {
+            if (attribute is null)
+                return false;
+            attribute.Remove();
+            return true;
+        }
+
+        if (attribute is not null)
+        {
+            var current = attribute.Value is "1" || string.Equals(attribute.Value, "true", StringComparison.OrdinalIgnoreCase);
+            if (current == value.Value)
+                return false;
+        }
+
+        var text = value.Value ? "1" : "0";
+        element.SetAttributeValue(name, text);
+        return true;
     }
 
     // Maps each raw OOXML shared-item index (the pivotField item's own "x" attribute, which includes any

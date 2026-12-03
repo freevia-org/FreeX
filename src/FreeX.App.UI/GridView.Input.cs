@@ -675,6 +675,24 @@ public partial class GridView
             return;
         }
 
+        if (TryHitTestPivotRowLabelExpandCollapseButton(pos, out var pivotRowLabelAdornment))
+        {
+            PivotRowLabelExpandCollapseRequested?.Invoke(
+                pivotRowLabelAdornment.Cell,
+                !pivotRowLabelAdornment.IsExpanded);
+            e.Handled = true;
+            return;
+        }
+
+        if (TryHitTestPivotColumnLabelExpandCollapseButton(pos, out var pivotColumnLabelAdornment))
+        {
+            PivotColumnLabelExpandCollapseRequested?.Invoke(
+                pivotColumnLabelAdornment.Cell,
+                !pivotColumnLabelAdornment.IsExpanded);
+            e.Handled = true;
+            return;
+        }
+
         if (TryHitTestPivotHeaderDropdownButton(pos, out var pivotHeaderCell))
         {
             PivotHeaderDropdownRequested?.Invoke(pivotHeaderCell, pos);

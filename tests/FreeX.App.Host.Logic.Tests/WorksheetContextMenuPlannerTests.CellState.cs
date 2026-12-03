@@ -1,4 +1,6 @@
 using FluentAssertions;
+using FreeX.Core.Commands;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Host.Tests;
 
@@ -160,5 +162,33 @@ public sealed partial class WorksheetContextMenuPlannerTests
                 "PivotTable Options...",
                 WorksheetContextMenuAction.PivotTableOptions,
                 AccessHeader: "PivotTable _Options..."));
+    }
+
+    [Fact]
+    public void BuildCommands_ShowsFieldWideExpandCollapseOnlyForHierarchyItems()
+    {
+        var noHierarchyCommands = FlattenActionCommands(WorksheetContextMenuPlanner.BuildCommands(
+            state: new WorksheetContextMenuState(HasPivotTableTarget: true)));
+        noHierarchyCommands.Select(command => command.Action).Should().NotContain(
+            WorksheetContextMenuAction.CollapseEntirePivotField);
+        noHierarchyCommands.Select(command => command.Action).Should().NotContain(
+            WorksheetContextMenuAction.ExpandEntirePivotField);
+
+        var target = new PivotFieldExpandCollapseTarget(
+            new SheetId(Guid.NewGuid()), "Pivot1", SourceFieldIndex: 2, Axis: PivotFieldAxis.Column);
+        var commands = FlattenActionCommands(WorksheetContextMenuPlanner.BuildCommands(
+            state: new WorksheetContextMenuState(HasPivotTableTarget: true)
+            {
+                PivotFieldExpandCollapseTarget = target,
+            }));
+
+        commands.Select(command => command.Header).Should().ContainInOrder(
+            "Collapse Entire Field",
+            "Expand Entire Field",
+            "PivotTable Options...");
+        commands.Single(command => command.Action == WorksheetContextMenuAction.CollapseEntirePivotField)
+            .AccessHeader.Should().Be("Collapse Entire _Field");
+        commands.Single(command => command.Action == WorksheetContextMenuAction.ExpandEntirePivotField)
+            .AccessHeader.Should().Be("Expand Entire F_ield");
     }
 }
