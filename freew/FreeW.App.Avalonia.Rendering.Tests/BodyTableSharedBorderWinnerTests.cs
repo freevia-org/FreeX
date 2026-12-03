@@ -16,6 +16,7 @@ using UglyToad.PdfPig.Graphics.Colors;
 using UglyToad.PdfPig.Graphics.Core;
 using UglyToad.PdfPig.Graphics.Operations.SpecialGraphicsState;
 using UglyToad.PdfPig.Tokens;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
