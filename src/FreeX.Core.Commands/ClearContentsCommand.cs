@@ -156,16 +156,11 @@ public sealed class ClearContentsCommand : IWorkbookCommand, IEstimatesMemory
             else if (oldStyleOnly.HasValue)
                 cleared.StyleId = oldStyleOnly.Value;
             sheet.SetCell(address, cleared);
-            // R40-commands-clear-delete-3-1: a plain "Clear Contents" (Delete key / ribbon Clear >
-            // Clear Contents) only clears the cell's value/formula in real Excel -- the hyperlink
-            // (and its formatting/style, already preserved above) stays attached to the now-blank
-            // cell. Only "Clear All" / "Clear Hyperlinks" or a genuine Cut (which relocates the
-            // hyperlink to the destination -- see _isCutSource above) actually removes it here.
-            if (_isCutSource)
-            {
-                sheet.Hyperlinks.Remove(address);
-                sheet.HyperlinkMetadata.Remove(address);
-            }
+            // Excel (verified via COM and the saved <hyperlinks> part): Clear Contents / the Delete key
+            // removes the cell's hyperlink together with its value, but the Hyperlink cell style it
+            // applied stays on the now-blank cell (only Clear All also resets the style).
+            sheet.Hyperlinks.Remove(address);
+            sheet.HyperlinkMetadata.Remove(address);
             sheet.RichTextRuns.Remove(address);
             // R78-selfreg-twin-sweep-4: a phonetic guide (furigana) belongs to the content being
             // cleared -- like RichTextRuns above, it must not survive the clear or a later

@@ -5,6 +5,29 @@ using System.Text.RegularExpressions;
 
 namespace FreeX.Core.Commands;
 
+/// <summary>
+/// Excel stores a date as a number, so numeric AutoFilter statistics and comparisons treat a date
+/// cell as its serial (Above Average / Top 10 / "greater than 45040" all include date columns).
+/// </summary>
+internal static class FilterNumeric
+{
+    public static bool TryGet(ScalarValue value, out double number)
+    {
+        switch (value)
+        {
+            case NumberValue n:
+                number = n.Value;
+                return true;
+            case DateTimeValue d:
+                number = d.Value;
+                return true;
+            default:
+                number = 0;
+                return false;
+        }
+    }
+}
+
 public interface IFilterCriterion
 {
     bool Matches(ScalarValue value);
@@ -138,28 +161,28 @@ public sealed record TextNotEqualsFilterCriterion(string Text) : IFilterCriterio
 
 public sealed record NumberGreaterThanFilterCriterion(double Threshold) : IFilterCriterion
 {
-    public bool Matches(ScalarValue value) => value is NumberValue number && number.Value > Threshold;
+    public bool Matches(ScalarValue value) => FilterNumeric.TryGet(value, out var n) && n > Threshold;
 }
 
 public sealed record NumberGreaterThanOrEqualFilterCriterion(double Threshold) : IFilterCriterion
 {
-    public bool Matches(ScalarValue value) => value is NumberValue number && number.Value >= Threshold;
+    public bool Matches(ScalarValue value) => FilterNumeric.TryGet(value, out var n) && n >= Threshold;
 }
 
 public sealed record NumberLessThanFilterCriterion(double Threshold) : IFilterCriterion
 {
-    public bool Matches(ScalarValue value) => value is NumberValue number && number.Value < Threshold;
+    public bool Matches(ScalarValue value) => FilterNumeric.TryGet(value, out var n) && n < Threshold;
 }
 
 public sealed record NumberLessThanOrEqualFilterCriterion(double Threshold) : IFilterCriterion
 {
-    public bool Matches(ScalarValue value) => value is NumberValue number && number.Value <= Threshold;
+    public bool Matches(ScalarValue value) => FilterNumeric.TryGet(value, out var n) && n <= Threshold;
 }
 
 public sealed record NumberEqualsFilterCriterion(double Expected) : IFilterCriterion
 {
     public bool Matches(ScalarValue value) =>
-        value is NumberValue number && Math.Abs(number.Value - Expected) < double.Epsilon;
+        FilterNumeric.TryGet(value, out var n) && Math.Abs(n - Expected) < double.Epsilon;
 }
 
 public sealed record NumberNotEqualsFilterCriterion(double Expected) : IFilterCriterion
@@ -168,13 +191,13 @@ public sealed record NumberNotEqualsFilterCriterion(double Expected) : IFilterCr
     // Text, blanks, booleans, and errors are a different type than the expected number,
     // so they are never "equal" to it and must stay visible (matching NumberEquals' inverse).
     public bool Matches(ScalarValue value) =>
-        !(value is NumberValue number && Math.Abs(number.Value - Expected) < double.Epsilon);
+        !(FilterNumeric.TryGet(value, out var n) && Math.Abs(n - Expected) < double.Epsilon);
 }
 
 public sealed record NumberBetweenFilterCriterion(double Minimum, double Maximum) : IFilterCriterion
 {
     public bool Matches(ScalarValue value) =>
-        value is NumberValue number && number.Value >= Minimum && number.Value <= Maximum;
+        FilterNumeric.TryGet(value, out var n) && n >= Minimum && n <= Maximum;
 }
 
 public sealed record DateEqualsFilterCriterion(DateOnly Expected) : IFilterCriterion

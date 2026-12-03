@@ -191,11 +191,12 @@ public sealed class R101_AvaloniaAdvancedFilterProductionWorkflowTests
                 window.Session.RedoLastEdit().Success.Should().BeTrue();
                 sheet.FilterHiddenRows.Should().BeEquivalentTo([3u, 6u]);
 
-                // Corrupt the remembered criteria after the successful operation. Reapply must fail
-                // without disturbing the current visibility state.
+                // A criteria label that is not a list field is a computed-criteria column in Excel
+                // (verified via COM): its plain value matches no row and is not an error, so Reapply
+                // now hides every data row instead of failing.
                 sheet.SetCell(new CellAddress(sheet.Id, 1, 5), new TextValue("Missing"));
                 InvokeReapply(window);
-                sheet.FilterHiddenRows.Should().BeEquivalentTo([3u, 6u]);
+                sheet.FilterHiddenRows.Should().BeEquivalentTo([2u, 3u, 4u, 5u, 6u]);
             }
             finally
             {
