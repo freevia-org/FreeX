@@ -102,7 +102,13 @@ public sealed class NoteEditCommandRoundTripTests
         var reopened = DocxReader.Read(new MemoryStream(package));
         reopened.Footnotes[1].Content.Select(paragraph => paragraph.PlainText)
             .Should().Equal("edited footnote", "second paragraph");
-        reopened.Footnotes[1].Content[0].Runs.Single().Formatting.Bold.Should().BeTrue();
+        var firstNoteRuns = reopened.Footnotes[1].Content[0].Runs;
+        firstNoteRuns.Should().HaveCount(2, "the automatic marker and bold literal are separate authored runs");
+        firstNoteRuns[0].NoteReferenceMark.Should().Be(NoteReferenceMarkKind.Footnote);
+        firstNoteRuns[0].Text.Should().BeEmpty("the automatic marker occupies the initial run position");
+        firstNoteRuns[1].NoteReferenceMark.Should().BeNull();
+        firstNoteRuns[1].Text.Should().Be("edited footnote");
+        firstNoteRuns[1].Formatting.Bold.Should().BeTrue();
         reopened.Footnotes[2].PlainText.Should().Be("untouched footnote");
         reopened.Endnotes[3].PlainText.Should().Be("edited endnote");
     }
