@@ -23186,7 +23186,8 @@ public sealed partial class DocumentView : Control
         bool pageBreakBefore,
         bool suppressAutoHyphens,
         bool suppressLineNumbers,
-        bool contextualSpacing)
+        bool contextualSpacing,
+        ParagraphBreaksDialogIntent? intent = null)
         => ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormattingTargets(
             indices,
             indentLeftPt,
@@ -23201,7 +23202,8 @@ public sealed partial class DocumentView : Control
             pageBreakBefore,
             suppressAutoHyphens,
             suppressLineNumbers,
-            contextualSpacing));
+            contextualSpacing,
+            intent));
 
     public void SetSelectionFontSize(double points) => ApplyRunFormatting(f => f with { FontSizePt = points });
 

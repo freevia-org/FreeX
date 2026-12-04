@@ -74,7 +74,7 @@ public sealed class CellAndHeaderFooterParagraphRoutingTests
     {
         var document = CreateDocument(); LoadAndSelect(window, document, surface);
         var editor = window.Editor; var before = Snapshot(document); var formatting = Current(document, surface).Formatting;
-        var raw = Raw(Current(document, surface)); var expectedFormatting = formatting with { IndentLeftPt = 42, SpaceBeforePt = 14 };
+        var raw = Raw(Current(document, surface)); var expectedFormatting = formatting with { IndentLeftPt = 42, IndentLeftIsSet = true, SpaceBeforePt = 14, SpaceBeforeIsSet = true };
         var expected = Expected(document, surface, expectedFormatting);
         var dialog = OpenParagraphDialog(window); AssertSeeds(dialog, formatting); SetFields(dialog); Accept(dialog);
         Current(document, surface).Formatting.Should().Be(expectedFormatting);
@@ -107,6 +107,63 @@ public sealed class CellAndHeaderFooterParagraphRoutingTests
         editor.CanUndo.Should().BeFalse(); editor.CanRedo.Should().BeTrue();
         editor.Redo(); Pump(); Body(document).PlainText.Should().StartWith("HISTORY_EDIT");
     });
+
+    [Theory]
+    [InlineData("based-on", true, false)]
+    [InlineData("default", false, false)]
+    [InlineData("based-on", true, true)]
+    [InlineData("default", false, true)]
+    public Task BodyDialogUsesEffectiveSeedButAuthorsOnlyEditedFields(string inheritance, bool inherited, bool toggle) => InWindow(window =>
+    {
+        var document = CreateDocument(); ConfigureBodyInheritance(document, inheritance, inherited);
+        var editor = window.Editor; editor.LoadDocument(document); window.UpdateLayout(); Pump();
+        editor.FindNext("BODY_SENTINEL").Should().BeTrue(); Focus(window, editor);
+        var source = Body(document); var before = Snapshot(document); var raw = Raw(source);
+        var effective = FreeW.App.Presentation.DocumentView.DocumentParagraphFormattingResolver.Resolve(document, source);
+        effective.ContextualSpacing.Should().Be(inherited); source.Formatting.ContextualSpacing.Should().BeNull();
+        var expectedFormatting = source.Formatting with { IndentLeftPt = 42, IndentLeftIsSet = true,
+            SpaceBeforePt = 14, SpaceBeforeIsSet = true, ContextualSpacing = toggle ? !inherited : (bool?)null };
+        var expectedBlocks = DocumentModelCloner.CloneBlocks(document, RevisionClonePolicy.Preserve);
+        ((Paragraph)expectedBlocks[0]).Formatting = expectedFormatting; var expected = Snapshot(document, expectedBlocks);
+        var dialog = OpenParagraphDialog(window); AssertSeeds(dialog, effective);
+        var contextual = dialog.GetVisualDescendants().OfType<CheckBox>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "paragraph-contextual-spacing");
+        contextual.IsChecked.Should().Be(inherited);
+        SetFields(dialog); if (toggle) contextual.IsChecked = !inherited; Accept(dialog);
+        source.Formatting.Should().Be(expectedFormatting); Snapshot(document).Should().Be(expected); Raw(source).Should().Be(raw);
+        editor.Undo(); Pump(); Snapshot(document).Should().Be(before);
+        editor.Redo(); Pump(); Snapshot(document).Should().Be(expected); Raw(source).Should().Be(raw);
+    });
+
+    [Fact]
+    public Task AnUneditedInheritedBodyDialogPreservesPendingRedo() => InWindow(window =>
+    {
+        var document = CreateDocument(); ConfigureBodyInheritance(document, "based-on", true);
+        var editor = window.Editor; editor.LoadDocument(document); window.UpdateLayout(); Pump();
+        editor.FindNext("BODY_SENTINEL").Should().BeTrue(); Focus(window, editor);
+        editor.InsertText("HISTORY_EDIT"); editor.Undo(); Pump();
+        var before = Snapshot(document); editor.CanUndo.Should().BeFalse(); editor.CanRedo.Should().BeTrue();
+        var dialog = OpenParagraphDialog(window); Accept(dialog);
+        Snapshot(document).Should().Be(before); editor.CanUndo.Should().BeFalse(); editor.CanRedo.Should().BeTrue();
+        editor.Redo(); Pump(); Body(document).PlainText.Should().StartWith("HISTORY_EDIT");
+    });
+
+    private static void ConfigureBodyInheritance(TextDocument document, string inheritance, bool contextual)
+    {
+        var inherited = ParagraphFormatting.Default with { IndentLeftPt = 12, IndentLeftIsSet = true,
+            IndentRightPt = 8, IndentRightIsSet = true, SpaceBeforePt = 4, SpaceBeforeIsSet = true,
+            SpaceAfterPt = 6, SpaceAfterIsSet = true, LineSpacing = 1.5, LineSpacingIsSet = true,
+            WidowControl = true, WidowControlIsSet = true, SuppressAutoHyphens = true, SuppressAutoHyphensIsSet = true,
+            SuppressLineNumbers = true, SuppressLineNumbersIsSet = true, ContextualSpacing = contextual };
+        var source = Body(document); source.Formatting = ParagraphFormatting.Default;
+        if (inheritance == "based-on")
+        {
+            document.Styles.Add("InheritedBase", new DocumentStyle { Id = "InheritedBase", Name = "Inherited base", Paragraph = inherited });
+            document.Styles.Add("InheritedLeaf", new DocumentStyle { Id = "InheritedLeaf", Name = "Inherited leaf", BasedOnStyleId = "InheritedBase" });
+            source.StyleId = "InheritedLeaf";
+        }
+        else { source.StyleId = null; document.DefaultParagraph = inherited; }
+    }
 
     private static RunFormatting TextFormat => DocumentEmbeddedFontTests.Formatting() with { FontSizePt = 14, ColorHex = "#235F91" };
     private static RunFormatting TargetFormat => DocumentEmbeddedFontTests.Formatting(true) with { FontSizePt = 22, ColorHex = "#602B80", CharacterSpacingPt = 1.5 };
@@ -147,10 +204,10 @@ public sealed class CellAndHeaderFooterParagraphRoutingTests
     private static ParagraphFormatting Formatting(double indent) => ParagraphFormatting.Default with
     {
         Alignment = TextAlignment.Left, AlignmentIsSet = true, IndentLeftPt = indent, IndentLeftIsSet = true,
-        IndentRightPt = 6, IndentRightIsSet = true, FirstLineIndentIsSet = true,
+        IndentRightPt = 6, IndentRightIsSet = true,
         SpaceBeforePt = indent / 6, SpaceBeforeIsSet = true, SpaceAfterPt = indent / 3, SpaceAfterIsSet = true,
-        LineSpacing = 1.25, LineSpacingIsSet = true, WidowControlIsSet = true,
-        SuppressAutoHyphensIsSet = true, SuppressLineNumbersIsSet = true,
+        // These untouched direct flags deliberately remain unset: the dialog must not freeze inheritance.
+        LineSpacing = 1.25, LineSpacingIsSet = true,
         ListKind = ListKind.Number, ListLevel = 0, ListMarkerText = "%1)", ListNumberFormat = ListNumberFormat.LowerLetter, ListStartOverride = 3,
     };
     private static Paragraph Body(TextDocument document) => (Paragraph)document.Blocks[0];

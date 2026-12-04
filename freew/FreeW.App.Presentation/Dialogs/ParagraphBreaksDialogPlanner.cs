@@ -42,6 +42,21 @@ public sealed record ParagraphBreaksInitialState(
     bool SuppressLineNumbers,
     bool ContextualSpacing);
 
+[Flags]
+public enum ParagraphBreaksDialogEdits
+{
+    None = 0, Left = 1, Right = 2, FirstLine = 4, SpaceBefore = 8, SpaceAfter = 16,
+    LineSpacing = 32, KeepWithNext = 64, KeepLinesTogether = 128, WidowControl = 256,
+    PageBreakBefore = 512, SuppressAutoHyphens = 1024, SuppressLineNumbers = 2048,
+    ContextualSpacing = 4096,
+}
+
+/// <summary>A semantic delta from the effective dialog seed; absent fields keep their direct metadata.</summary>
+public sealed record ParagraphBreaksDialogIntent(ParagraphBreaksDialogEdits Fields)
+{
+    public bool Applies(ParagraphBreaksDialogEdits field) => (Fields & field) != 0;
+}
+
 public sealed record ParagraphBreaksDialogInput(
     string? LeftText,
     string? RightText,
@@ -56,7 +71,11 @@ public sealed record ParagraphBreaksDialogInput(
     bool PageBreakBefore,
     bool SuppressAutoHyphens,
     bool SuppressLineNumbers,
-    bool ContextualSpacing);
+    bool ContextualSpacing)
+{
+    // Native adapters provide their effective seed. Legacy callers omit it and remain explicit setters.
+    public ParagraphBreaksInitialState? InitialState { get; init; }
+}
 
 public sealed record ParagraphBreaksValidation(
     ParagraphBreaksDialogField Field,
@@ -75,7 +94,11 @@ public sealed record ParagraphBreaksDialogResult(
     bool PageBreakBefore,
     bool SuppressAutoHyphens,
     bool SuppressLineNumbers,
-    bool ContextualSpacing);
+    bool ContextualSpacing)
+{
+    // Null retains the legacy explicit-values contract for callers constructing results directly.
+    public ParagraphBreaksDialogIntent? Intent { get; init; }
+}
 
 public readonly record struct ParagraphDialogThickness(
     double Left,
@@ -246,7 +269,64 @@ public static class ParagraphBreaksDialogPlanner
             SuppressAutoHyphens: input.SuppressAutoHyphens,
             SuppressLineNumbers: input.SuppressLineNumbers,
             ContextualSpacing: input.ContextualSpacing);
+        if (input.InitialState is { } initial)
+            result = result with { Intent = BuildIntent(initial, result, culture) };
         return true;
+    }
+
+    private static ParagraphBreaksDialogIntent BuildIntent(ParagraphBreaksInitialState initial,
+        ParagraphBreaksDialogResult result, CultureInfo culture)
+    {
+        var fields = ParagraphBreaksDialogEdits.None;
+        double Number(string value) => double.Parse(value, NumberStyles.Float | NumberStyles.AllowThousands, culture);
+        void Numeric(ParagraphBreaksDialogEdits field, double before, double after)
+        { if (before != after) fields |= field; }
+        void Toggle(ParagraphBreaksDialogEdits field, bool before, bool after)
+        { if (before != after) fields |= field; }
+        Numeric(ParagraphBreaksDialogEdits.Left, Number(initial.LeftText), result.LeftPt);
+        Numeric(ParagraphBreaksDialogEdits.Right, Number(initial.RightText), result.RightPt);
+        Numeric(ParagraphBreaksDialogEdits.FirstLine,
+            ParagraphIndentDialogPlanner.SignedFirstLineFromSpecial(initial.SpecialIndex, Number(initial.SpecialAmountText)), result.FirstLinePt);
+        Numeric(ParagraphBreaksDialogEdits.SpaceBefore, Number(initial.SpaceBeforeText), result.SpaceBeforePt);
+        Numeric(ParagraphBreaksDialogEdits.SpaceAfter, Number(initial.SpaceAfterText), result.SpaceAfterPt);
+        Numeric(ParagraphBreaksDialogEdits.LineSpacing, Number(initial.LineSpacingText), result.LineSpacing);
+        Toggle(ParagraphBreaksDialogEdits.KeepWithNext, initial.KeepWithNext, result.KeepWithNext);
+        Toggle(ParagraphBreaksDialogEdits.KeepLinesTogether, initial.KeepLinesTogether, result.KeepLinesTogether);
+        Toggle(ParagraphBreaksDialogEdits.WidowControl, initial.WidowControl, result.WidowControl);
+        Toggle(ParagraphBreaksDialogEdits.PageBreakBefore, initial.PageBreakBefore, result.PageBreakBefore);
+        Toggle(ParagraphBreaksDialogEdits.SuppressAutoHyphens, initial.SuppressAutoHyphens, result.SuppressAutoHyphens);
+        Toggle(ParagraphBreaksDialogEdits.SuppressLineNumbers, initial.SuppressLineNumbers, result.SuppressLineNumbers);
+        Toggle(ParagraphBreaksDialogEdits.ContextualSpacing, initial.ContextualSpacing, result.ContextualSpacing);
+        return new(fields);
+    }
+
+    /// <summary>Apply only native-dialog edits to each target; null intent preserves the legacy full setter.</summary>
+    public static ParagraphFormatting ApplyResult(ParagraphFormatting current, ParagraphBreaksDialogResult result)
+    {
+        ArgumentNullException.ThrowIfNull(current); ArgumentNullException.ThrowIfNull(result);
+        bool Apply(ParagraphBreaksDialogEdits field) => result.Intent?.Applies(field) ?? true;
+        if (Apply(ParagraphBreaksDialogEdits.Left))
+            current = current with { IndentLeftPt = Math.Max(0, result.LeftPt), IndentLeftIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.Right))
+            current = current with { IndentRightPt = Math.Max(0, result.RightPt), IndentRightIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.FirstLine))
+            current = current with { FirstLineIndentPt = result.FirstLinePt, FirstLineIndentIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.SpaceBefore))
+            current = current with { SpaceBeforePt = Math.Max(0, result.SpaceBeforePt), SpaceBeforeIsSet = true,
+                BeforeAutoSpacing = result.Intent is null ? current.BeforeAutoSpacing : false };
+        if (Apply(ParagraphBreaksDialogEdits.SpaceAfter))
+            current = current with { SpaceAfterPt = Math.Max(0, result.SpaceAfterPt), SpaceAfterIsSet = true,
+                AfterAutoSpacing = result.Intent is null ? current.AfterAutoSpacing : false };
+        if (Apply(ParagraphBreaksDialogEdits.LineSpacing))
+            current = current with { LineRule = LineSpacingRule.Multiple, LineSpacing = Math.Max(0.5, result.LineSpacing), LineSpacingIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.KeepWithNext)) current = current with { KeepWithNext = result.KeepWithNext };
+        if (Apply(ParagraphBreaksDialogEdits.KeepLinesTogether)) current = current with { KeepLinesTogether = result.KeepLinesTogether };
+        if (Apply(ParagraphBreaksDialogEdits.WidowControl)) current = current with { WidowControl = result.WidowControl, WidowControlIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.PageBreakBefore)) current = current with { PageBreakBefore = result.PageBreakBefore };
+        if (Apply(ParagraphBreaksDialogEdits.SuppressAutoHyphens)) current = current with { SuppressAutoHyphens = result.SuppressAutoHyphens, SuppressAutoHyphensIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.SuppressLineNumbers)) current = current with { SuppressLineNumbers = result.SuppressLineNumbers, SuppressLineNumbersIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.ContextualSpacing)) current = current with { ContextualSpacing = result.ContextualSpacing };
+        return current;
     }
 
 }

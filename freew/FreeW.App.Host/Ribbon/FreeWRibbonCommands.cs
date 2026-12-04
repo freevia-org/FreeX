@@ -2037,7 +2037,7 @@ internal static partial class FreeWRibbonCommands
         public void Execute(RibbonCommandContext context)
         {
             editor.Focus();
-            var current = editor.CurrentParagraphFormatting;
+            var current = editor.CurrentEffectiveParagraphFormatting;
             var result = ParagraphBreaksDialog.Prompt(Window.GetWindow(editor), current);
             if (result is null)
                 return;
@@ -2046,7 +2046,7 @@ internal static partial class FreeWRibbonCommands
                 result.LeftPt, result.RightPt, result.FirstLinePt,
                 result.SpaceBeforePt, result.SpaceAfterPt, result.LineSpacing,
                 result.KeepWithNext, result.KeepLinesTogether, result.WidowControl,
-                result.PageBreakBefore, result.SuppressAutoHyphens, result.SuppressLineNumbers, result.ContextualSpacing);
+                result.PageBreakBefore, result.SuppressAutoHyphens, result.SuppressLineNumbers, result.ContextualSpacing, result.Intent);
         }
     }
 

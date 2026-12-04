@@ -1,3 +1,4 @@
+using FreeW.App.Presentation.Dialogs;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.Editing;
@@ -232,33 +233,12 @@ public sealed class DocumentParagraphFormattingCoordinator
         bool pageBreakBefore,
         bool suppressAutoHyphens,
         bool suppressLineNumbers,
-        bool contextualSpacing) =>
-        Format(paragraphTargets, formatting => formatting with
-        {
-            IndentLeftPt = Math.Max(0, indentLeftPt),
-            IndentRightPt = Math.Max(0, indentRightPt),
-            FirstLineIndentPt = firstLineIndentPt,
-            IndentLeftIsSet = true,
-            IndentRightIsSet = true,
-            FirstLineIndentIsSet = true,
-            SpaceBeforePt = Math.Max(0, spaceBeforePt),
-            SpaceAfterPt = Math.Max(0, spaceAfterPt),
-            SpaceBeforeIsSet = true,
-            SpaceAfterIsSet = true,
-            LineRule = LineSpacingRule.Multiple,
-            LineSpacing = Math.Max(0.5, lineSpacing),
-            LineSpacingIsSet = true,
-            KeepWithNext = keepWithNext,
-            KeepLinesTogether = keepLinesTogether,
-            WidowControl = widowControl,
-            WidowControlIsSet = true,
-            PageBreakBefore = pageBreakBefore,
-            SuppressAutoHyphens = suppressAutoHyphens,
-            SuppressAutoHyphensIsSet = true,
-            SuppressLineNumbers = suppressLineNumbers,
-            SuppressLineNumbersIsSet = true,
-            ContextualSpacing = contextualSpacing,
-        });
+        bool contextualSpacing,
+        ParagraphBreaksDialogIntent? intent = null) =>
+        Format(paragraphTargets, formatting => ParagraphBreaksDialogPlanner.ApplyResult(formatting,
+            new ParagraphBreaksDialogResult(indentLeftPt, indentRightPt, firstLineIndentPt, spaceBeforePt,
+                spaceAfterPt, lineSpacing, keepWithNext, keepLinesTogether, widowControl, pageBreakBefore,
+                suppressAutoHyphens, suppressLineNumbers, contextualSpacing) { Intent = intent }));
 
     private bool Toggle(
         IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
@@ -364,6 +344,7 @@ public sealed class DocumentParagraphFormattingCoordinator
         bool pageBreakBefore,
         bool suppressAutoHyphens,
         bool suppressLineNumbers,
-        bool contextualSpacing) =>
-        ApplyDialogFormattingTargets(ResolveBodyTargets(blockIndices), indentLeftPt, indentRightPt, firstLineIndentPt, spaceBeforePt, spaceAfterPt, lineSpacing, keepWithNext, keepLinesTogether, widowControl, pageBreakBefore, suppressAutoHyphens, suppressLineNumbers, contextualSpacing);
+        bool contextualSpacing,
+        ParagraphBreaksDialogIntent? intent = null) =>
+        ApplyDialogFormattingTargets(ResolveBodyTargets(blockIndices), indentLeftPt, indentRightPt, firstLineIndentPt, spaceBeforePt, spaceAfterPt, lineSpacing, keepWithNext, keepLinesTogether, widowControl, pageBreakBefore, suppressAutoHyphens, suppressLineNumbers, contextualSpacing, intent);
 }

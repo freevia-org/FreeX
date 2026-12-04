@@ -4326,6 +4326,11 @@ public sealed partial class DocumentView : RichTextBox
     public ParagraphFormatting CurrentParagraphFormatting =>
         SelectedModelParagraphs().FirstOrDefault()?.Formatting ?? ParagraphFormatting.Default;
 
+    /// <summary>The dialog reads the effective style/default cascade without authoring it.</summary>
+    public ParagraphFormatting CurrentEffectiveParagraphFormatting =>
+        SelectedModelParagraphs().FirstOrDefault() is { } paragraph
+            ? Resolve(paragraph, _model) : _model.DefaultParagraph;
+
     /// <summary>
     /// The <em>effective</em> character formatting of the current selection (or the caret), resolved the
     /// same way the toolbar/format-painter reads it: font, size, colour, highlight, bold/italic/underline/
@@ -5410,7 +5415,8 @@ public sealed partial class DocumentView : RichTextBox
         double leftPt, double rightPt, double firstLinePt,
         double spaceBeforePt, double spaceAfterPt, double lineSpacing,
         bool keepWithNext, bool keepLinesTogether, bool widowControl,
-        bool pageBreakBefore, bool suppressAutoHyphens, bool suppressLineNumbers, bool contextualSpacing) =>
+        bool pageBreakBefore, bool suppressAutoHyphens, bool suppressLineNumbers, bool contextualSpacing,
+        ParagraphBreaksDialogIntent? intent = null) =>
         ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
             indices,
             leftPt,
@@ -5425,7 +5431,8 @@ public sealed partial class DocumentView : RichTextBox
             pageBreakBefore,
             suppressAutoHyphens,
             suppressLineNumbers,
-            contextualSpacing));
+            contextualSpacing,
+            intent));
 
     // Map the WPF paragraphs spanned by the selection to their model block indices. The model is built
     // by flattening lists into their item paragraphs in document order (see CommitToModel), so a WPF

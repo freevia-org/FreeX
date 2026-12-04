@@ -337,6 +337,10 @@ public sealed class StyleDefinitionDialogSession
             Paragraph = paragraph;
     }
 
+    /// <summary>The effective based-on/default seed; acceptance still edits only the working direct properties.</summary>
+    public ParagraphFormatting ParagraphDialogFormatting => DocumentParagraphFormattingResolver.Resolve(_document,
+        new Paragraph { StyleId = HasParagraphFormatting ? _basedOnId : null, Formatting = Paragraph });
+
     /// <summary>
     /// Takes the result of the Format menu's Paragraph dialog. Indents and the flow toggles are taken
     /// as entered; spacing and the tri-state options are only recorded as set on the style when the
@@ -347,6 +351,12 @@ public sealed class StyleDefinitionDialogSession
         ArgumentNullException.ThrowIfNull(result);
         if (!HasParagraphFormatting)
             return;
+
+        if (result.Intent is not null)
+        {
+            Paragraph = ParagraphBreaksDialogPlanner.ApplyResult(Paragraph, result);
+            return;
+        }
 
         var paragraph = Paragraph with
         {

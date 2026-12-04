@@ -61,6 +61,7 @@ public sealed class ParagraphDialog : FreeWDialogWindow
     private readonly CheckBox _suppressHyphens;
     private readonly CheckBox _suppressLineNumbers;
     private readonly CheckBox _contextualSpacing;
+    private readonly ParagraphBreaksInitialState _initialState;
     private readonly TextBlock _status = PageLayoutDialogChrome.Status();
 
     public ParagraphDialog(ParagraphFormatting current)
@@ -71,7 +72,7 @@ public sealed class ParagraphDialog : FreeWDialogWindow
         // must consume the same two client-area heights as WPF rather than growing from Avalonia's
         // default control templates.
         PageLayoutDialogChrome.Configure(this, Surface, Layout.WindowWidth);
-        var state = ParagraphBreaksDialogPlanner.BuildInitialState(current, DialogCulture);
+        var state = _initialState = ParagraphBreaksDialogPlanner.BuildInitialState(current, DialogCulture);
         _left = NumberBox(state.LeftText);
         _right = NumberBox(state.RightText);
         _special = PageLayoutDialogChrome.Combo(
@@ -230,7 +231,7 @@ public sealed class ParagraphDialog : FreeWDialogWindow
             _pageBreakBefore.IsChecked == true,
             _suppressHyphens.IsChecked == true,
             _suppressLineNumbers.IsChecked == true,
-            _contextualSpacing.IsChecked == true);
+            _contextualSpacing.IsChecked == true) { InitialState = _initialState };
         if (!ParagraphBreaksDialogPlanner.TryBuildResult(input, DialogCulture, out var result, out var validation))
         {
             PageLayoutDialogChrome.ShowError(_status, validation?.Message ?? ParagraphBreaksDialogPlanner.ValidationMessage);
@@ -264,7 +265,8 @@ public sealed class ParagraphDialog : FreeWDialogWindow
             result.PageBreakBefore,
             result.SuppressAutoHyphens,
             result.SuppressLineNumbers,
-            result.ContextualSpacing);
+            result.ContextualSpacing,
+            result.Intent);
 
     public static async Task ShowAndApplyAsync(Window owner, DocumentView editor, Func<bool>? stillCurrent = null)
     {

@@ -152,7 +152,7 @@ internal static class ParagraphBreaksDialog
                 pageBreakBeforeCheck.IsChecked == true,
                 suppressHyphensCheck.IsChecked == true,
                 suppressLineNumbersCheck.IsChecked == true,
-                contextualSpacingCheck.IsChecked == true);
+                contextualSpacingCheck.IsChecked == true) { InitialState = state };
 
             if (!ParagraphBreaksDialogPlanner.TryBuildResult(
                     input,

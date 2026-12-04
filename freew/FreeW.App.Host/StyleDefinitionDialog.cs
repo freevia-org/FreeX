@@ -357,7 +357,7 @@ internal static class StyleDefinitionDialog
                 break;
 
             case StyleDefinitionFormatCommand.Paragraph:
-                if (ParagraphBreaksDialog.Prompt(owner, session.Paragraph) is { } paragraph)
+                if (ParagraphBreaksDialog.Prompt(owner, session.ParagraphDialogFormatting) is { } paragraph)
                     session.ApplyParagraphDialogResult(paragraph);
                 break;
 
