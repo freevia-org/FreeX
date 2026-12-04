@@ -46,7 +46,7 @@ public sealed class DocxNoteOrderedTableRoundtripTests
         using var output = new MemoryStream(); DocxWriter.Write(model, output); output.Position = 0;
         using var saved = new ZipArchive(output, ZipArchiveMode.Read);
         var rewritten = Note(saved, endnote);
-        rewritten.Elements().Select(element => element.Name.LocalName).Should().Equal("p", "tbl", "p",
+        rewritten.Elements().Select(element => element.Name.LocalName).Should().Equal(new[] { "p", "tbl", "p" },
             "saving a note, including an edit outside its table, must retain ordered paragraph/table ownership");
         var table = rewritten.Elements(W + "tbl").Should().ContainSingle().Which;
         table.Elements(W + "tr").Should().ContainSingle().Which.Elements(W + "tc")
