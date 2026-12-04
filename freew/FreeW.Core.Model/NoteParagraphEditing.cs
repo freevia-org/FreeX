@@ -195,7 +195,12 @@ public static class NoteLiteralEditPlanner
         var run = point.SourceRun!;
         if (point.Offset < 0 || point.Offset > run.Text.Length || point.Offset > 0 && point.Offset < run.Text.Length
             && char.IsHighSurrogate(run.Text[point.Offset - 1]) && char.IsLowSurrogate(run.Text[point.Offset])) return false;
-        if (StoryParagraphRunEditPlanner.IsAtomic(run) && point.Offset != 0 && point.Offset != run.Text.Length) return false;
+        if (StoryParagraphRunEditPlanner.IsAtomic(run))
+        {
+            if (point.Offset != 0 && point.Offset != run.Text.Length
+                || run.Text.Length > 0 && point.AfterAtomic != (point.Offset == run.Text.Length)) return false;
+        }
+        else if (point.AfterAtomic) return false;
         offset = source.Runs.Take(point.RunIndex).Sum(item => item.Text.Length) + point.Offset;
         return true;
     }

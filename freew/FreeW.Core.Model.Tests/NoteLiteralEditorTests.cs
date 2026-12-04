@@ -141,6 +141,15 @@ public sealed class NoteLiteralEditorTests
         note.Content.Should().ContainSingle().Which.Should().BeSameAs(p);
     }
 
+    [Fact]
+    public void AnAtomicEndOffsetCannotClaimTheOppositeBeforeSide()
+    {
+        var f = Create(true, false); var field = f.Paragraph.Runs[1]; var address = f.Story.ParagraphAddress(f.Paragraph);
+        var invalid = new NoteTextPoint(field, 1, field.Text.Length, AfterAtomic: false);
+        NoteLiteralEditPlanner.Prepare(address, invalid, invalid, "X").Should().BeNull();
+        f.Paragraph.PlainText.Should().Be("cached-sourceabc"); f.Owner.CanUndo.Should().BeFalse();
+    }
+
     private static Fixture Create(bool footnote, bool inCell)
     {
         var document = new TextDocument(); document.Blocks.Add(new Paragraph("BODY")); var p = new Paragraph

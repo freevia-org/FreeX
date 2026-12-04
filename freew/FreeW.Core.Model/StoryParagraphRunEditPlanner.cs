@@ -72,6 +72,7 @@ public static class StoryParagraphRunEditPlanner
         var selected = source.Runs[runIndex];
         if (offset < 0 || offset > selected.Text.Length || IsAtomic(selected) && offset != 0 && offset != selected.Text.Length
             || offset > 0 && offset < selected.Text.Length && char.IsHighSurrogate(selected.Text[offset - 1]) && char.IsLowSurrogate(selected.Text[offset])) return null;
+        if (IsAtomic(selected) && selected.Text.Length > 0 && afterAtomic != (offset == selected.Text.Length)) return null;
         var raw = source.Runs.Take(runIndex).Sum(run => run.Text.Length) + offset;
         var split = PlanSplit(source, raw);
         if (split is null || source.BookmarkBoundaries.Count > 0) return null; // run-affinity bookmark cuts need a separate exact mapper
