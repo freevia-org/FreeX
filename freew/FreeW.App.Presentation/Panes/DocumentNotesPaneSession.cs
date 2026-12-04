@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+using Free.Shared.Opc;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.Panes;
@@ -268,10 +270,7 @@ public sealed class DocumentNotesPaneSession
         wrapper.DefaultParagraph = document.DefaultParagraph;
         wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
         wrapper.UseWordApplicationDefaultLineSpacing = document.UseWordApplicationDefaultLineSpacing;
-        // Numbering and field evaluators read the wrapper, including preserved numbering,
-        // DOCVARIABLE/custom-property XML and extended properties. Keep every mutable
-        // package buffer detached, just as a derived document shell does.
-        wrapper.Preserved.CopyFrom(document.Preserved);
+        CopyNoteResourceContext(document.Preserved, wrapper.Preserved);
         wrapper.Properties.ApplyCoreProperties(document.Properties.ToCoreProperties());
         CopyPageContext(document.Page, wrapper.Page);
         wrapper.CompatibilityMode = document.CompatibilityMode;
@@ -287,6 +286,27 @@ public sealed class DocumentNotesPaneSession
         // EmbeddedFont is immutable; its original font payloads remain read-only in the draft.
         wrapper.EmbeddedFonts.Clear();
         wrapper.EmbeddedFonts.AddRange(document.EmbeddedFonts);
+    }
+
+    // This wrapper is a note editor, not a package clone. Refresh current metadata without
+    // duplicating opaque charts/custom XML/media on every owner notification (including typing).
+    // These are the only preserved resources read by the field and list display planners.
+    private static void CopyNoteResourceContext(PreservedParts source, PreservedParts target)
+    {
+        target.SourceDocxConformance = source.SourceDocxConformance;
+        target.DocumentDefaults = source.DocumentDefaults?.Duplicate();
+        target.OriginalNumbering = source.OriginalNumbering is null ? null : new XElement(source.OriginalNumbering);
+        target.OriginalCoreProperties = source.OriginalCoreProperties is null ? null : new XElement(source.OriginalCoreProperties);
+        target.OriginalSettings = source.OriginalSettings is null ? null : new XElement(source.OriginalSettings);
+        target.OriginalCustomProperties = source.OriginalCustomProperties is null ? null : new XElement(source.OriginalCustomProperties);
+        target.Parts.Clear();
+        foreach (var part in source.Parts)
+        {
+            // ComplexFieldEngine: built-in extended properties and TEMPLATE's settings relationship.
+            if (part.PartName.Equals(OpcPackageProperties.ExtendedPropertiesPartName, StringComparison.OrdinalIgnoreCase)
+                || part.PartName.Equals("/word/_rels/settings.xml.rels", StringComparison.OrdinalIgnoreCase))
+                target.Parts.Add(part with { Bytes = (byte[])part.Bytes.Clone() });
+        }
     }
 
     // Same deep-copy policy as PageSettings.Clone; no foreign story/header/body roots.

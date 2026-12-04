@@ -102,6 +102,44 @@ public sealed class OrderedNotePanePayloadTests
         f.Session.Commands.CanUndo.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MetadataRefreshExcludesOpaquePayloadsAndReflectsChangesAndRemovalWithoutSharingBuffers(bool live)
+    {
+        var f = Create(true, live); var source = f.Session.Document;
+        source.Preserved.OriginalSettings = XElement.Parse("<settings><docVars><docVar name='Channel' val='initial'/></docVars></settings>");
+        source.Preserved.Parts.Add(new PreservedPart("/word/charts/opaque.xml", new byte[1024 * 1024]));
+        var metadata = new PreservedPart("/docProps/app.xml", System.Text.Encoding.UTF8.GetBytes("""
+            <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Company>Initial company</Company></Properties>
+            """));
+        source.Preserved.Parts.Add(metadata);
+        var relationships = new PreservedPart("/word/_rels/settings.xml.rels", System.Text.Encoding.UTF8.GetBytes("<Relationships/>"));
+        source.Preserved.Parts.Add(relationships);
+        f.Pane.Refresh(); var wrapper = f.Pane.State.EditorDocument!;
+        string Field(string instruction) => ComplexFieldEngine.Recompute(wrapper, 0, new Run("fallback") { ComplexField = new(instruction) });
+        wrapper.Preserved.Parts.Select(part => part.PartName).Should().Equal("/docProps/app.xml", "/word/_rels/settings.xml.rels");
+        Field("DOCPROPERTY Company").Should().Be("Initial company"); Field("DOCVARIABLE Channel").Should().Be("initial");
+        var copiedMetadata = wrapper.Preserved.Parts[0]; copiedMetadata.Bytes.Should().NotBeSameAs(metadata.Bytes);
+        wrapper.Preserved.Parts[1].Bytes.Should().NotBeSameAs(relationships.Bytes);
+        copiedMetadata.Bytes[0] = 0; metadata.Bytes[0].Should().Be((byte)'<');
+        // Both in-place edits and replacement buffers are legitimate owner-side context updates.
+        source.Preserved.OriginalSettings.Descendants("docVar").Single().SetAttributeValue("val", "current");
+        source.Preserved.Parts[1] = metadata with { Bytes = System.Text.Encoding.UTF8.GetBytes("""
+            <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Company>Current company</Company></Properties>
+            """) };
+        source.Properties.Title = "current title"; source.Page.DefaultTabStopPt = 29;
+        f.Pane.Refresh(); wrapper = f.Pane.State.EditorDocument!;
+        Field("DOCPROPERTY Company").Should().Be("Current company"); Field("DOCVARIABLE Channel").Should().Be("current");
+        wrapper.Properties.Title.Should().Be("current title"); wrapper.Page.DefaultTabStopPt.Should().Be(29);
+        source.Preserved.Parts.Clear(); source.Preserved.OriginalSettings = null;
+        f.Pane.Refresh(); wrapper = f.Pane.State.EditorDocument!;
+        wrapper.Preserved.Parts.Should().BeEmpty(); wrapper.Preserved.OriginalSettings.Should().BeNull();
+        Field("DOCPROPERTY Company").Should().Be("fallback"); Field("DOCVARIABLE Channel").Should().Be("fallback");
+        wrapper.Blocks.Should().HaveCount(3); wrapper.Blocks.Should().NotContain(source.Blocks[0]);
+        f.Session.Commands.CanUndo.Should().BeFalse();
+    }
+
     private static Fixture Create(bool footnote, bool live)
     {
         var document = new TextDocument(); document.Blocks.Add(new Paragraph("BODY")); var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0];
