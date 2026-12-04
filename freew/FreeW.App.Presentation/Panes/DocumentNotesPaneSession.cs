@@ -33,7 +33,8 @@ public sealed record DocumentNoteProjection(
 
 public sealed record DocumentNotesPaneMutationActions(
     Func<int, bool, IReadOnlyList<Paragraph>, bool> ReplaceContent,
-    Func<int, bool, bool> Delete);
+    Func<int, bool, bool> Delete,
+    Func<int, bool, IReadOnlyList<Block>, bool>? ReplaceBlocks = null);
 
 public sealed record DocumentNotesPaneViewState(
     IReadOnlyList<DocumentNoteProjection> Items,
@@ -64,6 +65,9 @@ public sealed class DocumentNotesPaneSession
     private TextDocument? _sourceDocument;
     private object? _sourceOwner;
     private DocumentNoteKey? _sourceKey;
+    private Block[] _sourceRoots = [];
+    private string? _sourceFingerprint;
+    private string? _draftFingerprint;
 
     public DocumentNotesPaneSession(
         Func<TextDocument> document,
@@ -121,7 +125,8 @@ public sealed class DocumentNotesPaneSession
 
     /// <summary>Runtime ownership check for the current staged editor, never an id-only retarget.</summary>
     public bool IsCurrentEditor(TextDocument editor) =>
-        ReferenceEquals(State.EditorDocument, editor) && IsCurrentSource();
+        ReferenceEquals(State.EditorDocument, editor) && IsCurrentSource()
+        && (_liveEditing || IsUnchangedDraftSource());
 
     private bool IsCurrentSource() => _sourceKey is { } key
         && ReferenceEquals(_sourceDocument, _document())
@@ -133,20 +138,18 @@ public sealed class DocumentNotesPaneSession
     public DocumentNotesPaneOutcome Apply(IReadOnlyList<Block> editedBlocks)
     {
         ArgumentNullException.ThrowIfNull(editedBlocks);
-        if (_liveEditing || !IsCurrentSource() || State.SelectedNote is not { } selected)
+        if (_liveEditing || !IsCurrentSource() || !IsUnchangedDraftSource() || State.SelectedNote is not { } selected)
             return new DocumentNotesPaneOutcome(State);
 
-        var paragraphs = editedBlocks
-            .OfType<Paragraph>()
-            .Select(paragraph => (Paragraph)DocumentMerge.CloneBlock(paragraph))
-            .ToArray();
-        if (!_mutations.ReplaceContent(
-                selected.Key.Id,
-                selected.Key.IsFootnote,
-                paragraphs))
-        {
-            return new DocumentNotesPaneOutcome(State);
-        }
+        var owner = NoteStoryOwner.Capture(_sourceDocument!, selected.Key.Id, selected.Key.IsFootnote);
+        if (Fingerprint(editedBlocks) == _draftFingerprint) return new DocumentNotesPaneOutcome(State);
+        if (_mutations.ReplaceBlocks is null && (owner.IsOrdered || owner.Roots.Any(block => block is not Paragraph)
+            || editedBlocks.Any(block => block is not Paragraph))) return new DocumentNotesPaneOutcome(State);
+        var payload = NoteStoryPayload.Clone(editedBlocks);
+        var applied = _mutations.ReplaceBlocks is { } replace
+            ? replace(selected.Key.Id, selected.Key.IsFootnote, payload)
+            : _mutations.ReplaceContent(selected.Key.Id, selected.Key.IsFootnote, payload.Cast<Paragraph>().ToArray());
+        if (!applied) return new DocumentNotesPaneOutcome(State);
 
         Refresh(selected.Key);
         return new DocumentNotesPaneOutcome(State, MutationApplied: true);
@@ -220,25 +223,44 @@ public sealed class DocumentNotesPaneSession
         _sourceDocument = document;
         _sourceKey = sourceKey;
         _sourceOwner = sourceOwner;
+        if (!_liveEditing && sourceKey is { } witnessKey)
+        {
+            var owner = NoteStoryOwner.Capture(document, witnessKey.Id, witnessKey.IsFootnote);
+            _sourceRoots = owner.Roots.ToArray(); _sourceFingerprint = Fingerprint(_sourceRoots);
+            _draftFingerprint = editorDocument is null ? null : Fingerprint(editorDocument.Blocks);
+        }
         return new DocumentNotesPaneViewState(items, selectedIndex, editorDocument, filter)
         { IsLiveEditing = _liveEditing };
     }
 
-    private static TextDocument BuildEditorDocument(TextDocument document, DocumentNoteKey key)
+    private TextDocument BuildEditorDocument(TextDocument document, DocumentNoteKey key)
     {
         var wrapper = TextDocument.CreateEmpty();
         CopyEditorContext(document, wrapper);
         wrapper.Blocks.Clear();
 
-        var content = key.IsFootnote
-            ? document.Footnotes.GetValueOrDefault(key.Id)?.Content
-            : document.Endnotes.GetValueOrDefault(key.Id)?.Content;
-        if (content is not null)
-            wrapper.Blocks.AddRange(content.Select(DocumentMerge.CloneBlock));
+        var roots = NoteStoryOwner.Capture(document, key.Id, key.IsFootnote).Roots;
+        wrapper.Blocks.AddRange(_liveEditing ? roots : NoteStoryPayload.Clone(roots));
         if (wrapper.Blocks.Count == 0)
             wrapper.Blocks.Add(new Paragraph());
         return wrapper;
     }
+
+    private bool IsUnchangedDraftSource()
+    {
+        if (!IsCurrentSource() || _sourceKey is not { } key) return false;
+        try
+        {
+            var roots = NoteStoryOwner.Capture(_sourceDocument!, key.Id, key.IsFootnote).Roots;
+            return roots.Count == _sourceRoots.Length && roots.Zip(_sourceRoots).All(pair => ReferenceEquals(pair.First, pair.Second))
+                && Fingerprint(roots) == _sourceFingerprint;
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+    // Staged Apply is infrequent. Keep this witness local to the selected note, rather than
+    // invalidating a draft when unrelated body history changes. Raw model data, not rendered fields.
+    private static string Fingerprint(IReadOnlyList<Block> roots) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(roots.Cast<object>().ToArray())));
 
     private static void CopyEditorContext(TextDocument document, TextDocument wrapper)
     {

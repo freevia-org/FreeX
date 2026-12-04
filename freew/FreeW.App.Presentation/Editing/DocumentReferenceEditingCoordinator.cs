@@ -680,6 +680,14 @@ public sealed class DocumentReferenceEditingCoordinator
         _session.Commands.Execute(new ReplaceNoteContentCommand(id, footnote, paragraphs));
     }
 
+    public void ReplaceNoteBlocks(int id, bool footnote, IReadOnlyList<Block> blocks)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        var owner = NoteStoryOwner.Capture(_session.Document, id, footnote);
+        var payload = NoteStoryPayload.Clone(blocks);
+        _session.Commands.Execute(new NoteStoryEditCommand(owner.PrepareSplice(owner.RootContainer(), 0, owner.Roots.Count, payload)));
+    }
+
     public void ApplyNoteNumberingOptions(FootnoteEndnoteOptionsDialogResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
