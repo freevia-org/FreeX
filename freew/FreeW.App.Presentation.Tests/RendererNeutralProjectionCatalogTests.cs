@@ -91,7 +91,10 @@ public sealed class RendererNeutralProjectionCatalogTests
     [InlineData(-2, "Normal")]
     [InlineData(0, "Title")]
     [InlineData(1, "Heading1")]
-    [InlineData(99, "Heading6")]
+    [InlineData(7, "Heading7")]
+    [InlineData(8, "Heading8")]
+    [InlineData(9, "Heading9")]
+    [InlineData(99, "Heading9")]
     public void OutlineControllerOwnsHeadingStyleProjection(int level, string expectedStyleId)
     {
         OutlineViewController.HeadingStyleIdForLevel(level).Should().Be(expectedStyleId);

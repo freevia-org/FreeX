@@ -30,7 +30,7 @@ public static class OutlineMutationCoordinator
     public static bool SetHeadingLevel(DocumentCommandBus commandBus, TextDocument document, int blockIndex, int level)
     {
         if (!TryParagraph(document, blockIndex, out var paragraph)) return false;
-        var bounded = level < 0 ? -1 : Math.Min(level, IsCustom(document, paragraph) ? DocumentOutline.MaxOutlineLevel : OutlineTools.MaxHeadingLevel);
+        var bounded = level < 0 ? -1 : Math.Min(level, DocumentOutline.MaxOutlineLevel);
         var styleId = bounded < 0 ? "Normal" : bounded == 0 ? "Title" : "Heading" + bounded;
         return SetLevel(commandBus, document, blockIndex, bounded, styleId);
     }

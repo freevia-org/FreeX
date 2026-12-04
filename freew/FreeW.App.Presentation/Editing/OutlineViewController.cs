@@ -136,9 +136,8 @@ public static class OutlineViewPlanner
         var options = new List<OutlineLevelOption>
         {
             new("Body Text", -1),
-            new("Title", 0),
         };
-        for (var level = 1; level <= OutlineTools.MaxHeadingLevel; level++)
+        for (var level = 1; level <= DocumentOutline.MaxOutlineLevel; level++)
             options.Add(new OutlineLevelOption($"Level {level}", level));
         return options.AsReadOnly();
     }
@@ -217,7 +216,7 @@ public sealed class OutlineViewController
     {
         < 0 => "Normal",
         0 => "Title",
-        _ => $"Heading{Math.Min(level, OutlineTools.MaxHeadingLevel)}",
+        _ => $"Heading{Math.Min(level, DocumentOutline.MaxOutlineLevel)}",
     };
 
     public int CurrentOutlineLevel
