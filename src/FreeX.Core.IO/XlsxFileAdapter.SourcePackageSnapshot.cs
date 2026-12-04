@@ -67,7 +67,7 @@ public sealed partial class XlsxFileAdapter
         return true;
     }
 
-    private static string CreateSourceModelFingerprint(Workbook workbook)
+    internal static string CreateSourceModelFingerprint(Workbook workbook)
         => CreateModelFingerprint(workbook, forPatchValidation: false);
 
     private static string CreatePatchValidationModelFingerprint(Workbook workbook)
@@ -9024,7 +9024,7 @@ public sealed partial class XlsxFileAdapter
                 return false;
             }
 
-            formula.Value = XlsxClosedXmlCellMapper.NormalizeFormulaText(formulaText);
+            formula.Value = XlsxFutureFunctionPrefixer.AddPrefixes(XlsxClosedXmlCellMapper.NormalizeFormulaText(formulaText));
             RewriteFormulaCachedValue(cell, worksheetNs, value);
             return true;
         }

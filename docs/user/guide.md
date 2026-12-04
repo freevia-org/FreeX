@@ -135,9 +135,9 @@ FreeX implements **488 in-scope Excel functions**, including:
 | Category | Examples |
 |---|---|
 | Math & Trig | SUM, SUBTOTAL, AGGREGATE, SUMIF, SUMIFS, SUMPRODUCT, SERIESSUM, MMULT, MUNIT, MINVERSE |
-| Statistical | AVERAGE, COUNT, CORREL, STDEVA, VARPA, BINOM.DIST, POISSON.DIST, CONFIDENCE.NORM, Z.TEST, TRIMMEAN |
+| Statistical | AVERAGE, COUNT, CORREL, STDEVA, VARPA, BINOM.DIST, POISSON.DIST, CONFIDENCE.NORM, Z.TEST, TRIMMEAN, FORECAST.ETS |
 | Lookup & Reference | VLOOKUP, HLOOKUP, LOOKUP, XLOOKUP, INDEX, MATCH, XMATCH, OFFSET, INDIRECT, CHOOSE |
-| Dynamic Arrays | FILTER, SORT, SORTBY, UNIQUE, SEQUENCE, TAKE, DROP, EXPAND, CHOOSECOLS, TOCOL, WRAPROWS |
+| Dynamic Arrays | FILTER, SORT, SORTBY, UNIQUE, SEQUENCE, TAKE, DROP, EXPAND, CHOOSECOLS, TOCOL, WRAPROWS, GROUPBY, PIVOTBY |
 | Text | LEFT, MID, TEXTBEFORE, TEXTAFTER, TEXTSPLIT, VALUETOTEXT, REGEXREPLACE, REGEXTEST, BAHTTEXT, ENCODEURL |
 | Date & Time | TODAY, NOW, DATE, YEAR, MONTH, DAY, WORKDAY, NETWORKDAYS, EOMONTH, DATEDIF |
 | Logical | IF, IFS, AND, OR, NOT, IFERROR, IFNA, SWITCH, CHOOSE |
@@ -437,11 +437,13 @@ The primary format. FreeX reads and writes standard OOXML `.xlsx` files. When op
 - All supported features are loaded into the workbook model.
 - Unsupported features (VBA macros, Power Query, ActiveX controls, etc.) are detected and reported as warnings. The package parts for those features are preserved and written back unchanged so you do not lose them when saving.
 
+### Legacy Excel 97-2003 formats (`.xls`, `.xlt`)
+
+FreeX opens and saves legacy `.xls` workbooks and `.xlt` templates (templates open as a new untitled workbook). Saving back to `.xls` or `.xlt` keeps the file's VBA macro project, charts, comments, hyperlinks, conditional formatting, data validation and print settings as they were in the file, and writes your changes to sheets, cell values, formulas, cell formatting, merged cells, row heights, column widths and new defined names. This first version does not yet write changes you make to comments, hyperlinks, conditional formatting, data validation, pictures, shapes or charts; FreeX warns when a save leaves such a change out, so use Save As `.xlsx` or `.xlsm` if you need them. Content the format cannot hold (cells beyond row 65,536 or column IV, and formulas using newer functions, which are saved as their values) is reported when you save.
+
 ### Other Excel formats (open-only)
 
-FreeX opens but cannot save back to these Excel formats; use Save As to write an editable `.xlsx` or `.fxl` copy:
-- `.xlsm` (macro-enabled workbook), `.xltx`/`.xltm` (templates, open as a new untitled workbook).
-- Legacy `.xls`, `.xlsb` (binary), and `.xlt` (legacy template).
+FreeX opens but cannot save back to `.xlsb` (binary) workbooks, because it reads them as values only; use Save As to write an editable `.xlsx` or `.fxl` copy.
 
 ### CSV, TSV, and delimited text (`.csv`, `.tsv`, `.tab`, `.txt`)
 

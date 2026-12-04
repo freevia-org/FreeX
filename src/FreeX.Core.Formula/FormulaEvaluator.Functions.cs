@@ -42,6 +42,9 @@ public sealed partial class FormulaEvaluator
             return ErrorValue.Name;
         }
 
+        if (functionName is "GROUPBY" or "PIVOTBY")
+            return EvaluateGroupByFamily(node, context, entry.MinArgs, entry.MaxArgs);
+
         // Short-circuit functions evaluate arguments lazily to avoid propagating errors from untaken branches.
         if (functionName is "IF" or "IFERROR" or "IFNA" or "CHOOSE" or "IFS" or "SWITCH")
             return EvaluateShortCircuit(node, context);
