@@ -84,30 +84,96 @@ public sealed class DocxNativeThemeResourceTests
     [InlineData("/word/theme/_rels/theme1.xml.rels", true)]
     [InlineData("/word/theme/theme1.xml", false)]
     [InlineData("/word/theme/_rels/theme1.xml.rels", false)]
-    public void ConflictingWriterOwnedThemeRootIsRefusedBeforeChangingStreamSourceOrHistory(string collision, bool withResources)
+    public void OccupiedThemeRootRelocatesTheActiveThemeWithoutChangingSourceOrHistory(string collision, bool withResources)
     {
         var source = withResources ? Read(Native("word/theme/theme1.xml", "source")) : Read(Write(TextDocument.CreateEmpty()));
-        source.Theme.NativeThemeXml.Should().NotBeNull();
-        if (withResources) source.Theme.NativeResources.Should().NotBeEmpty();
-        else source.Theme.NativeResources.Should().BeEmpty();
         var originalTheme = source.Theme;
         var bus = new DocumentCommandBus(new Context(source));
         bus.Execute(new DesignCatalogCommand("Theme Colors", document =>
             DocumentTheme.ApplyColors(document, document.Theme with { PrimaryColorHex = "#AABBCC" })));
         var currentTheme = source.Theme;
-        var unrelated = new PreservedPart(collision, Encoding.UTF8.GetBytes("<unrelated/>"), "application/xml");
-        source.Preserved.Parts.Add(unrelated);
-        using var output = new MemoryStream(); output.Write(new byte[] { 11, 22, 33 });
-        var before = output.ToArray();
-        var write = () => DocxWriter.Write(source, output);
-        write.Should().Throw<InvalidDataException>();
-        output.ToArray().Should().Equal(before);
+        var occupied = Occupy(source, collision);
+        var first = Write(source);
+        Verify(first, "word/theme/theme2.xml");
+        Verify(Write(Read(first)), "word/theme/theme2.xml");
         source.Theme.Should().BeSameAs(currentTheme);
-        source.Preserved.Parts.Any(part => ReferenceEquals(part, unrelated)).Should().BeTrue();
-        unrelated.Bytes.Should().Equal(Encoding.UTF8.GetBytes("<unrelated/>"));
+        foreach (var part in occupied)
+            source.Preserved.Parts.Should().ContainSame(part);
         bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
         bus.Undo().Should().BeTrue(); source.Theme.Should().BeSameAs(originalTheme);
         bus.CanUndo.Should().BeFalse();
+
+        void Verify(byte[] bytes, string active)
+        {
+            using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+            ThemePath(zip).Should().Be(active);
+            zip.Entries.Select(entry => entry.FullName).Should().OnlyHaveUniqueItems();
+            foreach (var part in occupied)
+            {
+                Bytes(zip, part.PartName.TrimStart('/')).Should().Equal(part.Bytes);
+                ContentType(zip, part.PartName.TrimStart('/')).Should().Be(part.ContentTypeOverride);
+            }
+            Read(bytes).Theme.PrimaryColorHex.Should().Be("#AABBCC");
+            ContentType(zip, active).Should().Be("application/vnd.openxmlformats-officedocument.theme+xml");
+            if (withResources) AssertTexture(bytes, "source");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void AllocationSkipsCaseInsensitiveRootAndRelationshipReservations(bool withResources)
+    {
+        var source = withResources ? Read(Native("word/theme/theme1.xml", "source")) : TextDocument.CreateEmpty();
+        Occupy(source, "/word/theme/THEME1.XML");
+        Occupy(source, "/word/theme/_rels/theme2.xml.rels");
+        var first = Write(source);
+        using var zip = new ZipArchive(new MemoryStream(first), ZipArchiveMode.Read);
+        ThemePath(zip).Should().Be("word/theme/theme3.xml");
+        zip.Entries.Select(entry => entry.FullName.ToUpperInvariant()).Should().OnlyHaveUniqueItems();
+        using var second = new ZipArchive(new MemoryStream(Write(Read(first))), ZipArchiveMode.Read);
+        ThemePath(second).Should().Be("word/theme/theme3.xml");
+        if (withResources) AssertTexture(first, "source");
+    }
+
+    [Theory]
+    [InlineData("word/theme/theme1.xml")]
+    [InlineData("word/native/themes/source.xml")]
+    public void RelocatingTheRootRetainsTheOriginalXmlBaseContext(string origin)
+    {
+        var source = Read(Native(origin, "source"));
+        var native = XDocument.Parse(source.Theme.NativeThemeXml!);
+        native.Root!.SetAttributeValue(XNamespace.Xml + "base", "theme-assets/");
+        source.Theme = source.Theme with { NativeThemeXml = native.ToString(SaveOptions.DisableFormatting) };
+        Occupy(source, "/word/theme/theme1.xml");
+        var bytes = Write(source);
+        using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+        var active = ThemePath(zip);
+        active.Should().Be("word/theme/theme2.xml");
+        var expected = new Uri(new Uri("https://example.invalid/" + origin), "theme-assets/").AbsolutePath;
+        var basis = (string?)Xml(zip, active).Root!.Attribute(XNamespace.Xml + "base");
+        basis.Should().Be(expected);
+        source.Theme.NativeThemeXml.Should().Be(native.ToString(SaveOptions.DisableFormatting));
+        AssertTexture(bytes, "source");
+    }
+
+    private static IReadOnlyList<PreservedPart> Occupy(TextDocument document, string path)
+    {
+        var isRelationships = path.EndsWith(".rels", StringComparison.OrdinalIgnoreCase);
+        var owner = isRelationships ? path.Replace("/_rels/", "/")[..^5] : path;
+        var part = new PreservedPart(owner, Encoding.UTF8.GetBytes("<unrelated/>"), "application/xml", "urn:freew:test:unrelated-theme");
+        document.Preserved.Parts.Add(part);
+        if (!isRelationships) return [part];
+        var rels = new PreservedPart(path, Serialize(new XDocument(OpcRelationships.CreateRoot())), "application/vnd.openxmlformats-package.relationships+xml");
+        document.Preserved.Parts.Add(rels);
+        return [part, rels];
+    }
+
+    private static string ThemePath(ZipArchive zip)
+    {
+        var target = Xml(zip, "word/_rels/document.xml.rels").Root!
+            .Elements(OpcRelationships.Namespace + "Relationship")
+            .Single(item => item.Attribute("Type")!.Value.EndsWith("/theme", StringComparison.Ordinal)).Attribute("Target")!.Value;
+        return OpcPathHelper.ResolveRelationshipTargetZipPath("word", target);
     }
 
     private sealed record Context(TextDocument Document) : IDocumentCommandContext;
@@ -115,13 +181,14 @@ public sealed class DocxNativeThemeResourceTests
     private static void AssertTexture(byte[] bytes, string label)
     {
         using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
-        var root = Xml(zip, "word/theme/theme1.xml");
+        var active = ThemePath(zip);
+        var root = Xml(zip, active);
         root.Descendants(A + "blip").Select(blip => (string?)blip.Attribute(R + "embed")).Should().Contain("texture-" + label);
         root.Descendants(A + "blip").Select(blip => (string?)blip.Attribute(R + "link")).Should().Contain("external-" + label);
-        var rels = Xml(zip, "word/theme/_rels/theme1.xml.rels").Root!.Elements(OpcRelationships.Namespace + "Relationship").ToArray();
+        var rels = Xml(zip, OpcPathHelper.GetRelationshipPartPath(active)).Root!.Elements(OpcRelationships.Namespace + "Relationship").ToArray();
         var image = rels.Single(item => (string?)item.Attribute("Id") == "texture-" + label);
         image.Attribute("Type")!.Value.Should().Be(ImageType);
-        var imageName = OpcPathHelper.ResolveRelationshipTargetZipPath("word/theme", image.Attribute("Target")!.Value);
+        var imageName = OpcPathHelper.ResolveRelationshipTargetZipPath(OpcPathHelper.GetDirectoryName(active), image.Attribute("Target")!.Value);
         Bytes(zip, imageName).Should().Equal(Png);
         ContentType(zip, imageName).Should().Be("image/png");
         var external = rels.Single(item => (string?)item.Attribute("Id") == "external-" + label);
