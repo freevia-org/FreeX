@@ -17,6 +17,9 @@
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The packaged native bridge also gates text input in the normal shipping assembly. -->
+    <Compile Include="../FreeW.App.Avalonia.Tests/FreeWNativeTextContextCapabilityTests.cs"
+             Link="Native/FreeWNativeTextContextCapabilityTests.cs" />
     <Using Include="Xunit" />
     <Using Include="FluentAssertions" />
     <Using Include="FreeW.App.Presentation.DocumentView" />
