@@ -57,6 +57,7 @@ public class CrossReferencesTests
     public void Targets_Heading_EnumeratesOutlineHeadingsInOrder()
     {
         var doc = new TextDocument();
+        doc.Styles["Title"] = new DocumentStyle { Id = "Title", Name = "Title", OutlineLevel = 0 };
         doc.Blocks.Add(new Paragraph("My Title") { StyleId = "Title" });
         doc.Blocks.Add(new Paragraph("Intro body")); // excluded: not a heading
         doc.Blocks.Add(new Paragraph("Chapter One") { StyleId = "Heading1" });

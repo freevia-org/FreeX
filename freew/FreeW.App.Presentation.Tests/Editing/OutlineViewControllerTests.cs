@@ -35,6 +35,25 @@ public sealed class OutlineViewControllerTests
     }
 
     [Fact]
+    public void Bare_title_name_without_authored_outline_is_body_and_hidden_by_heading_filter()
+    {
+        var document = TextDocument.CreateEmpty(); document.Blocks.Clear();
+        var source = Heading(0, "My Title"); document.Blocks.Add(source);
+        document.Styles["Title"].OutlineLevel.Should().BeNull();
+        source.Formatting.OutlineLevel.Should().BeNull(); document.DefaultParagraph.OutlineLevel.Should().BeNull();
+        var controller = CreateController(document);
+
+        controller.Refresh();
+
+        controller.VisibleRows.Should().ContainSingle().Which.Should().Be(new OutlineRow(0, 0, "My Title", false));
+        controller.SelectBlock(0).Should().BeTrue(); controller.CurrentOutlineLevel.Should().Be(-1);
+        controller.SetShowLevel(1);
+        controller.VisibleRows.Should().BeEmpty(); controller.SelectedBlockIndex.Should().BeNull();
+        source.StyleId.Should().Be("Title"); source.PlainText.Should().Be("My Title");
+        source.Formatting.OutlineLevel.Should().BeNull(); document.Styles["Title"].OutlineLevel.Should().BeNull();
+    }
+
+    [Fact]
     public void Outline_level_refreshes_the_selected_row_through_the_injected_editor_operation()
     {
         var document = Sample();
@@ -321,6 +340,7 @@ public sealed class OutlineViewControllerTests
     private static TextDocument Sample()
     {
         var document = TextDocument.CreateEmpty();
+        document.Styles["Title"] = new DocumentStyle(document.Styles["Title"]) { OutlineLevel = 0 };
         document.Blocks.Clear();
         document.Blocks.Add(Heading(0, "My Title"));
         document.Blocks.Add(new Paragraph("intro line one\nintro line two"));

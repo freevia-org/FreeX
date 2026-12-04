@@ -22,8 +22,9 @@ namespace FreeW.Core.IO;
 /// <c>table:table</c> → <see cref="Table"/>, <c>draw:frame</c>+<c>draw:image</c> → <see cref="InlineImage"/>
 /// (bytes from <c>Pictures/</c>), <c>text:note</c> → <see cref="Footnote"/>/<see cref="Endnote"/>,
 /// <c>office:annotation</c> → <see cref="Comment"/>, <c>style:page-layout</c> → <see cref="PageSettings"/>,
-/// and <c>meta.xml</c> → <see cref="DocumentProperties"/>. Styles are flattened onto runs/paragraphs on read
-/// and generated with dedup on write. Unmodelled constructs (SmartArt/charts/OLE/shapes/content controls)
+/// and <c>meta.xml</c> → <see cref="DocumentProperties"/>. Common paragraph styles and family defaults
+/// retain their origins; automatic styles carry direct paragraph overlays. Run appearance is resolved on read.
+/// Unmodelled constructs (SmartArt/charts/OLE/shapes/content controls)
 /// are skipped — never silently mis-mapped.
 /// </para>
 ///
@@ -100,10 +101,11 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
         var doc = new TextDocument();
 
-        // Build the flattened style lookup from both the document content auto-styles and styles.xml.
+        // Keep common definitions, family defaults and automatic direct overlays distinct.
         var styles = new OdtStyleTable();
         styles.Collect(content.Root);
         styles.Collect(stylesPart?.Root);
+        styles.ApplyParagraphCatalog(doc);
 
         var body = content.Root?.Element(Office + "body")?.Element(Office + "text");
         if (body is null)
@@ -219,23 +221,23 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
         paragraph.Formatting = resolved.Paragraph;
 
-        // text:h with an outline level maps onto a FreeW heading style (HeadingN, N in 1..3 supported here).
+        paragraph.StyleId = resolved.NamedStyleId;
         if (element.Name == Text + "h")
         {
-            var levelAttr = (string?)element.Attribute(Text + "outline-level");
-            var outline = int.TryParse(levelAttr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 1;
-            paragraph.StyleId = outline switch
-            {
-                <= 1 => "Heading1",
-                2 => "Heading2",
-                _ => "Heading3"
-            };
+            var token = (string?)element.Attribute(Text + "outline-level");
+            var level = token is null ? 1
+                : int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed
+                    : throw new InvalidDataException("Invalid ODF paragraph heading level.");
+            if (level is < 1 or > 9)
+                throw new InvalidDataException("ODF heading levels outside 1..9 cannot be represented by the paragraph outline model.");
+            paragraph.Formatting = paragraph.Formatting with { OutlineLevel = level - 1 };
+            // Legacy unstyled headings still expose built-in IDs, preserving the actual level rather
+            // than clamping h4..h9 to Heading3. Never rename an existing common named identity.
+            paragraph.StyleId ??= "Heading" + level.ToString(CultureInfo.InvariantCulture);
         }
-        else if (!string.IsNullOrEmpty(resolved.MappedStyleId))
-        {
-            paragraph.StyleId = resolved.MappedStyleId;
-        }
+        else paragraph.Formatting = paragraph.Formatting with { OutlineLevel = 9 };
 
+        OdtParagraphWhitespace.Normalize(element);
         ReadInline(element, paragraph, ctx, resolved.Run);
         return paragraph;
     }
@@ -253,7 +255,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
                 case XElement e when e.Name == Text + "span":
                 {
-                    var spanFmt = ctx.Styles.Resolve((string?)e.Attribute(Text + "style-name")).Run;
+                    var spanFmt = ctx.Styles.Resolve((string?)e.Attribute(Text + "style-name"), "text").Run;
                     var merged = MergeRunFormatting(inherited, spanFmt);
                     ReadInline(e, paragraph, ctx, merged);
                     break;
@@ -583,25 +585,11 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             return null;
         using var es = entry.Open();
         using var reader = XmlReader.Create(es, SecureXmlReaderSettings.Create());
-        return XDocument.Load(reader);
+        return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
     }
 
-    internal static RunFormatting MergeRunFormatting(RunFormatting baseFmt, RunFormatting overlay) => baseFmt with
-    {
-        Bold = overlay.Bold || baseFmt.Bold,
-        Italic = overlay.Italic || baseFmt.Italic,
-        Underline = overlay.Underline || baseFmt.Underline,
-        Strikethrough = overlay.Strikethrough || baseFmt.Strikethrough,
-        DoubleStrikethrough = overlay.DoubleStrikethrough || baseFmt.DoubleStrikethrough,
-        NoProof = overlay.NoProof || baseFmt.NoProof,
-        Hidden = overlay.Hidden || baseFmt.Hidden,
-        WebHidden = overlay.WebHidden || baseFmt.WebHidden,
-        FontFamily = overlay.FontFamily ?? baseFmt.FontFamily,
-        FontSizePt = overlay.FontSizePt ?? baseFmt.FontSizePt,
-        ColorHex = overlay.ColorHex ?? baseFmt.ColorHex,
-        HighlightColorHex = overlay.HighlightColorHex ?? baseFmt.HighlightColorHex,
-        VerticalAlign = overlay.VerticalAlign != VerticalAlign.Baseline ? overlay.VerticalAlign : baseFmt.VerticalAlign
-    };
+    internal static RunFormatting MergeRunFormatting(RunFormatting baseFmt, RunFormatting overlay) =>
+        RunStyleCascade.OverlayAuthored(baseFmt, overlay);
 
     // ----------------------------------------------------------------------------------------------------
     // Save
@@ -609,7 +597,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
     public void Save(TextDocument document, Stream stream)
     {
-        var styleWriter = new OdtStyleWriter();
+        var styleWriter = new OdtStyleWriter(document);
         var pictureWriter = new OdtPictureWriter();
 
         // Build content.xml body first so the auto-style table is fully populated before serialising styles.
@@ -793,9 +781,14 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
     private void WriteParagraph(
         Paragraph p, XElement parent, TextDocument document, OdtStyleWriter styles, OdtPictureWriter pictures)
     {
-        var headingLevel = HeadingLevel(p.StyleId);
-        var paragraphFmt = ResolveParagraphFormatting(p, document);
-        var styleName = styles.ParagraphStyle(paragraphFmt);
+        // ODF node kind is transport data. Preserve it even where Word's built-in-heading
+        // exception would ignore the same direct value during semantic outline classification.
+        var headingLevel = p.Formatting.OutlineLevel is { } direct
+            ? direct is >= 0 and <= 8 ? direct + 1 : direct == 9 ? 0
+                : throw new InvalidDataException("Paragraph outline level must be in 0..9.")
+            : ParagraphOutlineResolver.ResolveLevel(p, document) is { } resolvedLevel ? Math.Max(1, resolvedLevel)
+                : p.StyleId == "Subtitle" ? 2 : 0;
+        var styleName = styles.ParagraphStyle(p, document);
 
         var el = new XElement(headingLevel > 0 ? Text + "h" : Text + "p",
             new XAttribute(Text + "style-name", styleName));
@@ -894,9 +887,16 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             }
             else if (c == ' ')
             {
+                var start = i;
                 var run = 0;
                 while (i < text.Length && text[i] == ' ') { run++; i++; }
-                if (run == 1)
+                if (start == 0 || i == text.Length)
+                {
+                    // A literal edge space would be trimmed by ODF whitespace processing. This also
+                    // protects a space at a formatting boundary when runs are serialized separately.
+                    parent.Add(new XElement(Text + "s", new XAttribute(Text + "c", run)));
+                }
+                else if (run == 1)
                 {
                     parent.Add(new XText(" "));
                 }
@@ -1129,17 +1129,6 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         return new XDocument(new XDeclaration("1.0", "UTF-8", null), root);
     }
 
-    private static ParagraphFormatting ResolveParagraphFormatting(Paragraph p, TextDocument document) =>
-        ParagraphFlowExport.Resolve(document, p);
-
-    private static int HeadingLevel(string? styleId) => styleId switch
-    {
-        "Heading1" or "Title" => 1,
-        "Heading2" or "Subtitle" => 2,
-        "Heading3" => 3,
-        _ => 0
-    };
-
     // ----------------------------------------------------------------------------------------------------
     // Unit / colour helpers
     // ----------------------------------------------------------------------------------------------------
@@ -1210,22 +1199,22 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
     // Nested so they reuse the adapter's ODF namespace constants and unit/colour helpers by simple name.
     // ====================================================================================================
 
-    /// <summary>The run + paragraph formatting (and any mapped FreeW style id) flattened from an ODF style.</summary>
-    private sealed record ResolvedStyle(ParagraphFormatting Paragraph, RunFormatting Run, string? MappedStyleId);
+    /// <summary>Local paragraph properties, named parent identity and resolved run appearance.</summary>
+    private sealed record ResolvedStyle(ParagraphFormatting Paragraph, RunFormatting Run, string? NamedStyleId);
 
     /// <summary>
-    /// Flattened ODF style lookup built on read from content.xml + styles.xml: resolves a style name (walking
-    /// its parent chain) to FreeW run/paragraph formatting, tells bullet vs numbered lists apart, and exposes
-    /// table-column widths.
+    /// ODF styles grouped by family and origin. Common paragraph properties stay in the model catalog;
+    /// automatic paragraph properties remain local. Run appearance, list types and column widths retain
+    /// the adapter's existing resolved read behavior.
     /// </summary>
     private sealed class OdtStyleTable
     {
-        private sealed record Entry(string? Parent, RunFormatting Run, ParagraphFormatting Paragraph, string? DisplayName);
+        private sealed record Entry(string? Parent, RunFormatting Run, ParagraphFormatting Paragraph,
+            string? DisplayName, string? Next, int? OutlineLevel);
 
-        private static readonly ResolvedStyle DefaultResolved =
-            new(ParagraphFormatting.Default, RunFormatting.Default, null);
-
-        private readonly Dictionary<string, Entry> _styles = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Family, string Name), Entry> _common = new();
+        private readonly Dictionary<(string Family, string Name), Entry> _automatic = new();
+        private readonly Dictionary<string, Entry> _defaults = new(StringComparer.Ordinal);
         private readonly Dictionary<string, bool> _listNumbered = new(StringComparer.Ordinal);
         private readonly Dictionary<string, bool> _listMultiLevel = new(StringComparer.Ordinal);
         private readonly Dictionary<string, double> _columnWidths = new(StringComparer.Ordinal);
@@ -1247,16 +1236,27 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                     if (string.IsNullOrEmpty(name))
                         continue;
 
-                    _styles[name] = new Entry(
+                    var family = (string?)s.Attribute(Style + "family") ?? "paragraph";
+                    var entry = new Entry(
                         (string?)s.Attribute(Style + "parent-style-name"),
                         ParseRun(s.Element(Style + "text-properties")),
                         ParseParagraph(s.Element(Style + "paragraph-properties")),
-                        (string?)s.Attribute(Style + "display-name"));
+                        (string?)s.Attribute(Style + "display-name"),
+                        (string?)s.Attribute(Style + "next-style-name"),
+                        ReadDefaultOutlineLevel((string?)s.Attribute(Style + "default-outline-level")));
+                    if (container.Name == Office + "styles") _common[(family, name)] = entry;
+                    else _automatic.TryAdd((family, name), entry); // content.xml's body references take precedence.
 
                     if ((string?)s.Attribute(Style + "family") == "table-column"
                         && ParseLength((string?)s.Element(Style + "table-column-properties")?.Attribute(Style + "column-width")) is { } w)
                         _columnWidths[name] = w;
                 }
+
+                if (container.Name == Office + "styles")
+                    foreach (var d in container.Elements(Style + "default-style"))
+                        if ((string?)d.Attribute(Style + "family") is { } family)
+                            _defaults[family] = new Entry(null, ParseRun(d.Element(Style + "text-properties")),
+                                ParseParagraph(d.Element(Style + "paragraph-properties")), null, null, null);
 
                 foreach (var ls in container.Elements(Text + "list-style"))
                 {
@@ -1289,33 +1289,68 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             }
         }
 
-        public ResolvedStyle Resolve(string? styleName)
+        private static int? ReadDefaultOutlineLevel(string? value)
         {
-            if (string.IsNullOrEmpty(styleName) || !_styles.ContainsKey(styleName))
-                return DefaultResolved;
+            if (value is null) return null;
+            if (value.Length == 0) return 9; // ODF's empty default-outline-level cancels the parent hint.
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var level) && level is >= 1 and <= 9)
+                return level - 1;
+            throw new InvalidDataException("ODF default heading levels outside 1..9 cannot be represented by the paragraph outline model.");
+        }
 
-            // Collect the parent chain (most-derived first), then fold base -> derived so derived wins.
-            var chain = new List<Entry>();
-            var name = styleName;
-            var guard = 0;
-            while (name is not null && _styles.TryGetValue(name, out var entry) && guard++ < 32)
+        public void ApplyParagraphCatalog(TextDocument document)
+        {
+            if (_defaults.TryGetValue("paragraph", out var defaults))
             {
-                chain.Add(entry);
-                name = entry.Parent;
+                document.DefaultParagraph = defaults.Paragraph;
+                document.DefaultRun = defaults.Run;
+            }
+            foreach (var (key, entry) in _common)
+                if (key.Family == "paragraph")
+                    document.Styles[key.Name] = new DocumentStyle
+                    {
+                        Id = key.Name, Name = entry.DisplayName ?? key.Name,
+                        Type = StyleType.Paragraph,
+                        BasedOnStyleId = entry.Parent is { } parent && _common.ContainsKey((key.Family, parent)) ? parent : null,
+                        NextStyleId = entry.Next is { } next && _common.ContainsKey((key.Family, next)) ? next : null,
+                        OutlineLevel = entry.OutlineLevel,
+                        Run = entry.Run, Paragraph = entry.Paragraph,
+                        // ODF family defaults are not Word's implicit named-default marker.
+                        // Do not infer IsDefault from a style's name or display name.
+                    };
+        }
+
+        public ResolvedStyle Resolve(string? styleName, string family = "paragraph")
+        {
+            Entry? automatic = null;
+            string? commonName = null;
+            if (!string.IsNullOrEmpty(styleName))
+            {
+                if (_automatic.TryGetValue((family, styleName), out var local))
+                {
+                    automatic = local;
+                    if (local.Parent is { } parent && _common.ContainsKey((family, parent))) commonName = parent;
+                }
+                else if (_common.ContainsKey((family, styleName))) commonName = styleName;
+            }
+            var chain = new List<Entry>();
+            var name = commonName;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            while (name is not null && seen.Add(name) && chain.Count < 32 && _common.TryGetValue((family, name), out var entry))
+            {
+                chain.Add(entry); name = entry.Parent;
             }
             chain.Reverse();
-
-            var run = RunFormatting.Default;
-            var para = ParagraphFormatting.Default;
-            string? mapped = null;
-            foreach (var entry in chain)
-            {
-                run = OdtFileAdapter.MergeRunFormatting(run, entry.Run);
-                para = MergeParaOverlay(para, entry.Paragraph);
-                if (MapStyleId(entry.DisplayName) is { } m)
-                    mapped = m;
-            }
-            return new ResolvedStyle(para, run, mapped);
+            // Paragraph family/common run properties already live in DefaultRun/the named catalog.
+            // Baking them into literals severs style inheritance and invents spans on the next save.
+            // Text-family common styles are still flattened locally: the character-style graph and
+            // its separate family-default layer are not represented by this adapter yet.
+            var run = family == "paragraph" ? RunFormatting.Default
+                : _defaults.TryGetValue(family, out var defaults) ? defaults.Run : RunFormatting.Default;
+            if (family != "paragraph")
+                foreach (var entry in chain) run = MergeRunFormatting(run, entry.Run);
+            if (automatic is not null) run = MergeRunFormatting(run, automatic.Run);
+            return new ResolvedStyle(automatic?.Paragraph ?? ParagraphFormatting.Default, run, commonName);
         }
 
         public bool IsNumberedList(string? styleName) =>
@@ -1353,11 +1388,20 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
             var fmt = RunFormatting.Default;
             if ((string?)tp.Attribute(Fo + "font-weight") is { } weight)
-                fmt = fmt with { Bold = weight is "bold" or "bolder" || (int.TryParse(weight, NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) && w >= 600) };
+            {
+                var enabled = weight is "bold" or "bolder" || (int.TryParse(weight, NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) && w >= 600);
+                fmt = fmt with { Bold = enabled, ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Bold };
+            }
             if ((string?)tp.Attribute(Fo + "font-style") is { } style)
-                fmt = fmt with { Italic = style is "italic" or "oblique" };
+            {
+                var enabled = style is "italic" or "oblique";
+                fmt = fmt with { Italic = enabled, ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Italic };
+            }
             if ((string?)tp.Attribute(Style + "text-underline-style") is { } ul)
-                fmt = fmt with { Underline = !string.Equals(ul, "none", StringComparison.OrdinalIgnoreCase) };
+            {
+                var enabled = !string.Equals(ul, "none", StringComparison.OrdinalIgnoreCase);
+                fmt = fmt with { Underline = enabled, ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Underline };
+            }
             if ((string?)tp.Attribute(Style + "text-line-through-style") is { } lt)
             {
                 var enabled = !string.Equals(lt, "none", StringComparison.OrdinalIgnoreCase);
@@ -1368,7 +1412,8 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                 fmt = fmt with
                 {
                     Strikethrough = enabled && !isDouble,
-                    DoubleStrikethrough = enabled && isDouble
+                    DoubleStrikethrough = enabled && isDouble,
+                    ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Strikethrough
                 };
             }
             if (ParseLength((string?)tp.Attribute(Fo + "font-size")) is { } size)
@@ -1399,6 +1444,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             if ((string?)pp.Attribute(Fo + "text-align") is { } align)
                 fmt = fmt with
                 {
+                    AlignmentIsSet = true,
                     Alignment = align switch
                     {
                         "center" => TextAlignment.Center,
@@ -1408,15 +1454,15 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                     }
                 };
             if (ParseLength((string?)pp.Attribute(Fo + "margin-left")) is { } ml)
-                fmt = fmt with { IndentLeftPt = ml };
+                fmt = fmt with { IndentLeftPt = ml, IndentLeftIsSet = true };
             if (ParseLength((string?)pp.Attribute(Fo + "margin-right")) is { } mr)
-                fmt = fmt with { IndentRightPt = mr };
+                fmt = fmt with { IndentRightPt = mr, IndentRightIsSet = true };
             if (ParseLength((string?)pp.Attribute(Fo + "text-indent")) is { } ti)
-                fmt = fmt with { FirstLineIndentPt = ti };
+                fmt = fmt with { FirstLineIndentPt = ti, FirstLineIndentIsSet = true };
             if (ParseLength((string?)pp.Attribute(Fo + "margin-top")) is { } mt)
-                fmt = fmt with { SpaceBeforePt = mt };
+                fmt = fmt with { SpaceBeforePt = mt, SpaceBeforeIsSet = true };
             if (ParseLength((string?)pp.Attribute(Fo + "margin-bottom")) is { } mb)
-                fmt = fmt with { SpaceAfterPt = mb };
+                fmt = fmt with { SpaceAfterPt = mb, SpaceAfterIsSet = true };
             if ((string?)pp.Attribute(Fo + "break-before") is "page" or "auto")
                 fmt = fmt with { PageBreakBefore = (string?)pp.Attribute(Fo + "break-before") == "page", PageBreakBeforeIsSet = true };
             if ((string?)pp.Attribute(Fo + "keep-with-next") is "always" or "auto")
@@ -1425,30 +1471,6 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                 fmt = fmt with { KeepLinesTogether = (string?)pp.Attribute(Fo + "keep-together") == "always", KeepLinesTogetherIsSet = true };
             return fmt;
         }
-
-        private static ParagraphFormatting MergeParaOverlay(ParagraphFormatting b, ParagraphFormatting o) => b with
-        {
-            PageBreakBefore = o.PageBreakBeforeIsSet || o.PageBreakBefore ? o.PageBreakBefore : b.PageBreakBefore,
-            PageBreakBeforeIsSet = o.PageBreakBeforeIsSet || o.PageBreakBefore || b.PageBreakBeforeIsSet || b.PageBreakBefore,
-            KeepWithNext = o.KeepWithNextIsSet || o.KeepWithNext ? o.KeepWithNext : b.KeepWithNext,
-            KeepWithNextIsSet = o.KeepWithNextIsSet || o.KeepWithNext || b.KeepWithNextIsSet || b.KeepWithNext,
-            KeepLinesTogether = o.KeepLinesTogetherIsSet || o.KeepLinesTogether ? o.KeepLinesTogether : b.KeepLinesTogether,
-            KeepLinesTogetherIsSet = o.KeepLinesTogetherIsSet || o.KeepLinesTogether || b.KeepLinesTogetherIsSet || b.KeepLinesTogether,
-            Alignment = o.Alignment != TextAlignment.Left ? o.Alignment : b.Alignment,
-            IndentLeftPt = o.IndentLeftPt != 0 ? o.IndentLeftPt : b.IndentLeftPt,
-            IndentRightPt = o.IndentRightPt != 0 ? o.IndentRightPt : b.IndentRightPt,
-            FirstLineIndentPt = o.FirstLineIndentPt != 0 ? o.FirstLineIndentPt : b.FirstLineIndentPt,
-            SpaceBeforePt = o.SpaceBeforePt != 0 ? o.SpaceBeforePt : b.SpaceBeforePt,
-            SpaceAfterPt = Math.Abs(o.SpaceAfterPt - 8) > double.Epsilon ? o.SpaceAfterPt : b.SpaceAfterPt
-        };
-
-        private static string? MapStyleId(string? displayName) => displayName switch
-        {
-            "Heading 1" => "Heading1",
-            "Heading 2" => "Heading2",
-            "Heading 3" => "Heading3",
-            _ => null
-        };
     }
 
     /// <summary>Reads picture bytes from the package's <c>Pictures/</c> folder by xlink href.</summary>
@@ -1468,9 +1490,9 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
     }
 
     /// <summary>
-    /// Generates ODF auto-styles on write with dedup: identical run/paragraph formatting collapses to one
-    /// <c>style:style</c> (named <c>P{n}</c>/<c>T{n}</c>). Default run formatting needs no span style (returns
-    /// null). Headings round-trip via <c>text:h</c>/<c>text:outline-level</c>, so named styles stay minimal.
+    /// Writes common paragraph definitions and family defaults separately from local automatic overlays.
+    /// Deduplication includes the named parent and direct presence, so equal local properties cannot
+    /// detach paragraphs from different style graphs. Default run formatting needs no span style.
     /// </summary>
     private sealed class OdtStyleWriter
     {
@@ -1482,15 +1504,61 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         private readonly Dictionary<string, int> _listStyleCounters = new(StringComparer.Ordinal);
         private readonly List<XElement> _listStyles = new();
         private int _tableCounter;
+        private readonly Dictionary<string, string> _commonNames = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _usedNames = new(StringComparer.Ordinal);
 
-        public string ParagraphStyle(ParagraphFormatting f)
+        public OdtStyleWriter(TextDocument document)
         {
-            var key = ParaKey(f);
+            var styles = document.Styles.Values.Where(s => s.Type == StyleType.Paragraph).ToArray();
+            // Reserve legal IDs first, so encoding an unsupported Word ID cannot steal a real
+            // native name. Never decode external native names to guess a different source identity.
+            foreach (var style in styles.Where(s => IsNativeName(s.Id)))
+            {
+                _commonNames[style.Id] = style.Id;
+                _usedNames.Add(style.Id);
+            }
+            foreach (var style in styles.Where(s => !_commonNames.ContainsKey(s.Id)))
+            {
+                // ODF requires NCNames. The original spelling of a non-NCName Word ID needs a
+                // separate non-native metadata policy; this mapping only preserves its live graph.
+                var name = XmlConvert.EncodeLocalName(style.Id);
+                if (name.Length == 0) name = "UnnamedStyle";
+                var preferred = name;
+                for (var suffix = 1; !_usedNames.Add(name); suffix++) name = preferred + "_" + suffix;
+                _commonNames[style.Id] = name;
+            }
+        }
+
+        private static bool IsNativeName(string name)
+        {
+            try { XmlConvert.VerifyNCName(name); return true; }
+            catch (XmlException) { return false; }
+        }
+
+        private string AutomaticName(string prefix, int start)
+        {
+            var index = start;
+            while (!_usedNames.Add(prefix + index)) index++;
+            return prefix + index;
+        }
+
+        public string ParagraphStyle(Paragraph paragraph, TextDocument document)
+        {
+            var parent = paragraph.StyleId is { } id && _commonNames.TryGetValue(id, out var native) ? native : null;
+            var f = paragraph.Formatting;
+            if (parent is null && string.IsNullOrWhiteSpace(paragraph.StyleId)
+                && DocumentStyle.FindDefaultParagraphStyleId(document) is not null)
+                // Preserve existing interchange appearance for the still-unmapped Word-only implicit
+                // named-default case. Explicit native named references and family defaults stay live.
+                f = ParagraphFlowExport.Resolve(document, paragraph);
+            var key = (parent ?? "") + "|" + ParaKey(f);
             if (_paraNames.TryGetValue(key, out var existing))
                 return existing;
-            var name = "P" + (_paraNames.Count + 1);
+            var name = AutomaticName("P", _paraNames.Count + 1);
             _paraNames[key] = name;
-            _paraStyles.Add(BuildParaStyle(name, f));
+            var automatic = BuildParaStyle(name, f);
+            if (parent is not null) automatic.SetAttributeValue(Style + "parent-style-name", parent);
+            _paraStyles.Add(automatic);
             return name;
         }
 
@@ -1501,7 +1569,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             var key = RunKey(f);
             if (_runNames.TryGetValue(key, out var existing))
                 return existing;
-            var name = "T" + (_runNames.Count + 1);
+            var name = AutomaticName("T", _runNames.Count + 1);
             _runNames[key] = name;
             _runStyles.Add(BuildRunStyle(name, f));
             return name;
@@ -1561,52 +1629,74 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
         public XElement BuildNamedStyles(TextDocument document)
         {
-            _ = document; // headings/text styles are emitted as content auto-styles; named styles stay minimal.
-            return new XElement(Office + "styles");
+            var common = new XElement(Office + "styles",
+                new XElement(Style + "default-style", new XAttribute(Style + "family", "paragraph"),
+                    BuildParagraphProperties(document.DefaultParagraph, includeBaseline: true),
+                    BuildRunStyle("unused", document.DefaultRun).Element(Style + "text-properties")));
+            foreach (var style in document.Styles.Values.Where(s => s.Type == StyleType.Paragraph))
+            {
+                var named = BuildParaStyle(_commonNames[style.Id], style.Paragraph);
+                named.SetAttributeValue(Style + "display-name", style.Name);
+                if (style.BasedOnStyleId is { } parent && _commonNames.TryGetValue(parent, out var nativeParent))
+                    named.SetAttributeValue(Style + "parent-style-name", nativeParent);
+                if (style.NextStyleId is { } next && _commonNames.TryGetValue(next, out var nativeNext))
+                    named.SetAttributeValue(Style + "next-style-name", nativeNext);
+                if (ParagraphOutlineResolver.GetStyleOutlineLevel(style) is { } outline)
+                    named.SetAttributeValue(Style + "default-outline-level", outline == 9 ? "" : (outline + 1).ToString(CultureInfo.InvariantCulture));
+                named.Add(BuildRunStyle("unused", style.Run).Element(Style + "text-properties"));
+                common.Add(named);
+            }
+            return common;
         }
 
         private static bool IsDefaultRun(RunFormatting f) =>
-            !f.Bold && !f.Italic && !f.Underline && !f.Strikethrough && !f.DoubleStrikethrough
+            f.ExplicitlyOff == RunToggleOverrides.None && !f.Bold && !f.Italic && !f.Underline && !f.Strikethrough && !f.DoubleStrikethrough
             && f.FontSizePt is null && f.ColorHex is null && string.IsNullOrEmpty(f.FontFamily)
             && f.HighlightColorHex is null && f.VerticalAlign == VerticalAlign.Baseline;
 
         private static string ParaKey(ParagraphFormatting f) => string.Create(CultureInfo.InvariantCulture,
-            $"{(int)f.Alignment}|{f.IndentLeftPt}|{f.IndentRightPt}|{f.FirstLineIndentPt}|{f.SpaceBeforePt}|{f.SpaceAfterPt}|{f.PageBreakBefore}|{f.PageBreakBeforeIsSet}|{f.KeepWithNext}|{f.KeepWithNextIsSet}|{f.KeepLinesTogether}|{f.KeepLinesTogetherIsSet}");
+            $"{(int)f.Alignment}|{f.AlignmentIsSet}|{f.IndentLeftPt}|{f.IndentLeftIsSet}|{f.IndentRightPt}|{f.IndentRightIsSet}|{f.FirstLineIndentPt}|{f.FirstLineIndentIsSet}|{f.SpaceBeforePt}|{f.SpaceBeforeIsSet}|{f.SpaceAfterPt}|{f.SpaceAfterIsSet}|{f.PageBreakBefore}|{f.PageBreakBeforeIsSet}|{f.KeepWithNext}|{f.KeepWithNextIsSet}|{f.KeepLinesTogether}|{f.KeepLinesTogetherIsSet}");
 
         private static string RunKey(RunFormatting f) => string.Create(CultureInfo.InvariantCulture,
-            $"{f.Bold}|{f.Italic}|{f.Underline}|{f.Strikethrough}|{f.DoubleStrikethrough}|{f.FontSizePt}|{f.ColorHex}|{f.FontFamily}|{f.HighlightColorHex}|{(int)f.VerticalAlign}");
+            $"{(int)f.ExplicitlyOff}|{f.Bold}|{f.Italic}|{f.Underline}|{f.Strikethrough}|{f.DoubleStrikethrough}|{f.FontSizePt}|{f.ColorHex}|{f.FontFamily}|{f.HighlightColorHex}|{(int)f.VerticalAlign}");
 
-        private static XElement BuildParaStyle(string name, ParagraphFormatting f)
+        private static XElement BuildParaStyle(string name, ParagraphFormatting f) =>
+            new(Style + "style", new XAttribute(Style + "name", name),
+                new XAttribute(Style + "family", "paragraph"), BuildParagraphProperties(f));
+
+        private static XElement BuildParagraphProperties(ParagraphFormatting f, bool includeBaseline = false)
         {
-            var props = new XElement(Style + "paragraph-properties",
-                new XAttribute(Fo + "text-align", f.Alignment switch
+            var props = new XElement(Style + "paragraph-properties");
+            if (f.AlignmentIsSet || f.Alignment != TextAlignment.Left)
+                props.Add(new XAttribute(Fo + "text-align", f.Alignment switch
                 {
-                    TextAlignment.Center => "center",
-                    TextAlignment.Right => "end",
-                    TextAlignment.Justify => "justify",
-                    _ => "start"
-                }),
-                new XAttribute(Fo + "margin-top", FormatLength(f.SpaceBeforePt)),
-                new XAttribute(Fo + "margin-bottom", FormatLength(f.SpaceAfterPt)));
-            if (f.IndentLeftPt != 0) props.Add(new XAttribute(Fo + "margin-left", FormatLength(f.IndentLeftPt)));
-            if (f.IndentRightPt != 0) props.Add(new XAttribute(Fo + "margin-right", FormatLength(f.IndentRightPt)));
-            if (f.FirstLineIndentPt != 0) props.Add(new XAttribute(Fo + "text-indent", FormatLength(f.FirstLineIndentPt)));
+                    TextAlignment.Center => "center", TextAlignment.Right => "end",
+                    TextAlignment.Justify => "justify", _ => "start"
+                }));
+            static string Length(double value) => value.ToString("R", CultureInfo.InvariantCulture) + "pt";
+            if (f.IndentLeftIsSet || f.IndentLeftPt != 0) props.Add(new XAttribute(Fo + "margin-left", Length(f.IndentLeftPt)));
+            if (f.IndentRightIsSet || f.IndentRightPt != 0) props.Add(new XAttribute(Fo + "margin-right", Length(f.IndentRightPt)));
+            if (f.FirstLineIndentIsSet || f.FirstLineIndentPt != 0) props.Add(new XAttribute(Fo + "text-indent", Length(f.FirstLineIndentPt)));
+            if (f.SpaceBeforeIsSet || f.SpaceBeforePt != 0) props.Add(new XAttribute(Fo + "margin-top", Length(f.SpaceBeforePt)));
+            if (includeBaseline || f.SpaceAfterIsSet || f.SpaceAfterPt != ParagraphFormatting.Default.SpaceAfterPt)
+                props.Add(new XAttribute(Fo + "margin-bottom", Length(f.SpaceAfterPt)));
             if (f.PageBreakBefore || f.PageBreakBeforeIsSet) props.Add(new XAttribute(Fo + "break-before", f.PageBreakBefore ? "page" : "auto"));
             if (f.KeepWithNext || f.KeepWithNextIsSet) props.Add(new XAttribute(Fo + "keep-with-next", f.KeepWithNext ? "always" : "auto"));
             if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet) props.Add(new XAttribute(Fo + "keep-together", f.KeepLinesTogether ? "always" : "auto"));
-            return new XElement(Style + "style",
-                new XAttribute(Style + "name", name),
-                new XAttribute(Style + "family", "paragraph"),
-                props);
+            return props;
         }
 
         private static XElement BuildRunStyle(string name, RunFormatting f)
         {
             var props = new XElement(Style + "text-properties");
-            if (f.Bold) props.Add(new XAttribute(Fo + "font-weight", "bold"));
-            if (f.Italic) props.Add(new XAttribute(Fo + "font-style", "italic"));
-            if (f.Underline) props.Add(new XAttribute(Style + "text-underline-style", "solid"));
-            if (f.Strikethrough) props.Add(new XAttribute(Style + "text-line-through-style", "solid"));
+            if (f.Bold || (f.ExplicitlyOff & RunToggleOverrides.Bold) != 0)
+                props.Add(new XAttribute(Fo + "font-weight", f.Bold ? "bold" : "normal"));
+            if (f.Italic || (f.ExplicitlyOff & RunToggleOverrides.Italic) != 0)
+                props.Add(new XAttribute(Fo + "font-style", f.Italic ? "italic" : "normal"));
+            if (f.Underline || (f.ExplicitlyOff & RunToggleOverrides.Underline) != 0)
+                props.Add(new XAttribute(Style + "text-underline-style", f.Underline ? "solid" : "none"));
+            if (f.Strikethrough || (f.ExplicitlyOff & RunToggleOverrides.Strikethrough) != 0)
+                props.Add(new XAttribute(Style + "text-line-through-style", f.Strikethrough ? "solid" : "none"));
             if (f.DoubleStrikethrough)
             {
                 props.SetAttributeValue(Style + "text-line-through-style", "solid");

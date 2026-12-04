@@ -496,7 +496,7 @@ public sealed partial class DocumentView : RichTextBox
     }
 
     /// <summary>True while outline levels are collapsed (a range render cannot represent hidden blocks).</summary>
-    internal bool HasHiddenOutlineBlocks => _outlineCollapse.BuildHiddenBlockIndices(_model.Blocks).Count > 0;
+    internal bool HasHiddenOutlineBlocks => _outlineCollapse.BuildHiddenBlockIndices(_model).Count > 0;
 
     /// <summary>
     /// True when a page-anchored floating image reserves wrap space in a later paragraph: that context
@@ -545,7 +545,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     internal DocumentView? CreateLayoutRenderTwin(bool renderBody)
     {
-        if (_outlineCollapse.BuildHiddenBlockIndices(_model.Blocks).Count > 0)
+        if (_outlineCollapse.BuildHiddenBlockIndices(_model).Count > 0)
             return null;
 
         DocumentView twin;
@@ -4667,7 +4667,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     public void CollapseHeading(int modelBlockIndex)
     {
-        if (!_outlineCollapse.Collapse(_model.Blocks, modelBlockIndex))
+        if (!_outlineCollapse.Collapse(_model, modelBlockIndex))
             return;
         CommitToModel();
         Render();
@@ -6080,7 +6080,7 @@ public sealed partial class DocumentView : RichTextBox
         // skip building them, and remember them (with their preceding-visible-block count) so
         // CommitToModel can restore them. With nothing collapsed both collections are empty and this is
         // a no-op, leaving the original rendering path unchanged.
-        var hidden = _outlineCollapse.BuildHiddenBlockIndices(_model.Blocks);
+        var hidden = _outlineCollapse.BuildHiddenBlockIndices(_model);
         _hiddenBlocks.Clear();
         var renderedUnits = new List<RenderedBodyUnit>();
         RenderBodyUnits(
@@ -9955,6 +9955,7 @@ public sealed partial class DocumentView : RichTextBox
     private sealed record ParagraphTag(IReadOnlyList<TabStop> TabStops, IReadOnlyList<string> BookmarkNames, bool PageBreakBefore = false, bool WidowControl = false, bool WidowControlIsSet = false, string? StyleId = null, int ListLevel = 0, ParagraphBorder? Border = null, ShadingPattern ShadingPattern = ShadingPattern.Clear, bool SuppressAutoHyphens = false, bool SuppressAutoHyphensIsSet = false, bool SuppressLineNumbers = false, bool SuppressLineNumbersIsSet = false, FreeW.Core.Model.Section? SectionBreak = null, DropCapLayoutIntent? DropCap = null, ListKind? ListKind = null, bool KeepLinesTogether = false, int? ListStartOverride = null, ComplexField? SpanningFieldStart = null, ComplexField? SpanningFieldOwner = null, bool EndsSpanningField = false, RevisionKind MarkRevision = RevisionKind.None, string? MarkRevisionAuthor = null, string? MarkRevisionDateXml = null, FreeW.Core.Model.BlockContentControl? BlockContentControl = null, FreeW.Core.Model.PreservedNumbering? PreservedNumbering = null)
     {
         // Preserve direct flow metadata separately from WPF's resolved/render-only properties.
+        public int? OutlineLevel { get; init; }
         public bool DirectPageBreakBefore { get; init; }
         public bool PageBreakBeforeIsSet { get; init; }
         public bool KeepWithNext { get; init; }
@@ -13188,6 +13189,7 @@ public sealed partial class DocumentView : RichTextBox
             paragraph.BlockContentControl,
             paragraph.PreservedNumbering)
         {
+            OutlineLevel = paragraph.Formatting.OutlineLevel,
             DirectPageBreakBefore = paragraph.Formatting.PageBreakBefore,
             PageBreakBeforeIsSet = paragraph.Formatting.PageBreakBeforeIsSet,
             KeepWithNext = paragraph.Formatting.KeepWithNext,
@@ -21078,6 +21080,7 @@ public sealed partial class DocumentView : RichTextBox
             Border = paragraph.Tag is ParagraphTag { Border: { } taggedBorder }
                 ? taggedBorder
                 : ReadParagraphBorder(paragraph, tag?.PageBreakBefore ?? pageBreakBefore),
+            OutlineLevel = tag?.OutlineLevel,
             PageBreakBefore = pageBreakBefore,
             PageBreakBeforeIsSet = tag?.PageBreakBeforeIsSet ?? (paragraph.ReadLocalValue(WpfParagraph.BreakPageBeforeProperty) != DependencyProperty.UnsetValue),
             ShadingColorHex = paragraph.Background is SolidColorBrush shading ? ToHex(shading.Color) : null,

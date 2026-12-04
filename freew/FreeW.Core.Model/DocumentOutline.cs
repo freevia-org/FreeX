@@ -3,14 +3,14 @@ using System.Globalization;
 namespace FreeW.Core.Model;
 
 /// <summary>
-/// One entry in a document's heading outline: the body block index of the heading paragraph, its
-/// outline <see cref="Level"/> (Title = 0, Heading1 = 1, Heading2 = 2, …), the heading's plain text,
-/// and the originating <see cref="StyleId"/>. Pure data, produced by <see cref="DocumentOutline"/>.
+/// One entry in a document-aware heading outline: the body block index of the heading paragraph,
+/// its resolved <see cref="Level"/> (1..9), plain text, and declared <see cref="StyleId"/>. Pure data,
+/// produced by <see cref="DocumentOutline"/>; a bare style name does not author an outline level.
 /// </summary>
 /// <param name="BlockIndex">Index of the paragraph in <see cref="TextDocument.Blocks"/> (document order).</param>
-/// <param name="Level">Outline depth: 0 for Title, 1 for Heading 1, 2 for Heading 2, and so on.</param>
+/// <param name="Level">Resolved heading depth, 1..9. Effective native outline9 is body text and yields no entry.</param>
 /// <param name="Text">The heading paragraph's plain text (may be empty for a blank heading).</param>
-/// <param name="StyleId">The style id that classified this paragraph as a heading/title.</param>
+/// <param name="StyleId">The paragraph's declared style id, or empty when omitted. Direct/default metadata can also classify it.</param>
 /// <param name="TableCellAddress">
 /// Null for a top-level heading. For a heading styled inside a table cell (see
 /// <see cref="DocumentOutline.OfIncludingTableCells"/>), the address of the paragraph within its
@@ -26,17 +26,15 @@ public readonly record struct OutlineEntry(
     TableParagraphAddress? TableCellAddress = null);
 
 /// <summary>
-/// Pure, WPF-free extraction of a document's heading outline (the navigation-pane model). Lives in
-/// the model project so it is unit-testable without any UI. The outline is the sequence of body
-/// paragraphs whose <see cref="Paragraph.StyleId"/> is a recognised heading/title style, in document
-/// order, each carrying a level derived from the style:
-/// <list type="bullet">
-/// <item><c>Title</c> → level 0.</item>
-/// <item><c>HeadingN</c> → level N (e.g. <c>Heading1</c> → 1, <c>Heading2</c> → 2).</item>
-/// </list>
-/// Non-heading paragraphs, table content, and paragraphs with an unrecognised/absent style are
-/// excluded. The block index is the paragraph's position in <see cref="TextDocument.Blocks"/>, so a
-/// consumer can map an entry back to the matching block in document order.
+/// Pure, WPF-free extraction of a document's heading outline (the navigation-pane model). The
+/// document-aware APIs use <see cref="ParagraphOutlineResolver"/> to resolve direct paragraph,
+/// named/based-on style and document-default metadata, including Word's exact Heading1..Heading9
+/// identity exception. Effective native outline0..8 produces semantic heading levels1..9; effective
+/// native9 is body text. Bare Title, Heading10 or other custom names do not author an outline level.
+/// <see cref="Of"/> walks top-level body paragraphs; <see cref="OfIncludingTableCells"/> also includes
+/// table-cell paragraphs. Entries remain in document order and carry the containing body block index.
+/// The separate string-only <c>TryGetLevel(string?, out int)</c> overload retains its legacy name
+/// classification for compatibility; it is not the document-aware classification policy.
 /// </summary>
 public static class DocumentOutline
 {
@@ -47,9 +45,10 @@ public static class DocumentOutline
     public const int MaxOutlineLevel = 9;
 
     /// <summary>
-    /// Builds the heading outline for <paramref name="document"/>: body paragraphs whose style is a
-    /// title or heading, in document order, with their derived level, text, and style id. Returns an
-    /// empty list for a document with no headings (or an empty document).
+    /// Builds the outline of top-level body paragraphs using actual outline metadata and the exact
+    /// built-in identity exception, in document order. Includes headings without an explicit style id
+    /// when their direct/default formatting supplies an outline level. Returns an empty list when no
+    /// paragraph resolves to a heading; table-cell paragraphs are handled by OfIncludingTableCells.
     /// </summary>
     public static IReadOnlyList<OutlineEntry> Of(TextDocument document)
     {
@@ -61,16 +60,16 @@ public static class DocumentOutline
         {
             if (blocks[i] is not Paragraph paragraph)
                 continue;
-            if (TryGetLevel(paragraph.StyleId, out var level))
-                entries.Add(new OutlineEntry(i, level, paragraph.PlainText, paragraph.StyleId!));
+            if (TryGetLevel(document, paragraph, out var level))
+                entries.Add(new OutlineEntry(i, level, paragraph.PlainText, paragraph.StyleId ?? string.Empty));
         }
         return entries;
     }
 
     /// <summary>
     /// Builds the heading outline the same way as <see cref="Of"/>, but also descends into table cells
-    /// (and nested tables, and nested cells) via <see cref="DocumentBodyParagraphs"/> so a heading/title
-    /// styled inside a table cell is not silently omitted. For a table-cell heading, <see cref="OutlineEntry.BlockIndex"/>
+    /// (and nested tables, and nested cells) via <see cref="DocumentBodyParagraphs"/> so a paragraph
+    /// resolving to a heading inside a table cell is not silently omitted. For a table-cell heading, <see cref="OutlineEntry.BlockIndex"/>
     /// is the index of the containing <see cref="Table"/> block in <see cref="TextDocument.Blocks"/> — the
     /// same block-locating convention <see cref="DocumentBodyParagraphs"/> uses elsewhere (e.g. for the
     /// INDEX feature) — since a cell paragraph has no index of its own in that top-level list. Two headings
@@ -90,18 +89,22 @@ public static class DocumentOutline
         var entries = new List<OutlineEntry>();
         foreach (var location in DocumentBodyParagraphs.Enumerate(document))
         {
-            if (TryGetLevel(location.Paragraph.StyleId, out var level))
+            if (TryGetLevel(document, location.Paragraph, out var level))
             {
                 entries.Add(new OutlineEntry(
                     location.BlockIndex,
                     level,
                     location.Paragraph.PlainText,
-                    location.Paragraph.StyleId!,
+                    location.Paragraph.StyleId ?? string.Empty,
                     location.TableParagraph));
             }
         }
         return entries;
     }
+
+    /// <summary>Classifies a paragraph through direct/style/default data and Word's built-in exception.</summary>
+    public static bool TryGetLevel(TextDocument document, Paragraph paragraph, out int level) =>
+        ParagraphOutlineResolver.TryGetLevel(paragraph, document, out level);
 
     /// <summary>
     /// Returns true and the outline level when <paramref name="styleId"/> names a heading/title style:

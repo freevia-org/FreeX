@@ -2211,6 +2211,7 @@ public static partial class DocxReader
             // A paragraph with no w:pPr still inherits the document default spacing.
             paragraph.Formatting = docDefaults with
             {
+                OutlineLevel = null,
                 PageBreakBefore = false,
                 PageBreakBeforeIsSet = false,
                 KeepWithNext = false,
@@ -8007,6 +8008,7 @@ public static partial class DocxReader
         }
         var formatting = ParagraphFormatting.Default with
         {
+            OutlineLevel = ReadOutlineLevel(ddPr),
             PageBreakBefore = ReadToggle(ddPr, "pageBreakBefore"),
             PageBreakBeforeIsSet = ddPr.Element(W + "pageBreakBefore") is not null,
             KeepWithNext = ReadToggle(ddPr, "keepNext"),
@@ -8163,6 +8165,7 @@ public static partial class DocxReader
 
         var formatting = ParagraphFormatting.Default with
         {
+            OutlineLevel = ReadOutlineLevel(pPr),
             Border = ReadParagraphBorder(pPr.Element(W + "pBdr")),
             PageBreakBefore = pageBreakBefore,
             PageBreakBeforeIsSet = pPr.Element(W + "pageBreakBefore") is not null,
@@ -9836,7 +9839,7 @@ public static partial class DocxReader
         var value = pPr?.Element(W + "outlineLvl")?.Attribute(W + "val")?.Value;
         return int.TryParse(value, System.Globalization.NumberStyles.Integer,
             System.Globalization.CultureInfo.InvariantCulture, out var level)
-            && level is >= 0 and <= 8
+            && level is >= 0 and <= 9
                 ? level
                 : null;
     }

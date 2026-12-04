@@ -81,13 +81,19 @@ public static class OutlineTools
     /// <paramref name="headingIndex"/> does not point at a heading paragraph, an empty range
     /// (<c>Start == End == headingIndex</c>) is returned so callers can treat it as "nothing to move".
     /// </summary>
-    public static (int Start, int End) SubtreeRange(IReadOnlyList<Block> blocks, int headingIndex)
+    public static (int Start, int End) SubtreeRange(IReadOnlyList<Block> blocks, int headingIndex) =>
+        SubtreeRangeCore(blocks, headingIndex, null);
+
+    public static (int Start, int End) SubtreeRange(TextDocument document, int headingIndex) =>
+        SubtreeRangeCore(document.Blocks, headingIndex, document);
+
+    private static (int Start, int End) SubtreeRangeCore(IReadOnlyList<Block> blocks, int headingIndex, TextDocument? document)
     {
         ArgumentNullException.ThrowIfNull(blocks);
 
         if (headingIndex < 0 || headingIndex >= blocks.Count
             || blocks[headingIndex] is not Paragraph heading
-            || !DocumentOutline.TryGetLevel(heading.StyleId, out var headingLevel))
+            || !ParagraphOutlineResolver.TryGetLevel(heading, document, out var headingLevel))
         {
             return (headingIndex, headingIndex); // not a heading: empty span
         }
@@ -96,7 +102,7 @@ public static class OutlineTools
         while (end < blocks.Count)
         {
             if (blocks[end] is Paragraph p
-                && DocumentOutline.TryGetLevel(p.StyleId, out var level)
+                && ParagraphOutlineResolver.TryGetLevel(p, document, out var level)
                 && level <= headingLevel)
                 break; // next same-or-higher heading: the subtree ends here
             end++;
@@ -114,16 +120,22 @@ public static class OutlineTools
     /// sibling subtree in that direction, or the index is not a heading, the original order is returned
     /// unchanged. Pure: the input list is not mutated; a new list is returned.
     /// </summary>
-    public static IReadOnlyList<Block> MoveSubtree(IReadOnlyList<Block> blocks, int headingIndex, bool moveUp)
+    public static IReadOnlyList<Block> MoveSubtree(IReadOnlyList<Block> blocks, int headingIndex, bool moveUp) =>
+        MoveSubtreeCore(blocks, headingIndex, moveUp, null);
+
+    public static IReadOnlyList<Block> MoveSubtree(TextDocument document, int headingIndex, bool moveUp) =>
+        MoveSubtreeCore(document.Blocks, headingIndex, moveUp, document);
+
+    private static IReadOnlyList<Block> MoveSubtreeCore(IReadOnlyList<Block> blocks, int headingIndex, bool moveUp, TextDocument? document)
     {
         ArgumentNullException.ThrowIfNull(blocks);
 
-        var (start, end) = SubtreeRange(blocks, headingIndex);
+        var (start, end) = SubtreeRangeCore(blocks, headingIndex, document);
         if (end <= start)
             return blocks; // nothing to move (not a heading)
 
         if (blocks[start] is not Paragraph heading
-            || !DocumentOutline.TryGetLevel(heading.StyleId, out var movingLevel))
+            || !ParagraphOutlineResolver.TryGetLevel(heading, document, out var movingLevel))
             return blocks;
 
         int target;
@@ -131,7 +143,7 @@ public static class OutlineTools
         {
             // The sibling subtree directly before us starts at the previous heading of the same-or-higher
             // level; we re-insert our span at that heading's index (i.e. before it).
-            if (!TryFindPreviousSiblingStart(blocks, start, movingLevel, out target))
+            if (!TryFindPreviousSiblingStart(blocks, start, movingLevel, document, out target))
                 return blocks; // already first sibling — nothing above to move past
         }
         else
@@ -142,10 +154,10 @@ public static class OutlineTools
             if (end >= blocks.Count)
                 return blocks; // already last sibling — nothing below to move past
             if (blocks[end] is not Paragraph nextHeading
-                || !DocumentOutline.TryGetLevel(nextHeading.StyleId, out var nextLevel)
+                || !ParagraphOutlineResolver.TryGetLevel(nextHeading, document, out var nextLevel)
                 || nextLevel != movingLevel)
                 return blocks;
-            var nextEnd = SubtreeRange(blocks, end).End;
+            var nextEnd = SubtreeRangeCore(blocks, end, document).End;
             target = nextEnd;
         }
 
@@ -160,13 +172,14 @@ public static class OutlineTools
         IReadOnlyList<Block> blocks,
         int start,
         int movingLevel,
+        TextDocument? document,
         out int siblingStart)
     {
         siblingStart = -1;
         for (var i = start - 1; i >= 0; i--)
         {
             if (blocks[i] is Paragraph p
-                && DocumentOutline.TryGetLevel(p.StyleId, out var lvl))
+                && ParagraphOutlineResolver.TryGetLevel(p, document, out var lvl))
             {
                 if (lvl == movingLevel)
                 {

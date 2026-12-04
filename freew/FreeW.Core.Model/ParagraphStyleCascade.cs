@@ -8,7 +8,8 @@ public static class ParagraphStyleCascade
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(paragraph);
 
-        return ApplyNumberingLevelIndent(ResolveCascade(document, paragraph), paragraph.Formatting);
+        return ApplyNumberingLevelIndent(ResolveCascade(document, paragraph), paragraph.Formatting) with
+        { OutlineLevel = ParagraphOutlineResolver.ResolveValue(paragraph, document) };
     }
 
     /// <summary>

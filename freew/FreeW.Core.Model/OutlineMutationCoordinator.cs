@@ -7,36 +7,32 @@ namespace FreeW.Core.Model;
 /// </summary>
 public static class OutlineMutationCoordinator
 {
-    public static bool Promote(
-        DocumentCommandBus commandBus,
-        TextDocument document,
-        int blockIndex) =>
-        SetStyle(commandBus, document, blockIndex, OutlineTools.Promote);
-
-    public static bool Demote(
-        DocumentCommandBus commandBus,
-        TextDocument document,
-        int blockIndex) =>
-        SetStyle(commandBus, document, blockIndex, OutlineTools.Demote);
-
-    public static bool PromoteToHeading1(
-        DocumentCommandBus commandBus,
-        TextDocument document,
-        int blockIndex) =>
-        SetStyle(commandBus, document, blockIndex, _ => "Heading1");
-
-    public static bool SetHeadingLevel(
-        DocumentCommandBus commandBus,
-        TextDocument document,
-        int blockIndex,
-        int level)
+    public static bool Promote(DocumentCommandBus commandBus, TextDocument document, int blockIndex)
     {
-        var styleId = level < 0
-            ? "Normal"
-            : level == 0
-                ? "Title"
-                : $"Heading{Math.Min(level, OutlineTools.MaxHeadingLevel)}";
-        return SetStyle(commandBus, document, blockIndex, _ => styleId);
+        if (!TryParagraph(document, blockIndex, out var paragraph)
+            || ParagraphOutlineResolver.ResolveLevel(paragraph, document) is not > 0) return false;
+        var level = ParagraphOutlineResolver.ResolveLevel(paragraph, document)!.Value - 1;
+        return SetLevel(commandBus, document, blockIndex, level, OutlineTools.Promote(paragraph.StyleId));
+    }
+
+    public static bool Demote(DocumentCommandBus commandBus, TextDocument document, int blockIndex)
+    {
+        if (!TryParagraph(document, blockIndex, out var paragraph)) return false;
+        var current = ParagraphOutlineResolver.ResolveLevel(paragraph, document);
+        var maximum = IsCustom(document, paragraph) ? DocumentOutline.MaxOutlineLevel : OutlineTools.MaxHeadingLevel;
+        return SetLevel(commandBus, document, blockIndex, current is { } level ? Math.Min(level + 1, maximum) : 1,
+            OutlineTools.Demote(paragraph.StyleId));
+    }
+
+    public static bool PromoteToHeading1(DocumentCommandBus commandBus, TextDocument document, int blockIndex) =>
+        SetLevel(commandBus, document, blockIndex, 1, "Heading1");
+
+    public static bool SetHeadingLevel(DocumentCommandBus commandBus, TextDocument document, int blockIndex, int level)
+    {
+        if (!TryParagraph(document, blockIndex, out var paragraph)) return false;
+        var bounded = level < 0 ? -1 : Math.Min(level, IsCustom(document, paragraph) ? DocumentOutline.MaxOutlineLevel : OutlineTools.MaxHeadingLevel);
+        var styleId = bounded < 0 ? "Normal" : bounded == 0 ? "Title" : "Heading" + bounded;
+        return SetLevel(commandBus, document, blockIndex, bounded, styleId);
     }
 
     public static OutlineMoveResult MoveHeading(
@@ -52,7 +48,7 @@ public static class OutlineMutationCoordinator
         if (blockIndex < 0 || blockIndex >= document.Blocks.Count)
             return OutlineMoveResult.NoChange(blockIndex);
 
-        var reordered = OutlineTools.MoveSubtree(document.Blocks, blockIndex, moveUp);
+        var reordered = OutlineTools.MoveSubtree(document, blockIndex, moveUp);
         if (ReferenceEquals(reordered, document.Blocks))
             return OutlineMoveResult.NoChange(blockIndex);
 
@@ -71,29 +67,44 @@ public static class OutlineMutationCoordinator
         return OutlineMoveResult.NoChange(blockIndex);
     }
 
-    private static bool SetStyle(
-        DocumentCommandBus commandBus,
-        TextDocument document,
-        int blockIndex,
-        Func<string?, string?> transform)
+    private static bool IsCustom(TextDocument document, Paragraph paragraph) =>
+        paragraph.StyleId is { } id && document.Styles.ContainsKey(id)
+        && !string.Equals(id, "Normal", StringComparison.Ordinal)
+        && !DocumentOutline.TryGetLevel(id, out _);
+
+    private static bool TryParagraph(TextDocument document, int index, out Paragraph paragraph)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        paragraph = null!;
+        if (index < 0 || index >= document.Blocks.Count || document.Blocks[index] is not Paragraph found) return false;
+        paragraph = found; return true;
+    }
+
+    private static bool SetLevel(DocumentCommandBus commandBus, TextDocument document, int index, int level, string? legacyStyleId)
     {
         ArgumentNullException.ThrowIfNull(commandBus);
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(transform);
-
-        if (blockIndex < 0 || blockIndex >= document.Blocks.Count
-            || document.Blocks[blockIndex] is not Paragraph paragraph)
-        {
-            return false;
-        }
-
-        var nextStyleId = transform(paragraph.StyleId);
-        if (string.Equals(nextStyleId, paragraph.StyleId, StringComparison.Ordinal))
-            return false;
-
-        commandBus.Execute(new SetParagraphStyleCommand(blockIndex, nextStyleId));
+        if (!TryParagraph(document, index, out var paragraph)) return false;
+        var expected = level < 0 ? (int?)null : level;
+        if (ParagraphOutlineResolver.ResolveLevel(paragraph, document) == expected) return false;
+        var custom = IsCustom(document, paragraph) && level != 0;
+        var styleId = custom ? paragraph.StyleId : legacyStyleId;
+        // A custom named style remains itself. A direct body/heading override must not survive as
+        // stale metadata after an explicit outline action. Legacy style-only edits remain compatible.
+        var outline = custom || paragraph.Formatting.OutlineLevel.HasValue
+            ? level < 0 ? (int?)9 : level == 0 ? null : level - 1
+            : null;
+        var formatting = paragraph.Formatting with { OutlineLevel = outline };
+        var probe = new Paragraph { StyleId = styleId, Formatting = formatting };
+        if (ParagraphOutlineResolver.ResolveLevel(probe, document) != expected && level != 0)
+            formatting = formatting with { OutlineLevel = level < 0 ? 9 : level - 1 };
+        var commands = new List<IDocumentCommand>();
+        if (!string.Equals(styleId, paragraph.StyleId, StringComparison.Ordinal)) commands.Add(new SetParagraphStyleCommand(index, styleId));
+        if (formatting != paragraph.Formatting) commands.Add(new SetParagraphFormattingCommand(index, formatting));
+        if (commands.Count == 0) return false;
+        commandBus.Execute(commands.Count == 1 ? commands[0] : new CompositeDocumentCommand("Outline Level", commands));
         return true;
     }
+
 }
 
 public readonly record struct OutlineMoveResult(

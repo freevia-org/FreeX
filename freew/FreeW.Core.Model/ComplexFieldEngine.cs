@@ -1334,30 +1334,8 @@ public static class ComplexFieldEngine
 
     private static int? HeadingLevel(TextDocument document, Paragraph paragraph)
     {
-        if (paragraph.StyleId is not { Length: > 0 } styleId)
-            return null;
-
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        while (visited.Add(styleId))
-        {
-            if (styleId.StartsWith("Heading", StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(styleId[7..], NumberStyles.None, CultureInfo.InvariantCulture, out var level)
-                && level is >= 1 and <= 9)
-            {
-                return level;
-            }
-
-            if (!document.Styles.TryGetValue(styleId, out var style))
-                return null;
-            if (style.OutlineLevel is >= 0 and <= 8)
-                return style.OutlineLevel.Value + 1;
-            if (style.BasedOnStyleId is not { Length: > 0 } basedOnStyleId)
-                return null;
-
-            styleId = basedOnStyleId;
-        }
-
-        return null;
+        var level = ParagraphOutlineResolver.ResolveLevel(paragraph, document);
+        return level is >= 1 and <= 9 ? level : null;
     }
 
     // STYLEREF: nearest preceding body paragraph matching the requested style, then the first following

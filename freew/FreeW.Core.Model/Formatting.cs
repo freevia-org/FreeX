@@ -681,6 +681,14 @@ public sealed record ParagraphFormatting
     public ParagraphBorder? Border { get; init; }
 
     /// <summary>
+    /// Direct paragraph outline value (w:outlineLvl): 0..8 are heading levels 1..9,
+    /// 9 explicitly means body text, and null leaves the value inherited/unspecified.
+    /// Transport preserves this raw declaration even where Word ignores it for Heading1..Heading9.
+    /// Use ParagraphOutlineResolver for document semantics rather than classifying this value alone.
+    /// </summary>
+    public int? OutlineLevel { get; init; }
+
+    /// <summary>
     /// When true, a page break is forced before this paragraph (pPr/w:pageBreakBefore). Defaults to
     /// false so existing paragraphs are unaffected. Round-trips to docx as <c>w:pageBreakBefore</c>,
     /// which Word honours when paginating; FreeW's editor renders it as a visual separator above the
