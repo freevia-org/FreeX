@@ -30132,7 +30132,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 _fileWorkflow.SaveFormats,
                 _session.Workbook.Name,
                 _session.DisplayName,
-                NativeWorkbookExtension);
+                _optionsRuntimeSession.LiveOptions.DefaultFormat);
             if (!savePlan.CanShowPicker)
             {
                 ShowSaveIssue(savePlan.Message);
@@ -30172,7 +30172,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
                 var pathPlan = _fileWorkflow.PlanSavePathNormalization(
                     path,
-                    NativeWorkbookExtension,
+                    savePlan.Picker.DefaultExtensionWithDot,
                     File.Exists);
                 if (pathPlan.ShouldConfirmOverwrite &&
                     !await ConfirmNormalizedOverwriteAsync(
