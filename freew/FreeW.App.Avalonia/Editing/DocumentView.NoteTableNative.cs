@@ -171,7 +171,7 @@ public sealed partial class DocumentView
                         if (item is Table nested) { flow.Add(new(null, null, Measure(nested, inner), 0, 0, 0, null, _doc.DefaultRun)); continue; }
                         var paragraph = (Paragraph)item;
                         var fmt = paragraph.Runs.FirstOrDefault() is { } firstRun ? ResolveRunFmt(firstRun, paragraph)
-                            : ResolveRunFmt(paragraph.MarkFormatting, paragraph, null);
+                            : ResolveRunFmt(ParagraphMarkFormatting.GetRawSeed(paragraph), paragraph, null);
                         if (appearance?.Bold == true) fmt = fmt with { Bold = true };
                         var pf = ResolveParagraphFmt(paragraph);
                         var spacing = (Before: pf.SpaceBeforeIsSet ? Math.Max(0, pf.SpaceBeforePt) * PxPerPoint : 0,
