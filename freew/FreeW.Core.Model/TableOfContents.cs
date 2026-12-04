@@ -22,8 +22,9 @@ namespace FreeW.Core.Model;
 public static class TableOfContents
 {
     /// <summary>
-    /// Native Word field instruction matching FreeW's generated scope: Title and Heading 1-9,
-    /// with levels deeper than 3 folded into the deepest generated TOC style.
+    /// Native Word field instruction declaring explicit Title/Heading style mappings. Built-in
+    /// levels deeper than 3 are deliberately mapped to TOC level 3. Authored custom outline
+    /// selection is retained by Build; aligning its native refresh scope is a separate open issue.
     /// </summary>
     public const string NativeFieldInstruction =
         " TOC \\h \\z \\t \"Title,1,Heading 1,1,Heading 2,2,Heading 3,3,Heading 4,3,Heading 5,3,Heading 6,3,Heading 7,3,Heading 8,3,Heading 9,3\" ";
@@ -47,16 +48,17 @@ public static class TableOfContents
     public const double IndentPerLevelPt = 18;
 
     /// <summary>
-    /// Highest level for which a distinct <c>TOCn</c> style is registered/returned; deeper entries
-    /// reuse this style id while still indenting by their true level.
+    /// Highest TOC level explicitly mapped from built-in Heading styles. Existing authored custom
+    /// outline entries retain their current cached formatting pending native-scope alignment.
     /// </summary>
     public const int MaxStyledLevel = 3;
 
     /// <summary>
     /// Builds the Table of Contents paragraphs for <paramref name="document"/>: a "Contents" heading
-    /// (<see cref="HeadingStyleId"/>) followed by one paragraph per heading in the document outline, in
-    /// document order. Each entry's runs are the heading text, a tab, and an explicit-break-based page
-    /// reference; its <see cref="ParagraphFormatting.IndentLeftPt"/> is <c>level * </c><see cref="IndentPerLevelPt"/>
+    /// (<see cref="HeadingStyleId"/>) followed by explicitly mapped style sources and retained authored
+    /// outline sources in document order. Each entry's runs are the source text, a tab, and an explicit-
+    /// break-based page reference; its <see cref="ParagraphFormatting.IndentLeftPt"/> is the selected
+    /// TOC level times <see cref="IndentPerLevelPt"/>
     /// and it carries a right-aligned dotted leader tab stop at the writable width of the section the TOC is
     /// being inserted into (see <paramref name="insertionBlockIndex"/>) — not necessarily the document's
     /// final section, since <see cref="TextDocument.Page"/> only describes that last section and a TOC is
@@ -85,7 +87,7 @@ public static class TableOfContents
             new(HeadingText) { StyleId = HeadingStyleId }
         };
 
-        var outline = DocumentOutline.OfIncludingTableCells(document);
+        var outline = SelectGeneratedSources(document);
         var pageReferences = BuildPageReferences(document, outline);
         var tocSectionIndex = PageSettingsSectionResolver.ResolveSectionIndex(document, insertionBlockIndex);
         var entryRightTabStopPt = EntryRightTabStopPt(PageSettingsSectionResolver.Resolve(document, tocSectionIndex));
@@ -291,21 +293,62 @@ public static class TableOfContents
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        var mappings = new List<string>(20);
-        AddMapping("Title", "Title", 1);
-        for (var level = 1; level <= DocumentOutline.MaxOutlineLevel; level++)
-            AddMapping($"Heading{level}", $"Heading {level}", Math.Min(level, MaxStyledLevel));
-        return $" TOC \\h \\z \\t \"{string.Join(',', mappings)}\" ";
+        var mappings = DeclaredStyleMappings(document);
+        var pairs = mappings.SelectMany(pair => new[] { pair.Key, pair.Value.ToString(CultureInfo.InvariantCulture) });
+        return $" TOC \\h \\z \\t \"{string.Join(',', pairs)}\" ";
+    }
 
-        void AddMapping(string styleId, string fallbackName, int level)
+    // This is the generated TOC's declared policy, not the document's navigation outline and not a
+    // parser for arbitrary imported field instructions. A mapped style wins once, then an unmapped
+    // paragraph keeps its existing authored-outline selection. That retained custom selection is not
+    // yet fully represented by the native field switches; do not claim native refresh parity here.
+    // Both paths use the same single body walk, so a mapped heading is never emitted twice.
+    private static IReadOnlyList<OutlineEntry> SelectGeneratedSources(TextDocument document)
+    {
+        var mappings = DeclaredStyleMappings(document);
+        var entries = new List<OutlineEntry>();
+        foreach (var location in DocumentBodyParagraphs.Enumerate(document))
         {
-            var name = document.Styles.TryGetValue(styleId, out var style)
-                && !string.IsNullOrWhiteSpace(style.Name)
-                    ? style.Name
-                    : fallbackName;
-            mappings.Add(name);
-            mappings.Add(level.ToString(CultureInfo.InvariantCulture));
+            var paragraph = location.Paragraph;
+            var styleId = string.IsNullOrWhiteSpace(paragraph.StyleId)
+                ? DocumentStyle.FindDefaultParagraphStyleId(document) : paragraph.StyleId;
+            var styleName = SourceStyleName(document, styleId);
+            int level;
+            if (styleName is null || !mappings.TryGetValue(styleName, out level))
+                if (!ParagraphOutlineResolver.TryGetLevel(paragraph, document, out level)) continue;
+            entries.Add(new OutlineEntry(location.BlockIndex, level, paragraph.PlainText,
+                styleId ?? string.Empty, location.TableParagraph));
         }
+        return entries;
+    }
+
+    private static Dictionary<string, int> DeclaredStyleMappings(TextDocument document)
+    {
+        var mappings = new Dictionary<string, int>(StringComparer.Ordinal);
+        Add("Title", "Title", 1);
+        for (var level = 1; level <= DocumentOutline.MaxOutlineLevel; level++)
+            Add($"Heading{level}", $"Heading {level}", Math.Min(level, MaxStyledLevel));
+        return mappings;
+
+        void Add(string id, string fallbackName, int level)
+        {
+            var name = document.Styles.TryGetValue(id, out var style) && !string.IsNullOrWhiteSpace(style.Name)
+                ? style.Name : fallbackName;
+            if (mappings.TryGetValue(name, out var previous) && previous != level)
+                throw new InvalidOperationException("Generated TOC style names must not map to conflicting levels.");
+            mappings[name] = level;
+        }
+    }
+
+    private static string? SourceStyleName(TextDocument document, string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        if (document.Styles.TryGetValue(id, out var style) && !string.IsNullOrWhiteSpace(style.Name))
+            return style.Name;
+        if (id == "Title") return "Title";
+        for (var level = 1; level <= DocumentOutline.MaxOutlineLevel; level++)
+            if (id == $"Heading{level}") return $"Heading {level}";
+        return id;
     }
 
     /// <summary>
@@ -317,7 +360,7 @@ public static class TableOfContents
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        foreach (var entry in DocumentOutline.Of(document))
+        foreach (var entry in SelectGeneratedSources(document))
         {
             if (document.Styles.ContainsKey(entry.StyleId)
                 || BuiltInStyles.EnsureSeeded(document, entry.StyleId) is not null)
