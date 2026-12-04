@@ -100,7 +100,7 @@ public sealed class EmptyControlHyperlinkInsertionTests
         paragraph.Runs[0].StyleId.Should().BeNull("a character style from beyond an atomic field must not leak backward to the caret");
         var retainedField = paragraph.Runs.Should().ContainSingle(run => run.FieldKind == RunFieldKind.PageNumber).Which;
         JsonSerializer.Serialize(retainedField).Should().Be(fieldBefore);
-        var retainedAnchor = paragraph.Runs.Should().ContainSingle(run => run.Control is not null).Which;
+        var retainedAnchor = paragraph.Runs.Should().ContainSingle(run => run.Control != null).Which;
         JsonSerializer.Serialize(retainedAnchor).Should().Be(anchorBefore);
         History(document, false).PlainText.Should().Be("HISTORY_TRAP");
         editor.Undo(); Pump(); Snapshot(document).Should().Be(before); editor.CanUndo.Should().BeFalse();
