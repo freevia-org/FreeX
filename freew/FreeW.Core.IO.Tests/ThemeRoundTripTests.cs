@@ -65,7 +65,9 @@ public class ThemeRoundTripTests
 
         var reloaded = RoundTrip(DocumentWithTheme(theme));
 
-        reloaded.Theme.Should().BeSameAs(theme);
+        reloaded.Theme.Should().Be(theme);
+        reloaded.Theme.ColorScheme.Should().Be(theme.ColorScheme);
+        reloaded.Theme.NativeThemeXml.Should().NotBeNull();
     }
 
     [Fact]

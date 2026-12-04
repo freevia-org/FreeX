@@ -10307,13 +10307,123 @@ public static partial class DocxWriter
             [EffectStyle(effects, 1), EffectStyle(effects, 2), EffectStyle(effects, 3)],
             [DrawingMlThemeXml.CreateSolidPhClrFill(), DrawingMlThemeXml.CreateSolidPhClrFill(), DrawingMlThemeXml.CreateSolidPhClrFill()]);
 
-        return DrawingMlThemeXml.CreateThemeDocument(
+        var generated = DrawingMlThemeXml.CreateThemeDocument(
             theme.Name,
             clrScheme,
             fontScheme,
             fmtScheme,
             [new XElement(A + "objectDefaults"), new XElement(A + "extraClrSchemeLst")],
             declaration: null);
+
+        if (theme.NativeThemeXml is null && scheme.SourceXml is null)
+            return generated;
+
+        // The source is interchange provenance only. Compare its parsed model projection to the current
+        // authority, never its foreign display names to inferred names such as "Custom" or "Office".
+        var result = theme.NativeThemeXml is null ? new XDocument(generated) : XDocument.Parse(theme.NativeThemeXml);
+        if (result.Root?.Name != A + "theme")
+            throw new InvalidDataException("The preserved document theme is not a DrawingML theme.");
+        var elements = result.Root.Element(A + "themeElements");
+        if (elements is null)
+        {
+            elements = new XElement(A + "themeElements");
+            result.Root.AddFirst(elements);
+        }
+        var sourceProjection = DrawingMlThemeReader.Read(result);
+        var palette = scheme.SourceXml is null ? new XElement(clrScheme) : XElement.Parse(scheme.SourceXml);
+        if (palette.Name != A + "clrScheme")
+            throw new InvalidDataException("The preserved document palette is not a DrawingML colour scheme.");
+        // Reuse the template subtree when it is the same source, so serialization-added namespace
+        // declarations on the detached carrier do not manufacture changes to an unedited native tree.
+        if (elements.Element(A + "clrScheme") is { } templatePalette
+            && DetachPalette(templatePalette).ToString(SaveOptions.DisableFormatting) == palette.ToString(SaveOptions.DisableFormatting))
+            palette = new XElement(templatePalette);
+        var originalPalette = DrawingMlThemeReader.ReadColorScheme(palette);
+        foreach (var (slot, elementName) in DrawingMlThemeColorSlotMapper.ColorSchemeElements)
+        {
+            var current = clrScheme.Element(A + elementName)!.Element(A + "srgbClr")!.Attribute("val")!.Value;
+            var original = originalPalette[slot]?.ResolvedColor.ToHexRgb() ?? string.Empty;
+            if (string.Equals(current, original, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var container = palette.Element(A + elementName);
+            if (container is null)
+            {
+                container = new XElement(A + elementName);
+                palette.Add(container);
+            }
+            var color = container.Elements().FirstOrDefault(element => element.Name.Namespace == A
+                && element.Name.LocalName is "srgbClr" or "sysClr" or "scrgbClr" or "hslClr" or "prstClr" or "schemeClr");
+            var literal = color is null ? new XElement(A + "srgbClr") : new XElement(color);
+            literal.Name = A + "srgbClr";
+            foreach (var attribute in literal.Attributes().Where(attribute => attribute.Name.Namespace == XNamespace.None
+                && attribute.Name.LocalName is "val" or "lastClr" or "r" or "g" or "b" or "hue" or "sat" or "lum").ToArray())
+                attribute.Remove();
+            foreach (var transform in literal.Elements().Where(element => element.Name.Namespace == A
+                && element.Name.LocalName is "tint" or "shade" or "comp" or "inv" or "gray" or "alpha" or "alphaOff" or "alphaMod"
+                    or "hue" or "hueOff" or "hueMod" or "sat" or "satOff" or "satMod" or "lum" or "lumOff" or "lumMod"
+                    or "red" or "redOff" or "redMod" or "green" or "greenOff" or "greenMod" or "blue" or "blueOff" or "blueMod"
+                    or "gamma" or "invGamma").ToArray())
+                transform.Remove();
+            literal.SetAttributeValue("val", current);
+            if (color is null) container.AddFirst(literal); else color.ReplaceWith(literal);
+        }
+        ReplaceComponent(elements, "clrScheme", palette);
+        var majorChanged = !string.Equals(theme.HeadingFont,
+            string.IsNullOrWhiteSpace(sourceProjection.FontScheme.MajorLatinTypeface)
+                ? DocumentTheme.Default.HeadingFont : sourceProjection.FontScheme.MajorLatinTypeface, StringComparison.Ordinal);
+        var minorChanged = !string.Equals(theme.BodyFont,
+            string.IsNullOrWhiteSpace(sourceProjection.FontScheme.MinorLatinTypeface)
+                ? DocumentTheme.Default.BodyFont : sourceProjection.FontScheme.MinorLatinTypeface, StringComparison.Ordinal);
+        if (majorChanged || minorChanged)
+        {
+            var fonts = elements.Element(A + "fontScheme");
+            if (fonts is null) ReplaceComponent(elements, "fontScheme", fonts = new XElement(fontScheme));
+            if (majorChanged) SetLatin(fonts, "majorFont", theme.HeadingFont);
+            if (minorChanged) SetLatin(fonts, "minorFont", theme.BodyFont);
+        }
+        var originalEffect = string.IsNullOrWhiteSpace(sourceProjection.FormatSchemeName)
+            ? DocumentEffectSet.Default.Name : sourceProjection.FormatSchemeName;
+        if (!string.Equals(theme.EffectSetName, originalEffect, StringComparison.Ordinal))
+        {
+            var format = elements.Element(A + "fmtScheme");
+            if (format is null) ReplaceComponent(elements, "fmtScheme", format = new XElement(fmtScheme));
+            format.SetAttributeValue("name", effects.Name);
+            foreach (var name in new[] { "fillStyleLst", "lnStyleLst", "effectStyleLst", "bgFillStyleLst" })
+            {
+                var replacement = new XElement(fmtScheme.Element(A + name)!);
+                if (format.Element(A + name) is { } old) old.ReplaceWith(replacement);
+                else format.Add(replacement);
+            }
+        }
+        return result;
+
+        static XElement DetachPalette(XElement source)
+        {
+            var detached = new XElement(source);
+            XNamespace compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+            foreach (var attribute in source.AncestorsAndSelf().Reverse().SelectMany(element => element.Attributes())
+                .Where(attribute => attribute.IsNamespaceDeclaration || attribute.Name.Namespace == compatibility
+                    || attribute.Name.Namespace == XNamespace.Xml))
+                detached.SetAttributeValue(attribute.Name, attribute.Value);
+            return detached;
+        }
+
+        static void SetLatin(XElement fonts, string role, string typeface)
+        {
+            var font = fonts.Element(A + role);
+            if (font is null) fonts.Add(font = new XElement(A + role));
+            var latin = font.Element(A + "latin");
+            if (latin is null) font.AddFirst(latin = new XElement(A + "latin"));
+            latin.SetAttributeValue("typeface", typeface);
+        }
+
+        static void ReplaceComponent(XElement elements, string name, XElement replacement)
+        {
+            if (elements.Element(A + name) is { } old) old.ReplaceWith(replacement);
+            else if (name == "clrScheme") elements.AddFirst(replacement);
+            else if (name == "fontScheme" && elements.Element(A + "fmtScheme") is { } format) format.AddBeforeSelf(replacement);
+            else elements.Add(replacement);
+        }
 
         static XElement EffectStyle(DocumentEffectSet set, int depth)
         {

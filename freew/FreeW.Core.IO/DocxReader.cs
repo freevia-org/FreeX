@@ -306,8 +306,8 @@ public static partial class DocxReader
     /// to the conventional path), recovering the a:clrScheme colours and the a:fontScheme major/minor
     /// fonts and the a:fmtScheme name, then inferring the closest <see cref="DocumentTheme"/> preset (see
     /// <see cref="DocumentTheme.InferPreset"/>). A missing or unparseable theme part leaves the document
-    /// at <see cref="DocumentTheme.Default"/> ("Office"). Inference is best-effort: a theme whose accent
-    /// colours / fonts match no FreeW preset falls back to "Office".
+    /// at <see cref="DocumentTheme.Default"/> ("Office"). All twelve colours and native theme source are
+    /// retained when the palette/fonts match no preset.
     /// </summary>
     private static void ReadTheme(ZipArchive archive, TextDocument document)
     {
@@ -320,19 +320,26 @@ public static partial class DocxReader
                 ? color.ResolvedColor.ToHexRgb()
                 : string.Empty;
 
+        var themePath = DrawingMlThemeReader.ResolveThemePartPath(archive, "word/document.xml", "word/theme/theme1.xml");
+        var nativeTheme = themePath is null ? null : OpcXml.TryLoadXml(archive, themePath);
+        var sourcePalette = nativeTheme?.Root?.Element(A + "themeElements")?.Element(A + "clrScheme");
         var scheme = new ThemeColorScheme(
             Slot(DrawingMlThemeColorSlot.Dark1), Slot(DrawingMlThemeColorSlot.Light1),
             Slot(DrawingMlThemeColorSlot.Dark2), Slot(DrawingMlThemeColorSlot.Light2),
             Slot(DrawingMlThemeColorSlot.Accent1), Slot(DrawingMlThemeColorSlot.Accent2),
             Slot(DrawingMlThemeColorSlot.Accent3), Slot(DrawingMlThemeColorSlot.Accent4),
             Slot(DrawingMlThemeColorSlot.Accent5), Slot(DrawingMlThemeColorSlot.Accent6),
-            Slot(DrawingMlThemeColorSlot.Hyperlink), Slot(DrawingMlThemeColorSlot.FollowedHyperlink));
+            Slot(DrawingMlThemeColorSlot.Hyperlink), Slot(DrawingMlThemeColorSlot.FollowedHyperlink))
+        {
+            SourceXml = sourcePalette is null ? sharedTheme.NativeColorSchemeXml
+                : DetachPalette(sourcePalette).ToString(SaveOptions.DisableFormatting),
+        };
 
         document.Theme = DocumentTheme.InferPreset(
             scheme,
             sharedTheme.FontScheme.MajorLatinTypeface ?? string.Empty,
             sharedTheme.FontScheme.MinorLatinTypeface ?? string.Empty,
-            sharedTheme.FormatSchemeName);
+            sharedTheme.FormatSchemeName) with { NativeThemeXml = nativeTheme?.ToString(SaveOptions.DisableFormatting) };
 
         // Render-only: the non-Latin theme slots run theme-font tokens resolve against.
         if (ResolveDocumentThemeFonts(archive) is { } fonts)
@@ -344,6 +351,19 @@ public static partial class DocxReader
                 fonts.MinorComplexScript,
                 fonts.MajorBidiScript,
                 fonts.MinorBidiScript);
+        }
+
+        static XElement DetachPalette(XElement source)
+        {
+            var detached = new XElement(source);
+            XNamespace compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+            // Prefix bindings and inherited compatibility declarations are needed when Colors moves
+            // this subtree into a different theme. The original theme tree remains untouched.
+            foreach (var attribute in source.AncestorsAndSelf().Reverse().SelectMany(element => element.Attributes())
+                .Where(attribute => attribute.IsNamespaceDeclaration || attribute.Name.Namespace == compatibility
+                    || attribute.Name.Namespace == XNamespace.Xml))
+                detached.SetAttributeValue(attribute.Name, attribute.Value);
+            return detached;
         }
     }
 

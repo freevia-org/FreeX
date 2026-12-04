@@ -4,7 +4,7 @@ namespace FreeW.Core.Model;
 /// A built-in document theme: a named colour/font scheme that, when applied, rewrites the document's
 /// style catalog so headings, the title and body text take on a coordinated look (mirroring Word's
 /// "Themes" / "Colors + Fonts" pairing). A theme is deliberately small and pure data — a heading font,
-/// a body font, and a tiny palette (a primary colour for the Title, plus two heading colours).
+/// a body font, and a full immutable twelve-colour palette with three legacy style projections.
 /// <see cref="Apply"/> is the only behaviour and it is deterministic.
 /// </summary>
 /// <param name="Name">The theme's display name (shown in the Design ribbon dropdown).</param>
@@ -46,28 +46,49 @@ public sealed record DocumentTheme(
     public static DocumentTheme? FindByName(string name) =>
         Catalog.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
 
+    // The full immutable scheme is the only stored palette. Legacy properties below are projections,
+    // so old constructors and `with { PrimaryColorHex = ... }` cannot leave two palettes disagreeing.
+    private ThemeColorScheme _colorScheme = new(
+        "000000", "FFFFFF", "44546A", "E7E6E6",
+        Hex(PrimaryColorHex), Hex(HeadingColorHex), Hex(HeadingAccentColorHex),
+        "FFC000", "5B9BD5", "70AD47", "0563C1", "954F72");
+
+    public string PrimaryColorHex
+    {
+        get => "#" + _colorScheme.Accent1;
+        init => _colorScheme = _colorScheme with { Accent1 = Hex(value) };
+    }
+
+    public string HeadingColorHex
+    {
+        get => "#" + _colorScheme.Accent2;
+        init => _colorScheme = _colorScheme with { Accent2 = Hex(value) };
+    }
+
+    public string HeadingAccentColorHex
+    {
+        get => "#" + _colorScheme.Accent3;
+        init => _colorScheme = _colorScheme with { Accent3 = Hex(value) };
+    }
+
+    /// <summary>The authoritative immutable twelve-slot DrawingML palette.</summary>
+    public ThemeColorScheme ColorScheme
+    {
+        get => _colorScheme;
+        init => _colorScheme = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
     /// <summary>
-    /// The DrawingML colour scheme this theme serialises as (the twelve <c>a:clrScheme</c> slots:
-    /// dk1/lt1/dk2/lt2, accent1..6, hlink/folHlink). The theme's small palette drives the first three
-    /// accents — accent1 = <see cref="PrimaryColorHex"/>, accent2 = <see cref="HeadingColorHex"/>,
-    /// accent3 = <see cref="HeadingAccentColorHex"/>; accent4..6 and the link colours are deterministic
-    /// stock values, and the dark/light slots are the conventional black/white pair. Every value is an
-    /// uppercase six-hex-digit RRGGBB string (no leading '#'). This is the exact, lossless data the writer
-    /// emits and the reader matches on to infer the preset.
+    /// Detached native theme source for preserving unedited names, font/effect details and opaque XML.
+    /// This is interchange provenance, not another palette or an equality/hash input.
     /// </summary>
-    public ThemeColorScheme ColorScheme => new(
-        Dark1: "000000",
-        Light1: "FFFFFF",
-        Dark2: "44546A",
-        Light2: "E7E6E6",
-        Accent1: Hex(PrimaryColorHex),
-        Accent2: Hex(HeadingColorHex),
-        Accent3: Hex(HeadingAccentColorHex),
-        Accent4: "FFC000",
-        Accent5: "5B9BD5",
-        Accent6: "70AD47",
-        Hyperlink: "0563C1",
-        FollowedHyperlink: "954F72");
+    public string? NativeThemeXml { get; init; }
+
+    public bool Equals(DocumentTheme? other) => other is not null
+        && Name == other.Name && HeadingFont == other.HeadingFont && BodyFont == other.BodyFont
+        && EffectSetName == other.EffectSetName && ColorScheme == other.ColorScheme;
+
+    public override int GetHashCode() => HashCode.Combine(Name, HeadingFont, BodyFont, EffectSetName, ColorScheme);
 
     /// <summary>Normalises a palette colour to an uppercase six-hex-digit RRGGBB string (drops any '#').</summary>
     // Keep this boundary local: the model-facing theme palette uses "#RRGGBB", while theme1.xml uses
@@ -76,27 +97,23 @@ public sealed record DocumentTheme(
     private static string Hex(string value) => value.TrimStart('#').ToUpperInvariant();
 
     /// <summary>
-    /// Best-effort inference of the closest catalog preset from a parsed theme part. A preset matches when
-    /// its three accent colours (accent1..3) and its major/minor fonts equal <paramref name="scheme"/> and
-    /// the given fonts (case-insensitive). Returns <see cref="Default"/> ("Office") when nothing matches —
-    /// the round-trip is therefore exact for any document FreeW wrote, and degrades gracefully for foreign
-    /// themes whose accents/fonts FreeW does not recognise.
+    /// Infers a preset only when all twelve colours and both fonts match. Foreign palettes remain
+    /// complete custom themes; a foreign effect name is retained even when rendering uses a fallback.
     /// </summary>
     public static DocumentTheme InferPreset(ThemeColorScheme scheme, string majorFont, string minorFont, string? effectSetName = null)
     {
         ArgumentNullException.ThrowIfNull(scheme);
-        var effectSet = DocumentEffectSet.FindByName(effectSetName ?? string.Empty) ?? DocumentEffectSet.Default;
+        var effectName = string.IsNullOrWhiteSpace(effectSetName) ? DocumentEffectSet.Default.Name : effectSetName;
         foreach (var theme in Catalog)
         {
-            var candidate = theme.ColorScheme;
-            if (string.Equals(candidate.Accent1, scheme.Accent1, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(candidate.Accent2, scheme.Accent2, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(candidate.Accent3, scheme.Accent3, StringComparison.OrdinalIgnoreCase)
+            if (theme.ColorScheme == scheme
                 && string.Equals(theme.HeadingFont, majorFont, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(theme.BodyFont, minorFont, StringComparison.OrdinalIgnoreCase))
-                return string.Equals(effectSet.Name, theme.EffectSetName, StringComparison.OrdinalIgnoreCase)
-                    ? theme
-                    : theme with { EffectSetName = effectSet.Name };
+            {
+                if (scheme.SourceXml is null && string.Equals(effectName, theme.EffectSetName, StringComparison.OrdinalIgnoreCase))
+                    return theme;
+                return theme with { ColorScheme = scheme, EffectSetName = effectName };
+            }
         }
         return new DocumentTheme(
             "Custom",
@@ -105,7 +122,7 @@ public sealed record DocumentTheme(
             HashOrDefault(scheme.Accent1, Default.PrimaryColorHex),
             HashOrDefault(scheme.Accent2, Default.HeadingColorHex),
             HashOrDefault(scheme.Accent3, Default.HeadingAccentColorHex),
-            effectSet.Name);
+            effectName) { ColorScheme = scheme };
     }
 
     private static string HashOrDefault(string value, string fallback) =>
@@ -170,9 +187,7 @@ public sealed record DocumentTheme(
 
         doc.Theme = doc.Theme with
         {
-            PrimaryColorHex = theme.PrimaryColorHex,
-            HeadingColorHex = theme.HeadingColorHex,
-            HeadingAccentColorHex = theme.HeadingAccentColorHex,
+            ColorScheme = theme.ColorScheme,
         };
 
         foreach (var descriptor in BuiltInStyles.RoleCatalog)
@@ -217,4 +232,25 @@ public sealed record ThemeColorScheme(
     string Accent5,
     string Accent6,
     string Hyperlink,
-    string FollowedHyperlink);
+    string FollowedHyperlink)
+{
+    /// <summary>
+    /// Detached a:clrScheme source with its inherited namespace/markup-compatibility scope.
+    /// RGB slots remain authoritative; unedited slots keep
+    /// their source colour kind, fallback, transforms and opaque details. Excluded from equality.
+    /// </summary>
+    public string? SourceXml { get; init; }
+
+    public bool Equals(ThemeColorScheme? other) => other is not null
+        && Slots().SequenceEqual(other.Slots(), StringComparer.OrdinalIgnoreCase);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        foreach (var slot in Slots()) hash.Add(slot, StringComparer.OrdinalIgnoreCase);
+        return hash.ToHashCode();
+    }
+
+    private IEnumerable<string> Slots() =>
+        [Dark1, Light1, Dark2, Light2, Accent1, Accent2, Accent3, Accent4, Accent5, Accent6, Hyperlink, FollowedHyperlink];
+}
