@@ -214,6 +214,19 @@ public sealed partial class DocumentView
         InvalidateLayoutAndVisual(); CaretMoved?.Invoke(); return true;
     }
 
+    private void PlaceInitialNoteCellCaret(Paragraph source, NoteReferenceMarkKind kind)
+    {
+        // Match fresh root-note opening: only the actual leading, matching, visible reference
+        // contributes this initial display boundary. Raw zero has no after-mark affinity when
+        // a cached atomic field follows, and must not borrow a later literal/control boundary.
+        PlaceNoteCaret(source, 0, atStart: true);
+        if (_cellCaret is not { } cell || source.Runs.FirstOrDefault() is not { } leading
+            || leading.NoteReferenceMark != kind || leading.Text.Length != 0) return;
+        var display = ResolveRunDisplayProjection(source, leading, 0, cell.TableBlock, isTableCell: true);
+        if (!display.IsHidden && display.DisplayText.Length > 0)
+            PlaceDisplaySelectionCaret(new(source, cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx), display.DisplayText.Length);
+    }
+
     private void PlaceNoteCaret(Paragraph source, int rawOffset, bool atStart = false)
     {
         KeyboardParagraph? target = null;
