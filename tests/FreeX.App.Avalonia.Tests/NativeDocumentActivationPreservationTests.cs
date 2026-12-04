@@ -15,6 +15,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using FreeX.App.Services;
+using FreeX.Core.Commands;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
 using ShippingApp = ProductionAvalonia::FreeX.App.Avalonia.App;
@@ -201,6 +202,134 @@ public sealed class NativeDocumentActivationPreservationTests
         Field<bool>(context.Window, "_isOpening").Should().BeFalse();
     });
 
+    [Fact]
+    public Task ExplicitNewBlankDocument_IsRetainedWhenAnotherDocumentIsActivated() => Run(async context =>
+    {
+        var startup = GetSession(context.Window);
+        var create = (Task)typeof(ShippingMainWindow).GetMethod("CreateNewWorkbookAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(context.Window, null)!;
+        await context.CompleteAsync(create);
+        var explicitNew = GetSession(context.Window);
+        explicitNew.Should().NotBeSameAs(startup);
+        explicitNew.CurrentFilePath.Should().BeNull();
+        explicitNew.IsDirty.Should().BeFalse();
+        var b = context.WriteWorkbook("B");
+
+        var dialogs = await context.ActivateAsync(b);
+
+        GetSession(context.Window).Should().BeSameAs(explicitNew, "only the untouched startup placeholder is reusable");
+        dialogs.Should().Be(0);
+        AssertDocument(Windows().Single(window => window != context.Window), b, "B");
+    });
+
+    [Fact]
+    public Task CleanTemplateDocument_IsRetainedWhenAnotherDocumentIsActivated() => Run(async context =>
+    {
+        var template = context.WriteTemplate();
+        await context.OpenPathAsync(context.Window, template);
+        var original = GetSession(context.Window);
+        original.CurrentFilePath.Should().BeNull("opening a real template creates an unsaved document");
+        original.IsDirty.Should().BeFalse();
+        var originalWorkbook = original.Workbook;
+        var b = context.WriteWorkbook("B");
+
+        var dialogs = await context.ActivateAsync(b);
+
+        GetSession(context.Window).Should().BeSameAs(original);
+        original.Workbook.Should().BeSameAs(originalWorkbook);
+        original.ActiveSheet.GetCell(original.ActiveCell)!.Value.Should().Be(new TextValue("Template"));
+        dialogs.Should().Be(0);
+        AssertDocument(Windows().Single(window => window != context.Window), b, "B");
+    });
+
+    [Fact]
+    public Task EditedThenUndoneBlankDocument_RetainsItsSessionAndRedoHistory() => Run(async context =>
+    {
+        var original = GetSession(context.Window);
+        var address = original.ActiveCell;
+        original.ExecuteReviewCommand(EditCellsCommand.ForValue(address.Sheet, address, new TextValue("synthetic edit")), address)
+            .Success.Should().BeTrue();
+        original.UndoLastEdit().Success.Should().BeTrue();
+        original.CanUndo.Should().BeFalse();
+        original.CanRedo.Should().BeTrue();
+        original.DirtyGeneration.Should().BeGreaterThan(0);
+        var dirtyBefore = original.IsDirty;
+        var b = context.WriteWorkbook("B");
+
+        var dialogs = await context.ActivateAsync(b);
+
+        GetSession(context.Window).Should().BeSameAs(original);
+        original.IsDirty.Should().Be(dirtyBefore);
+        original.CanRedo.Should().BeTrue();
+        dialogs.Should().Be(0);
+        AssertDocument(Windows().Single(window => window != context.Window), b, "B");
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ReentrantActivationDuringNewWindowOpened_PreservesBothRequestedDocuments(bool occupiedWindow) => Run(async context =>
+    {
+        var a = context.WriteWorkbook("A");
+        var b = context.WriteWorkbook("B");
+        var c = context.WriteWorkbook("C");
+        var bItem = await context.GetFileAsync(b);
+        var cItem = await context.GetFileAsync(c);
+        WorkbookSession? original = null;
+        if (occupiedWindow)
+        {
+            await context.OpenPathAsync(context.Window, a);
+            original = GetSession(context.Window);
+        }
+        else
+        {
+            context.Window.AllowCloseWithoutDirtyPromptForParityCapture();
+            context.Window.Close();
+            Windows().Should().BeEmpty();
+        }
+
+        var intercepted = false;
+        Task? nested = null;
+        using var subscription = Window.WindowOpenedEvent.AddClassHandler<ShippingMainWindow>((candidate, _) =>
+        {
+            if (intercepted || ReferenceEquals(candidate, context.Window))
+                return;
+            intercepted = true;
+            EventHandler? onOpened = null;
+            onOpened = (_, _) =>
+            {
+                candidate.Opened -= onOpened;
+                candidate.Activate();
+                nested = context.StartActivation([cItem]);
+            };
+            candidate.Opened += onOpened;
+        });
+        try
+        {
+            (await context.CompleteAsync(context.StartActivation([bItem]))).Should().Be(0);
+        }
+        finally
+        {
+            if (nested is not null)
+                await context.CompleteAsync(nested);
+        }
+
+        intercepted.Should().BeTrue("the first activation must expose a newly created shipping window");
+        nested.Should().NotBeNull("the second request is injected by that window's actual Opened callback");
+        Windows().Should().HaveCount(occupiedWindow ? 3 : 2,
+            "a new window must be reserved before Show exposes it to reentrant native activation");
+        AssertDocument(WindowFor(b), b, "B");
+        AssertDocument(WindowFor(c), c, "C");
+        if (occupiedWindow)
+        {
+            GetSession(context.Window).Should().BeSameAs(original);
+            AssertDocument(context.Window, a, "A");
+            context.AssertRecentFiles(a, b, c);
+        }
+        else
+            context.AssertRecentFiles(b, c);
+    });
+
     private static Task Run(Func<ActivationContext, Task> test) => Session.Dispatch(async () =>
     {
         Windows().Should().BeEmpty("this fixture must not own another test's shipping windows");
@@ -325,6 +454,17 @@ public sealed class NativeDocumentActivationPreservationTests
             return path;
         }
 
+        public string WriteTemplate()
+        {
+            var workbook = WorkbookFactory.Create();
+            var sheet = workbook.GetSheet("Sheet1")!;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Template"));
+            var path = Path.Combine(directory, "Template.xltx");
+            using var stream = File.Create(path);
+            new XlsxFileAdapter().Save(workbook, stream);
+            return path;
+        }
+
         public Task StartOpenPath(ShippingMainWindow target, string path)
         {
             var task = (Task)typeof(ShippingMainWindow).GetMethod("OpenWorkbookPathAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -342,14 +482,19 @@ public sealed class NativeDocumentActivationPreservationTests
         {
             var items = new List<IStorageItem>();
             foreach (var path in paths)
-            {
-                var item = await Window.StorageProvider.TryGetFileFromPathAsync(new Uri(path));
-                items.Add(Assert.IsAssignableFrom<IStorageFile>(item));
-            }
+                items.Add(await GetFileAsync(path));
+            return await CompleteAsync(StartActivation(items), retainedDialog);
+        }
+
+        public async Task<IStorageFile> GetFileAsync(string path) =>
+            Assert.IsAssignableFrom<IStorageFile>(await Window.StorageProvider.TryGetFileFromPathAsync(new Uri(path)));
+
+        public Task StartActivation(IReadOnlyList<IStorageItem> items)
+        {
             var task = (Task)typeof(ShippingApp).GetMethod("OpenNativeActivatedFilesAsync", BindingFlags.Static | BindingFlags.NonPublic)!
                 .Invoke(null, [items])!;
             _tasks.Add(task);
-            return await CompleteAsync(task, retainedDialog);
+            return task;
         }
 
         // Cancel unexpected real dialogs so a regression becomes an assertion, not a hung host.
@@ -369,14 +514,21 @@ public sealed class NativeDocumentActivationPreservationTests
                 if (elapsed.Elapsed > TimeSpan.FromSeconds(15))
                     throw new TimeoutException("The shipping native activation did not complete after its dialogs were canceled.");
             } while (!task.IsCompleted);
-            await task;
+            try
+            {
+                await task;
+            }
+            finally
+            {
+                _tasks.Remove(task);
+            }
             await DrainInputAsync();
             return dismissed.Count;
         }
 
         public async Task ReapAsync()
         {
-            foreach (var task in _tasks)
+            foreach (var task in _tasks.ToArray())
                 await CompleteAsync(task);
         }
 
@@ -387,6 +539,7 @@ public sealed class NativeDocumentActivationPreservationTests
             persisted.Snapshot().Select(entry => entry.Path).Should().BeEquivalentTo(expected);
         }
     }
+
 }
 
 file static class ShippingNativeActivationWindowLifetime
