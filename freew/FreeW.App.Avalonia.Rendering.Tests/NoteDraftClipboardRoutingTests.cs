@@ -237,6 +237,152 @@ public sealed class NoteDraftClipboardRoutingTests
         AssertDraft(draft, fixture, "NOTE_TOKEN tail");
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task NoteRichPastePreservesDirectRunFormattingAndItsAuthoredMarker(bool endnote, bool markerOnly) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47);
+        if (!markerOnly)
+        {
+            draft.InsertText("NOTE_TOKEN tail"); draft.FindNext("NOTE_TOKEN").Should().BeTrue();
+            draft.SelectedText.Should().Be("NOTE_TOKEN");
+        }
+        // The marker-only case deliberately uses normal initial entry, without moving the caret.
+        Focus(window, draft); AssertDraft(draft, fixture, markerOnly ? string.Empty : "NOTE_TOKEN tail");
+        var source = DocumentEmbeddedFontTests.Document(); source.Blocks.Clear();
+        var authored = DocumentEmbeddedFontTests.Formatting(true) with
+        { FontSizePt = 24, ColorHex = "#C05020", CharacterSpacingPt = 1.5 };
+        var paragraph = new Paragraph(); paragraph.Runs.Add(new Run("RICH_TOKEN", authored)); source.Blocks.Add(paragraph);
+        var sourceBefore = Snapshot(source);
+        var fontBefore = DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, true));
+        var content = FreeWClipboardApplicationWorkflow.CreateWriteContent("RICH_TOKEN", source, source);
+        content.Should().NotBeNull(); clipboard.Content = content!;
+        var decoding = FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(clipboard);
+        decoding.IsCompletedSuccessfully.Should().BeTrue(); var decoded = decoding.Result.Payload?.RichDocument;
+        decoded.Should().NotBeNull();
+        var decodedParagraph = decoded!.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>().Which;
+        decodedParagraph.StyleId.Should().BeNull();
+        var decodedRun = decodedParagraph.Runs.Should().ContainSingle().Which;
+        decodedRun.StyleId.Should().BeNull(); decodedRun.Text.Should().Be("RICH_TOKEN");
+        decodedRun.Formatting.FontFamily.Should().Be("Carlito"); decodedRun.Formatting.FontSizePt.Should().Be(24);
+        decodedRun.Formatting.Bold.Should().BeTrue(); decodedRun.Formatting.ColorHex.Should().Be("#C05020");
+        decodedRun.Formatting.CharacterSpacingPt.Should().Be(1.5);
+        Snapshot(source).Should().Be(sourceBefore);
+        DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, true)).Should().Be(fontBefore);
+        var rawDecodedFormat = decodedRun.Formatting;
+        var ownerBefore = Snapshot(fixture.Document); var wrapper = draft.Document;
+        var expected = markerOnly ? "RICH_TOKEN" : "RICH_TOKEN tail";
+        var caseName = Name(endnote, markerOnly ? "rich-marker-only" : "rich-replace-literal");
+        ObserveRichPayload(caseName, source, decoded, clipboard);
+        Observe(caseName, "before", window, draft, wrapper, clipboard);
+        Press(window, Key.V); Pump(); Observe(caseName, "after", window, draft, wrapper, clipboard);
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        Snapshot(source).Should().Be(sourceBefore);
+        AssertRich(Paragraph(draft));
+        draft.Undo(); AssertDraft(draft, fixture, markerOnly ? string.Empty : "NOTE_TOKEN tail");
+        draft.Redo(); AssertRich(Paragraph(draft)); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        Apply(pane); AssertRich(Content(fixture.Document, endnote, 47));
+        window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.Redo(); AssertRich(Content(fixture.Document, endnote, 47));
+        Snapshot(source).Should().Be(sourceBefore); paragraph.Runs[0].Formatting.Should().BeSameAs(authored);
+        DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, true)).Should().Be(fontBefore);
+
+        void AssertRich(Paragraph current)
+        {
+            current.PlainText.Should().Be(expected); AssertMarker(current, fixture);
+            var richRun = current.Runs.Should().ContainSingle(run => run.Text == "RICH_TOKEN").Which;
+            richRun.Formatting.Should().Be(rawDecodedFormat, "safe raw authored formatting must not become destination-format text");
+            richRun.StyleId.Should().BeNull(); richRun.NoteReferenceMark.Should().BeNull();
+            if (!markerOnly) current.Runs.Should().ContainSingle(run => run.Text == " tail").Which.Formatting.Should().Be(fixture.Typing);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NotePasteRefusesForeignStyleDependenciesBeforeDeletionAndAllowsExplicitTextOnly(bool endnote) => InWindow((window, clipboard) =>
+    {
+        const string styleId = "ForeignCharacter";
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        fixture.Document.Styles.Should().NotContainKey(styleId);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); draft.InsertText("NOTE_TOKEN tail");
+        draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
+        var source = DocumentEmbeddedFontTests.Document(); source.Blocks.Clear();
+        var styleFormat = DocumentEmbeddedFontTests.Formatting(true) with
+        { FontSizePt = 24, ColorHex = "#C05020", CharacterSpacingPt = 1.5 };
+        var style = new DocumentStyle { Id = styleId, Name = "Foreign character", Type = StyleType.Character, Run = styleFormat };
+        source.Styles[styleId] = style;
+        var sourceParagraph = new Paragraph(); sourceParagraph.Runs.Add(new Run("STYLE_TOKEN") { StyleId = styleId });
+        source.Blocks.Add(sourceParagraph);
+        var sourceBefore = Snapshot(source);
+        var content = FreeWClipboardApplicationWorkflow.CreateWriteContent("STYLE_TOKEN", source, source);
+        content.Should().NotBeNull(); clipboard.Content = content!;
+        var decoding = FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(clipboard);
+        decoding.IsCompletedSuccessfully.Should().BeTrue(); var decoded = decoding.Result.Payload?.RichDocument;
+        decoded.Should().NotBeNull(); decoded!.Styles.Should().ContainKey(styleId);
+        var parsedParagraph = decoded.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>().Which;
+        var parsedRun = parsedParagraph.Runs.Should().ContainSingle().Which;
+        parsedRun.StyleId.Should().Be(styleId); parsedRun.Formatting.FontSizePt.Should().BeNull();
+        parsedRun.Formatting.ColorHex.Should().BeNull();
+        var effective = DocumentRunFormattingResolver.Resolve(decoded, parsedParagraph, parsedRun);
+        effective.FontSizePt.Should().Be(24); effective.Bold.Should().BeTrue();
+        effective.ColorHex.Should().Be("#C05020"); effective.CharacterSpacingPt.Should().Be(1.5);
+        Snapshot(source).Should().Be(sourceBefore); style.Run.Should().BeSameAs(styleFormat);
+        var wrapper = draft.Document; var draftBefore = Snapshot(wrapper); var ownerBefore = Snapshot(fixture.Document);
+        var undo = draft.CanUndo; var redo = draft.CanRedo; var selected = draft.SelectedText;
+        var caseName = Name(endnote, "rich-foreign-style");
+        ObserveRichPayload(caseName, source, decoded, clipboard);
+        Observe(caseName, "before", window, draft, wrapper, clipboard);
+        Press(window, Key.V); Pump(); Observe(caseName, "after-ordinary-paste", window, draft, wrapper, clipboard);
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(wrapper).Should().Be(draftBefore);
+        Snapshot(fixture.Document).Should().Be(ownerBefore); draft.SelectedText.Should().Be(selected);
+        draft.CanUndo.Should().Be(undo); draft.CanRedo.Should().Be(redo);
+        window.GetVisualDescendants().OfType<TextBlock>().Where(control => control.IsVisible)
+            .Select(control => control.Text).Should().Contain(FreeWClipboardApplicationWorkflow.ClipboardUnsupportedMessage);
+        draft.Document.Styles.Should().NotContainKey(styleId); fixture.Document.Styles.Should().NotContainKey(styleId);
+
+        // Deliberate Text Only is a separate real shell command, not an ordinary Paste fallback.
+        Focus(window, draft); PressTextOnly(window); Pump();
+        Observe(caseName, "after-explicit-text-only", window, draft, wrapper, clipboard);
+        AssertDraft(draft, fixture, "STYLE_TOKEN tail"); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        draft.Undo(); AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+        draft.Redo(); AssertDraft(draft, fixture, "STYLE_TOKEN tail");
+        Apply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be("STYLE_TOKEN tail");
+        AssertMarker(Content(fixture.Document, endnote, 47), fixture);
+        window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.Redo(); Content(fixture.Document, endnote, 47).PlainText.Should().Be("STYLE_TOKEN tail");
+        fixture.Document.Styles.Should().NotContainKey(styleId);
+        Snapshot(source).Should().Be(sourceBefore); source.Styles[styleId].Should().BeSameAs(style);
+        style.Run.Should().BeSameAs(styleFormat);
+    });
+
+    private static void PressTextOnly(Window window)
+    {
+        var primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        window.KeyPress(Key.V, primary | RawInputModifiers.Shift, PhysicalKey.V, null);
+        window.KeyRelease(Key.V, RawInputModifiers.None, PhysicalKey.V, null); Pump();
+    }
+
+    private static void ObserveRichPayload(string caseName, TextDocument source, TextDocument decoded, ControlledClipboard clipboard)
+    {
+        if (Environment.GetEnvironmentVariable("FREEX_NOTE_MARKER_EVIDENCE") is not { Length: > 0 } directory) return;
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, caseName + "-clipboard-payload.json"), JsonSerializer.Serialize(new
+        {
+            source = JsonSerializer.Deserialize<JsonElement>(Snapshot(source)),
+            decoded = JsonSerializer.Deserialize<JsonElement>(Snapshot(decoded)),
+            decodedStyles = decoded.Styles.Select(pair => new { pair.Key, pair.Value.Run }).ToArray(),
+            nativeBytes = clipboard.Content.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat,
+                PlatformClipboardFormatScope.Application)?.Length,
+        }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
     private sealed record NoteFixture(TextDocument Document, NoteReferenceMarkKind Kind, RunFormatting Typing, RunFormatting Marker);
 
     private static NoteFixture CreateNotes(bool endnote)
