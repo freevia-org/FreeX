@@ -237,6 +237,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         }
         else paragraph.Formatting = paragraph.Formatting with { OutlineLevel = 9 };
 
+        OdtParagraphWhitespace.Normalize(element);
         ReadInline(element, paragraph, ctx, resolved.Run);
         return paragraph;
     }
@@ -584,25 +585,11 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             return null;
         using var es = entry.Open();
         using var reader = XmlReader.Create(es, SecureXmlReaderSettings.Create());
-        return XDocument.Load(reader);
+        return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
     }
 
-    internal static RunFormatting MergeRunFormatting(RunFormatting baseFmt, RunFormatting overlay) => baseFmt with
-    {
-        Bold = overlay.Bold || baseFmt.Bold,
-        Italic = overlay.Italic || baseFmt.Italic,
-        Underline = overlay.Underline || baseFmt.Underline,
-        Strikethrough = overlay.Strikethrough || baseFmt.Strikethrough,
-        DoubleStrikethrough = overlay.DoubleStrikethrough || baseFmt.DoubleStrikethrough,
-        NoProof = overlay.NoProof || baseFmt.NoProof,
-        Hidden = overlay.Hidden || baseFmt.Hidden,
-        WebHidden = overlay.WebHidden || baseFmt.WebHidden,
-        FontFamily = overlay.FontFamily ?? baseFmt.FontFamily,
-        FontSizePt = overlay.FontSizePt ?? baseFmt.FontSizePt,
-        ColorHex = overlay.ColorHex ?? baseFmt.ColorHex,
-        HighlightColorHex = overlay.HighlightColorHex ?? baseFmt.HighlightColorHex,
-        VerticalAlign = overlay.VerticalAlign != VerticalAlign.Baseline ? overlay.VerticalAlign : baseFmt.VerticalAlign
-    };
+    internal static RunFormatting MergeRunFormatting(RunFormatting baseFmt, RunFormatting overlay) =>
+        RunStyleCascade.OverlayAuthored(baseFmt, overlay);
 
     // ----------------------------------------------------------------------------------------------------
     // Save
@@ -900,9 +887,16 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             }
             else if (c == ' ')
             {
+                var start = i;
                 var run = 0;
                 while (i < text.Length && text[i] == ' ') { run++; i++; }
-                if (run == 1)
+                if (start == 0 || i == text.Length)
+                {
+                    // A literal edge space would be trimmed by ODF whitespace processing. This also
+                    // protects a space at a formatting boundary when runs are serialized separately.
+                    parent.Add(new XElement(Text + "s", new XAttribute(Text + "c", run)));
+                }
+                else if (run == 1)
                 {
                     parent.Add(new XText(" "));
                 }
@@ -1347,8 +1341,14 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                 chain.Add(entry); name = entry.Parent;
             }
             chain.Reverse();
-            var run = _defaults.TryGetValue(family, out var defaults) ? defaults.Run : RunFormatting.Default;
-            foreach (var entry in chain) run = MergeRunFormatting(run, entry.Run);
+            // Paragraph family/common run properties already live in DefaultRun/the named catalog.
+            // Baking them into literals severs style inheritance and invents spans on the next save.
+            // Text-family common styles are still flattened locally: the character-style graph and
+            // its separate family-default layer are not represented by this adapter yet.
+            var run = family == "paragraph" ? RunFormatting.Default
+                : _defaults.TryGetValue(family, out var defaults) ? defaults.Run : RunFormatting.Default;
+            if (family != "paragraph")
+                foreach (var entry in chain) run = MergeRunFormatting(run, entry.Run);
             if (automatic is not null) run = MergeRunFormatting(run, automatic.Run);
             return new ResolvedStyle(automatic?.Paragraph ?? ParagraphFormatting.Default, run, commonName);
         }
@@ -1388,11 +1388,20 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
             var fmt = RunFormatting.Default;
             if ((string?)tp.Attribute(Fo + "font-weight") is { } weight)
-                fmt = fmt with { Bold = weight is "bold" or "bolder" || (int.TryParse(weight, NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) && w >= 600) };
+            {
+                var enabled = weight is "bold" or "bolder" || (int.TryParse(weight, NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) && w >= 600);
+                fmt = fmt with { Bold = enabled, ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Bold };
+            }
             if ((string?)tp.Attribute(Fo + "font-style") is { } style)
-                fmt = fmt with { Italic = style is "italic" or "oblique" };
+            {
+                var enabled = style is "italic" or "oblique";
+                fmt = fmt with { Italic = enabled, ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Italic };
+            }
             if ((string?)tp.Attribute(Style + "text-underline-style") is { } ul)
-                fmt = fmt with { Underline = !string.Equals(ul, "none", StringComparison.OrdinalIgnoreCase) };
+            {
+                var enabled = !string.Equals(ul, "none", StringComparison.OrdinalIgnoreCase);
+                fmt = fmt with { Underline = enabled, ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Underline };
+            }
             if ((string?)tp.Attribute(Style + "text-line-through-style") is { } lt)
             {
                 var enabled = !string.Equals(lt, "none", StringComparison.OrdinalIgnoreCase);
@@ -1403,7 +1412,8 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                 fmt = fmt with
                 {
                     Strikethrough = enabled && !isDouble,
-                    DoubleStrikethrough = enabled && isDouble
+                    DoubleStrikethrough = enabled && isDouble,
+                    ExplicitlyOff = enabled ? fmt.ExplicitlyOff : fmt.ExplicitlyOff | RunToggleOverrides.Strikethrough
                 };
             }
             if (ParseLength((string?)tp.Attribute(Fo + "font-size")) is { } size)
@@ -1640,7 +1650,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         }
 
         private static bool IsDefaultRun(RunFormatting f) =>
-            !f.Bold && !f.Italic && !f.Underline && !f.Strikethrough && !f.DoubleStrikethrough
+            f.ExplicitlyOff == RunToggleOverrides.None && !f.Bold && !f.Italic && !f.Underline && !f.Strikethrough && !f.DoubleStrikethrough
             && f.FontSizePt is null && f.ColorHex is null && string.IsNullOrEmpty(f.FontFamily)
             && f.HighlightColorHex is null && f.VerticalAlign == VerticalAlign.Baseline;
 
@@ -1648,7 +1658,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             $"{(int)f.Alignment}|{f.AlignmentIsSet}|{f.IndentLeftPt}|{f.IndentLeftIsSet}|{f.IndentRightPt}|{f.IndentRightIsSet}|{f.FirstLineIndentPt}|{f.FirstLineIndentIsSet}|{f.SpaceBeforePt}|{f.SpaceBeforeIsSet}|{f.SpaceAfterPt}|{f.SpaceAfterIsSet}|{f.PageBreakBefore}|{f.PageBreakBeforeIsSet}|{f.KeepWithNext}|{f.KeepWithNextIsSet}|{f.KeepLinesTogether}|{f.KeepLinesTogetherIsSet}");
 
         private static string RunKey(RunFormatting f) => string.Create(CultureInfo.InvariantCulture,
-            $"{f.Bold}|{f.Italic}|{f.Underline}|{f.Strikethrough}|{f.DoubleStrikethrough}|{f.FontSizePt}|{f.ColorHex}|{f.FontFamily}|{f.HighlightColorHex}|{(int)f.VerticalAlign}");
+            $"{(int)f.ExplicitlyOff}|{f.Bold}|{f.Italic}|{f.Underline}|{f.Strikethrough}|{f.DoubleStrikethrough}|{f.FontSizePt}|{f.ColorHex}|{f.FontFamily}|{f.HighlightColorHex}|{(int)f.VerticalAlign}");
 
         private static XElement BuildParaStyle(string name, ParagraphFormatting f) =>
             new(Style + "style", new XAttribute(Style + "name", name),
@@ -1679,10 +1689,14 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         private static XElement BuildRunStyle(string name, RunFormatting f)
         {
             var props = new XElement(Style + "text-properties");
-            if (f.Bold) props.Add(new XAttribute(Fo + "font-weight", "bold"));
-            if (f.Italic) props.Add(new XAttribute(Fo + "font-style", "italic"));
-            if (f.Underline) props.Add(new XAttribute(Style + "text-underline-style", "solid"));
-            if (f.Strikethrough) props.Add(new XAttribute(Style + "text-line-through-style", "solid"));
+            if (f.Bold || (f.ExplicitlyOff & RunToggleOverrides.Bold) != 0)
+                props.Add(new XAttribute(Fo + "font-weight", f.Bold ? "bold" : "normal"));
+            if (f.Italic || (f.ExplicitlyOff & RunToggleOverrides.Italic) != 0)
+                props.Add(new XAttribute(Fo + "font-style", f.Italic ? "italic" : "normal"));
+            if (f.Underline || (f.ExplicitlyOff & RunToggleOverrides.Underline) != 0)
+                props.Add(new XAttribute(Style + "text-underline-style", f.Underline ? "solid" : "none"));
+            if (f.Strikethrough || (f.ExplicitlyOff & RunToggleOverrides.Strikethrough) != 0)
+                props.Add(new XAttribute(Style + "text-line-through-style", f.Strikethrough ? "solid" : "none"));
             if (f.DoubleStrikethrough)
             {
                 props.SetAttributeValue(Style + "text-line-through-style", "solid");

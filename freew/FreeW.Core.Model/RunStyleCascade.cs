@@ -79,6 +79,28 @@ public static class RunStyleCascade
             yield return chain[index];
     }
 
+    /// <summary>
+    /// Combines authored inline layers without converting inheritance into direct formatting.
+    /// Unlike effective rendering, an inner explicit-off declaration must survive as raw metadata,
+    /// and a Latin size must not invent an authored complex-script size.
+    /// </summary>
+    public static RunFormatting OverlayAuthored(RunFormatting inherited, RunFormatting direct)
+    {
+        ArgumentNullException.ThrowIfNull(inherited);
+        ArgumentNullException.ThrowIfNull(direct);
+        var enabled = (direct.Bold ? RunToggleOverrides.Bold : RunToggleOverrides.None)
+            | (direct.Italic ? RunToggleOverrides.Italic : RunToggleOverrides.None)
+            | (direct.Underline ? RunToggleOverrides.Underline : RunToggleOverrides.None)
+            | (direct.Strikethrough ? RunToggleOverrides.Strikethrough : RunToggleOverrides.None)
+            | (direct.SmallCaps ? RunToggleOverrides.SmallCaps : RunToggleOverrides.None)
+            | (direct.AllCaps ? RunToggleOverrides.AllCaps : RunToggleOverrides.None);
+        return Overlay(inherited, direct) with
+        {
+            ExplicitlyOff = (inherited.ExplicitlyOff | direct.ExplicitlyOff) & ~enabled,
+            ComplexScriptFontSizePt = direct.ComplexScriptFontSizePt ?? inherited.ComplexScriptFontSizePt,
+        };
+    }
+
     private static RunFormatting Overlay(RunFormatting inherited, RunFormatting direct) => inherited with
     {
         FontFamily = direct.FontFamily ?? inherited.FontFamily,
