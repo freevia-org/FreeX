@@ -370,6 +370,17 @@ public sealed class NoteDraftContextMenuRoutingTests
             try { clipboard.RefuseOutstanding(); Pump(); } catch (Exception error) { cleanup.Add(error); }
             if (window is not null)
             {
+                try
+                {
+                    if (window.FocusManager?.GetFocusedElement() is MenuItem focusedItem)
+                    {
+                        foreach (var menu in focusedItem.GetLogicalAncestors().OfType<ContextMenu>())
+                            if (menu.PlacementTarget is { } target && ReferenceEquals(TopLevel.GetTopLevel(target), window))
+                                menu.Close();
+                        Pump();
+                    }
+                }
+                catch (Exception error) { cleanup.Add(error); }
                 foreach (var child in window.OwnedWindows.ToArray()) { try { child.Close(); } catch (Exception error) { cleanup.Add(error); } }
                 try { window.Close(); Pump(); } catch (Exception error) { cleanup.Add(error); }
             }
