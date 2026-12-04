@@ -331,16 +331,29 @@ public sealed class NoteHyperlinkRoutingTests
     }
     private static void ClickRibbon(MainWindow window, string command)
     {
-        SelectTab(window, "insert", "N"); Button? button = null;
-        foreach (var width in new[] { 1680, 1920, 2240, 2560 })
+        SelectTab(window, "insert", "N");
+        if (window.GetVisualDescendants().OfType<Button>()
+            .SingleOrDefault(item => Equals(item.Tag, command) && item.IsVisible) is { } button)
         {
-            window.Width = width; window.UpdateLayout(); Pump(); window.UpdateLayout(); Pump();
-            button = window.GetVisualDescendants().OfType<Button>().SingleOrDefault(item => Equals(item.Tag, command) && item.IsVisible);
-            if (button is not null) break;
+            TopLevel.GetTopLevel(button).Should().BeSameAs(window); button.IsEnabled.Should().BeTrue();
+            button.Focus().Should().BeTrue(); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            return;
         }
-        button.Should().NotBeNull("the real expanded Insert Links group must expose the requested button");
-        TopLevel.GetTopLevel(button!).Should().BeSameAs(window); button!.IsEnabled.Should().BeTrue();
-        button.Focus().Should().BeTrue(); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        var anchor = window.GetVisualDescendants().OfType<Button>()
+            .Single(item => Equals(item.Tag, "collapsed:links") && item.IsVisible);
+        TopLevel.GetTopLevel(anchor).Should().BeSameAs(window); anchor.IsEnabled.Should().BeTrue();
+        anchor.Focus().Should().BeTrue();
+        var flyout = anchor.Flyout.Should().BeOfType<MenuFlyout>().Which;
+        flyout.ShowAt(anchor); Pump(); window.UpdateLayout(); Pump();
+        flyout.IsOpen.Should().BeTrue();
+        try
+        {
+            var item = flyout.Items.OfType<MenuItem>().Single(control => Equals(control.Tag, command));
+            item.IsVisible.Should().BeTrue(); item.IsEnabled.Should().BeTrue(); TopLevel.GetTopLevel(item).Should().NotBeNull();
+            item.Focus().Should().BeTrue(); item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        finally { flyout.Hide(); }
+        Pump();
     }
     private static void SelectTab(MainWindow window, string id, string keyTip)
     {
