@@ -22729,14 +22729,11 @@ public sealed partial class DocumentView : Control
     public DocumentStatistics ComputeStatistics() => DocumentStatistics.Compute(_doc);
 
     /// <summary>
-    /// Set the paragraph space-before (in points) for the current paragraph.
+    /// Set the paragraph space-before (in points) for the selected paragraphs.
     /// </summary>
     public void SetSpaceBefore(double pt)
     {
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
+        FormatParagraphSelection(
             formatting => formatting with
             {
                 SpaceBeforePt = Math.Max(0, pt),
@@ -22745,14 +22742,11 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>
-    /// Set the paragraph space-after (in points) for the current paragraph.
+    /// Set the paragraph space-after (in points) for the selected paragraphs.
     /// </summary>
     public void SetSpaceAfter(double pt)
     {
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
+        FormatParagraphSelection(
             formatting => formatting with
             {
                 SpaceAfterPt = Math.Max(0, pt),
@@ -22768,24 +22762,25 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetLineSpacing(LineSpacingRule rule, double value)
     {
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        ParagraphEdits.SetLineSpacing([_caret.Block], rule, value);
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetLineSpacing(indices, rule, value));
     }
 
     /// <summary>
-    /// Set the left/right/first-line indents (in points) for the current paragraph.
+    /// Set the left/right/first-line indents (in points) for the selected paragraphs.
     /// Pass null to leave a particular indent unchanged.
     /// </summary>
     public void SetIndents(double? leftPt = null, double? rightPt = null, double? firstLinePt = null)
     {
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        var fmt = paragraph.Formatting;
-        if (leftPt.HasValue)     fmt = fmt with { IndentLeftPt      = Math.Max(0, leftPt.Value) };
-        if (rightPt.HasValue)    fmt = fmt with { IndentRightPt     = Math.Max(0, rightPt.Value) };
-        if (firstLinePt.HasValue) fmt = fmt with { FirstLineIndentPt = firstLinePt.Value };
-        _editingSession.FormatParagraphs([_caret.Block], _ => fmt);
+        FormatParagraphSelection(formatting =>
+        {
+            if (leftPt.HasValue)
+                formatting = formatting with { IndentLeftPt = Math.Max(0, leftPt.Value), IndentLeftIsSet = true };
+            if (rightPt.HasValue)
+                formatting = formatting with { IndentRightPt = Math.Max(0, rightPt.Value), IndentRightIsSet = true };
+            if (firstLinePt.HasValue)
+                formatting = formatting with { FirstLineIndentPt = firstLinePt.Value, FirstLineIndentIsSet = true };
+            return formatting;
+        });
     }
 
     /// <summary>
@@ -22869,17 +22864,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void IncreaseIndent()
     {
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        var fmt = paragraph.Formatting;
-        if (fmt.ListKind != ListKind.None)
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { ListLevel = Math.Min(formatting.ListLevel + 1, 8) });
-        else
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { IndentLeftPt = formatting.IndentLeftPt + 36 });
+        FormatParagraphSelection(formatting => formatting.ListKind != ListKind.None
+            ? formatting with { ListLevel = Math.Min(formatting.ListLevel + 1, 8) }
+            : formatting with { IndentLeftPt = formatting.IndentLeftPt + 36, IndentLeftIsSet = true });
     }
 
     /// <summary>
@@ -22888,17 +22875,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void DecreaseIndent()
     {
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        var fmt = paragraph.Formatting;
-        if (fmt.ListKind != ListKind.None)
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { ListLevel = Math.Max(formatting.ListLevel - 1, 0) });
-        else
-            _editingSession.FormatParagraphs(
-                [_caret.Block],
-                formatting => formatting with { IndentLeftPt = Math.Max(formatting.IndentLeftPt - 36, 0) });
+        FormatParagraphSelection(formatting => formatting.ListKind != ListKind.None
+            ? formatting with { ListLevel = Math.Max(formatting.ListLevel - 1, 0) }
+            : formatting with { IndentLeftPt = Math.Max(formatting.IndentLeftPt - 36, 0), IndentLeftIsSet = true });
     }
 
     /// <summary>
@@ -22972,11 +22951,7 @@ public sealed partial class DocumentView : Control
 
     public void SetAlignment(TextAlignment alignment)
     {
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-        _editingSession.FormatParagraphs(
-            [_caret.Block],
-            formatting => formatting with { Alignment = alignment });
+        FormatParagraphSelection(formatting => formatting with { Alignment = alignment, AlignmentIsSet = true });
     }
 
     public void ApplyMultiLevelListToSelection()
@@ -23031,6 +23006,51 @@ public sealed partial class DocumentView : Control
         return result;
     }
 
+    /// <summary>
+    /// Whether this body, shared-body, or live-note selection can receive paragraph formatting.
+    /// Paragraph edits preserve runs, so a live note's reference mark does not make its paragraph
+    /// ineligible. Nested text and drawing targets must not reuse a retained body caret.
+    /// </summary>
+    public bool CanFormatParagraphSelection => SelectedParagraphFormattingIndices().Count > 0;
+
+    private IReadOnlyList<int> SelectedParagraphFormattingIndices()
+    {
+        if (IsEditingLocked || _cellCaret is not null || _hfCaret is not null || _shapeCaret is not null
+            || SelectedCellRange is not null || _selectedInlineObject is not null || _selectedFloating is not null
+            || _selectedFloatingGroupChild is not null || _selectedFloatingObjects.Count > 0
+            || CurrentFindNestedCueIsActive())
+            return Array.Empty<int>();
+
+        var selection = NormalizedSelection();
+        var first = selection?.Start.Block ?? _caret.Block;
+        var last = selection?.End.Block ?? _caret.Block;
+        if (first < 0 || last < first || last >= _doc.Blocks.Count)
+            return Array.Empty<int>();
+
+        var result = new List<int>();
+        for (var index = first; index <= last; index++)
+        {
+            if (_doc.Blocks[index] is not Paragraph paragraph)
+                continue;
+            // Refuse the whole selection before any command or undo-group side effect.
+            if (!IsParagraphFormattingEligible(paragraph))
+                return Array.Empty<int>();
+            result.Add(index);
+        }
+        return result;
+    }
+
+    private bool IsParagraphFormattingEligible(Paragraph paragraph)
+    {
+        if (ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
+            || HasLockedContentControl(paragraph))
+            return false;
+
+        // SetParagraphFormattingCommand changes only pPr. Fields, images, references and other
+        // inline content remain untouched; their character-editing/layout policy is independent.
+        return true;
+    }
+
     private IReadOnlyList<DocumentTextRange> BodyTextRanges(
         (DocPosition Start, DocPosition End)? selection)
     {
@@ -23066,11 +23086,15 @@ public sealed partial class DocumentView : Control
     private void ApplySelectedParagraphFormatting(Func<IReadOnlyList<int>, bool> apply)
     {
         ArgumentNullException.ThrowIfNull(apply);
-        if (IsEditingLocked)
+        var indices = SelectedParagraphFormattingIndices();
+        if (indices.Count == 0)
             return;
 
-        _ = apply(SelectedParagraphIndices());
+        _ = apply(indices);
     }
+
+    private void FormatParagraphSelection(Func<ParagraphFormatting, ParagraphFormatting> transform) =>
+        ApplySelectedParagraphFormatting(indices => _editingSession.FormatParagraphs(indices, transform));
 
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
