@@ -3,14 +3,14 @@ using System.Text.RegularExpressions;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
-namespace FreeX.App.Services;
+namespace FreeX.Core.Commands;
 
 /// <summary>
-/// Excel's typed-entry shape recognition that sits beside <see cref="CellEntryParser"/>: which
+/// Excel's typed-entry shape recognition shared by typed cell entry and external-text paste: which
 /// literals become errors, which time and month-name shapes become date/time serials, and which
 /// number format Excel attaches to each date/time shape (probed against real Excel, en-US).
 /// </summary>
-internal static partial class CellEntryShapes
+public static partial class TypedEntryShapes
 {
     /// <summary>Excel's currency format for a typed "$5" in an en-US workbook.</summary>
     public const string CurrencyFormat = "$#,##0_);[Red]($#,##0)";
@@ -314,5 +314,81 @@ internal static partial class CellEntryShapes
             return numbers.Any(n => n.Value.Length >= 3) ? "mmm-yy" : "d-mmm";
 
         return null;
+    }
+
+    [GeneratedRegex(@"^[+-]?\d+\s+\d+/\d+$")]
+    private static partial Regex MixedFractionRegex();
+
+    /// <summary>
+    /// The number format Excel attaches when a General cell receives <paramref name="text"/> typed
+    /// or pasted and it becomes <paramref name="value"/>: percent, currency, grouping, scientific,
+    /// fraction, time and date shapes (null when the cell stays General).
+    /// </summary>
+    public static string? InferNumberFormat(string text, ScalarValue value)
+    {
+        if (value is not (NumberValue or DateTimeValue))
+            return null;
+
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0 || trimmed[0] == (char)39)
+            return null;
+
+        if (TryParseTime(trimmed, out _, out var timeFormat))
+            return timeFormat;
+
+        if (TryParseMonthShape(trimmed, out _, out var monthFormat))
+            return UsesMonthFirstDates() ? monthFormat : null;
+
+        if (value is DateTimeValue)
+            return InferDateFormat(trimmed);
+
+        var culture = CultureInfo.CurrentCulture.NumberFormat;
+        var decimals = trimmed.Contains(culture.NumberDecimalSeparator, StringComparison.Ordinal) &&
+            Regex.IsMatch(trimmed, Regex.Escape(culture.NumberDecimalSeparator) + @"\d");
+
+        if (trimmed.EndsWith('%'))
+            return decimals ? "0.00%" : "0%";
+
+        if (trimmed.Contains('$'))
+            return decimals ? CurrencyFormatWithDecimals : CurrencyFormat;
+
+        if (MixedFractionRegex().IsMatch(trimmed))
+            return "# ?/?";
+
+        if (trimmed.Contains('E', StringComparison.OrdinalIgnoreCase))
+            return "0.00E+00";
+
+        if (!string.IsNullOrEmpty(culture.NumberGroupSeparator) &&
+            trimmed.Contains(culture.NumberGroupSeparator, StringComparison.Ordinal))
+        {
+            return decimals ? "#,##0.00" : "#,##0";
+        }
+
+        return null;
+    }
+
+    /// <summary>Mixed-number entry such as "1 1/2" (a whole part, a space, then n/d): 1.5.</summary>
+    public static bool TryParseMixedFraction(string text, out double value)
+    {
+        value = default;
+        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2)
+            return false;
+
+        var slashIndex = parts[1].IndexOf('/');
+        if (slashIndex <= 0 || slashIndex == parts[1].Length - 1)
+            return false;
+
+        if (!long.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var whole) ||
+            !long.TryParse(parts[1].AsSpan(0, slashIndex), NumberStyles.None, CultureInfo.InvariantCulture, out var numerator) ||
+            !long.TryParse(parts[1].AsSpan(slashIndex + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var denominator) ||
+            denominator == 0)
+        {
+            return false;
+        }
+
+        var fraction = (double)numerator / denominator;
+        value = whole < 0 ? whole - fraction : whole + fraction;
+        return true;
     }
 }

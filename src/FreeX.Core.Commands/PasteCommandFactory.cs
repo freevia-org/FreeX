@@ -1649,6 +1649,16 @@ public static class PasteCommandFactory
         if (text.StartsWith('\''))
             return new TextValue(TruncateToExcelCellTextLimit(text[1..]));
 
+        if (TypedEntryShapes.TryParseErrorLiteral(text, out var errorLiteral))
+            return errorLiteral;
+
+        // Time-of-day and month-name shapes Excel recognizes on paste exactly as on typing.
+        if (TypedEntryShapes.TryParseTime(text, out var timeSerial, out _))
+            return timeSerial < 1 ? new DateTimeValue(timeSerial) : new NumberValue(timeSerial);
+
+        if (TypedEntryShapes.TryParseMonthShape(text, out var monthSerial, out _))
+            return new DateTimeValue(monthSerial);
+
         // Culture-safe plain decimal, matching the same first pass CellEntryParser uses for typed
         // entry (NumberStyles.Float against the current culture) so a user whose locale writes
         // decimals with a comma (e.g. "1,5") still gets a number both when typed and when pasted,
@@ -1660,7 +1670,7 @@ public static class PasteCommandFactory
                 out var cultureNumber) &&
             double.IsFinite(cultureNumber))
         {
-            return new NumberValue(ExcelNumericPrecision.CapSignificantDigits(cultureNumber));
+            return new NumberValue(TypedEntryShapes.TruncateTypedDigits(text, ExcelNumericPrecision.CapSignificantDigits(cultureNumber)));
         }
 
         // Locale-aware thousands-grouping parse, matching CellEntryParser's NumberEntryStyles
@@ -1700,6 +1710,10 @@ public static class PasteCommandFactory
         {
             return new NumberValue(ExcelNumericPrecision.CapSignificantDigits(percentValue));
         }
+
+        // Excel's mixed-number entry ("1 1/2" -> 1.5) must win over the date reading below.
+        if (TypedEntryShapes.TryParseMixedFraction(text, out var mixedFraction))
+            return new NumberValue(mixedFraction);
 
         if (TryParsePasteDate(text, out var pasteDate))
         {
@@ -1932,6 +1946,7 @@ internal sealed class ExternalTextPasteValuesCommand : IWorkbookCommand, IAffect
             else
             {
                 newCell = Cell.FromValue(PasteCommandFactory.ParseClipboardValue(text));
+                ApplyInferredNumberFormat(ctx, sheet, address, text, newCell);
             }
 
             plainEdits.Add((address, newCell));
@@ -1949,6 +1964,28 @@ internal sealed class ExternalTextPasteValuesCommand : IWorkbookCommand, IAffect
             sheet.GetStyleOnly(address.Row, address.Col) ??
             StyleId.Default;
         return ctx.Workbook.GetStyle(styleId).NumberFormat == "@";
+    }
+
+    /// <summary>
+    /// A pasted "50%", "$5", "12:30" or "Jan 5" lands in a General cell with the number format Excel
+    /// attaches to the same text typed (probed through COM), the cell's other formatting untouched.
+    /// </summary>
+    private static void ApplyInferredNumberFormat(ICommandContext ctx, Sheet sheet, CellAddress address, string text, Cell newCell)
+    {
+        var inferred = TypedEntryShapes.InferNumberFormat(text, newCell.Value);
+        if (inferred is null)
+            return;
+
+        var styleId = sheet.GetCell(address)?.StyleId ??
+            sheet.GetStyleOnly(address.Row, address.Col) ??
+            StyleId.Default;
+        var style = ctx.Workbook.GetStyle(styleId);
+        if (style.NumberFormat != "General")
+            return;
+
+        var formatted = style.Clone();
+        formatted.NumberFormat = inferred;
+        newCell.StyleId = ctx.Workbook.RegisterStyle(formatted);
     }
 }
 

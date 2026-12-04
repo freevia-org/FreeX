@@ -173,7 +173,7 @@ public static class CellEntryParser
             return new TextValue(TruncateToExcelCellTextLimit(text[1..]));
         }
 
-        if (CellEntryShapes.TryParseErrorLiteral(text, out var errorLiteral))
+        if (TypedEntryShapes.TryParseErrorLiteral(text, out var errorLiteral))
         {
             return errorLiteral;
         }
@@ -211,7 +211,7 @@ public static class CellEntryParser
 
         if (TryParseCurrency(text, out var currencyValue))
         {
-            inferredNumberFormat = HasDecimalDigits(text) ? CellEntryShapes.CurrencyFormatWithDecimals : CellEntryShapes.CurrencyFormat;
+            inferredNumberFormat = HasDecimalDigits(text) ? TypedEntryShapes.CurrencyFormatWithDecimals : TypedEntryShapes.CurrencyFormat;
             return new NumberValue(currencyValue);
         }
 
@@ -223,16 +223,16 @@ public static class CellEntryParser
 
         // Time-of-day shapes (h:mm, h:mm:ss, AM/PM, 24+ hours, fractional seconds) carry their own
         // Excel format: h:mm, h:mm:ss, h:mm AM/PM, [h]:mm:ss, mm:ss.0.
-        if (CellEntryShapes.TryParseTime(text, out var timeValue, out var timeFormat))
+        if (TypedEntryShapes.TryParseTime(text, out var timeValue, out var timeFormat))
         {
             inferredNumberFormat = timeFormat;
             return timeValue < 1 ? new DateTimeValue(timeValue) : new NumberValue(timeValue);
         }
 
         // Month-name entries ("Jan 5", "5-Jan", "Mar 2020") and a month/yy slash pair ("1/32").
-        if (CellEntryShapes.TryParseMonthShape(text, out var monthShapeSerial, out var monthShapeFormat))
+        if (TypedEntryShapes.TryParseMonthShape(text, out var monthShapeSerial, out var monthShapeFormat))
         {
-            inferredNumberFormat = CellEntryShapes.UsesMonthFirstDates() ? monthShapeFormat : null;
+            inferredNumberFormat = TypedEntryShapes.UsesMonthFirstDates() ? monthShapeFormat : null;
             return new DateTimeValue(monthShapeSerial);
         }
 
@@ -243,7 +243,7 @@ public static class CellEntryParser
         // already applied to DATEVALUE()/TIMEVALUE() in BuiltInFunctions.
         if (BuiltInFunctions.TryParseExcelFakeLeapDayText(text, out var fakeLeapDaySerial))
         {
-            inferredNumberFormat = CellEntryShapes.InferDateFormat(text);
+            inferredNumberFormat = TypedEntryShapes.InferDateFormat(text);
             return new DateTimeValue(fakeLeapDaySerial);
         }
 
@@ -262,7 +262,7 @@ public static class CellEntryParser
                 return new DateTimeValue(dateTime.TimeOfDay.TotalDays);
             }
 
-            inferredNumberFormat = CellEntryShapes.InferDateFormat(text);
+            inferredNumberFormat = TypedEntryShapes.InferDateFormat(text);
             return DateTimeValue.FromDateTime(dateTime);
         }
 
@@ -306,7 +306,7 @@ public static class CellEntryParser
         text = ExcelTextNumberParser.NormalizeGroupSeparatorSpaceVariants(
             text, CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator);
 
-        if (!CellEntryShapes.HasValidGrouping(text, CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator))
+        if (!TypedEntryShapes.HasValidGrouping(text, CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator))
         {
             number = 0;
             return false;
@@ -315,7 +315,7 @@ public static class CellEntryParser
         if (double.TryParse(text, NumberEntryStyles, CultureInfo.CurrentCulture, out number) &&
             double.IsFinite(number))
         {
-            number = CellEntryShapes.TruncateTypedDigits(text, number);
+            number = TypedEntryShapes.TruncateTypedDigits(text, number);
             return true;
         }
 

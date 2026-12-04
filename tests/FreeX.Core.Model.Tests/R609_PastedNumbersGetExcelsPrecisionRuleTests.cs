@@ -35,8 +35,8 @@ public sealed class R609_PastedNumbersGetExcelsPrecisionRuleTests
     // integer digits unconditionally, it does not round them" -- and this test pins the paste path
     // to whatever that shared rule is, which is the invariant it exists for. The branch difference
     // is recorded as an open question in the r609 ledger entry, not settled here.
-    [InlineData("1.2345678901234567", 1.23456789012346)]
-    [InlineData("-1.2345678901234567", -1.23456789012346)]
+    [InlineData("1.2345678901234567", 1.23456789012345)]
+    [InlineData("-1.2345678901234567", -1.23456789012345)]
     [InlineData("123456789012345678", 123456789012345000d)]
     public void APastedNumberIsCappedToFifteenSignificantDigits(string text, double expected)
     {
@@ -52,7 +52,9 @@ public sealed class R609_PastedNumbersGetExcelsPrecisionRuleTests
         // than against CellEntryParser directly, because that lives in a shell assembly this one
         // cannot reference -- the rule is the thing both are required to honour.
         var pasted = PastedNumber(SeventeenDigits);
-        var typedEquivalent = ExcelNumericPrecision.CapSignificantDigits(
+        // Excel truncates (rather than rounds) typed digits beyond the 15th.
+        var typedEquivalent = FreeX.Core.Commands.TypedEntryShapes.TruncateTypedDigits(
+            SeventeenDigits,
             double.Parse(SeventeenDigits, System.Globalization.CultureInfo.InvariantCulture));
 
         pasted.Should().Be(typedEquivalent);

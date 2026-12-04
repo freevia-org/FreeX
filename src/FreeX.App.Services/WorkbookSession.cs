@@ -6470,6 +6470,7 @@ public sealed partial class WorkbookSession : IDisposable
             commands.Add(new CompositeWorkbookCommand(
                 "Clear All",
                 [
+                    .. CreateUnmergeOverlappingCommands(sheetId, sheetRange),
                     new ClearContentsCommand(sheetId, sheetRange),
                     new ApplyStyleCommand(sheetId, sheetRange, CellStyleDiffPlanner.ClearFormatsDiff()),
                     new ClearConditionalFormatsCommand(sheetId, sheetRange),
@@ -6480,6 +6481,23 @@ public sealed partial class WorkbookSession : IDisposable
         }
 
         return ToCommand("Clear All", commands);
+    }
+
+    /// <summary>
+    /// Clear Formats and Clear All unmerge every merged region they touch -- merging is cell
+    /// formatting, and Excel (probed through COM) leaves the cells unmerged; Clear Contents keeps
+    /// the merge.
+    /// </summary>
+    private IEnumerable<IWorkbookCommand> CreateUnmergeOverlappingCommands(SheetId sheetId, GridRange range)
+    {
+        var sheet = Workbook.GetSheet(sheetId);
+        if (sheet is null)
+            return [];
+
+        return sheet.MergedRegions
+            .Where(region => region.Overlaps(range))
+            .Select(region => (IWorkbookCommand)new UnmergeCellsCommand(sheetId, region))
+            .ToList();
     }
 
     /// <summary>
@@ -6510,6 +6528,7 @@ public sealed partial class WorkbookSession : IDisposable
             commands.Add(new CompositeWorkbookCommand(
                 "Clear Formats",
                 [
+                    .. CreateUnmergeOverlappingCommands(sheetId, sheetRange),
                     new ApplyStyleCommand(sheetId, sheetRange, CellStyleDiffPlanner.ClearFormatsDiff()),
                     new ClearConditionalFormatsCommand(sheetId, sheetRange)
                 ]));
