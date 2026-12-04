@@ -1882,6 +1882,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             SheetScrollViewer_PointerWheelChanged,
             RoutingStrategies.Tunnel,
             handledEventsToo: true);
+        // Page navigation belongs to the worksheet before ScrollViewer consumes the keys for
+        // its own disabled scrollbars. Editor and other control targets retain their own input.
+        _sheetScrollViewer.AddHandler(
+            InputElement.KeyDownEvent,
+            SheetScrollViewer_KeyDown,
+            RoutingStrategies.Tunnel);
 
         _verticalWorksheetScrollBar.Orientation = Orientation.Vertical;
         _verticalWorksheetScrollBar.Width = WorksheetScrollBarThickness;
@@ -29370,6 +29376,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         return _worksheetWheelAccumulator.Accumulate(delta);
+    }
+
+    private void SheetScrollViewer_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled ||
+            e.Key is not (Key.PageUp or Key.PageDown) ||
+            (e.Source is not WorksheetCellBorder && !ReferenceEquals(e.Source, _sheetGridHost)) ||
+            IsTextEditingEventSource(e) ||
+            _isOpening || _isSaving ||
+            IsKeyForOpenBackstage())
+        {
+            return;
+        }
+
+        MainWindow_KeyDown(this, e);
+        // The guarded pipeline can yield; own this packet before bubbling resumes.
+        e.Handled = true;
     }
 
     private void SheetScrollViewer_PointerWheelChanged(object? sender, PointerWheelEventArgs e)

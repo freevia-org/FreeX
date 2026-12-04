@@ -84,6 +84,72 @@ public sealed class AvaloniaWorksheetPageKeyRoutingTests
             "paging a text input must not be redirected to the worksheet");
     });
 
+    [Fact]
+    public Task PageDown_FromWorksheetHostFallback_NavigatesTheWorksheet() => Run(async window =>
+    {
+        var cell = await NavigateAndFocusCell(window, "A100");
+        var viewer = cell.GetVisualAncestors().OfType<ScrollViewer>().Single();
+        var host = Assert.IsAssignableFrom<Control>(viewer.Content);
+        host.Focus().Should().BeTrue();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(host);
+
+        Press(window, Key.PageDown, PhysicalKey.PageDown);
+        await DrainInputAsync();
+
+        uint.Parse(NameBox(window).Text![1..], System.Globalization.CultureInfo.InvariantCulture)
+            .Should().BeGreaterThan(100);
+    });
+
+    [Fact]
+    public Task PageDown_WhileInlineEditorHasFocus_RemainsEditorOwned() => Run(async window =>
+    {
+        var cell = await NavigateAndFocusCell(window, "A100");
+        var viewer = cell.GetVisualAncestors().OfType<ScrollViewer>().Single();
+        Press(window, Key.F2, PhysicalKey.F2);
+        await DrainInputAsync();
+        try
+        {
+            var editor = Assert.IsAssignableFrom<TextBox>(window.FocusManager!.GetFocusedElement());
+            editor.GetVisualAncestors().Should().Contain(viewer);
+
+            Press(window, Key.PageDown, PhysicalKey.PageDown);
+            await DrainInputAsync();
+
+            NameBox(window).Text.Should().Be("A100");
+            window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+        }
+        finally
+        {
+            Press(window, Key.Escape, PhysicalKey.Escape);
+            await DrainInputAsync();
+        }
+    });
+
+    [Fact]
+    public Task PageDown_WhileWorksheetComboBoxHasFocus_DoesNotNavigateTheWorksheet() => Run(async window =>
+    {
+        var cell = await NavigateAndFocusCell(window, "A100");
+        var surface = cell.GetVisualAncestors().OfType<Panel>().First();
+        var combo = new ComboBox { ItemsSource = new[] { "first", "second", "third" }, SelectedIndex = 0 };
+        surface.Children.Add(combo);
+        try
+        {
+            window.UpdateLayout();
+            combo.Focus().Should().BeTrue();
+            window.FocusManager!.GetFocusedElement().Should().BeSameAs(combo);
+
+            Press(window, Key.PageDown, PhysicalKey.PageDown);
+            await DrainInputAsync();
+
+            NameBox(window).Text.Should().Be("A100");
+            window.FocusManager!.GetFocusedElement().Should().BeSameAs(combo);
+        }
+        finally
+        {
+            surface.Children.Remove(combo);
+        }
+    });
+
     private static Task Run(Func<ShippingMainWindow, Task> test) => Session.Dispatch(async () =>
     {
         var window = new ShippingMainWindow([]);
