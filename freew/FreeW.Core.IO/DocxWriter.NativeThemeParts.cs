@@ -16,6 +16,18 @@ public static partial class DocxWriter
         WriteBinaryPart(archive, entryPath, output.ToArray());
     }
 
+    // Pure package planning must precede both destination creation and data-binding publication.
+    private static (XDocument Theme, IReadOnlyList<PreservedPart> Parts, IReadOnlyList<PreservedPart> ThemeParts)
+        PrepareNativeThemeWrite(TextDocument document, DocxWriteOptions options)
+    {
+        var theme = BuildTheme(document.Theme);
+        var parts = options.IncludeMacroParts ? (IReadOnlyList<PreservedPart>)document.Preserved.Parts
+            : document.Preserved.Parts.Where(part => !DocxWriteOptions.IsMacroPart(part.PartName)).ToList();
+        parts = RemoveCurrentBibliographyCustomXml(parts);
+        var planned = PlanNativeThemeParts(document.Theme, theme, parts);
+        return (theme, parts, planned.Skip(parts.Count).ToArray());
+    }
+
     // Theme-owned graphs follow the same capture/name-map/own-rels protocol as preserved drawings.
     // They stay on the immutable theme value so applying a theme to another document carries its graph.
     private static IReadOnlyList<PreservedPart> PlanNativeThemeParts(

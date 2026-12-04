@@ -88,6 +88,7 @@ public static partial class DocxWriter
         ValidateOrderedHeaderFooterStories(document);
         ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
+        _ = PrepareNativeThemeWrite(document, DocxWriteOptions.Docx);
         if (PreservedHeaderFooterSources(document).Any())
         {
             // Opaque closures require the complete effective package policy to be validated. Buffer only
@@ -119,7 +120,7 @@ public static partial class DocxWriter
         ValidateOrderedHeaderFooterStories(document, options);
         ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
-        var themeDocument = BuildTheme(document.Theme);
+        var (themeDocument, preservedParts, nativeThemeParts) = PrepareNativeThemeWrite(document, options);
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
         // w:commentRangeStart/End or w:commentReference for a comment id that isn't (or is no longer)
         // present in document.Comments, regardless of which paragraph store (body, any section's
@@ -132,17 +133,16 @@ public static partial class DocxWriter
 
         // Preserve-pass-through parts are emitted later, but their names must be reserved before assigning
         // modelled media/chart names so a read-then-edited package cannot produce duplicate OPC entries.
-        var preservedParts = options.IncludeMacroParts
-            ? (IReadOnlyList<PreservedPart>)document.Preserved.Parts
-            : document.Preserved.Parts.Where(p => !DocxWriteOptions.IsMacroPart(p.PartName)).ToList();
-        preservedParts = RemoveCurrentBibliographyCustomXml(preservedParts);
         // A data-bound plain-text content control's displayed text may have been typed over since its
         // binding was last resolved. Word re-reads w:dataBinding on open, so without this the typed edit
         // would be silently discarded (the stale customXml value would reappear) and a genuine edit would
         // keep round-tripping tagged as placeholder text via a stale w:showingPlcHdr. Mutates `document`'s
         // runs in place to clear that stale flag, mirroring how the reader already mutates on load.
         preservedParts = CustomXmlDataBindingResolver.WriteBoundTextEdits(document, preservedParts);
-        preservedParts = PlanNativeThemeParts(document.Theme, themeDocument, preservedParts);
+        // Binding write-back updates existing customXml payloads only. Keep it scoped to the
+        // original document parts; theme satellites must not become binding stores accidentally.
+        if (nativeThemeParts.Count != 0)
+            preservedParts = preservedParts.Concat(nativeThemeParts).ToArray();
         var usedPartNames = CreateUsedPartNameSet(preservedParts);
 
         // Assign a relationship + media id to every inline image up front so document.xml, the
