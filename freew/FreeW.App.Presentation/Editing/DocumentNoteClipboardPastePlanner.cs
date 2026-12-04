@@ -1,3 +1,4 @@
+using System.Text;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
@@ -25,11 +26,39 @@ public static class DocumentNoteClipboardPastePlanner
             // Validate inheritance without materializing it into the authored run or changing its raw spelling.
             if (sourceFormat.ThemeFonts is not null || sourceFormat.ThemeColor is not null
                 || HasResourceEffects(sourceFormat.TextEffects)
-                || sourceFormat != destinationFormat
+                || ActiveScriptContext(sourceFormat, run.Text) != ActiveScriptContext(destinationFormat, run.Text)
                 || !FontsAvailable(source, destination, DocumentRunFormattingResolver.ProjectForScript(sourceFormat, run.Text))) return false;
+            if (ContainsEastAsianScript(run.Text)
+                && !FontsAvailable(source, destination, sourceFormat with
+                { FontFamily = sourceFormat.EastAsiaFontFamily ?? sourceFormat.FontFamily })) return false;
         }
         paragraph = candidate;
         return true;
+    }
+
+    private static RunFormatting ActiveScriptContext(RunFormatting format, string text) => format with
+    {
+        // These are comparison copies only. Unused script defaults must not reject Latin/Greek
+        // text, while an active slot includes its real primary-family fallback before comparison.
+        EastAsiaFontFamily = ContainsEastAsianScript(text) ? format.EastAsiaFontFamily ?? format.FontFamily : null,
+        ComplexScriptFontFamily = format.Rtl || DocumentRunFormattingResolver.ContainsComplexScript(text)
+            ? format.ComplexScriptFontFamily ?? format.FontFamily : null,
+    };
+
+    private static bool ContainsEastAsianScript(string text)
+    {
+        // Conservatively retain the East Asian dependency for CJK/kana/bopomofo/yi blocks,
+        // Hangul, compatibility/fullwidth forms, and supplementary East Asian ideographs.
+        // This is a dependency guard, not a font substitution or shaping implementation.
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (rune.Value is (>= 0x1100 and <= 0x11FF) or (>= 0x2E80 and <= 0xA4CF)
+                or (>= 0xA960 and <= 0xA97F) or (>= 0xAC00 and <= 0xD7FF)
+                or (>= 0xF900 and <= 0xFAFF) or (>= 0xFE10 and <= 0xFE6F)
+                or (>= 0xFF00 and <= 0xFFEF) or (>= 0x17000 and <= 0x18DFF)
+                or (>= 0x1AFF0 and <= 0x1B2FF) or (>= 0x20000 and <= 0x3FFFF)) return true;
+        }
+        return false;
     }
 
     private static bool IsIndependentParagraph(Paragraph paragraph) =>
