@@ -95,12 +95,16 @@ public sealed class AvaloniaShellSourceTests
         appSource.Should().Contain("await OpenNativeActivatedFilesAsync(fileArgs.Files);");
         appSource.Should().Contain("args.Kind == ActivationKind.Reopen");
         appSource.Should().Contain("MainWindow.ActivateRegisteredWorkbookWindow() ?? OpenIndependentWindow()");
-        // Resolve a live window at activation time and preserve each storage item/bookmark while
-        // opening all Finder-selected files, rather than retaining the original startup window.
-        appSource.Should().Contain("var target = ActivateNativeWorkbookWindow();");
+        // Resolve a target without activating it until the selected paths have been validated,
+        // then reserve each destination while opening all Finder-selected files.
+        appSource.Should().Contain("var target = MainWindow.FindRegisteredWorkbookWindow() ?? CreateIndependentWindow(show: false);");
         appSource.Should().Contain("var openableFiles = target.ResolveNativeActivatedFiles(files);");
         appSource.Should().Contain("for (var index = 0; index < openableFiles.Count; index++)");
-        appSource.Should().Contain("var window = index == 0 ? target : OpenIndependentWindow();");
+        appSource.Should().Contain("var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;");
+        appSource.Should().Contain("var window = reusePlaceholder ? target : CreateIndependentWindow(show: false);");
+        appSource.Should().Contain("window.BeginNativeFileActivation();");
+        appSource.Should().Contain("window.EndNativeFileActivation();");
+        appSource.Should().Contain("window.ActivateForNativeWorkbookOpen();");
         appSource.Should().Contain("await window.OpenActivatedFilesAsync([openableFiles[index]]);");
         appSource.Should().Contain("await target.OpenActivatedFilesAsync(files);");
         activationSource.Should().Contain("window.IsActive");
