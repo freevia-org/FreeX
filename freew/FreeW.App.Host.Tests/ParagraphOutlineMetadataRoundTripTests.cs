@@ -29,7 +29,8 @@ public sealed class ParagraphOutlineMetadataRoundTripTests
         (Current().Formatting with { OutlineLevel = before.OutlineLevel }).Should().Be(before);
         var applied = Current().Formatting;
         view.Commands.Undo().Should().BeTrue();
-        AssertState("Heading2", directBodyOverride ? null : 2);
+        // Built-in Heading2 keeps its semantic level even while the direct native body token is retained.
+        AssertState("Heading2", 2);
         Current().Formatting.Should().Be(before);
         view.Commands.CanUndo.Should().BeFalse();
         view.Commands.Redo().Should().BeTrue();
