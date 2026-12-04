@@ -42,6 +42,9 @@ public sealed class NoteReferenceMarkDraftParagraphBreakTests
         var note = new Paragraph { MarkFormatting = rawMark }; note.Runs.Add(marker);
         if (endnote) document.Endnotes.Add(id, new Endnote(id) { Content = { note } });
         else document.Footnotes.Add(id, new Footnote(id) { Content = { note } });
+        document.Footnotes[900] = new Footnote(900, "OTHER_FOOTNOTE");
+        document.Endnotes[901] = new Endnote(901, "OTHER_ENDNOTE");
+        var unrelatedBefore = JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] });
         using var owner = new DocumentView { Height = 350 }; owner.LoadDocument(document);
         var pane = new NotesPane(owner);
         var window = new Window
@@ -56,12 +59,12 @@ public sealed class NoteReferenceMarkDraftParagraphBreakTests
             var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
             draft.IsVisible.Should().BeTrue(); draft.IsEnabled.Should().BeTrue();
             draft.ShowRuler = false;
-            AssertMarker(draft.Document.Blocks.Cast<Paragraph>()); AssertOriginal();
+            AssertMarker(draft.Document.Blocks.Cast<Paragraph>()); AssertAccepted();
             draft.InsertText("X");
             var initial = draft.Document.Blocks.OfType<Paragraph>().Single();
             initial.PlainText.Should().Be("X"); initial.MarkFormatting.Should().Be(rawMark);
             initial.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
-            AssertMarker([initial]); AssertOriginal();
+            AssertMarker([initial]); AssertAccepted();
             draft.FindNext("X").Should().BeTrue(); draft.SelectedText.Should().Be("X");
             Send(Key.End); draft.SelectedText.Should().BeEmpty();
             TopLevel.GetTopLevel(draft).Should().BeSameAs(window);
@@ -72,40 +75,46 @@ public sealed class NoteReferenceMarkDraftParagraphBreakTests
             var enter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
             draft.RaiseEvent(enter); Dispatcher.UIThread.RunJobs();
             Observe("after-enter", new { endnote, enter.Handled, paragraphs = State(draft) });
-            enter.Handled.Should().BeTrue(); AssertOriginal();
+            enter.Handled.Should().BeTrue(); AssertAccepted();
             draft.Document.Blocks.Should().HaveCount(2, "Enter in an editable note must not silently do nothing");
             AssertSplit();
             draft.Undo();
             draft.Document.Blocks.Should().ContainSingle();
             draft.Document.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be("X");
-            AssertMarker(draft.Document.Blocks.Cast<Paragraph>());
+            AssertMarker(draft.Document.Blocks.Cast<Paragraph>()); AssertAccepted();
             draft.Redo(); AssertSplit();
             draft.InsertText("Y");
             Observe("after-second-input", new { endnote, paragraphs = State(draft) });
             var completed = draft.Document.Blocks.Cast<Paragraph>().ToArray();
             completed.Select(paragraph => paragraph.PlainText).Should().Equal("X", "Y");
             completed[1].Runs.Single(run => run.Text == "Y").Formatting.Should().Be(rawMark);
-            AssertMarker(completed); AssertOriginal();
-            var apply = pane.GetVisualDescendants().OfType<Button>()
-                .Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-            apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+            AssertMarker(completed); AssertAccepted();
             var accepted = Content();
             accepted.Select(paragraph => paragraph.PlainText).Should().Equal("X", "Y");
             AssertMarker(accepted); accepted.Should().OnlyContain(paragraph => paragraph.MarkFormatting == rawMark);
             owner.CanUndo.Should().BeTrue(); owner.Undo();
-            Content().Should().ContainSingle(); Content()[0].PlainText.Should().BeEmpty(); AssertMarker(Content());
+            Content().Select(paragraph => paragraph.PlainText).Should().Equal("X", ""); AssertMarker(Content()); AssertAccepted();
+            owner.Undo(); Content().Should().ContainSingle(); Content()[0].PlainText.Should().Be("X"); AssertAccepted();
+            owner.Undo(); Content()[0].PlainText.Should().BeEmpty(); AssertAccepted();
+            owner.Redo(); Content()[0].PlainText.Should().Be("X"); AssertAccepted();
+            owner.Redo(); Content().Select(paragraph => paragraph.PlainText).Should().Equal("X", ""); AssertAccepted();
             owner.Redo(); Content().Select(paragraph => paragraph.PlainText).Should().Equal("X", "Y");
-            AssertMarker(Content()); document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(body);
+            AssertMarker(Content()); AssertAccepted(); document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(body);
 
             List<Paragraph> Content() => endnote ? document.Endnotes[id].Content : document.Footnotes[id].Content;
-            void AssertOriginal()
+            void AssertAccepted()
             {
-                Content().Should().ContainSingle().Which.Should().BeSameAs(note);
-                note.Runs.Should().ContainSingle().Which.Should().BeSameAs(marker);
-                note.MarkFormatting.Should().BeSameAs(rawMark); marker.Formatting.Should().BeSameAs(markerFormat);
-                marker.Text.Should().BeEmpty(); marker.StyleId.Should().Be("MarkerCharacter");
-                marker.NoteReferenceMark.Should().Be(kind);
+                Content().Should().BeEquivalentTo(draft.Document.Blocks.Cast<Paragraph>().ToArray(),
+                    options => options.WithStrictOrdering(), "the live owner accepts every note edit immediately");
+                Content().Should().OnlyContain(current => current.MarkFormatting == rawMark);
+                AssertMarker(Content());
+                body.PlainText.Should().Be("BODY_OWNER");
+                JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] })
+                    .Should().Be(unrelatedBefore);
+                document.Footnotes[900].PlainText.Should().Be("OTHER_FOOTNOTE");
+                document.Endnotes[901].PlainText.Should().Be("OTHER_ENDNOTE");
+                pane.GetVisualDescendants().OfType<Button>()
+                    .Should().NotContain(button => button.IsVisible && Equals(button.Content, FreeWUiTextCatalog.NotesApply));
             }
             void AssertSplit()
             {
@@ -119,7 +128,7 @@ public sealed class NoteReferenceMarkDraftParagraphBreakTests
             {
                 var actual = paragraphs.SelectMany(paragraph => paragraph.Runs)
                     .Should().ContainSingle(run => run.NoteReferenceMark != null).Which;
-                actual.NoteReferenceMark.Should().Be(marker.NoteReferenceMark);
+                actual.NoteReferenceMark.Should().Be(kind);
                 actual.Text.Should().BeEmpty(); actual.Formatting.Should().Be(markerFormat);
                 actual.StyleId.Should().Be("MarkerCharacter");
             }

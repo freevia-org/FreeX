@@ -23,7 +23,7 @@ public sealed class NoteReferenceMarkDraftTypingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task ActualNotePaneDraftTypesFromRawParagraphMarkAndPreservesTypedMarkerThroughHistoryAndApply(bool endnote) =>
+    public Task ActualNotePaneDraftTypesFromRawParagraphMarkAndPreservesTypedMarkerThroughLiveOwnerHistory(bool endnote) =>
         Session.Dispatch(() =>
         {
             const int id = 47;
@@ -46,6 +46,9 @@ public sealed class NoteReferenceMarkDraftTypingTests
             var note = new Paragraph { MarkFormatting = rawMark }; note.Runs.Add(marker);
             if (endnote) source.Endnotes.Add(id, new Endnote(id) { Content = { note } });
             else source.Footnotes.Add(id, new Footnote(id) { Content = { note } });
+            source.Footnotes[900] = new Footnote(900, "OTHER_FOOTNOTE");
+            source.Endnotes[901] = new Endnote(901, "OTHER_ENDNOTE");
+            var unrelatedBefore = JsonSerializer.Serialize(new { body, footnote = source.Footnotes[900], endnote = source.Endnotes[901] });
             var font = source.EmbeddedFonts.Single();
             var regularHash = DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, false));
             using var owner = new DocumentView { Height = 350 };
@@ -71,13 +74,14 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 draft.ShowRuler = false;
                 var initialGlyphs = NoteReferenceMarkPaintingTests.Glyphs(draft.Render);
                 Observe("initial-display", new { endnote, glyphs = initialGlyphs, sourceRuns = Runs(note) });
-                AssertOriginal();
+                AssertAccepted();
 
                 // This is the actual NotesPane body-editor input path, not Story.TypingRun alone.
                 draft.InsertText("X");
+                paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
                 Observe("first-input", new { endnote, runs = Runs(paragraph), paragraph.MarkFormatting,
                     draft.CanUndo, draft.CanRedo, sourceRuns = Runs(note) });
-                AssertOriginal();
+                AssertAccepted();
                 var typed = paragraph.Runs.Single(run => run.Text == "X");
                 typed.Formatting.Should().Be(rawMark,
                     "an empty note-side anchor is not the next character's seven-point superscript prototype");
@@ -86,7 +90,7 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 draft.CanUndo.Should().BeTrue(); draft.Undo();
                 paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
                 paragraph.PlainText.Should().BeEmpty(); paragraph.MarkFormatting.Should().Be(rawMark);
-                AssertDraftMarker(paragraph); draft.Redo();
+                AssertDraftMarker(paragraph); AssertAccepted(); draft.Redo();
                 paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
                 paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
                 AssertDraftMarker(paragraph);
@@ -101,29 +105,27 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 var target = draft.CaptureFontFormattingTarget();
                 draft.TryExecuteFontFormatting(target, "Font", () => draft.SetSelectionFontSize(28)).Should().BeTrue();
                 paragraph.MarkFormatting.Should().Be(rawMark);
-                paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
+                paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark); AssertAccepted();
                 draft.InsertText("P");
                 paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
                 Observe("pending-input", new { endnote, runs = Runs(paragraph), paragraph.MarkFormatting });
                 paragraph.PlainText.Should().Be("XP");
                 paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
                 paragraph.Runs.Single(run => run.Text == "P").Formatting.Should().Be(rawMark with { FontSizePt = 28 });
-                AssertDraftMarker(paragraph); AssertOriginal();
-                var apply = pane.GetVisualDescendants().OfType<Button>()
-                    .Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-                apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+                AssertDraftMarker(paragraph); AssertAccepted();
                 var applied = (endnote ? source.Endnotes[id].Content : source.Footnotes[id].Content).Single();
-                applied.Should().NotBeSameAs(note); applied.PlainText.Should().Be("XP");
+                applied.PlainText.Should().Be("XP");
                 AssertDraftMarker(applied);
                 applied.Runs.Single(run => run.Text == "P").Formatting.Should().Be(rawMark with { FontSizePt = 28 });
                 applied.MarkFormatting.Should().Be(rawMark);
                 owner.CanUndo.Should().BeTrue(); owner.Undo();
                 var undone = (endnote ? source.Endnotes[id].Content : source.Footnotes[id].Content).Single();
-                undone.PlainText.Should().BeEmpty(); AssertDraftMarker(undone);
+                undone.PlainText.Should().Be("X"); AssertDraftMarker(undone); AssertAccepted();
+                owner.Undo(); Content().Single().PlainText.Should().BeEmpty(); AssertAccepted();
+                owner.Redo(); Content().Single().PlainText.Should().Be("X"); AssertAccepted();
                 owner.Redo();
                 var redone = (endnote ? source.Endnotes[id].Content : source.Footnotes[id].Content).Single();
-                redone.PlainText.Should().Be("XP"); AssertDraftMarker(redone);
+                redone.PlainText.Should().Be("XP"); AssertDraftMarker(redone); AssertAccepted();
                 source.Blocks.Should().ContainSingle().Which.Should().BeSameAs(body);
                 source.EmbeddedFonts.Should().ContainSingle().Which.Should().BeSameAs(font);
                 DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, false)).Should().Be(regularHash);
@@ -132,22 +134,29 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 string.Concat(initialGlyphs.Select(run => run.Text)).Should().Be("3");
                 initialGlyphs.Should().OnlyContain(run => run.NonzeroGlyphs && run.Color == Color.Parse("#602B80"));
 
+                List<Paragraph> Content() => endnote ? source.Endnotes[id].Content : source.Footnotes[id].Content;
+
                 void AssertDraftMarker(Paragraph current)
                 {
                     var actual = current.Runs.Single(run => run.NoteReferenceMark is not null);
-                    actual.NoteReferenceMark.Should().Be(marker.NoteReferenceMark);
+                    actual.NoteReferenceMark.Should().Be(endnote ? NoteReferenceMarkKind.Endnote : NoteReferenceMarkKind.Footnote);
                     actual.Text.Should().BeEmpty(); actual.Formatting.Should().Be(markerFormatting);
                     actual.StyleId.Should().Be("marker-character");
                 }
 
-                void AssertOriginal()
+                void AssertAccepted()
                 {
-                    (endnote ? source.Endnotes[id].Content : source.Footnotes[id].Content)
-                        .Should().ContainSingle().Which.Should().BeSameAs(note);
-                    note.Runs.Should().ContainSingle().Which.Should().BeSameAs(marker);
-                    note.PlainText.Should().BeEmpty(); note.MarkFormatting.Should().BeSameAs(rawMark);
-                    marker.Formatting.Should().BeSameAs(markerFormatting); marker.Text.Should().BeEmpty();
-                    marker.StyleId.Should().Be("marker-character");
+                    Content().Should().BeEquivalentTo(draft.Document.Blocks.Cast<Paragraph>().ToArray(),
+                        options => options.WithStrictOrdering(), "the live owner accepts every note edit immediately");
+                    Content().Should().OnlyContain(current => current.MarkFormatting == rawMark);
+                    foreach (var current in Content()) AssertDraftMarker(current);
+                    body.PlainText.Should().Be("BODY_OWNER");
+                    JsonSerializer.Serialize(new { body, footnote = source.Footnotes[900], endnote = source.Endnotes[901] })
+                        .Should().Be(unrelatedBefore);
+                    source.Footnotes[900].PlainText.Should().Be("OTHER_FOOTNOTE");
+                    source.Endnotes[901].PlainText.Should().Be("OTHER_ENDNOTE");
+                    pane.GetVisualDescendants().OfType<Button>()
+                        .Should().NotContain(button => button.IsVisible && Equals(button.Content, FreeWUiTextCatalog.NotesApply));
                 }
             }
             finally { window.Close(); }

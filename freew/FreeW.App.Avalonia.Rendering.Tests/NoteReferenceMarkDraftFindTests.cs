@@ -40,6 +40,9 @@ public sealed class NoteReferenceMarkDraftFindTests
         var note = new Paragraph { MarkFormatting = rawMark }; note.Runs.Add(marker);
         if (endnote) document.Endnotes.Add(id, new Endnote(id) { Content = { note } });
         else document.Footnotes.Add(id, new Footnote(id) { Content = { note } });
+        document.Footnotes[900] = new Footnote(900, "OTHER_FOOTNOTE");
+        document.Endnotes[901] = new Endnote(901, "OTHER_ENDNOTE");
+        var unrelatedBefore = JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] });
         using var owner = new DocumentView { Height = 350 }; owner.LoadDocument(document);
         var pane = new NotesPane(owner);
         var window = new Window
@@ -56,7 +59,7 @@ public sealed class NoteReferenceMarkDraftFindTests
             TopLevel.GetTopLevel(draft).Should().BeSameAs(window);
             draft.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
             window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
-            draft.InsertText("AA"); AssertDraft("AA"); AssertOriginal();
+            draft.InsertText("AA"); AssertDraft("AA"); AssertAccepted();
             string.Concat(NoteReferenceMarkPaintingTests.Glyphs(draft.Render).Select(run => run.Text)).Should().Be("23AA");
 
             draft.FindNext("A").Should().BeTrue(); draft.SelectedText.Should().Be("A");
@@ -65,26 +68,30 @@ public sealed class NoteReferenceMarkDraftFindTests
             Observe("second-find", draft);
             draft.InsertText("X"); Observe("replacement", draft);
             // Selecting the first A again would produce XA, even though both SelectedText values are A.
-            AssertDraft("AX"); AssertOriginal();
-            draft.Undo(); AssertDraft("AA"); AssertOriginal();
-            draft.Redo(); AssertDraft("AX"); AssertOriginal();
-            var apply = pane.GetVisualDescendants().OfType<Button>()
-                .Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-            apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+            AssertDraft("AX"); AssertAccepted();
+            draft.Undo(); AssertDraft("AA"); AssertAccepted();
+            draft.Redo(); AssertDraft("AX"); AssertAccepted();
             AssertParagraph(Content().Single(), "AX");
-            owner.CanUndo.Should().BeTrue(); owner.Undo(); AssertParagraph(Content().Single(), string.Empty);
-            owner.Redo(); AssertParagraph(Content().Single(), "AX");
+            owner.CanUndo.Should().BeTrue(); owner.Undo(); AssertParagraph(Content().Single(), "AA"); AssertAccepted();
+            owner.Undo(); AssertParagraph(Content().Single(), string.Empty); AssertAccepted();
+            owner.Redo(); AssertParagraph(Content().Single(), "AA"); AssertAccepted();
+            owner.Redo(); AssertParagraph(Content().Single(), "AX"); AssertAccepted();
             document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(body);
 
             List<Paragraph> Content() => endnote ? document.Endnotes[id].Content : document.Footnotes[id].Content;
-            void AssertOriginal()
+            void AssertAccepted()
             {
-                Content().Should().ContainSingle().Which.Should().BeSameAs(note);
-                note.Runs.Should().ContainSingle().Which.Should().BeSameAs(marker);
-                note.MarkFormatting.Should().BeSameAs(rawMark); marker.Formatting.Should().BeSameAs(markerFormat);
-                marker.Text.Should().BeEmpty(); marker.StyleId.Should().Be("MarkerCharacter");
-                marker.NoteReferenceMark.Should().Be(kind);
+                Content().Should().BeEquivalentTo(draft.Document.Blocks.Cast<Paragraph>().ToArray(),
+                    options => options.WithStrictOrdering(), "the live owner accepts every note edit immediately");
+                Content().Should().OnlyContain(current => current.MarkFormatting == rawMark);
+                foreach (var current in Content()) AssertParagraph(current, current.PlainText);
+                body.PlainText.Should().Be("BODY_OWNER");
+                JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] })
+                    .Should().Be(unrelatedBefore);
+                document.Footnotes[900].PlainText.Should().Be("OTHER_FOOTNOTE");
+                document.Endnotes[901].PlainText.Should().Be("OTHER_ENDNOTE");
+                pane.GetVisualDescendants().OfType<Button>()
+                    .Should().NotContain(button => button.IsVisible && Equals(button.Content, FreeWUiTextCatalog.NotesApply));
             }
             void AssertDraft(string text) => AssertParagraph(draft.Document.Blocks.OfType<Paragraph>().Single(), text);
             void AssertParagraph(Paragraph current, string text)

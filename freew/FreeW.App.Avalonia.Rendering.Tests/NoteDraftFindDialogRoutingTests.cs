@@ -49,14 +49,15 @@ public sealed class NoteDraftFindDialogRoutingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task FocusedDirtyNoteFindAndReplaceRemainInTheDraftUntilApply(bool endnote) => InWindow(window =>
+    public Task FocusedLiveNoteFindAndReplaceAreAcceptedImmediatelyAndUndoChronologically(bool endnote) => InWindow(window =>
     {
         var fixture = CreateNotes(endnote); Load(window, fixture.Document);
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
         var draft = OpenNote(window, pane, endnote, 47);
+        var initialOwner = Snapshot(fixture.Document);
         draft.InsertText("DIRTY target"); AssertDraft(draft, fixture, "DIRTY target");
         var ownerBefore = Snapshot(fixture.Document); var oldWrapper = draft.Document;
-        draft.CanUndo.Should().BeTrue(); window.Editor.CanUndo.Should().BeFalse();
+        draft.CanUndo.Should().BeTrue(); window.Editor.CanUndo.Should().BeTrue();
         Focus(window, draft);
         var dialog = OpenFromKeyboard(window); SetFields(dialog, "target", "NOTE_EDIT");
         Observe(Case(endnote), "before-find", window, draft, oldWrapper);
@@ -67,22 +68,24 @@ public sealed class NoteDraftFindDialogRoutingTests
         Click(dialog, FindReplaceDialogActionKind.Replace);
         Observe(Case(endnote), "after-replace", window, draft, oldWrapper);
         AssertDraft(draft, fixture, "DIRTY NOTE_EDIT");
-        Snapshot(fixture.Document).Should().Be(ownerBefore); window.Editor.CanUndo.Should().BeFalse();
-        draft.Undo(); AssertDraft(draft, fixture, "DIRTY target");
-        draft.Redo(); AssertDraft(draft, fixture, "DIRTY NOTE_EDIT");
+        window.Editor.CanUndo.Should().BeTrue();
+        window.Editor.Undo(); AssertDraft(draft, fixture, "DIRTY target");
         Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.Redo(); AssertDraft(draft, fixture, "DIRTY NOTE_EDIT");
         Click(dialog, FindReplaceDialogActionKind.Close);
-        Apply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be("DIRTY NOTE_EDIT");
+        Content(fixture.Document, endnote, 47).PlainText.Should().Be("DIRTY NOTE_EDIT");
         window.Editor.CanUndo.Should().BeTrue(); window.Editor.Undo();
-        Snapshot(fixture.Document).Should().Be(ownerBefore);
-        window.Editor.Redo(); Content(fixture.Document, endnote, 47).PlainText.Should().Be("DIRTY NOTE_EDIT");
+        Snapshot(fixture.Document).Should().Be(ownerBefore); AssertDraft(draft, fixture, "DIRTY target");
+        window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(initialOwner); AssertDraft(draft, fixture, string.Empty);
+        window.Editor.Redo(); AssertDraft(draft, fixture, "DIRTY target");
+        window.Editor.Redo(); AssertDraft(draft, fixture, "DIRTY NOTE_EDIT");
         Content(fixture.Document, endnote, 48).PlainText.Should().BeEmpty();
     });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task SwitchingNoteRefusesTheOldModelessDialogWithoutDiscardingTheCurrentDirtyDraft(bool endnote) => InWindow(window =>
+    public Task SwitchingLiveNotesPreservesAcceptedEditsAndRefusesTheOldModelessDialog(bool endnote) => InWindow(window =>
     {
         var fixture = CreateNotes(endnote); Load(window, fixture.Document);
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
@@ -93,7 +96,7 @@ public sealed class NoteDraftFindDialogRoutingTests
         var oldWrapper = draft.Document;
         draft = OpenNote(window, pane, endnote, 48);
         draft.Document.Should().NotBeSameAs(oldWrapper);
-        draft.InsertText("CURRENT_DIRTY target"); AssertDraft(draft, fixture, "CURRENT_DIRTY target");
+        draft.InsertText("CURRENT_DIRTY target"); AssertDraft(draft, fixture, "CURRENT_DIRTY target", 48);
         Focus(window, draft);
         var currentWrapper = draft.Document; var currentBefore = Snapshot(currentWrapper);
         var oldAfterSwitch = Snapshot(oldWrapper); var ownerBefore = Snapshot(fixture.Document);
@@ -118,11 +121,16 @@ public sealed class NoteDraftFindDialogRoutingTests
         draft.CanUndo.Should().Be(canUndo); draft.CanRedo.Should().Be(canRedo);
         Snapshot(oldWrapper).Should().Be(oldAfterSwitch,
             "this compares only the stale action, not an unpromised draft persistence policy across switching notes");
-        Snapshot(fixture.Document).Should().Be(ownerBefore); window.Editor.CanUndo.Should().BeFalse();
-        AssertDraft(draft, fixture, "CURRENT_DIRTY target");
+        Snapshot(fixture.Document).Should().Be(ownerBefore); window.Editor.CanUndo.Should().BeTrue();
+        AssertDraft(draft, fixture, "CURRENT_DIRTY target", 48);
         if (dialog.IsVisible) Click(dialog, FindReplaceDialogActionKind.Close);
-        Apply(pane); Content(fixture.Document, endnote, 48).PlainText.Should().Be("CURRENT_DIRTY target");
-        Content(fixture.Document, endnote, 47).PlainText.Should().BeEmpty();
+        Content(fixture.Document, endnote, 48).PlainText.Should().Be("CURRENT_DIRTY target");
+        Content(fixture.Document, endnote, 47).PlainText.Should().Be("OLD_DIRTY target");
+        window.Editor.Undo(); Content(fixture.Document, endnote, 48).PlainText.Should().BeEmpty();
+        Content(fixture.Document, endnote, 47).PlainText.Should().Be("OLD_DIRTY target");
+        window.Editor.Undo(); Content(fixture.Document, endnote, 47).PlainText.Should().BeEmpty();
+        window.Editor.Redo(); Content(fixture.Document, endnote, 47).PlainText.Should().Be("OLD_DIRTY target");
+        window.Editor.Redo(); AssertDraft(draft, fixture, "CURRENT_DIRTY target", 48);
     });
 
     private sealed record NoteFixture(TextDocument Document, NoteReferenceMarkKind Kind,
@@ -156,10 +164,13 @@ public sealed class NoteDraftFindDialogRoutingTests
     private static Paragraph Content(TextDocument document, bool endnote, int id) =>
         (endnote ? document.Endnotes[id].Content : document.Footnotes[id].Content).Single();
 
-    private static void AssertDraft(DocumentView draft, NoteFixture fixture, string text)
+    private static void AssertDraft(DocumentView draft, NoteFixture fixture, string text, int id = 47)
     {
         var paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
         paragraph.PlainText.Should().Be(text); paragraph.MarkFormatting.Should().Be(fixture.Typing);
+        Content(fixture.Document, fixture.Kind == NoteReferenceMarkKind.Endnote, id).Should().BeEquivalentTo(paragraph,
+            "Find/Replace edits must be live in the accepted owner note");
+        fixture.Document.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be("BODY target");
         paragraph.Runs[0].NoteReferenceMark.Should().Be(fixture.Kind);
         paragraph.Runs[0].Text.Should().BeEmpty(); paragraph.Runs[0].Formatting.Should().Be(fixture.Marker);
         paragraph.Runs[0].StyleId.Should().Be("MarkerCharacter");
@@ -172,16 +183,11 @@ public sealed class NoteDraftFindDialogRoutingTests
     {
         pane.ShowAndSelect(!endnote, id); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         pane.IsVisible.Should().BeTrue();
+        pane.GetVisualDescendants().OfType<Button>()
+            .Should().NotContain(button => button.IsVisible && Equals(button.Content, FreeWUiTextCatalog.NotesApply));
         var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
         draft.IsVisible.Should().BeTrue(); draft.IsEnabled.Should().BeTrue(); draft.ShowRuler = false;
         return draft;
-    }
-
-    private static void Apply(NotesPane pane)
-    {
-        var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-        apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
     }
 
     private static void Load(MainWindow window, TextDocument document)

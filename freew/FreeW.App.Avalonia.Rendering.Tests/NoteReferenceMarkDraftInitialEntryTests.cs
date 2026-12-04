@@ -20,7 +20,7 @@ public sealed class NoteReferenceMarkDraftInitialEntryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task OpeningNoteDraftTypesAfterItsAuthoredLeadingMarkerWithoutReorderingSource(bool endnote) => Session.Dispatch(() =>
+    public Task OpeningLiveNoteTypesAfterItsAuthoredLeadingMarkerWithoutReorderingIt(bool endnote) => Session.Dispatch(() =>
     {
         const int id = 47;
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
@@ -42,6 +42,9 @@ public sealed class NoteReferenceMarkDraftInitialEntryTests
         else document.Footnotes.Add(id, new Footnote(id) { Content = { note } });
         var regularHash = DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(document, false));
         var boldHash = DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(document, true));
+        document.Footnotes[900] = new Footnote(900, "OTHER_FOOTNOTE");
+        document.Endnotes[901] = new Endnote(901, "OTHER_ENDNOTE");
+        var unrelatedBefore = JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] });
         using var owner = new DocumentView { Height = 350 }; owner.LoadDocument(document);
         var pane = new NotesPane(owner);
         var window = new Window
@@ -59,7 +62,7 @@ public sealed class NoteReferenceMarkDraftInitialEntryTests
             draft.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
             window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
             var paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
-            AssertOrder(paragraph, string.Empty); AssertOriginal();
+            AssertOrder(paragraph, string.Empty); AssertAccepted();
             draft.GetCaretFormatting().Run.FontSizePt.Should().Be(20);
             var before = NoteReferenceMarkPaintingTests.Glyphs(draft.Render);
 
@@ -74,7 +77,7 @@ public sealed class NoteReferenceMarkDraftInitialEntryTests
                 paragraph.MarkFormatting,
                 runs = paragraph.Runs.Select(run => new { run.Text, run.Formatting, run.StyleId, run.NoteReferenceMark }),
             });
-            AssertOriginal();
+            AssertAccepted();
             string.Concat(before.Select(run => run.Text)).Should().Be("3");
             before.All(run => run.NonzeroGlyphs && run.FontHash == boldHash).Should().BeTrue();
             paragraph.Runs.Single(run => run.Text == "X").Formatting.Should().Be(rawMark);
@@ -85,27 +88,29 @@ public sealed class NoteReferenceMarkDraftInitialEntryTests
             // The marker remains authored first; neither text nor displayed digits are rewritten.
             AssertOrder(paragraph, "X");
             string.Concat(after.Select(run => run.Text)).Should().Be("3X");
-            draft.Undo(); AssertOrder(draft.Document.Blocks.OfType<Paragraph>().Single(), string.Empty);
-            draft.Redo(); AssertOrder(draft.Document.Blocks.OfType<Paragraph>().Single(), "X"); AssertOriginal();
-            var apply = pane.GetVisualDescendants().OfType<Button>()
-                .Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-            apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
+            draft.Undo(); AssertOrder(draft.Document.Blocks.OfType<Paragraph>().Single(), string.Empty); AssertAccepted();
+            draft.Redo(); AssertOrder(draft.Document.Blocks.OfType<Paragraph>().Single(), "X"); AssertAccepted();
             AssertOrder(Content().Single(), "X");
-            owner.CanUndo.Should().BeTrue(); owner.Undo(); AssertOrder(Content().Single(), string.Empty);
-            owner.Redo(); AssertOrder(Content().Single(), "X");
+            owner.CanUndo.Should().BeTrue(); owner.Undo(); AssertOrder(Content().Single(), string.Empty); AssertAccepted();
+            owner.Redo(); AssertOrder(Content().Single(), "X"); AssertAccepted();
             document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(body);
             DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(document, false)).Should().Be(regularHash);
             DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(document, true)).Should().Be(boldHash);
 
             List<Paragraph> Content() => endnote ? document.Endnotes[id].Content : document.Footnotes[id].Content;
-            void AssertOriginal()
+            void AssertAccepted()
             {
-                Content().Should().ContainSingle().Which.Should().BeSameAs(note);
-                note.Runs.Should().ContainSingle().Which.Should().BeSameAs(marker);
-                note.MarkFormatting.Should().BeSameAs(rawMark); marker.Formatting.Should().BeSameAs(markerFormat);
-                marker.Text.Should().BeEmpty(); marker.StyleId.Should().Be("MarkerCharacter");
-                marker.NoteReferenceMark.Should().Be(kind);
+                Content().Should().BeEquivalentTo(draft.Document.Blocks.Cast<Paragraph>().ToArray(),
+                    options => options.WithStrictOrdering(), "the live owner accepts every note edit immediately");
+                Content().Should().OnlyContain(current => current.MarkFormatting == rawMark);
+                foreach (var current in Content()) AssertOrder(current, current.PlainText);
+                body.PlainText.Should().Be("BODY_OWNER");
+                JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] })
+                    .Should().Be(unrelatedBefore);
+                document.Footnotes[900].PlainText.Should().Be("OTHER_FOOTNOTE");
+                document.Endnotes[901].PlainText.Should().Be("OTHER_ENDNOTE");
+                pane.GetVisualDescendants().OfType<Button>()
+                    .Should().NotContain(button => button.IsVisible && Equals(button.Content, FreeWUiTextCatalog.NotesApply));
             }
             void AssertOrder(Paragraph current, string text)
             {

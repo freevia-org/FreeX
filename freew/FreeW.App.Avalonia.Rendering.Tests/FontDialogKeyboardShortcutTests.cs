@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Runtime.ExceptionServices;
 using Xunit.Abstractions;
 using Avalonia.Automation;
@@ -305,7 +306,7 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task NoteFontRibbonUsesDraftForStateExecutionFocusAndApplyUndo(bool endnote) => InWindow(window =>
+    public Task NoteFontRibbonUsesLiveOwnerForStateExecutionFocusAndChronologicalUndo(bool endnote) => InWindow(window =>
     {
         var document = DocumentWithTarget(); var source = TargetParagraph();
         source.Runs[1].HyperlinkUrl = "https://example.invalid/note";
@@ -314,6 +315,9 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         if (endnote) document.Endnotes[1] = new Endnote(1) { Content = { source } };
         else document.Footnotes[1] = new Footnote(1) { Content = { source } };
         ((Paragraph)document.Blocks[0]).Runs.Add(endnote ? Run.EndnoteReference(1) : Run.FootnoteReference(1));
+        document.Footnotes[900] = new Footnote(900, "OTHER_FOOTNOTE");
+        document.Endnotes[901] = new Endnote(901, "OTHER_ENDNOTE");
+        var unrelatedBefore = JsonSerializer.Serialize(new { body = document.Blocks, footnote = document.Footnotes[900], endnote = document.Endnotes[901] });
         Load(window, document); window.Editor.FindNext("before").Should().BeTrue(); Focus(window, window.Editor);
         var bodyBefore = Snapshot(window.Editor); var raw = source.Runs.Select(run => run.Formatting).ToArray();
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
@@ -327,11 +331,13 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         bold.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
 
         draft.GetSelectionFormatting().Run.Bold.Should().BeTrue(); bold.IsChecked.Should().BeTrue();
+        AcceptedTarget().Formatting.Should().Be(raw[1] with { Bold = true });
+        window.Editor.CanUndo.Should().BeTrue();
         window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
-        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
-        source.Runs.Select(run => run.Formatting).Should().Equal(raw);
+        AssertBodyUnchanged();
+        AssertAccepted();
         draft.SelectedText.Should().Be("target", "the next Font command must still address selected text");
-        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
+        AssertBodyUnchanged();
         var size = window.GetVisualDescendants().OfType<ComboBox>()
             .Single(control => Equals(control.Tag, "freew.font-size") && control.IsVisible);
         size.Text.Should().Be("22", "ribbon state must come from the selected note run, not the body");
@@ -344,26 +350,19 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 },
             "the model run itself, not only pending typing format, must receive the selected size");
         window.FocusManager!.GetFocusedElement().Should().BeSameAs(draft);
+        AssertAccepted(); AcceptedTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 });
         // Both actual formatting commands remain independently undoable. Generic formatting
         // history may collapse selection, so inspect the model rather than a pending/caret seed.
-        draft.Undo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true });
-        draft.Undo(); DraftTarget().Formatting.Should().Be(raw[1]);
-        draft.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true });
-        draft.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 });
-        Snapshot(window.Editor).Should().BeEquivalentTo(bodyBefore);
-        source.Runs.Select(run => run.Formatting).Should().Equal(raw);
-        var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
-        var accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
-        accepted.Runs.Single(run => run.Text == "target").Formatting.Bold.Should().BeTrue();
-        accepted.Runs.Single(run => run.Text == "target").Formatting.FontSizePt.Should().Be(24);
+        window.Editor.Undo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true }); AssertAccepted();
+        AcceptedTarget().Formatting.Should().Be(raw[1] with { Bold = true });
+        window.Editor.Undo(); DraftTarget().Formatting.Should().Be(raw[1]); AssertAccepted();
+        AcceptedTarget().Formatting.Should().Be(raw[1]); window.Editor.CanUndo.Should().BeFalse();
+        window.Editor.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true }); AssertAccepted();
+        window.Editor.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 }); AssertAccepted();
+        AssertBodyUnchanged();
+        AssertAccepted();
+        var accepted = Accepted();
         window.Editor.SelectedText.Should().Be(bodyBefore.Selection);
-        window.Editor.Undo();
-        accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
-        accepted.Runs.Select(run => run.Formatting).Should().Equal(raw);
-        window.Editor.CanUndo.Should().BeFalse();
-        window.Editor.Redo();
-        accepted = endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
         var acceptedTarget = accepted.Runs.Single(run => run.Text == "target");
         acceptedTarget.Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 });
         acceptedTarget.HyperlinkUrl.Should().Be("https://example.invalid/note");
@@ -376,6 +375,22 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         saved.Formatting.LanguageTag.Should().Be("en-US"); saved.HyperlinkUrl.Should().Be("https://example.invalid/note");
         saved.HyperlinkTooltip.Should().Be("note tooltip");
 
+        Paragraph Accepted() => endnote ? document.Endnotes[1].Content[0] : document.Footnotes[1].Content[0];
+        Run AcceptedTarget() => Accepted().Runs.Single(run => run.Text == "target");
+        void AssertAccepted()
+        {
+            Accepted().Should().BeEquivalentTo((Paragraph)draft.Document.Blocks.Single());
+            draft.CanUndo.Should().Be(window.Editor.CanUndo); draft.CanRedo.Should().Be(window.Editor.CanRedo);
+            pane.GetVisualDescendants().OfType<Button>()
+                .Should().NotContain(button => button.IsVisible && Equals(button.Content, FreeWUiTextCatalog.NotesApply));
+        }
+        void AssertBodyUnchanged()
+        {
+            JsonSerializer.Serialize(new { body = document.Blocks, footnote = document.Footnotes[900], endnote = document.Endnotes[901] })
+                .Should().Be(unrelatedBefore);
+            var current = Snapshot(window.Editor);
+            current.Should().BeEquivalentTo(bodyBefore with { CanUndo = current.CanUndo, CanRedo = current.CanRedo });
+        }
         Run DraftTarget() => ((Paragraph)draft.Document.Blocks.Single()).Runs.Single(run => run.Text == "target");
     });
 
