@@ -367,12 +367,12 @@ public sealed class NoteDraftClipboardRoutingTests
         public void CompleteRead()
         {
             Dispatcher.UIThread.CheckAccess().Should().BeTrue();
-            _read.Should().NotBeNull(); _read!.TrySetResult(PlatformClipboardReadResult<PlatformClipboardContent>.Success(Content)).Should().BeTrue();
+            (_read is not null).Should().BeTrue(); _read!.TrySetResult(PlatformClipboardReadResult<PlatformClipboardContent>.Success(Content)).Should().BeTrue();
         }
         public void CompleteWrite()
         {
             Dispatcher.UIThread.CheckAccess().Should().BeTrue();
-            _write.Should().NotBeNull(); _write!.TrySetResult(PlatformClipboardWriteResult.Success()).Should().BeTrue();
+            (_write is not null).Should().BeTrue(); _write!.TrySetResult(PlatformClipboardWriteResult.Success()).Should().BeTrue();
         }
         public ValueTask<PlatformClipboardReadResult<PlatformClipboardContent>> ReadAsync(PlatformClipboardReadRequest request, CancellationToken cancellationToken = default)
         {
