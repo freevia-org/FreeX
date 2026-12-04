@@ -268,7 +268,15 @@ public sealed class DocumentNotesPaneSession
         wrapper.DefaultParagraph = document.DefaultParagraph;
         wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
         wrapper.UseWordApplicationDefaultLineSpacing = document.UseWordApplicationDefaultLineSpacing;
-        wrapper.Preserved.DocumentDefaults = document.Preserved.DocumentDefaults?.Duplicate();
+        // Numbering and field evaluators read the wrapper, including preserved numbering,
+        // DOCVARIABLE/custom-property XML and extended properties. Keep every mutable
+        // package buffer detached, just as a derived document shell does.
+        wrapper.Preserved.CopyFrom(document.Preserved);
+        wrapper.Properties.ApplyCoreProperties(document.Properties.ToCoreProperties());
+        CopyPageContext(document.Page, wrapper.Page);
+        wrapper.CompatibilityMode = document.CompatibilityMode;
+        wrapper.CompatibilityFlags.Clear();
+        wrapper.CompatibilityFlags.AddRange(document.CompatibilityFlags);
         wrapper.MultiLevelList.SetNumberFormats(document.MultiLevelList.NumberFormats);
         wrapper.MultiLevelList.SetLevelTexts(document.MultiLevelList.LevelTexts);
         wrapper.Theme = document.Theme;
@@ -279,5 +287,45 @@ public sealed class DocumentNotesPaneSession
         // EmbeddedFont is immutable; its original font payloads remain read-only in the draft.
         wrapper.EmbeddedFonts.Clear();
         wrapper.EmbeddedFonts.AddRange(document.EmbeddedFonts);
+    }
+
+    // Same deep-copy policy as PageSettings.Clone; no foreign story/header/body roots.
+    private static void CopyPageContext(PageSettings source, PageSettings target)
+    {
+        target.WidthPt = source.WidthPt;
+        target.HeightPt = source.HeightPt;
+        target.MarginLeftPt = source.MarginLeftPt;
+        target.MarginRightPt = source.MarginRightPt;
+        target.MarginTopPt = source.MarginTopPt;
+        target.MarginBottomPt = source.MarginBottomPt;
+        target.Landscape = source.Landscape;
+        target.GutterPt = source.GutterPt;
+        target.HeaderDistancePt = source.HeaderDistancePt;
+        target.FooterDistancePt = source.FooterDistancePt;
+        target.MirrorMargins = source.MirrorMargins;
+        target.GutterAtTop = source.GutterAtTop;
+        target.ColumnCount = source.ColumnCount;
+        target.ColumnSpacingPt = source.ColumnSpacingPt;
+        target.ColumnsLineBetween = source.ColumnsLineBetween;
+        target.ColumnWidthsPt = source.ColumnWidthsPt is null ? null : new List<double>(source.ColumnWidthsPt);
+        target.PageBorder = source.PageBorder;
+        target.Watermark = source.Watermark;
+        target.WatermarkOptions = PageSettings.CloneWatermarkOptions(source.WatermarkOptions);
+        target.LineNumberMode = source.LineNumberMode;
+        target.LineNumberCountBy = source.LineNumberCountBy;
+        target.LineNumberStartAt = source.LineNumberStartAt;
+        target.PageNumberFormat = source.PageNumberFormat;
+        target.PageNumberStartAt = source.PageNumberStartAt;
+        target.PageNumberChapterStyleLevel = source.PageNumberChapterStyleLevel;
+        target.PageNumberChapterSeparator = source.PageNumberChapterSeparator;
+        target.AutoHyphenation = source.AutoHyphenation;
+        target.HyphenationZonePt = source.HyphenationZonePt;
+        target.ConsecutiveHyphenLimit = source.ConsecutiveHyphenLimit;
+        target.DoNotHyphenateCaps = source.DoNotHyphenateCaps;
+        target.DefaultTabStopPt = source.DefaultTabStopPt;
+        target.VerticalAlignment = source.VerticalAlignment;
+        target.DifferentFirstPage = source.DifferentFirstPage;
+        target.DifferentOddEvenPages = source.DifferentOddEvenPages;
+        target.BackgroundColorHex = source.BackgroundColorHex;
     }
 }

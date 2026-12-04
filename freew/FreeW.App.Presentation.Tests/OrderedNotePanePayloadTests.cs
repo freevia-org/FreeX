@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.App.Presentation.Panes;
 using FreeW.Core.Model;
@@ -57,6 +59,47 @@ public sealed class OrderedNotePanePayloadTests
         var pane = new DocumentNotesPaneSession(() => f.Session.Document, new((_, _, _) => { calls++; return true; }, (_, _) => false));
         pane.ShowAndSelect(true, 47); var draft = pane.State.EditorDocument!; ((Paragraph)draft.Blocks[0]).Runs[0].Text = "edit";
         pane.Apply(draft.Blocks).MutationApplied.Should().BeFalse(); calls.Should().Be(0); f.Note.Roots.Should().HaveCount(3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NoteTableWrapperRetainsDetachedNumberingPageAndFieldContextWithoutBodyRoots(bool live)
+    {
+        var f = Create(true, live); var source = f.Session.Document;
+        var table = (Table)f.Note.Roots[1]; table.TableStyleId = "PlainTable1";
+        var paragraph = table.Rows[0].Cells[0].Paragraphs[0];
+        paragraph.PreservedNumbering = new PreservedNumbering(42, 0);
+        source.Preserved.OriginalNumbering = XElement.Parse("""
+            <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:start w:val="4"/>
+                <w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1)"/>
+              </w:lvl></w:abstractNum><w:num w:numId="42"><w:abstractNumId w:val="7"/></w:num>
+            </w:numbering>
+            """);
+        source.Properties.Title = "Note field title";
+        source.Page.WidthPt = 500; source.Page.MarginLeftPt = 37; source.Page.DefaultTabStopPt = 31;
+        source.Page.PageNumberStartAt = 12; source.Page.PageNumberFormat = PageNumberFormat.UpperRoman;
+        source.Page.ColumnWidthsPt = [180, 190];
+        source.Preserved.OriginalCustomProperties = XElement.Parse("<Properties><property name='noteValue'><value>context</value></property></Properties>");
+        f.Pane.Refresh(); var wrapper = f.Pane.State.EditorDocument!;
+        var wrappedTable = (Table)wrapper.Blocks[1]; var wrappedParagraph = wrappedTable.Rows[0].Cells[0].Paragraphs[0];
+        wrapper.Blocks.Should().HaveCount(3); wrapper.Blocks.Should().NotContain(source.Blocks[0]);
+        wrappedTable.TableStyleId.Should().Be("PlainTable1");
+        DocumentTableStyle.FindById(wrappedTable.TableStyleId!)!.ResolveCellStyle(0, 1, true, true, wrappedTable.Formatting)
+            .Should().Be(DocumentTableStyle.FindById(table.TableStyleId!)!.ResolveCellStyle(0, 1, true, true, table.Formatting));
+        PreservedNumberingMarkerPlanner.BuildByParagraph(wrapper)[wrappedParagraph].Text.Should().Be("IV)");
+        DocumentFieldDisplayPlanner.Resolve(RunFieldKind.Title, "stale", wrapper, new(DateTime.UnixEpoch)).Should().Be("Note field title");
+        DocumentFieldDisplayPlanner.ResolveFirstPageNumberText(wrapper).Should().Be("XII");
+        wrapper.Page.WidthPt.Should().Be(500); wrapper.Page.MarginLeftPt.Should().Be(37); wrapper.Page.DefaultTabStopPt.Should().Be(31);
+        wrapper.Page.ColumnWidthsPt.Should().Equal(180, 190); wrapper.Page.ColumnWidthsPt.Should().NotBeSameAs(source.Page.ColumnWidthsPt);
+        wrapper.Preserved.OriginalNumbering.Should().NotBeSameAs(source.Preserved.OriginalNumbering);
+        wrapper.Preserved.OriginalCustomProperties.Should().NotBeSameAs(source.Preserved.OriginalCustomProperties);
+        wrapper.Preserved.OriginalNumbering!.RemoveNodes(); wrapper.Preserved.OriginalCustomProperties!.RemoveNodes();
+        wrapper.Properties.Title = "draft only"; wrapper.Page.ColumnWidthsPt![0] = 9;
+        source.Properties.Title.Should().Be("Note field title"); source.Page.ColumnWidthsPt![0].Should().Be(180);
+        source.Preserved.OriginalNumbering!.HasElements.Should().BeTrue(); source.Preserved.OriginalCustomProperties!.HasElements.Should().BeTrue();
+        f.Session.Commands.CanUndo.Should().BeFalse();
     }
 
     private static Fixture Create(bool footnote, bool live)
