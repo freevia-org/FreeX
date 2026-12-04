@@ -42,11 +42,8 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
     public Task FindSelectsTheSameDeepParagraphAndRealPointerHitTypesThereWithOwnerHistory(bool footnote) => InWindow(window =>
     {
         var f = Create(footnote, authoredFirst: false); var editor = Open(window, f); SelectNested(window, editor, f);
-        var point = new Point(editor.CaretLeft, editor.CaretTop + 2);
-        double.IsFinite(point.X).Should().BeTrue(); double.IsFinite(point.Y).Should().BeTrue();
-        new Rect(editor.Bounds.Size).Contains(point).Should().BeTrue("the selected nested text must have real, visible editor geometry");
-        var windowPoint = editor.TranslatePoint(point, window); windowPoint.Should().NotBeNull();
-        window.MouseDown(windowPoint!.Value, MouseButton.Left); window.MouseUp(windowPoint.Value, MouseButton.Left); Pump();
+        var windowPoint = VisibleNoteCaretPoint(window, editor);
+        window.MouseDown(windowPoint, MouseButton.Left); window.MouseUp(windowPoint, MouseButton.Left); Pump();
         editor.SelectedText.Should().BeEmpty(); AssertNativeCell(editor, f);
         editor.InsertText("X"); Pump(); AssertSource(f, Cache + Token + "X"); AssertDecoys(f);
         window.Editor.Undo(); Pump(); AssertSource(f, Cache + Token);
@@ -70,10 +67,8 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
         var editor = Open(window, f); SelectNested(window, editor, f);
         editor.Document.Page.VerticalAlignment.Should().Be(alignment);
         editor.CaretLeft.Should().BeGreaterThan(0); editor.CaretTop.Should().BeGreaterThan(topY + 10);
-        var point = new Point(editor.CaretLeft, editor.CaretTop + 2);
-        new Rect(editor.Bounds.Size).Contains(point).Should().BeTrue("the aligned nested caret must be on the visible note surface");
-        var windowPoint = editor.TranslatePoint(point, window); windowPoint.Should().NotBeNull();
-        window.MouseDown(windowPoint!.Value, MouseButton.Left); window.MouseUp(windowPoint.Value, MouseButton.Left); Pump();
+        var windowPoint = VisibleNoteCaretPoint(window, editor);
+        window.MouseDown(windowPoint, MouseButton.Left); window.MouseUp(windowPoint, MouseButton.Left); Pump();
         editor.SelectedText.Should().BeEmpty(); AssertNativeCell(editor, f);
         editor.InsertText("X"); Pump(); AssertSource(f, Cache + Token + "X"); AssertDecoys(f);
         window.Editor.Undo(); Pump(); AssertSource(f, Cache + Token); AssertDecoys(f);
@@ -230,12 +225,26 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
         window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
     }
 
+    private static Point VisibleNoteCaretPoint(MainWindow window, DocumentView editor)
+    {
+        var point = new Point(editor.CaretLeft, editor.CaretTop + 2);
+        double.IsFinite(point.X).Should().BeTrue(); double.IsFinite(point.Y).Should().BeTrue();
+        point.X.Should().BeGreaterThan(0); point.Y.Should().BeGreaterThan(2);
+        var viewport = editor.GetVisualAncestors().OfType<ScrollViewer>().First();
+        var viewportPoint = editor.TranslatePoint(point, viewport); viewportPoint.Should().NotBeNull();
+        var diagnostics = $"caret={point}, editor={editor.Bounds}, viewport={viewport.Viewport}, offset={viewport.Offset}, viewportPoint={viewportPoint}";
+        new Rect(editor.Bounds.Size).Contains(point).Should().BeTrue(diagnostics);
+        new Rect(viewport.Viewport).Contains(viewportPoint!.Value).Should().BeTrue(diagnostics);
+        var windowPoint = editor.TranslatePoint(point, window); windowPoint.Should().NotBeNull(diagnostics);
+        return windowPoint!.Value;
+    }
+
     private static DocumentView Open(MainWindow window, Fixture f)
     {
         window.Editor.LoadDocument(f.Document); Pump(); window.UpdateLayout();
-        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single(); pane.MaxHeight = 850;
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
         pane.ShowAndSelect(f.Footnote, 47); Pump();
-        var editor = pane.GetVisualDescendants().OfType<DocumentView>().Single(); editor.MinHeight = 500; editor.MaxHeight = 650;
+        var editor = pane.GetVisualDescendants().OfType<DocumentView>().Single();
         window.UpdateLayout(); Pump(); editor.IsVisible.Should().BeTrue(); editor.IsEnabled.Should().BeTrue(); return editor;
     }
     private static void Focus(MainWindow window, DocumentView editor)
