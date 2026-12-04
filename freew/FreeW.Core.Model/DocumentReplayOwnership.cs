@@ -77,7 +77,7 @@ internal sealed class DocumentOwnershipCapture
                     Add(cell, "offsets", () => cell.NestedTableParagraphOffsets.Cast<object?>().ToArray());
                     Add(cell, "span", () => [cell.GridSpan, cell.VerticalMerge]);
                     Add(cell, "control", () => [cell.CellContentControl]);
-                    foreach (var paragraph in cell.Paragraphs) Block(paragraph);
+                    foreach (var cellParagraph in cell.Paragraphs) Block(cellParagraph);
                     foreach (var nested in cell.NestedTables) Block(nested);
                 }
             }
