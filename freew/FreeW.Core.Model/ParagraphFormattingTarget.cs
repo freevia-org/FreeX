@@ -90,7 +90,9 @@ public sealed class ParagraphFormattingTarget
         ArgumentNullException.ThrowIfNull(other);
         return IsCurrent && other.IsCurrent && ReferenceEquals(_document, other._document)
             && ReferenceEquals(Paragraph, other.Paragraph) && _blockIndex == other._blockIndex && Ordinal == other.Ordinal
-            && ReferenceEquals(_cell?.Cell, other._cell?.Cell) && ReferenceEquals(_story?.Store, other._story?.Store)
+            && (_bodyPath is null ? other._bodyPath is null : other._bodyPath is not null && _bodyPath.SamePath(other._bodyPath))
+            && ReferenceEquals(_cell?.Cell, other._cell?.Cell) && _cell?.RowIndex == other._cell?.RowIndex
+            && _cell?.Column == other._cell?.Column && ReferenceEquals(_story?.Store, other._story?.Store)
             && _story?.Slot == other._story?.Slot;
     }
 
@@ -113,6 +115,52 @@ public sealed class ParagraphFormattingTarget
                 : _story is { } story ? story.Story.Paragraphs.ElementAtOrDefault(Ordinal - 1)
                 : Ordinal > 0 ? _document.Blocks[Ordinal - 1] as Paragraph : null;
             return previous?.Formatting.ListKind == ListKind.Number;
+        }
+    }
+
+    // Ordered header/footer transitions are not represented by this bounded replay protocol.
+    // Their ordinary strict ownership checks remain in force.
+    internal bool CanRecordReplay => _story is null;
+    internal void CaptureReplayOwnership(DocumentOwnershipCapture capture)
+    {
+        capture.BlockAt(_document, _blockIndex); capture.Block(Paragraph);
+        if (_cell is { } cell) capture.Cell(cell.Table, cell.Row, cell.Cell);
+        _bodyPath?.CaptureReplayOwnership(capture);
+    }
+    internal void ValidateReplayStage(TextDocument document, DocumentOwnershipView view, bool apply)
+    {
+        if (_story is not null || !ReferenceEquals(document, _document)
+            || !_paragraphWrapper.SameOwner(view.Wrapper(Paragraph))) throw Stale();
+        if (_cell is not { } target)
+        {
+            if (!ReferenceEquals(view.BlockAt(document, _blockIndex), Paragraph)) throw Stale();
+        }
+        else
+        {
+            var table = _bodyPath?.ResolveReplay(document, _blockIndex, view) ?? view.BlockAt(document, _blockIndex) as Table;
+            if (!ReferenceEquals(table, target.Table)
+                || !target.Wrapper.SameOwner(view.Wrapper(target.Table))
+                || !ReferenceEquals(view.Read<TableRow>(target.Table, "rows").ElementAtOrDefault(target.RowIndex), target.Row)
+                || !ReferenceEquals(view.CellAt(target.Table, target.RowIndex, target.Column), target.Cell)
+                || !ReferenceEquals(view.Read<TableContentControl?>(target.Row, "control")[0], target.RowControl)
+                || !ReferenceEquals(view.Read<TableContentControl?>(target.Cell, "control")[0], target.CellControl)
+                || !ReferenceEquals(view.Read<Paragraph>(target.Cell, "paragraphs").ElementAtOrDefault(Ordinal), Paragraph)) throw Stale();
+        }
+        if (!apply) return;
+        _bodyPath?.ValidateReplayAvailability(view);
+        CheckRecordedBlock(Paragraph);
+        if (view.Read<ContentControl?>(Paragraph, "controls").Any(control => Locked(control?.LockMode))) throw LockedError();
+        if (_cell is { } owner)
+        {
+            CheckRecordedBlock(owner.Table);
+            if (Locked(view.Read<TableContentControl?>(owner.Row, "control")[0]?.Properties.LockMode)
+                || Locked(view.Read<TableContentControl?>(owner.Cell, "control")[0]?.Properties.LockMode)) throw LockedError();
+        }
+        void CheckRecordedBlock(Block block)
+        {
+            var seen = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
+            for (var control = view.Read<BlockContentControl?>(block, "block-control")[0]; control is not null; control = control.Parent)
+                if (!seen.Add(control) || Locked(control.LockMode)) throw LockedError();
         }
     }
 

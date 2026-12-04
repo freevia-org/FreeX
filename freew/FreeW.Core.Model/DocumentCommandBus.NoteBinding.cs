@@ -79,6 +79,17 @@ public sealed partial class DocumentCommandBus
                 && Projection.Blocks.Zip(Content).All(pair => ReferenceEquals(pair.First, pair.Second))) return;
             Projection.Blocks.Clear(); Projection.Blocks.AddRange(Content);
         }
+        public void ValidateProjectionOwnership()
+        {
+            if (Content.Count == 0)
+            {
+                if (Projection.Blocks.Count == 0 || Projection.Blocks.Count == 1
+                    && ReferenceEquals(Projection.Blocks[0], _emptyPlaceholder)) return;
+            }
+            else if (Projection.Blocks.Count == Content.Count
+                && Projection.Blocks.Zip(Content).All(pair => ReferenceEquals(pair.First, pair.Second))) return;
+            throw new InvalidOperationException("The note projection no longer has its canonical paragraph owners.");
+        }
         public void RemoveEmptyPlaceholderForReplay()
         {
             if (Content.Count != 0)
@@ -94,15 +105,33 @@ public sealed partial class DocumentCommandBus
             if (!restoreEmpty) Content.AddRange(Projection.Blocks.Cast<Paragraph>());
             else RefreshProjection();
         }
+        public void CaptureReplayOwnership(DocumentOwnershipCapture capture)
+        {
+            capture.Add(this, "note", () => [ResolveNote()]);
+            capture.Add(_expectedNote, "content", () => Content.Cast<object?>().ToArray());
+        }
         public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext) =>
             new BoundNoteCommand(this, child, new CapturedContext(Projection, sourceContext.RevisionAuthor));
     }
 
     private sealed class BoundNoteCommand(NoteBinding binding, IDocumentCommand child,
         IDocumentCommandContext projectionContext) : IDocumentCommand,
-        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
     {
         private bool _needsRevert;
+        public bool CanRecordReplay => child is IDocumentReplayRecordable { CanRecordReplay: true };
+        public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+        {
+            capture.Context(projectionContext);
+            binding.CaptureReplayOwnership(capture);
+            ((IDocumentReplayRecordable)child).CaptureReplayOwnership(capture, projectionContext);
+            capture.DerivedBlocks(binding.Projection);
+        }
+        public void ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+        {
+            binding.Validate(context);
+            ((IDocumentReplayRecordable)child).ValidateReplayStage(projectionContext, view, apply);
+        }
         private bool _wasEmptyBeforeApply;
         private bool _projectionWasEmptyAfterApply;
         public string Label => child.Label;
@@ -110,29 +139,30 @@ public sealed partial class DocumentCommandBus
         public DocumentCommandMutationKind MutationKind => child.MutationKind;
         public bool HasEffect(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            binding.Validate(context); binding.ValidateProjectionOwnership();
             return child.HasEffect(projectionContext);
         }
         public void ValidateApplyOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            binding.Validate(context); binding.ValidateProjectionOwnership();
             if (child is IDocumentCommandOwnershipPreflight guarded)
                 guarded.ValidateApplyOwnership(projectionContext);
         }
         public void ValidateRevertOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            binding.Validate(context); binding.ValidateProjectionOwnership();
             if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded)
                 guarded.ValidateRevertOwnership(projectionContext);
         }
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
-            binding.Validate(context);
+            binding.Validate(context); binding.ValidateProjectionOwnership();
             if (child is IDocumentCommandAvailabilityPreflight guarded)
                 guarded.ValidateApplyAvailability(projectionContext);
         }
         public void Apply(IDocumentCommandContext context)
         {
+            binding.Validate(context); binding.RefreshProjection();
             ValidateApplyOwnership(context); ValidateApplyAvailability(context);
             ApplyCore(context, false);
         }
@@ -162,6 +192,7 @@ public sealed partial class DocumentCommandBus
         }
         public void Revert(IDocumentCommandContext context)
         {
+            binding.Validate(context); binding.RefreshProjection();
             ValidateRevertOwnership(context);
             if (!_needsRevert) return;
             if (_projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();

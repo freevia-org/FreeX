@@ -54,6 +54,45 @@ internal sealed class BodyTableParagraphOwnerPath
         }
         return table;
     }
+    internal bool SamePath(BodyTableParagraphOwnerPath other) => ReferenceEquals(_root, other._root)
+        && _steps.Length == other._steps.Length && _steps.Zip(other._steps).All(pair =>
+            ReferenceEquals(pair.First.Table, pair.Second.Table) && ReferenceEquals(pair.First.Row, pair.Second.Row)
+            && pair.First.RowIndex == pair.Second.RowIndex && pair.First.Column == pair.Second.Column
+            && ReferenceEquals(pair.First.Cell, pair.Second.Cell) && pair.First.NestedIndex == pair.Second.NestedIndex
+            && ReferenceEquals(pair.First.Child, pair.Second.Child));
+    internal void CaptureReplayOwnership(DocumentOwnershipCapture capture)
+    {
+        foreach (var step in _steps) capture.Cell(step.Table, step.Row, step.Cell);
+    }
+    internal Table ResolveReplay(TextDocument document, int tableIndex, DocumentOwnershipView view)
+    {
+        if (!ReferenceEquals(document, _document) || !ReferenceEquals(view.BlockAt(document, tableIndex), _root)) throw Stale();
+        var table = _root;
+        foreach (var step in _steps)
+        {
+            if (!ReferenceEquals(table, step.Table) || !step.Wrapper.SameOwner(view.Wrapper(table))
+                || !ReferenceEquals(view.Read<TableRow>(table, "rows").ElementAtOrDefault(step.RowIndex), step.Row)
+                || !ReferenceEquals(view.CellAt(table, step.RowIndex, step.Column), step.Cell)
+                || !ReferenceEquals(view.Read<TableContentControl?>(step.Row, "control")[0], step.RowControl)
+                || !ReferenceEquals(view.Read<TableContentControl?>(step.Cell, "control")[0], step.CellControl)
+                || !view.Read<Paragraph>(step.Cell, "paragraphs").SequenceEqual(step.Paragraphs)
+                || !view.Read<Table>(step.Cell, "tables").SequenceEqual(step.NestedTables)
+                || !view.Read<int>(step.Cell, "offsets").SequenceEqual(step.Offsets)) throw Stale();
+            table = step.Child;
+        }
+        return table;
+    }
+    internal void ValidateReplayAvailability(DocumentOwnershipView view)
+    {
+        foreach (var step in _steps)
+        {
+            var seen = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
+            for (var control = view.Read<BlockContentControl?>(step.Table, "block-control")[0]; control is not null; control = control.Parent)
+                if (!seen.Add(control) || Locked(control.LockMode)) throw LockedError();
+            if (Locked(view.Read<TableContentControl?>(step.Row, "control")[0]?.Properties.LockMode)
+                || Locked(view.Read<TableContentControl?>(step.Cell, "control")[0]?.Properties.LockMode)) throw LockedError();
+        }
+    }
     internal void ValidateAvailability()
     {
         foreach (var step in _steps)

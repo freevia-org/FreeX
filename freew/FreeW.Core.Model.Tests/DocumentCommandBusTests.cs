@@ -233,8 +233,9 @@ public class DocumentCommandBusTests
 
         Action act = () => bus.Execute(composite);
 
-        // The child's own revert failure must not replace the exception the caller needs.
-        act.Should().Throw<InvalidOperationException>().WithMessage("apply boom");
+        // Both the original apply failure and the failed compensation remain explicit.
+        act.Should().Throw<AggregateException>().Which.InnerExceptions.Select(exception => exception.Message)
+            .Should().Equal("apply boom", "revert boom");
         // ...nor abort the sibling rollback: "A" is gone, only the child's own unrecoverable
         // "partial" paragraph survives.
         doc.Blocks.Should().ContainSingle().Which.As<Paragraph>().PlainText.Should().Be("partial");

@@ -1,8 +1,15 @@
 namespace FreeW.Core.Model;
 
 /// <summary>Insert a block (paragraph or table) at an index in the document body.</summary>
-public sealed class InsertBlockCommand(int index, Block block) : IDocumentCommand
+public sealed class InsertBlockCommand(int index, Block block) : IDocumentCommand, IDocumentReplayRecordable
 {
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    { capture.Blocks(context.Document); capture.Block(block); }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        if (!apply && !ReferenceEquals(view.BlockAt(context.Document, index), block)) throw DocumentOwnershipView.Stale();
+    }
+
     public string Label => block is Table ? "Insert Table" : "Insert Paragraph";
 
     public void Apply(IDocumentCommandContext context) =>
@@ -13,8 +20,15 @@ public sealed class InsertBlockCommand(int index, Block block) : IDocumentComman
 }
 
 /// <summary>Insert a paragraph at a block index.</summary>
-public sealed class InsertParagraphCommand(int index, Paragraph paragraph) : IDocumentCommand
+public sealed class InsertParagraphCommand(int index, Paragraph paragraph) : IDocumentCommand, IDocumentReplayRecordable
 {
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    { capture.Blocks(context.Document); capture.Block(paragraph); }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        if (!apply && !ReferenceEquals(view.BlockAt(context.Document, index), paragraph)) throw DocumentOwnershipView.Stale();
+    }
+
     public string Label => "Insert Paragraph";
 
     public void Apply(IDocumentCommandContext context) =>
@@ -25,9 +39,21 @@ public sealed class InsertParagraphCommand(int index, Paragraph paragraph) : IDo
 }
 
 /// <summary>Remove the block at an index (restores it on undo).</summary>
-public sealed class DeleteParagraphCommand(int index) : IDocumentCommand
+public sealed class DeleteParagraphCommand(int index) : IDocumentCommand, IDocumentReplayRecordable
 {
     private Block? _removed;
+
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        capture.Blocks(context.Document);
+        var block = _removed ?? context.Document.Blocks.ElementAtOrDefault(index);
+        if (block is not null) capture.Block(block);
+    }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        if (apply && _removed is not null && !ReferenceEquals(view.BlockAt(context.Document, index), _removed))
+            throw DocumentOwnershipView.Stale();
+    }
 
     public string Label => "Delete Paragraph";
 
@@ -461,7 +487,7 @@ public sealed class ReplaceTableCellParagraphRunsCommand(
 /// disappears again on <see cref="TrackChanges.RejectAll"/> instead of becoming permanent content
 /// immediately.</para>
 /// </summary>
-public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocumentCommand, IDocumentCommandOwnershipPreflight
+public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentReplayRecordable
 {
     private int _appliedAt = -1;
     private TextDocument? _document;
@@ -471,6 +497,19 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
     private TableRow[]? _rowsAfter;
     private TableCell[]? _insertedCells;
     private bool _isApplied;
+
+    // Descriptor plumbing only: the existing complete state validator still runs at replay.
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        capture.BlockAt(context.Document, blockIndex);
+        var table = _table ?? context.Document.Blocks.ElementAtOrDefault(blockIndex) as Table;
+        if (table is not null) capture.Block(table);
+    }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        if (_table is not null && (!ReferenceEquals(context.Document, _document) || _isApplied == apply
+            || !ReferenceEquals(view.BlockAt(context.Document, blockIndex), _table))) throw DocumentOwnershipView.Stale();
+    }
 
     public string Label => "Insert Row";
 
@@ -734,7 +773,7 @@ public sealed class DeleteTableRowCommand(int blockIndex, int rowIndex) : IDocum
 /// cell starts before the target column), the cell's GridSpan is incremented instead of inserting a
 /// stand-alone cell, keeping the rectangular grid intact (matching Word's behaviour).</para>
 /// </summary>
-public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : IDocumentCommand, IDocumentCommandOwnershipPreflight
+public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentReplayRecordable
 {
     private int _appliedAt = -1;
     private TextDocument? _document;
@@ -748,6 +787,19 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
     private double[]? _widthsBefore;
     private double[]? _widthsAfter;
     private bool _isApplied;
+
+    // Descriptor plumbing only: the existing complete state validator still runs at replay.
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        capture.BlockAt(context.Document, blockIndex);
+        var table = _table ?? context.Document.Blocks.ElementAtOrDefault(blockIndex) as Table;
+        if (table is not null) capture.Block(table);
+    }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        if (_table is not null && (!ReferenceEquals(context.Document, _document) || _isApplied == apply
+            || !ReferenceEquals(view.BlockAt(context.Document, blockIndex), _table))) throw DocumentOwnershipView.Stale();
+    }
 
     public string Label => "Insert Column";
 

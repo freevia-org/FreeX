@@ -4,7 +4,7 @@ namespace FreeW.Core.Model;
 /// Applies a detached run edit to one exact body or table-cell paragraph. Numeric addresses locate
 /// the source; document, paragraph and cell-container identities authorize execution and history.
 /// </summary>
-public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight
+public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentReplayRecordable
 {
     private readonly TextDocument _document;
     private readonly Paragraph _source;
@@ -49,6 +49,25 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
             throw new InvalidOperationException("The selected paragraph run edit no longer has its table-cell owner.");
         return new(document, blockIndex, source,
             new(rowIndex, cellStartColumn, paragraphIndex, table, table.Rows[rowIndex], cell), plan, label);
+    }
+
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        capture.BlockAt(_document, _blockIndex); capture.Block(_source);
+        if (_cell is { } cell) capture.Cell(cell.Table, cell.Row, cell.Cell);
+    }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        ValidateDocument(context);
+        if (_cell is not { } target)
+        {
+            if (!ReferenceEquals(view.BlockAt(_document, _blockIndex), _source)) throw ChangedOwner();
+            return;
+        }
+        if (!ReferenceEquals(view.BlockAt(_document, _blockIndex), target.Table)
+            || !ReferenceEquals(view.Read<TableRow>(target.Table, "rows").ElementAtOrDefault(target.RowIndex), target.Row)
+            || !ReferenceEquals(view.CellAt(target.Table, target.RowIndex, target.CellStartColumn), target.Cell)
+            || !ReferenceEquals(view.Read<Paragraph>(target.Cell, "paragraphs").ElementAtOrDefault(target.ParagraphIndex), _source)) throw ChangedOwner();
     }
 
     public string Label { get; }

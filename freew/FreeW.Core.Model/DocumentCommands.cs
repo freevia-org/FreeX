@@ -65,10 +65,12 @@ public enum DocumentCommandMutationKind
 /// This makes multi-property dialog applications (e.g. the Font dialog setting family +
 /// size + bold in one OK) appear as a single undo step.
 /// </summary>
-public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IRecordedDocumentReplay
 {
     private readonly string _label;
     private readonly IReadOnlyList<IDocumentCommand> _commands;
+    private RecordedDocumentReplayGroup? _recordedReplay;
+    IReadOnlyList<RecordedDocumentReplayStep>? IRecordedDocumentReplay.ReplaySteps => _recordedReplay?.Steps;
 
     // Tracks which children are currently applied and therefore must be reverted.
     // Seeded to EVERY child at construction time (not left empty) because
@@ -84,8 +86,17 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
     public CompositeDocumentCommand(string label, IReadOnlyList<IDocumentCommand> commands)
     {
         _label = label;
-        _commands = commands;
-        _applied = [.. commands];
+        _commands = commands.ToArray();
+        _applied = [.. _commands];
+    }
+
+    // This factory is used only for children actually applied and recorded by this bus.
+    // The public constructor never manufactures a replay certificate.
+    internal static CompositeDocumentCommand FromApplied(string label, IReadOnlyList<IDocumentCommand> commands)
+    {
+        var result = new CompositeDocumentCommand(label, commands);
+        result._recordedReplay = RecordedDocumentReplayGroup.FromApplied(result._commands);
+        return result;
     }
 
     public string Label => _label;
@@ -93,12 +104,13 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
     public DocumentCommandMutationKind MutationKind => Classify(_commands);
 
     public int EstimatedBytes =>
-        _commands.Count == 0 ? 0 : _commands.Sum(c => c.EstimatedBytes);
+        _commands.Count == 0 ? 0 : (int)Math.Min(int.MaxValue,
+            _commands.Sum(command => (long)command.EstimatedBytes) + (_recordedReplay?.EstimatedBytes ?? 0));
 
     public void Apply(IDocumentCommandContext context)
     {
-        ValidateApplyOwnership(context);
-        ValidateApplyAvailability(context);
+        if (_recordedReplay is not null) _recordedReplay.Validate(context, apply: true);
+        else { ValidateApplyOwnership(context); ValidateApplyAvailability(context); }
         ApplyChildren(context);
     }
 
@@ -117,36 +129,16 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
                 else
                     cmd.Apply(context);
             }
-            catch
+            catch (Exception failure)
             {
-                // A child threw mid-apply. Roll back in two stages so the composite stays
-                // atomic (no user-unauthored partial state), then let the caller see the
-                // failure -- DocumentCommandBus.Execute never pushes an undo entry for a
-                // command whose Apply throws.
-                //
-                // Stage 1 -- the THROWING child itself. It is deliberately absent from
-                // _applied (it never returned), but an IDocumentCommand that mutates in
-                // several steps can already have changed the document before it threw:
-                // FormatParagraphRunsCommand, for instance, snapshots every run's formatting
-                // and then rewrites the runs one at a time inside a loop, so a transform that
-                // throws on run K leaves runs 0..K-1 rewritten. Its Revert() restores from
-                // the snapshot taken before that loop, so it CAN undo a partial apply -- we
-                // just have to ask it. Best-effort and wrapped in its own try/catch: a child
-                // whose Revert is unhappy about half-applied state must not mask the original
-                // exception nor abort the sibling rollback below. Mirrors FreeX's
-                // CompositeWorkbookCommand.
-                try
-                {
-                    cmd.Revert(context);
-                }
-                catch
-                {
-                    // Best-effort: nothing more can be done for this child, and the original
-                    // exception is the one the caller needs to see.
-                }
-
-                // Stage 2 -- the siblings that fully succeeded before it.
-                RevertApplied(context);
+                var failures = new List<Exception> { failure };
+                try { cmd.Revert(context); }
+                catch (Exception rollback) { failures.Add(rollback); }
+                for (var index = _applied.Count - 1; index >= 0; index--)
+                    try { _applied[index].Revert(context); }
+                    catch (Exception rollback) { failures.Add(rollback); }
+                _applied.Clear();
+                if (failures.Count > 1) throw new AggregateException("Apply and compensation failed.", failures);
                 throw;
             }
 
@@ -157,7 +149,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
     public void Revert(IDocumentCommandContext context)
     {
         ValidateRevertOwnership(context);
-        RevertApplied(context);
+        RevertChildren(context);
     }
 
     void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) =>
@@ -171,44 +163,48 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     private void ValidateApplyAvailability(IDocumentCommandContext context)
     {
+        if (_recordedReplay is not null) { _recordedReplay.Validate(context, apply: true); return; }
         foreach (var command in _commands.OfType<IDocumentCommandAvailabilityPreflight>())
             command.ValidateApplyAvailability(context);
     }
 
     private void ValidateApplyOwnership(IDocumentCommandContext context)
     {
+        if (_recordedReplay is not null) { _recordedReplay.Validate(context, apply: true); return; }
         foreach (var command in _commands.OfType<IDocumentCommandOwnershipPreflight>())
             command.ValidateApplyOwnership(context);
     }
 
     private void ValidateRevertOwnership(IDocumentCommandContext context)
     {
+        if (_recordedReplay is not null) { _recordedReplay.Validate(context, apply: false); return; }
         foreach (var command in _applied.OfType<IDocumentCommandOwnershipPreflight>())
             command.ValidateRevertOwnership(context);
     }
 
-    private void RevertApplied(IDocumentCommandContext context)
+    private void RevertChildren(IDocumentCommandContext context)
     {
+        var reverted = new List<IDocumentCommand>();
         try
         {
-            for (var i = _applied.Count - 1; i >= 0; i--)
+            for (var index = _applied.Count - 1; index >= 0; index--)
             {
-                try
-                {
-                    _applied[i].Revert(context);
-                }
-                catch
-                {
-                    // Best-effort rollback: a failing child revert must not abort the
-                    // rest of the rollback, nor leave _applied populated for a second
-                    // (double) revert pass. Mirrors FreeX's CompositeWorkbookCommand.
-                }
+                _applied[index].Revert(context);
+                reverted.Add(_applied[index]);
             }
         }
-        finally
+        catch (Exception failure)
         {
-            _applied.Clear();
+            // Normal Undo is not best-effort compensation. Restore completed siblings where
+            // possible, surface every failure, and retain this entry for the bus's stack repair.
+            var failures = new List<Exception> { failure };
+            for (var index = reverted.Count - 1; index >= 0; index--)
+                try { reverted[index].Apply(context); }
+                catch (Exception compensation) { failures.Add(compensation); }
+            if (failures.Count > 1) throw new AggregateException("Undo and compensation failed.", failures);
+            throw;
         }
+        _applied.Clear();
     }
 
     private static DocumentCommandMutationKind Classify(IReadOnlyList<IDocumentCommand> commands)
@@ -283,6 +279,8 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         if (!command.HasEffect(_context))
             return;
 
+        var replayBefore = _batch is not null || _commandScope is not null
+            ? RecordedDocumentReplayStep.Capture(command, _context) : null;
         try
         {
             command.Apply(_context);
@@ -294,6 +292,11 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
             try { command.Revert(_context); }
             catch (Exception rollbackFailure) { throw new AggregateException(exception, rollbackFailure); }
             throw;
+        }
+        if (replayBefore is not null)
+        {
+            var replayAfter = RecordedDocumentReplayStep.Capture(command, _context)!;
+            command = new RecordedDocumentReplayStep(command, _context, replayBefore, replayAfter);
         }
         RecordAppliedCommand(command);
         for (var scope = _commandScope; scope is not null; scope = scope.ParentScope)
@@ -355,7 +358,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         _batch = null;
         if (batch.Count == 0)
             return;
-        var composite = new CompositeDocumentCommand(label, batch);
+        var composite = CompositeDocumentCommand.FromApplied(label, batch);
         RecordAppliedCommand(composite);
     }
 

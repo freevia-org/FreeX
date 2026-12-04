@@ -5,7 +5,7 @@ namespace FreeW.Core.Model;
 /// before changing any sibling, including a document-wide numbering resource. Runs stay untouched.
 /// </summary>
 public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
-    IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+    IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
 {
     private readonly ParagraphFormattingTarget _target;
     private Paragraph Source => _target.Paragraph;
@@ -30,6 +30,12 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
         _target = target; _formatting = formatting; _linkedStyleId = linkedStyleId;
         if (!target.IsCurrent) throw new InvalidOperationException("The paragraph formatting target is stale.");
     }
+
+    bool IDocumentReplayRecordable.CanRecordReplay => _target.CanRecordReplay;
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
+        _target.CaptureReplayOwnership(capture);
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
+        _target.ValidateReplayStage(context.Document, view, apply);
 
     public string Label => "Paragraph Formatting";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;

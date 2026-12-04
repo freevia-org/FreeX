@@ -84,9 +84,20 @@ public sealed partial class DocumentCommandBus
 
     private sealed class BoundDocumentCommand(SharedDocumentBinding binding, IDocumentCommand child,
         IDocumentCommandContext viewContext) : IDocumentCommand,
-        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
     {
         private bool _needsRevert;
+        public bool CanRecordReplay => child is IDocumentReplayRecordable { CanRecordReplay: true };
+        public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+        {
+            capture.Context(viewContext);
+            ((IDocumentReplayRecordable)child).CaptureReplayOwnership(capture, viewContext);
+        }
+        public void ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+        {
+            binding.Validate(context);
+            ((IDocumentReplayRecordable)child).ValidateReplayStage(viewContext, view, apply);
+        }
         public string Label => child.Label;
         public int EstimatedBytes => child.EstimatedBytes;
         public DocumentCommandMutationKind MutationKind => child.MutationKind;
