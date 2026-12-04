@@ -45,8 +45,39 @@ public sealed class DirectParagraphOutlineTests
         document.Styles.Add("DefaultNamed", new DocumentStyle { Id = "DefaultNamed", Name = "Default named", IsDefault = true, OutlineLevel = 9 });
         ParagraphOutlineResolver.ResolveLevel(p, document).Should().BeNull();
         var title = new Paragraph("legacy UI title") { StyleId = "Title" };
-        ParagraphOutlineResolver.ResolveLevel(title).Should().Be(0);
+        ParagraphOutlineResolver.ResolveLevel(title).Should().BeNull("Title's legacy UI classification is not authored Word outline metadata");
         ParagraphOutlineResolver.ResolveValue(title).Should().BeNull();
+        DocumentOutline.TryGetLevel("Title", out var legacyUiLevel).Should().BeTrue();
+        legacyUiLevel.Should().Be(0, "the separate string-only compatibility helper retains its historical UI contract");
+    }
+
+    [Theory]
+    [InlineData("Title")]
+    [InlineData("Heading10")]
+    [InlineData("heading1")]
+    [InlineData("HEADING1")]
+    public void NamesAndCaseDistinctIdsNeedRealOutlineMetadataInsteadOfLegacyHeuristics(string id)
+    {
+        var d = new TextDocument();
+        var style = new DocumentStyle { Id = id, Name = "Custom display name" }; d.Styles.Add(id, style);
+        var p = new Paragraph("source") { StyleId = id }; d.Blocks.Add(p);
+        ParagraphOutlineResolver.ResolveLevel(p, d).Should().BeNull();
+        ParagraphStyleCascade.Resolve(d, p).OutlineLevel.Should().BeNull();
+        DocumentOutline.Of(d).Should().BeEmpty();
+
+        d.DefaultParagraph = ParagraphFormatting.Default with { OutlineLevel = 1 };
+        ParagraphOutlineResolver.ResolveLevel(p, d).Should().Be(2, "authored defaults, not spelling, supply the level");
+        style.Paragraph = ParagraphFormatting.Default with { OutlineLevel = 4 };
+        ParagraphOutlineResolver.ResolveLevel(p, d).Should().Be(5, "an actual style property is a valid heading source for every ID");
+        p.Formatting = ParagraphFormatting.Default with { OutlineLevel = 9 };
+        ParagraphOutlineResolver.ResolveLevel(p, d).Should().BeNull("case-distinct custom IDs do not inherit an undocumented Word exception");
+        p.Formatting.OutlineLevel.Should().Be(9);
+        p.Formatting = ParagraphFormatting.Default with { OutlineLevel = 0 };
+        ParagraphOutlineResolver.ResolveLevel(p, d).Should().Be(1);
+        p.Formatting = ParagraphFormatting.Default;
+        style.Paragraph = ParagraphFormatting.Default with { OutlineLevel = 9 };
+        ParagraphOutlineResolver.ResolveLevel(p, d).Should().BeNull();
+        p.StyleId.Should().Be(id); style.Name.Should().Be("Custom display name");
     }
 
     [Fact]
