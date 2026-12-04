@@ -9,10 +9,11 @@ public class OutlineViewModelTests
     private static Paragraph H(int level, string text) =>
         new(text) { StyleId = level == 0 ? "Title" : "Heading" + level };
 
-    // [Title, body, H1, body, H2, body, H1]
+    // [Title with authored native outline 0 (semantic level 1), body, H1, body, H2, body, H1]
     private static TextDocument Sample()
     {
         var doc = new TextDocument();
+        doc.Styles["Title"] = new DocumentStyle { Id = "Title", Name = "Title", OutlineLevel = 0 };
         doc.Blocks.Add(H(0, "My Title"));
         doc.Blocks.Add(new Paragraph("intro body"));
         doc.Blocks.Add(H(1, "Chapter One"));
@@ -35,8 +36,8 @@ public class OutlineViewModelTests
         var rows = OutlineViewModel.Build(Sample());
 
         rows.Should().Equal(
-            new OutlineRow(0, 0, "My Title", true),
-            new OutlineRow(1, 0, "intro body", false),    // body before/under the title sits at level 0
+            new OutlineRow(0, 1, "My Title", true),
+            new OutlineRow(1, 1, "intro body", false),    // body under the authored Title heading sits at level 1
             new OutlineRow(2, 1, "Chapter One", true),
             new OutlineRow(3, 1, "one body", false),      // body under Heading 1 is indented to level 1
             new OutlineRow(4, 2, "Section A", true),
@@ -93,9 +94,10 @@ public class OutlineViewModelTests
     }
 
     [Fact]
-    public void Build_OverDeepHeading_UsesWordOutlineDepthCap()
+    public void Build_CustomStyleWithAuthoredDeepestOutline_UsesLevelNine()
     {
         var doc = new TextDocument();
+        doc.Styles["Heading10"] = new DocumentStyle { Id = "Heading10", Name = "Deep custom heading", OutlineLevel = 8 };
         doc.Blocks.Add(new Paragraph("Deep custom heading") { StyleId = "Heading10" });
         doc.Blocks.Add(new Paragraph("body under deep heading"));
 

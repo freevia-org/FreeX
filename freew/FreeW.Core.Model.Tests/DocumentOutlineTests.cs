@@ -22,9 +22,10 @@ public class DocumentOutlineTests
     }
 
     [Fact]
-    public void Of_TitleAndHeadings_YieldsEntriesInOrderWithLevelsAndText()
+    public void Of_AuthoredTitleOutlineAndHeadings_YieldsEntriesInOrderWithLevelsAndText()
     {
         var doc = new TextDocument();
+        doc.Styles["Title"] = new DocumentStyle { Id = "Title", Name = "Title", OutlineLevel = 0 };
         doc.Blocks.Add(new Paragraph("My Title") { StyleId = "Title" });
         doc.Blocks.Add(new Paragraph("Intro body")); // excluded: no style
         doc.Blocks.Add(new Paragraph("Chapter One") { StyleId = "Heading1" });
@@ -36,7 +37,7 @@ public class DocumentOutlineTests
         var outline = DocumentOutline.Of(doc);
 
         outline.Should().Equal(
-            new OutlineEntry(0, 0, "My Title", "Title"),
+            new OutlineEntry(0, 1, "My Title", "Title"),
             new OutlineEntry(2, 1, "Chapter One", "Heading1"),
             new OutlineEntry(3, 2, "Section A", "Heading2"),
             new OutlineEntry(4, 3, "Detail", "Heading3"),
@@ -71,9 +72,10 @@ public class DocumentOutlineTests
     }
 
     [Fact]
-    public void Of_OverDeepHeadingNumber_ClampsToWordOutlineDepth()
+    public void Of_CustomStyleWithAuthoredDeepestOutline_YieldsItsLevel()
     {
         var doc = new TextDocument();
+        doc.Styles["Heading10"] = new DocumentStyle { Id = "Heading10", Name = "Deep custom heading", OutlineLevel = 8 };
         doc.Blocks.Add(new Paragraph("Too deep") { StyleId = "Heading10" });
 
         var outline = DocumentOutline.Of(doc);
