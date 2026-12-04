@@ -27491,7 +27491,7 @@ public sealed partial class DocumentView : Control
                 return new DocPosition(block, offset);
             }
             _caret = ClampDisplayEndpoint(_caret);
-            _selectionAnchor = anchor is { } position ? ClampDisplayEndpoint(position) : null;
+            _selectionAnchor = anchor is { } anchorPosition ? ClampDisplayEndpoint(anchorPosition) : null;
         }
         else
         {
