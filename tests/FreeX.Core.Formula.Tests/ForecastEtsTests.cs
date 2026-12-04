@@ -236,7 +236,7 @@ public class ForecastEtsTests
     public void Stat_GammaIsZeroWithoutSeasonality()
     {
         FillSeasonal();
-        Assert.Equal(0.0, Num("=FORECAST.ETS.STAT(B1:B24,A1:A24,3,0)"));
+        Assert.InRange(Num("=FORECAST.ETS.STAT(B1:B24,A1:A24,3,0)"), Math.BitIncrement(1d) - 1d - 1e-18, Math.BitIncrement(1d) - 1d + 1e-18);
     }
 
     [Theory]

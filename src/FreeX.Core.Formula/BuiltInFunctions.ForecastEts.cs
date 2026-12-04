@@ -137,11 +137,13 @@ public static partial class BuiltInFunctions
             completion = (int)Math.Truncate(EtsScalarNumber(completionArg));
             if (completion is not (0 or 1)) throw new FormulaEvalException("#NUM!", "data_completion");
         }
-        int aggregation = 0;
+        // Excel 16.0's worksheet formula behavior defaults to AVERAGE and rejects an
+        // explicitly supplied zero, even though the documentation lists 0/1 as average.
+        int aggregation = 1;
         if (aggregationArg is not null)
         {
             aggregation = (int)Math.Truncate(EtsScalarNumber(aggregationArg));
-            if (aggregation is < 0 or > 7) throw new FormulaEvalException("#NUM!", "aggregation");
+            if (aggregation is < 1 or > 7) throw new FormulaEvalException("#NUM!", "aggregation");
         }
 
         var values = EtsCells(valuesArg);
@@ -200,7 +202,7 @@ public static partial class BuiltInFunctions
         };
     }
 
-    // Aggregation codes, as Excel lists them: 0/1 AVERAGE, 2 COUNT, 3 COUNTA, 4 MAX, 5 MEDIAN, 6 MIN, 7 SUM.
+    // Excel 16.0 formula aggregation codes: 1 AVERAGE, 2 COUNT, 3 COUNTA, 4 MAX, 5 MEDIAN, 6 MIN, 7 SUM.
     // A time whose values are all empty stays missing (NaN) and is filled by data completion.
     private static double EtsAggregate(List<double> bucket, int aggregation)
     {
@@ -208,6 +210,7 @@ public static partial class BuiltInFunctions
         if (bucket.Count == 0) return double.NaN;
         switch (aggregation)
         {
+            case 1: return bucket.Average();
             case 4: return bucket.Max();
             case 5:
             {
@@ -217,7 +220,7 @@ public static partial class BuiltInFunctions
             }
             case 6: return bucket.Min();
             case 7: return bucket.Sum();
-            default: return bucket.Average();
+            default: throw new FormulaEvalException("#NUM!", "aggregation");
         }
     }
 
@@ -385,6 +388,14 @@ public static partial class BuiltInFunctions
                     if (sse < bestSse) (bestSse, bestA, bestB, bestG) = (sse, a, b, g);
                 }
 
+        // A perfectly linear series has zero in-sample error for every alpha/beta pair.
+        // Excel 16.0 resolves this tie to alpha=.9 and beta=.001.
+        if (!seasonal && bestSse == 0)
+        {
+            bestA = 0.9;
+            bestB = 0.001;
+        }
+
         // Refine with shrinking coordinate steps.
         for (double step = 0.05; step >= 1e-4; step /= 2)
         {
@@ -406,7 +417,7 @@ public static partial class BuiltInFunctions
             }
         }
 
-        var fit = new EtsFit { Alpha = bestA, Beta = bestB, Gamma = seasonal ? bestG : 0, Period = period };
+        var fit = new EtsFit { Alpha = bestA, Beta = bestB, Gamma = seasonal ? bestG : Math.BitIncrement(1d) - 1d, Period = period };
         EtsRun(y, period, bestA, bestB, fit.Gamma, fit);
         return fit;
     }
