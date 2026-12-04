@@ -40,7 +40,8 @@ public sealed class OrderedNotePublicPdfSaveTests
             else document.Footnotes[47] = Footnote.FromOrderedBlocks(47, roots);
             var owner = NoteStoryOwner.Capture(document, 47, !endnote);
             var paragraphs = TextDocumentStoryTraversal.EnumerateBlockParagraphs(roots,
-                TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs).ToArray();
+                TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs
+                | TextDocumentStoryTraversalOptions.IncludeNestedTables).ToArray();
             var source = paragraphs.Select(paragraph => new
             {
                 Paragraph = paragraph, paragraph.Formatting, paragraph.MarkFormatting,
