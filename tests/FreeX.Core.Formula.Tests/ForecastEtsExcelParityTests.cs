@@ -11,6 +11,16 @@ public sealed class ForecastEtsExcelParityTests
 
     private double Num(string formula) => Assert.IsType<NumberValue>(_eval.Evaluate(formula, _sheet)).Value;
 
+    private void FillPeriod12Sine(int cycles)
+    {
+        int count = 12 * cycles;
+        for (int t = 0; t < count; t++)
+        {
+            _sheet.SetCell(new CellAddress(_sheet.Id, (uint)(t + 1), 1), new NumberValue(t + 1));
+            _sheet.SetCell(new CellAddress(_sheet.Id, (uint)(t + 1), 2), new NumberValue(Math.Sin(2 * Math.PI * t / 12)));
+        }
+    }
+
     [Fact]
     public void TimelineStartingAtZeroMatchesMicrosoftExcel()
     {
@@ -20,6 +30,16 @@ public sealed class ForecastEtsExcelParityTests
         Assert.Equal(0.9, Num("=FORECAST.ETS.STAT({10,20,30},{0,1,2},1)"), 8);
         Assert.Equal(0.001, Num("=FORECAST.ETS.STAT({10,20,30},{0,1,2},2)"), 8);
         Assert.InRange(Num("=FORECAST.ETS.STAT({10,20,30},{0,1,2},3)"), Math.BitIncrement(1d) - 1d - 1e-18, Math.BitIncrement(1d) - 1d + 1e-18);
+    }
+
+    [Fact]
+    public void AutomaticSeasonalityNeedsThreeCompletePeriod12CyclesLikeExcel()
+    {
+        FillPeriod12Sine(2);
+        Assert.Equal(0, Num("=FORECAST.ETS.SEASONALITY(B1:B24,A1:A24)"));
+
+        FillPeriod12Sine(3);
+        Assert.Equal(12, Num("=FORECAST.ETS.SEASONALITY(B1:B36,A1:A36)"));
     }
 
     [Fact]

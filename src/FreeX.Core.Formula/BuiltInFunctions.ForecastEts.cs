@@ -353,7 +353,8 @@ public static partial class BuiltInFunctions
     }
 
     // Season length from the autocorrelation of the linearly detrended series: the shortest lag whose
-    // autocorrelation peak is (nearly) the strongest one and clearly significant. 1 means no seasonality.
+    // autocorrelation peak is (nearly) the strongest one and clearly significant, with at least three
+    // complete cycles. 1 means no seasonality.
     private static int EtsDetectPeriod(double[] values)
     {
         int n = values.Length;
@@ -372,7 +373,7 @@ public static partial class BuiltInFunctions
         double variance = residuals.Sum(r => r * r);
         if (variance <= 1e-12 * Math.Max(1, values.Sum(v => v * v))) return 1;
 
-        int maxLag = Math.Min(n / 2, EtsMaxSeasonality);
+        int maxLag = Math.Min(n / 3, EtsMaxSeasonality);
         var acf = new double[maxLag + 2];
         for (int lag = 1; lag <= Math.Min(maxLag + 1, n - 1); lag++)
         {
