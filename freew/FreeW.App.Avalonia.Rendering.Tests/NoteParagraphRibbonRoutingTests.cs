@@ -80,14 +80,13 @@ public sealed class NoteParagraphRibbonRoutingTests
         var unrelatedAndRaw = Snapshot(fixture.Document, omitFormattingFor: CurrentTarget());
         var typedText = CurrentTarget().PlainText;
         SelectTab(window, "home");
-        var button = window.GetVisualDescendants().OfType<Button>()
-            .Single(control => Equals(control.Tag, commandId) && control.IsVisible);
+        var (button, activate) = ParagraphCommand(window, commandId);
         Observe(surface, commandId, "before-activation", window, editor, CurrentTarget(), button);
         button.IsEnabled.Should().BeTrue("the selected ordinary paragraph supports this operation");
         button.Focus().Should().BeTrue();
         window.FocusManager!.GetFocusedElement().Should().BeSameAs(button);
-        // Actual visible ribbon button dispatch in the normal headless app; no registry/test hook.
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        // Actual visible ribbon control dispatch, including its adaptive overflow menu.
+        activate(); Pump();
         Observe(surface, commandId, "after-activation-before-target-assertions", window, editor, CurrentTarget(), button);
 
         CurrentTarget().Formatting.Should().Be(expected, "the visible command must address the selected text story");
@@ -237,9 +236,31 @@ public sealed class NoteParagraphRibbonRoutingTests
         editor.IsVisible.Should().BeTrue(); editor.IsEnabled.Should().BeTrue(); TopLevel.GetTopLevel(editor).Should().BeSameAs(window);
         editor.Focus().Should().BeTrue(); Pump(); window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
     }
+
+    private static (Control Control, Action Activate) ParagraphCommand(MainWindow window, string commandId)
+    {
+        if (window.GetVisualDescendants().OfType<Button>()
+            .SingleOrDefault(control => Equals(control.Tag, commandId) && control.IsVisible) is { } button)
+            return (button, () => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+
+        var anchor = window.GetVisualDescendants().OfType<Button>()
+            .Single(control => Equals(control.Tag, "collapsed:paragraph") && control.IsVisible);
+        anchor.IsEnabled.Should().BeTrue(); anchor.Focus().Should().BeTrue();
+        var flyout = anchor.Flyout.Should().BeOfType<MenuFlyout>().Which;
+        flyout.ShowAt(anchor); Pump(); window.UpdateLayout(); Pump();
+        flyout.IsOpen.Should().BeTrue();
+        var item = flyout.Items.OfType<MenuItem>().Single(control => Equals(control.Tag, commandId));
+        item.IsVisible.Should().BeTrue(); TopLevel.GetTopLevel(item).Should().NotBeNull();
+        return (item, () =>
+        {
+            try { item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); }
+            finally { flyout.Hide(); }
+        });
+    }
+
     private static void Pump() => Dispatcher.UIThread.RunJobs();
     private static void Observe(string surface, string commandId, string stage, MainWindow window,
-        DocumentView editor, Paragraph target, Button button)
+        DocumentView editor, Paragraph target, Control button)
     {
         if (Environment.GetEnvironmentVariable("FREEX_NOTE_MARKER_EVIDENCE") is not { Length: > 0 } directory) return;
         Directory.CreateDirectory(directory);
