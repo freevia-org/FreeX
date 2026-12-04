@@ -363,6 +363,72 @@ public sealed class NoteDraftClipboardRoutingTests
         style.Run.Should().BeSameAs(styleFormat);
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task NoteRichPastePreservesMultipleDistinctRunsAndTheirOrder(bool endnote, bool markerOnly) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47);
+        if (!markerOnly)
+        {
+            draft.InsertText("NOTE_TOKEN tail"); draft.FindNext("NOTE_TOKEN").Should().BeTrue();
+        }
+        Focus(window, draft);
+        var source = DocumentEmbeddedFontTests.Document(); source.Blocks.Clear();
+        var sourceParagraph = new Paragraph();
+        sourceParagraph.Runs.Add(new Run("FIRST", DocumentEmbeddedFontTests.Formatting(true) with
+        { FontSizePt = 24, ColorHex = "#C05020", CharacterSpacingPt = 1.5 }));
+        sourceParagraph.Runs.Add(new Run("second", DocumentEmbeddedFontTests.Formatting() with
+        { FontSizePt = 13, ColorHex = "#207040", CharacterSpacingPt = 0 }));
+        source.Blocks.Add(sourceParagraph);
+        var sourceBefore = Snapshot(source);
+        clipboard.Content = FreeWClipboardApplicationWorkflow.CreateWriteContent("FIRSTsecond", source, source)!;
+        clipboard.Content.Should().NotBeNull();
+        var decoding = FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(clipboard);
+        decoding.IsCompletedSuccessfully.Should().BeTrue();
+        decoding.Result.Payload.Should().NotBeNull(); decoding.Result.Payload!.RichDocument.Should().NotBeNull();
+        var decoded = decoding.Result.Payload.RichDocument!;
+        var payload = decoded.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>().Which.Runs.ToArray();
+        payload.Should().HaveCount(2); payload.Select(run => run.Text).Should().Equal("FIRST", "second");
+        payload[0].Formatting.FontSizePt.Should().Be(24); payload[0].Formatting.Bold.Should().BeTrue();
+        payload[1].Formatting.FontSizePt.Should().Be(13); payload[1].Formatting.Bold.Should().BeFalse();
+        payload[0].Formatting.ColorHex.Should().Be("#C05020"); payload[0].Formatting.CharacterSpacingPt.Should().Be(1.5);
+        payload[1].Formatting.ColorHex.Should().Be("#207040"); payload[1].Formatting.CharacterSpacingPt.Should().Be(0);
+        var wrapper = draft.Document; var ownerBefore = Snapshot(fixture.Document);
+        var caseName = Name(endnote, markerOnly ? "rich-multiple-marker-only" : "rich-multiple-replacement");
+        ObserveRichPayload(caseName, source, decoded, clipboard);
+        Press(window, Key.V); Pump(); Observe(caseName, "after", window, draft, wrapper, clipboard);
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        AssertRich(Paragraph(draft));
+        draft.Undo(); AssertDraft(draft, fixture, markerOnly ? string.Empty : "NOTE_TOKEN tail");
+        draft.Redo(); AssertRich(Paragraph(draft));
+        Apply(pane); AssertRich(Content(fixture.Document, endnote, 47));
+        window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.Redo(); AssertRich(Content(fixture.Document, endnote, 47));
+        var exportedRun = Content(fixture.Document, endnote, 47).Runs.Single(run => run.Text == "FIRST");
+        exportedRun.Text = "OUTPUT_EDIT";
+        Snapshot(source).Should().Be(sourceBefore, "the accepted output must not alias the clipboard source runs");
+
+        void AssertRich(Paragraph paragraph)
+        {
+            paragraph.PlainText.Should().Be(markerOnly ? "FIRSTsecond" : "FIRSTsecond tail");
+            AssertMarker(paragraph, fixture);
+            var inserted = paragraph.Runs.Where(run => run.NoteReferenceMark is null && run.Text != " tail").ToArray();
+            inserted.Should().HaveCount(2);
+            for (var index = 0; index < inserted.Length; index++)
+            {
+                inserted[index].Text.Should().Be(payload[index].Text);
+                inserted[index].Formatting.Should().Be(payload[index].Formatting);
+                inserted[index].StyleId.Should().BeNull();
+            }
+            Snapshot(source).Should().Be(sourceBefore);
+        }
+    });
+
     private static void PressTextOnly(Window window)
     {
         var primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
