@@ -266,13 +266,23 @@ public sealed class ParagraphDialog : FreeWDialogWindow
             result.SuppressLineNumbers,
             result.ContextualSpacing);
 
-    public static async Task ShowAndApplyAsync(Window owner, DocumentView editor)
+    public static async Task ShowAndApplyAsync(Window owner, DocumentView editor, Func<bool>? stillCurrent = null)
     {
+        var document = editor.Document;
+        var selection = editor.CaptureClipboardSelectionStamp();
+        bool IsCurrentOwner() => ReferenceEquals(document, editor.Document)
+            && (stillCurrent?.Invoke() ?? true);
+        bool CanApply() => IsCurrentOwner() && editor.CanFormatParagraphSelection
+            && editor.MatchesClipboardSelectionStamp(selection);
+        if (!CanApply()) return;
         var (_, current) = editor.GetCaretFormatting();
         var result = await new ParagraphDialog(current).ShowDialog<ParagraphBreaksDialogResult?>(owner);
-        if (result is not null)
+        if (result is not null && CanApply())
             ApplyResult(editor, result);
-        editor.Focus();
+        // Applying an accepted edit advances the captured generation. Recheck its owner rather
+        // than the pre-edit stamp when returning focus after OK or Cancel.
+        if (IsCurrentOwner())
+            editor.Focus();
     }
 
     private void ApplyParagraphChrome()

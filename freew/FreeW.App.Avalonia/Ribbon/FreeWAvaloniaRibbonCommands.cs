@@ -564,7 +564,8 @@ internal static class FreeWAvaloniaRibbonCommands
         var actions = ParagraphEditingRibbonWorkflow.Actions.Where(action => action != FreeWRibbonCommandAction.Sort)
             .Concat(new[] { FreeWRibbonCommandAction.IndentLeft, FreeWRibbonCommandAction.IndentRight,
                 FreeWRibbonCommandAction.SpaceBefore, FreeWRibbonCommandAction.SpaceAfter,
-                FreeWRibbonCommandAction.LineSpacing, FreeWRibbonCommandAction.ParaShading }).ToHashSet();
+                FreeWRibbonCommandAction.LineSpacing, FreeWRibbonCommandAction.ParaShading,
+                FreeWRibbonCommandAction.ParagraphDialog }).ToHashSet();
         var ids = FreeWRibbonCommandWorkflow.Routes.Where(route => actions.Contains(route.Action))
             .Select(route => route.CommandId).Concat(new[] { "freew.increase-indent", "freew.decrease-indent",
                 "freew.line-spacing-1", "freew.line-spacing-115", "freew.line-spacing-15", "freew.line-spacing-2" })

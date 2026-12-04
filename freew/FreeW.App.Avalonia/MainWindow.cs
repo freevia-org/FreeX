@@ -850,8 +850,17 @@ public sealed partial class MainWindow : Window
     /// on OK applies the changes via <see cref="DocumentView"/> paragraph methods.
     /// Wired to <c>freew.paragraph-dialog</c> ribbon command (Home → Paragraph group).
     /// </summary>
-    private Task OpenParagraphDialogAsync() =>
-        ParagraphDialog.ShowAndApplyAsync(this, _editor);
+    private Task OpenParagraphDialogAsync()
+    {
+        var editor = ResolveRibbonParagraphEditor();
+        RecordParagraphRibbonExecution(editor);
+        if (editor is null) return Task.CompletedTask;
+        var document = editor.Document;
+        var ownerDocument = _editor.Document;
+        return ParagraphDialog.ShowAndApplyAsync(this, editor,
+            () => ReferenceEquals(ownerDocument, _editor.Document)
+                && ReferenceEquals(document, editor.Document) && IsLiveFindEditor(editor));
+    }
 
     private Task OpenTabsDialogAsync() =>
         TabsDialog.ShowAndApplyAsync(this, _editor);
