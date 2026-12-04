@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -12,6 +13,7 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
+using Free.Shared.Ribbon.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation;
 using FreeW.App.Presentation.ContextMenus;
@@ -52,6 +54,81 @@ public sealed class NoteDraftContextMenuRoutingTests
         Paragraph(editor).PlainText.Should().Be(" tail");
         Click(OpenMenu(window, editor), FreeWContextMenuPlanner.EditorSelectAll);
         editor.SelectedText.Should().Be(" tail");
+    });
+
+    [Fact]
+    public Task SplitMenuUsesItsOwnSelectionAndTheSharedDocumentsLastEditingHistory() => InWindow((window, clipboard) =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("BODY_TOKEN SPLIT_TOKEN tail")); Load(window, document);
+        window.Editor.FindNext("BODY_TOKEN").Should().BeTrue();
+        var editor = OpenSplit(window); editor.FindNext("SPLIT_TOKEN").Should().BeTrue(); Focus(window, editor);
+        var original = Snapshot(document);
+        Click(OpenMenu(window, editor), FreeWContextMenuPlanner.EditorCopy);
+        clipboard.WriteCalls.Should().Be(1); clipboard.Written!.Text.Should().Be("SPLIT_TOKEN");
+        Snapshot(document).Should().Be(original);
+        clipboard.HoldWrite(); Click(OpenMenu(window, editor), FreeWContextMenuPlanner.EditorCut);
+        clipboard.WriteCalls.Should().Be(2); Snapshot(document).Should().Be(original);
+        clipboard.CompleteWrite(); Pump(); Paragraph(editor).PlainText.Should().Be("BODY_TOKEN  tail");
+        // The latest command belongs to the split bus, even when Undo is requested from the body menu.
+        Click(OpenMenu(window, window.Editor), FreeWContextMenuPlanner.EditorUndo);
+        Paragraph(editor).PlainText.Should().Be("BODY_TOKEN SPLIT_TOKEN tail");
+        Click(OpenMenu(window, window.Editor), FreeWContextMenuPlanner.EditorRedo);
+        Paragraph(editor).PlainText.Should().Be("BODY_TOKEN  tail");
+        Click(OpenMenu(window, editor), FreeWContextMenuPlanner.EditorUndo);
+        editor.FindNext("SPLIT_TOKEN").Should().BeTrue(); Focus(window, editor);
+        clipboard.Content = new PlatformClipboardContent(Text: "PASTED"); clipboard.HoldRead();
+        Click(OpenMenu(window, editor), FreeWContextMenuPlanner.EditorPaste);
+        clipboard.ReadCalls.Should().Be(1); Paragraph(editor).PlainText.Should().Be("BODY_TOKEN SPLIT_TOKEN tail");
+        clipboard.CompleteRead(); Pump(); Paragraph(editor).PlainText.Should().Be("BODY_TOKEN PASTED tail");
+        editor.FindNext("PASTED").Should().BeTrue(); Focus(window, editor);
+        Click(OpenMenu(window, editor), FreeWContextMenuPlanner.EditorDelete);
+        Paragraph(editor).PlainText.Should().Be("BODY_TOKEN  tail");
+        Click(OpenMenu(window, editor), FreeWContextMenuPlanner.EditorSelectAll);
+        editor.SelectedText.Should().Be("BODY_TOKEN  tail");
+    });
+
+    [Theory]
+    [InlineData(false, "cut")]
+    [InlineData(true, "cut")]
+    [InlineData(false, "paste")]
+    [InlineData(true, "paste")]
+    public Task PendingMenuClipboardCommandCannotFollowTheReusedEditorIntoAnotherNote(bool endnote, string operation) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); draft.InsertText("NOTE_TOKEN tail");
+        draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
+        var oldWrapper = draft.Document;
+        clipboard.Content = new PlatformClipboardContent(Text: "LATE_TEXT");
+        if (operation == "cut") clipboard.HoldWrite(); else clipboard.HoldRead();
+        var menu = OpenMenu(window, draft); var availability = Availability(menu);
+        Click(menu, "freew.context.editor." + operation);
+        if (operation == "cut")
+        {
+            clipboard.WriteCalls.Should().Be(1); clipboard.Written!.Text.Should().Be("NOTE_TOKEN");
+        }
+        else clipboard.ReadCalls.Should().Be(1);
+        AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+        OpenNote(window, pane, endnote, 48).Should().BeSameAs(draft);
+        draft.Document.Should().NotBeSameAs(oldWrapper); draft.InsertText("CURRENT_DIRTY tail");
+        draft.FindNext("CURRENT_DIRTY").Should().BeTrue(); Focus(window, draft);
+        var current = draft.Document; var currentBefore = Snapshot(current); var oldBefore = Snapshot(oldWrapper);
+        var ownerBefore = Snapshot(fixture.Document); var selected = draft.SelectedText;
+        var undo = draft.CanUndo; var redo = draft.CanRedo; var ownerSelected = window.Editor.SelectedText;
+        var ownerUndo = window.Editor.CanUndo; var ownerRedo = window.Editor.CanRedo;
+        var caseName = Name(endnote, "pending-menu-" + operation);
+        Observe(caseName, "before-release", window, draft, oldWrapper, clipboard, menu, availability);
+        if (operation == "cut") clipboard.CompleteWrite(); else clipboard.CompleteRead();
+        Pump(); Observe(caseName, "after-release", window, draft, oldWrapper, clipboard, menu, availability);
+        draft.Document.Should().BeSameAs(current); Snapshot(current).Should().Be(currentBefore);
+        Snapshot(oldWrapper).Should().Be(oldBefore); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        draft.SelectedText.Should().Be(selected); draft.CanUndo.Should().Be(undo); draft.CanRedo.Should().Be(redo);
+        window.Editor.SelectedText.Should().Be(ownerSelected); window.Editor.CanUndo.Should().Be(ownerUndo); window.Editor.CanRedo.Should().Be(ownerRedo);
+        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); Apply(pane);
+        Content(fixture.Document, endnote, 48).PlainText.Should().Be("CURRENT_DIRTY tail");
+        AssertMarker(Content(fixture.Document, endnote, 48), fixture);
+        Content(fixture.Document, endnote, 47).PlainText.Should().BeEmpty();
     });
 
     [Theory]
@@ -273,6 +350,26 @@ public sealed class NoteDraftContextMenuRoutingTests
     {
         editor.IsVisible.Should().BeTrue(); editor.IsEnabled.Should().BeTrue(); TopLevel.GetTopLevel(editor).Should().BeSameAs(window);
         editor.Focus().Should().BeTrue(); Pump(); window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+    }
+    private static DocumentView OpenSplit(MainWindow window)
+    {
+        var tabs = window.GetVisualDescendants().OfType<TabControl>()
+            .Single(control => control.Items.OfType<TabItem>().Any(item => Equals(item.Tag, "view")));
+        tabs.Template.Should().NotBeNull(); tabs.ApplyTemplate();
+        var presenter = tabs.GetVisualDescendants().OfType<ItemsPresenter>().Single(item => item.Name == "PART_ItemsPresenter");
+        presenter.ApplyTemplate(); Pump(); window.UpdateLayout(); Pump();
+        var tab = tabs.Items.OfType<TabItem>().Single(item => Equals(item.Tag, "view"));
+        tabs.ContainerFromIndex(tabs.Items.IndexOf(tab)).Should().BeSameAs(tab);
+        AvaloniaRibbonRenderer.TryActivateTopLevelKeyTip(tabs, "W").Should().BeTrue(); Pump(); window.UpdateLayout(); Pump();
+        tabs.SelectedItem.Should().BeSameAs(tab); tab.IsSelected.Should().BeTrue();
+        var content = tab.Content.Should().BeAssignableTo<Control>().Which;
+        tabs.SelectedContent.Should().BeSameAs(content); content.IsVisible.Should().BeTrue();
+        var host = tabs.GetVisualDescendants().OfType<ContentPresenter>().Single(item => item.Name == "PART_SelectedContentHost");
+        host.Content.Should().BeSameAs(content); host.Child.Should().BeSameAs(content); host.IsVisible.Should().BeTrue();
+        var button = window.GetVisualDescendants().OfType<ToggleButton>().Single(item => Equals(item.Tag, "freew.split-window") && item.IsVisible);
+        button.IsEnabled.Should().BeTrue(); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); window.UpdateLayout(); Pump();
+        var split = window.GetVisualDescendants().OfType<DocumentView>().Single(editor => !ReferenceEquals(editor, window.Editor) && editor.IsVisible);
+        split.Document.Should().BeSameAs(window.Editor.Document); return split;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
     private static string Name(bool endnote, string operation) => (endnote ? "endnote-" : "footnote-") + operation;
