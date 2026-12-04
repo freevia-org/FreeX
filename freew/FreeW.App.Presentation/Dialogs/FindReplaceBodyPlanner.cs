@@ -1409,6 +1409,15 @@ public sealed class FindReplaceBodyReplaceAllCommand(
     /// <summary>How many body matches the command replaces.</summary>
     public int ReplacedCount => replacedCount;
 
+    /// <summary>Returns detached canonical clones for host preflight, without exposing command-owned blocks.</summary>
+    public IReadOnlyList<Block> SnapshotPlannedBlocks()
+    {
+        var planned = TextDocument.CreateEmpty();
+        planned.Blocks.Clear();
+        planned.Blocks.AddRange(after);
+        return Array.AsReadOnly(DocumentModelCloner.CloneBlocks(planned, RevisionClonePolicy.Preserve).ToArray());
+    }
+
     public bool HasEffect(IDocumentCommandContext context) => replacedCount > 0;
 
     public void Apply(IDocumentCommandContext context)
