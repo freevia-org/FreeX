@@ -38,6 +38,8 @@ public static class ChartTypeSupport
             or ChartType.Pie
             or ChartType.ThreeDPie
             or ChartType.Doughnut
+            or ChartType.PieOfPie
+            or ChartType.BarOfPie
             or ChartType.Bar
             or ChartType.StackedBar
             or ChartType.PercentStackedBar
@@ -71,8 +73,15 @@ public static class ChartTypeSupport
             or ChartType.Scatter
             or ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar;
 
-    public static bool SupportsAxes(ChartType type) =>
-        type is not ChartType.Pie and not ChartType.ThreeDPie and not ChartType.Doughnut;
+    public static bool SupportsAxes(ChartType type) => !IsPieFamily(type);
+
+    /// <summary>Pie of Pie and Bar of Pie: one <c>&lt;c:ofPieChart&gt;</c> with a secondary plot.</summary>
+    public static bool IsOfPie(ChartType type) =>
+        type is ChartType.PieOfPie or ChartType.BarOfPie;
+
+    /// <summary>Every axis-less, slice-based type: Pie, 3-D Pie, Doughnut, Pie of Pie and Bar of Pie.</summary>
+    public static bool IsPieFamily(ChartType type) =>
+        type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut || IsOfPie(type);
 
     public static bool SupportsComboLineOverlay(ChartType type) =>
         type is ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn
@@ -98,7 +107,9 @@ public static class ChartTypeSupport
         type is ChartType.StackedColumn
             or ChartType.PercentStackedColumn
             or ChartType.StackedBar
-            or ChartType.PercentStackedBar;
+            or ChartType.PercentStackedBar
+            or ChartType.PieOfPie
+            or ChartType.BarOfPie;
 
     public static bool SupportsInvertIfNegative(ChartType type) =>
         type is ChartType.Column
@@ -111,13 +122,12 @@ public static class ChartTypeSupport
             or ChartType.ThreeDBar;
 
     public static bool SupportsPercentageDataLabels(ChartType type) =>
-        type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut or ChartType.PercentStackedColumn or ChartType.PercentStackedBar or ChartType.PercentStackedArea;
+        IsPieFamily(type) || type is ChartType.PercentStackedColumn or ChartType.PercentStackedBar or ChartType.PercentStackedArea;
 
     public static bool SupportsFirstSliceAngle(ChartType type) =>
         type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut;
 
-    public static bool SupportsExplodedSlices(ChartType type) =>
-        type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut;
+    public static bool SupportsExplodedSlices(ChartType type) => IsPieFamily(type);
 
     public static bool SupportsDoughnutHoleSize(ChartType type) =>
         type is ChartType.Doughnut;

@@ -28,6 +28,12 @@ public sealed partial class NativeJsonAdapter
         chart.ExplodedSliceDistance = Math.Clamp(chart.ExplodedSliceDistance, 0, 0.5);
         if (!ChartTypeSupport.SupportsDoughnutHoleSize(chart.Type))
             chart.DoughnutHoleSize = 0.55;
+        chart.OfPieSplitType = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.OfPieSplitType, ChartOfPieSplitType.Auto);
+        if (chart.OfPieSplitPosition is { } splitPosition && !double.IsFinite(splitPosition))
+            chart.OfPieSplitPosition = null;
+        chart.OfPieCustomSplitPoints = chart.OfPieCustomSplitPoints.Where(index => index >= 0).Distinct().Order().ToList();
+        chart.OfPieSecondPlotSize = Math.Clamp(chart.OfPieSecondPlotSize, 5, 200);
+        chart.OfPieGapWidth = Math.Clamp(chart.OfPieGapWidth, 0, 500);
         if (!ChartTypeSupport.SupportsFirstSliceAngle(chart.Type))
             chart.FirstSliceAngle = 0;
         if (!ChartTypeSupport.SupportsExplodedSlices(chart.Type))

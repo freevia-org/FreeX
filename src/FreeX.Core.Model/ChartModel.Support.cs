@@ -32,8 +32,13 @@ public enum ChartType
     ThreeDBar,
     ThreeDArea,
     ThreeDLine,
-    ThreeDSurface
+    ThreeDSurface,
+    PieOfPie,
+    BarOfPie
 }
+
+/// <summary>How a Pie of Pie / Bar of Pie chart splits its points (OOXML ST_SplitType).</summary>
+public enum ChartOfPieSplitType { Auto, Position, Value, Percent, Custom }
 
 /// <summary>
 /// How the series of a line group are combined, mirroring OOXML <c>&lt;c:grouping&gt;</c> on

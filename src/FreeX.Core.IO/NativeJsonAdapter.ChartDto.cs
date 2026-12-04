@@ -116,6 +116,11 @@ public sealed partial class NativeJsonAdapter
         public bool? LegendPositionExplicit { get; set; }
         public List<ChartLegendEntryModel>? LegendEntries { get; set; }
         public double DoughnutHoleSize { get; set; } = 0.55;
+        public ChartOfPieSplitType OfPieSplitType { get; set; }
+        public double? OfPieSplitPosition { get; set; }
+        public List<int>? OfPieCustomSplitPoints { get; set; }
+        public int OfPieSecondPlotSize { get; set; } = 75;
+        public int OfPieGapWidth { get; set; } = 100;
         public double FirstSliceAngle { get; set; }
         public int ExplodedSliceIndex { get; set; } = -1;
         public double ExplodedSliceDistance { get; set; } = 0.1;

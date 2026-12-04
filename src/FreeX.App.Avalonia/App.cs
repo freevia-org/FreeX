@@ -35,6 +35,12 @@ public sealed class App : Application
 
     internal static Func<AppOptions>? ExternalOptionsFixtureFactory { get; set; }
 
+    /// <summary>
+    /// Capture/validation-only replacement for the product identity, so a harness run keeps its
+    /// recovery snapshots, recent files and options out of the user's real FreeX folder.
+    /// </summary>
+    internal static AppProductIdentity? ExternalProductIdentity { get; set; }
+
     internal static LocalAppDiagnostics? Diagnostics { get; set; }
 
     /// <summary>
@@ -52,7 +58,7 @@ public sealed class App : Application
         // wrong app-data folder. This must run before `new MainWindow(...)` below, since
         // MainWindow's field initializers (e.g. RecentFilesStore.Load()) already read storage
         // paths derived from AppProduct.Current.
-        AppProduct.Current = FreeXApplicationStartupDescriptor.ProductIdentity;
+        AppProduct.Current = ExternalProductIdentity ?? FreeXApplicationStartupDescriptor.ProductIdentity;
 
         // Route the shared shell's OK/Cancel button text and generic message-box titles
         // (AvaloniaDialogButtonRowFactory.CreateOkCancel, AvaloniaUserMessageDialog) through

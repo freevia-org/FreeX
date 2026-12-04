@@ -182,7 +182,7 @@ public static class PrintChartTextOverlayPlanner
             or ChartType.PercentStackedBar;
 
     private static bool IsPieFamily(ChartType chartType) =>
-        chartType is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut;
+        ChartTypeSupport.IsPieFamily(chartType);
 
     private static void AddPieFamilyTextOverlays(
         ICollection<PrintChartTextOverlayPlan> overlays,

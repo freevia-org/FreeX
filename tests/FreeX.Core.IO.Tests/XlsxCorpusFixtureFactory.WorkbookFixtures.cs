@@ -1646,6 +1646,8 @@ internal static partial class XlsxCorpusFixtureFactory
         Set(sheet, "A5", new TextValue("Delta")); Set(sheet, "B5", new NumberValue(20));
         sheet.Charts.Add(new ChartModel { Type = ChartType.Pie, DataRange = Range(sheet, "A1", "B5"), Title = "Pie Chart", ShowLegend = true, ShowDataLabels = true, DataLabelPosition = ChartDataLabelPosition.OutsideEnd });
         sheet.Charts.Add(new ChartModel { Type = ChartType.Doughnut, DataRange = Range(sheet, "A1", "B5"), Title = "Doughnut Chart", ShowLegend = true });
+        sheet.Charts.Add(new ChartModel { Type = ChartType.PieOfPie, DataRange = Range(sheet, "A1", "B5"), Title = "Pie of Pie Chart", ShowLegend = true, ShowSeriesLines = true, OfPieSplitType = ChartOfPieSplitType.Position, OfPieSplitPosition = 2 });
+        sheet.Charts.Add(new ChartModel { Type = ChartType.BarOfPie, DataRange = Range(sheet, "A1", "B5"), Title = "Bar of Pie Chart", ShowLegend = true, ShowSeriesLines = true, OfPieSplitType = ChartOfPieSplitType.Value, OfPieSplitPosition = 26 });
         return workbook;
     }
 

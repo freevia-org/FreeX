@@ -525,7 +525,7 @@ internal static partial class XlsxChartXmlWriter
         if (isStacked)
             return "ctr"; // Only ctr is valid for stacked/percent-stacked bar or column.
 
-        var isPie = chartType is ChartType.Pie or ChartType.ThreeDPie;
+        var isPie = chartType is ChartType.Pie or ChartType.ThreeDPie or ChartType.PieOfPie or ChartType.BarOfPie;
         if (isPie)
             // ctr, inEnd, outEnd, bestFit are all valid for 2-D/3-D pie, but inBase is not (pie has
             // no "base" concept); remap to bestFit, pie's closest equivalent.

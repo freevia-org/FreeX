@@ -231,6 +231,18 @@ public sealed record SeriesLayout
     public IReadOnlyList<SeriesSlice> Slices { get; init; } = [];
 
     /// <summary>
+    /// Bar of Pie: the secondary stacked-bar segments of a <see cref="SeriesGeometryKind.PieSlices"/>
+    /// series, filled per point exactly like the slices. Empty for every other chart.
+    /// </summary>
+    public IReadOnlyList<SeriesBar> SecondaryBars { get; init; } = [];
+
+    /// <summary>
+    /// Pie of Pie / Bar of Pie: the series lines from the aggregate "Other" slice to the secondary
+    /// plot, stroked with the chart's series-line format. Empty for every other chart.
+    /// </summary>
+    public IReadOnlyList<(LayoutPoint From, LayoutPoint To)> OfPieSeriesLines { get; init; } = [];
+
+    /// <summary>
     /// For a scatter series drawn with connecting lines (Excel "Scatter with Straight Lines" /
     /// "Smooth Lines"), true: the host strokes <see cref="CurvePoints"/> when present, otherwise the
     /// polyline through <see cref="Points"/>, underneath the markers.

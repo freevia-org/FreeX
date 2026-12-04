@@ -69,6 +69,8 @@ public static class ChartTypeChangePlanner
         (ChartType.Pie, "Pie", "ChartType_Pie"),
         (ChartType.ThreeDPie, "3-D Pie", "ChartType_ThreeDPie"),
         (ChartType.Doughnut, "Doughnut", "ChartType_Doughnut"),
+        (ChartType.PieOfPie, "Pie of Pie", "ChartType_PieOfPie"),
+        (ChartType.BarOfPie, "Bar of Pie", "ChartType_BarOfPie"),
         (ChartType.Bar, "Clustered Bar", "ChartType_ClusteredBar"),
         (ChartType.StackedBar, "Stacked Bar", "ChartType_StackedBar"),
         (ChartType.PercentStackedBar, "100% Stacked Bar", "ChartType_PercentStackedBar"),
@@ -130,7 +132,7 @@ public static class ChartTypeChangePlanner
     [
         ("ChartTypeCategory_Column", [ChartType.Column, ChartType.StackedColumn, ChartType.PercentStackedColumn, ChartType.ThreeDColumn]),
         ("ChartTypeCategory_Line", [ChartType.Line, ChartType.ThreeDLine]),
-        ("ChartTypeCategory_Pie", [ChartType.Pie, ChartType.ThreeDPie, ChartType.Doughnut]),
+        ("ChartTypeCategory_Pie", [ChartType.Pie, ChartType.ThreeDPie, ChartType.PieOfPie, ChartType.BarOfPie, ChartType.Doughnut]),
         ("ChartTypeCategory_Bar", [ChartType.Bar, ChartType.StackedBar, ChartType.PercentStackedBar, ChartType.ThreeDBar]),
         ("ChartTypeCategory_Area", [ChartType.Area, ChartType.ThreeDArea]),
         ("ChartTypeCategory_Scatter", [ChartType.Scatter, ChartType.Bubble]),

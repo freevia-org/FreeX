@@ -109,6 +109,59 @@ public static partial class XlsxChartPartReader
     }
 
     /// <summary>
+    /// Reads a Pie of Pie / Bar of Pie (<c>&lt;c:ofPieChart&gt;</c>). Its series carry the same
+    /// <c>&lt;c:cat&gt;</c>/<c>&lt;c:val&gt;</c> shape as a plain pie, so the pie-family reader does the
+    /// series work; this adds the split rule, secondary-plot size, gap and series lines.
+    /// </summary>
+    private static bool TryReadOfPieChart(
+        XDocument chartXml,
+        XElement ofPieChart,
+        SheetId sheetId,
+        IReadOnlyDictionary<string, SheetId>? sheetNameResolver,
+        out ChartModel chart)
+    {
+        var chartType = ofPieChart.Element(ChartNs + "ofPieType")?.Attribute("val")?.Value == "bar"
+            ? ChartType.BarOfPie
+            : ChartType.PieOfPie;
+        if (!TryReadPieFamilyChart(chartXml, ofPieChart, sheetId, chartType, sheetNameResolver, out chart))
+            return false;
+
+        ApplyOfPieOptions(ofPieChart, chart);
+        XlsxChartTrendlineErrorBarReader.ApplyChartGuideLineMetadata(ofPieChart, chart);
+        return true;
+    }
+
+    internal static void ApplyOfPieOptions(XElement ofPieChart, ChartModel chart)
+    {
+        chart.OfPieSplitType = ofPieChart.Element(ChartNs + "splitType")?.Attribute("val")?.Value switch
+        {
+            "pos" => ChartOfPieSplitType.Position,
+            "val" => ChartOfPieSplitType.Value,
+            "percent" => ChartOfPieSplitType.Percent,
+            "cust" => ChartOfPieSplitType.Custom,
+            _ => ChartOfPieSplitType.Auto
+        };
+
+        if (double.TryParse(ofPieChart.Element(ChartNs + "splitPos")?.Attribute("val")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var splitPosition) &&
+            double.IsFinite(splitPosition))
+            chart.OfPieSplitPosition = splitPosition;
+
+        chart.OfPieCustomSplitPoints = ofPieChart.Element(ChartNs + "custSplit")?
+            .Elements(ChartNs + "secondPiePt")
+            .Select(point => int.TryParse(point.Attribute("val")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) ? index : -1)
+            .Where(index => index >= 0)
+            .Distinct()
+            .Order()
+            .ToList() ?? [];
+
+        if (int.TryParse(ofPieChart.Element(ChartNs + "secondPieSize")?.Attribute("val")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var secondPieSize))
+            chart.OfPieSecondPlotSize = Math.Clamp(secondPieSize, 5, 200);
+
+        if (int.TryParse(ofPieChart.Element(ChartNs + "gapWidth")?.Attribute("val")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var gapWidth))
+            chart.OfPieGapWidth = Math.Clamp(gapWidth, 0, 500);
+    }
+
+    /// <summary>
     /// Reads every exploded <c>&lt;c:dPt&gt;</c> point on the series into
     /// <see cref="ChartModel.ExplodedSlices"/> (not just the first — a fully-exploded pie has
     /// one <c>dPt</c> per slice). The first exploded point read is also mirrored onto the

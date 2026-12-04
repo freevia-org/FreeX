@@ -46,8 +46,11 @@ public static partial class XlsxChartPartReader
         var threeDPieChart = plotArea?.Element(ChartNs + "pie3DChart");
         var pieChart = plotArea?.Element(ChartNs + "pieChart");
         var doughnutChart = plotArea?.Element(ChartNs + "doughnutChart");
+        var ofPieChart = plotArea?.Element(ChartNs + "ofPieChart");
         bool read;
-        if (doughnutChart is not null)
+        if (ofPieChart is not null)
+            read = TryReadOfPieChart(chartXml, ofPieChart, sheetId, sheetNameResolver, out chart);
+        else if (doughnutChart is not null)
             read = TryReadPieFamilyChart(chartXml, doughnutChart, sheetId, ChartType.Doughnut, sheetNameResolver, out chart);
         else if (threeDPieChart is not null)
             read = TryReadPieFamilyChart(chartXml, threeDPieChart, sheetId, ChartType.ThreeDPie, sheetNameResolver, out chart);

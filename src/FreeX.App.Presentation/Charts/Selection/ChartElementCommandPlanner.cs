@@ -173,7 +173,7 @@ public static class ChartElementCommandPlanner
     {
         ArgumentNullException.ThrowIfNull(chart);
 
-        var isPie = chart.Type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut;
+        var isPie = ChartTypeSupport.IsPieFamily(chart.Type);
         var xmlIndex = entryIndex;
         if (!isPie && chart.SeriesPlotOrder.Count > 0)
         {

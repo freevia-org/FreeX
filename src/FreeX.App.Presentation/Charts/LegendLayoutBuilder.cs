@@ -231,7 +231,7 @@ internal static class LegendLayoutBuilder
     {
         var chart = request.Chart;
         // Pie/doughnut legends list categories, not series.
-        if (chart.Type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut)
+        if (ChartTypeSupport.IsPieFamily(chart.Type))
         {
             var labels = new List<(int, string, ChartModel?)>();
             for (var i = 0; i < request.Categories.Count; i++)

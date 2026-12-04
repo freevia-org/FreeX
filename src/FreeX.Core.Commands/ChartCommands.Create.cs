@@ -33,7 +33,10 @@ public sealed class AddChartCommand : IWorkbookCommand
             Left = left,
             Top = top,
             Width = width,
-            Height = height
+            Height = height,
+            // Excel draws the series lines joining the main pie to the secondary plot on a new
+            // Pie of Pie / Bar of Pie.
+            ShowSeriesLines = ChartTypeSupport.IsOfPie(chartType)
         };
     }
 

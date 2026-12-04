@@ -1640,6 +1640,22 @@ public static class WorkbookPdfContentBuilder
             var contour = BuildPieSliceContour(chartBounds, slice.Arc, scaleX, scaleY, pageHeightPoints);
             ops.Add(new PdfPath([contour], ToPdfColor(fillColor), ChartWhite, 1.0));
         }
+
+        // Bar of Pie: the secondary stacked bar, coloured per point like the slices.
+        foreach (var bar in series.SecondaryBars)
+        {
+            var fillColor = ChartStylePlanner.ResolvePointFillColor(chart, series.SeriesIndex, bar.PointIndex, workbook.Theme)
+                ?? ChartStylePlanner.GetPaletteColor(palette, bar.PointIndex);
+            AddSeriesFillRect(ops, chartBounds, bar.Rect, ToPdfColor(fillColor), pageHeightPoints, scaleX, scaleY);
+            AddSeriesStrokeRect(ops, chartBounds, bar.Rect, ChartWhite, 1.0, pageHeightPoints, scaleX, scaleY);
+        }
+
+        if (series.OfPieSeriesLines.Count > 0)
+        {
+            var (lineColor, thickness, _) = ChartStylePlanner.ResolveSeriesLineStroke(chart, workbook.Theme);
+            foreach (var (from, to) in series.OfPieSeriesLines)
+                AddSeriesLine(ops, chartBounds, from, to, ToPdfColor(lineColor), thickness, pageHeightPoints, scaleX, scaleY);
+        }
     }
 
     private static void AddChartBubbleOps(

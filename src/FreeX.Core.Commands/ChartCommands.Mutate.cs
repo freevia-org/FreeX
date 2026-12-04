@@ -132,6 +132,7 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
     private readonly ChartType _chartType;
     private ChartType? _previousType;
     private bool? _previousFirstColIsCategories;
+    private bool? _previousShowSeriesLines;
 
     public string Label => "Change Chart Type";
 
@@ -171,6 +172,11 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
 
         _previousType = chart.Type;
         _previousFirstColIsCategories = chart.FirstColIsCategories;
+        _previousShowSeriesLines = chart.ShowSeriesLines;
+        // Excel draws the series lines joining the main pie to the secondary plot on a new Pie of Pie
+        // / Bar of Pie, and the series lines of a stacked chart do not carry over to it.
+        if (ChartTypeSupport.IsOfPie(_chartType) && !ChartTypeSupport.IsOfPie(chart.Type))
+            chart.ShowSeriesLines = true;
         chart.Type = _chartType;
         chart.FirstColIsCategories = firstColIsCategories;
         return new CommandOutcome(true, AffectedCells: [chart.DataRange.Start]);
@@ -186,8 +192,10 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
 
         chart.Type = _previousType.Value;
         chart.FirstColIsCategories = _previousFirstColIsCategories.Value;
+        chart.ShowSeriesLines = _previousShowSeriesLines ?? chart.ShowSeriesLines;
         _previousType = null;
         _previousFirstColIsCategories = null;
+        _previousShowSeriesLines = null;
     }
 
     internal static bool HasUsableChartData(
