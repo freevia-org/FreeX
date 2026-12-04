@@ -152,16 +152,70 @@ public sealed partial class DocumentView
         {
             if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Paragraph paragraph)
                 continue;
-            for (var index = 0; index < paragraph.Runs.Count; index++)
-            {
-                var run = paragraph.Runs[index];
-                if (run.NoteReferenceMark is not null
-                    && ResolveRunDisplayProjection(paragraph, run, index, block, isTableCell: false)
-                        .DisplayText.Length != run.Text.Length)
-                    return true;
-            }
+            if (HasNoteDraftDisplayOffsets(paragraph, block)) return true;
         }
         return false;
+    }
+
+    private bool HasNoteDraftDisplayOffsets(Paragraph paragraph, int blockIndex)
+    {
+        if (!HasNoteDraftDisplayContext) return false;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            if (run.NoteReferenceMark is not null
+                && ResolveRunDisplayProjection(paragraph, run, index, blockIndex, isTableCell: false)
+                    .DisplayText.Length != run.Text.Length)
+                return true;
+        }
+        return false;
+    }
+
+    private bool TryGetFindBodySourceRange(DocPosition start, DocPosition end, out DocumentTextRange range)
+    {
+        range = new(new(start.Block, start.Offset), new(end.Block, end.Offset));
+        if (!HasNoteDraftDisplayOffsets(start.Block, end.Block)) return true;
+        if (start.Block != end.Block || _doc.Blocks[start.Block] is not Paragraph paragraph
+            || NoteDraftSourceOffset(paragraph, start.Block, start.Offset) is not { } sourceStart
+            || NoteDraftSourceOffset(paragraph, end.Block, end.Offset) is not { } sourceEnd
+            || sourceEnd <= sourceStart
+            || !TryMapNoteDraftFindRange(start.Block, sourceStart, sourceEnd - sourceStart, out var from, out var to)
+            || from != start.Offset || to != end.Offset)
+            return false;
+        range = new(new(start.Block, sourceStart), new(end.Block, sourceEnd));
+        return true;
+    }
+
+    private bool TryPlanNoteDraftFindCaret(IReadOnlyList<Block> plannedBlocks, int blockIndex,
+        int sourceOffset, out DocPosition caret)
+    {
+        caret = new DocPosition(blockIndex, sourceOffset);
+        if (blockIndex < 0 || blockIndex >= plannedBlocks.Count
+            || plannedBlocks[blockIndex] is not Paragraph paragraph)
+            return false;
+        if (!HasNoteDraftDisplayOffsets(paragraph, blockIndex)) return true;
+        if (sourceOffset < 0 || sourceOffset > paragraph.PlainText.Length) return false;
+        int? candidate = null;
+        var sourceStart = 0; var displayStart = 0;
+        for (var index = 0; index < paragraph.Runs.Count; index++)
+        {
+            var run = paragraph.Runs[index];
+            var projection = ResolveRunDisplayProjection(paragraph, run, index, blockIndex, isTableCell: false);
+            if (projection.IsHidden) return false;
+            if (!projection.IsAtomic && sourceOffset >= sourceStart && sourceOffset <= sourceStart + run.Text.Length)
+            {
+                if (!TryLiteralDisplayBoundary(run, projection, sourceOffset - sourceStart, out var local)) return false;
+                var point = displayStart + local;
+                if (candidate is { } prior && prior != point) return false;
+                candidate = point;
+            }
+            sourceStart += run.Text.Length;
+            displayStart += projection.DisplayText.Length;
+        }
+        // A zero-anchor-only result has no literal caret affinity established by this operation.
+        if (candidate is not { } displayOffset) return false;
+        caret = new DocPosition(blockIndex, displayOffset);
+        return true;
     }
 
     private bool TryMapNoteDraftFindRange(int blockIndex, int sourceStart, int sourceLength,

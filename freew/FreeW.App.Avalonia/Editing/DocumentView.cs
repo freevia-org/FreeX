@@ -1344,6 +1344,9 @@ public sealed partial class DocumentView : Control
 
     private void ReplaceSelectedFindMatch(FindReplaceReplaceRequest request)
     {
+        if (_hfCaret is null && !HasCellTextSelection() && NormalizedSelection() is { } selected
+            && !TryGetFindBodySourceRange(selected.Start, selected.End, out _))
+            return;
         var original = SelectedText;
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, original);
         var needsPlanner = plan.Format is not null || plan.InsertsParagraphMark || plan.InsertsBreak || !plan.ReplacesText;
@@ -1411,8 +1414,7 @@ public sealed partial class DocumentView : Control
         if (command.ReplacedCount == 0)
             return;
 
-        _bus.Execute(command);
-
+        // Preflight the planned display caret before adopting any new blocks.
         // Park the caret just after what was written so the next search continues from there.
         var block = match.Block;
         int offset;
@@ -1429,7 +1431,12 @@ public sealed partial class DocumentView : Control
                 : WrittenTextLength(pieces[^1]);
         }
 
-        _caret = new DocPosition(block, offset);
+        var caret = new DocPosition(block, offset);
+        if (HasNoteDraftDisplayOffsets(match.Block)
+            && !TryPlanNoteDraftFindCaret(command.SnapshotPlannedBlocks(), block, offset, out caret))
+            return;
+        _bus.Execute(command);
+        _caret = caret;
         ClampCaret();
         if (tracked is not null && plan.ReplacesText)
             SkipTrackedLeftoverMatch(original);
@@ -1559,10 +1566,9 @@ public sealed partial class DocumentView : Control
             return null;
         }
 
-        return new FindReplaceMatch(
-            selection.Start.Block,
-            selection.Start.Offset,
-            selection.End.Offset - selection.Start.Offset);
+        if (!TryGetFindBodySourceRange(selection.Start, selection.End, out var source)) return null;
+        return new FindReplaceMatch(source.Start.BlockIndex, source.Start.Offset,
+            source.End.Offset - source.Start.Offset);
     }
 
     /// <summary>
@@ -1632,6 +1638,7 @@ public sealed partial class DocumentView : Control
             && Enumerable.Range(span.Start.Block, span.End.Block - span.Start.Block + 1)
                 .All(block => _doc.Blocks[block] is Paragraph))
         {
+            if (HasNoteDraftDisplayOffsets(span.Start.Block, span.End.Block)) return null;
             return new FindReplaceMatch(
                 span.Start.Block,
                 span.Start.Offset,
@@ -1674,18 +1681,35 @@ public sealed partial class DocumentView : Control
 
         var priorSelection = NormalizedSelection();
         var restrictToSelection = priorSelection is not null && !HasCellTextSelection();
-        var selection = restrictToSelection ? CurrentBodyTextRange() : (DocumentTextRange?)null;
+        DocumentTextRange? selection = null;
+        if (restrictToSelection)
+        {
+            if (!TryGetFindBodySourceRange(priorSelection!.Value.Start, priorSelection.Value.End, out var source))
+                return new FindReplaceAllExecutionResult(0, InSelection: true);
+            selection = source;
+        }
         var tracked = TrackChangesEnabled
             ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
             : null;
 
+        var body = FindReplaceBodyPlanner.PlanReplaceAll(_doc, request, tracked, selection);
+        DocPosition? noteCaret = null;
+        if (HasNoteDraftDisplayContext)
+        {
+            var planned = body.SnapshotPlannedBlocks();
+            var block = restrictToSelection ? selection!.Value.Start.BlockIndex
+                : Enumerable.Range(0, planned.Count).FirstOrDefault(index => planned[index] is Paragraph, -1);
+            var offset = restrictToSelection ? selection!.Value.Start.Offset : 0;
+            if (!TryPlanNoteDraftFindCaret(planned, block, offset, out var mapped))
+                return new FindReplaceAllExecutionResult(0, restrictToSelection);
+            noteCaret = mapped;
+        }
         var count = 0;
         var ownsUndoGroup = !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
             _bus.BeginUndoGroup();
         try
         {
-            var body = FindReplaceBodyPlanner.PlanReplaceAll(_doc, request, tracked, selection);
             _bus.Execute(body);
             count += body.ReplacedCount;
 
@@ -1715,9 +1739,9 @@ public sealed partial class DocumentView : Control
         // the selection start (or the first editable block) and let ClampCaret drop every cell caret.
         _hfCaret = null;
         _hfSelectionAnchor = null;
-        _caret = restrictToSelection
+        _caret = noteCaret ?? (restrictToSelection
             ? priorSelection!.Value.Start
-            : new DocPosition(FirstEditableBlock(), 0);
+            : new DocPosition(FirstEditableBlock(), 0));
         ClampCaret();
         InvalidateVisual();
         return new FindReplaceAllExecutionResult(count, restrictToSelection);

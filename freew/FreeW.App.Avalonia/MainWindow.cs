@@ -708,22 +708,54 @@ public sealed partial class MainWindow : Window
     internal void OpenFindReplaceDialog(
         FindReplaceOpenMode openMode = FindReplaceOpenMode.Find)
     {
-        if (_findReplaceDialog is not null)
+        var editor = ResolveFindDialogEditor();
+        if (editor is null) return;
+        var document = editor.Document; // Capture before the modeless dialog takes focus.
+        if (_findReplaceDialog is { } existing)
         {
-            _findReplaceDialog.Activate();
-            _findReplaceDialog.ActivateFor(openMode);
-            return;
+            if (existing.IsForTarget(editor, document))
+            {
+                existing.Activate();
+                existing.ActivateFor(openMode);
+                return;
+            }
+            existing.Close();
         }
 
-        _findReplaceDialog = new FindReplaceDialog(_editor, openMode)
+        var dialog = new FindReplaceDialog(editor, openMode,
+            () => IsLiveFindEditor(editor) && ReferenceEquals(editor.Document, document))
         {
-            ScrollerRef = _scroller,
+            ScrollerRef = ReferenceEquals(editor, _editor) ? _scroller : null,
         };
-        _findReplaceDialog.Closed += (_, _) => _findReplaceDialog = null;
-        _findReplaceDialog.Show(this);
-        _findReplaceDialog.Activate();
-        _findReplaceDialog.ActivateFor(openMode);
+        _findReplaceDialog = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_findReplaceDialog, dialog)) _findReplaceDialog = null;
+        };
+        dialog.Show(this);
+        dialog.Activate();
+        dialog.ActivateFor(openMode);
     }
+
+    private DocumentView? ResolveFindDialogEditor()
+    {
+        var focused = FocusManager?.GetFocusedElement();
+        var candidate = focused as DocumentView;
+        if (candidate is null)
+        {
+            // Ribbon focus may leave the editor. A nested/read-only child is not a request to
+            // retry the outer body's stale selection, and a known stale owner never falls back.
+            if (focused is Visual visual && visual.GetVisualAncestors().OfType<DocumentView>().Any())
+                return null;
+            candidate = _lastFontEditor ?? _lastFocusedDocumentEditor ?? _editor;
+        }
+        return IsLiveFindEditor(candidate) ? candidate : null;
+    }
+
+    private bool IsLiveFindEditor(DocumentView editor) =>
+        (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor)
+            || ReferenceEquals(editor, _notesPane.CurrentEditor))
+        && editor.IsVisible && editor.IsEnabled && ReferenceEquals(TopLevel.GetTopLevel(editor), this);
 
     /// <summary>
     /// Opens the Font dialog (modal). Pre-populates from the caret formatting; on OK applies the

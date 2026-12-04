@@ -22,9 +22,11 @@ internal sealed partial class NotesPane : Border
     internal event Action<DocumentView>? FontEditorFocused;
     internal event Action? FontEditorStateChanged;
 
-    internal DocumentView? FontEditor => IsVisible && !_ownerEditor.IsEditingLocked
+    internal DocumentView? CurrentEditor => IsVisible
         && _subEditor.IsVisible && _subEditor.IsEnabled && _session.IsCurrentEditor(_subEditor.Document)
             ? _subEditor : null;
+
+    internal DocumentView? FontEditor => !_ownerEditor.IsEditingLocked ? CurrentEditor : null;
 
     internal NotesPane(DocumentView editor)
     {

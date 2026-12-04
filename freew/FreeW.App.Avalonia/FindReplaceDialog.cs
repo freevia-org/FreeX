@@ -40,6 +40,8 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
     // ── Editor reference ──────────────────────────────────────────────────────
 
     private readonly DocumentView _editor;
+    private readonly TextDocument _openedDocument;
+    private readonly Func<bool>? _isTargetCurrent;
 
     // ── Controls ──────────────────────────────────────────────────────────────
 
@@ -91,8 +93,15 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
     public FindReplaceDialog(
         DocumentView editor,
         FindReplaceOpenMode openMode = FindReplaceOpenMode.Find)
+        : this(editor, openMode, isTargetCurrent: null)
+    {
+    }
+
+    internal FindReplaceDialog(DocumentView editor, FindReplaceOpenMode openMode, Func<bool>? isTargetCurrent)
     {
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
+        _openedDocument = editor.Document;
+        _isTargetCurrent = isTargetCurrent;
         _session = new FindReplaceDialogSession(
             new AvaloniaFindReplaceCommandHost(_editor),
             openMode,
@@ -221,8 +230,20 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
         Opened += (_, _) => ActivateFor(_session.State.OpenMode);
     }
 
+    internal bool IsForTarget(DocumentView editor, TextDocument document) =>
+        ReferenceEquals(_editor, editor) && ReferenceEquals(_openedDocument, document)
+        && (_isTargetCurrent?.Invoke() ?? true);
+
+    private bool EnsureTargetCurrent()
+    {
+        if (_isTargetCurrent?.Invoke() ?? true) return true;
+        Close();
+        return false;
+    }
+
     internal void ActivateFor(FindReplaceOpenMode openMode)
     {
+        if (!EnsureTargetCurrent()) return;
         var state = _session.ActivateFor(openMode);
         AvaloniaCompactDialogChrome.FocusAndSelect(
             state.OpenMode == FindReplaceOpenMode.Replace ? _replaceBox : _findBox);
@@ -272,9 +293,11 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
 
     private async Task ChooseFormatAsync()
     {
+        if (!EnsureTargetCurrent()) return;
         var field = LastFocusedField;
-        if (await _chooseFormat(field, _session.FormatFor(field)) is { } format)
-            ShowFormatState(_session.SetFormat(field, format));
+        var format = await _chooseFormat(field, _session.FormatFor(field));
+        if (!EnsureTargetCurrent()) return;
+        if (format is not null) ShowFormatState(_session.SetFormat(field, format));
     }
 
     private Task<FindFormat?> ChooseFormatWithDialogAsync(FindReplaceDialogFieldKind field, FindFormat? current) =>
@@ -344,6 +367,7 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
 
     private void PopulateGoToTargets()
     {
+        if (!EnsureTargetCurrent()) return;
         var plan = _session.BuildGoToTargets(_editor.Document, _goToTarget.SelectedIndex);
         _goToTarget.ItemsSource = plan.Targets;
         _goToTarget.SelectedIndex = plan.SelectedIndex;
@@ -351,6 +375,7 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
 
     private void GoTo()
     {
+        if (!EnsureTargetCurrent()) return;
         var plan = _session.PlanGoTo(
             _goToTarget.SelectedItem as FindReplaceGoToTarget,
             _editor.Document.Blocks.Count);
@@ -376,6 +401,7 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
 
     private void Execute(FindReplaceDialogActionKind action)
     {
+        if (!EnsureTargetCurrent()) return;
         if (action != FindReplaceDialogActionKind.FindNext
             && (_replaceBox.Text ?? string.Empty).Contains("^c", StringComparison.OrdinalIgnoreCase))
         {
@@ -386,11 +412,15 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
         ExecuteNow(action);
     }
 
-    private void ExecuteNow(FindReplaceDialogActionKind action) =>
+    private void ExecuteNow(FindReplaceDialogActionKind action)
+    {
+        if (!EnsureTargetCurrent()) return;
         _status.Text = _session.Execute(action, ReadInput()).StatusText;
+    }
 
     private async Task ExecuteWithClipboardAsync(FindReplaceDialogActionKind action)
     {
+        if (!EnsureTargetCurrent()) return;
         _clipboardText = await ReadClipboardTextAsync();
         ExecuteNow(action);
     }
