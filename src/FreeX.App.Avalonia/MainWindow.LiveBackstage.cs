@@ -445,19 +445,18 @@ public sealed partial class MainWindow
 
         void PopulateFileList()
         {
-            // Filter out moved/deleted recent files the same way the WPF backstage and this app's own
-            // native Open-Recent menu already do (see MainWindow.cs's OpenRecentWorkbookMenuPlanner.Create
-            // call), rather than silently listing entries that will fail to open. Routed through the
-            // cache (not a raw File.Exists) so an unreachable UNC/network entry never blocks the UI
-            // thread while the Home pane is built or the search box is typed into.
+            // Filter path-only missing entries through the asynchronous existence cache.
+            // Bookmarked entries remain selectable until Open acquires their access scope
+            // and checks availability, matching this app's native Open-Recent menu.
             // Reload from disk rather than reading the constructor-time _recentFiles field: with
             // multiple windows sharing this process (View > New Window), a sibling window may have
             // registered/pinned/removed an entry since this window loaded, and this window's cached
             // instance would never observe it otherwise (see MainWindow.cs's ReloadRecentFilesStore).
+            var recentEntries = ReloadRecentFilesStore().Snapshot();
             var plan = BackstageRecentFileListPlanner.Build(
-                ReloadRecentFilesStore().Snapshot(),
+                recentEntries,
                 _liveBackstageRecentFilter,
-                _recentFilePathExistenceCache.Exists);
+                CreateRecentFileAvailabilityProbe(recentEntries));
             var entries = _liveBackstageShowingPinnedList ? plan.PinnedItems : plan.RecentItems;
 
             fileList.Children.Clear();
@@ -603,10 +602,11 @@ public sealed partial class MainWindow
         content.Children.Add(files);
         void PopulateRecentFiles()
         {
+            var recentEntries = ReloadRecentFilesStore().Snapshot();
             var recentPlan = BackstageRecentFileListPlanner.Build(
-                ReloadRecentFilesStore().Snapshot(),
+                recentEntries,
                 _liveBackstageOpenFilter,
-                _recentFilePathExistenceCache.Exists);
+                CreateRecentFileAvailabilityProbe(recentEntries));
             files.Children.Clear();
             var entries = recentPlan.RecentItems;
             var emptyStateKey = FreeXBackstageOpenPanePlanner.ResolveEmptyStateKey(
