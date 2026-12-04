@@ -28197,6 +28197,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _openRecentMenuItem.Menu = CreateNativeOpenRecentMenu(isIdle);
     }
 
+    private Func<string, bool> CreateRecentFileAvailabilityProbe(IEnumerable<RecentFileEntry> entries)
+    {
+        // A path probe without its stored bookmark cannot determine scoped availability.
+        // Keep these entries reachable so Open can acquire access before checking the file.
+        var bookmarkedPaths = entries
+            .Where(entry => entry.FileAccessIdentity?.HasBookmark == true)
+            .Select(entry => entry.Path)
+            .ToHashSet(PlatformPathIdentityComparer.Current);
+        return path => bookmarkedPaths.Contains(path) || _recentFilePathExistenceCache.Exists(path);
+    }
+
     private NativeMenu CreateNativeOpenRecentMenu(bool isIdle)
     {
         var menu = new NativeMenu();
@@ -28209,9 +28220,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // multiple windows sharing this process (View > New Window), a sibling window may have
         // registered/pinned/removed an entry since this window loaded, and this window's cached
         // instance would never observe it otherwise (see ReloadRecentFilesStore).
+        var recentEntries = ReloadRecentFilesStore().Snapshot();
         var plan = OpenRecentWorkbookMenuPlanner.Create(
-            ReloadRecentFilesStore().Snapshot(),
-            _recentFilePathExistenceCache.Exists,
+            recentEntries,
+            CreateRecentFileAvailabilityProbe(recentEntries),
             path => _fileWorkflow.TryResolveOpenTarget(path, out var target, out _) ? target!.Path : null);
         if (plan.ItemCount == 0)
         {
