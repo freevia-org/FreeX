@@ -40,6 +40,29 @@ public sealed class LogicalIndentDialogTests
         session.Commands.Undo().Should().BeTrue(); paragraph.Formatting.Should().BeSameAs(before);
     }
 
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void EditingOneAxisRetainsAnUntouchedLegacyNonzeroPhysicalAxis(bool editLeft)
+    {
+        var document = Create(); var paragraph = new Paragraph("source") { Formatting = ParagraphFormatting.Default with
+        { IndentLeftPt = editLeft ? 0 : 7, IndentRightPt = editLeft ? 9 : 0 } };
+        document.Blocks.Add(paragraph); var before = paragraph.Formatting; var defaults = document.DefaultParagraph;
+        var session = new DocumentEditingSession(); session.LoadDocument(document);
+        session.Paragraphs.ApplyDialogFormattingTargets([ParagraphFormattingTarget.ForBody(document, 0, paragraph)],
+            editLeft ? 42 : 7, editLeft ? 9 : 42, 0, 0, 8, 1.15, false, false, false, false, false, false, false,
+            new ParagraphBreaksDialogIntent(editLeft ? ParagraphBreaksDialogEdits.Left : ParagraphBreaksDialogEdits.Right)).Should().BeTrue();
+        AssertEffective(); session.Commands.Undo().Should().BeTrue(); paragraph.Formatting.Should().BeSameAs(before);
+        session.Commands.CanUndo.Should().BeFalse(); session.Commands.Redo().Should().BeTrue(); AssertEffective();
+        document.DefaultParagraph.Should().BeSameAs(defaults); paragraph.PlainText.Should().Be("source");
+
+        void AssertEffective()
+        {
+            var effective = ParagraphStyleCascade.Resolve(document, paragraph);
+            effective.IndentLeftPt.Should().Be(editLeft ? 42 : 7);
+            effective.IndentRightPt.Should().Be(editLeft ? 9 : 42);
+        }
+    }
+
     private static TextDocument Create()
     {
         var document = new TextDocument { DefaultParagraph = ParagraphFormatting.Default with

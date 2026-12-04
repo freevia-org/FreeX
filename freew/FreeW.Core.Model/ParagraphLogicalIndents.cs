@@ -42,8 +42,8 @@ public sealed record ParagraphLogicalIndents(double? StartPt, double? EndPt, dou
         bool setLeft = true, bool setRight = true)
     {
         var axes = formatting.LogicalIndents?.Authored(formatting, rtl) ?? new ParagraphLogicalIndents(null, null,
-            !setLeft && formatting.IndentLeftIsSet ? formatting.IndentLeftPt : null,
-            !setRight && formatting.IndentRightIsSet ? formatting.IndentRightPt : null);
+            !setLeft && (formatting.IndentLeftIsSet || formatting.IndentLeftPt != 0) ? formatting.IndentLeftPt : null,
+            !setRight && (formatting.IndentRightIsSet || formatting.IndentRightPt != 0) ? formatting.IndentRightPt : null);
         if (setLeft) axes = rtl ? axes with { EndPt = left } : axes with { StartPt = left };
         if (setRight) axes = rtl ? axes with { StartPt = right } : axes with { EndPt = right };
         return formatting with
