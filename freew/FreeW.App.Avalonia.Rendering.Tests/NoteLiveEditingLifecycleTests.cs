@@ -1,6 +1,9 @@
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -103,6 +106,48 @@ public sealed class NoteLiveEditingLifecycleTests
         AssertMarker(Content(reopened, endnote, 47), fixture);
         Content(window.Editor.Document, endnote, 48).PlainText.Should().BeEmpty();
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NoteFocusedUndoAndRedoFollowTheGlobalOwnerChronology(bool endnote) => InWindow(window =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var note = OpenNote(window, pane, endnote, 47); Focus(window, note);
+        note.InsertText("LIVE_TOKEN"); Pump(); AssertDraft(note, fixture, "LIVE_TOKEN");
+        window.Editor.FindNext("BODY_TOKEN").Should().BeTrue(); Focus(window, window.Editor);
+        window.Editor.InsertText("BODY_EDIT"); Pump();
+        Body(window.Editor.Document).PlainText.Should().Be("BODY_EDIT tail");
+        note = pane.GetVisualDescendants().OfType<DocumentView>().Single(); Focus(window, note);
+        Observe(endnote, "note-history-before-key-undo", window, pane);
+        HistoryKey(window, redo: false); Observe(endnote, "note-history-after-key-undo-body", window, pane);
+        Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail");
+        Content(window.Editor.Document, endnote, 47).PlainText.Should().Be("LIVE_TOKEN");
+        AssertCurrentNote(pane, fixture, "LIVE_TOKEN");
+        note.CanUndo.Should().Be(window.Editor.CanUndo); note.CanRedo.Should().Be(window.Editor.CanRedo);
+        Focus(window, note); HistoryKey(window, redo: false);
+        Content(window.Editor.Document, endnote, 47).PlainText.Should().BeEmpty();
+        Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail");
+        AssertCurrentNote(pane, fixture, string.Empty);
+        Focus(window, note); HistoryKey(window, redo: true);
+        Content(window.Editor.Document, endnote, 47).PlainText.Should().Be("LIVE_TOKEN");
+        Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail");
+        Focus(window, note); HistoryKey(window, redo: true);
+        Body(window.Editor.Document).PlainText.Should().Be("BODY_EDIT tail");
+        Content(window.Editor.Document, endnote, 47).PlainText.Should().Be("LIVE_TOKEN");
+        AssertCurrentNote(pane, fixture, "LIVE_TOKEN"); AssertMarker(Content(window.Editor.Document, endnote, 47), fixture);
+        note.CanUndo.Should().Be(window.Editor.CanUndo); note.CanRedo.Should().Be(window.Editor.CanRedo);
+    });
+
+    private static void HistoryKey(Window window, bool redo)
+    {
+        var modifiers = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        if (redo) modifiers |= RawInputModifiers.Shift;
+        // Actual window key dispatch in the headless adapter, not a physical OS key claim.
+        window.KeyPress(Key.Z, modifiers, PhysicalKey.Z, null);
+        window.KeyRelease(Key.Z, RawInputModifiers.None, PhysicalKey.Z, null); Pump();
+    }
 
     private static Paragraph Body(TextDocument document) => document.Blocks.OfType<Paragraph>().Single();
     private static TextDocument ReopenOwner(TextDocument document)
