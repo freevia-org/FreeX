@@ -1,4 +1,7 @@
+using System.Collections;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -15,7 +18,7 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
-public sealed class RecursiveOrderedNoteEditorRoutingTests
+public sealed class RecursiveOrderedNoteEditorRoutingTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Token = "NESTED_TOKEN";
     private const string Cache = "cached-source";
@@ -42,8 +45,11 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
     public Task FindSelectsTheSameDeepParagraphAndRealPointerHitTypesThereWithOwnerHistory(bool footnote) => InWindow(window =>
     {
         var f = Create(footnote, authoredFirst: false); var editor = Open(window, f); SelectNested(window, editor, f);
+        var point = new Point(editor.CaretLeft, editor.CaretTop + 2);
+        WriteNativePointerDiagnostics(editor, f, point, "before-pointer");
         var windowPoint = VisibleNoteCaretPoint(window, editor);
         window.MouseDown(windowPoint, MouseButton.Left); window.MouseUp(windowPoint, MouseButton.Left); Pump();
+        WriteNativePointerDiagnostics(editor, f, point, "after-pointer");
         editor.SelectedText.Should().BeEmpty(); AssertNativeCell(editor, f);
         editor.InsertText("X"); Pump(); AssertSource(f, Cache + Token + "X"); AssertDecoys(f);
         window.Editor.Undo(); Pump(); AssertSource(f, Cache + Token);
@@ -223,6 +229,47 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
     {
         window.Editor.InsertText("history"); window.Editor.Undo(); Pump();
         window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
+    }
+
+    private void WriteNativePointerDiagnostics(DocumentView editor, Fixture f, Point clickedPoint, string phase)
+    {
+        // Read-only geometry evidence: no private method invocation, field writes, caret setters,
+        // model changes, or replacement hit policy. The public input and all assertions stay intact.
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        static object? Read(object? value, string name) => value is null ? null
+            : value.GetType().GetProperty(name, flags)?.GetValue(value) ?? value.GetType().GetField(name, flags)?.GetValue(value);
+        object[] Items(string name) => ((IEnumerable)typeof(DocumentView).GetField(name, flags)!.GetValue(editor)!).Cast<object>().ToArray();
+        static Paragraph? Source(object? target) => Read(target, "Address") is NoteParagraphAddress address ? address.Paragraph : null;
+        static Rect Bounds(object glyph) => new((double)Read(glyph, "X")!, (double)Read(glyph, "Y")!,
+            (double)Read(glyph, "W")!, (double)Read(glyph, "LineHeight")!);
+        var regions = Items("_nativeNoteRegions"); var glyphs = Items("_placed");
+        var containingTargets = regions.Where(region => ((Rect)Read(region, "Item1")!).Contains(clickedPoint))
+            .Select(region => Read(region, "Item2")).ToArray();
+        object DescribeGlyph(object glyph) => new
+        {
+            Bounds = Bounds(glyph).ToString(), Offset = Read(glyph, "CellParaOffset"), Sentinel = Read(glyph, "Sentinel"),
+            Character = Read(glyph, "Ch")?.ToString(), ShapedText = Read(glyph, "ShapedText"),
+            IsTargetParagraph = ReferenceEquals(Source(Read(glyph, "NoteTarget")), f.Paragraph),
+            SourceText = Source(Read(glyph, "NoteTarget"))?.PlainText,
+        };
+        var caret = typeof(DocumentView).GetField("_nativeNoteCaret", flags)!.GetValue(editor);
+        var viewport = editor.GetVisualAncestors().OfType<ScrollViewer>().First();
+        output.WriteLine(JsonSerializer.Serialize(new
+        {
+            Phase = phase, ClickedPoint = clickedPoint.ToString(), CurrentCaret = new Point(editor.CaretLeft, editor.CaretTop).ToString(),
+            EditorBounds = editor.Bounds.ToString(), Viewport = viewport.Viewport.ToString(), ScrollOffset = viewport.Offset.ToString(),
+            ViewportPoint = editor.TranslatePoint(clickedPoint, viewport)?.ToString(), WindowPoint = editor.TranslatePoint(clickedPoint, TopLevel.GetTopLevel(editor)!)?.ToString(),
+            CapturedOffset = Read(caret, "Offset"), CapturedTargetIsSource = ReferenceEquals(Source(Read(caret, "Target")), f.Paragraph),
+            SameInnerTable = ReferenceEquals(editor.CaretTableContext()?.Table, f.Inner),
+            TargetGlyphs = glyphs.Where(glyph => ReferenceEquals(Source(Read(glyph, "NoteTarget")), f.Paragraph)).Select(DescribeGlyph).ToArray(),
+            Regions = regions.Select(region => new
+            {
+                Bounds = ((Rect)Read(region, "Item1")!).ToString(), ContainsPoint = ((Rect)Read(region, "Item1")!).Contains(clickedPoint),
+                IsTargetParagraph = ReferenceEquals(Source(Read(region, "Item2")), f.Paragraph), SourceText = Source(Read(region, "Item2"))?.PlainText,
+            }).ToArray(),
+            HitCandidates = glyphs.Where(glyph => Read(glyph, "NoteTarget") is { } target
+                && containingTargets.Any(candidate => ReferenceEquals(candidate, target))).Select(DescribeGlyph).ToArray(),
+        }));
     }
 
     private static Point VisibleNoteCaretPoint(MainWindow window, DocumentView editor)
