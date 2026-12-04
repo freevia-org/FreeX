@@ -16,6 +16,7 @@ using Free.Shared.AppServices;
 using Free.Shared.Ribbon.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.Model;
