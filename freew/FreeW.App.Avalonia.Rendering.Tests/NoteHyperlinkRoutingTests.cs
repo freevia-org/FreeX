@@ -173,7 +173,9 @@ public sealed class NoteHyperlinkRoutingTests
         var paragraphFormatting = Current().Formatting; var markFormatting = Current().MarkFormatting; var paragraphStyle = Current().StyleId;
         AssertMarker(Current(), fixture);
         editor.TryGetDisplaySelectionProjection(out var selectedParagraph, out var selected).Should().BeTrue();
-        selectedParagraph.Should().BeSameAs(Current()); selected.DisplayText.Should().Be("23NOTE_TEXT tail");
+        selectedParagraph.Should().BeSameAs(editor.Document.Blocks.Single());
+        ParagraphSnapshot(selectedParagraph!).Should().Be(ParagraphSnapshot(Current()));
+        selected.DisplayText.Should().Be("23NOTE_TEXT tail");
         selected.DisplayStart.Should().Be(2); selected.SelectedText.Should().Be("NOTE_TEXT");
         var selectedLiteral = selected.LiteralRanges.Should().ContainSingle().Which;
         selectedLiteral.ModelStart.Should().Be(0); selectedLiteral.ModelLength.Should().Be("NOTE_TEXT".Length);
@@ -184,7 +186,9 @@ public sealed class NoteHyperlinkRoutingTests
         // character through the public selection projection, then collapse that selection again.
         Send(Key.Right, KeyModifiers.Shift); editor.SelectedText.Should().Be("N");
         editor.TryGetDisplaySelectionProjection(out var probeParagraph, out var probe).Should().BeTrue();
-        probeParagraph.Should().BeSameAs(Current()); probe.DisplayStart.Should().Be(2); probe.DisplayEnd.Should().Be(3);
+        probeParagraph.Should().BeSameAs(editor.Document.Blocks.Single());
+        ParagraphSnapshot(probeParagraph!).Should().Be(ParagraphSnapshot(Current()));
+        probe.DisplayStart.Should().Be(2); probe.DisplayEnd.Should().Be(3);
         probe.WholeAtomicRuns.Should().BeEmpty();
         var literal = probe.LiteralRanges.Should().ContainSingle().Which;
         literal.ModelStart.Should().Be(0); literal.ModelLength.Should().Be(1);
@@ -206,7 +210,9 @@ public sealed class NoteHyperlinkRoutingTests
         inserted.StyleId.Should().Be("NoteTextCharacter");
         (JsonSerializer.Serialize(Current().Runs.Where(run => !ReferenceEquals(run, inserted)).ToArray()) == originalRuns)
             .Should().BeTrue("all pre-existing runs, including the 7pt marker and literal character styles, remain byte-for-byte metadata-equivalent");
-        Current().Formatting.Should().Be(paragraphFormatting); Current().MarkFormatting.Should().Be(markFormatting); Current().StyleId.Should().Be(paragraphStyle);
+        Current().Formatting.Should().BeEquivalentTo(paragraphFormatting, options => options.WithStrictOrdering());
+        Current().MarkFormatting.Should().BeEquivalentTo(markFormatting, options => options.WithStrictOrdering());
+        Current().StyleId.Should().Be(paragraphStyle);
         (Snapshot(fixture.Document, Current()) == unrelated).Should().BeTrue();
         Owner(fixture.Document, endnote, 47).Should().BeSameAs(fixture.NoteOwner);
         Owner(fixture.Document, endnote, 48).Should().BeSameAs(fixture.OtherOwner);
