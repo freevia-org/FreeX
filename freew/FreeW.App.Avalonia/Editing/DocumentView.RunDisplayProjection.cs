@@ -81,7 +81,11 @@ public sealed partial class DocumentView
             if (SplitsDisplaySelectionSurrogate(text, offset)) offset--;
             _cellCaret = cell with { Offset = offset };
             if (_cellAnchor is { } anchor && anchor.TableBlock == cell.TableBlock && anchor.Row == cell.Row && anchor.Col == cell.Col && anchor.ParaIdx == cell.ParaIdx)
-                _cellAnchor = anchor with { Offset = Math.Clamp(anchor.Offset, 0, text.Length) };
+            {
+                var anchorOffset = Math.Clamp(anchor.Offset, 0, text.Length);
+                if (SplitsDisplaySelectionSurrogate(text, anchorOffset)) anchorOffset--;
+                _cellAnchor = anchor with { Offset = anchorOffset };
+            }
             return;
         }
         DocPosition Clamp(DocPosition position)

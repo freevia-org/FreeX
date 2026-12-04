@@ -73,6 +73,7 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
     private static bool Locked(ContentControlLockMode? mode) => mode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
     public void Apply(IDocumentCommandContext context)
     {
+        if (_applied) throw Owner.Error("The note run edit is already applied.");
         Validate(context, false); ValidateAvailability(); Publish(_after); _applied = true; _started = true;
     }
     public void Revert(IDocumentCommandContext context)
