@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Platform;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -84,8 +85,8 @@ public sealed class RecursiveOrderedNoteCommandRoutingTests
     [InlineData(false)]
     public Task PrimaryRichPasteKeepsTwoLiteralRunFormatsInsideTheSameDeepOwner(bool footnote) => InWindow((window, clipboard) =>
     {
-        var f = Create(footnote); var editor = Open(window, f); Select(window, editor, f);
-        var incoming = DocumentEmbeddedFontTests.Document(); incoming.Blocks.Clear(); var paragraph = new Paragraph();
+        var f = Create(footnote); AddAuthenticItalicFace(f.Document); var editor = Open(window, f); Select(window, editor, f);
+        var incoming = DocumentEmbeddedFontTests.Document(); AddAuthenticItalicFace(incoming); incoming.Blocks.Clear(); var paragraph = new Paragraph();
         var first = DocumentEmbeddedFontTests.Formatting(true) with { FontSizePt = 24, ColorHex = "#C05020", CharacterSpacingPt = 1.5 };
         var second = DocumentEmbeddedFontTests.Formatting() with { Italic = true, FontSizePt = 18, ColorHex = "#2050A0" };
         paragraph.Runs.Add(new Run("FIRST", first)); paragraph.Runs.Add(new Run("second", second)); incoming.Blocks.Add(paragraph);
@@ -96,6 +97,12 @@ public sealed class RecursiveOrderedNoteCommandRoutingTests
         var decodedParagraph = decoded!.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>().Which;
         decodedParagraph.Runs.Should().HaveCount(2); decodedParagraph.PlainText.Should().Be("FIRSTsecond");
         AssertFormat(decodedParagraph.Runs[0].Formatting, first); AssertFormat(decodedParagraph.Runs[1].Formatting, second);
+        var decodedItalic = decoded.EmbeddedFonts.Single(font => font.Family == "Carlito").Italic;
+        decodedItalic.Should().NotBeNull();
+        decodedItalic!.Should().Equal(editor.Document.EmbeddedFonts.Single(font => font.Family == "Carlito").Italic!);
+        DocumentNoteClipboardPastePlanner.TryGetLiteralParagraph(decoded, editor.Document, f.Paragraph, out var admitted)
+            .Should().BeTrue("the fixture must supply the actual requested italic face before testing the multi-format adapter");
+        admitted.Should().BeSameAs(decodedParagraph);
         window.Editor.CanUndo.Should().BeFalse(); Press(window, Key.V);
         AssertPasted(); window.Editor.CanUndo.Should().BeTrue();
         window.Editor.Undo(); Pump(); AssertSource(f, Cache + Token); AssertUnrelated(f);
@@ -168,6 +175,14 @@ public sealed class RecursiveOrderedNoteCommandRoutingTests
         return new(document, owner, footnote, outer, middle, middleCell, inner, cell, p, literalFormat, markerFormat,
             field.Formatting, envelope, body, body.PlainText, body.Runs.Select(run => run.Formatting).ToArray(), other,
             decoys, decoys.Select(item => item.PlainText).ToArray());
+    }
+
+    private static void AddAuthenticItalicFace(TextDocument document)
+    {
+        var existing = document.EmbeddedFonts.Single(font => font.Family == "Carlito");
+        using var source = AssetLoader.Open(new Uri("avares://FreeW/Assets/Fonts/Carlito/Carlito-Italic.ttf"));
+        using var bytes = new MemoryStream(); source.CopyTo(bytes);
+        document.EmbeddedFonts[document.EmbeddedFonts.IndexOf(existing)] = existing with { Italic = bytes.ToArray() };
     }
 
     private static void AssertSource(Fixture f, string text)
