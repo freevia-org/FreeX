@@ -927,7 +927,31 @@ public static partial class DocxReader
                 : null;
             Capture(partName, relationshipType);
         }
+
+        // Unknown internal document relationships still own real OPC data. Keep their graph rather
+        // than losing it on reopen (including a foreign part at a conventional theme filename).
+        // Modelled relationships remain under their existing readers/writers and are not duplicated.
+        foreach (var relationship in OpcRelationships.Load(archive, "word/_rels/document.xml.rels"))
+        {
+            if (relationship.IsExternal || IsModelledDocumentRelationship(relationship.Type))
+                continue;
+            var partName = OpcPathHelper.ResolveAbsolutePartName("/word", relationship.Target);
+            if (partName is null || !CapturePreservedPart(archive, document, partName,
+                    overrides, contentTypeDefaults, relationship.Type))
+                continue;
+            CaptureReferencedParts(archive, document, partName, overrides, contentTypeDefaults);
+        }
     }
+
+    private static bool IsModelledDocumentRelationship(string type) => type is
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
+        or "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"
+        or "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"
+        or "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
+        or NumberingRelType or SettingsRelType or ThemeRelType or FontTableRelType
+        or FootnotesRelType or EndnotesRelType or CommentsRelType or CommentsExtendedRelType
+        or BibliographyRelType or ImageRelType or ChartRelType or OleObjectRelType or SubDocumentRelType
+        or DiagramDataRelType or DiagramLayoutRelType or DiagramStyleRelType or DiagramColorsRelType or DiagramDrawingRelType;
 
     /// <summary>
     /// Reads <c>[Content_Types].xml</c>, mapping each Override's PartName → ContentType. Returns an empty map
@@ -7596,8 +7620,11 @@ public static partial class DocxReader
         if (existingIndex >= 0)
         {
             var existing = document.Preserved.Parts[existingIndex];
+            if (relationshipType is not null && existing.RelationshipType is null)
+                existing = existing with { RelationshipType = relationshipType };
             if (packageRelationshipType is not null && existing.PackageRelationshipType is null)
-                document.Preserved.Parts[existingIndex] = existing with { PackageRelationshipType = packageRelationshipType };
+                existing = existing with { PackageRelationshipType = packageRelationshipType };
+            document.Preserved.Parts[existingIndex] = existing;
             return true;
         }
         var bytes = LoadMedia(archive, partName.TrimStart('/'));
@@ -7646,9 +7673,10 @@ public static partial class DocxReader
     {
         var relsPartName = OpcPathHelper.GetRelationshipPartName(partName);
         var relationships = OpcRelationships.Load(archive, relsPartName.TrimStart('/'));
-        if (relationships.Count == 0)
+        if (relationships.Count == 0 && archive.GetEntry(relsPartName.TrimStart('/')) is null)
             return;
 
+        // Preserve an existing empty relationship part too; its bytes and identity remain source data.
         // The part's own _rels is itself preserved (covered by the rels Default content type, so no Override).
         CapturePreservedPart(archive, document, relsPartName, contentTypeOverrides, contentTypeDefaults, relationshipType: null);
 
