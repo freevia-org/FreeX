@@ -160,6 +160,45 @@ public sealed class NoteDraftContextMenuRoutingTests
     });
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public Task NoteSelectAllUsesDisplayEndpointsForMarkerOnlyAndLaterParagraphs(bool endnote, bool multipleParagraphs, bool textApi) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote);
+        var content = endnote ? fixture.Document.Endnotes[47].Content : fixture.Document.Footnotes[47].Content;
+        if (multipleParagraphs)
+        {
+            content[0].Runs.Add(new Run("second Ω😀", fixture.Typing));
+            var first = new Paragraph { MarkFormatting = fixture.Typing };
+            first.Runs.Add(new Run("FIRST", fixture.Typing)); content.Insert(0, first);
+        }
+        Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); Focus(window, draft);
+        var wrapper = draft.Document; var before = Snapshot(wrapper); var ownerBefore = Snapshot(fixture.Document);
+        var ownerSelected = window.Editor.SelectedText; var undo = draft.CanUndo; var redo = draft.CanRedo;
+        if (textApi) draft.SelectAllText();
+        else
+        {
+            var modifiers = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+            window.KeyPress(Key.A, modifiers, PhysicalKey.A, null);
+            window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, null); Pump();
+        }
+        draft.SelectedText.Should().Be(multipleParagraphs ? "FIRST\n23second Ω😀" : "23");
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(wrapper).Should().Be(before);
+        Snapshot(fixture.Document).Should().Be(ownerBefore); window.Editor.SelectedText.Should().Be(ownerSelected);
+        draft.CanUndo.Should().Be(undo); draft.CanRedo.Should().Be(redo);
+        clipboard.ReadCalls.Should().Be(0); clipboard.WriteCalls.Should().Be(0);
+        AssertMarker((Paragraph)wrapper.Blocks[^1], fixture);
+    });
+
+    [Theory]
     [InlineData(false, "copy")]
     [InlineData(true, "copy")]
     [InlineData(false, "cut")]
