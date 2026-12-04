@@ -83,7 +83,7 @@ public sealed class NoteDraftClipboardRoutingTests
         draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
         AssertDraft(draft, fixture, "NOTE_TOKEN tail");
         window.Editor.SelectedText.Should().Be("BODY_EDIT"); draft.SelectedText.Should().Be("NOTE_TOKEN");
-        var ownerBefore = Snapshot(fixture.Document); var oldWrapper = draft.Document;
+        var unrelatedBefore = Snapshot(fixture.Document, endnote, 47); var oldWrapper = draft.Document;
         var bodySelection = window.Editor.SelectedText; var bodyUndo = window.Editor.CanUndo; var bodyRedo = window.Editor.CanRedo;
         bodyUndo.Should().BeTrue(); draft.CanUndo.Should().BeTrue();
         clipboard.Content = new PlatformClipboardContent(Text: "PASTED");
@@ -104,26 +104,34 @@ public sealed class NoteDraftClipboardRoutingTests
                 PlatformClipboardFormatScope.Application).Should().NotBeNull();
         }
         draft.Document.Should().BeSameAs(oldWrapper);
-        Snapshot(fixture.Document).Should().Be(ownerBefore);
+        Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
         window.Editor.SelectedText.Should().Be(bodySelection);
-        window.Editor.CanUndo.Should().Be(bodyUndo); window.Editor.CanRedo.Should().Be(bodyRedo);
+        window.Editor.CanUndo.Should().Be(bodyUndo); window.Editor.CanRedo.Should().Be(operation == "undo" || bodyRedo);
         var expected = operation switch { "cut" => " tail", "paste" => "PASTED tail", "undo" => string.Empty, _ => "NOTE_TOKEN tail" };
         AssertDraft(draft, fixture, expected);
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         if (operation == "undo")
         {
             draft.CanRedo.Should().BeTrue(); NativeHistory(window, redo: true);
             expected = "NOTE_TOKEN tail"; AssertDraft(draft, fixture, expected);
+            AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         }
         else if (operation != "copy")
         {
             draft.Undo(); AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+            AssertAcceptedNote(fixture.Document, endnote, 47, draft);
             draft.Redo(); AssertDraft(draft, fixture, expected);
+            AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         }
-        Snapshot(fixture.Document).Should().Be(ownerBefore);
-        Apply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
+        Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
+        AssertNoManualApply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
         AssertMarker(Content(fixture.Document, endnote, 47), fixture);
-        window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.Undo();
+        AssertDraft(draft, fixture, operation is "copy" or "undo" ? string.Empty : "NOTE_TOKEN tail");
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
+        Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
         window.Editor.Redo(); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
+        AssertDraft(draft, fixture, expected); AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         AssertMarker(Content(fixture.Document, endnote, 47), fixture);
     });
 
@@ -160,10 +168,10 @@ public sealed class NoteDraftClipboardRoutingTests
         Snapshot(fixture.Document).Should().Be(ownerBefore);
         draft.SelectedText.Should().Be(currentSelection); draft.CanUndo.Should().Be(currentUndo); draft.CanRedo.Should().Be(currentRedo);
         window.Editor.SelectedText.Should().Be(ownerSelection); window.Editor.CanUndo.Should().Be(ownerUndo); window.Editor.CanRedo.Should().Be(ownerRedo);
-        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); Apply(pane);
+        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); AssertNoManualApply(pane);
         Content(fixture.Document, endnote, 48).PlainText.Should().Be("CURRENT_DIRTY tail");
         AssertMarker(Content(fixture.Document, endnote, 48), fixture);
-        Content(fixture.Document, endnote, 47).PlainText.Should().BeEmpty();
+        Content(fixture.Document, endnote, 47).PlainText.Should().Be("NOTE_TOKEN tail");
     });
 
     [Theory]
@@ -276,20 +284,24 @@ public sealed class NoteDraftClipboardRoutingTests
         Snapshot(source).Should().Be(sourceBefore);
         DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, true)).Should().Be(fontBefore);
         var rawDecodedFormat = decodedRun.Formatting;
-        var ownerBefore = Snapshot(fixture.Document); var wrapper = draft.Document;
+        var ownerBefore = Snapshot(fixture.Document); var unrelatedBefore = Snapshot(fixture.Document, endnote, 47); var wrapper = draft.Document;
         var expected = markerOnly ? "RICH_TOKEN" : "RICH_TOKEN tail";
         var caseName = Name(endnote, markerOnly ? "rich-marker-only" : "rich-replace-literal");
         ObserveRichPayload(caseName, source, decoded, clipboard, draft.Document, Paragraph(draft));
         Observe(caseName, "before", window, draft, wrapper, clipboard);
         Press(window, Key.V); Pump(); Observe(caseName, "after", window, draft, wrapper, clipboard);
-        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
         Snapshot(source).Should().Be(sourceBefore);
-        AssertRich(Paragraph(draft));
+        AssertRich(Paragraph(draft)); AssertRich(Content(fixture.Document, endnote, 47));
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         draft.Undo(); AssertDraft(draft, fixture, markerOnly ? string.Empty : "NOTE_TOKEN tail");
-        draft.Redo(); AssertRich(Paragraph(draft)); Snapshot(fixture.Document).Should().Be(ownerBefore);
-        Apply(pane); AssertRich(Content(fixture.Document, endnote, 47));
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
+        draft.Redo(); AssertRich(Paragraph(draft)); Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
+        AssertNoManualApply(pane); AssertRich(Content(fixture.Document, endnote, 47));
         window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         window.Editor.Redo(); AssertRich(Content(fixture.Document, endnote, 47));
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         Snapshot(source).Should().Be(sourceBefore); paragraph.Runs[0].Formatting.Should().BeSameAs(authored);
         DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, true)).Should().Be(fontBefore);
 
@@ -336,6 +348,7 @@ public sealed class NoteDraftClipboardRoutingTests
         effective.ColorHex.Should().Be("#C05020"); effective.CharacterSpacingPt.Should().Be(1.5);
         Snapshot(source).Should().Be(sourceBefore); style.Run.Should().BeSameAs(styleFormat);
         var wrapper = draft.Document; var draftBefore = Snapshot(wrapper); var ownerBefore = Snapshot(fixture.Document);
+        var unrelatedBefore = Snapshot(fixture.Document, endnote, 47);
         var undo = draft.CanUndo; var redo = draft.CanRedo; var selected = draft.SelectedText;
         var caseName = Name(endnote, "rich-foreign-style");
         ObserveRichPayload(caseName, source, decoded, clipboard, draft.Document, Paragraph(draft));
@@ -351,13 +364,19 @@ public sealed class NoteDraftClipboardRoutingTests
         // Deliberate Text Only is a separate real shell command, not an ordinary Paste fallback.
         Focus(window, draft); PressTextOnly(window); Pump();
         Observe(caseName, "after-explicit-text-only", window, draft, wrapper, clipboard);
-        AssertDraft(draft, fixture, "STYLE_TOKEN tail"); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        AssertDraft(draft, fixture, "STYLE_TOKEN tail");
+        Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         draft.Undo(); AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         draft.Redo(); AssertDraft(draft, fixture, "STYLE_TOKEN tail");
-        Apply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be("STYLE_TOKEN tail");
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
+        AssertNoManualApply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be("STYLE_TOKEN tail");
         AssertMarker(Content(fixture.Document, endnote, 47), fixture);
         window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         window.Editor.Redo(); Content(fixture.Document, endnote, 47).PlainText.Should().Be("STYLE_TOKEN tail");
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         fixture.Document.Styles.Should().NotContainKey(styleId);
         Snapshot(source).Should().Be(sourceBefore); source.Styles[styleId].Should().BeSameAs(style);
         style.Run.Should().BeSameAs(styleFormat);
@@ -398,17 +417,22 @@ public sealed class NoteDraftClipboardRoutingTests
         payload[1].Formatting.FontSizePt.Should().Be(13); payload[1].Formatting.Bold.Should().BeFalse();
         payload[0].Formatting.ColorHex.Should().Be("#C05020"); payload[0].Formatting.CharacterSpacingPt.Should().Be(1.5);
         payload[1].Formatting.ColorHex.Should().Be("#207040"); payload[1].Formatting.CharacterSpacingPt.Should().Be(0);
-        var wrapper = draft.Document; var ownerBefore = Snapshot(fixture.Document);
+        var wrapper = draft.Document; var ownerBefore = Snapshot(fixture.Document); var unrelatedBefore = Snapshot(fixture.Document, endnote, 47);
         var caseName = Name(endnote, markerOnly ? "rich-multiple-marker-only" : "rich-multiple-replacement");
         ObserveRichPayload(caseName, source, decoded, clipboard, draft.Document, Paragraph(draft));
         Press(window, Key.V); Pump(); Observe(caseName, "after", window, draft, wrapper, clipboard);
-        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document).Should().Be(ownerBefore);
-        AssertRich(Paragraph(draft));
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
+        AssertRich(Paragraph(draft)); AssertRich(Content(fixture.Document, endnote, 47));
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         draft.Undo(); AssertDraft(draft, fixture, markerOnly ? string.Empty : "NOTE_TOKEN tail");
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         draft.Redo(); AssertRich(Paragraph(draft));
-        Apply(pane); AssertRich(Content(fixture.Document, endnote, 47));
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
+        AssertNoManualApply(pane); AssertRich(Content(fixture.Document, endnote, 47));
         window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         window.Editor.Redo(); AssertRich(Content(fixture.Document, endnote, 47));
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         var exportedRun = Content(fixture.Document, endnote, 47).Runs.Single(run => run.Text == "FIRST");
         exportedRun.Text = "OUTPUT_EDIT";
         Snapshot(source).Should().Be(sourceBefore, "the accepted output must not alias the clipboard source runs");
@@ -539,11 +563,15 @@ public sealed class NoteDraftClipboardRoutingTests
         draft.IsVisible.Should().BeTrue(); draft.IsEnabled.Should().BeTrue(); draft.ShowRuler = false;
         return draft;
     }
-    private static void Apply(NotesPane pane)
+    private static void AssertNoManualApply(NotesPane pane)
     {
-        var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-        apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        pane.GetVisualDescendants().OfType<Button>().Where(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply))
+            .Should().OnlyContain(button => !button.IsVisible, "normal note edits are already accepted without Apply");
+    }
+    private static void AssertAcceptedNote(TextDocument owner, bool endnote, int id, DocumentView view)
+    {
+        JsonSerializer.Serialize(BlockState(Content(owner, endnote, id)))
+            .Should().Be(JsonSerializer.Serialize(BlockState(Paragraph(view))), "the owner and live view must agree including raw marker/run metadata");
     }
     private static void Load(MainWindow window, TextDocument document)
     {
@@ -611,11 +639,11 @@ public sealed class NoteDraftClipboardRoutingTests
             cell.Paragraphs.Select(paragraph => BlockState(paragraph)).ToArray()).ToArray()).ToArray() },
         _ => new { kind = block.GetType().Name },
     };
-    private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
+    private static string Snapshot(TextDocument document, bool? ignoredEndnote = null, int? ignoredId = null) => JsonSerializer.Serialize(new
     {
         blocks = document.Blocks.Select(BlockState).ToArray(),
-        footnotes = document.Footnotes.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
-        endnotes = document.Endnotes.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
+        footnotes = document.Footnotes.Where(pair => !(ignoredEndnote == false && pair.Key == ignoredId)).OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
+        endnotes = document.Endnotes.Where(pair => !(ignoredEndnote == true && pair.Key == ignoredId)).OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
     });
     private static void Observe(string caseName, string stage, MainWindow window, DocumentView current, TextDocument oldWrapper, ControlledClipboard clipboard)
     {
