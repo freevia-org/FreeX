@@ -869,7 +869,7 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatFinancialCashFlowWrappersAndErrors()
     {
-        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,N($A1:$D1))>0)", "B1");
+        AssertFormulaFinancialCashFlowFunctionContrastLocations("AND($A1<0,NPV(0,N(TRANSPOSE(TRANSPOSE($A1:$D1))))>0)", "B1");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("ISNA(IRR($A1:$D1))", "B4");
         AssertFormulaFinancialCashFlowFunctionContrastLocations("ISERROR(MIRR($A1:$D1,$H1,$I1))", "B3", "B4");
     }
@@ -956,7 +956,8 @@ public sealed partial class AccessibilityCheckerServiceTests
     {
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(3,4)=12", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(\"5\",2)=0", "B1", "B2", "B3", "B4");
-        AssertFormulaAggregateContrastLocations("SUMPRODUCT(TRUE,2)=0");
+        // Measured against Excel 16.0.20625: a logical argument to SUMPRODUCT is 0, so TRUE*2 is 0.
+        AssertFormulaAggregateContrastLocations("SUMPRODUCT(TRUE,2)=0", "B1", "B2", "B3", "B4");
         AssertFormulaAggregateContrastLocations("SUMPRODUCT(DATE(2023,1,2),1)=44928", "B1", "B2", "B3", "B4");
     }
 
@@ -5289,8 +5290,8 @@ public sealed partial class AccessibilityCheckerServiceTests
     [Fact]
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatInfoScalarFunctionRangeAggregateCases()
     {
-        AssertFormulaInfoScalarFunctionContrastLocations("SUM(N($A$1:$A$5))=45043", FormulaInfoScalarAllLocations);
-        AssertFormulaInfoScalarFunctionContrastLocations("SUMPRODUCT(N($A$1:$A$5),$C$1:$C$5)=180045", FormulaInfoScalarAllLocations);
+        AssertFormulaInfoScalarFunctionContrastLocations("SUM(N(TRANSPOSE(TRANSPOSE($A$1:$A$5))))=45043", FormulaInfoScalarAllLocations);
+        AssertFormulaInfoScalarFunctionContrastLocations("SUMPRODUCT(N(TRANSPOSE(TRANSPOSE($A$1:$A$5))),$C$1:$C$5)=180045", FormulaInfoScalarAllLocations);
         AssertFormulaInfoScalarFunctionContrastLocations("SUM(ERROR.TYPE($A$6:$A$14))=86", FormulaInfoScalarAllLocations);
     }
 
