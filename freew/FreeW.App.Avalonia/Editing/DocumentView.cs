@@ -7223,8 +7223,12 @@ public sealed partial class DocumentView : Control
             .Select(placed => placed with { Y = placed.Y + OffsetFor(placed.X, placed.Y) })
             .ToList();
         _placed.Clear();
-        _nativeNoteRegions.Clear();
         _placed.AddRange(shiftedPlaced);
+        for (var i = 0; i < _nativeNoteRegions.Count; i++)
+        {
+            var region = _nativeNoteRegions[i];
+            _nativeNoteRegions[i] = (region.Bounds.Translate(new Vector(0, OffsetFor(region.Bounds.X, region.Bounds.Y))), region.Target);
+        }
         ShiftBodyTuples(OffsetFor, OffsetForOwnedObject);
         ShiftBodyObjects(OffsetForOwnedObject);
     }
@@ -7269,8 +7273,12 @@ public sealed partial class DocumentView : Control
             })
             .ToList();
         _placed.Clear();
-        _nativeNoteRegions.Clear();
         _placed.AddRange(placed);
+        for (var i = 0; i < _nativeNoteRegions.Count; i++)
+        {
+            var region = _nativeNoteRegions[i];
+            _nativeNoteRegions[i] = (MoveRect(region.Bounds), region.Target);
+        }
 
         for (var i = 0; i < _markers.Count; i++)
         {
