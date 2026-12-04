@@ -10660,26 +10660,27 @@ public static partial class DocxWriter
     }
 
     /// <summary>
-    /// Builds the <c>w:pPr</c> inside <c>w:docDefaults/w:pPrDefault</c>. Emits the default paragraph
-    /// flow toggles and spacing from authored presence or changed/unannotated model values. Returns null
-    /// when every supported axis is inherited or implicit, so no spurious defaults component is emitted.
+    /// Projects supported document-default pPr through the current common style-property codec,
+    /// retaining authored zero/off and native outline values without promoting them into body pPr.
     /// </summary>
     private static XElement? BuildDocDefaultParagraphProperties(ParagraphFormatting f)
     {
-        var paragraphSpacing = BuildParagraphSpacing(f);
-        var pPr = new XElement(W + "pPr");
-        if (f.KeepWithNext || f.KeepWithNextIsSet)
-            pPr.Add(new XElement(W + "keepNext", f.KeepWithNext ? null : new XAttribute(W + "val", "0")));
-        if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet)
-            pPr.Add(new XElement(W + "keepLines", f.KeepLinesTogether ? null : new XAttribute(W + "val", "0")));
-        if (f.PageBreakBefore || f.PageBreakBeforeIsSet)
-            pPr.Add(new XElement(W + "pageBreakBefore", f.PageBreakBefore ? null : new XAttribute(W + "val", "0")));
-        pPr.Add(paragraphSpacing);
-        if (f.ContextualSpacing is { } contextualSpacing)
-            pPr.Add(new XElement(W + "contextualSpacing",
-                contextualSpacing ? null : new XAttribute(W + "val", "0")));
-        if (f.OutlineLevel is { } outline) pPr.Add(BuildOutlineLevel(outline));
-        return pPr.HasElements ? pPr : null;
+        var pPr = BuildStyleParagraphProperties(f with
+        {
+            WidowControlIsSet = f.WidowControlIsSet || f.WidowControl,
+            SuppressAutoHyphensIsSet = f.SuppressAutoHyphensIsSet || f.SuppressAutoHyphens,
+            SuppressLineNumbersIsSet = f.SuppressLineNumbersIsSet || f.SuppressLineNumbers
+        }, includeFlowBorderAndShading: true);
+        if (f.Rtl)
+        {
+            pPr ??= new XElement(W + "pPr");
+            // CT_PPrBase: bidi follows tabs/hyphenation and precedes spacing/indents/alignment/outline.
+            var following = pPr.Elements().FirstOrDefault(element => element.Name.Namespace == W
+                && (element.Name.LocalName is "spacing" or "ind" or "contextualSpacing" or "jc" or "outlineLvl"));
+            var bidi = new XElement(W + "bidi");
+            if (following is null) pPr.Add(bidi); else following.AddBeforeSelf(bidi);
+        }
+        return pPr;
     }
 
     /// <summary>

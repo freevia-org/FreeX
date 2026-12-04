@@ -111,12 +111,16 @@ public static partial class DocxWriter
             var oldValue = (string?)before?.Attribute(name); var newValue = (string?)after.Attribute(name);
             if (oldValue != newValue) result.SetAttributeValue(name, newValue);
         }
-        if (before is null && IsDefaultToggle(result.Name) && after.Attribute(W + "val") is null)
+        // A newly enabled positive bidi projection must replace a preserved explicit-off token.
+        // This does not infer a new authored-off/absence distinction for the model's RTL boolean.
+        if (before is null && (IsDefaultToggle(result.Name) || result.Name == W + "bidi")
+            && after.Attribute(W + "val") is null)
             result.Attribute(W + "val")?.Remove();
 
-        // Replacing a resolved literal while an unprojected theme token still controls it is unsafe.
+        // Replacing a literal beneath an unprojected theme or logical-direction attribute is unsafe.
         foreach (var pair in new[] { ("ascii", "asciiTheme"), ("hAnsi", "hAnsiTheme"),
-                     ("eastAsia", "eastAsiaTheme"), ("cs", "cstheme"), ("val", "themeColor") })
+                     ("eastAsia", "eastAsiaTheme"), ("cs", "cstheme"), ("val", "themeColor"),
+                     ("fill", "themeFill"), ("color", "themeColor"), ("left", "start"), ("right", "end") })
             if (source.Attribute(W + pair.Item2) is not null && before?.Attribute(W + pair.Item2) is null
                 && after.Attribute(W + pair.Item2) is null
                 && (string?)before?.Attribute(W + pair.Item1) != (string?)after.Attribute(W + pair.Item1))
@@ -128,6 +132,11 @@ public static partial class DocxWriter
             var previous = before?.Elements(name).ToList() ?? []; var next = after.Elements(name).ToList();
             if (previous.Count == next.Count && previous.Zip(next).All(pair => XNode.DeepEquals(pair.First, pair.Second))) continue;
             var existing = result.Elements(name).ToList();
+            if (source.Name == W + "tabs" && name == W + "tab")
+            {
+                MergeDefaultTabStops(result, previous, next, existing);
+                continue;
+            }
             if (previous.Count > 1 || next.Count > 1 || existing.Count > 1) throw UnsafeDefaultOverlay(name.LocalName);
             var replacement = MergeDefaultProperty(existing.SingleOrDefault(), previous.SingleOrDefault(), next.SingleOrDefault());
             if (existing.SingleOrDefault() is { } old)
@@ -143,6 +152,47 @@ public static partial class DocxWriter
             }
         }
         return result;
+    }
+
+    private static void MergeDefaultTabStops(XElement tabs, IReadOnlyList<XElement> before,
+        IReadOnlyList<XElement> after, IReadOnlyList<XElement> existing)
+    {
+        // Ordinary multi-stop edits have a stable position key. Duplicate/invalid positions remain
+        // ambiguous and keep the existing refusal policy rather than dropping unmodeled payloads.
+        static Dictionary<int, XElement> Index(IReadOnlyList<XElement> elements)
+        {
+            var result = new Dictionary<int, XElement>();
+            foreach (var element in elements)
+                if (!int.TryParse((string?)element.Attribute(W + "pos"),
+                        System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var position)
+                    || !result.TryAdd(position, element))
+                    throw UnsafeDefaultOverlay("tabs/tab");
+            return result;
+        }
+        var oldStops = Index(before); var newStops = Index(after); var sourceStops = Index(existing);
+        foreach (var (position, old) in oldStops)
+            if (!newStops.ContainsKey(position))
+                // This also checks that removing a stop would not discard unknown attributes/children.
+                _ = MergeDefaultProperty(sourceStops.GetValueOrDefault(position), old, null);
+
+        var replacements = new List<XElement>();
+        foreach (var next in after)
+        {
+            var position = int.Parse(next.Attribute(W + "pos")!.Value, System.Globalization.CultureInfo.InvariantCulture);
+            var source = sourceStops.GetValueOrDefault(position); var old = oldStops.GetValueOrDefault(position);
+            if (source is not null && old is null) throw UnsafeDefaultOverlay("tabs/tab");
+            replacements.Add(MergeDefaultProperty(source, old, next)!);
+        }
+        // Unprojected source stops retain their payload, just like unknown siblings in the generic overlay.
+        replacements.AddRange(existing.Where(element => !oldStops.ContainsKey(
+            int.Parse(element.Attribute(W + "pos")!.Value, System.Globalization.CultureInfo.InvariantCulture)))
+            .Select(element => new XElement(element)));
+        if (existing.Count == 0) tabs.Add(replacements);
+        else
+        {
+            existing[0].AddBeforeSelf(replacements);
+            foreach (var element in existing) element.Remove();
+        }
     }
 
     private static bool HasUnknownDefaultContent(XElement source, XElement? known) =>

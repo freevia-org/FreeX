@@ -2208,22 +2208,9 @@ public static partial class DocxReader
         }
         else if (docDefaults is not null)
         {
-            // A paragraph with no w:pPr still inherits the document default spacing.
-            paragraph.Formatting = docDefaults with
-            {
-                OutlineLevel = null,
-                PageBreakBefore = false,
-                PageBreakBeforeIsSet = false,
-                KeepWithNext = false,
-                KeepWithNextIsSet = false,
-                KeepLinesTogether = false,
-                KeepLinesTogetherIsSet = false,
-                LineSpacingIsSet = false,
-                InheritedLineSpacing = InheritedLineSpacingSource.Capture(docDefaults),
-                SpaceBeforeIsSet = false,
-                SpaceAfterIsSet = false,
-                InheritedParagraphSpacing = InheritedParagraphSpacingSource.Capture(docDefaults),
-            };
+            // Missing and empty pPr have the same direct axes. The common parser records inherited
+            // spacing provenance without promoting document-default nonflow/outline axes into direct pPr.
+            paragraph.Formatting = ReadParagraphFormatting(new XElement(W + "pPr"), numbering, docDefaults, startOverrides);
         }
 
         // Iterate in document order so runs nested inside a w:hyperlink keep their position, and so a
@@ -7976,59 +7963,11 @@ public static partial class DocxReader
     }
 
     /// <summary>
-    /// Reads the document default paragraph spacing from <c>w:docDefaults/w:pPrDefault/w:pPr</c> (space
-    /// before/after + line spacing). Omitted components fall back to no extra space / 1.15 multiple —
-    /// FreeW's prior behaviour for documents without docDefaults.
+    /// Read supported defaults through the current common pPr parser without numbering or inheritance
+    /// context, retaining authored presence, native outline values, and the root spacing fallback.
     /// </summary>
-    private static ParagraphFormatting ReadDocDefaultParagraph(XElement ddPr)
-    {
-        var spacing = ddPr.Element(W + "spacing");
-        var contextualSpacingElement = ddPr.Element(W + "contextualSpacing");
-        var contextualSpacing = contextualSpacingElement is null
-            ? (bool?)null
-            : ReadToggle(ddPr, "contextualSpacing");
-        var beforeAuto = ReadOnOffValue(spacing?.Attribute(W + "beforeAutospacing")?.Value);
-        var afterAuto = ReadOnOffValue(spacing?.Attribute(W + "afterAutospacing")?.Value);
-        const double autoSpacingPt = 14.0;
-        var before = beforeAuto ? autoSpacingPt : spacing?.Attribute(W + "before") is { } b ? DxaToPoints(b.Value) : 0.0;
-        var after = afterAuto ? autoSpacingPt : spacing?.Attribute(W + "after") is { } a ? DxaToPoints(a.Value) : 0.0;
-        var rule = LineSpacingRule.Multiple;
-        var ls = ParagraphFormatting.Default.LineSpacing;
-        var lh = 0.0;
-        var lineVal = spacing?.Attribute(W + "line")?.Value;
-        if (lineVal is not null && double.TryParse(lineVal, System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture, out var lineRaw))
-        {
-            switch (spacing?.Attribute(W + "lineRule")?.Value)
-            {
-                case "exact": rule = LineSpacingRule.Exact; lh = lineRaw / 20.0; break;
-                case "atLeast": rule = LineSpacingRule.AtLeast; lh = lineRaw / 20.0; break;
-                default: rule = LineSpacingRule.Multiple; ls = lineRaw / 240.0; break;
-            }
-        }
-        var formatting = ParagraphFormatting.Default with
-        {
-            OutlineLevel = ReadOutlineLevel(ddPr),
-            PageBreakBefore = ReadToggle(ddPr, "pageBreakBefore"),
-            PageBreakBeforeIsSet = ddPr.Element(W + "pageBreakBefore") is not null,
-            KeepWithNext = ReadToggle(ddPr, "keepNext"),
-            KeepWithNextIsSet = ddPr.Element(W + "keepNext") is not null,
-            KeepLinesTogether = ReadToggle(ddPr, "keepLines"),
-            KeepLinesTogetherIsSet = ddPr.Element(W + "keepLines") is not null,
-            SpaceBeforePt = before,
-            SpaceAfterPt = after,
-            SpaceBeforeIsSet = spacing?.Attribute(W + "before") is not null || spacing?.Attribute(W + "beforeAutospacing") is not null,
-            SpaceAfterIsSet = spacing?.Attribute(W + "after") is not null || spacing?.Attribute(W + "afterAutospacing") is not null,
-            BeforeAutoSpacing = beforeAuto,
-            AfterAutoSpacing = afterAuto,
-            ContextualSpacing = contextualSpacing,
-            LineRule = rule,
-            LineSpacing = ls,
-            LineHeightPt = lh,
-            LineSpacingIsSet = lineVal is not null,
-        };
-        return CaptureParagraphSpacingSource(formatting, spacing);
-    }
+    private static ParagraphFormatting ReadDocDefaultParagraph(XElement ddPr) =>
+        ReadParagraphFormatting(ddPr);
 
     private static ParagraphFormatting CaptureParagraphSpacingSource(ParagraphFormatting formatting, XElement? spacing) =>
         formatting with
