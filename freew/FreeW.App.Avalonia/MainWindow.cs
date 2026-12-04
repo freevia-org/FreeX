@@ -143,6 +143,8 @@ public sealed partial class MainWindow : Window
     private DocumentView? _lastFontEditor;
     private bool _fontRibbonExecuted;
     private DocumentView? _fontRibbonTarget;
+    private bool _paragraphRibbonExecuted;
+    private DocumentView? _paragraphRibbonTarget;
     private bool _synchronizingSplitEditors;
     private readonly FreeWViewSession _viewSession = new(FreeWViewDepthCapabilities.FullDesktop);
     private ScrollViewer? _sideToSidePreviewScrollViewer;
@@ -813,6 +815,18 @@ public sealed partial class MainWindow : Window
     {
         _fontRibbonExecuted = true;
         _fontRibbonTarget = editor;
+    }
+
+    private DocumentView? ResolveRibbonParagraphEditor()
+    {
+        var editor = ResolveFindDialogEditor();
+        return editor is { CanFormatParagraphSelection: true } ? editor : null;
+    }
+
+    private void RecordParagraphRibbonExecution(DocumentView? editor)
+    {
+        _paragraphRibbonExecuted = true;
+        _paragraphRibbonTarget = editor;
     }
 
     private async Task OpenChangeCaseDialogAsync()
@@ -2419,7 +2433,8 @@ public sealed partial class MainWindow : Window
         // AV-MAIL: capture the Mailings engine so the shell can drive dialog-bound commands with async
         // Avalonia dialogs over the same session the ribbon commands share.
         var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge,
-            ResolveRibbonFontEditor, RecordFontRibbonExecution, CanUseBodyTableCommands);
+            ResolveRibbonFontEditor, RecordFontRibbonExecution, CanUseBodyTableCommands,
+            ResolveRibbonParagraphEditor, RecordParagraphRibbonExecution);
         // Link commands follow the pane whose caret opened the ribbon action.
         registry.Register(new RibbonCommandId("freew.remove-hyperlink"),
             new ActionRibbonCommand(() => ResolveActiveDocumentEditor().RemoveHyperlink()));
@@ -2499,7 +2514,15 @@ public sealed partial class MainWindow : Window
             afterExecute: () =>
             {
                 RefreshRibbonCommandStates();
-                if (_fontRibbonExecuted)
+                if (_paragraphRibbonExecuted)
+                {
+                    var target = _paragraphRibbonTarget;
+                    _paragraphRibbonExecuted = false;
+                    _paragraphRibbonTarget = null;
+                    if (target is not null && IsLiveFindEditor(target) && target.CanFormatParagraphSelection)
+                        target.Focus();
+                }
+                else if (_fontRibbonExecuted)
                 {
                     var target = _fontRibbonTarget;
                     _fontRibbonExecuted = false;

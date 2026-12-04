@@ -69,6 +69,22 @@ internal static class FreeWAvaloniaRibbonCommands
             editor.ApplyTheme,
             editor.ApplyStyleSet));
 
+    // Paragraph values follow the current text story. Document catalogs and themes retain their
+    // owner-document authority; this session is used only by the four paragraph value commands.
+    private static FreeWRibbonFormattingSession CreateParagraphFormattingSession(
+        DocumentView owner, Func<DocumentView?> resolve, Action<Action<DocumentView>> apply) =>
+        new(new FreeWRibbonFormattingPorts(
+            () => resolve()?.GetCaretFormatting().Paragraph ?? ParagraphFormatting.Default,
+            points => apply(target => target.SetIndents(leftPt: points)),
+            points => apply(target => target.SetIndents(rightPt: points)),
+            points => apply(target => target.SetSpaceBefore(points)),
+            points => apply(target => target.SetSpaceAfter(points)),
+            () => owner.Document,
+            () => owner.CurrentParagraphStyleId,
+            styleId => owner.ApplyNamedStyle(styleId),
+            owner.ApplyTheme,
+            owner.ApplyStyleSet));
+
     /// <summary>
     /// Build and return the complete command registry for the Avalonia ribbon.
     /// </summary>
@@ -82,7 +98,8 @@ internal static class FreeWAvaloniaRibbonCommands
     /// </summary>
     public static RibbonCommandRegistry Build(DocumentView editor, FreeWRibbonHostExecutionPorts callbacks, out MailMergeEngine mailMerge,
         Func<DocumentView?>? fontEditor = null, Action<DocumentView?>? fontExecuted = null,
-        Func<bool>? allowBodyTableCommands = null)
+        Func<bool>? allowBodyTableCommands = null, Func<DocumentView?>? paragraphEditor = null,
+        Action<DocumentView?>? paragraphExecuted = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(callbacks);
@@ -95,6 +112,13 @@ internal static class FreeWAvaloniaRibbonCommands
             fontExecuted?.Invoke(target);
         }
         void ApplyBody(Action apply) { editor.Focus(); apply(); }
+        var resolveParagraphEditor = paragraphEditor ?? (() => editor);
+        void ApplyParagraph(Action<DocumentView> apply)
+        {
+            var target = resolveParagraphEditor();
+            if (target is { CanFormatParagraphSelection: true }) { target.Focus(); apply(target); }
+            paragraphExecuted?.Invoke(target);
+        }
 
         var r = new FreeWRibbonCommandBindingPorts();
         var tableCommands = new FreeWRibbonEditorCommandFamilyBuilder();
@@ -102,6 +126,7 @@ internal static class FreeWAvaloniaRibbonCommands
         var headerFooterCommands = new FreeWRibbonEditorCommandFamilyBuilder();
         mailMerge = new MailMergeEngine(editor, callbacks, UiText.Get);
         var formatting = CreateFormattingSession(editor);
+        var paragraphFormatting = CreateParagraphFormattingSession(editor, resolveParagraphEditor, ApplyParagraph);
         FreeWRibbonHostExecutionProfile.Register(r, callbacks, registerFileAdapterCommands: true);
 
         // ── File ─────────────────────────────────────────────────────────────
@@ -129,7 +154,8 @@ internal static class FreeWAvaloniaRibbonCommands
         // Dialog launchers — open modal dialogs via shell callbacks (no direct editor method).
 
         // ── Paragraph ────────────────────────────────────────────────────────
-        ParagraphEditingRibbonWorkflow.Register(r, CreateParagraphEditingPorts(editor, callbacks));
+        ParagraphEditingRibbonWorkflow.Register(r,
+            CreateParagraphEditingPorts(editor, callbacks, resolveParagraphEditor, ApplyParagraph));
         MultilevelListRibbonWorkflow.Register(
             r,
             new MultilevelListRibbonPorts(
@@ -137,29 +163,30 @@ internal static class FreeWAvaloniaRibbonCommands
                 delta => ChangeListLevel(editor, demote: delta > 0),
                 callbacks.OpenMultilevelListDialog));
         r.Bind(FreeWRibbonCommandAction.IndentLeft, new FreeWRibbonParagraphValueCommand(
-            formatting, FreeWParagraphValueKind.IndentLeft));
+            paragraphFormatting, FreeWParagraphValueKind.IndentLeft));
         r.Bind(FreeWRibbonCommandAction.IndentRight, new FreeWRibbonParagraphValueCommand(
-            formatting, FreeWParagraphValueKind.IndentRight));
+            paragraphFormatting, FreeWParagraphValueKind.IndentRight));
         var formattingMarks = r.BindToggle(FreeWRibbonCommandAction.FormattingMarks,
             () => editor.ShowParagraphMarks = !editor.ShowParagraphMarks,
             () => editor.ShowParagraphMarks);
         r.Register("freew.show-hide-para", formattingMarks);
         // Paragraph spacing commands (value = points as an invariant-culture decimal string).
         r.Bind(FreeWRibbonCommandAction.SpaceBefore, new FreeWRibbonParagraphValueCommand(
-            formatting, FreeWParagraphValueKind.SpaceBefore));
+            paragraphFormatting, FreeWParagraphValueKind.SpaceBefore));
         r.Bind(FreeWRibbonCommandAction.SpaceAfter, new FreeWRibbonParagraphValueCommand(
-            formatting, FreeWParagraphValueKind.SpaceAfter));
-        r.Bind(FreeWRibbonCommandAction.ParaShading, new ActionRibbonCommand(() => { /* dropdown opener */ }));
+            paragraphFormatting, FreeWParagraphValueKind.SpaceAfter));
+        r.Bind(FreeWRibbonCommandAction.ParaShading,
+            new ActionRibbonCommand(() => paragraphExecuted?.Invoke(resolveParagraphEditor())));
         // Line-spacing commands — value = multiplier for Multiple. The fixed ids are compatibility
         // aliases for older Avalonia controls and are no longer used by the Home ribbon profile.
         r.Bind(FreeWRibbonCommandAction.LineSpacing, new FreeWRibbonNumericValueCommand(
-            spacing => editor.SetLineSpacing(LineSpacingRule.Multiple, spacing),
-            () => editor.GetCaretFormatting().Paragraph.LineSpacing,
+            spacing => ApplyParagraph(target => target.SetLineSpacing(LineSpacingRule.Multiple, spacing)),
+            () => resolveParagraphEditor()?.GetCaretFormatting().Paragraph.LineSpacing ?? 1,
             minimumExclusive: 0));
-        r.Register("freew.line-spacing-1",    new ActionRibbonCommand(() => editor.SetLineSpacing(LineSpacingRule.Multiple, 1.0)));
-        r.Register("freew.line-spacing-115",  new ActionRibbonCommand(() => editor.SetLineSpacing(LineSpacingRule.Multiple, 1.15)));
-        r.Register("freew.line-spacing-15",   new ActionRibbonCommand(() => editor.SetLineSpacing(LineSpacingRule.Multiple, 1.5)));
-        r.Register("freew.line-spacing-2",    new ActionRibbonCommand(() => editor.SetLineSpacing(LineSpacingRule.Multiple, 2.0)));
+        r.Register("freew.line-spacing-1",    new ActionRibbonCommand(() => ApplyParagraph(target => target.SetLineSpacing(LineSpacingRule.Multiple, 1.0))));
+        r.Register("freew.line-spacing-115",  new ActionRibbonCommand(() => ApplyParagraph(target => target.SetLineSpacing(LineSpacingRule.Multiple, 1.15))));
+        r.Register("freew.line-spacing-15",   new ActionRibbonCommand(() => ApplyParagraph(target => target.SetLineSpacing(LineSpacingRule.Multiple, 1.5))));
+        r.Register("freew.line-spacing-2",    new ActionRibbonCommand(() => ApplyParagraph(target => target.SetLineSpacing(LineSpacingRule.Multiple, 2.0))));
         // Paragraph dialog launcher.
 
         // ── Styles (AV-STYLES) ────────────────────────────────────────────────
@@ -180,7 +207,7 @@ internal static class FreeWAvaloniaRibbonCommands
             new FormattingGalleryRibbonPorts(
                 PrepareExecution: static () => { },
                 ApplyFontColor: hex => ApplyFont(target => target.SetFontColor(hex)),
-                ApplyParagraphShading: hex => ApplyBody(() => editor.SetParagraphShading(hex)),
+                ApplyParagraphShading: hex => ApplyParagraph(target => target.SetParagraphShading(hex)),
                 ApplyCharacterShading: hex => ApplyFont(target => target.SetCharacterShading(hex)),
                 ApplyCharacterBorderColor: hex => ApplyFont(target => target.SetCharacterBorder(
                     hex is null
@@ -524,10 +551,44 @@ internal static class FreeWAvaloniaRibbonCommands
             CreateChartSmartArtExecutionPorts(editor, callbacks));
 
         var registry = FreeWRibbonExecutionProfile.Build(r).Registry;
+        GuardParagraphCommands(registry, resolveParagraphEditor, paragraphExecuted);
         if (allowBodyTableCommands is not null || editor.IsLiveNoteEditor)
             GuardBodyTableCommands(registry, tableFamily,
                 () => !editor.IsLiveNoteEditor && (allowBodyTableCommands?.Invoke() ?? true));
         return registry;
+    }
+
+    private static void GuardParagraphCommands(RibbonCommandRegistry registry,
+        Func<DocumentView?> resolve, Action<DocumentView?>? executed)
+    {
+        var actions = ParagraphEditingRibbonWorkflow.Actions.Where(action => action != FreeWRibbonCommandAction.Sort)
+            .Concat(new[] { FreeWRibbonCommandAction.IndentLeft, FreeWRibbonCommandAction.IndentRight,
+                FreeWRibbonCommandAction.SpaceBefore, FreeWRibbonCommandAction.SpaceAfter,
+                FreeWRibbonCommandAction.LineSpacing, FreeWRibbonCommandAction.ParaShading }).ToHashSet();
+        var ids = FreeWRibbonCommandWorkflow.Routes.Where(route => actions.Contains(route.Action))
+            .Select(route => route.CommandId).Concat(new[] { "freew.increase-indent", "freew.decrease-indent",
+                "freew.line-spacing-1", "freew.line-spacing-115", "freew.line-spacing-15", "freew.line-spacing-2" })
+            .Concat(FreeWRibbonPaletteCatalog.ParagraphShading.Select(choice => choice.CommandId));
+        foreach (var id in ids.Distinct())
+            if (registry.TryGet(new RibbonCommandId(id), out var command) && command is not null)
+                registry.Register(new RibbonCommandId(id), new ParagraphTargetCommand(command, resolve, executed));
+    }
+
+    private sealed class ParagraphTargetCommand(IRibbonCommand command,
+        Func<DocumentView?> resolve, Action<DocumentView?>? executed) : IRibbonStatefulCommand
+    {
+        public RibbonCommandState GetState()
+        {
+            var state = command is IRibbonStatefulCommand stateful ? stateful.GetState() : RibbonCommandState.Default;
+            return state with { IsEnabled = state.IsEnabled && resolve() is { CanFormatParagraphSelection: true } };
+        }
+        public void Execute(RibbonCommandContext context)
+        {
+            var target = resolve();
+            // Record refusals too: the renderer must not focus the body's stale selection afterwards.
+            executed?.Invoke(target);
+            if (target is { CanFormatParagraphSelection: true }) command.Execute(context);
+        }
     }
 
     private static void GuardBodyTableCommands(RibbonCommandRegistry registry,
@@ -1412,25 +1473,26 @@ internal static class FreeWAvaloniaRibbonCommands
 
     private static ParagraphEditingRibbonPorts CreateParagraphEditingPorts(
         DocumentView editor,
-        FreeWRibbonHostExecutionPorts callbacks) =>
+        FreeWRibbonHostExecutionPorts callbacks, Func<DocumentView?> resolve,
+        Action<Action<DocumentView>> apply) =>
         new(
-            PrepareExecution: () => editor.Focus(),
-            CurrentListKind: () => editor.GetCaretFormatting().Paragraph.ListKind,
-            ToggleBullets: () => editor.ToggleList(ListKind.Bullet),
-            ToggleNumbering: () => editor.ToggleList(ListKind.Number),
-            AlignLeft: new ActionRibbonCommand(() => editor.SetAlignment(TextAlignment.Left)),
-            AlignCenter: new ActionRibbonCommand(() => editor.SetAlignment(TextAlignment.Center)),
-            AlignRight: new ActionRibbonCommand(() => editor.SetAlignment(TextAlignment.Right)),
-            AlignJustify: new ActionRibbonCommand(() => editor.SetAlignment(TextAlignment.Justify)),
-            IncreaseIndent: editor.IncreaseIndent,
-            DecreaseIndent: editor.DecreaseIndent,
-            ToggleSpaceBefore: () => ToggleSpaceBefore(editor),
-            ToggleSpaceAfter: () => ToggleSpaceAfter(editor),
-            ToggleKeepWithNext: editor.ToggleKeepWithNext,
-            ToggleKeepLinesTogether: editor.ToggleKeepLinesTogether,
-            ToggleWidowControl: editor.ToggleWidowControl,
-            ToggleParagraphBorder: () => editor.ToggleParagraphBorder(),
-            Sort: new ActionRibbonCommand(() => ExecuteSortCommand(editor, callbacks)));
+            PrepareExecution: static () => { },
+            CurrentListKind: () => resolve()?.GetCaretFormatting().Paragraph.ListKind ?? ListKind.None,
+            ToggleBullets: () => apply(target => target.ToggleList(ListKind.Bullet)),
+            ToggleNumbering: () => apply(target => target.ToggleList(ListKind.Number)),
+            AlignLeft: new ActionRibbonCommand(() => apply(target => target.SetAlignment(TextAlignment.Left))),
+            AlignCenter: new ActionRibbonCommand(() => apply(target => target.SetAlignment(TextAlignment.Center))),
+            AlignRight: new ActionRibbonCommand(() => apply(target => target.SetAlignment(TextAlignment.Right))),
+            AlignJustify: new ActionRibbonCommand(() => apply(target => target.SetAlignment(TextAlignment.Justify))),
+            IncreaseIndent: () => apply(target => target.IncreaseIndent()),
+            DecreaseIndent: () => apply(target => target.DecreaseIndent()),
+            ToggleSpaceBefore: () => apply(ToggleSpaceBefore),
+            ToggleSpaceAfter: () => apply(ToggleSpaceAfter),
+            ToggleKeepWithNext: () => apply(target => target.ToggleKeepWithNext()),
+            ToggleKeepLinesTogether: () => apply(target => target.ToggleKeepLinesTogether()),
+            ToggleWidowControl: () => apply(target => target.ToggleWidowControl()),
+            ToggleParagraphBorder: () => apply(target => target.ToggleParagraphBorder()),
+            Sort: new ActionRibbonCommand(() => { editor.Focus(); ExecuteSortCommand(editor, callbacks); }));
 
     private static TableEditingRibbonPorts CreateTableEditingPorts(
         DocumentView editor,
