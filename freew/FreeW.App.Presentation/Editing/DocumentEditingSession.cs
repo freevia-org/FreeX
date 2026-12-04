@@ -140,8 +140,27 @@ public sealed class DocumentEditingSession
         ChartDesignPreview.Cancel();
         SmartArtDesignPreview.Cancel();
         _commands.Changed -= OnCommandsChanged;
+        _commands.DetachNoteBinding();
         Document = document;
         _commands = CreateCommandBus(document);
+    }
+
+    /// <summary>Uses the owner document's sole history while commands retain this note projection context.</summary>
+    public void BindNoteDocument(TextDocument projection, DocumentEditingSession owner, int noteId, bool footnote)
+    {
+        ArgumentNullException.ThrowIfNull(projection);
+        ArgumentNullException.ThrowIfNull(owner);
+        if (ReferenceEquals(owner, this)) throw new ArgumentException("A note projection needs a separate owner session.");
+        var expectedDocument = owner.Document;
+        var ownerCommands = owner.Commands;
+        var commands = DocumentCommandBus.CreateNoteBound(ownerCommands, expectedDocument, noteId, footnote,
+            new SessionCommandContext(projection, _revisionAuthor),
+            () => ReferenceEquals(owner.Document, expectedDocument) && ReferenceEquals(owner.Commands, ownerCommands));
+        try { LoadDocument(projection); }
+        catch { commands.DetachNoteBinding(); throw; }
+        _commands.Changed -= OnCommandsChanged;
+        _commands = commands;
+        _commands.Changed += OnCommandsChanged;
     }
 
     /// <summary>Inserts one model block immediately after the renderer's current top-level caret block.</summary>

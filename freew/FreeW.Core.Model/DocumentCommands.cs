@@ -256,20 +256,27 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     /// <summary>Raised after any execute/undo/redo so the view can refresh.</summary>
     public event Action? Changed;
 
-    public bool CanUndo => _stack.CanUndo;
-    public bool CanRedo => _stack.CanRedo;
+    public bool CanUndo => IsNoteBound ? IsNoteBindingCurrent && _noteBinding!.Owner.CanUndo : _stack.CanUndo;
+    public bool CanRedo => IsNoteBound ? IsNoteBindingCurrent && _noteBinding!.Owner.CanRedo : _stack.CanRedo;
 
     /// <summary>True while an outer caller is collecting commands into one undoable edit.</summary>
-    public bool IsUndoGroupOpen => _batch is not null;
+    public bool IsUndoGroupOpen => IsNoteBound ? _noteBinding!.Owner.IsUndoGroupOpen : _batch is not null;
 
-    public DocumentCommandMutationKind? NextUndoMutationKind =>
-        _stack.TryPeekUndo(out var entry) ? entry.Command.MutationKind : null;
+    public DocumentCommandMutationKind? NextUndoMutationKind => IsNoteBound
+        ? IsNoteBindingCurrent ? _noteBinding!.Owner.NextUndoMutationKind : null
+        : _stack.TryPeekUndo(out var entry) ? entry.Command.MutationKind : null;
 
-    public DocumentCommandMutationKind? NextRedoMutationKind =>
-        _stack.TryPeekRedo(out var entry) ? entry.Command.MutationKind : null;
+    public DocumentCommandMutationKind? NextRedoMutationKind => IsNoteBound
+        ? IsNoteBindingCurrent ? _noteBinding!.Owner.NextRedoMutationKind : null
+        : _stack.TryPeekRedo(out var entry) ? entry.Command.MutationKind : null;
 
     public void Execute(IDocumentCommand command)
     {
+        if (IsNoteBound)
+        {
+            RequireNoteOwner().Execute(_noteBinding!.Capture(command, _context));
+            return;
+        }
         EnsureOutsideCommandScopeCallback();
         // Skip no-op commands entirely so they don't create an empty undo entry or clear
         // a pending redo (Push() below always invalidates redo — see UndoRedoStack.Push).
@@ -327,6 +334,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     /// </param>
     public void BeginUndoGroup(bool notifyOnEachExecute = false)
     {
+        if (IsNoteBound) { RequireNoteOwner().BeginUndoGroup(notifyOnEachExecute); return; }
         EnsureOutsideCommandScopeCallback();
         if (_batch is not null)
             throw new InvalidOperationException("An undo group is already open.");
@@ -341,6 +349,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     /// </summary>
     public void CommitUndoGroup(string label)
     {
+        if (IsNoteBound) { RequireNoteOwner().CommitUndoGroup(label); return; }
         EnsureOutsideCommandScopeCallback();
         var batch = _batch ?? throw new InvalidOperationException("No undo group is open.");
         _batch = null;
@@ -357,6 +366,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     /// </summary>
     public void AbortUndoGroup()
     {
+        if (IsNoteBound) { RequireNoteOwner().AbortUndoGroup(); return; }
         EnsureOutsideCommandScopeCallback();
         if (_batch is { Count: > 0 } && _commandScope is not null)
             _commandScope.PreserveAbortedGroup(_batch);
@@ -377,6 +387,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     /// </summary>
     public IReadOnlyList<Exception> RollbackUndoGroup()
     {
+        if (IsNoteBound) return RequireNoteOwner().RollbackUndoGroup();
         EnsureOutsideCommandScopeCallback();
         var batch = _batch ?? throw new InvalidOperationException("No undo group is open.");
         _batch = null;
@@ -419,6 +430,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
 
     public bool Undo()
     {
+        if (IsNoteBound) return RequireNoteOwner().Undo();
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanUndo)
             return false;
@@ -446,6 +458,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
 
     public bool Redo()
     {
+        if (IsNoteBound) return RequireNoteOwner().Redo();
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanRedo)
             return false;
