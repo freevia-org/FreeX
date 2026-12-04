@@ -79,9 +79,6 @@ public sealed class ParagraphEditingRibbonWorkflowTests
         {
             source.Should().Contain("ParagraphEditingRibbonWorkflow.Register(");
             source.Should().Contain("CreateParagraphEditingPorts(");
-            source.Should().Contain("CurrentListKind: () => editor.");
-            source.Should().Contain("ToggleBullets: () => editor.ToggleList(ListKind.Bullet)");
-            source.Should().Contain("ToggleNumbering: () => editor.ToggleList(ListKind.Number)");
             source.Should().NotContain(".Bind(FreeWRibbonCommandAction.Bullets");
             source.Should().NotContain(".Bind(FreeWRibbonCommandAction.AlignLeft");
             source.Should().NotContain(".Bind(FreeWRibbonCommandAction.IndentIncrease");
@@ -91,6 +88,13 @@ public sealed class ParagraphEditingRibbonWorkflowTests
             source.Should().NotContain(".Bind(FreeWRibbonCommandAction.Sort");
         }
 
+        wpf.Should().Contain("CurrentListKind: () => editor.");
+        wpf.Should().Contain("ToggleBullets: () => editor.ToggleList(ListKind.Bullet)");
+        wpf.Should().Contain("ToggleNumbering: () => editor.ToggleList(ListKind.Number)");
+        avalonia.Should().Contain("CurrentListKind: () => resolve()?.GetCaretFormatting().Paragraph.ListKind ?? ListKind.None");
+        avalonia.Should().Contain("ToggleBullets: () => apply(target => target.ToggleList(ListKind.Bullet))");
+        avalonia.Should().Contain("ToggleNumbering: () => apply(target => target.ToggleList(ListKind.Number))");
+        avalonia.Should().Contain("CreateParagraphEditingPorts(editor, callbacks, resolveParagraphEditor, ApplyParagraph)");
         wpf.Should().Contain("paragraphCommands.StatefulCommands");
     }
 
