@@ -151,7 +151,7 @@ public sealed partial class DocumentView
         RegisterBodyTableBorderGroup(rootBorders, table);
         NoteTableMeasure Measure(Table current, double available)
         {
-            var widths = ComputeColumnWidths(block, current, Math.Max(1, current.ColumnCount), available);
+            var widths = ComputeColumnWidths(block, current, Math.Max(1, TableGridProjection.TableWidth(current)), available);
             var rows = new List<NoteRowMeasure>(); var style = current.TableStyleId is { } id ? DocumentTableStyle.FindById(id) : null;
             for (var r = 0; r < current.Rows.Count; r++)
             {
