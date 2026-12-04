@@ -102,16 +102,26 @@ public static class TextDocumentStoryTraversal
 
         if (stories.HasFlag(TextDocumentStorySubset.Footnotes))
         {
-            foreach (var paragraph in document.Footnotes.Values.SelectMany(note => note.Content))
-                foreach (var item in ExpandParagraph(paragraph, options))
-                    yield return item;
+            foreach (var note in document.Footnotes.Values)
+            {
+                note.EnsureValidStructure();
+                var paragraphs = note.HasOrderedBlocks
+                    ? note.OrderedStory!.EnumerateParagraphs(options.HasFlag(TextDocumentStoryTraversalOptions.IncludeNestedTables)) : note.Content;
+                foreach (var paragraph in paragraphs)
+                    foreach (var item in ExpandParagraph(paragraph, options)) yield return item;
+            }
         }
 
         if (stories.HasFlag(TextDocumentStorySubset.Endnotes))
         {
-            foreach (var paragraph in document.Endnotes.Values.SelectMany(note => note.Content))
-                foreach (var item in ExpandParagraph(paragraph, options))
-                    yield return item;
+            foreach (var note in document.Endnotes.Values)
+            {
+                note.EnsureValidStructure();
+                var paragraphs = note.HasOrderedBlocks
+                    ? note.OrderedStory!.EnumerateParagraphs(options.HasFlag(TextDocumentStoryTraversalOptions.IncludeNestedTables)) : note.Content;
+                foreach (var paragraph in paragraphs)
+                    foreach (var item in ExpandParagraph(paragraph, options)) yield return item;
+            }
         }
 
         foreach (var paragraph in commentParagraphs)

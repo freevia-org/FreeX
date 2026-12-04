@@ -105,10 +105,14 @@ public sealed class MultiLevelListFormat
 }
 
 /// <summary>Replaces the document's multilevel number formats as one reversible formatting edit.</summary>
-public sealed class SetMultiLevelNumberFormatsCommand(IEnumerable<ListNumberFormat> formats) : IDocumentCommand
+public sealed class SetMultiLevelNumberFormatsCommand(IEnumerable<ListNumberFormat> formats) : IDocumentCommand, IDocumentReplayRecordable
 {
     private readonly ListNumberFormat[] _formats = [.. formats];
     private ListNumberFormat[]? _previous;
+
+    // Resource-only edit: it cannot change any paragraph/container ownership edge.
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) { }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) { }
 
     public string Label => "Define Multilevel List";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;

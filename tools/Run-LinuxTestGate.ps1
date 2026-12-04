@@ -23,6 +23,16 @@ Host-relative directory (under the repo root) that receives TRX results. Default
 "artifacts/test-gates-linux". Results are copied out of the container-local volume after the
 gates run, so the test user does not need write access to host bind mounts.
 
+.PARAMETER IsolationKey
+Optional Docker name suffix for a separate repository volume and named gate container.
+Use a unique key when other sessions share the engine. The NuGet cache remains shared.
+
+.PARAMETER ContainerCpuCount
+Optional CPU limit for this container only. Zero retains the engine default.
+
+.PARAMETER ContainerMemoryGiB
+Optional memory limit for this container only. Zero retains the engine default.
+
 .EXAMPLE
 pwsh -NoProfile -File tools/Run-LinuxTestGate.ps1
 
@@ -50,7 +60,16 @@ param(
     [ValidatePattern("^\d+[smh]$")]
     [string]$HangTimeout = "15m",
 
-    [string]$ResultsDirectory = "artifacts/test-gates-linux"
+    [string]$ResultsDirectory = "artifacts/test-gates-linux",
+
+    [ValidatePattern("^(?:[a-z0-9][a-z0-9_.-]{0,47})?$")]
+    [string]$IsolationKey = "",
+
+    [ValidateRange(0, 64)]
+    [int]$ContainerCpuCount = 0,
+
+    [ValidateRange(0, 512)]
+    [int]$ContainerMemoryGiB = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -140,6 +159,9 @@ if (-not (Test-Path -LiteralPath $resultsFullPath)) {
 
 $nugetVolume = "freex-linux-testgate-nuget"
 $repoVolume = "freex-linux-testgate-repo"
+if (-not [string]::IsNullOrWhiteSpace($IsolationKey)) {
+    $repoVolume += "-$IsolationKey"
+}
 foreach ($volumeName in @($nugetVolume, $repoVolume)) {
     & docker volume inspect $volumeName *> $null
     if ($LASTEXITCODE -ne 0) {
@@ -218,14 +240,25 @@ try {
     [System.IO.File]::WriteAllText($innerScriptPath, $innerScript.Replace("`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
 
     $runStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    & docker run --rm `
-        -v "${repoRoot}:/repo-src:ro" `
-        -v "${repoVolume}:/repo" `
-        -v "${nugetVolume}:/nuget-cache" `
-        -v "${resultsFullPath}:/results" `
-        -v "${innerScriptPath}:/run-gates.sh:ro" `
-        $imageTag `
-        bash /run-gates.sh
+    $runArguments = @("run", "--rm", "--ulimit", "core=0")
+    if (-not [string]::IsNullOrWhiteSpace($IsolationKey)) {
+        $runArguments += @("--name", "freex-linux-testgate-$IsolationKey")
+    }
+    if ($ContainerCpuCount -gt 0) {
+        $runArguments += @("--cpus", [string]$ContainerCpuCount)
+    }
+    if ($ContainerMemoryGiB -gt 0) {
+        $runArguments += @("--memory", "${ContainerMemoryGiB}g")
+    }
+    $runArguments += @(
+        "-v", "${repoRoot}:/repo-src:ro",
+        "-v", "${repoVolume}:/repo",
+        "-v", "${nugetVolume}:/nuget-cache",
+        "-v", "${resultsFullPath}:/results",
+        "-v", "${innerScriptPath}:/run-gates.sh:ro",
+        $imageTag, "bash", "/run-gates.sh"
+    )
+    & docker @runArguments
     $exitCode = $LASTEXITCODE
     $runStopwatch.Stop()
 }

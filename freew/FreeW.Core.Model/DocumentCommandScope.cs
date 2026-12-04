@@ -76,7 +76,7 @@ public sealed partial class DocumentCommandBus
                 ? commands.Skip(_parentBatchStart).ToArray()
                 : commands.ToArray();
             if (owned.Length > 0)
-                _commands.Add(new CompositeDocumentCommand("Aborted edit", owned));
+                _commands.Add(CompositeDocumentCommand.FromApplied("Aborted edit", owned));
             _abortedGroup = true;
         }
 
@@ -100,7 +100,7 @@ public sealed partial class DocumentCommandBus
                     Complete(committed: false);
                     return false;
                 }
-                command = new CompositeDocumentCommand(label, commands);
+                command = CompositeDocumentCommand.FromApplied(label, commands);
                 if (decorate is not null)
                 {
                     var decorated = decorate(command) ?? throw new InvalidOperationException("The command decorator returned null.");
@@ -126,10 +126,11 @@ public sealed partial class DocumentCommandBus
         // ownership protocol. Keep source preflight visible to a genuine outer group, so an
         // invalid owner is refused before that group reverts any ordinary sibling command.
         private sealed class SourceGuardedDecoration(IDocumentCommand source, IDocumentCommand decorated)
-            : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+            : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IRecordedDocumentReplay
         {
+            public IReadOnlyList<RecordedDocumentReplayStep>? ReplaySteps => (source as IRecordedDocumentReplay)?.ReplaySteps;
             public string Label => decorated.Label;
-            public int EstimatedBytes => decorated.EstimatedBytes;
+            public int EstimatedBytes => Math.Max(source.EstimatedBytes, decorated.EstimatedBytes);
             public DocumentCommandMutationKind MutationKind => decorated.MutationKind;
             public bool HasEffect(IDocumentCommandContext context) => decorated.HasEffect(context);
             public void ValidateApplyOwnership(IDocumentCommandContext context)

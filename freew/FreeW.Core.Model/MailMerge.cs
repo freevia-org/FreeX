@@ -2088,11 +2088,17 @@ public static class MailMerge
         };
 
         foreach (var (id, style) in template.Styles)
-            doc.Styles[id] = style;
+            doc.Styles[id] = new DocumentStyle(style)
+            {
+                // Formatting records are immutable, but the tab-stop collection may be mutable.
+                Paragraph = style.Paragraph with { TabStops = style.Paragraph.TabStops.ToArray() }
+            };
 
         doc.CompatibilityFlags.AddRange(template.CompatibilityFlags);
         var context = new MergeCloneContext();
-        CopyDocumentState(template, doc, block => CloneBlockWithRules(template, block, row, state, recordIndex, context));
+        CopyDocumentState(template, doc,
+            block => CloneBlockWithRules(template, block, row, state, recordIndex, context),
+            block => CloneBlockWithRules(template, block, row, state, recordIndex, context, alreadyCloned: true));
         doc.Preserved.CopyFrom(template.Preserved);
         CopyPageSettings(template.Page, doc.Page);
         CopySectionHeadersFooters(template.FinalSectionHeadersFooters, doc.FinalSectionHeadersFooters,
@@ -3234,7 +3240,8 @@ public static class MailMerge
             block => CloneBlockWithRules(template, block, row, state, recordIndex, context));
     }
 
-    private static void CopyDocumentState(TextDocument source, TextDocument target, Func<Block, Block> cloneBlock)
+    private static void CopyDocumentState(TextDocument source, TextDocument target, Func<Block, Block> cloneBlock,
+        Action<Block> transformClonedBlock)
     {
         target.Properties.ApplyCoreProperties(source.Properties.ToCoreProperties());
         target.MultiLevelList.SetNumberFormats(source.MultiLevelList.NumberFormats);
@@ -3243,24 +3250,36 @@ public static class MailMerge
 
         foreach (var (id, footnote) in source.Footnotes)
         {
-            var clone = new Footnote(id)
+            if (footnote.HasOrderedBlocks)
             {
-                HasAutomaticReferenceMark = footnote.HasAutomaticReferenceMark
-            };
-            foreach (var paragraph in footnote.Content)
-                clone.Content.Add((Paragraph)cloneBlock(paragraph));
-            target.Footnotes[id] = clone;
+                var clone = DocumentModelCloner.CloneFootnote(footnote, RevisionClonePolicy.Preserve);
+                // The validated aliases already interleave p/table/p and nested tables in authored
+                // order. Transform those cloned objects in place, not a second flat paragraph graph.
+                foreach (var paragraph in clone.Content) transformClonedBlock(paragraph);
+                target.Footnotes[id] = clone;
+            }
+            else
+            {
+                var clone = new Footnote(id) { HasAutomaticReferenceMark = footnote.HasAutomaticReferenceMark };
+                foreach (var paragraph in footnote.Content) clone.Content.Add((Paragraph)cloneBlock(paragraph));
+                target.Footnotes[id] = clone;
+            }
         }
 
         foreach (var (id, endnote) in source.Endnotes)
         {
-            var clone = new Endnote(id)
+            if (endnote.HasOrderedBlocks)
             {
-                HasAutomaticReferenceMark = endnote.HasAutomaticReferenceMark
-            };
-            foreach (var paragraph in endnote.Content)
-                clone.Content.Add((Paragraph)cloneBlock(paragraph));
-            target.Endnotes[id] = clone;
+                var clone = DocumentModelCloner.CloneEndnote(endnote, RevisionClonePolicy.Preserve);
+                foreach (var paragraph in clone.Content) transformClonedBlock(paragraph);
+                target.Endnotes[id] = clone;
+            }
+            else
+            {
+                var clone = new Endnote(id) { HasAutomaticReferenceMark = endnote.HasAutomaticReferenceMark };
+                foreach (var paragraph in endnote.Content) clone.Content.Add((Paragraph)cloneBlock(paragraph));
+                target.Endnotes[id] = clone;
+            }
         }
 
         foreach (var (id, comment) in source.Comments)

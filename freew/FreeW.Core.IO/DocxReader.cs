@@ -1282,22 +1282,22 @@ public static partial class DocxReader
             if (!int.TryParse(element.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
                 continue;
 
-            var footnote = new Footnote(id)
+            // Notes containing tables use canonical ordered roots. Paragraph-only notes retain
+            // their existing appendable Content construction and marker behavior.
+            var ordered = element.Descendants(W + "tbl").Any();
+            var footnote = ordered
+                ? Footnote.FromOrderedBlocks(id, ReadOrderedNoteBlocks(element, "word/footnotes.xml",
+                    archive, document, noteRelationships, noteHyperlinks, numbering))
+                : new Footnote(id);
+            footnote.HasAutomaticReferenceMark = element.Descendants(W + "footnoteRef").Any();
+            if (!ordered)
             {
-                HasAutomaticReferenceMark = element.Descendants(W + "footnoteRef").Any()
-            };
-            foreach (var p in ReadStoryParagraphs(element))
-                footnote.Content.Add(ReadParagraph(
-                    p,
-                    archive,
-                    noteRelationships,
-                    noteHyperlinks,
-                    numbering,
-                    capturePreservedNumbering: true,
-                    preservedDrawingTarget: document,
-                    preservedDrawingRelationshipTargets: noteRelationships));
-            if (footnote.Content.Count == 0)
-                footnote.Content.Add(new Paragraph());
+                foreach (var p in ReadStoryParagraphs(element))
+                    footnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
+                        capturePreservedNumbering: true, preservedDrawingTarget: document,
+                        preservedDrawingRelationshipTargets: noteRelationships));
+                if (footnote.Content.Count == 0) footnote.Content.Add(new Paragraph());
+            }
             document.Footnotes[id] = footnote;
         }
     }
@@ -1330,22 +1330,22 @@ public static partial class DocxReader
             if (!int.TryParse(element.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
                 continue;
 
-            var endnote = new Endnote(id)
+            // Notes containing tables use canonical ordered roots. Paragraph-only notes retain
+            // their existing appendable Content construction and marker behavior.
+            var ordered = element.Descendants(W + "tbl").Any();
+            var endnote = ordered
+                ? Endnote.FromOrderedBlocks(id, ReadOrderedNoteBlocks(element, "word/endnotes.xml",
+                    archive, document, noteRelationships, noteHyperlinks, numbering))
+                : new Endnote(id);
+            endnote.HasAutomaticReferenceMark = element.Descendants(W + "endnoteRef").Any();
+            if (!ordered)
             {
-                HasAutomaticReferenceMark = element.Descendants(W + "endnoteRef").Any()
-            };
-            foreach (var p in ReadStoryParagraphs(element))
-                endnote.Content.Add(ReadParagraph(
-                    p,
-                    archive,
-                    noteRelationships,
-                    noteHyperlinks,
-                    numbering,
-                    capturePreservedNumbering: true,
-                    preservedDrawingTarget: document,
-                    preservedDrawingRelationshipTargets: noteRelationships));
-            if (endnote.Content.Count == 0)
-                endnote.Content.Add(new Paragraph());
+                foreach (var p in ReadStoryParagraphs(element))
+                    endnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
+                        capturePreservedNumbering: true, preservedDrawingTarget: document,
+                        preservedDrawingRelationshipTargets: noteRelationships));
+                if (endnote.Content.Count == 0) endnote.Content.Add(new Paragraph());
+            }
             document.Endnotes[id] = endnote;
         }
     }

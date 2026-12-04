@@ -42,14 +42,15 @@ public static class DocumentMerge
         ArgumentNullException.ThrowIfNull(target);
         var clones = CloneBlocks(source);
         var existingBookmarkNames = BookmarkNamesIn(target);
-        var allParagraphs = TransferAnnotations(target, source, clones)
+        var tables = EnumerateTables(clones).ToList();
+        var allParagraphs = TransferAnnotations(target, source, clones, tables)
             .Concat(EnumerateSectionHeaderFooterParagraphs(clones))
             .ToList();
         allParagraphs.AddRange(EnumerateShapeTextParagraphs(allParagraphs).ToList());
         TransferCitationSources(target, source, allParagraphs);
-        var sourceStyleIds = SourceStyleClosure(source, clones, allParagraphs);
+        var sourceStyleIds = SourceStyleClosure(source, tables, allParagraphs);
         var numberingIds = TransferPreservedNumbering(target, source, allParagraphs, sourceStyleIds);
-        TransferStyles(target, source, clones, allParagraphs, sourceStyleIds, numberingIds);
+        TransferStyles(target, source, tables, allParagraphs, sourceStyleIds, numberingIds);
         RemapBookmarksAndInternalReferences(allParagraphs, existingBookmarkNames);
         var roots = allParagraphs
             .SelectMany(paragraph => paragraph.Runs)
@@ -218,7 +219,7 @@ public static class DocumentMerge
     private static void TransferStyles(
         TextDocument target,
         TextDocument source,
-        IReadOnlyList<Block> clones,
+        IReadOnlyList<Table> tables,
         IReadOnlyList<Paragraph> paragraphs,
         IReadOnlyList<string> styleIds,
         IReadOnlyDictionary<int, int> numberingIds)
@@ -271,7 +272,7 @@ public static class DocumentMerge
                 LinkedStyleId = RemapStyleReference(sourceStyle.LinkedStyleId, styleNames),
                 OutlineLevel = sourceStyle.OutlineLevel,
                 Run = sourceStyle.Run,
-                Paragraph = sourceStyle.Paragraph,
+                Paragraph = sourceStyle.Paragraph with { TabStops = sourceStyle.Paragraph.TabStops.ToArray() },
                 TableBorders = sourceStyle.TableBorders,
                 PreservedTableStyleXml = RemapPreservedTableStyleXml(sourceStyle.PreservedTableStyleXml, styleNames),
                 PreservedNumbering = RemapPreservedNumbering(sourceStyle.PreservedNumbering, numberingIds),
@@ -281,7 +282,7 @@ public static class DocumentMerge
         foreach (var paragraph in paragraphs)
             if (paragraph.StyleId is { } styleId && styleNames.TryGetValue(styleId, out var mappedStyleId))
                 paragraph.StyleId = mappedStyleId;
-        foreach (var table in clones.OfType<Table>())
+        foreach (var table in tables)
             if (table.TableStyleId is { } styleId && styleNames.TryGetValue(styleId, out var mappedStyleId))
                 table.TableStyleId = mappedStyleId;
     }
@@ -310,9 +311,20 @@ public static class DocumentMerge
         return style.ToString(SaveOptions.DisableFormatting);
     }
 
+    private static IEnumerable<Table> EnumerateTables(IEnumerable<Block> blocks)
+    {
+        foreach (var table in blocks.OfType<Table>())
+        {
+            yield return table;
+            foreach (var nested in EnumerateTables(table.Rows.SelectMany(row => row.Cells)
+                         .SelectMany(cell => cell.NestedTables)))
+                yield return nested;
+        }
+    }
+
     private static IReadOnlyList<string> SourceStyleClosure(
         TextDocument source,
-        IReadOnlyList<Block> clones,
+        IReadOnlyList<Table> tables,
         IReadOnlyList<Paragraph> paragraphs)
     {
         var sourceStyles = new Dictionary<string, DocumentStyle>(source.Styles, StringComparer.OrdinalIgnoreCase);
@@ -331,7 +343,7 @@ public static class DocumentMerge
 
         foreach (var paragraph in paragraphs)
             AddStyle(paragraph.StyleId);
-        foreach (var table in clones.OfType<Table>())
+        foreach (var table in tables)
             AddStyle(table.TableStyleId);
         return result;
     }
@@ -544,7 +556,8 @@ public static class DocumentMerge
     private static IReadOnlyList<Paragraph> TransferAnnotations(
         TextDocument target,
         TextDocument source,
-        IReadOnlyList<Block> clones)
+        IReadOnlyList<Block> clones,
+        List<Table> tables)
     {
         var paragraphs = TextDocumentStoryTraversal.EnumerateBlockParagraphs(clones).ToList();
         var footnoteIds = new Dictionary<int, int>();
@@ -569,15 +582,26 @@ public static class DocumentMerge
                 {
                     var mappedId = AllocateId(footnoteId, footnoteIdAllocator, firstId: 1);
                     footnoteIds[footnoteId] = mappedId;
-                    var clone = new Footnote(mappedId)
+                    Footnote clone;
+                    if (footnote.HasOrderedBlocks)
                     {
-                        HasAutomaticReferenceMark = footnote.HasAutomaticReferenceMark
-                    };
-                    foreach (var content in footnote.Content)
+                        var copiedNote = DocumentModelCloner.CloneFootnote(footnote, RevisionClonePolicy.Preserve);
+                        clone = copiedNote.Id == mappedId ? copiedNote : Footnote.FromOrderedBlocks(mappedId, copiedNote.OrderedBlocks!);
+                        clone.HasAutomaticReferenceMark = copiedNote.HasAutomaticReferenceMark;
+                        // Aliases include every nested paragraph once, for the existing annotation,
+                        // style, numbering and preserved-part remapping below; roots remain authoritative.
+                        paragraphs.AddRange(clone.Content);
+                        tables.AddRange(EnumerateTables(clone.OrderedBlocks!));
+                    }
+                    else
                     {
-                        var paragraph = CloneParagraph(content);
-                        clone.Content.Add(paragraph);
-                        paragraphs.Add(paragraph);
+                        clone = new Footnote(mappedId) { HasAutomaticReferenceMark = footnote.HasAutomaticReferenceMark };
+                        foreach (var content in footnote.Content)
+                        {
+                            var paragraph = CloneParagraph(content);
+                            clone.Content.Add(paragraph);
+                            paragraphs.Add(paragraph);
+                        }
                     }
                     target.Footnotes[mappedId] = clone;
                 }
@@ -588,15 +612,24 @@ public static class DocumentMerge
                 {
                     var mappedId = AllocateId(endnoteId, endnoteIdAllocator, firstId: 1);
                     endnoteIds[endnoteId] = mappedId;
-                    var clone = new Endnote(mappedId)
+                    Endnote clone;
+                    if (endnote.HasOrderedBlocks)
                     {
-                        HasAutomaticReferenceMark = endnote.HasAutomaticReferenceMark
-                    };
-                    foreach (var content in endnote.Content)
+                        var copiedNote = DocumentModelCloner.CloneEndnote(endnote, RevisionClonePolicy.Preserve);
+                        clone = copiedNote.Id == mappedId ? copiedNote : Endnote.FromOrderedBlocks(mappedId, copiedNote.OrderedBlocks!);
+                        clone.HasAutomaticReferenceMark = copiedNote.HasAutomaticReferenceMark;
+                        paragraphs.AddRange(clone.Content);
+                        tables.AddRange(EnumerateTables(clone.OrderedBlocks!));
+                    }
+                    else
                     {
-                        var paragraph = CloneParagraph(content);
-                        clone.Content.Add(paragraph);
-                        paragraphs.Add(paragraph);
+                        clone = new Endnote(mappedId) { HasAutomaticReferenceMark = endnote.HasAutomaticReferenceMark };
+                        foreach (var content in endnote.Content)
+                        {
+                            var paragraph = CloneParagraph(content);
+                            clone.Content.Add(paragraph);
+                            paragraphs.Add(paragraph);
+                        }
                     }
                     target.Endnotes[mappedId] = clone;
                 }

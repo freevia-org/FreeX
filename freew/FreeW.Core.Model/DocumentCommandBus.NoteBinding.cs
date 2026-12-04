@@ -12,11 +12,10 @@ public sealed partial class DocumentCommandBus
         ArgumentNullException.ThrowIfNull(projectionContext);
         if (owner.HasOwnerBinding || ReferenceEquals(expectedOwnerDocument, projectionContext.Document))
             throw new ArgumentException("A note projection needs a separate document and an unbound owner bus.");
-        if (projectionContext.Document.Blocks.Any(block => block is not Paragraph))
-            throw new InvalidOperationException("A note projection cannot discard unsupported non-paragraph blocks.");
         var binding = new NoteBinding(owner, expectedOwnerDocument, noteId, footnote,
             projectionContext.Document, ownerIsCurrent);
         binding.Validate(owner._context);
+        binding.ValidateInitialProjection();
         binding.RefreshProjection();
         var result = new DocumentCommandBus(projectionContext)
         {
@@ -36,7 +35,10 @@ public sealed partial class DocumentCommandBus
         private readonly object _expectedNote;
         private readonly Func<bool>? _ownerIsCurrent;
         private Paragraph? _emptyPlaceholder;
-        public bool IsEmpty => Content.Count == 0;
+        private NoteStoryOwner CanonicalOwner => NoteStoryOwner.Capture(_expectedDocument, _id, _footnote);
+        private NoteOrderedStory? Story => _expectedNote is Footnote f ? f.OrderedStory : ((Endnote)_expectedNote).OrderedStory;
+        private IReadOnlyList<Block> Roots => Story?.OrderedBlocks ?? Content.Cast<Block>().ToArray();
+        public bool IsEmpty => Roots.Count == 0;
         public TextDocument Projection { get; }
         public TextDocument ViewDocument => Projection;
 
@@ -64,9 +66,15 @@ public sealed partial class DocumentCommandBus
             if (!ReferenceEquals(context.Document, _expectedDocument) || !IsCurrent)
                 throw new InvalidOperationException("The original document or note owner has been replaced.");
         }
+        public void ValidateInitialProjection()
+        {
+            if (Story is null && Projection.Blocks.Any(block => block is not Paragraph))
+                throw new InvalidOperationException("A legacy note projection cannot discard unsupported non-paragraph blocks.");
+        }
         public void RefreshProjection()
         {
-            if (Content.Count == 0)
+            var roots = Roots;
+            if (roots.Count == 0)
             {
                 _emptyPlaceholder ??= new Paragraph();
                 if (Projection.Blocks.Count != 1 || !ReferenceEquals(Projection.Blocks[0], _emptyPlaceholder))
@@ -75,34 +83,95 @@ public sealed partial class DocumentCommandBus
                 }
                 return;
             }
-            if (Projection.Blocks.Count == Content.Count
-                && Projection.Blocks.Zip(Content).All(pair => ReferenceEquals(pair.First, pair.Second))) return;
-            Projection.Blocks.Clear(); Projection.Blocks.AddRange(Content);
+            if (Projection.Blocks.Count == roots.Count
+                && Projection.Blocks.Zip(roots).All(pair => ReferenceEquals(pair.First, pair.Second))) return;
+            Projection.Blocks.EnsureCapacity(roots.Count);
+            Projection.Blocks.Clear(); Projection.Blocks.AddRange(roots);
+        }
+        public void ValidateProjectionOwnership()
+        {
+            var roots = Roots;
+            if (roots.Count == 0)
+            {
+                if (Projection.Blocks.Count == 0 || Projection.Blocks.Count == 1
+                    && ReferenceEquals(Projection.Blocks[0], _emptyPlaceholder)) return;
+            }
+            else if (Projection.Blocks.Count == roots.Count
+                && Projection.Blocks.Zip(roots).All(pair => ReferenceEquals(pair.First, pair.Second))) return;
+            throw new InvalidOperationException("The note projection no longer has its canonical paragraph owners.");
         }
         public void RemoveEmptyPlaceholderForReplay()
         {
-            if (Content.Count != 0)
+            if (Roots.Count != 0)
                 throw new InvalidOperationException("The original empty note membership has changed.");
             Projection.Blocks.Clear();
         }
         public void PublishProjection(bool restoreEmpty = false)
         {
-            // Notes own paragraphs. Never silently filter a command's unsupported table/other payload.
+            if (Story is not null)
+            {
+                // Ordered commands already publish canonically; neutral formatting keeps root
+                // and cell memberships unchanged. Never adopt an unknown mutated projection.
+                ValidateProjectionOwnership(); return;
+            }
+            // Legacy notes retain their original paragraph-only publication behavior.
             if (Projection.Blocks.Any(block => block is not Paragraph))
                 throw new InvalidOperationException("A note command produced an unsupported non-paragraph block.");
-            Content.Clear();
-            if (!restoreEmpty) Content.AddRange(Projection.Blocks.Cast<Paragraph>());
-            else RefreshProjection();
+            var paragraphs = restoreEmpty ? Array.Empty<Paragraph>() : Projection.Blocks.Cast<Paragraph>().ToArray();
+            var content = Content;
+            content.EnsureCapacity(paragraphs.Length);
+            content.Clear(); content.AddRange(paragraphs);
+            if (restoreEmpty) RefreshProjection();
         }
-        public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext) =>
-            new BoundNoteCommand(this, child, new CapturedContext(Projection, sourceContext.RevisionAuthor));
+        public void CaptureReplayOwnership(DocumentOwnershipCapture capture)
+        {
+            capture.Add(this, "note", () => [ResolveNote()]);
+            CanonicalOwner.CaptureReplayOwnership(capture);
+        }
+        public void ValidateSupported(IDocumentCommand child)
+        {
+            if (child is NoteStoryEditCommand edit)
+            {
+                if (!ReferenceEquals(edit.Owner.Document, _expectedDocument) || !ReferenceEquals(edit.Owner.Note, _expectedNote))
+                    throw new InvalidOperationException("The prepared edit belongs to another note.");
+                return;
+            }
+            // Row/column creators and arbitrary run/projection callbacks cannot mutate the accepted
+            // ordered graph. Admit only the explicitly source-bound topology-neutral pPr command.
+            if (Story is not null)
+            {
+                if (child is not SourceBoundParagraphFormattingCommand)
+                    throw new InvalidOperationException("This command has no ordered-note publication adapter.");
+                // Formatting is a bounded explicit operation, not a per-keystroke callback. Check
+                // its canonical graph against other stories before writing same-node metadata.
+                NoteGraphOwnership.Validate(CanonicalOwner, Story.Storage.NoteStructure());
+            }
+        }
+        public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext)
+        {
+            ValidateSupported(child);
+            return new BoundNoteCommand(this, child, new CapturedContext(child is NoteStoryEditCommand ? _expectedDocument : Projection, sourceContext.RevisionAuthor));
+        }
     }
 
     private sealed class BoundNoteCommand(NoteBinding binding, IDocumentCommand child,
         IDocumentCommandContext projectionContext) : IDocumentCommand,
-        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
     {
         private bool _needsRevert;
+        public bool CanRecordReplay => child is IDocumentReplayRecordable { CanRecordReplay: true };
+        public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+        {
+            capture.Context(projectionContext);
+            binding.CaptureReplayOwnership(capture);
+            ((IDocumentReplayRecordable)child).CaptureReplayOwnership(capture, projectionContext);
+            capture.DerivedBlocks(binding.Projection);
+        }
+        public void ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+        {
+            binding.Validate(context); binding.ValidateSupported(child);
+            ((IDocumentReplayRecordable)child).ValidateReplayStage(projectionContext, view, apply);
+        }
         private bool _wasEmptyBeforeApply;
         private bool _projectionWasEmptyAfterApply;
         public string Label => child.Label;
@@ -110,29 +179,30 @@ public sealed partial class DocumentCommandBus
         public DocumentCommandMutationKind MutationKind => child.MutationKind;
         public bool HasEffect(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            binding.Validate(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
             return child.HasEffect(projectionContext);
         }
         public void ValidateApplyOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            binding.Validate(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
             if (child is IDocumentCommandOwnershipPreflight guarded)
                 guarded.ValidateApplyOwnership(projectionContext);
         }
         public void ValidateRevertOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            binding.Validate(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
             if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded)
                 guarded.ValidateRevertOwnership(projectionContext);
         }
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
-            binding.Validate(context);
+            binding.Validate(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
             if (child is IDocumentCommandAvailabilityPreflight guarded)
                 guarded.ValidateApplyAvailability(projectionContext);
         }
         public void Apply(IDocumentCommandContext context)
         {
+            binding.Validate(context); binding.RefreshProjection();
             ValidateApplyOwnership(context); ValidateApplyAvailability(context);
             ApplyCore(context, false);
         }
@@ -148,13 +218,16 @@ public sealed partial class DocumentCommandBus
                     guarded.ApplyAfterAvailabilityPreflight(projectionContext);
                 else child.Apply(projectionContext);
                 _projectionWasEmptyAfterApply = binding.Projection.Blocks.Count == 0;
-                binding.PublishProjection();
+                if (child is NoteStoryEditCommand) binding.RefreshProjection();
+                else binding.PublishProjection();
             }
             catch (Exception failure)
             {
                 try
                 {
-                    child.Revert(projectionContext); binding.PublishProjection(_wasEmptyBeforeApply); _needsRevert = false;
+                    child.Revert(projectionContext);
+                    if (child is NoteStoryEditCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
+                    _needsRevert = false;
                 }
                 catch (Exception rollback) { throw new AggregateException(failure, rollback); }
                 throw;
@@ -162,10 +235,13 @@ public sealed partial class DocumentCommandBus
         }
         public void Revert(IDocumentCommandContext context)
         {
+            binding.Validate(context); binding.RefreshProjection();
             ValidateRevertOwnership(context);
             if (!_needsRevert) return;
-            if (_projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();
-            child.Revert(projectionContext); binding.PublishProjection(_wasEmptyBeforeApply); _needsRevert = false;
+            if (child is not NoteStoryEditCommand && _projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();
+            child.Revert(projectionContext);
+            if (child is NoteStoryEditCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
+            _needsRevert = false;
         }
     }
 }

@@ -86,6 +86,7 @@ public static partial class DocxWriter
     {
         DocxSnapshotCodec.RefuseSnapshotMetadata(document);
         ValidateOrderedHeaderFooterStories(document);
+        ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
         if (PreservedHeaderFooterSources(document).Any())
         {
@@ -116,6 +117,7 @@ public static partial class DocxWriter
     {
         DocxSnapshotCodec.RefuseSnapshotMetadata(document);
         ValidateOrderedHeaderFooterStories(document, options);
+        ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
         // w:commentRangeStart/End or w:commentReference for a comment id that isn't (or is no longer)
@@ -1224,6 +1226,7 @@ public static partial class DocxWriter
             document,
             FlattenComments(document).SelectMany(comment => comment.Content),
             TextDocumentStoryTraversalOptions.IncludeTextBoxes
+            | TextDocumentStoryTraversalOptions.IncludeNestedTables
             | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs);
 
     private static void WritePart(ZipArchive archive, string entryPath, XDocument content)
@@ -2304,6 +2307,7 @@ public static partial class DocxWriter
             var element = new XElement(W + "footnote", new XAttribute(W + "id", footnote.Id));
             foreach (var paragraph in BuildNoteContent(
                 footnote.Content,
+                footnote.OrderedBlocks,
                 noteDrawings,
                 hyperlinks,
                 "footnoteRef",
@@ -2367,6 +2371,7 @@ public static partial class DocxWriter
             var element = new XElement(W + "endnote", new XAttribute(W + "id", endnote.Id));
             foreach (var paragraph in BuildNoteContent(
                 endnote.Content,
+                endnote.OrderedBlocks,
                 noteDrawings,
                 hyperlinks,
                 "endnoteRef",
@@ -2382,6 +2387,7 @@ public static partial class DocxWriter
 
     private static IReadOnlyList<XElement> BuildNoteContent(
         IReadOnlyList<Paragraph> content,
+        IReadOnlyList<Block>? orderedRoots,
         RunDrawings drawings,
         IReadOnlyDictionary<string, string> hyperlinks,
         string referenceElementName,
@@ -2389,22 +2395,31 @@ public static partial class DocxWriter
         PreservedNumberingPlan? preservedNumbering,
         RestartNumbering restartOverrides)
     {
-        var paragraphs = content.Count == 0
-            ? new List<XElement> { new XElement(W + "p") }
-            : content.Select(paragraph => BuildParagraph(paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides)).ToList();
+        var container = new XElement(W + "noteContent");
+        if (orderedRoots is not null)
+            AppendOrderedHeaderFooterBlocks(container, orderedRoots, drawings, hyperlinks, preservedNumbering, restartOverrides);
+        else
+            foreach (var paragraph in content)
+                container.Add(BuildParagraph(paragraph, drawings, hyperlinks,
+                    preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+        if (!container.HasElements) container.Add(new XElement(W + "p"));
 
         if (includeReferenceMark && !content.SelectMany(paragraph => paragraph.Runs)
                 .Any(run => run.NoteReferenceMark is not null))
         {
-            // Legacy notes without an explicit mark retain their synthesized initial marker.
-            // Explicit runs own their original position and formatting instead.
+            // Legacy automatic marks belong to the first actual note paragraph, including a cell.
+            // An authored explicit mark keeps its original location and direct properties.
+            var paragraph = container.Descendants(W + "p").FirstOrDefault();
+            if (paragraph is null)
+            {
+                paragraph = new XElement(W + "p"); container.AddFirst(paragraph);
+            }
             var referenceRun = new XElement(W + "r", new XElement(W + referenceElementName));
-            var properties = paragraphs[0].Element(W + "pPr");
-            if (properties is null)
-                paragraphs[0].AddFirst(referenceRun);
-            else
-                properties.AddAfterSelf(referenceRun);
+            var properties = paragraph.Element(W + "pPr");
+            if (properties is null) paragraph.AddFirst(referenceRun);
+            else properties.AddAfterSelf(referenceRun);
         }
+        var paragraphs = container.Elements().ToArray();
 
         return paragraphs;
     }
@@ -2458,7 +2473,9 @@ public static partial class DocxWriter
         HashSet<string> usedPartNames)
     {
         var images = new List<ImagePart>();
-        foreach (var paragraph in paragraphs)
+        // Text boxes keep note-local image relationships too. The run mapper below must use
+        // this identical walk so each serialized inner run resolves to its own image part.
+        foreach (var paragraph in EnumerateHyperlinkParagraphs(paragraphs))
             foreach (var run in paragraph.Runs)
                 if (run.Image is { } image)
                 {
@@ -2479,7 +2496,7 @@ public static partial class DocxWriter
     {
         var map = new Dictionary<Run, ImagePart>();
         var next = 0;
-        foreach (var paragraph in paragraphs)
+        foreach (var paragraph in EnumerateHyperlinkParagraphs(paragraphs))
             foreach (var run in paragraph.Runs)
                 if (run.Image is not null && next < images.Count)
                     map[run] = images[next++];
@@ -3702,7 +3719,8 @@ public static partial class DocxWriter
             // records an edit made inside a field: a per-run wrapper here, not one around the whole sdt.
             // Splitting the span on a revision boundary instead would emit the same field twice, each copy
             // claiming part of its text — the reader already threads control + revision independently, so
-            // the nested form round-trips. Content controls are not also hyperlinks/comments in practice.
+            // the nested form round-trips. A controlled run may independently carry a hyperlink;
+            // keep that wrapper inside the same SDT/revision span rather than dropping its link metadata.
             var control = runs[i].Control;
             if (control is not null
                 && (control.Kind != ContentControlKind.Citation || runs[i].ComplexField is null)
@@ -3717,6 +3735,17 @@ public static partial class DocxWriter
                     EmitBookmarkBoundariesAt(i, content, control);
                     var wrapped = runs[i];
                     var runElement = BuildRun(wrapped, drawings, hyperlinks, preservedNumbering, restartOverrides);
+                    XAttribute? linkTarget = wrapped.HyperlinkUrl is { Length: > 0 } controlledUrl
+                        && hyperlinks.TryGetValue(controlledUrl, out var controlledRelationshipId)
+                        ? new XAttribute(R + "id", controlledRelationshipId)
+                        : wrapped.HyperlinkAnchor is { Length: > 0 } controlledAnchor
+                            ? new XAttribute(W + "anchor", controlledAnchor)
+                            : null;
+                    if (linkTarget is not null)
+                        runElement = new XElement(W + "hyperlink", linkTarget,
+                            wrapped.HyperlinkTooltip is { Length: > 0 } controlledTooltip
+                                ? new XAttribute(W + "tooltip", controlledTooltip) : null,
+                            runElement);
                     if (wrapped.Revision == RevisionKind.None)
                     {
                         controlRevisionWrapper = null;
