@@ -57,6 +57,17 @@ public static class RibbonCollapsedGroupPresentationPlanner
                 controls.Add(control);
         }
 
+        if (group.Launcher is { } launcher
+            && !controls.Any(control => control.CommandId == launcher.CommandId))
+        {
+            controls.Add(new RibbonButton(launcher.CommandId, launcher.TooltipTitle)
+            {
+                TooltipTitle = launcher.TooltipTitle,
+                TooltipDescription = launcher.TooltipDescription,
+                KeyTip = launcher.KeyTip,
+            });
+        }
+
         return controls;
     }
 

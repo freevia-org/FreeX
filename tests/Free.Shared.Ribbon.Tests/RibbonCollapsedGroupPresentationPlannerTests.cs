@@ -79,6 +79,76 @@ public sealed class RibbonCollapsedGroupPresentationPlannerTests
     }
 
     [Fact]
+    public void GetOverflowControls_AppendsLauncherWithItsExistingLabelAndMetadata()
+    {
+        var primary = new RibbonButton("paste", "Paste")
+        {
+            Icon = new RibbonCommandIcon(RibbonCommandIconKind.Paste),
+        };
+        var launcher = new RibbonGroupLauncher("paragraph-dialog", "Настройки на абзац",
+            "Разстояния и отстъпи", "PG");
+        var group = CreateGroup("Paragraph", primary, new RibbonRowBreak()) with
+        {
+            Launcher = launcher,
+        };
+
+        var presentation = RibbonCollapsedGroupPresentationPlanner.CreatePresentation(group);
+
+        presentation.OverflowControls.Select(control => control.CommandId.Value)
+            .Should().Equal("paste", "paragraph-dialog");
+        presentation.OverflowControls[0].Should().BeSameAs(primary);
+        var projected = Assert.IsType<RibbonButton>(presentation.OverflowControls[1]);
+        projected.Label.Should().Be(launcher.TooltipTitle);
+        projected.TooltipTitle.Should().Be(launcher.TooltipTitle);
+        projected.TooltipDescription.Should().Be(launcher.TooltipDescription);
+        projected.KeyTip.Should().Be(launcher.KeyTip);
+        group.Controls.Should().Equal(primary, new RibbonRowBreak());
+        presentation.RepresentativeIcon.Should().Be(new RibbonCollapsedGroupRepresentativeIcon(
+            new RibbonCommandIcon(RibbonCommandIconKind.Paste), primary.CommandId.Value));
+    }
+
+    [Fact]
+    public void GetOverflowControls_DoesNotDuplicateAnAlreadyProjectedLauncherCommand()
+    {
+        var existing = new RibbonButton("paragraph-dialog", "Existing entry")
+        {
+            TooltipTitle = "Existing tooltip",
+            KeyTip = "E",
+        };
+        var group = CreateGroup("Paragraph", existing) with
+        {
+            Launcher = new RibbonGroupLauncher(existing.CommandId, "Launcher title", "Launcher description", "L"),
+        };
+
+        var projected = RibbonCollapsedGroupPresentationPlanner.GetOverflowControls(group);
+
+        projected.Should().ContainSingle().Which.Should().BeSameAs(existing);
+        projected[0].TooltipTitle.Should().Be("Existing tooltip");
+        projected[0].KeyTip.Should().Be("E");
+    }
+
+    [Fact]
+    public void CreatePresentation_ExposesLauncherOnlyGroupWithoutChangingRepresentativeIcon()
+    {
+        var launcher = new RibbonGroupLauncher("paragraph-dialog", "Paragraph settings", KeyTip: "PG");
+        var group = CreateGroup("Paragraph") with
+        {
+            Launcher = launcher,
+        };
+
+        var presentation = RibbonCollapsedGroupPresentationPlanner.CreatePresentation(group);
+
+        var projected = Assert.IsType<RibbonButton>(presentation.OverflowControls.Should().ContainSingle().Which);
+        projected.CommandId.Should().Be(launcher.CommandId);
+        projected.Label.Should().Be(launcher.TooltipTitle);
+        projected.TooltipDescription.Should().BeNull();
+        projected.KeyTip.Should().Be("PG");
+        group.Controls.Should().BeEmpty();
+        presentation.RepresentativeIcon.Should().Be(new RibbonCollapsedGroupRepresentativeIcon(
+            new RibbonCommandIcon(RibbonCommandIconKind.Generic), CommandName: null));
+    }
+
+    [Fact]
     public void GetRepresentativeIcon_FallsBackToGenericWhenGroupHasNoCommandIcon()
     {
         var group = CreateGroup(

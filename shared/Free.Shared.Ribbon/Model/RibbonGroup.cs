@@ -53,8 +53,8 @@ public sealed record RibbonGroup(
 {
     /// <summary>
     /// Optional Office-style dialog launcher shown beside the group label in full ribbon layouts.
-    /// It intentionally remains outside <see cref="Controls"/> so adaptive collapsed-group menus
-    /// continue to expose only the group's primary commands.
+    /// It remains outside <see cref="Controls"/> to preserve the expanded command layout. The
+    /// collapsed overflow projects it as a final command when that command is not already present.
     /// </summary>
     public RibbonGroupLauncher? Launcher { get; init; }
 }
