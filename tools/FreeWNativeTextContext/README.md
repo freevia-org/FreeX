@@ -2,9 +2,9 @@
 
 The dependency retains known line and rectangle primitives, snapshots their geometry and transforms, and preserves native replay of complex rounded rectangles and shadows. It also retains the prior logical drawing-transform and owned Skia font-stream fixes. The native Cocoa patch and ABI are unchanged.
 
-The text patch must be composed onto custom dependency `12.0.5-freex.grid.6.fontfeatures.6`, exact local source `d7ad175aa06db4d7ddd6470920aa07b6fabfefda` (official base `a8dd6417fd8918570edefdbecd92d16ac7620069`). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds `FreeW_AvaloniaNative_TextContext_V1`. The composition preserves v5 Grid/readonly optional interfaces and the original COM vtables. All 21 reviewed packages remain immutable; this creates an app-local native override. The package's grid.6/fontfeatures tag does not rename the unchanged native Grid V5 interfaces, verifier receipt contract or text-context marker ABI V1.
+The text patch must be composed onto custom dependency `12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1`, exact local source `0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3` (official base `a8dd6417fd8918570edefdbecd92d16ac7620069`). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds `FreeW_AvaloniaNative_TextContext_V1`. The composition preserves v5 Grid/readonly optional interfaces and the original COM vtables. All 21 reviewed packages remain immutable; this creates an app-local native override. The package's grid.6/fontfeatures tag does not rename the unchanged native Grid V5 interfaces, verifier receipt contract or text-context marker ABI V1.
 
-The review ZIP includes 21 packages plus source, recipes, dependency lock, LICENSE and NOTICE (29 entries); the generic bootstrap extracts only the pinned package set. The exact review ZIP is 15,844,343 bytes, SHA256 `b0b513d319dd04d8ca60cb8c5340ba508185e49e2b690c3ece439b2419b54a1c`. Its source tree is `009cffde934cadaeac52713110ea46721fb3ca22`, cumulative dependency patch SHA256 `1d206a353fe14b09f4cd4212acca4d52c6f37b648956d7f8bb406c381a18ea33`. The measured net10.0 `Avalonia.Native.dll` SHA256 is `0356b2d456d03aa5e47d888f51302d4b65b7e36980995fa0ffb4b3c0af8a7974`, with informational version `12.0.4+d7ad175aa06db4d7ddd6470920aa07b6fabfefda`; that assembly version is distinct from the package version. The freshly measured stock dependency native bytes are SHA256 `54e0ed6a7b79a399be4dc702d4f4aa7be981b2647330808f657dc2365b4f2c16`. Fresh FreeW native build, composition and publisher validation for `.6` remain pending. These pins require new matching receipts; previous `.5` or grid.5 receipts cannot be relabeled.
+The review ZIP includes 21 packages plus source, recipes, dependency lock, LICENSE and NOTICE (29 entries); the generic bootstrap extracts only the pinned package set. The exact review ZIP is 15,873,866 bytes, SHA256 `7cb0690371c9ed580ee92327f72f08cf05f5aea223da88ff17047e90624fa371`. Its source tree is `a7a30fbbae83f4273ee24811196d36a1849957fa`, cumulative dependency patch SHA256 `00b184b8dbd81f7ff4c74213ad45545ca65d21e4ac8d1076acf2e896c89dbf98`. The measured net10.0 `Avalonia.Native.dll` SHA256 is `382be99dc5bc908426897f40b581823e851596bc162d8f7262ff8eb2bb841979`, with informational version `12.0.4+0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3`; that assembly version is distinct from the package version. The freshly measured stock dependency native bytes are SHA256 `41461448e424fc81e5eeed8444988c44db81c98882ac5b8ccd508b005351f4e1`. This combined source retains the bookmark lifetime fixes and FreeW font-feature/note drawing changes. All 85 focused managed package-consumer cases and eight synthetic bookmark controls passed. Fresh FreeW native composition and application validation for this pair remain pending; previous receipts cannot be relabeled.
 
 This is a text-context safety contract. Inline preedit, native replacement ranges and Cocoa reset behavior remain separate IME work.
 
@@ -14,7 +14,7 @@ Use a reviewed read-only bare repository containing the exact private dependency
 
 ```sh
 TMPDIR='/Volumes/MacMini Work/Tmp' python3 tools/FreeWNativeTextContext/build_native.py \
-  --source-git <reviewed-read-only-bare-repository-containing-d7ad175a> \
+  --source-git <reviewed-read-only-bare-repository-containing-0b2fff09> \
   --dotnet '/Volumes/MacMini Work/Internal Offload/dotnet-sdk-10.0.400/dotnet' \
   --packages '/Volumes/MacMini Work/Internal Offload/NuGet/packages' \
   --fallback-packages '/Volumes/MacMini Work/Internal Offload/Source Caches/Avalonia-grid-bridge-build/packages' \
@@ -34,7 +34,7 @@ Require both `build-verification.json` with `result: passed` and a matching `v5-
 
 ```sh
 python3 tools/FreeWNativeTextContext/verify_v5_composition.py \
-  --source-git <reviewed-read-only-bare-repository-containing-d7ad175a> \
+  --source-git <reviewed-read-only-bare-repository-containing-0b2fff09> \
   --review-archive <external-cached-fontfeatures.6-review.zip> \
   --native-artifacts artifacts/freew-native-fontfeatures6-build-attempt1 \
   --baseline-native <exact-frozen-v4-native-oracle> \
@@ -59,7 +59,7 @@ Pre-signing and signed hashes are separate evidence. `FreeW.NativeTextContext.js
 python3 tools/FreeWNativeTextContext/publish_app.py \
   --expected-commit <verified-full-source-commit> \
   --native-artifacts <verified-native-artifacts-directory> \
-  --source-git <reviewed-read-only-bare-repository-containing-d7ad175a> \
+  --source-git <reviewed-read-only-bare-repository-containing-0b2fff09> \
   --output artifacts/freew-local-preview-fontfeatures6-attempt1 \
   --dotnet <external-exact-sdk-directory>/dotnet \
   --sdk-version 10.0.400 \
