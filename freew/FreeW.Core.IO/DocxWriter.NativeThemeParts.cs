@@ -17,26 +17,30 @@ public static partial class DocxWriter
     }
 
     // Pure package planning must precede both destination creation and data-binding publication.
-    private static (XDocument Theme, IReadOnlyList<PreservedPart> Parts, IReadOnlyList<PreservedPart> ThemeParts)
+    private static (string PartName, XDocument Theme, IReadOnlyList<PreservedPart> Parts, IReadOnlyList<PreservedPart> ThemeParts)
         PrepareNativeThemeWrite(TextDocument document, DocxWriteOptions options)
     {
-        var theme = BuildTheme(document.Theme);
         var parts = options.IncludeMacroParts ? (IReadOnlyList<PreservedPart>)document.Preserved.Parts
             : document.Preserved.Parts.Where(part => !DocxWriteOptions.IsMacroPart(part.PartName)).ToList();
         parts = RemoveCurrentBibliographyCustomXml(parts);
-        var planned = PlanNativeThemeParts(document.Theme, theme, parts);
-        return (theme, parts, planned.Skip(parts.Count).ToArray());
+        var reserved = parts.Select(part => "/" + OpcPathHelper.NormalizeZipEntryPath(part.PartName))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var destination = ThemePartName;
+        for (var index = 2; reserved.Contains(destination)
+            || reserved.Contains(OpcPathHelper.GetRelationshipPartName(destination)); index++)
+            destination = $"/word/theme/theme{index}.xml";
+        var theme = BuildTheme(document.Theme, destination);
+        var planned = PlanNativeThemeParts(document.Theme, theme, parts, destination);
+        return (destination, theme, parts, planned.Skip(parts.Count).ToArray());
     }
 
     // Theme-owned graphs follow the same capture/name-map/own-rels protocol as preserved drawings.
     // They stay on the immutable theme value so applying a theme to another document carries its graph.
     private static IReadOnlyList<PreservedPart> PlanNativeThemeParts(
-        DocumentTheme theme, XDocument themeDocument, IReadOnlyList<PreservedPart> existing)
+        DocumentTheme theme, XDocument themeDocument, IReadOnlyList<PreservedPart> existing, string destinationRoot)
     {
         var reserved = existing.Select(part => "/" + OpcPathHelper.NormalizeZipEntryPath(part.PartName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var destinationRootRels = OpcPathHelper.GetRelationshipPartName(ThemePartName);
-        if (reserved.Contains(ThemePartName) || reserved.Contains(destinationRootRels))
-            throw new InvalidDataException("A preserved package graph collides with the writer-owned native theme.");
+        var destinationRootRels = OpcPathHelper.GetRelationshipPartName(destinationRoot);
         var source = theme.NativeResources.Select(resource => resource.CopyPart())
             .ToDictionary(part => PartName(part.PartName), StringComparer.OrdinalIgnoreCase);
         var references = themeDocument.Descendants().Attributes()
@@ -63,7 +67,7 @@ public static partial class DocxWriter
             var rels = OpcPathHelper.GetRelationshipPartName(name);
             if (source.ContainsKey(rels)) owners[rels] = name;
         }
-        reserved.Add(ThemePartName); reserved.Add(destinationRootRels);
+        reserved.Add(destinationRoot); reserved.Add(destinationRootRels);
         foreach (var fixedPart in new[]
         {
             "/[Content_Types].xml", "/_rels/.rels", "/docProps/core.xml", "/docProps/app.xml", "/docProps/custom.xml",
@@ -75,7 +79,7 @@ public static partial class DocxWriter
         }
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            [sourceRoot] = ThemePartName, [sourceRootRels] = destinationRootRels,
+            [sourceRoot] = destinationRoot, [sourceRootRels] = destinationRootRels,
         };
         foreach (var name in source.Keys.Where(name => !owners.ContainsKey(name) && !string.Equals(name, sourceRoot, StringComparison.OrdinalIgnoreCase))
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase))

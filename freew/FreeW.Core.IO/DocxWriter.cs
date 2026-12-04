@@ -120,7 +120,7 @@ public static partial class DocxWriter
         ValidateOrderedHeaderFooterStories(document, options);
         ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
-        var (themeDocument, preservedParts, nativeThemeParts) = PrepareNativeThemeWrite(document, options);
+        var (themePartName, themeDocument, preservedParts, nativeThemeParts) = PrepareNativeThemeWrite(document, options);
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
         // w:commentRangeStart/End or w:commentReference for a comment id that isn't (or is no longer)
         // present in document.Comments, regardless of which paragraph store (body, any section's
@@ -317,7 +317,7 @@ public static partial class DocxWriter
                 .ToList();
         }
 
-        // A word/theme/theme1.xml part is always emitted (real Word documents always carry one); it
+        // A collision-free word/theme/themeN.xml part is always emitted; it
         // serialises the document's DocumentTheme as a real clrScheme/fontScheme/fmtScheme.
         // [Content_Types].xml needs a Default for every image extension actually used by ANY part — body
         // images or header/footer images — so non-PNG pictures (jpeg/gif/bmp/tiff/emf/wmf) are declared too.
@@ -345,7 +345,7 @@ public static partial class DocxWriter
         var hasExtendedProps = preservedParts.Any(p => p.PartName == OpcPackageProperties.ExtendedPropertiesPartName);
 
         var stylesDocument = BuildStyles(document, preservedNumbering);
-        var contentTypesDocument = BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, charts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType);
+        var contentTypesDocument = BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, charts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType, themePartName);
         ValidatePreservedHeaderFooterPackagePlan(document, preservedParts, contentTypesDocument);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
         void WritePersonalInformationPart(string entryPath, XDocument content)
@@ -373,10 +373,10 @@ public static partial class DocxWriter
             BuildCoreProperties(document));
         if (hasCustomProps)
             WritePart(archive, OpcPackageProperties.CustomPropertiesZipEntry, BuildCustomProperties(document.Preserved.OriginalCustomProperties, document.Page.WatermarkOptions, document.Page.Watermark, document.MarkedAsFinal));
-        WritePart(archive, "word/_rels/document.xml.rels", BuildDocumentRels(images, hyperlinks, subDocuments, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasSettings, hasBibliography, charts, embeddedObjects, smartArts, hasEmbeddedFonts, preservedParts));
+        WritePart(archive, "word/_rels/document.xml.rels", BuildDocumentRels(images, hyperlinks, subDocuments, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasSettings, hasBibliography, charts, embeddedObjects, smartArts, hasEmbeddedFonts, preservedParts, themePartName));
         WritePersonalInformationPart("word/document.xml", BuildDocument(document, images, charts, embeddedObjects, smartArts, hyperlinks, subDocuments, headerFooterParts, preservedNumbering, restartOverrides, preservedParts));
         WritePart(archive, "word/styles.xml", stylesDocument);
-        WriteNativeThemePart(archive, ThemePartName.TrimStart('/'), themeDocument);
+        WriteNativeThemePart(archive, themePartName.TrimStart('/'), themeDocument);
         if (hasSettings)
             WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags));
         if (hasBibliography)
@@ -1309,7 +1309,7 @@ public static partial class DocxWriter
     private static string NormalizePartName(string partName) =>
         partName.TrimStart('/').Replace('\\', '/');
 
-    private static XDocument BuildContentTypes(IReadOnlyList<string> imageExtensions, bool includeNumbering, IReadOnlyList<HeaderFooterPart> headerFooterParts, bool hasFootnotes, bool hasEndnotes, bool hasComments, bool hasCustomProps, bool hasSettings, bool hasBibliography, IReadOnlyList<ChartPart> charts, bool hasEmbeddedObjects, IReadOnlyList<SmartArtPart> smartArts, bool hasEmbeddedFonts, IReadOnlyList<PreservedPart> preservedParts, IReadOnlyDictionary<string, string> preservedContentTypeDefaults, string mainDocumentContentType) => new(
+    private static XDocument BuildContentTypes(IReadOnlyList<string> imageExtensions, bool includeNumbering, IReadOnlyList<HeaderFooterPart> headerFooterParts, bool hasFootnotes, bool hasEndnotes, bool hasComments, bool hasCustomProps, bool hasSettings, bool hasBibliography, IReadOnlyList<ChartPart> charts, bool hasEmbeddedObjects, IReadOnlyList<SmartArtPart> smartArts, bool hasEmbeddedFonts, IReadOnlyList<PreservedPart> preservedParts, IReadOnlyDictionary<string, string> preservedContentTypeDefaults, string mainDocumentContentType, string themePartName) => new(
         new XElement(Ct + "Types",
             new XElement(Ct + "Default", new XAttribute("Extension", "rels"),
                 new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")),
@@ -1390,7 +1390,7 @@ public static partial class DocxWriter
                     new XAttribute("ContentType", FontTableContentType))
                 : null,
             // The theme part is always present (one per document).
-            new XElement(Ct + "Override", new XAttribute("PartName", ThemePartName),
+            new XElement(Ct + "Override", new XAttribute("PartName", themePartName),
                 new XAttribute("ContentType", ThemeContentType)),
             new XElement(Ct + "Override", new XAttribute("PartName", OpcPackageProperties.CorePropertiesPartName),
                 new XAttribute("ContentType", OpcPackageProperties.CorePropertiesContentType)),
@@ -1545,7 +1545,8 @@ public static partial class DocxWriter
         IReadOnlyList<EmbeddedObjectPart> embeddedObjects,
         IReadOnlyList<SmartArtPart> smartArts,
         bool hasEmbeddedFonts,
-        IReadOnlyList<PreservedPart> preservedParts)
+        IReadOnlyList<PreservedPart> preservedParts,
+        string themePartName)
     {
         static XElement Relationship(string id, string type, string target, bool external = false) =>
             OpcRelationships.CreateRelationship(id, type, target, external);
@@ -1561,7 +1562,8 @@ public static partial class DocxWriter
         if (hasEmbeddedFonts)
             relationships.Add(Relationship(FontTableRelationshipId, FontTableRelType, "fontTable.xml"));
         // The theme part is always present, so its relationship is unconditional.
-        relationships.Add(Relationship(ThemeRelationshipId, ThemeRelType, "theme/theme1.xml"));
+        relationships.Add(Relationship(ThemeRelationshipId, ThemeRelType, OpcPathHelper.EscapeRelationshipPathSegments(
+            OpcPathHelper.GetRelativeZipPath("word", themePartName))));
         if (includeNumbering)
             relationships.Add(Relationship("rIdNumbering", NumberingRelType, "numbering.xml"));
         // One document relationship per emitted header/footer part (in collection order — which reproduces
@@ -10263,7 +10265,7 @@ public static partial class DocxWriter
     /// Word's required structure). The reader recovers the colour/font/effect scheme and infers the preset
     /// (see DocxReader.ReadTheme).
     /// </summary>
-    private static XDocument BuildTheme(DocumentTheme theme)
+    private static XDocument BuildTheme(DocumentTheme theme, string destinationPartName)
     {
         var scheme = theme.ColorScheme;
         var effects = DocumentEffectSet.FromTheme(theme);
@@ -10393,10 +10395,10 @@ public static partial class DocxWriter
                 else format.Add(replacement);
             }
         }
-        // The writer uses the canonical theme part. Rebase an actual XML Base hierarchy when its
+        // Rebase an actual XML Base hierarchy when its
         // original package owner moves; palette and full-theme origins remain independent on Colors.
         if (theme.NativeThemeXml is not null && theme.NativeThemePartName is { } originalPart
-            && !string.Equals(originalPart, ThemePartName, StringComparison.Ordinal)
+            && !string.Equals(originalPart, destinationPartName, StringComparison.Ordinal)
             && sourceHadXmlBase)
         {
             var rootBase = PackagePartUri(originalPart);
