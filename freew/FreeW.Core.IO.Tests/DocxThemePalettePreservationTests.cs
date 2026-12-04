@@ -137,35 +137,131 @@ public sealed class DocxThemePalettePreservationTests
         palette.Element(A + "dk1")!.Element(A + "sysClr")!.Attribute("lastClr")!.Value.Should().Be("102030");
         palette.Attribute(E + "palette")!.Value.Should().Be("keep");
         palette.GetNamespaceOfPrefix("e").Should().Be(E);
-        var compatibility = XName.Get("Ignorable", "http://schemas.openxmlformats.org/markup-compatibility/2006");
-        palette.AncestorsAndSelf().Select(element => (string?)element.Attribute(compatibility))
-            .Where(value => value != null).SelectMany(value => value!.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            .Should().Contain("e");
+        CompatibilityValues(palette, "Ignorable").Should().Contain(E.NamespaceName);
         actual.Root!.Attribute(E + "root").Should().BeNull("applying colours does not replace the target's theme root");
         Read(Write(target)).Theme.ColorScheme.Should().Be(source.Theme.ColorScheme);
         target.Theme.HeadingFont.Should().Be(DocumentTheme.Default.HeadingFont);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PaletteTransferRetainsCumulativeCompatibilitySetsByTheirDeclaringNamespace(bool shadowPrefix)
+    {
+        const string ancestor = "urn:freew:test:ancestor";
+        const string nearer = "urn:freew:test:nearer";
+        var source = Theme(); var root = source.Root!; var elements = root.Element(A + "themeElements")!;
+        root.SetAttributeValue(XNamespace.Xmlns + "x", ancestor);
+        root.SetAttributeValue(Mc + "Ignorable", "e x");
+        root.SetAttributeValue(Mc + "PreserveElements", "x:outer");
+        root.SetAttributeValue(Mc + "PreserveAttributes", "x:outerAttribute");
+        root.SetAttributeValue(Mc + "ProcessContent", "x:outerContent");
+        var prefix = shadowPrefix ? "x" : "y";
+        elements.SetAttributeValue(XNamespace.Xmlns + prefix, nearer);
+        elements.SetAttributeValue(Mc + "Ignorable", prefix);
+        elements.SetAttributeValue(Mc + "PreserveElements", prefix + ":inner");
+        elements.SetAttributeValue(Mc + "PreserveAttributes", prefix + ":innerAttribute");
+        elements.SetAttributeValue(Mc + "ProcessContent", prefix + ":innerContent");
+        Scheme(source).Add(new XElement(A + "extLst", new XElement(A + "ext", new XAttribute("uri", "urn:freew:test:scope"),
+            new XElement(E + "payload", new XAttribute(XNamespace.Xmlns + "freewMc0", "urn:freew:test:occupied")))));
+        var imported = Read(Native(source)); var target = TextDocument.CreateEmpty();
+        DocumentTheme.ApplyColors(target, imported.Theme);
+        var palette = Scheme(ThemePart(Write(target)));
+        CompatibilityValues(palette, "Ignorable").Distinct().Should().BeEquivalentTo(new[] { E.NamespaceName, ancestor, nearer });
+        CompatibilityValues(palette, "PreserveElements").Should().BeEquivalentTo(new[] { ancestor + "|outer", nearer + "|inner" });
+        CompatibilityValues(palette, "PreserveAttributes").Should().BeEquivalentTo(new[] { ancestor + "|outerAttribute", nearer + "|innerAttribute" });
+        CompatibilityValues(palette, "ProcessContent").Should().BeEquivalentTo(new[] { ancestor + "|outerContent", nearer + "|innerContent" });
+        palette.Descendants(E + "payload").Single().GetNamespaceOfPrefix("freewMc0")!.NamespaceName.Should().Be("urn:freew:test:occupied");
+        // The native source itself was not edited, including its original lexical declarations.
+        Equivalent(ThemePart(Write(imported)).Root!, source.Root!);
+    }
+
+    [Fact]
+    public void PaletteTransferInheritsLanguageAndWhitespaceWithoutCopyingThemeXmlIdentity()
+    {
+        var source = Theme();
+        source.Root!.SetAttributeValue(XNamespace.Xml + "id", "theme-local-identity");
+        source.Root.SetAttributeValue(XNamespace.Xml + "lang", "en");
+        source.Root.SetAttributeValue(XNamespace.Xml + "space", "preserve");
+        source.Root.Element(A + "themeElements")!.SetAttributeValue(XNamespace.Xml + "lang", "fr");
+        var imported = Read(Native(source)); var target = TextDocument.CreateEmpty();
+        DocumentTheme.ApplyColors(target, imported.Theme);
+        var palette = Scheme(ThemePart(Write(target)));
+        palette.Attribute(XNamespace.Xml + "id").Should().BeNull();
+        palette.Attribute(XNamespace.Xml + "lang")!.Value.Should().Be("fr");
+        palette.Attribute(XNamespace.Xml + "space")!.Value.Should().Be("preserve");
+        Equivalent(ThemePart(Write(imported)).Root!, source.Root!);
+    }
+
+    [Fact]
+    public void NoncanonicalThemePartRelativeXmlBaseKeepsItsOwnPaletteAndTemplateOrigins()
+    {
+        var source = Theme();
+        source.Root!.SetAttributeValue(XNamespace.Xml + "base", "../assets/");
+        source.Root.Element(A + "themeElements")!.SetAttributeValue(XNamespace.Xml + "base", "icons/");
+        Scheme(source).SetAttributeValue(XNamespace.Xml + "base", "../colors/");
+        Scheme(source).Add(new XElement(A + "extLst", new XElement(A + "ext", new XAttribute("uri", "urn:freew:test:base"),
+            new XElement(E + "resource", new XAttribute(XNamespace.Xml + "base", "patterns/"), new XAttribute("href", "tile.xml")))));
+        var imported = Read(Native(source, "word/native/themes/custom.xml"));
+        imported.Theme.NativeThemePartName.Should().Be("/word/native/themes/custom.xml");
+        imported.Theme.ColorScheme.SourcePartName.Should().Be("/word/native/themes/custom.xml");
+        var targetSource = Theme("Target heading", "Target body");
+        targetSource.Root!.SetAttributeValue(XNamespace.Xml + "base", "../template/");
+        var target = Read(Native(targetSource, "word/target/native.xml"));
+        DocumentTheme.ApplyColors(target, imported.Theme);
+        target.Theme.NativeThemePartName.Should().Be("/word/target/native.xml");
+        target.Theme.ColorScheme.SourcePartName.Should().Be("/word/native/themes/custom.xml");
+        var transferred = ThemePart(Write(target));
+        transferred.Root!.Attribute(XNamespace.Xml + "base")!.Value.Should().Be("/word/template/");
+        target.Theme.HeadingFont.Should().Be("Target heading");
+        Scheme(transferred).Attribute(XNamespace.Xml + "base")!.Value.Should().Be("/word/native/assets/colors/");
+        EffectiveResourceUri(transferred).Should().Be("https://package.test/word/native/assets/colors/patterns/tile.xml");
+        var relocated = ThemePart(Write(imported));
+        relocated.Root!.Attribute(XNamespace.Xml + "base")!.Value.Should().Be("/word/native/assets/");
+        EffectiveResourceUri(relocated).Should().Be("https://package.test/word/native/assets/colors/patterns/tile.xml");
+        // Once the canonical owner is read back, another unchanged save retains that exact XML tree.
+        Equivalent(ThemePart(Write(Read(Write(imported)))).Root!, relocated.Root);
+    }
+
+    private static string EffectiveResourceUri(XDocument theme)
+    {
+        var resource = theme.Descendants(E + "resource").Single();
+        var uri = new Uri("https://package.test/word/theme/theme1.xml");
+        foreach (var scope in resource.AncestorsAndSelf().Reverse())
+            if (scope.Attribute(XNamespace.Xml + "base") is { } basis) uri = new Uri(uri, basis.Value);
+        return new Uri(uri, resource.Attribute("href")!.Value).AbsoluteUri;
+    }
+
     private static void Equivalent(XElement actual, XElement expected)
     {
-        // A moved palette may materialize inherited namespace/MC declarations on its own root.
-        // Compare that subtree in standalone scope; full-theme assertions still compare the exact tree.
         if (actual.Name == A + "clrScheme")
         {
-            actual = Standalone(actual);
-            expected = Standalone(expected);
+            // A moved palette carries resolved inherited scope. The transfer controls separately
+            // assert its namespace/QName semantics; compare all remaining native payload exactly.
+            actual = Payload(actual);
+            expected = Payload(expected);
         }
         XNode.DeepEquals(actual, expected).Should().BeTrue("the native theme keeps every unedited slot, attribute and opaque node");
-        static XElement Standalone(XElement source)
+        static XElement Payload(XElement source)
         {
             var copy = new XElement(source);
-            XNamespace compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-            foreach (var attribute in source.AncestorsAndSelf().Reverse().SelectMany(element => element.Attributes())
-                .Where(attribute => attribute.IsNamespaceDeclaration || attribute.Name.Namespace == compatibility
-                    || attribute.Name.Namespace == XNamespace.Xml))
-                copy.SetAttributeValue(attribute.Name, attribute.Value);
+            foreach (var attribute in copy.Attributes().Where(attribute => attribute.IsNamespaceDeclaration
+                || attribute.Name.Namespace == Mc && attribute.Name.LocalName is "Ignorable" or "PreserveElements" or "PreserveAttributes" or "ProcessContent"
+                || attribute.Name.Namespace == XNamespace.Xml && attribute.Name.LocalName is "lang" or "space" or "base").ToArray()) attribute.Remove();
             return copy;
         }
+    }
+
+    private static readonly XNamespace Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    private static IEnumerable<string> CompatibilityValues(XElement element, string name)
+    {
+        foreach (var scope in element.AncestorsAndSelf())
+            foreach (var token in ((string?)scope.Attribute(Mc + name) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = token.Split(':');
+                var uri = scope.GetNamespaceOfPrefix(parts[0])!.NamespaceName;
+                yield return name == "Ignorable" ? uri : uri + "|" + parts[1];
+            }
     }
 
     private static XElement Scheme(XDocument document) => document.Root!.Element(A + "themeElements")!.Element(A + "clrScheme")!;
@@ -203,16 +299,16 @@ public sealed class DocxThemePalettePreservationTests
         return XDocument.Parse(theme.ToString(SaveOptions.DisableFormatting));
     }
 
-    private static byte[] Native(XDocument theme)
+    private static byte[] Native(XDocument theme, string partName = "word/theme/custom.xml")
     {
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
-            Put("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/theme/custom.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/></Types>");
+            Put("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/theme/custom.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/></Types>".Replace("/word/theme/custom.xml", "/" + partName, StringComparison.Ordinal));
             Put("_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
             Put("word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p></w:body></w:document>");
-            Put("word/_rels/document.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"theme\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"theme/custom.xml\"/></Relationships>");
-            Put("word/theme/custom.xml", theme.ToString(SaveOptions.DisableFormatting));
+            Put("word/_rels/document.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"theme\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"theme/custom.xml\"/></Relationships>".Replace("theme/custom.xml", partName["word/".Length..], StringComparison.Ordinal));
+            Put(partName, theme.ToString(SaveOptions.DisableFormatting));
             void Put(string name, string text)
             {
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));

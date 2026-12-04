@@ -71,7 +71,8 @@ public sealed class DocumentThemePaletteTests
         var preserved = plain with
         {
             NativeThemeXml = new XElement(A + "theme", new XElement(A + "themeElements", XElement.Parse(PaletteSource(true)))).ToString(),
-            ColorScheme = plain.ColorScheme with { SourceXml = PaletteSource(true) },
+            NativeThemePartName = "/word/theme/custom.xml",
+            ColorScheme = plain.ColorScheme with { SourceXml = PaletteSource(true), SourcePartName = "/word/theme/custom.xml" },
         };
         preserved.Should().Be(plain);
         preserved.GetHashCode().Should().Be(plain.GetHashCode());

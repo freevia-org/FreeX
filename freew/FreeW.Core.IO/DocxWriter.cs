@@ -10323,6 +10323,7 @@ public static partial class DocxWriter
         var result = theme.NativeThemeXml is null ? new XDocument(generated) : XDocument.Parse(theme.NativeThemeXml);
         if (result.Root?.Name != A + "theme")
             throw new InvalidDataException("The preserved document theme is not a DrawingML theme.");
+        var sourceHadXmlBase = result.Root.DescendantsAndSelf().Any(element => element.Attribute(XNamespace.Xml + "base") is not null);
         var elements = result.Root.Element(A + "themeElements");
         if (elements is null)
         {
@@ -10336,7 +10337,8 @@ public static partial class DocxWriter
         // Reuse the template subtree when it is the same source, so serialization-added namespace
         // declarations on the detached carrier do not manufacture changes to an unedited native tree.
         if (elements.Element(A + "clrScheme") is { } templatePalette
-            && DetachPalette(templatePalette).ToString(SaveOptions.DisableFormatting) == palette.ToString(SaveOptions.DisableFormatting))
+            && string.Equals(theme.NativeThemePartName, scheme.SourcePartName, StringComparison.Ordinal)
+            && DetachPalette(templatePalette, theme.NativeThemePartName ?? ThemePartName).ToString(SaveOptions.DisableFormatting) == palette.ToString(SaveOptions.DisableFormatting))
             palette = new XElement(templatePalette);
         var originalPalette = DrawingMlThemeReader.ReadColorScheme(palette);
         foreach (var (slot, elementName) in DrawingMlThemeColorSlotMapper.ColorSchemeElements)
@@ -10395,18 +10397,110 @@ public static partial class DocxWriter
                 else format.Add(replacement);
             }
         }
+        // The writer uses the canonical theme part. Rebase an actual XML Base hierarchy when its
+        // original package owner moves; palette and full-theme origins remain independent on Colors.
+        if (theme.NativeThemeXml is not null && theme.NativeThemePartName is { } originalPart
+            && !string.Equals(originalPart, ThemePartName, StringComparison.Ordinal)
+            && sourceHadXmlBase)
+        {
+            var rootBase = PackagePartUri(originalPart);
+            var isPackage = true;
+            if (result.Root.Attribute(XNamespace.Xml + "base") is { } basis)
+            {
+                isPackage = !(basis.Value.StartsWith("//", StringComparison.Ordinal)
+                    || !basis.Value.StartsWith('/') && Uri.TryCreate(basis.Value, UriKind.Absolute, out _));
+                rootBase = new Uri(rootBase, basis.Value);
+            }
+            result.Root.SetAttributeValue(XNamespace.Xml + "base", BaseReference(rootBase, isPackage));
+        }
         return result;
 
-        static XElement DetachPalette(XElement source)
+        static XElement DetachPalette(XElement source, string sourcePartName)
         {
             var detached = new XElement(source);
             XNamespace compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-            foreach (var attribute in source.AncestorsAndSelf().Reverse().SelectMany(element => element.Attributes())
-                .Where(attribute => attribute.IsNamespaceDeclaration || attribute.Name.Namespace == compatibility
-                    || attribute.Name.Namespace == XNamespace.Xml))
+            var scopes = source.AncestorsAndSelf().Reverse().ToArray();
+            // Ordinary opaque QName values use the nearest in-scope bindings. MC sets instead retain
+            // the URI/QName resolved at EACH declaring scope, including shadowed ancestor prefixes.
+            foreach (var attribute in scopes.SelectMany(element => element.Attributes()).Where(attribute => attribute.IsNamespaceDeclaration))
                 detached.SetAttributeValue(attribute.Name, attribute.Value);
+            var reserved = source.Ancestors().Concat(source.DescendantsAndSelf()).SelectMany(element => element.Attributes())
+                .Where(attribute => attribute.IsNamespaceDeclaration).Select(attribute => attribute.Name.LocalName).ToHashSet(StringComparer.Ordinal);
+            var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            string Alias(string uri)
+            {
+                if (aliases.TryGetValue(uri, out var existing)) return existing;
+                var reusable = detached.Attributes().Where(attribute => attribute.IsNamespaceDeclaration
+                    && attribute.Name.LocalName != "xmlns" && attribute.Name.LocalName != "xml" && attribute.Value == uri)
+                    .Select(attribute => attribute.Name.LocalName).OrderBy(prefix => prefix, StringComparer.Ordinal)
+                    .FirstOrDefault(prefix => !source.Descendants().Attributes(XNamespace.Xmlns + prefix).Any(attribute => attribute.Value != uri));
+                if (reusable is not null) return aliases[uri] = reusable;
+                var index = aliases.Count;
+                string prefix;
+                do prefix = "freewMc" + index++; while (!reserved.Add(prefix));
+                detached.SetAttributeValue(XNamespace.Xmlns + prefix, uri);
+                return aliases[uri] = prefix;
+            }
+            foreach (var name in new[] { "Ignorable", "PreserveElements", "PreserveAttributes", "ProcessContent" })
+            {
+                var expanded = new HashSet<(string Uri, string Local)>();
+                foreach (var scope in scopes)
+                {
+                    var declaration = (string?)scope.Attribute(compatibility + name);
+                    if (declaration is null) continue;
+                    foreach (var token in declaration.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var parts = token.Split(':');
+                        var isPrefix = name == "Ignorable";
+                        if (parts.Length != (isPrefix ? 1 : 2))
+                            throw new InvalidDataException("Invalid theme markup-compatibility token.");
+                        try
+                        {
+                            System.Xml.XmlConvert.VerifyNCName(parts[0]);
+                            if (!isPrefix && parts[1] != "*") System.Xml.XmlConvert.VerifyNCName(parts[1]);
+                        }
+                        catch (System.Xml.XmlException error) { throw new InvalidDataException("Invalid theme markup-compatibility name.", error); }
+                        var uri = scope.GetNamespaceOfPrefix(parts[0])?.NamespaceName;
+                        if (string.IsNullOrEmpty(uri))
+                            throw new InvalidDataException("Unbound theme markup-compatibility prefix.");
+                        expanded.Add((uri, isPrefix ? string.Empty : parts[1]));
+                    }
+                }
+                if (expanded.Count > 0)
+                    detached.SetAttributeValue(compatibility + name, string.Join(" ", expanded.OrderBy(item => item.Uri, StringComparer.Ordinal)
+                        .ThenBy(item => item.Local, StringComparer.Ordinal).Select(item => Alias(item.Uri) + (item.Local.Length == 0 ? "" : ":" + item.Local))));
+            }
+            // xml:id is local identity, not inherited. Only language/whitespace inherit nearest-first.
+            foreach (var name in new[] { "lang", "space" })
+                if (source.AncestorsAndSelf().Select(element => element.Attribute(XNamespace.Xml + name)).FirstOrDefault(attribute => attribute is not null) is { } inherited)
+                    detached.SetAttributeValue(inherited.Name, inherited.Value);
+            if (source.AncestorsAndSelf().Any(element => element.Attribute(XNamespace.Xml + "base") is not null)
+                || source.Descendants().Any(element => element.Attribute(XNamespace.Xml + "base") is not null))
+            {
+                var resolved = PackagePartUri(sourcePartName);
+                var isPackage = true;
+                foreach (var scope in scopes)
+                    if (scope.Attribute(XNamespace.Xml + "base") is { } basis)
+                    {
+                        if (basis.Value.StartsWith("//", StringComparison.Ordinal)
+                            || !basis.Value.StartsWith('/') && Uri.TryCreate(basis.Value, UriKind.Absolute, out _)) isPackage = false;
+                        resolved = new Uri(resolved, basis.Value);
+                    }
+                detached.SetAttributeValue(XNamespace.Xml + "base", BaseReference(resolved, isPackage));
+            }
             return detached;
         }
+
+        static Uri PackagePartUri(string partName)
+        {
+            if (!partName.StartsWith('/') || partName.Contains('\\') || partName.IndexOfAny([':', '?', '#']) >= 0
+                || "/" + OpcPathHelper.NormalizeZipEntryPath(partName) != partName)
+                throw new InvalidDataException("The native theme origin must be a normalized package part name.");
+            return new Uri("https://freew-package.invalid" + OpcPathHelper.EscapeRelationshipPathSegments(partName));
+        }
+
+        static string BaseReference(Uri uri, bool isPackage) => isPackage
+            ? uri.AbsolutePath + uri.Query + uri.Fragment : uri.AbsoluteUri;
 
         static void SetLatin(XElement fonts, string role, string typeface)
         {

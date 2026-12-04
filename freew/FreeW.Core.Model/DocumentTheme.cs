@@ -84,6 +84,9 @@ public sealed record DocumentTheme(
     /// </summary>
     public string? NativeThemeXml { get; init; }
 
+    /// <summary>Normalized package part name of the native theme source; never a machine path.</summary>
+    public string? NativeThemePartName { get; init; }
+
     public bool Equals(DocumentTheme? other) => other is not null
         && Name == other.Name && HeadingFont == other.HeadingFont && BodyFont == other.BodyFont
         && EffectSetName == other.EffectSetName && ColorScheme == other.ColorScheme;
@@ -240,6 +243,9 @@ public sealed record ThemeColorScheme(
     /// their source colour kind, fallback, transforms and opaque details. Excluded from equality.
     /// </summary>
     public string? SourceXml { get; init; }
+
+    /// <summary>Normalized package part name of the palette's original owner, copied by ApplyColors.</summary>
+    public string? SourcePartName { get; init; }
 
     public bool Equals(ThemeColorScheme? other) => other is not null
         && Slots().SequenceEqual(other.Slots(), StringComparer.OrdinalIgnoreCase);
