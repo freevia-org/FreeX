@@ -281,22 +281,27 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
 
         var replayBefore = _batch is not null || _commandScope is not null
             ? RecordedDocumentReplayStep.Capture(command, _context) : null;
+        var sourceCommand = command;
+        var applied = false;
         try
         {
-            command.Apply(_context);
+            sourceCommand.Apply(_context);
+            applied = true;
+            if (replayBefore is not null)
+            {
+                var replayAfter = RecordedDocumentReplayStep.Capture(sourceCommand, _context)
+                    ?? throw new InvalidOperationException("The applied command no longer provides its replay ownership record.");
+                command = new RecordedDocumentReplayStep(sourceCommand, _context, replayBefore, replayAfter);
+            }
         }
-        catch (Exception exception) when (_commandScope is not null)
+        catch (Exception exception) when (_commandScope is not null || applied)
         {
             // A scoped gesture must also attempt to restore a command that failed partway
-            // through Apply, before its previously successful siblings are rolled back.
-            try { command.Revert(_context); }
+            // through Apply. Recording after a successful Apply is part of that same mutation
+            // region, including in an ordinary batch; no wrapper may hide the rollback source.
+            try { sourceCommand.Revert(_context); }
             catch (Exception rollbackFailure) { throw new AggregateException(exception, rollbackFailure); }
             throw;
-        }
-        if (replayBefore is not null)
-        {
-            var replayAfter = RecordedDocumentReplayStep.Capture(command, _context)!;
-            command = new RecordedDocumentReplayStep(command, _context, replayBefore, replayAfter);
         }
         RecordAppliedCommand(command);
         for (var scope = _commandScope; scope is not null; scope = scope.ParentScope)

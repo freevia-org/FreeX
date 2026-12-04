@@ -268,6 +268,35 @@ public sealed class RecordedGroupedReplayTests
         document.Blocks.Should().BeEmpty("an arbitrary failing command's incomplete restoration is not claimed atomic");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedAfterCaptureCompensatesTheOriginalMutationAndKeepsHistory(bool compensationFails)
+    {
+        var document = new TextDocument(); var created = new Paragraph("created");
+        var context = new RecordingFaultContext(document, created); var bus = new DocumentCommandBus(context);
+        bus.Execute(new InsertParagraphCommand(0, new Paragraph("earlier"))); bus.Undo();
+        var notifications = 0; bus.Changed += () => notifications++;
+        bus.BeginUndoGroup(); context.Arm(compensationFails);
+
+        Action execute = () => bus.Execute(new InsertParagraphCommand(0, created));
+        if (compensationFails)
+        {
+            execute.Should().Throw<AggregateException>().Which.InnerExceptions.Select(exception => exception.Message)
+                .Should().Equal("after-capture failure", "recording compensation failure");
+            document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(created);
+        }
+        else
+        {
+            execute.Should().Throw<InvalidOperationException>().WithMessage("after-capture failure");
+            document.Blocks.Should().BeEmpty();
+        }
+        context.ObservedCompletedInsertion.Should().BeTrue();
+        context.Faults.Should().Be(compensationFails ? 2 : 1);
+        bus.CommitUndoGroup("failed empty group");
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeTrue(); notifications.Should().Be(0);
+    }
+
     private static InsertFixture InsertAndFormat(bool rowInsertion, bool decorated)
     {
         var document = new TextDocument(); var table = Table.Create(2, 2); table.BlockContentControl = new(BlockContentControlKind.Group, Tag: "table"); document.Blocks.Add(table);
@@ -307,6 +336,27 @@ public sealed class RecordedGroupedReplayTests
         private TextDocument _document = document;
         public Action? ObserveRead { get; set; }
         public TextDocument Document { get { ObserveRead?.Invoke(); return _document; } set => _document = value; }
+    }
+    private sealed class RecordingFaultContext(TextDocument document, Paragraph created) : IDocumentCommandContext
+    {
+        private int _remainingFaults;
+        public int Faults { get; private set; }
+        public bool ObservedCompletedInsertion { get; private set; }
+        public void Arm(bool compensationFails) => _remainingFaults = compensationFails ? 2 : 1;
+        public TextDocument Document
+        {
+            get
+            {
+                // InsertParagraph.Apply reads Document before inserting and does not read it
+                // afterward. Presence therefore faults recording after that child returned.
+                if (_remainingFaults > 0 && document.Blocks.Contains(created))
+                {
+                    ObservedCompletedInsertion = true; _remainingFaults--; Faults++;
+                    throw new InvalidOperationException(Faults == 1 ? "after-capture failure" : "recording compensation failure");
+                }
+                return document;
+            }
+        }
     }
     private sealed class Opaque(IDocumentCommand source) : IDocumentCommand
     {
