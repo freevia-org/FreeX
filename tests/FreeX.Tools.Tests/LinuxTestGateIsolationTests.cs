@@ -90,6 +90,7 @@ public sealed class LinuxTestGateIsolationTests
         {
             var bootstrap = Path.Combine(Root, "invoke.ps1");
             var script = """
+                $ErrorActionPreference = 'Stop'
                 function docker {
                     $callArgs = @($args | ForEach-Object { [string]$_ })
                     Add-Content -LiteralPath __CALLS__ -Value (ConvertTo-Json -Compress -InputObject $callArgs)
