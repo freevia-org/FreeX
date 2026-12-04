@@ -199,6 +199,24 @@ public static partial class ChartRenderer
             ? new ChartPointDataLabelFormatLookup(chart.PointDataLabelFormats)
             : default;
 
+        if (ChartTypeSupport.IsOfPie(chart.Type))
+        {
+            var ofPieSeriesName = chart.FirstRowIsHeader && cellLookup.TryGetValue((startRow, dataStartCol), out var ofPieHeader)
+                ? ofPieHeader.DisplayText
+                : "Series 1";
+            var ofPiePoints = new List<OfPiePoint>(dataPointCapacity);
+            for (uint r = dataStartRow; r <= endRow; r++)
+            {
+                var pointIndex = (int)(r - dataStartRow);
+                if (!cellLookup.TryGetValue((r, dataStartCol), out var cell) || !TryGetChartNumericValue(cell, out var v) || v <= 0)
+                    continue;
+                ofPiePoints.Add(new OfPiePoint(pointIndex, v, categories.Count > pointIndex ? categories[pointIndex] : ""));
+            }
+
+            var ofPiePointCount = endRow >= dataStartRow ? (int)(endRow - dataStartRow + 1) : 0;
+            return BuildOfPieModel(model, chart, theme, ofPiePoints, ofPiePointCount, ofPieSeriesName);
+        }
+
         if (chart.Type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut)
         {
             var pieSeriesName = chart.FirstRowIsHeader && cellLookup.TryGetValue((startRow, dataStartCol), out var pieHeader)

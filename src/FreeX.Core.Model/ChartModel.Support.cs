@@ -32,8 +32,13 @@ public enum ChartType
     ThreeDBar,
     ThreeDArea,
     ThreeDLine,
-    ThreeDSurface
+    ThreeDSurface,
+    PieOfPie,
+    BarOfPie
 }
+
+/// <summary>How a Pie of Pie / Bar of Pie chart splits its points (OOXML ST_SplitType).</summary>
+public enum ChartOfPieSplitType { Auto, Position, Value, Percent, Custom }
 
 // R62-io-chart-legend-datalabels-6-2: TopRight added (at the end, preserving the existing members'
 // ordinal values) so a legend explicitly placed at the top-right corner (<c:legendPos val="tr"/>,

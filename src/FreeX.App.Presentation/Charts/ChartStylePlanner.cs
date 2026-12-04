@@ -114,6 +114,22 @@ public static class ChartStylePlanner
         return palette[Math.Max(0, index) % palette.Count];
     }
 
+    /// <summary>Excel's default series-line colour on an of-pie chart (tx1 at 35% lum, 65% offset).</summary>
+    public static readonly CellColor DefaultOfPieSeriesLineColor = new(0xA6, 0xA6, 0xA6);
+
+    /// <summary>
+    /// The stroke for <c>&lt;c:serLines&gt;</c> (theme colour first, then the explicit colour, then
+    /// Excel's default grey) and its width in points.
+    /// </summary>
+    public static (CellColor Color, double Thickness, ChartLineDashStyle DashStyle) ResolveSeriesLineStroke(ChartModel chart, WorkbookTheme theme)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        ArgumentNullException.ThrowIfNull(theme);
+        var color = chart.SeriesLineThemeColor?.Resolve(theme) ?? chart.SeriesLineColor ?? DefaultOfPieSeriesLineColor;
+        var thickness = double.IsFinite(chart.SeriesLineThickness) ? Math.Clamp(chart.SeriesLineThickness, 0, 20) : 1;
+        return (color, thickness, chart.SeriesLineDashStyle);
+    }
+
     public static ChartSeriesFormat? FindSeriesFormat(ChartModel chart, int seriesIndex)
     {
         ArgumentNullException.ThrowIfNull(chart);

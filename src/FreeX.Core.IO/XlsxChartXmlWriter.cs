@@ -88,7 +88,7 @@ internal static partial class XlsxChartXmlWriter
             : workbook.GetSheet(chart.DataRange.Start.Sheet) ?? anchorSheet;
 
     private static bool ShouldWriteChartAxes(ChartType chartType) =>
-        chartType is not ChartType.Pie and not ChartType.ThreeDPie and not ChartType.Doughnut;
+        !ChartTypeSupport.IsPieFamily(chartType);
 
     private static bool UsesSeriesAxis(ChartType chartType) =>
         chartType is ChartType.Surface
@@ -297,6 +297,14 @@ internal static partial class XlsxChartXmlWriter
                 ToFirstSliceAngleXml(chart, chartNs),
                 new XElement(chartNs + "holeSize",
                     new XAttribute("val", Math.Clamp((int)Math.Round(chart.DoughnutHoleSize * 100), 10, 90)))),
+            // CT_OfPieChart: ofPieType, varyColors, ser*, dLbls (inserted after the last ser by
+            // AddPlotChartCommonElements), gapWidth, splitType, splitPos, custSplit, secondPieSize, serLines.
+            ChartType.PieOfPie or ChartType.BarOfPie => new XElement(chartNs + "ofPieChart",
+                new XElement(chartNs + "ofPieType", new XAttribute("val", chart.Type == ChartType.BarOfPie ? "bar" : "pie")),
+                ToChartBooleanValueXml(chartNs, "varyColors", chart.VaryColorsByPoint),
+                BuildPieFamilyChartSeries(chart, workbook, sheet, chartNs, drawingNs),
+                ToOfPieOptionsXml(chart, chartNs),
+                ToSeriesLinesXml(chart, chartNs, drawingNs)),
             _ => new XElement(chartNs + "barChart",
                 new XElement(chartNs + "barDir", new XAttribute("val", ToXlsxBarDirection(chart.Type))),
                 new XElement(chartNs + "grouping", new XAttribute("val", ToXlsxBarGrouping(chart.Type))),
@@ -461,6 +469,41 @@ internal static partial class XlsxChartXmlWriter
                     drawingNs));
         if (chart.ShowUpDownBars)
             yield return ToUpDownBarsXml(chart, chartNs, drawingNs);
+    }
+
+    private static IEnumerable<XElement> ToOfPieOptionsXml(ChartModel chart, XNamespace chartNs)
+    {
+        yield return new XElement(chartNs + "gapWidth", new XAttribute("val", Math.Clamp(chart.OfPieGapWidth, 0, 500)));
+
+        var splitType = chart.OfPieSplitType switch
+        {
+            ChartOfPieSplitType.Position => "pos",
+            ChartOfPieSplitType.Value => "val",
+            ChartOfPieSplitType.Percent => "percent",
+            ChartOfPieSplitType.Custom => "cust",
+            _ => null
+        };
+        if (splitType is not null)
+            yield return new XElement(chartNs + "splitType", new XAttribute("val", splitType));
+
+        if (chart.OfPieSplitType is ChartOfPieSplitType.Position or ChartOfPieSplitType.Value or ChartOfPieSplitType.Percent &&
+            chart.OfPieSplitPosition is { } splitPosition && double.IsFinite(splitPosition))
+        {
+            yield return new XElement(chartNs + "splitPos",
+                new XAttribute("val", splitPosition.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        if (chart.OfPieSplitType == ChartOfPieSplitType.Custom)
+        {
+            yield return new XElement(chartNs + "custSplit",
+                chart.OfPieCustomSplitPoints
+                    .Where(index => index >= 0)
+                    .Distinct()
+                    .Order()
+                    .Select(index => new XElement(chartNs + "secondPiePt", new XAttribute("val", index))));
+        }
+
+        yield return new XElement(chartNs + "secondPieSize", new XAttribute("val", Math.Clamp(chart.OfPieSecondPlotSize, 5, 200)));
     }
 
     private static XElement? ToSeriesLinesXml(ChartModel chart, XNamespace chartNs, XNamespace drawingNs) =>
