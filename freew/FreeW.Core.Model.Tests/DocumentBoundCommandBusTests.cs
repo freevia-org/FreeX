@@ -133,6 +133,55 @@ public sealed class DocumentBoundCommandBusTests
         f.Split.IsDocumentBound.Should().BeTrue(); f.Split.IsNoteBound.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DecoratedBoundScopesKeepTheirOwnershipPreflightVisibleToTheOuterGroup(bool note)
+    {
+        var document = new TextDocument(); document.Blocks.Add(new Paragraph("BODY"));
+        document.Footnotes[47] = new Footnote(47, "NOTE");
+        var owner = new DocumentCommandBus(new Context(document, "body"));
+        var current = true;
+        var view = note
+            ? DocumentCommandBus.CreateNoteBound(owner, document, 47, true, new Context(TextDocument.CreateEmpty(), "note"), () => current)
+            : DocumentCommandBus.CreateDocumentBound(owner, document, new Context(document, "split"), () => current);
+        owner.BeginUndoGroup();
+        using (var scope = view.BeginCommandScope())
+        {
+            view.Execute(new Append("S"));
+            scope.Commit("view gesture", command => new OpaqueDecorator(command)).Should().BeTrue();
+        }
+        owner.Execute(new Append("B"));
+        owner.CommitUndoGroup("outer");
+        var bodyBefore = document.PlainText;
+        var noteBefore = document.Footnotes[47].PlainText;
+        current = false;
+
+        Action undo = () => owner.Undo();
+        undo.Should().Throw<InvalidOperationException>("all ownership must be checked before reverting any sibling");
+        document.PlainText.Should().Be(bodyBefore);
+        document.Footnotes[47].PlainText.Should().Be(noteBefore);
+        owner.CanUndo.Should().BeTrue(); owner.CanRedo.Should().BeFalse();
+
+        current = true;
+        owner.Undo().Should().BeTrue();
+        document.PlainText.Should().Be("BODY"); document.Footnotes[47].PlainText.Should().Be("NOTE");
+        owner.Redo().Should().BeTrue();
+        document.PlainText.Should().Be(bodyBefore); document.Footnotes[47].PlainText.Should().Be(noteBefore);
+    }
+
+    // UI state decorators implement the public command protocol; core ownership interfaces
+    // must not disappear merely because a caller wraps an already-applied gesture.
+    private sealed class OpaqueDecorator(IDocumentCommand inner) : IDocumentCommand
+    {
+        public string Label => inner.Label;
+        public DocumentCommandMutationKind MutationKind => inner.MutationKind;
+        public int EstimatedBytes => inner.EstimatedBytes;
+        public bool HasEffect(IDocumentCommandContext context) => inner.HasEffect(context);
+        public void Apply(IDocumentCommandContext context) => inner.Apply(context);
+        public void Revert(IDocumentCommandContext context) => inner.Revert(context);
+    }
+
     private static (TextDocument Document, Context OwnerContext, Context ViewContext, DocumentCommandBus Owner, DocumentCommandBus Split) Create()
     {
         var document = new TextDocument(); document.Blocks.Add(new Paragraph("BODY"));
