@@ -167,6 +167,13 @@ public sealed class ChartModel
 
     /// <summary>Radar charts: true for Excel's "Filled Radar" (<c>&lt;c:radarStyle val="filled"/&gt;</c>), whose series areas are filled; null/false draws outlines only.</summary>
     public bool? RadarFilled { get; set; }
+
+    /// <summary>
+    /// Line groups (Line, 3-D Line and the line part of a combo chart): Excel's Stacked Line
+    /// (<c>&lt;c:grouping val="stacked"/&gt;</c>) and 100% Stacked Line (<c>percentStacked</c>)
+    /// subtypes. <see cref="ChartLineGrouping.Standard"/> is the plain Line chart.
+    /// </summary>
+    public ChartLineGrouping LineGrouping { get; set; }
     public CellColor? AxisTitleTextColor { get; set; }
     public WorkbookThemeColorReference? AxisTitleTextThemeColor { get; set; }
     public double AxisTitleFontSize { get; set; } = 12;

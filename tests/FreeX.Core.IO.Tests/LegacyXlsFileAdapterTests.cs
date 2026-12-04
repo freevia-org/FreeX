@@ -53,14 +53,14 @@ public sealed class LegacyXlsFileAdapterTests
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
     [Fact]
-    public void Formats_AreOpenOnly()
+    public void Formats_XlsAndXltSave_XlsbIsOpenOnly()
     {
         var adapter = new LegacyXlsFileAdapter();
 
         adapter.Formats.Should().Contain(format =>
             format.Extension == ".xls" &&
             format.CanOpen &&
-            !format.CanSave);
+            format.CanSave);
         adapter.Formats.Should().Contain(format =>
             format.Extension == ".xlsb" &&
             format.FormatName == "XLSB Binary Workbook" &&
@@ -70,7 +70,7 @@ public sealed class LegacyXlsFileAdapterTests
             format.Extension == ".xlt" &&
             format.FormatName == "XLT 97-2003 Template" &&
             format.CanOpen &&
-            !format.CanSave &&
+            format.CanSave &&
             format.OpensAsTemplate);
     }
 
@@ -300,8 +300,8 @@ public sealed class LegacyXlsFileAdapterTests
             "aligned with the formula cell's own row (A3=30)");
     }
 
-    // Note: the legacy .xls adapter is open-only (Save throws NotSupportedException), so there is no NPOI
-    // write path to carry the mirror-image 1904 conversion — the fix is load-side only. A 1904 workbook is
+    // Note: saving back to .xls starts from the source file, which keeps its own date system, so the
+    // write path needs no mirror-image 1904 conversion — the fix is load-side only. A 1904 workbook is
     // reproduced here the way a genuine Excel-authored file exists on disk: the BIFF DateWindow1904 record
     // is flipped (NPOI serializes it, and the re-read workbook reports IsDate1904() == true and resolves
     // HSSFCell.DateCellValue against the 1904 epoch) and the cell holds the RAW on-disk serial for that date
@@ -922,16 +922,6 @@ public sealed class LegacyXlsFileAdapterTests
         var value = MapLegacyXlsValue(legacyValue);
 
         value.Should().Be(new NumberValue(expected));
-    }
-
-    [Fact]
-    public void Save_IsNotSupported()
-    {
-        var adapter = new LegacyXlsFileAdapter();
-
-        var act = () => adapter.Save(new Workbook("Book1"), new MemoryStream());
-
-        act.Should().Throw<NotSupportedException>();
     }
 
     [Theory]

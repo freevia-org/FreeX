@@ -1,0 +1,1021 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
+using FreeX.Core.Model;
+using NPOI.HSSF.UserModel;
+using NPOI.HSSF.Util;
+using NPOI.POIFS.FileSystem;
+using NPOI.SS.UserModel;
+using NPOI.SS.Util;
+using CellAddress = FreeX.Core.Model.CellAddress;
+using ModelBorderStyle = FreeX.Core.Model.BorderStyle;
+using ModelCellStyle = FreeX.Core.Model.CellStyle;
+using ModelHorizontalAlignment = FreeX.Core.Model.HorizontalAlignment;
+using ModelVerticalAlignment = FreeX.Core.Model.VerticalAlignment;
+
+namespace FreeX.Core.IO;
+
+// Writes a workbook back to the Excel 97-2003 (BIFF8) format used by .xls and .xlt.
+//
+// When the workbook was opened from a BIFF8 file, the save starts from that file's own bytes and
+// rewrites only what FreeX models as cell content: sheet list/order/names/visibility, cell values,
+// formulas, cell formatting, merged cells, row heights and column widths. Everything else in the
+// original file -- the VBA project storage (_VBA_PROJECT_CUR) and its OBPROJ/CODENAME records,
+// charts, drawings, comments, hyperlinks, conditional formats, data validation, print setup,
+// protection and defined names -- is carried through unchanged, because NPOI keeps the source
+// compound-file nodes and the records it does not model when the workbook is opened with
+// preserveNodes. A workbook that did not come from a BIFF8 file is written from scratch.
+public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
+{
+    private const int BiffMaxRows = 65536;
+    private const int BiffMaxColumns = 256;
+    private const int BiffMaxTextLength = 32767;
+
+    private const string ValuesOnlySourceSaveMessage =
+        "This workbook was opened as values only, so saving it back to the Excel 97-2003 format " +
+        "would overwrite the original file's formulas and formatting. Use Save As to save a copy.";
+
+    private const string UnmodeledFeatureEditsWarning =
+        "[xls-save]: Comments, hyperlinks, conditional formatting, data validation, pictures, shapes " +
+        "or charts were changed in FreeX. Saving to the Excel 97-2003 format does not write those " +
+        "changes yet, so the file keeps the versions it was opened with. Save as .xlsx or .xlsm to keep them.";
+
+    private const string MacrosNotCarriedWarning =
+        "[macros]: The workbook's VBA macro project can only be kept when an Excel 97-2003 file is " +
+        "saved back to the Excel 97-2003 format; it was not written to this file.";
+
+    private static readonly ConditionalWeakTable<Workbook, LegacyXlsSource> Sources = new();
+    private static readonly ConditionalWeakTable<Workbook, object> ValuesOnlyWorkbooks = new();
+
+    private sealed record LegacyXlsSource(
+        byte[] Bytes,
+        IReadOnlyList<SheetId> SheetIdsBySourceIndex,
+        IReadOnlyDictionary<StyleId, short> SourceXfIndexByStyleId,
+        string UnmodeledFeatureFingerprint,
+        string? ModelFingerprint);
+
+    // Same bound the .xlsx no-edit fast path uses: fingerprinting serializes the whole model.
+    private const int ModelFingerprintCellLimit = 100_000;
+
+    public void Save(Workbook workbook, Stream stream) => SaveWithWarnings(workbook, stream);
+
+    /// <summary>
+    /// Saves <paramref name="workbook"/> as an Excel 97-2003 (BIFF8) workbook. Returns warnings for
+    /// content the format or this writer could not keep.
+    /// </summary>
+    public XlsxSaveResult SaveWithWarnings(Workbook workbook, Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(stream);
+
+        if (ValuesOnlyWorkbooks.TryGetValue(workbook, out _))
+            throw new NotSupportedException(ValuesOnlySourceSaveMessage);
+
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var warnings = new List<string>();
+        Sources.TryGetValue(workbook, out var source);
+
+        // Nothing changed since the file was opened (or last saved): write it back byte-for-byte,
+        // like the .xlsx adapter does, so an open-and-save leaves the file untouched.
+        var currentModelFingerprint = source is null ? null : TryCreateModelFingerprint(workbook);
+        if (source?.ModelFingerprint is not null &&
+            string.Equals(source.ModelFingerprint, currentModelFingerprint, StringComparison.Ordinal))
+        {
+            stream.Write(source.Bytes);
+            return XlsxSaveResult.Clean;
+        }
+
+        using var hssf = source is null
+            ? new HSSFWorkbook()
+            : new HSSFWorkbook(new POIFSFileSystem(new MemoryStream(source.Bytes, writable: false)), preserveNodes: true);
+
+        var writer = new BiffWorkbookWriter(hssf, workbook, source);
+        writer.Write();
+        warnings.AddRange(writer.Warnings);
+
+        if (source is not null &&
+            !string.Equals(source.UnmodeledFeatureFingerprint, ComputeUnmodeledFeatureFingerprint(workbook), StringComparison.Ordinal))
+        {
+            warnings.Add(UnmodeledFeatureEditsWarning);
+        }
+
+        if (source is null && workbook.HasVbaProjectPackage)
+            warnings.Add(MacrosNotCarriedWarning);
+
+        // The writer cannot recompute every cached formula result the way Excel would (for example
+        // for formulas it had to store as values), so ask Excel to recalculate on open.
+        hssf.ForceFormulaRecalculation = true;
+
+        byte[] written;
+        using (var buffer = new MemoryStream())
+        {
+            hssf.Write(buffer, leaveOpen: true);
+            written = buffer.ToArray();
+        }
+
+        stream.Write(written);
+
+        // The written file becomes the new source, so a later save starts from what is on disk now
+        // (sheet indexes follow model order, styles keep the xf indexes chosen in this save) instead
+        // of re-applying the originally opened file's sheet map.
+        if (source is not null)
+        {
+            Sources.AddOrUpdate(
+                workbook,
+                new LegacyXlsSource(
+                    written,
+                    workbook.Sheets.Select(sheet => sheet.Id).ToList(),
+                    MergeStyleMaps(source.SourceXfIndexByStyleId, writer.XfIndexByStyleId),
+                    ComputeUnmodeledFeatureFingerprint(workbook),
+                    currentModelFingerprint));
+        }
+
+        return warnings.Count == 0 ? XlsxSaveResult.Clean : new XlsxSaveResult(warnings.AsReadOnly());
+    }
+
+    private static void RegisterSource(
+        Workbook workbook,
+        byte[] bytes,
+        IReadOnlyList<SheetId> sheetIdsBySourceIndex,
+        IReadOnlyDictionary<short, StyleId> styleCache)
+    {
+        var xfByStyleId = new Dictionary<StyleId, short>();
+        foreach (var (xfIndex, styleId) in styleCache.OrderBy(pair => pair.Key))
+            xfByStyleId.TryAdd(styleId, xfIndex);
+
+        Sources.AddOrUpdate(
+            workbook,
+            new LegacyXlsSource(
+                bytes,
+                sheetIdsBySourceIndex,
+                xfByStyleId,
+                ComputeUnmodeledFeatureFingerprint(workbook),
+                TryCreateModelFingerprint(workbook)));
+    }
+
+    private static string? TryCreateModelFingerprint(Workbook workbook)
+    {
+        var cellCount = 0;
+        foreach (var sheet in workbook.Sheets)
+        {
+            cellCount += sheet.CellCount + sheet.StyleOnlyCellCount;
+            if (cellCount > ModelFingerprintCellLimit)
+                return null;
+        }
+
+        return XlsxFileAdapter.CreateSourceModelFingerprint(workbook);
+    }
+
+    private static void MarkValuesOnly(Workbook workbook) =>
+        ValuesOnlyWorkbooks.AddOrUpdate(workbook, new object());
+
+    private static Dictionary<StyleId, short> MergeStyleMaps(
+        IReadOnlyDictionary<StyleId, short> previous,
+        IReadOnlyDictionary<StyleId, short> written)
+    {
+        var merged = new Dictionary<StyleId, short>(previous);
+        foreach (var (styleId, xfIndex) in written)
+            merged[styleId] = xfIndex;
+        return merged;
+    }
+
+    // A cheap summary of the parts of the model this writer does not write. If it changes between
+    // open and save, the user edited something the .xls save will not reflect, and is told so.
+    private static string ComputeUnmodeledFeatureFingerprint(Workbook workbook)
+    {
+        var builder = new StringBuilder();
+        foreach (var sheet in workbook.Sheets.OrderBy(sheet => sheet.Id.ToString(), StringComparer.Ordinal))
+        {
+            builder.Append(sheet.Id).Append('|');
+            foreach (var (address, text) in sheet.Comments.OrderBy(pair => pair.Key))
+                builder.Append('c').Append(address.Row).Append(',').Append(address.Col).Append('=').Append(text.GetHashCode()).Append(';');
+            foreach (var (address, target) in sheet.Hyperlinks.OrderBy(pair => pair.Key))
+                builder.Append('h').Append(address.Row).Append(',').Append(address.Col).Append('=').Append(target.GetHashCode()).Append(';');
+            builder
+                .Append("cf").Append(sheet.ConditionalFormats.Count)
+                .Append("dv").Append(sheet.DataValidations.Count)
+                .Append("p").Append(sheet.Pictures.Count)
+                .Append("s").Append(sheet.DrawingShapes.Count)
+                .Append("t").Append(sheet.TextBoxes.Count)
+                .Append("ch").Append(sheet.Charts.Count)
+                .Append("fc").Append(sheet.FormControls.Count)
+                .Append('\n');
+        }
+
+        return builder.ToString();
+    }
+
+    private sealed class BiffWorkbookWriter
+    {
+        private readonly HSSFWorkbook _hssf;
+        private readonly Workbook _workbook;
+        private readonly LegacyXlsSource? _source;
+        private readonly Dictionary<StyleId, short> _xfIndexByStyleId = new();
+        private readonly Dictionary<string, short> _paletteIndexByColor = new(StringComparer.Ordinal);
+        private Stack<short>? _freePaletteSlots;
+        private int _cellsOutsideGrid;
+        private int _formulasStoredAsValues;
+        private int _textTruncated;
+        private int _stylesOverLimit;
+
+        // Rich text (formatting runs inside one cell) of the sheet being written, captured before
+        // its cells are cleared. FreeX does not model runs, so a cell whose text is unchanged gets
+        // its original runs back instead of being flattened to plain text.
+        private Dictionary<(int Row, int Col), HSSFRichTextString> _sourceRichText = new();
+
+        public BiffWorkbookWriter(HSSFWorkbook hssf, Workbook workbook, LegacyXlsSource? source)
+        {
+            _hssf = hssf;
+            _workbook = workbook;
+            _source = source;
+        }
+
+        public List<string> Warnings { get; } = [];
+
+        public IReadOnlyDictionary<StyleId, short> XfIndexByStyleId => _xfIndexByStyleId;
+
+        public void Write()
+        {
+            var targetSheets = ReconcileSheets();
+            for (var index = 0; index < targetSheets.Count; index++)
+                WriteSheet(_workbook.Sheets[index], (HSSFSheet)targetSheets[index]);
+
+            WriteWorkbookView();
+            WriteNewDefinedNames();
+            CollectWarnings();
+        }
+
+        // Makes the BIFF workbook's sheet list match the model: drops sheets deleted in FreeX, adds
+        // new ones, and applies order, names and visibility. Kept sheets keep their records, so
+        // their charts, comments and VBA code-name links survive.
+        private List<ISheet> ReconcileSheets()
+        {
+            var modelSheets = _workbook.Sheets;
+            var sourceIndexById = new Dictionary<SheetId, int>();
+            if (_source is not null)
+            {
+                for (var index = 0; index < _source.SheetIdsBySourceIndex.Count && index < _hssf.NumberOfSheets; index++)
+                    sourceIndexById[_source.SheetIdsBySourceIndex[index]] = index;
+            }
+
+            var keptSourceIndexes = modelSheets
+                .Where(sheet => sourceIndexById.ContainsKey(sheet.Id))
+                .Select(sheet => sourceIndexById[sheet.Id])
+                .ToHashSet();
+
+            for (var index = _hssf.NumberOfSheets - 1; index >= 0; index--)
+            {
+                if (!keptSourceIndexes.Contains(index))
+                    _hssf.RemoveSheetAt(index);
+            }
+
+            // Give every remaining sheet a temporary unique name so renames that swap names, and
+            // new sheets that reuse a deleted sheet's name, never collide midway. BIFF formulas
+            // refer to sheets by index, not by name, so this does not disturb them.
+            var sheetBySourceIndex = new Dictionary<int, ISheet>();
+            var survivingSourceIndexes = keptSourceIndexes.OrderBy(index => index).ToList();
+            for (var position = 0; position < survivingSourceIndexes.Count; position++)
+            {
+                var sheet = _hssf.GetSheetAt(position);
+                _hssf.SetSheetName(position, TemporarySheetName(position));
+                sheetBySourceIndex[survivingSourceIndexes[position]] = sheet;
+            }
+
+            var ordered = new List<ISheet>(modelSheets.Count);
+            for (var index = 0; index < modelSheets.Count; index++)
+            {
+                var modelSheet = modelSheets[index];
+                ordered.Add(sourceIndexById.TryGetValue(modelSheet.Id, out var sourceIndex) && sheetBySourceIndex.TryGetValue(sourceIndex, out var kept)
+                    ? kept
+                    : _hssf.CreateSheet(TemporarySheetName(survivingSourceIndexes.Count + index)));
+            }
+
+            for (var index = 0; index < ordered.Count; index++)
+                _hssf.SetSheetOrder(ordered[index].SheetName, index);
+
+            for (var index = 0; index < modelSheets.Count; index++)
+            {
+                var modelSheet = modelSheets[index];
+                _hssf.SetSheetName(index, ToBiffSheetName(modelSheet.Name, index));
+                _hssf.SetSheetVisibility(index, modelSheet.IsVeryHidden
+                    ? SheetVisibility.VeryHidden
+                    : modelSheet.IsHidden ? SheetVisibility.Hidden : SheetVisibility.Visible);
+            }
+
+            return Enumerable.Range(0, modelSheets.Count).Select(_hssf.GetSheetAt).ToList();
+        }
+
+        private static string TemporarySheetName(int index) => $"~fxtmp{index}";
+
+        private static string ToBiffSheetName(string name, int index)
+        {
+            var trimmed = string.IsNullOrWhiteSpace(name) ? $"Sheet{index + 1}" : name;
+            return trimmed.Length > 31 ? trimmed[..31] : trimmed;
+        }
+
+        private void WriteWorkbookView()
+        {
+            if (_hssf.NumberOfSheets == 0)
+                return;
+
+            var active = _workbook.ActiveSheetIndex is int index && index >= 0 && index < _hssf.NumberOfSheets ? index : 0;
+            for (var sheetIndex = 0; sheetIndex < _hssf.NumberOfSheets; sheetIndex++)
+                _hssf.GetSheetAt(sheetIndex).IsSelected = sheetIndex == active;
+            _hssf.SetActiveSheet(active);
+            if (_hssf.FirstVisibleTab > active)
+                _hssf.FirstVisibleTab = active;
+        }
+
+        // Adds workbook-scoped named ranges created in FreeX. Names already in the file are left as
+        // they are; edits to existing names are not written by this first version.
+        private void WriteNewDefinedNames()
+        {
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < _hssf.NumberOfNames; index++)
+            {
+                var name = _hssf.GetNameAt(index);
+                if (!string.IsNullOrEmpty(name.NameName))
+                    existing.Add(name.NameName);
+            }
+
+            foreach (var (name, range) in _workbook.NamedRanges)
+            {
+                if (existing.Contains(name) || IsExcelReservedDefinedName(name))
+                    continue;
+
+                var sheet = _workbook.GetSheet(range.Start.Sheet);
+                if (sheet is null || range.End.Row > BiffMaxRows || range.End.Col > BiffMaxColumns)
+                    continue;
+
+                try
+                {
+                    var definedName = _hssf.CreateName();
+                    definedName.NameName = name;
+                    definedName.RefersToFormula = $"{QuoteSheetName(sheet.Name)}!{ToAbsoluteA1(range)}";
+                }
+                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or NPOI.SS.Formula.FormulaParseException)
+                {
+                    Warnings.Add($"[names]: The defined name \"{name}\" could not be written to the Excel 97-2003 format.");
+                }
+            }
+        }
+
+        private static string QuoteSheetName(string name) =>
+            name.All(character => char.IsLetterOrDigit(character) || character == '_') && !char.IsDigit(name[0])
+                ? name
+                : $"'{name.Replace("'", "''", StringComparison.Ordinal)}'";
+
+        private static string ToAbsoluteA1(GridRange range)
+        {
+            var start = new CellReference((int)range.Start.Row - 1, (int)range.Start.Col - 1, true, true).FormatAsString();
+            var end = new CellReference((int)range.End.Row - 1, (int)range.End.Col - 1, true, true).FormatAsString();
+            return start == end ? start : $"{start}:{end}";
+        }
+
+        private void WriteSheet(Sheet modelSheet, HSSFSheet target)
+        {
+            _sourceRichText = CaptureRichText(target);
+            ClearCellsAndRows(target);
+            ReplaceMergedRegions(modelSheet, target);
+            WriteColumns(modelSheet, target);
+            WriteRows(modelSheet, target);
+            WriteStyleOnlyCells(modelSheet, target);
+            WriteCells(modelSheet, target);
+        }
+
+        private static Dictionary<(int Row, int Col), HSSFRichTextString> CaptureRichText(HSSFSheet target)
+        {
+            var richText = new Dictionary<(int Row, int Col), HSSFRichTextString>();
+            for (var rowIndex = target.FirstRowNum; rowIndex <= target.LastRowNum; rowIndex++)
+            {
+                if (target.GetRow(rowIndex) is not { } row)
+                    continue;
+                foreach (var cell in row.Cells)
+                {
+                    if (cell.CellType == CellType.String &&
+                        cell.RichStringCellValue is HSSFRichTextString { NumFormattingRuns: > 0 } rich)
+                    {
+                        richText[(rowIndex, cell.ColumnIndex)] = rich;
+                    }
+                }
+            }
+
+            return richText;
+        }
+
+        private static void ClearCellsAndRows(HSSFSheet target)
+        {
+            var rows = new List<IRow>();
+            for (var rowIndex = target.FirstRowNum; rowIndex <= target.LastRowNum; rowIndex++)
+            {
+                if (target.GetRow(rowIndex) is { } row)
+                    rows.Add(row);
+            }
+
+            // Array formulas must be removed as a group before their cells can be removed.
+            foreach (var row in rows)
+            {
+                foreach (var cell in row.Cells.ToList())
+                {
+                    if (!cell.IsPartOfArrayFormulaGroup)
+                        continue;
+                    try
+                    {
+                        target.RemoveArrayFormula(cell);
+                    }
+                    catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+                    {
+                        // Already removed with an earlier member of the same group.
+                    }
+                }
+            }
+
+            // Removing cells one at a time lets NPOI unlink shared formulas safely before the row goes.
+            foreach (var row in rows)
+            {
+                foreach (var cell in row.Cells.ToList())
+                    row.RemoveCell(cell);
+                target.RemoveRow(row);
+            }
+        }
+
+        private static void ReplaceMergedRegions(Sheet modelSheet, HSSFSheet target)
+        {
+            for (var index = target.NumMergedRegions - 1; index >= 0; index--)
+                target.RemoveMergedRegion(index);
+
+            foreach (var region in modelSheet.MergedRegions)
+            {
+                if (region.End.Row > BiffMaxRows || region.End.Col > BiffMaxColumns)
+                    continue;
+                var address = new CellRangeAddress(
+                    (int)region.Start.Row - 1,
+                    (int)region.End.Row - 1,
+                    (int)region.Start.Col - 1,
+                    (int)region.End.Col - 1);
+                if (address.NumberOfCells > 1)
+                    target.AddMergedRegion(address);
+            }
+        }
+
+        private void WriteColumns(Sheet modelSheet, HSSFSheet target)
+        {
+            if (_source is null && modelSheet.DefaultColumnWidth > 0)
+                target.DefaultColumnWidth = Math.Clamp((int)Math.Round(modelSheet.DefaultColumnWidth), 1, 255);
+            if (modelSheet.DefaultRowHeight > 0)
+                target.DefaultRowHeightInPoints = (float)PixelsToPoints(modelSheet.DefaultRowHeight);
+
+            var defaultWidth = target.DefaultColumnWidth * 256;
+            for (var columnIndex = 0; columnIndex < BiffMaxColumns; columnIndex++)
+            {
+                var columnNumber = (uint)columnIndex + 1;
+                if (modelSheet.ColumnWidths.TryGetValue(columnNumber, out var width) && width > 0)
+                {
+                    var units = Math.Clamp((int)Math.Round(width * 256), 0, 255 * 256);
+                    if (target.GetColumnWidth(columnIndex) != units)
+                        target.SetColumnWidth(columnIndex, units);
+                }
+                else if (target.GetColumnWidth(columnIndex) != defaultWidth)
+                {
+                    target.SetColumnWidth(columnIndex, defaultWidth);
+                }
+
+                var hidden = modelSheet.HiddenCols.Contains(columnNumber);
+                if (target.IsColumnHidden(columnIndex) != hidden)
+                    target.SetColumnHidden(columnIndex, hidden);
+
+                if (modelSheet.ColumnStyles.TryGetValue(columnNumber, out var columnStyleId) &&
+                    columnStyleId != StyleId.Default &&
+                    ResolveStyle(columnStyleId) is { } columnStyle)
+                {
+                    target.SetDefaultColumnStyle(columnIndex, columnStyle);
+                }
+            }
+        }
+
+        private void WriteRows(Sheet modelSheet, HSSFSheet target)
+        {
+            var rowNumbers = new SortedSet<uint>(modelSheet.RowHeights.Keys);
+            rowNumbers.UnionWith(modelSheet.HiddenRows);
+            rowNumbers.UnionWith(modelSheet.RowOutlineLevels.Keys);
+            rowNumbers.UnionWith(modelSheet.RowStyles.Keys);
+
+            foreach (var rowNumber in rowNumbers)
+            {
+                if (rowNumber is 0 or > BiffMaxRows)
+                    continue;
+                var row = GetOrCreateRow(target, rowNumber);
+                ApplyRowProperties(modelSheet, row, rowNumber);
+            }
+        }
+
+        private void ApplyRowProperties(Sheet modelSheet, IRow row, uint rowNumber)
+        {
+            if (modelSheet.RowHeights.TryGetValue(rowNumber, out var heightPixels) && heightPixels > 0)
+                row.HeightInPoints = (float)PixelsToPoints(heightPixels);
+            row.ZeroHeight = modelSheet.HiddenRows.Contains(rowNumber);
+            if (modelSheet.RowOutlineLevels.TryGetValue(rowNumber, out var level) && row is HSSFRow hssfRow)
+                hssfRow.RowRecord.OutlineLevel = (short)Math.Clamp(level, 0, 7);
+            if (modelSheet.RowStyles.TryGetValue(rowNumber, out var styleId) &&
+                styleId != StyleId.Default &&
+                ResolveStyle(styleId) is { } rowStyle)
+            {
+                row.RowStyle = rowStyle;
+            }
+        }
+
+        private static IRow GetOrCreateRow(HSSFSheet target, uint rowNumber) =>
+            target.GetRow((int)rowNumber - 1) ?? target.CreateRow((int)rowNumber - 1);
+
+        private void WriteStyleOnlyCells(Sheet modelSheet, HSSFSheet target)
+        {
+            foreach (var ((row, col), styleId) in modelSheet.GetStyleOnlyEntries())
+            {
+                if (styleId == StyleId.Default || modelSheet.GetCell(row, col) is not null)
+                    continue;
+                if (row > BiffMaxRows || col > BiffMaxColumns)
+                {
+                    _cellsOutsideGrid++;
+                    continue;
+                }
+
+                var cell = GetOrCreateRow(target, row).CreateCell((int)col - 1, CellType.Blank);
+                if (ResolveStyle(styleId) is { } style)
+                    cell.CellStyle = style;
+            }
+        }
+
+        private void WriteCells(Sheet modelSheet, HSSFSheet target)
+        {
+            var arrayMembers = new HashSet<(uint Row, uint Col)>();
+            foreach (var (address, modelCell) in modelSheet.EnumerateCells().OrderBy(pair => pair.Address))
+            {
+                if (address.Row > BiffMaxRows || address.Col > BiffMaxColumns)
+                {
+                    if (modelCell.HasFormula || modelCell.Value is not BlankValue)
+                        _cellsOutsideGrid++;
+                    continue;
+                }
+
+                if (arrayMembers.Contains((address.Row, address.Col)))
+                    continue;
+
+                if (modelCell.HasFormula && modelCell.LegacyArrayRows > 0 && modelCell.LegacyArrayCols > 0 &&
+                    TryWriteArrayFormula(modelSheet, target, address, modelCell, arrayMembers))
+                {
+                    continue;
+                }
+
+                var cell = GetOrCreateRow(target, address.Row).CreateCell((int)address.Col - 1);
+                if (modelCell.HasFormula)
+                    WriteFormula(cell, modelCell.FormulaText!, modelCell.Value);
+                else
+                    WriteValue(cell, modelCell.Value);
+
+                if (modelCell.StyleId != StyleId.Default && ResolveStyle(modelCell.StyleId) is { } style)
+                    cell.CellStyle = style;
+            }
+
+            // Dynamic-array results have no BIFF8 form; keep what the user sees as plain values.
+            foreach (var address in modelSheet.EnumerateSpillTargetCells())
+            {
+                if (address.Row > BiffMaxRows || address.Col > BiffMaxColumns ||
+                    arrayMembers.Contains((address.Row, address.Col)) ||
+                    modelSheet.GetCell(address) is { HasFormula: true })
+                {
+                    continue;
+                }
+
+                var row = GetOrCreateRow(target, address.Row);
+                var cell = row.GetCell((int)address.Col - 1) ?? row.CreateCell((int)address.Col - 1);
+                WriteValue(cell, modelSheet.GetValue(address));
+            }
+        }
+
+        private bool TryWriteArrayFormula(
+            Sheet modelSheet,
+            HSSFSheet target,
+            CellAddress anchor,
+            Cell modelCell,
+            HashSet<(uint Row, uint Col)> arrayMembers)
+        {
+            var lastRow = anchor.Row + modelCell.LegacyArrayRows - 1;
+            var lastCol = anchor.Col + modelCell.LegacyArrayCols - 1;
+            if (lastRow > BiffMaxRows || lastCol > BiffMaxColumns)
+                return false;
+
+            for (var row = anchor.Row; row <= lastRow; row++)
+            {
+                var targetRow = GetOrCreateRow(target, row);
+                for (var col = anchor.Col; col <= lastCol; col++)
+                {
+                    if (targetRow.GetCell((int)col - 1) is null)
+                        targetRow.CreateCell((int)col - 1);
+                }
+            }
+
+            var range = new CellRangeAddress((int)anchor.Row - 1, (int)lastRow - 1, (int)anchor.Col - 1, (int)lastCol - 1);
+            try
+            {
+                target.SetArrayFormula(NormalizeFormula(modelCell.FormulaText!), range);
+            }
+            catch (Exception exception) when (IsFormulaWriteFailure(exception))
+            {
+                return false;
+            }
+
+            for (var row = anchor.Row; row <= lastRow; row++)
+            {
+                var targetRow = target.GetRow((int)row - 1);
+                for (var col = anchor.Col; col <= lastCol; col++)
+                {
+                    arrayMembers.Add((row, col));
+                    var cell = targetRow.GetCell((int)col - 1);
+                    var value = row == anchor.Row && col == anchor.Col ? modelCell.Value : modelSheet.GetValue(row, col);
+                    WriteCachedFormulaValue(cell, value);
+                    var styleId = row == anchor.Row && col == anchor.Col
+                        ? modelCell.StyleId
+                        : modelSheet.GetCell(row, col)?.StyleId ?? StyleId.Default;
+                    if (styleId != StyleId.Default && ResolveStyle(styleId) is { } style)
+                        cell.CellStyle = style;
+                }
+            }
+
+            return true;
+        }
+
+        private void WriteFormula(ICell cell, string formulaText, ScalarValue cachedValue)
+        {
+            try
+            {
+                cell.SetCellFormula(NormalizeFormula(formulaText));
+            }
+            catch (Exception exception) when (IsFormulaWriteFailure(exception))
+            {
+                // The formula uses something BIFF8 cannot store (a newer function, a structured
+                // reference, a too-long formula...). Keep the value the user sees instead.
+                _formulasStoredAsValues++;
+                WriteValue(cell, cachedValue);
+                return;
+            }
+
+            WriteCachedFormulaValue(cell, cachedValue);
+        }
+
+        private static bool IsFormulaWriteFailure(Exception exception) =>
+            exception is ArgumentException or InvalidOperationException
+                or NotImplementedException or NotSupportedException or IndexOutOfRangeException
+                or NPOI.SS.Formula.FormulaParseException;
+
+        private void WriteCachedFormulaValue(ICell cell, ScalarValue value)
+        {
+            switch (value)
+            {
+                case NumberValue number:
+                    cell.SetCellValue(number.Value);
+                    break;
+                case DateTimeValue date:
+                    cell.SetCellValue(ToBiffSerial(date));
+                    break;
+                case BoolValue boolean:
+                    cell.SetCellValue(boolean.Value);
+                    break;
+                case TextValue text:
+                    cell.SetCellValue(TruncateText(text.Value));
+                    break;
+                case ErrorValue error:
+                    cell.SetCellErrorValue(ToBiffErrorCode(error));
+                    break;
+            }
+        }
+
+        private void WriteValue(ICell cell, ScalarValue value)
+        {
+            switch (value)
+            {
+                case NumberValue number when double.IsFinite(number.Value):
+                    cell.SetCellValue(number.Value);
+                    break;
+                case NumberValue:
+                    cell.SetCellErrorValue(FormulaError.NUM.Code);
+                    break;
+                case DateTimeValue date:
+                    cell.SetCellValue(ToBiffSerial(date));
+                    break;
+                case BoolValue boolean:
+                    cell.SetCellValue(boolean.Value);
+                    break;
+                case TextValue text when _sourceRichText.TryGetValue((cell.RowIndex, cell.ColumnIndex), out var rich) &&
+                    string.Equals(rich.String, text.Value, StringComparison.Ordinal):
+                    cell.SetCellValue(rich);
+                    break;
+                case TextValue text:
+                    cell.SetCellValue(TruncateText(text.Value));
+                    break;
+                case ErrorValue error:
+                    cell.SetCellErrorValue(ToBiffErrorCode(error));
+                    break;
+                default:
+                    cell.SetBlank();
+                    break;
+            }
+        }
+
+        // A model date is a serial in the workbook's own date system. A file that came from BIFF8
+        // keeps its date system, so the serial is written as-is; a fresh BIFF8 file uses the 1900
+        // system, so a 1904-system serial is shifted.
+        private double ToBiffSerial(DateTimeValue date) =>
+            _source is null && _workbook.Uses1904DateSystem ? date.Value + Date1904EpochOADate : date.Value;
+
+        private string TruncateText(string text)
+        {
+            if (text.Length <= BiffMaxTextLength)
+                return text;
+            _textTruncated++;
+            return text[..BiffMaxTextLength];
+        }
+
+        private static byte ToBiffErrorCode(ErrorValue error)
+        {
+            try
+            {
+                return FormulaError.ForString(error.Code).Code;
+            }
+            catch (ArgumentException)
+            {
+                return FormulaError.NA.Code;
+            }
+        }
+
+        private ICellStyle? ResolveStyle(StyleId styleId)
+        {
+            if (_xfIndexByStyleId.TryGetValue(styleId, out var cachedIndex))
+                return _hssf.GetCellStyleAt(cachedIndex);
+
+            if (_source?.SourceXfIndexByStyleId.TryGetValue(styleId, out var sourceIndex) == true &&
+                sourceIndex < _hssf.NumCellStyles)
+            {
+                _xfIndexByStyleId[styleId] = sourceIndex;
+                return _hssf.GetCellStyleAt(sourceIndex);
+            }
+
+            ModelCellStyle modelStyle;
+            try
+            {
+                modelStyle = _workbook.GetStyle(styleId);
+            }
+            catch (Exception exception) when (exception is ArgumentException or KeyNotFoundException or IndexOutOfRangeException)
+            {
+                return null;
+            }
+
+            HSSFCellStyle created;
+            try
+            {
+                created = (HSSFCellStyle)_hssf.CreateCellStyle();
+            }
+            catch (InvalidOperationException)
+            {
+                // BIFF8 allows about 4,000 cell formats per file.
+                _stylesOverLimit++;
+                return null;
+            }
+
+            ApplyStyle(modelStyle, created);
+            _xfIndexByStyleId[styleId] = created.Index;
+            return created;
+        }
+
+        private void ApplyStyle(ModelCellStyle style, HSSFCellStyle target)
+        {
+            var theme = _workbook.Theme;
+            target.DataFormat = _hssf.CreateDataFormat().GetFormat(string.IsNullOrEmpty(style.NumberFormat) ? "General" : style.NumberFormat);
+            target.Alignment = ToNpoiHorizontalAlignment(style.HorizontalAlignment);
+            target.VerticalAlignment = ToNpoiVerticalAlignment(style.VerticalAlignment);
+            target.WrapText = style.WrapText;
+            target.ShrinkToFit = style.ShrinkToFit;
+            target.Indention = (short)Math.Clamp(style.IndentLevel, 0, 15);
+            target.Rotation = ToBiffRotation(style.TextRotation);
+            target.IsLocked = style.Locked;
+            target.IsHidden = style.Hidden;
+
+            var fillColor = style.ResolveFillColor(theme);
+            var pattern = ToNpoiFillPattern(style.FillPatternStyle, fillColor.HasValue);
+            target.FillPattern = pattern;
+            if (pattern != FillPattern.NoFill)
+            {
+                if (pattern == FillPattern.SolidForeground)
+                {
+                    target.FillForegroundColor = PaletteIndex(fillColor ?? CellColor.White);
+                }
+                else
+                {
+                    target.FillForegroundColor = PaletteIndex(style.ResolveFillPatternColor(theme) ?? CellColor.Black);
+                    target.FillBackgroundColor = PaletteIndex(fillColor ?? CellColor.White);
+                }
+            }
+
+            ApplyBorder(style.BorderTop, theme, value => target.BorderTop = value, value => target.TopBorderColor = value);
+            ApplyBorder(style.BorderRight, theme, value => target.BorderRight = value, value => target.RightBorderColor = value);
+            ApplyBorder(style.BorderBottom, theme, value => target.BorderBottom = value, value => target.BottomBorderColor = value);
+            ApplyBorder(style.BorderLeft, theme, value => target.BorderLeft = value, value => target.LeftBorderColor = value);
+
+            target.SetFont(ResolveFont(style, theme));
+        }
+
+        private void ApplyBorder(CellBorder border, WorkbookTheme theme, Action<NPOI.SS.UserModel.BorderStyle> setStyle, Action<short> setColor)
+        {
+            var npoiStyle = ToNpoiBorderStyle(border.Style);
+            setStyle(npoiStyle);
+            if (npoiStyle != NPOI.SS.UserModel.BorderStyle.None)
+                setColor(PaletteIndex(border.ResolveColor(theme)));
+        }
+
+        private IFont ResolveFont(ModelCellStyle style, WorkbookTheme theme)
+        {
+            var name = style.ResolveEffectiveFontName(theme);
+            var height = (short)Math.Clamp((int)Math.Round(style.FontSize * 20), 20, 409 * 20);
+            var color = PaletteIndex(style.ResolveFontColor(theme));
+            var underline = style.DoubleUnderline
+                ? FontUnderlineType.Double
+                : style.Underline ? FontUnderlineType.Single : FontUnderlineType.None;
+            var typeOffset = style.Superscript
+                ? FontSuperScript.Super
+                : style.Subscript ? FontSuperScript.Sub : FontSuperScript.None;
+
+            var existing = _hssf.FindFont(style.Bold, color, height, name, style.Italic, style.Strikethrough, typeOffset, underline);
+            if (existing is not null)
+                return existing;
+
+            var font = _hssf.CreateFont();
+            font.FontName = name;
+            font.FontHeight = height;
+            font.IsBold = style.Bold;
+            font.IsItalic = style.Italic;
+            font.IsStrikeout = style.Strikethrough;
+            font.Underline = underline;
+            font.TypeOffset = typeOffset;
+            font.Color = color;
+            return font;
+        }
+
+        // BIFF8 stores colors as indexes into a 56-entry palette (indexes 8-63). Reuse an exact
+        // match; otherwise redefine a palette slot that no cell format or font in the file uses
+        // (the same thing Excel does for custom colors); otherwise use the nearest existing color.
+        private short PaletteIndex(CellColor color)
+        {
+            if (color == CellColor.Black)
+                return HSSFColor.Black.Index;
+
+            var key = $"{color.R:X2}{color.G:X2}{color.B:X2}";
+            if (_paletteIndexByColor.TryGetValue(key, out var cached))
+                return cached;
+
+            var palette = _hssf.GetCustomPalette();
+            var match = palette.FindColor(color.R, color.G, color.B);
+            short index;
+            if (match is not null)
+            {
+                index = match.Indexed;
+            }
+            else if (TryTakeFreePaletteSlot(out var freeSlot))
+            {
+                palette.SetColorAtIndex(freeSlot, color.R, color.G, color.B);
+                index = freeSlot;
+            }
+            else
+            {
+                index = palette.FindSimilarColor(color.R, color.G, color.B)?.Indexed ?? HSSFColor.Automatic.Index;
+            }
+
+            _paletteIndexByColor[key] = index;
+            return index;
+        }
+
+        private bool TryTakeFreePaletteSlot(out short slot)
+        {
+            if (_freePaletteSlots is null)
+            {
+                var used = new HashSet<short> { HSSFColor.Black.Index, HSSFColor.White.Index };
+                for (short styleIndex = 0; styleIndex < _hssf.NumCellStyles; styleIndex++)
+                {
+                    var style = _hssf.GetCellStyleAt(styleIndex);
+                    used.Add(style.FillForegroundColor);
+                    used.Add(style.FillBackgroundColor);
+                    used.Add(style.TopBorderColor);
+                    used.Add(style.BottomBorderColor);
+                    used.Add(style.LeftBorderColor);
+                    used.Add(style.RightBorderColor);
+                }
+
+                for (short fontIndex = 0; fontIndex < _hssf.NumberOfFonts; fontIndex++)
+                {
+                    if (_hssf.GetFontAt(fontIndex) is { } font)
+                        used.Add(font.Color);
+                }
+
+                // Take high slots first: the low ones hold the basic colors most files rely on.
+                _freePaletteSlots = new Stack<short>(
+                    Enumerable.Range(8, 56).Select(value => (short)value).Where(value => !used.Contains(value)));
+            }
+
+            return _freePaletteSlots.TryPop(out slot);
+        }
+
+        private void CollectWarnings()
+        {
+            if (_cellsOutsideGrid > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_cellsOutsideGrid:N0} cell{(_cellsOutsideGrid == 1 ? "" : "s")} beyond row 65,536 or column IV could not be saved in the Excel 97-2003 format."));
+            }
+
+            if (_formulasStoredAsValues > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[formulas]: {_formulasStoredAsValues:N0} formula{(_formulasStoredAsValues == 1 ? " uses" : "s use")} features the Excel 97-2003 format cannot store, so {(_formulasStoredAsValues == 1 ? "its value was" : "their values were")} saved instead."));
+            }
+
+            if (_textTruncated > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: {_textTruncated:N0} cell{(_textTruncated == 1 ? "" : "s")} had text longer than 32,767 characters and {(_textTruncated == 1 ? "was" : "were")} shortened."));
+            }
+
+            if (_stylesOverLimit > 0)
+            {
+                Warnings.Add(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"[xls-limits]: The workbook uses more cell formats than the Excel 97-2003 format allows; {_stylesOverLimit:N0} format{(_stylesOverLimit == 1 ? " was" : "s were")} replaced with the default format."));
+            }
+        }
+
+        private static double PixelsToPoints(double pixels) => pixels * 72.0 / 96.0;
+
+        private static short ToBiffRotation(int rotation) =>
+            rotation switch
+            {
+                255 => 255,
+                < 0 => (short)Math.Clamp(90 - rotation, 91, 180),
+                _ => (short)Math.Clamp(rotation, 0, 90)
+            };
+
+        private static NPOI.SS.UserModel.HorizontalAlignment ToNpoiHorizontalAlignment(ModelHorizontalAlignment alignment) =>
+            alignment switch
+            {
+                ModelHorizontalAlignment.Left => NPOI.SS.UserModel.HorizontalAlignment.Left,
+                ModelHorizontalAlignment.Center => NPOI.SS.UserModel.HorizontalAlignment.Center,
+                ModelHorizontalAlignment.Right => NPOI.SS.UserModel.HorizontalAlignment.Right,
+                ModelHorizontalAlignment.Justify => NPOI.SS.UserModel.HorizontalAlignment.Justify,
+                ModelHorizontalAlignment.Distributed => NPOI.SS.UserModel.HorizontalAlignment.Distributed,
+                _ => NPOI.SS.UserModel.HorizontalAlignment.General
+            };
+
+        private static NPOI.SS.UserModel.VerticalAlignment ToNpoiVerticalAlignment(ModelVerticalAlignment alignment) =>
+            alignment switch
+            {
+                ModelVerticalAlignment.Top => NPOI.SS.UserModel.VerticalAlignment.Top,
+                ModelVerticalAlignment.Center => NPOI.SS.UserModel.VerticalAlignment.Center,
+                ModelVerticalAlignment.Justify => NPOI.SS.UserModel.VerticalAlignment.Justify,
+                ModelVerticalAlignment.Distributed => NPOI.SS.UserModel.VerticalAlignment.Distributed,
+                _ => NPOI.SS.UserModel.VerticalAlignment.Bottom
+            };
+
+        private static NPOI.SS.UserModel.BorderStyle ToNpoiBorderStyle(ModelBorderStyle style) =>
+            style switch
+            {
+                ModelBorderStyle.Thin => NPOI.SS.UserModel.BorderStyle.Thin,
+                ModelBorderStyle.Medium => NPOI.SS.UserModel.BorderStyle.Medium,
+                ModelBorderStyle.Thick => NPOI.SS.UserModel.BorderStyle.Thick,
+                ModelBorderStyle.Dashed => NPOI.SS.UserModel.BorderStyle.Dashed,
+                ModelBorderStyle.Dotted => NPOI.SS.UserModel.BorderStyle.Dotted,
+                ModelBorderStyle.Double => NPOI.SS.UserModel.BorderStyle.Double,
+                ModelBorderStyle.None => NPOI.SS.UserModel.BorderStyle.None,
+                _ => NPOI.SS.UserModel.BorderStyle.Thin
+            };
+
+        private static FillPattern ToNpoiFillPattern(CellFillPatternStyle pattern, bool hasFillColor) =>
+            pattern switch
+            {
+                CellFillPatternStyle.Solid => FillPattern.SolidForeground,
+                CellFillPatternStyle.Gray125 => FillPattern.FineDots,
+                CellFillPatternStyle.Gray0625 => FillPattern.SparseDots,
+                CellFillPatternStyle.DarkHorizontal => FillPattern.ThickHorizontalBands,
+                CellFillPatternStyle.DarkVertical => FillPattern.ThickVerticalBands,
+                CellFillPatternStyle.DarkUp => FillPattern.ThickBackwardDiagonals,
+                CellFillPatternStyle.DarkDown => FillPattern.ThickForwardDiagonals,
+                CellFillPatternStyle.LightGray => FillPattern.BigSpots,
+                CellFillPatternStyle.LightTrellis => FillPattern.Bricks,
+                CellFillPatternStyle.LightHorizontal => FillPattern.ThinHorizontalBands,
+                CellFillPatternStyle.LightVertical => FillPattern.ThinVerticalBands,
+                CellFillPatternStyle.LightUp => FillPattern.ThinBackwardDiagonals,
+                CellFillPatternStyle.LightDown => FillPattern.ThinForwardDiagonals,
+                CellFillPatternStyle.LightGrid => FillPattern.Squares,
+                CellFillPatternStyle.None when hasFillColor => FillPattern.SolidForeground,
+                _ => FillPattern.NoFill
+            };
+    }
+}
