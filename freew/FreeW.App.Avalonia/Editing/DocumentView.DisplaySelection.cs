@@ -80,6 +80,12 @@ public sealed partial class DocumentView
         offset = 0;
         if (_shapeCaret is not null || _hfCaret is not null || SelectedCellRange is not null)
             return false;
+        if (_nativeNoteCaret is { } note)
+        {
+            if (!NativeNoteTargetIsCurrent(note.Target) || _nativeNoteAnchor is { } anchor
+                && (!ReferenceEquals(anchor.Target.Address.Paragraph, note.Target.Address.Paragraph) || anchor.Offset != note.Offset)) return false;
+            address = NoteKeyboardParagraph(note.Target); offset = note.Offset; return true;
+        }
         if (_cellCaret is { } cell)
         {
             if (HasCellTextSelection() || GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is not { } paragraph)
@@ -215,6 +221,8 @@ public sealed partial class DocumentView
 
     private void PlaceDisplaySelectionCaret(KeyboardParagraph address, int offset)
     {
+        if (address.NoteTarget is { } note) { PlaceNativeNoteCaret(note, offset); return; }
+        ClearNativeNoteCaret();
         offset = Math.Clamp(offset, 0, KeyboardParagraphText(address).Length);
         if (address.RowIndex < 0)
         {
@@ -234,6 +242,7 @@ public sealed partial class DocumentView
     private bool TryGetDisplaySelectionText(out string text)
     {
         text = string.Empty;
+        if (HasNativeNoteCaret && !TryResolveDisplaySelection(out _)) return true;
         if (TryResolveDisplaySelection(out var target))
         {
             text = PlanDisplaySelection(target).SelectedText;
@@ -345,6 +354,13 @@ public sealed partial class DocumentView
         target = null!;
         if (_shapeCaret is not null || _hfCaret is not null || SelectedCellRange is not null)
             return false;
+        if (_nativeNoteCaret is { } note)
+        {
+            if (!NativeNoteTargetIsCurrent(note.Target) || _nativeNoteAnchor is not { } anchor
+                || !NativeNoteTargetIsCurrent(anchor.Target) || !ReferenceEquals(anchor.Target.Address.Paragraph, note.Target.Address.Paragraph)
+                || anchor.Offset == note.Offset) return false;
+            target = new(NoteKeyboardParagraph(note.Target), anchor.Offset, note.Offset); return true;
+        }
         if (_cellCaret is { } cell)
         {
             if (_cellAnchor is not { } anchor || anchor.TableBlock != cell.TableBlock
@@ -409,6 +425,7 @@ public sealed partial class DocumentView
 
     public bool HasUnsupportedRichDisplaySelection()
     {
+        if (HasNativeNoteCaret) return true;
         // Rectangles already expose complete model paragraphs to the existing clipboard/table path.
         if (SelectedCellRange is not null)
             return false;

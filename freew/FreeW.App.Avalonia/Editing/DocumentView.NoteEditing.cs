@@ -22,7 +22,11 @@ public sealed partial class DocumentView
         else if (TryResolveCollapsedDisplayCaret(out var caret, out var offset)) { display = caret; start = end = offset; }
         else return false;
         owner = current;
-        try { address = current.ParagraphAddress(display.Model); }
+        try
+        {
+            address = display.NoteTarget?.Address ?? current.ParagraphAddress(display.Model);
+            if (!address.IsCurrent) return false;
+        }
         catch (InvalidOperationException) { return false; }
         return true;
     }
@@ -229,6 +233,7 @@ public sealed partial class DocumentView
 
     private void PlaceNoteCaret(Paragraph source, int rawOffset, bool atStart = false)
     {
+        if (HasRecursiveNoteTables() && TryPlaceNativeNoteParagraph(source, rawOffset, atStart)) return;
         KeyboardParagraph? target = null;
         for (var block = 0; block < _doc.Blocks.Count && target is null; block++)
         {

@@ -61,7 +61,8 @@ public sealed partial class DocumentView
                 _liveNoteIsFootnote = footnote;
             }, owner);
         SetNoteDisplayContext(document, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote, displayNumber, fresh);
-        if (fresh && _doc.Blocks.FirstOrDefault() is Table table && table.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { NestedTables.Count: 0 } cell
+        if (fresh && _doc.Blocks.FirstOrDefault() is Table recursive && IsRecursiveNoteTable(recursive)) PlaceInitialRecursiveNoteCaret();
+        else if (fresh && _doc.Blocks.FirstOrDefault() is Table table && table.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { NestedTables.Count: 0 } cell
             && cell.Paragraphs.FirstOrDefault() is { } firstCellParagraph)
             PlaceInitialNoteCellCaret(firstCellParagraph, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote);
     }
@@ -70,11 +71,19 @@ public sealed partial class DocumentView
     {
         if (!HasLiveNoteBinding) return;
         _activeContextMenu?.Close();
+        ClearNativeNoteCaret();
         _bus.DetachNoteBinding();
     }
 
     private void ClampLiveNoteCaret()
     {
+        // A notification is not a new user acquisition of paragraph ownership.
+        if (_nativeNoteCaret is { } note)
+        {
+            if (NativeNoteTargetIsCurrent(note.Target))
+                _nativeNoteCaret = note with { Offset = Math.Clamp(note.Offset, 0, KeyboardParagraphText(NoteKeyboardParagraph(note.Target)).Length) };
+            return;
+        }
         if (_cellCaret is { } cell && GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is { } paragraph)
         {
             var text = KeyboardParagraphText(new(paragraph, cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx));

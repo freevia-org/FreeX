@@ -211,7 +211,7 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private bool CurrentFindNestedCueIsActive() => _findNested is { } nested && nested.Caret == CaptureFindMarkCaret();
+    private bool CurrentFindNestedCueIsActive() => !HasNativeNoteCaret && _findNested is { } nested && nested.Caret == CaptureFindMarkCaret();
 
     private IDocumentCommand HeaderFooterFontCommand(HfTarget address, Paragraph source, Action<Paragraph> edit)
     {
