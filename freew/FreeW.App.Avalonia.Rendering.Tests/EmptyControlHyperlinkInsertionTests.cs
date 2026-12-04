@@ -6,6 +6,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
+using ContentControl = FreeW.Core.Model.ContentControl;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
