@@ -353,12 +353,17 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
         AssertAccepted(); AcceptedTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 });
         // Both actual formatting commands remain independently undoable. Generic formatting
         // history may collapse selection, so inspect the model rather than a pending/caret seed.
+        ObserveHistory("before-undo-size");
         window.Editor.Undo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true }); AssertAccepted();
+        ObserveHistory("after-undo-size"); AssertBodyUnchanged();
         AcceptedTarget().Formatting.Should().Be(raw[1] with { Bold = true });
         window.Editor.Undo(); DraftTarget().Formatting.Should().Be(raw[1]); AssertAccepted();
+        ObserveHistory("after-undo-bold"); AssertBodyUnchanged();
         AcceptedTarget().Formatting.Should().Be(raw[1]); window.Editor.CanUndo.Should().BeFalse();
         window.Editor.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true }); AssertAccepted();
+        ObserveHistory("after-redo-bold"); AssertBodyUnchanged();
         window.Editor.Redo(); DraftTarget().Formatting.Should().Be(raw[1] with { Bold = true, FontSizePt = 24 }); AssertAccepted();
+        ObserveHistory("after-redo-size"); AssertBodyUnchanged();
         AssertBodyUnchanged();
         AssertAccepted();
         var accepted = Accepted();
@@ -383,6 +388,22 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
             draft.CanUndo.Should().Be(window.Editor.CanUndo); draft.CanRedo.Should().Be(window.Editor.CanRedo);
             pane.GetVisualDescendants().OfType<Button>()
                 .Should().NotContain(button => button.IsVisible && Equals(button.Content, FreeWUiTextCatalog.NotesApply));
+        }
+        void ObserveHistory(string stage)
+        {
+            if (Environment.GetEnvironmentVariable("FREEX_NOTE_MARKER_EVIDENCE") is not { Length: > 0 } directory) return;
+            Directory.CreateDirectory(directory);
+            var ownerState = Snapshot(window.Editor); var noteState = Snapshot(draft);
+            File.WriteAllText(Path.Combine(directory, (endnote ? "endnote-" : "footnote-") + "font-history-" + stage + ".json"),
+                JsonSerializer.Serialize(new
+                {
+                    stage, physicalInput = false,
+                    owner = new { ownerState.Text, ownerState.Selection, ownerState.Formatting, ownerState.CanUndo, ownerState.CanRedo },
+                    note = new { noteState.Text, noteState.Selection, noteState.Formatting, noteState.CanUndo, noteState.CanRedo },
+                    accepted = Accepted(),
+                    ownerFocused = ReferenceEquals(window.FocusManager!.GetFocusedElement(), window.Editor),
+                    noteFocused = ReferenceEquals(window.FocusManager!.GetFocusedElement(), draft),
+                }, new JsonSerializerOptions { WriteIndented = true }));
         }
         void AssertBodyUnchanged()
         {
