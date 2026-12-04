@@ -164,6 +164,7 @@ public sealed class AvaloniaWorksheetPageKeyRoutingTests
         }
         finally
         {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
             window.Close();
             await DrainInputAsync();
         }
@@ -199,5 +200,17 @@ public sealed class AvaloniaWorksheetPageKeyRoutingTests
     {
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+    }
+}
+
+file static class ShippingPageKeyWindowLifetime
+{
+    // Shipping windows omit the capture-only helper; teardown still must suppress a dirty prompt.
+    internal static void AllowCloseWithoutDirtyPromptForParityCapture(this ShippingMainWindow window)
+    {
+        var field = typeof(ShippingMainWindow).GetField("_allowCloseWithoutDirtyPrompt",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The shipping window close guard was not found.");
+        field.SetValue(window, true);
     }
 }
