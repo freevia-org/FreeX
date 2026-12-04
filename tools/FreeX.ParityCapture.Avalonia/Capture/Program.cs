@@ -45,6 +45,29 @@ internal static class Program
             return 1;
         }
 
+        var isolatedDataDirectory =
+            parityCaptureOptions is not null ||
+            gridCaptureOptions is not null ||
+            interactionValidationOptions is not null
+                ? ParityCaptureDataIsolation.Isolate()
+                : null;
+
+        try
+        {
+            return Run(startupArguments, parityCaptureOptions, gridCaptureOptions, interactionValidationOptions);
+        }
+        finally
+        {
+            ParityCaptureDataIsolation.Cleanup(isolatedDataDirectory);
+        }
+    }
+
+    private static int Run(
+        string[] startupArguments,
+        ParityCaptureOptions? parityCaptureOptions,
+        GridCaptureOptions? gridCaptureOptions,
+        InteractionValidationOptions? interactionValidationOptions)
+    {
         var diagnostics = LocalAppDiagnostics.Create(
             AppHelpInfo.GetVersionText(typeof(Program).Assembly),
             diagnosticsDirectory: null);
