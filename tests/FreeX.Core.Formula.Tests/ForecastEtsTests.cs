@@ -298,6 +298,24 @@ public class ForecastEtsTests
         Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,{type})"));
     }
 
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("0.5")]
+    [InlineData("1.5")]
+    [InlineData("8761")]
+    public void Stat_StepStillValidatesSeasonalityArgument(string seasonality)
+    {
+        FillSeasonal();
+        Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,8,{seasonality})"));
+    }
+
+    [Fact]
+    public void Stat_StepDoesNotRequireSeasonalityToFitHistory()
+    {
+        FillSeasonal();
+        Assert.Equal(1.0, Num("=FORECAST.ETS.STAT(B1:B24,A1:A24,8,25)"));
+    }
+
     [Fact]
     public void XlfnPrefixedNamesAreRecognised()
     {

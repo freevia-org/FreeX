@@ -81,7 +81,11 @@ public static partial class BuiltInFunctions
             int statistic = (int)Math.Truncate(rawType);
             if (statistic is < 1 or > 8) return ErrorValue.Num;
             var series = EtsReadSeries(args[0], args[1], EtsOptional(args, 4), EtsOptional(args, 5));
-            if (statistic == 8) return NumberResult(series.Step);
+            if (statistic == 8)
+            {
+                _ = EtsValidateSeasonalityArgument(EtsOptional(args, 3));
+                return NumberResult(series.Step);
+            }
             var fit = EtsFitModel(series.Values, EtsSeasonalityArgument(EtsOptional(args, 3), series.Values));
             double count = Math.Max(1, fit.ErrorCount);
             return statistic switch
@@ -332,15 +336,20 @@ public static partial class BuiltInFunctions
 
     private static int EtsSeasonalityArgument(ScalarValue? seasonalityArg, double[] values)
     {
-        if (seasonalityArg is null) return EtsDetectPeriod(values);
-        double raw = EtsScalarNumber(seasonalityArg);
-        if (raw < 0 || raw > EtsMaxSeasonality || raw != Math.Truncate(raw))
-            throw new FormulaEvalException("#NUM!", "seasonality");
-        int period = (int)Math.Truncate(raw);
-        if (period == 1) return EtsDetectPeriod(values);
+        int period = EtsValidateSeasonalityArgument(seasonalityArg);
+        if (seasonalityArg is null || period == 1) return EtsDetectPeriod(values);
         if (period == 0) return 1;
         if (values.Length < 2 * period) throw new FormulaEvalException("#NUM!", "seasonality longer than half the data");
         return period;
+    }
+
+    private static int EtsValidateSeasonalityArgument(ScalarValue? seasonalityArg)
+    {
+        if (seasonalityArg is null) return 1;
+        double raw = EtsScalarNumber(seasonalityArg);
+        if (raw < 0 || raw > EtsMaxSeasonality || raw != Math.Truncate(raw))
+            throw new FormulaEvalException("#NUM!", "seasonality");
+        return (int)Math.Truncate(raw);
     }
 
     // Season length from the autocorrelation of the linearly detrended series: the shortest lag whose
