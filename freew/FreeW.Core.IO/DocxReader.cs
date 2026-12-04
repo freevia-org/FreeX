@@ -3172,7 +3172,8 @@ public static partial class DocxReader
         return direct with
         {
             Alignment = direct.Alignment != defaults.Alignment ? direct.Alignment : inherited.Alignment,
-            Rtl = direct.Rtl || inherited.Rtl,
+            Rtl = direct.RtlIsSet || direct.Rtl ? direct.Rtl : inherited.Rtl,
+            RtlIsSet = direct.RtlIsSet || inherited.RtlIsSet,
             SpaceBeforePt = direct.SpaceBeforeIsSet ? direct.SpaceBeforePt : inherited.SpaceBeforePt,
             SpaceAfterPt = direct.SpaceAfterIsSet ? direct.SpaceAfterPt : inherited.SpaceAfterPt,
             BeforeAutoSpacing = direct.SpaceBeforeIsSet ? direct.BeforeAutoSpacing : inherited.BeforeAutoSpacing,
@@ -7999,6 +8000,7 @@ public static partial class DocxReader
     {
         var spacing = pPr.Element(W + "spacing");
         var indent = pPr.Element(W + "ind");
+        double? ReadIndent(string name) => indent?.Attribute(W + name) is { } value ? DxaToPoints(value.Value) : null;
         var jc = pPr.Element(W + "jc")?.Attribute(W + "val")?.Value;
         var shd = pPr.Element(W + "shd");
         var shading = shd?.Attribute(W + "fill")?.Value;
@@ -8119,6 +8121,9 @@ public static partial class DocxReader
             SuppressLineNumbers = suppressLineNumbers,
             SuppressLineNumbersIsSet = suppressLineNumbersIsSet,
             Rtl = rtl,
+            RtlIsSet = pPr.Element(W + "bidi") is not null,
+            LogicalIndents = indent?.Attribute(W + "start") is not null || indent?.Attribute(W + "end") is not null
+                ? new ParagraphLogicalIndents(ReadIndent("start"), ReadIndent("end"), ReadIndent("left"), ReadIndent("right")) : null,
             LineRule = lineRule,
             LineSpacing = lineSpacing,
             LineHeightPt = lineHeightPt,

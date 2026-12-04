@@ -8,8 +8,33 @@ public static class ParagraphStyleCascade
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(paragraph);
 
-        return ApplyNumberingLevelIndent(ResolveCascade(document, paragraph), paragraph.Formatting) with
-        { OutlineLevel = ParagraphOutlineResolver.ResolveValue(paragraph, document) };
+        var rtl = ResolveDirection(document, paragraph);
+        return ApplyNumberingLevelIndent(ResolveCascade(document, paragraph, rtl), ParagraphLogicalIndents.Project(paragraph.Formatting, rtl)) with
+        { OutlineLevel = ParagraphOutlineResolver.ResolveValue(paragraph, document), Rtl = rtl,
+            LogicalIndents = LogicalContext(document, paragraph) };
+    }
+
+    /// <summary>Resolves authored paragraph direction before mapping logical indent axes.</summary>
+    public static bool ResolveDirection(TextDocument document, Paragraph paragraph)
+    {
+        foreach (var formatting in AuthoredLayers(document, paragraph))
+            if (formatting.RtlIsSet || formatting.Rtl) return formatting.Rtl;
+        return false;
+    }
+
+    private static ParagraphLogicalIndents? LogicalContext(TextDocument document, Paragraph paragraph) =>
+        AuthoredLayers(document, paragraph).Select(formatting => formatting.LogicalIndents).FirstOrDefault(value => value is not null);
+
+    private static IEnumerable<ParagraphFormatting> AuthoredLayers(TextDocument document, Paragraph paragraph)
+    {
+        yield return paragraph.Formatting;
+        var id = string.IsNullOrWhiteSpace(paragraph.StyleId) ? DocumentStyle.FindDefaultParagraphStyleId(document) : paragraph.StyleId;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (id is not null && seen.Add(id) && document.Styles.TryGetValue(id, out var style))
+        {
+            yield return style.Paragraph; id = style.BasedOnStyleId;
+        }
+        yield return document.DefaultParagraph;
     }
 
     /// <summary>
@@ -30,17 +55,17 @@ public static class ParagraphStyleCascade
         return resolved with { IndentLeftPt = left, FirstLineIndentPt = first };
     }
 
-    private static ParagraphFormatting ResolveCascade(TextDocument document, Paragraph paragraph)
+    private static ParagraphFormatting ResolveCascade(TextDocument document, Paragraph paragraph, bool rtl)
     {
-        var direct = paragraph.Formatting;
+        var direct = ParagraphLogicalIndents.Project(paragraph.Formatting, rtl);
         // A paragraph with no w:pStyle resolves through the document's default paragraph style.
         var style = ResolveStyleChain(
             document,
             string.IsNullOrWhiteSpace(paragraph.StyleId)
                 ? DocumentStyle.FindDefaultParagraphStyleId(document)
-                : paragraph.StyleId);
+                : paragraph.StyleId, rtl);
         if (style is null)
-            return ApplyDocumentDefaults(direct, document.DefaultParagraph);
+            return ApplyDocumentDefaults(direct, ParagraphLogicalIndents.Project(document.DefaultParagraph, rtl));
         if (direct == ParagraphFormatting.Default)
             return style;
 
@@ -75,7 +100,8 @@ public static class ParagraphStyleCascade
                 : style.Alignment,
             AlignmentIsSet = direct.AlignmentIsSet,
             // w:bidi on the style (Arabic/Hebrew "Normal") makes every paragraph using it right-to-left.
-            Rtl = direct.Rtl || style.Rtl,
+            Rtl = direct.RtlIsSet || direct.Rtl ? direct.Rtl : style.Rtl,
+            RtlIsSet = direct.RtlIsSet || style.RtlIsSet,
             SpaceBeforePt = direct.SpaceBeforeIsSet
                 ? direct.SpaceBeforePt
                 : style.SpaceBeforeIsSet
@@ -177,7 +203,8 @@ public static class ParagraphStyleCascade
                 ? direct.SuppressLineNumbers : documentDefaults.SuppressLineNumbers,
             SuppressLineNumbersIsSet = direct.SuppressLineNumbersIsSet || documentDefaults.SuppressLineNumbersIsSet,
             // RTL's false value does not distinguish an authored off choice from omission.
-            Rtl = direct.Rtl || documentDefaults.Rtl,
+            Rtl = direct.RtlIsSet || direct.Rtl ? direct.Rtl : documentDefaults.Rtl,
+            RtlIsSet = direct.RtlIsSet || documentDefaults.RtlIsSet,
             TabStops = documentDefaults.TabStops.Count == 0 && direct.TabStops.Count == 0
                 ? direct.TabStops : MergeTabStops(documentDefaults.TabStops, direct.TabStops),
             PageBreakBefore = direct.PageBreakBeforeIsSet || direct.PageBreakBefore ? direct.PageBreakBefore : documentDefaults.PageBreakBefore,
@@ -200,7 +227,7 @@ public static class ParagraphStyleCascade
         };
     }
 
-    private static ParagraphFormatting? ResolveStyleChain(TextDocument document, string? styleId)
+    private static ParagraphFormatting? ResolveStyleChain(TextDocument document, string? styleId, bool rtl)
     {
         if (string.IsNullOrWhiteSpace(styleId))
             return null;
@@ -220,8 +247,8 @@ public static class ParagraphStyleCascade
         for (var index = chain.Count - 1; index >= 0; index--)
         {
             resolved = resolved is null
-                ? ApplyDocumentDefaults(chain[index].Paragraph, document.DefaultParagraph)
-                : OverlayStyle(resolved, chain[index].Paragraph);
+                ? ApplyDocumentDefaults(ParagraphLogicalIndents.Project(chain[index].Paragraph, rtl), ParagraphLogicalIndents.Project(document.DefaultParagraph, rtl))
+                : OverlayStyle(resolved, ParagraphLogicalIndents.Project(chain[index].Paragraph, rtl));
         }
         return resolved;
     }
@@ -242,7 +269,8 @@ public static class ParagraphStyleCascade
                 ? over.Alignment
                 : inherited.Alignment,
             AlignmentIsSet = false,
-            Rtl = inherited.Rtl || over.Rtl,
+            Rtl = over.RtlIsSet || over.Rtl ? over.Rtl : inherited.Rtl,
+            RtlIsSet = over.RtlIsSet || inherited.RtlIsSet,
             SpaceBeforePt = over.SpaceBeforeIsSet ? over.SpaceBeforePt : inherited.SpaceBeforePt,
             SpaceAfterPt = over.SpaceAfterIsSet ? over.SpaceAfterPt : inherited.SpaceAfterPt,
             SpaceBeforeIsSet = inherited.SpaceBeforeIsSet || over.SpaceBeforeIsSet,

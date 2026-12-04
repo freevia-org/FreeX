@@ -402,7 +402,7 @@ public static partial class DocxWriter
         {
             if (part.IsPreservedSource) continue; // The frozen root and rels are emitted with Preserved.Parts.
             WritePersonalInformationPart("word/" + part.FileName,
-                BuildHeaderFooter(part.IsHeader ? W + "hdr" : W + "ftr", part, preservedNumbering, restartOverrides, validCommentIds));
+                BuildHeaderFooter(part.IsHeader ? W + "hdr" : W + "ftr", part, preservedNumbering, restartOverrides, validCommentIds, document));
             if (part.Images.Count > 0 || part.PreservedDrawings.Count > 0 || part.Hyperlinks.Count > 0)
             {
                 WritePart(archive, "word/_rels/" + part.FileName + ".rels", BuildHeaderFooterRels(part));
@@ -1742,7 +1742,7 @@ public static partial class DocxWriter
 
         var drawings = new RunDrawings(
             imagesByRun, chartsByRun, embeddedByRun, smartArtsByRun, ids, document.Comments.Keys.ToHashSet(), preservedDrawingRelIds,
-            subDocuments, imagesByGroupChild, chartsByGroupChild, smartArtsByGroupChild);
+            subDocuments, imagesByGroupChild, chartsByGroupChild, smartArtsByGroupChild, Document: document);
 
         var body = new XElement(W + "body");
         static IReadOnlyList<BlockContentControl> ContentControlChain(Block block)
@@ -1994,7 +1994,8 @@ public static partial class DocxWriter
         IReadOnlyDictionary<string, string>? SubDocuments = null,
         IReadOnlyDictionary<InlineImage, ImagePart>? GroupImages = null,
         IReadOnlyDictionary<Chart, ChartPart>? GroupCharts = null,
-        IReadOnlyDictionary<SmartArt, SmartArtPart>? GroupSmartArts = null)
+        IReadOnlyDictionary<SmartArt, SmartArtPart>? GroupSmartArts = null,
+        TextDocument? Document = null)
     {
         // Supply the whole emitted part: a move in a later note or nested text box must
         // already be reserved when the first ordinary or outer revision ID is allocated.
@@ -2024,7 +2025,7 @@ public static partial class DocxWriter
         HeaderFooterPart part,
         PreservedNumberingPlan? preservedNumbering,
         RestartNumbering restartOverrides,
-        IReadOnlySet<int> validCommentIds)
+        IReadOnlySet<int> validCommentIds, TextDocument document)
     {
         // Each story numbers independently: start this one with no active restart-group numId.
         restartOverrides.BeginStory();
@@ -2059,6 +2060,7 @@ public static partial class DocxWriter
             : part.Content.Paragraphs;
         var drawings = RunDrawings.Empty(validCommentIds, revisionParagraphs) with
         {
+            Document = document,
             Images = imagesByRun,
             PreservedDrawingRelIds = preservedDrawingRelIds
         };
@@ -2298,6 +2300,7 @@ public static partial class DocxWriter
         var noteDrawings = RunDrawings.Empty(document.Comments.Keys.ToHashSet(),
             document.Footnotes.Values.SelectMany(note => note.Content)) with
         {
+            Document = document,
             Images = BuildNoteImagesByRun(document.Footnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content), images),
             PreservedDrawingRelIds = preservedDrawings
                 .ToDictionary(drawing => drawing.PartName, drawing => drawing.RelationshipId, StringComparer.Ordinal)
@@ -2362,6 +2365,7 @@ public static partial class DocxWriter
         var noteDrawings = RunDrawings.Empty(document.Comments.Keys.ToHashSet(),
             document.Endnotes.Values.SelectMany(note => note.Content)) with
         {
+            Document = document,
             Images = BuildNoteImagesByRun(document.Endnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content), images),
             PreservedDrawingRelIds = preservedDrawings
                 .ToDictionary(drawing => drawing.PartName, drawing => drawing.RelationshipId, StringComparer.Ordinal)
@@ -2559,6 +2563,7 @@ public static partial class DocxWriter
         var drawings = RunDrawings.Empty(document.Comments.Keys.ToHashSet(),
             FlattenComments(document).SelectMany(comment => comment.Content)) with
         {
+            Document = document,
             Images = imagesByRun,
             PreservedDrawingRelIds = preservedDrawings
                 .ToDictionary(drawing => drawing.PartName, drawing => drawing.RelationshipId, StringComparer.Ordinal)
@@ -3503,7 +3508,8 @@ public static partial class DocxWriter
         RestartNumbering? restartOverrides = null)
     {
         var p = new XElement(W + "p");
-        var pPr = BuildParagraphProperties(paragraph, partsBySection, preservedNumbering, restartOverrides, drawings.Ids);
+        var pPr = BuildParagraphProperties(paragraph, partsBySection, preservedNumbering, restartOverrides, drawings.Ids,
+            drawings.Document is { } document ? ParagraphStyleCascade.ResolveDirection(document, paragraph) : null);
         if (pPr is not null)
             p.Add(pPr);
 
@@ -3954,7 +3960,8 @@ public static partial class DocxWriter
         IReadOnlyDictionary<Section, IReadOnlyList<HeaderFooterPart>>? partsBySection = null,
         PreservedNumberingPlan? preservedNumbering = null,
         RestartNumbering? restartOverrides = null,
-        IdAllocator? ids = null)
+        IdAllocator? ids = null,
+        bool? effectiveRtl = null)
     {
         var pPr = new XElement(W + "pPr");
         if (!string.IsNullOrEmpty(paragraph.StyleId))
@@ -4073,8 +4080,8 @@ public static partial class DocxWriter
             pPr.Add(new XElement(W + "suppressAutoHyphens", new XAttribute(W + "val", "0")));
         // Right-to-left paragraph direction (w:bidi) — CT_PPrBase order: after suppressAutoHyphens
         // (and several non-modelled toggles), before spacing/ind.
-        if (f.Rtl)
-            pPr.Add(new XElement(W + "bidi"));
+        if (f.Rtl || f.RtlIsSet)
+            pPr.Add(new XElement(W + "bidi", f.Rtl ? null : new XAttribute(W + "val", "0")));
         // w:spacing carries before/after AND line spacing — CT_PPrBase order: after bidi, before ind.
         // Source presence and unflagged model edits are evaluated independently for each spacing axis.
         if (BuildParagraphSpacing(f) is { } paragraphSpacing)
@@ -4086,24 +4093,8 @@ public static partial class DocxWriter
         // r603: the gate is != 0, not > 0. w:left/w:right are ST_SignedTwipsMeasure and Word
         // writes a negative one for an outdent into the margin, so a > 0 gate dropped such an
         // indent entirely on save -- in every locale, not only a foreign one.
-        if (f.IndentLeftPt != 0 || f.IndentRightPt != 0 || f.FirstLineIndentPt != 0
-            || f.IndentLeftIsSet || f.IndentRightIsSet || f.FirstLineIndentIsSet)
-        {
-            // Formatting that carries explicit-indent flags (a direct "0" cancelling a style indent) writes only
-            // the attributes it actually owns, so an unflagged edge keeps inheriting the style; legacy formatting
-            // without any flag keeps writing both edges.
-            var indEl = new XElement(W + "ind");
-            var ownsEdges = f.IndentLeftIsSet || f.IndentRightIsSet || f.FirstLineIndentIsSet;
-            if (!ownsEdges || f.IndentLeftIsSet || f.IndentLeftPt != 0)
-                indEl.Add(new XAttribute(W + "left", PointsToDxa(f.IndentLeftPt)));
-            if (!ownsEdges || f.IndentRightIsSet || f.IndentRightPt != 0)
-                indEl.Add(new XAttribute(W + "right", PointsToDxa(f.IndentRightPt)));
-            if (f.FirstLineIndentPt < 0)
-                indEl.Add(new XAttribute(W + "hanging", PointsToDxa(-f.FirstLineIndentPt)));
-            else if (f.FirstLineIndentPt > 0 || f.FirstLineIndentIsSet)
-                indEl.Add(new XAttribute(W + "firstLine", PointsToDxa(f.FirstLineIndentPt)));
-            pPr.Add(indEl);
-        }
+        if (BuildParagraphIndentation(f, effectiveRtl ?? f.Rtl) is { } indentation)
+            pPr.Add(indentation);
         // w:jc (alignment) — CT_PPrBase order: after ind, before textDirection.
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
@@ -4380,7 +4371,7 @@ public static partial class DocxWriter
             var rPr = BuildRunProperties(run.Formatting);
             if (rPr is not null)
                 sr.Add(rPr);
-            sr.Add(BuildShapeDrawing(shape, drawings.Ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages));
+            sr.Add(BuildShapeDrawing(shape, drawings.Ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages, drawings.Document));
             return sr;
         }
 
@@ -5513,7 +5504,8 @@ public static partial class DocxWriter
         PreservedNumberingPlan? preservedNumbering = null,
         RestartNumbering? restartOverrides = null,
         IReadOnlyDictionary<Run, ImagePart>? images = null,
-        IReadOnlyDictionary<InlineImage, ImagePart>? groupImages = null)
+        IReadOnlyDictionary<InlineImage, ImagePart>? groupImages = null,
+        TextDocument? document = null)
     {
         var cx = PointsToEmu(shape.WidthPt);
         var cy = PointsToEmu(shape.HeightPt);
@@ -5654,7 +5646,7 @@ public static partial class DocxWriter
             // BuildDocument) instead of silently falling through to an empty <w:t/> in BuildTextRun.
             var nested = RunDrawings.Empty(validCommentIds, []) with
             {
-                Ids = ids,
+                Ids = ids, Document = document,
                 Images = images ?? new Dictionary<Run, ImagePart>(),
                 GroupImages = groupImages ?? new Dictionary<InlineImage, ImagePart>()
             };
@@ -6370,7 +6362,7 @@ public static partial class DocxWriter
 
             children.Add(child switch
             {
-                Shape shape => BuildDrawingGroupShapeChild(shape, xfrm, childName, ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages),
+                Shape shape => BuildDrawingGroupShapeChild(shape, xfrm, childName, ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages, drawings.Document),
                 WordArt wordArt => BuildDrawingGroupWordArtChild(wordArt, xfrm, childName, ids),
                 InlineImage image when drawings.GroupImages?.TryGetValue(image, out var imagePart) == true
                     => BuildDrawingGroupImageChild(imagePart, xfrm, childName),
@@ -6486,9 +6478,10 @@ public static partial class DocxWriter
         PreservedNumberingPlan? preservedNumbering,
         RestartNumbering? restartOverrides,
         IReadOnlyDictionary<Run, ImagePart>? images = null,
-        IReadOnlyDictionary<InlineImage, ImagePart>? groupImages = null)
+        IReadOnlyDictionary<InlineImage, ImagePart>? groupImages = null,
+        TextDocument? document = null)
     {
-        var drawing = BuildShapeDrawing(shape, ids, hyperlinks, validCommentIds, preservedNumbering, restartOverrides, images, groupImages);
+        var drawing = BuildShapeDrawing(shape, ids, hyperlinks, validCommentIds, preservedNumbering, restartOverrides, images, groupImages, document);
         return BuildDrawingGroupRichWspChild(drawing, xfrm, childName);
     }
 
@@ -10405,7 +10398,8 @@ public static partial class DocxWriter
             if (style.Type != StyleType.Character)
             {
                 var styleOutline = ParagraphOutlineResolver.GetStyleOutlineLevel(style);
-                var pPr = BuildStyleParagraphProperties(style.Paragraph with { OutlineLevel = styleOutline }, includeFlowBorderAndShading: true);
+                var pPr = BuildStyleParagraphProperties(style.Paragraph with { OutlineLevel = styleOutline }, includeFlowBorderAndShading: true,
+                    effectiveRtl: ParagraphStyleCascade.ResolveDirection(document, new Paragraph { StyleId = style.Id }));
                 if (chapterPageNumberingStyleIds.Contains(style.Id))
                 {
                     pPr ??= new XElement(W + "pPr");
@@ -10671,15 +10665,7 @@ public static partial class DocxWriter
             SuppressAutoHyphensIsSet = f.SuppressAutoHyphensIsSet || f.SuppressAutoHyphens,
             SuppressLineNumbersIsSet = f.SuppressLineNumbersIsSet || f.SuppressLineNumbers
         }, includeFlowBorderAndShading: true);
-        if (f.Rtl)
-        {
-            pPr ??= new XElement(W + "pPr");
-            // CT_PPrBase: bidi follows tabs/hyphenation and precedes spacing/indents/alignment/outline.
-            var following = pPr.Elements().FirstOrDefault(element => element.Name.Namespace == W
-                && (element.Name.LocalName is "spacing" or "ind" or "contextualSpacing" or "jc" or "outlineLvl"));
-            var bidi = new XElement(W + "bidi");
-            if (following is null) pPr.Add(bidi); else following.AddBeforeSelf(bidi);
-        }
+
         return pPr;
     }
 
@@ -10693,7 +10679,8 @@ public static partial class DocxWriter
     /// </summary>
     private static XElement? BuildStyleParagraphProperties(
         ParagraphFormatting f,
-        bool includeFlowBorderAndShading = false)
+        bool includeFlowBorderAndShading = false,
+        bool? effectiveRtl = null)
     {
         var pPr = new XElement(W + "pPr");
 
@@ -10756,6 +10743,9 @@ public static partial class DocxWriter
             pPr.Add(new XElement(W + "suppressAutoHyphens",
                 f.SuppressAutoHyphens ? null : new XAttribute(W + "val", "0")));
 
+        if (f.Rtl || f.RtlIsSet)
+            pPr.Add(new XElement(W + "bidi", f.Rtl ? null : new XAttribute(W + "val", "0")));
+
         // w:spacing carries before/after and line spacing — CT_PPrBase order: after bidi, before ind.
         // Retain explicit zero/off declarations and omit inherited axes, mirroring paragraph output.
         if (BuildParagraphSpacing(f) is { } paragraphSpacing)
@@ -10766,24 +10756,8 @@ public static partial class DocxWriter
         // r603: the gate is != 0, not > 0. w:left/w:right are ST_SignedTwipsMeasure and Word
         // writes a negative one for an outdent into the margin, so a > 0 gate dropped such an
         // indent entirely on save -- in every locale, not only a foreign one.
-        if (f.IndentLeftPt != 0 || f.IndentRightPt != 0 || f.FirstLineIndentPt != 0
-            || f.IndentLeftIsSet || f.IndentRightIsSet || f.FirstLineIndentIsSet)
-        {
-            // Formatting that carries explicit-indent flags (a direct "0" cancelling a style indent) writes only
-            // the attributes it actually owns, so an unflagged edge keeps inheriting the style; legacy formatting
-            // without any flag keeps writing both edges.
-            var indEl = new XElement(W + "ind");
-            var ownsEdges = f.IndentLeftIsSet || f.IndentRightIsSet || f.FirstLineIndentIsSet;
-            if (!ownsEdges || f.IndentLeftIsSet || f.IndentLeftPt != 0)
-                indEl.Add(new XAttribute(W + "left", PointsToDxa(f.IndentLeftPt)));
-            if (!ownsEdges || f.IndentRightIsSet || f.IndentRightPt != 0)
-                indEl.Add(new XAttribute(W + "right", PointsToDxa(f.IndentRightPt)));
-            if (f.FirstLineIndentPt < 0)
-                indEl.Add(new XAttribute(W + "hanging", PointsToDxa(-f.FirstLineIndentPt)));
-            else if (f.FirstLineIndentPt > 0 || f.FirstLineIndentIsSet)
-                indEl.Add(new XAttribute(W + "firstLine", PointsToDxa(f.FirstLineIndentPt)));
-            pPr.Add(indEl);
-        }
+        if (BuildParagraphIndentation(f, effectiveRtl ?? f.Rtl) is { } indentation)
+            pPr.Add(indentation);
 
         // w:jc (alignment) — CT_PPrBase order: after ind, before textDirection.
         if (f.ContextualSpacing is { } contextualSpacing)
