@@ -98,6 +98,7 @@ public sealed class FreeWBehaviorSourceGuardTests
     public void AutosaveFacades_DelegateNeutralLifecyclePlanningAndWorkflowToSharedServices()
     {
         var session = ReadSource("freew", "FreeW.App.Presentation", "Shell", "FreeWAutosaveSession.cs");
+        var snapshotCodec = ReadSource("freew", "FreeW.Core.IO", "DocxSnapshotCodec.cs");
         var sharedProfile = ReadSource(
             "shared", "Free.Shared.AppServices", "AutosaveApplicationProfile.cs");
         var sharedSession = ReadSource(
@@ -138,8 +139,17 @@ public sealed class FreeWBehaviorSourceGuardTests
 
         session.Should().Contain(": AutosaveApplicationSession<TextDocument>");
         session.Should().Contain("AutosaveApplicationProfile<TextDocument>");
-        session.Should().Contain("DocxWriter.Write(document, path)");
-        session.Should().Contain("ReadSnapshot: DocxReader.Read");
+        session.Should().Contain("WriteSnapshot: WriteSnapshot");
+        session.Should().Contain("DocxSnapshotCodec.Write(document, path)");
+        session.Should().Contain("ReadSnapshot: DocxSnapshotCodec.Read");
+        session.Should().NotContain("DocxWriter.Write(");
+        session.Should().NotContain("ReadSnapshot: DocxReader.Read");
+        // Recovery uses the snapshot adapter so private story contracts survive the shared lifecycle.
+        snapshotCodec.Should().Contain("public static IDocumentFileAdapter FileAdapter { get; } = new SnapshotAdapter();");
+        snapshotCodec.Should().Contain("FileAdapter.Save(document, buffer)");
+        snapshotCodec.Should().Contain("return FileAdapter.Load(file)");
+        snapshotCodec.Should().Contain("DocxWriter.WriteSnapshotDocument(document, buffer,");
+        snapshotCodec.Should().Contain("return DocxReader.Read(clean, DocxReadOptions.Legacy with { SnapshotStories = profiles })");
         session.Should().Contain("new AutosaveRecoveryPromptText(\"FreeW\", \"documents\")");
         session.Should().NotContain("new AutosaveSnapshotCoordinator(");
         session.Should().NotContain("new AutosaveDocumentSession<");
