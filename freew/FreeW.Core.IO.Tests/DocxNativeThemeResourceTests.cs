@@ -148,7 +148,7 @@ public sealed class DocxNativeThemeResourceTests
         var contentTypes = Parse(parts["[Content_Types].xml"]);
         contentTypes.Root!.Elements(Ct + "Override").Single(item => (string?)item.Attribute("PartName") == "/word/theme/theme1.xml")
             .SetAttributeValue("PartName", "/" + partName);
-        if (!contentTypes.Root.Elements(Ct + "Default").Any(item => (string?)item.Attribute("Extension") == "png"))
+        if (!contentTypes.Root!.Elements(Ct + "Default").Any(item => (string?)item.Attribute("Extension") == "png"))
             contentTypes.Root.Add(new XElement(Ct + "Default", new XAttribute("Extension", "png"), new XAttribute("ContentType", "image/png")));
         parts["[Content_Types].xml"] = Serialize(contentTypes);
         var imageName = OpcPathHelper.ResolveRelationshipTargetZipPath(OpcPathHelper.GetDirectoryName(partName), "../media/texture.png");
@@ -156,7 +156,7 @@ public sealed class DocxNativeThemeResourceTests
         var rootRels = new XDocument(OpcRelationships.CreateRoot());
         rootRels.Root!.Add(OpcRelationships.CreateRelationship("texture-" + label, ImageType, "../media/texture.png"));
         var external = OpcRelationships.CreateRelationship("external-" + label, ImageType, "https://example.invalid/" + label + ".png");
-        external.SetAttributeValue("TargetMode", "External"); rootRels.Root.Add(external);
+        external.SetAttributeValue("TargetMode", "External"); rootRels.Root!.Add(external);
         parts[OpcPathHelper.GetRelationshipPartPath(partName)] = Serialize(rootRels);
         var nested = new XDocument(OpcRelationships.CreateRoot());
         nested.Root!.Add(OpcRelationships.CreateRelationship("metadata", "urn:freew:test:texture-metadata", "meta/info.xml"));

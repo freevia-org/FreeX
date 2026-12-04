@@ -135,7 +135,7 @@ public static partial class DocxWriter
             var xml = OpcXml.LoadXml(stream, LoadOptions.PreserveWhitespace);
             if (xml.Root?.Name != OpcRelationships.Namespace + "Relationships")
                 throw new InvalidDataException("Invalid native theme relationship XML.");
-            var ids = xml.Root.Elements(OpcRelationships.Namespace + "Relationship").Select(relationship => (string?)relationship.Attribute("Id")).ToArray();
+            var ids = xml.Root!.Elements(OpcRelationships.Namespace + "Relationship").Select(relationship => (string?)relationship.Attribute("Id")).ToArray();
             if (ids.Any(string.IsNullOrEmpty) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
                 throw new InvalidDataException("Native theme relationship identities must be unique and nonempty.");
             return xml;
