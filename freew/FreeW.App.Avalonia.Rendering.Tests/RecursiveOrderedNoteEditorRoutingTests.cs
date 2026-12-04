@@ -57,6 +57,30 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
     });
 
     [Theory]
+    [InlineData(true, PageVerticalAlignment.Center)]
+    [InlineData(false, PageVerticalAlignment.Bottom)]
+    public Task VerticallyAlignedRecursiveNotesKeepTheirRealPointerTarget(bool footnote, PageVerticalAlignment alignment) => InWindow(window =>
+    {
+        // A short authored page keeps both imported alignment modes genuinely visible in the
+        // note pane. Compare against its real Top layout rather than assigning any caret geometry.
+        var top = Create(footnote, authoredFirst: true); top.Document.Page.HeightPt = 420;
+        var topEditor = Open(window, top); SelectNested(window, topEditor, top);
+        var topY = topEditor.CaretTop; topEditor.CaretLeft.Should().BeGreaterThan(0); topY.Should().BeGreaterThan(0);
+        var f = Create(footnote, authoredFirst: true); f.Document.Page.HeightPt = 420; f.Document.Page.VerticalAlignment = alignment;
+        var editor = Open(window, f); SelectNested(window, editor, f);
+        editor.Document.Page.VerticalAlignment.Should().Be(alignment);
+        editor.CaretLeft.Should().BeGreaterThan(0); editor.CaretTop.Should().BeGreaterThan(topY + 10);
+        var point = new Point(editor.CaretLeft, editor.CaretTop + 2);
+        new Rect(editor.Bounds.Size).Contains(point).Should().BeTrue("the aligned nested caret must be on the visible note surface");
+        var windowPoint = editor.TranslatePoint(point, window); windowPoint.Should().NotBeNull();
+        window.MouseDown(windowPoint!.Value, MouseButton.Left); window.MouseUp(windowPoint.Value, MouseButton.Left); Pump();
+        editor.SelectedText.Should().BeEmpty(); AssertNativeCell(editor, f);
+        editor.InsertText("X"); Pump(); AssertSource(f, Cache + Token + "X"); AssertDecoys(f);
+        window.Editor.Undo(); Pump(); AssertSource(f, Cache + Token); AssertDecoys(f);
+        window.Editor.Redo(); Pump(); AssertSource(f, Cache + Token + "X"); AssertDecoys(f);
+    });
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public Task EnterBackspaceAndOwnerUndoRedoKeepTheDeepParagraphEnvelopeAndRawFieldCache(bool footnote) => InWindow(window =>
