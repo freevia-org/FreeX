@@ -2211,6 +2211,12 @@ public static partial class DocxReader
             // A paragraph with no w:pPr still inherits the document default spacing.
             paragraph.Formatting = docDefaults with
             {
+                PageBreakBefore = false,
+                PageBreakBeforeIsSet = false,
+                KeepWithNext = false,
+                KeepWithNextIsSet = false,
+                KeepLinesTogether = false,
+                KeepLinesTogetherIsSet = false,
                 LineSpacingIsSet = false,
                 InheritedLineSpacing = InheritedLineSpacingSource.Capture(docDefaults),
                 SpaceBeforeIsSet = false,
@@ -3183,6 +3189,12 @@ public static partial class DocxReader
             SpaceAfterPt = direct.SpaceAfterIsSet ? direct.SpaceAfterPt : inherited.SpaceAfterPt,
             BeforeAutoSpacing = direct.SpaceBeforeIsSet ? direct.BeforeAutoSpacing : inherited.BeforeAutoSpacing,
             AfterAutoSpacing = direct.SpaceAfterIsSet ? direct.AfterAutoSpacing : inherited.AfterAutoSpacing,
+            PageBreakBefore = direct.PageBreakBeforeIsSet || direct.PageBreakBefore ? direct.PageBreakBefore : inherited.PageBreakBefore,
+            PageBreakBeforeIsSet = direct.PageBreakBeforeIsSet || direct.PageBreakBefore || inherited.PageBreakBeforeIsSet || inherited.PageBreakBefore,
+            KeepWithNext = direct.KeepWithNextIsSet || direct.KeepWithNext ? direct.KeepWithNext : inherited.KeepWithNext,
+            KeepWithNextIsSet = direct.KeepWithNextIsSet || direct.KeepWithNext || inherited.KeepWithNextIsSet || inherited.KeepWithNext,
+            KeepLinesTogether = direct.KeepLinesTogetherIsSet || direct.KeepLinesTogether ? direct.KeepLinesTogether : inherited.KeepLinesTogether,
+            KeepLinesTogetherIsSet = direct.KeepLinesTogetherIsSet || direct.KeepLinesTogether || inherited.KeepLinesTogetherIsSet || inherited.KeepLinesTogether,
             ContextualSpacing = direct.ContextualSpacing ?? inherited.ContextualSpacing,
             SpaceBeforeIsSet = direct.SpaceBeforeIsSet || inherited.SpaceBeforeIsSet,
             SpaceAfterIsSet = direct.SpaceAfterIsSet || inherited.SpaceAfterIsSet,
@@ -7995,6 +8007,12 @@ public static partial class DocxReader
         }
         var formatting = ParagraphFormatting.Default with
         {
+            PageBreakBefore = ReadToggle(ddPr, "pageBreakBefore"),
+            PageBreakBeforeIsSet = ddPr.Element(W + "pageBreakBefore") is not null,
+            KeepWithNext = ReadToggle(ddPr, "keepNext"),
+            KeepWithNextIsSet = ddPr.Element(W + "keepNext") is not null,
+            KeepLinesTogether = ReadToggle(ddPr, "keepLines"),
+            KeepLinesTogetherIsSet = ddPr.Element(W + "keepLines") is not null,
             SpaceBeforePt = before,
             SpaceAfterPt = after,
             SpaceBeforeIsSet = spacing?.Attribute(W + "before") is not null || spacing?.Attribute(W + "beforeAutospacing") is not null,
@@ -8147,8 +8165,11 @@ public static partial class DocxReader
         {
             Border = ReadParagraphBorder(pPr.Element(W + "pBdr")),
             PageBreakBefore = pageBreakBefore,
+            PageBreakBeforeIsSet = pPr.Element(W + "pageBreakBefore") is not null,
             KeepWithNext = keepWithNext,
+            KeepWithNextIsSet = pPr.Element(W + "keepNext") is not null,
             KeepLinesTogether = keepLinesTogether,
+            KeepLinesTogetherIsSet = pPr.Element(W + "keepLines") is not null,
             WidowControl = widowControl,
             WidowControlIsSet = widowControlIsSet,
             SuppressAutoHyphens = suppressAutoHyphens,

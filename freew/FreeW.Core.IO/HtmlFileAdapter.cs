@@ -815,7 +815,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         Func<string, InlineImage?> imageResolver)
     {
         var declarations = HtmlCssFormatting.ParseDeclarations(element.GetAttribute("style"));
-        var formatting = baseFormatting;
+        var formatting = HtmlCssFormatting.ApplyParagraphFlow(baseFormatting, declarations);
         if (HtmlCssFormatting.ReadAlignment(declarations) is { } alignment)
             formatting = formatting with { Alignment = alignment };
 

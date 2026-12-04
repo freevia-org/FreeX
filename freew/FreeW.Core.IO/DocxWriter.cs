@@ -3944,13 +3944,13 @@ public static partial class DocxWriter
         // previous formatting snapshot when the paragraph's properties were changed under Track Changes.
 
         // Flow control toggles: keepNext, keepLines, pageBreakBefore, widowControl.
-        if (f.KeepWithNext)
-            pPr.Add(new XElement(W + "keepNext"));
-        if (f.KeepLinesTogether)
-            pPr.Add(new XElement(W + "keepLines"));
+        if (f.KeepWithNext || f.KeepWithNextIsSet)
+            pPr.Add(new XElement(W + "keepNext", f.KeepWithNext ? null : new XAttribute(W + "val", "0")));
+        if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet)
+            pPr.Add(new XElement(W + "keepLines", f.KeepLinesTogether ? null : new XAttribute(W + "val", "0")));
         // Force a page break before this paragraph (w:pageBreakBefore); Word honours it when paginating.
-        if (f.PageBreakBefore)
-            pPr.Add(new XElement(W + "pageBreakBefore"));
+        if (f.PageBreakBefore || f.PageBreakBeforeIsSet)
+            pPr.Add(new XElement(W + "pageBreakBefore", f.PageBreakBefore ? null : new XAttribute(W + "val", "0")));
         // Word persists drop caps as paragraph frame properties (w:framePr), after pageBreakBefore
         // and before widowControl in CT_PPr order. Size still lives on the leading run's rPr.
         if (paragraph.DropCap is { } dropCap)
@@ -10619,18 +10619,24 @@ public static partial class DocxWriter
 
     /// <summary>
     /// Builds the <c>w:pPr</c> inside <c>w:docDefaults/w:pPrDefault</c>. Emits the default paragraph
-    /// spacing from authored presence or changed/unannotated model values. Returns null when every
-    /// spacing axis is inherited or implicit, so no spurious defaults component is emitted.
+    /// flow toggles and spacing from authored presence or changed/unannotated model values. Returns null
+    /// when every supported axis is inherited or implicit, so no spurious defaults component is emitted.
     /// </summary>
     private static XElement? BuildDocDefaultParagraphProperties(ParagraphFormatting f)
     {
         var paragraphSpacing = BuildParagraphSpacing(f);
-        if (paragraphSpacing is null && !f.ContextualSpacing.HasValue) return null;
-        var pPr = new XElement(W + "pPr", paragraphSpacing);
+        var pPr = new XElement(W + "pPr");
+        if (f.KeepWithNext || f.KeepWithNextIsSet)
+            pPr.Add(new XElement(W + "keepNext", f.KeepWithNext ? null : new XAttribute(W + "val", "0")));
+        if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet)
+            pPr.Add(new XElement(W + "keepLines", f.KeepLinesTogether ? null : new XAttribute(W + "val", "0")));
+        if (f.PageBreakBefore || f.PageBreakBeforeIsSet)
+            pPr.Add(new XElement(W + "pageBreakBefore", f.PageBreakBefore ? null : new XAttribute(W + "val", "0")));
+        pPr.Add(paragraphSpacing);
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
-        return pPr;
+        return pPr.HasElements ? pPr : null;
     }
 
     /// <summary>
@@ -10647,14 +10653,14 @@ public static partial class DocxWriter
     {
         var pPr = new XElement(W + "pPr");
 
-        // Flow toggles, border and shading a style can carry (Modify Style > Format > Paragraph / Border).
-        // CT_PPrBase order: keepNext, keepLines, pageBreakBefore, ... pBdr, shd, tabs, ... spacing, ind, jc.
-        if (includeFlowBorderAndShading && f.KeepWithNext)
-            pPr.Add(new XElement(W + "keepNext"));
-        if (includeFlowBorderAndShading && f.KeepLinesTogether)
-            pPr.Add(new XElement(W + "keepLines"));
-        if (includeFlowBorderAndShading && f.PageBreakBefore)
-            pPr.Add(new XElement(W + "pageBreakBefore"));
+        // Flow toggles also belong to tracked previous-pPr snapshots; preserve them even when the
+        // extended style-only border/shading projection is not requested. CT_PPrBase order: keepNext, keepLines, pageBreakBefore, ... pBdr, shd, tabs, ... spacing, ind, jc.
+        if (f.KeepWithNext || f.KeepWithNextIsSet)
+            pPr.Add(new XElement(W + "keepNext", f.KeepWithNext ? null : new XAttribute(W + "val", "0")));
+        if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet)
+            pPr.Add(new XElement(W + "keepLines", f.KeepLinesTogether ? null : new XAttribute(W + "val", "0")));
+        if (f.PageBreakBefore || f.PageBreakBeforeIsSet)
+            pPr.Add(new XElement(W + "pageBreakBefore", f.PageBreakBefore ? null : new XAttribute(W + "val", "0")));
         // Only an explicit widow/orphan or line-number choice is written, so styles that never set one
         // keep serializing exactly as before.
         if (includeFlowBorderAndShading && f.WidowControlIsSet)

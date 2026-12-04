@@ -9954,6 +9954,13 @@ public sealed partial class DocumentView : RichTextBox
     /// </para>
     private sealed record ParagraphTag(IReadOnlyList<TabStop> TabStops, IReadOnlyList<string> BookmarkNames, bool PageBreakBefore = false, bool WidowControl = false, bool WidowControlIsSet = false, string? StyleId = null, int ListLevel = 0, ParagraphBorder? Border = null, ShadingPattern ShadingPattern = ShadingPattern.Clear, bool SuppressAutoHyphens = false, bool SuppressAutoHyphensIsSet = false, bool SuppressLineNumbers = false, bool SuppressLineNumbersIsSet = false, FreeW.Core.Model.Section? SectionBreak = null, DropCapLayoutIntent? DropCap = null, ListKind? ListKind = null, bool KeepLinesTogether = false, int? ListStartOverride = null, ComplexField? SpanningFieldStart = null, ComplexField? SpanningFieldOwner = null, bool EndsSpanningField = false, RevisionKind MarkRevision = RevisionKind.None, string? MarkRevisionAuthor = null, string? MarkRevisionDateXml = null, FreeW.Core.Model.BlockContentControl? BlockContentControl = null, FreeW.Core.Model.PreservedNumbering? PreservedNumbering = null)
     {
+        // Preserve direct flow metadata separately from WPF's resolved/render-only properties.
+        public bool DirectPageBreakBefore { get; init; }
+        public bool PageBreakBeforeIsSet { get; init; }
+        public bool KeepWithNext { get; init; }
+        public bool KeepWithNextIsSet { get; init; }
+        public bool KeepLinesTogetherIsSet { get; init; }
+
         /// <summary>The paragraph authored an explicit start alignment (w:jc="left").</summary>
         public bool AlignmentIsSet { get; init; }
 
@@ -13170,7 +13177,7 @@ public sealed partial class DocumentView : RichTextBox
             paragraph.SectionBreak,
             paragraph.DropCap,
             paraFmt.ListKind != ListKind.None ? paraFmt.ListKind : null,
-            paraFmt.KeepLinesTogether,
+            paragraph.Formatting.KeepLinesTogether,
             paraFmt.ListStartOverride,
             paragraph.SpanningFieldStart,
             paragraph.SpanningFieldOwner,
@@ -13181,6 +13188,11 @@ public sealed partial class DocumentView : RichTextBox
             paragraph.BlockContentControl,
             paragraph.PreservedNumbering)
         {
+            DirectPageBreakBefore = paragraph.Formatting.PageBreakBefore,
+            PageBreakBeforeIsSet = paragraph.Formatting.PageBreakBeforeIsSet,
+            KeepWithNext = paragraph.Formatting.KeepWithNext,
+            KeepWithNextIsSet = paragraph.Formatting.KeepWithNextIsSet,
+            KeepLinesTogetherIsSet = paragraph.Formatting.KeepLinesTogetherIsSet,
             AlignmentIsSet = paraFmt.AlignmentIsSet,
             Frame = paragraph.Frame,
             BlockCustomXml = paragraph.BlockCustomXml,
@@ -21001,10 +21013,10 @@ public sealed partial class DocumentView : RichTextBox
 
     private static ParagraphFormatting ReadParagraphFormatting(WpfParagraph paragraph, TextDocument document)
     {
-        var pageBreakBefore = paragraph.Tag is ParagraphTag { PageBreakBefore: true };
-        // WidowControl rides on the Tag (no FlowDocument property); KeepWithNext/KeepLinesTogether read
-        // straight back off the WPF Paragraph's native properties set in BuildParagraph.
         var tag = paragraph.Tag as ParagraphTag;
+        var pageBreakBefore = tag?.DirectPageBreakBefore ?? paragraph.BreakPageBefore;
+        // Preserve the model's direct flow values. The native properties contain the effective style
+        // cascade (and keep-together can be a widow-control rendering approximation).
         var widowControl = tag?.WidowControl ?? false;
         var widowControlIsSet = tag?.WidowControlIsSet ?? false;
         var keepLinesTogether = tag?.KeepLinesTogether ?? paragraph.KeepTogether;
@@ -21034,8 +21046,10 @@ public sealed partial class DocumentView : RichTextBox
             // Right-to-left direction reads straight back off the WPF Paragraph's FlowDirection (set in
             // BuildParagraph), so an RTL paragraph survives an edit/commit cycle.
             Rtl = paragraph.FlowDirection == System.Windows.FlowDirection.RightToLeft,
-            KeepWithNext = paragraph.KeepWithNext,
+            KeepWithNext = tag?.KeepWithNext ?? paragraph.KeepWithNext,
+            KeepWithNextIsSet = tag?.KeepWithNextIsSet ?? (paragraph.ReadLocalValue(WpfParagraph.KeepWithNextProperty) != DependencyProperty.UnsetValue),
             KeepLinesTogether = keepLinesTogether,
+            KeepLinesTogetherIsSet = tag?.KeepLinesTogetherIsSet ?? (paragraph.ReadLocalValue(WpfParagraph.KeepTogetherProperty) != DependencyProperty.UnsetValue),
             WidowControl = widowControl,
             WidowControlIsSet = widowControlIsSet,
             SpaceBeforePt = marginTop / PxPerPoint,
@@ -21063,8 +21077,9 @@ public sealed partial class DocumentView : RichTextBox
             // untagged paragraph (a plain quick-toggle box / horizontal rule) recovers from the WPF Border.
             Border = paragraph.Tag is ParagraphTag { Border: { } taggedBorder }
                 ? taggedBorder
-                : ReadParagraphBorder(paragraph, pageBreakBefore),
+                : ReadParagraphBorder(paragraph, tag?.PageBreakBefore ?? pageBreakBefore),
             PageBreakBefore = pageBreakBefore,
+            PageBreakBeforeIsSet = tag?.PageBreakBeforeIsSet ?? (paragraph.ReadLocalValue(WpfParagraph.BreakPageBeforeProperty) != DependencyProperty.UnsetValue),
             ShadingColorHex = paragraph.Background is SolidColorBrush shading ? ToHex(shading.Color) : null,
             // The shading pattern (w:shd/@w:val) likewise has no WPF slot; recovered from the Tag (Clear when
             // untagged) so a non-solid pattern set in the dialog survives an edit/commit cycle.

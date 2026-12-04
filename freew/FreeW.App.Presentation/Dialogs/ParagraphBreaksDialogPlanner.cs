@@ -319,10 +319,10 @@ public static class ParagraphBreaksDialogPlanner
                 AfterAutoSpacing = result.Intent is null ? current.AfterAutoSpacing : false };
         if (Apply(ParagraphBreaksDialogEdits.LineSpacing))
             current = current with { LineRule = LineSpacingRule.Multiple, LineSpacing = Math.Max(0.5, result.LineSpacing), LineSpacingIsSet = true };
-        if (Apply(ParagraphBreaksDialogEdits.KeepWithNext)) current = current with { KeepWithNext = result.KeepWithNext };
-        if (Apply(ParagraphBreaksDialogEdits.KeepLinesTogether)) current = current with { KeepLinesTogether = result.KeepLinesTogether };
+        if (Apply(ParagraphBreaksDialogEdits.KeepWithNext)) current = current with { KeepWithNext = result.KeepWithNext, KeepWithNextIsSet = true };
+        if (Apply(ParagraphBreaksDialogEdits.KeepLinesTogether)) current = current with { KeepLinesTogether = result.KeepLinesTogether, KeepLinesTogetherIsSet = true };
         if (Apply(ParagraphBreaksDialogEdits.WidowControl)) current = current with { WidowControl = result.WidowControl, WidowControlIsSet = true };
-        if (Apply(ParagraphBreaksDialogEdits.PageBreakBefore)) current = current with { PageBreakBefore = result.PageBreakBefore };
+        if (Apply(ParagraphBreaksDialogEdits.PageBreakBefore)) current = current with { PageBreakBefore = result.PageBreakBefore, PageBreakBeforeIsSet = true };
         if (Apply(ParagraphBreaksDialogEdits.SuppressAutoHyphens)) current = current with { SuppressAutoHyphens = result.SuppressAutoHyphens, SuppressAutoHyphensIsSet = true };
         if (Apply(ParagraphBreaksDialogEdits.SuppressLineNumbers)) current = current with { SuppressLineNumbers = result.SuppressLineNumbers, SuppressLineNumbersIsSet = true };
         if (Apply(ParagraphBreaksDialogEdits.ContextualSpacing)) current = current with { ContextualSpacing = result.ContextualSpacing };

@@ -1426,11 +1426,23 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                 fmt = fmt with { SpaceBeforePt = mt };
             if (ParseLength((string?)pp.Attribute(Fo + "margin-bottom")) is { } mb)
                 fmt = fmt with { SpaceAfterPt = mb };
+            if ((string?)pp.Attribute(Fo + "break-before") is "page" or "auto")
+                fmt = fmt with { PageBreakBefore = (string?)pp.Attribute(Fo + "break-before") == "page", PageBreakBeforeIsSet = true };
+            if ((string?)pp.Attribute(Fo + "keep-with-next") is "always" or "auto")
+                fmt = fmt with { KeepWithNext = (string?)pp.Attribute(Fo + "keep-with-next") == "always", KeepWithNextIsSet = true };
+            if ((string?)pp.Attribute(Fo + "keep-together") is "always" or "auto")
+                fmt = fmt with { KeepLinesTogether = (string?)pp.Attribute(Fo + "keep-together") == "always", KeepLinesTogetherIsSet = true };
             return fmt;
         }
 
         private static ParagraphFormatting MergeParaOverlay(ParagraphFormatting b, ParagraphFormatting o) => b with
         {
+            PageBreakBefore = o.PageBreakBeforeIsSet || o.PageBreakBefore ? o.PageBreakBefore : b.PageBreakBefore,
+            PageBreakBeforeIsSet = o.PageBreakBeforeIsSet || o.PageBreakBefore || b.PageBreakBeforeIsSet || b.PageBreakBefore,
+            KeepWithNext = o.KeepWithNextIsSet || o.KeepWithNext ? o.KeepWithNext : b.KeepWithNext,
+            KeepWithNextIsSet = o.KeepWithNextIsSet || o.KeepWithNext || b.KeepWithNextIsSet || b.KeepWithNext,
+            KeepLinesTogether = o.KeepLinesTogetherIsSet || o.KeepLinesTogether ? o.KeepLinesTogether : b.KeepLinesTogether,
+            KeepLinesTogetherIsSet = o.KeepLinesTogetherIsSet || o.KeepLinesTogether || b.KeepLinesTogetherIsSet || b.KeepLinesTogether,
             Alignment = o.Alignment != TextAlignment.Left ? o.Alignment : b.Alignment,
             IndentLeftPt = o.IndentLeftPt != 0 ? o.IndentLeftPt : b.IndentLeftPt,
             IndentRightPt = o.IndentRightPt != 0 ? o.IndentRightPt : b.IndentRightPt,
@@ -1568,7 +1580,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             && f.HighlightColorHex is null && f.VerticalAlign == VerticalAlign.Baseline;
 
         private static string ParaKey(ParagraphFormatting f) => string.Create(CultureInfo.InvariantCulture,
-            $"{(int)f.Alignment}|{f.IndentLeftPt}|{f.IndentRightPt}|{f.FirstLineIndentPt}|{f.SpaceBeforePt}|{f.SpaceAfterPt}");
+            $"{(int)f.Alignment}|{f.IndentLeftPt}|{f.IndentRightPt}|{f.FirstLineIndentPt}|{f.SpaceBeforePt}|{f.SpaceAfterPt}|{f.PageBreakBefore}|{f.PageBreakBeforeIsSet}|{f.KeepWithNext}|{f.KeepWithNextIsSet}|{f.KeepLinesTogether}|{f.KeepLinesTogetherIsSet}");
 
         private static string RunKey(RunFormatting f) => string.Create(CultureInfo.InvariantCulture,
             $"{f.Bold}|{f.Italic}|{f.Underline}|{f.Strikethrough}|{f.DoubleStrikethrough}|{f.FontSizePt}|{f.ColorHex}|{f.FontFamily}|{f.HighlightColorHex}|{(int)f.VerticalAlign}");
@@ -1588,6 +1600,9 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
             if (f.IndentLeftPt != 0) props.Add(new XAttribute(Fo + "margin-left", FormatLength(f.IndentLeftPt)));
             if (f.IndentRightPt != 0) props.Add(new XAttribute(Fo + "margin-right", FormatLength(f.IndentRightPt)));
             if (f.FirstLineIndentPt != 0) props.Add(new XAttribute(Fo + "text-indent", FormatLength(f.FirstLineIndentPt)));
+            if (f.PageBreakBefore || f.PageBreakBeforeIsSet) props.Add(new XAttribute(Fo + "break-before", f.PageBreakBefore ? "page" : "auto"));
+            if (f.KeepWithNext || f.KeepWithNextIsSet) props.Add(new XAttribute(Fo + "keep-with-next", f.KeepWithNext ? "always" : "auto"));
+            if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet) props.Add(new XAttribute(Fo + "keep-together", f.KeepLinesTogether ? "always" : "auto"));
             return new XElement(Style + "style",
                 new XAttribute(Style + "name", name),
                 new XAttribute(Style + "family", "paragraph"),

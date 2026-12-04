@@ -364,8 +364,11 @@ public sealed class StyleDefinitionDialogSession
             IndentRightPt = result.RightPt,
             FirstLineIndentPt = result.FirstLinePt,
             KeepWithNext = result.KeepWithNext,
+            KeepWithNextIsSet = Paragraph.KeepWithNextIsSet || result.KeepWithNext != Paragraph.KeepWithNext,
             KeepLinesTogether = result.KeepLinesTogether,
+            KeepLinesTogetherIsSet = Paragraph.KeepLinesTogetherIsSet || result.KeepLinesTogether != Paragraph.KeepLinesTogether,
             PageBreakBefore = result.PageBreakBefore,
+            PageBreakBeforeIsSet = Paragraph.PageBreakBeforeIsSet || result.PageBreakBefore != Paragraph.PageBreakBefore,
         };
         if (Math.Abs(result.SpaceBeforePt - paragraph.SpaceBeforePt) > 0.0001)
         {

@@ -1,3 +1,4 @@
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Dialogs;
 using FreeW.Core.Model;
 
@@ -66,13 +67,13 @@ public sealed class DocumentParagraphFormattingCoordinator
         Toggle(
             paragraphTargets,
             formatting => formatting.KeepWithNext,
-            (formatting, value) => formatting with { KeepWithNext = value });
+            (formatting, value) => formatting with { KeepWithNext = value, KeepWithNextIsSet = true }, resolveEffective: true);
 
     public bool ToggleKeepLinesTogetherTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets) =>
         Toggle(
             paragraphTargets,
             formatting => formatting.KeepLinesTogether,
-            (formatting, value) => formatting with { KeepLinesTogether = value });
+            (formatting, value) => formatting with { KeepLinesTogether = value, KeepLinesTogetherIsSet = true }, resolveEffective: true);
 
     public bool ToggleWidowControlTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets) =>
         Toggle(
@@ -243,13 +244,14 @@ public sealed class DocumentParagraphFormattingCoordinator
     private bool Toggle(
         IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         Func<ParagraphFormatting, bool> isSet,
-        Func<ParagraphFormatting, bool, ParagraphFormatting> set)
+        Func<ParagraphFormatting, bool, ParagraphFormatting> set, bool resolveEffective = false)
     {
         var targets = ResolveTargets(paragraphTargets);
         if (targets.Count == 0)
             return false;
 
-        var value = targets.Any(index => !isSet(index.Paragraph.Formatting));
+        var value = targets.Any(target => !isSet(resolveEffective
+            ? DocumentParagraphFormattingResolver.Resolve(_session.Document, target.Paragraph) : target.Paragraph.Formatting));
         return Format(targets, formatting => set(formatting, value));
     }
 

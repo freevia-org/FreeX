@@ -326,6 +326,9 @@ public static class RtfWriter
 
     private static void WriteParagraphProperties(StringBuilder sb, ParagraphFormatting f, ListMarkerTable listTable)
     {
+        if (f.PageBreakBefore || f.PageBreakBeforeIsSet) sb.Append(@"\pagebb").Append(f.PageBreakBefore ? "" : "0");
+        if (f.KeepWithNext || f.KeepWithNextIsSet) sb.Append(@"\keepn").Append(f.KeepWithNext ? "" : "0");
+        if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet) sb.Append(@"\keep").Append(f.KeepLinesTogether ? "" : "0");
         switch (f.Alignment)
         {
             case TextAlignment.Center: sb.Append(@"\qc"); break;

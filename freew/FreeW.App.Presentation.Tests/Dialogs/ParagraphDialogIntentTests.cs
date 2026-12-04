@@ -65,10 +65,10 @@ public sealed class ParagraphDialogIntentTests
             ParagraphBreaksDialogEdits.FirstLine => (input with { SpecialIndex = 1, SpecialAmountText = "5" }, before with { FirstLineIndentPt = 5, FirstLineIndentIsSet = true }),
             ParagraphBreaksDialogEdits.SpaceAfter => (input with { SpaceAfterText = "25" }, before with { SpaceAfterPt = 25, SpaceAfterIsSet = true }),
             ParagraphBreaksDialogEdits.LineSpacing => (input with { LineSpacingText = "2" }, before with { LineRule = LineSpacingRule.Multiple, LineSpacing = 2, LineSpacingIsSet = true }),
-            ParagraphBreaksDialogEdits.KeepWithNext => (input with { KeepWithNext = true }, before with { KeepWithNext = true }),
-            ParagraphBreaksDialogEdits.KeepLinesTogether => (input with { KeepLinesTogether = true }, before with { KeepLinesTogether = true }),
+            ParagraphBreaksDialogEdits.KeepWithNext => (input with { KeepWithNext = true }, before with { KeepWithNext = true, KeepWithNextIsSet = true }),
+            ParagraphBreaksDialogEdits.KeepLinesTogether => (input with { KeepLinesTogether = true }, before with { KeepLinesTogether = true, KeepLinesTogetherIsSet = true }),
             ParagraphBreaksDialogEdits.WidowControl => (input with { WidowControl = false }, before with { WidowControl = false, WidowControlIsSet = true }),
-            ParagraphBreaksDialogEdits.PageBreakBefore => (input with { PageBreakBefore = true }, before with { PageBreakBefore = true }),
+            ParagraphBreaksDialogEdits.PageBreakBefore => (input with { PageBreakBefore = true }, before with { PageBreakBefore = true, PageBreakBeforeIsSet = true }),
             ParagraphBreaksDialogEdits.SuppressAutoHyphens => (input with { SuppressAutoHyphens = false }, before with { SuppressAutoHyphens = false, SuppressAutoHyphensIsSet = true }),
             ParagraphBreaksDialogEdits.SuppressLineNumbers => (input with { SuppressLineNumbers = false }, before with { SuppressLineNumbers = false, SuppressLineNumbersIsSet = true }),
             _ => throw new ArgumentOutOfRangeException(nameof(edit)),
@@ -120,6 +120,8 @@ public sealed class ParagraphDialogIntentTests
         var result = Result(Input(initial) with { InitialState = null }); result.Intent.Should().BeNull();
         Apply(session, [0], result).Should().BeTrue();
         source.Formatting.ContextualSpacing.Should().BeFalse();
+        source.Formatting.PageBreakBeforeIsSet.Should().BeTrue(); source.Formatting.KeepWithNextIsSet.Should().BeTrue();
+        source.Formatting.KeepLinesTogetherIsSet.Should().BeTrue();
         source.Formatting.IndentLeftIsSet.Should().BeTrue(); source.Formatting.IndentRightIsSet.Should().BeTrue();
         source.Formatting.FirstLineIndentIsSet.Should().BeTrue(); source.Formatting.SpaceBeforeIsSet.Should().BeTrue();
         source.Formatting.SpaceAfterIsSet.Should().BeTrue(); source.Formatting.LineSpacingIsSet.Should().BeTrue();

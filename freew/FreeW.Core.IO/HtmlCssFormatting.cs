@@ -9,8 +9,8 @@ namespace FreeW.Core.IO;
 /// it, <see cref="MhtmlFileAdapter"/>). The design doc (§5.7) deliberately rejects AngleSharp.Css's pre-1.0
 /// cascade in favour of parsing inline <c>style="…"</c> declarations plus the hand-picked property subset the
 /// FreeW model can actually represent: <c>font-weight</c>, <c>font-style</c>, <c>text-decoration</c>,
-/// <c>color</c>, <c>text-align</c>, <c>font-size</c> (px/pt) and <c>font-family</c>. Everything else is
-/// ignored on read (interchange, not fidelity) and never emitted on write.
+/// <c>color</c>, <c>text-align</c>, <c>font-size</c> (px/pt), <c>font-family</c> and direct paragraph
+/// <c>break-before/after/inside</c> flow toggles. Other properties are ignored (interchange, not fidelity).
 ///
 /// <para>Both directions live here so the writer and reader agree on one mapping and the corpus tests can
 /// exercise it directly.</para>
@@ -113,6 +113,19 @@ internal static class HtmlCssFormatting
         };
     }
 
+    public static ParagraphFormatting ApplyParagraphFlow(ParagraphFormatting current, IReadOnlyDictionary<string, string> declarations)
+    {
+        string? Value(string modern, string legacy) => declarations.TryGetValue(modern, out var value) ? value.Trim().ToLowerInvariant()
+            : declarations.TryGetValue(legacy, out value) ? value.Trim().ToLowerInvariant() : null;
+        if (Value("break-before", "page-break-before") is "page" or "always" or "auto")
+            current = current with { PageBreakBefore = Value("break-before", "page-break-before") != "auto", PageBreakBeforeIsSet = true };
+        if (Value("break-after", "page-break-after") is "avoid" or "auto")
+            current = current with { KeepWithNext = Value("break-after", "page-break-after") == "avoid", KeepWithNextIsSet = true };
+        if (Value("break-inside", "page-break-inside") is "avoid" or "auto")
+            current = current with { KeepLinesTogether = Value("break-inside", "page-break-inside") == "avoid", KeepLinesTogetherIsSet = true };
+        return current;
+    }
+
     // ---- WRITE: model formatting → CSS declarations -------------------------------------------------
 
     /// <summary>
@@ -149,6 +162,9 @@ internal static class HtmlCssFormatting
         };
         if (align is not null)
             Append(sb, "text-align", align);
+        if (f.PageBreakBefore || f.PageBreakBeforeIsSet) Append(sb, "break-before", f.PageBreakBefore ? "page" : "auto");
+        if (f.KeepWithNext || f.KeepWithNextIsSet) Append(sb, "break-after", f.KeepWithNext ? "avoid" : "auto");
+        if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet) Append(sb, "break-inside", f.KeepLinesTogether ? "avoid" : "auto");
         return sb.ToString();
     }
 

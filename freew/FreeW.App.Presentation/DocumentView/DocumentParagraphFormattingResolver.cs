@@ -119,9 +119,12 @@ public static class DocumentParagraphFormattingResolver
             // Flow-control toggles (w:keepNext, w:keepLines, w:pageBreakBefore) inherited from the style apply
             // even when the paragraph carries other direct formatting: a heading style's keep-with-next must not
             // vanish just because the heading also states its own spacing, or it strands at a page bottom.
-            PageBreakBefore = direct.PageBreakBefore || style.PageBreakBefore,
-            KeepWithNext = direct.KeepWithNext || style.KeepWithNext,
-            KeepLinesTogether = direct.KeepLinesTogether || style.KeepLinesTogether,
+            PageBreakBefore = direct.PageBreakBeforeIsSet || direct.PageBreakBefore ? direct.PageBreakBefore : style.PageBreakBefore,
+            PageBreakBeforeIsSet = direct.PageBreakBeforeIsSet || direct.PageBreakBefore || style.PageBreakBeforeIsSet || style.PageBreakBefore,
+            KeepWithNext = direct.KeepWithNextIsSet || direct.KeepWithNext ? direct.KeepWithNext : style.KeepWithNext,
+            KeepWithNextIsSet = direct.KeepWithNextIsSet || direct.KeepWithNext || style.KeepWithNextIsSet || style.KeepWithNext,
+            KeepLinesTogether = direct.KeepLinesTogetherIsSet || direct.KeepLinesTogether ? direct.KeepLinesTogether : style.KeepLinesTogether,
+            KeepLinesTogetherIsSet = direct.KeepLinesTogetherIsSet || direct.KeepLinesTogether || style.KeepLinesTogetherIsSet || style.KeepLinesTogether,
             WidowControl = direct.WidowControlIsSet ? direct.WidowControl : style.WidowControl,
             WidowControlIsSet = direct.WidowControlIsSet || style.WidowControlIsSet,
             ShadingColorHex = shadingFrom.ShadingColorHex,
@@ -148,6 +151,12 @@ public static class DocumentParagraphFormattingResolver
             : documentDefaults;
         return direct with
         {
+            PageBreakBefore = direct.PageBreakBeforeIsSet || direct.PageBreakBefore ? direct.PageBreakBefore : documentDefaults.PageBreakBefore,
+            PageBreakBeforeIsSet = direct.PageBreakBeforeIsSet || direct.PageBreakBefore || documentDefaults.PageBreakBeforeIsSet || documentDefaults.PageBreakBefore,
+            KeepWithNext = direct.KeepWithNextIsSet || direct.KeepWithNext ? direct.KeepWithNext : documentDefaults.KeepWithNext,
+            KeepWithNextIsSet = direct.KeepWithNextIsSet || direct.KeepWithNext || documentDefaults.KeepWithNextIsSet || documentDefaults.KeepWithNext,
+            KeepLinesTogether = direct.KeepLinesTogetherIsSet || direct.KeepLinesTogether ? direct.KeepLinesTogether : documentDefaults.KeepLinesTogether,
+            KeepLinesTogetherIsSet = direct.KeepLinesTogetherIsSet || direct.KeepLinesTogether || documentDefaults.KeepLinesTogetherIsSet || documentDefaults.KeepLinesTogether,
             ContextualSpacing = direct.ContextualSpacing ?? documentDefaults.ContextualSpacing,
             SpaceBeforePt = beforeFrom.SpaceBeforePt,
             SpaceBeforeIsSet = beforeFrom.SpaceBeforeIsSet,
@@ -232,9 +241,12 @@ public static class DocumentParagraphFormattingResolver
             ListLevel = over.ListLevel != defaults.ListLevel ? over.ListLevel : inherited.ListLevel,
             ListStartOverride = over.ListStartOverride ?? inherited.ListStartOverride,
             Border = over.Border ?? inherited.Border,
-            PageBreakBefore = inherited.PageBreakBefore || over.PageBreakBefore,
-            KeepWithNext = inherited.KeepWithNext || over.KeepWithNext,
-            KeepLinesTogether = inherited.KeepLinesTogether || over.KeepLinesTogether,
+            PageBreakBefore = over.PageBreakBeforeIsSet || over.PageBreakBefore ? over.PageBreakBefore : inherited.PageBreakBefore,
+            PageBreakBeforeIsSet = over.PageBreakBeforeIsSet || over.PageBreakBefore || inherited.PageBreakBeforeIsSet || inherited.PageBreakBefore,
+            KeepWithNext = over.KeepWithNextIsSet || over.KeepWithNext ? over.KeepWithNext : inherited.KeepWithNext,
+            KeepWithNextIsSet = over.KeepWithNextIsSet || over.KeepWithNext || inherited.KeepWithNextIsSet || inherited.KeepWithNext,
+            KeepLinesTogether = over.KeepLinesTogetherIsSet || over.KeepLinesTogether ? over.KeepLinesTogether : inherited.KeepLinesTogether,
+            KeepLinesTogetherIsSet = over.KeepLinesTogetherIsSet || over.KeepLinesTogether || inherited.KeepLinesTogetherIsSet || inherited.KeepLinesTogether,
             WidowControl = over.WidowControlIsSet ? over.WidowControl : inherited.WidowControl,
             WidowControlIsSet = inherited.WidowControlIsSet || over.WidowControlIsSet,
             SuppressAutoHyphens = (over.SuppressAutoHyphensIsSet || over.SuppressAutoHyphens)

@@ -415,6 +415,9 @@ public static class RtfReader
                     _state.PendingListId = -1;
                     _state.PendingListLevel = 0;
                     break;
+                case "pagebb": _state.Paragraph = _state.Paragraph with { PageBreakBefore = param != 0, PageBreakBeforeIsSet = true }; break;
+                case "keepn": _state.Paragraph = _state.Paragraph with { KeepWithNext = param != 0, KeepWithNextIsSet = true }; break;
+                case "keep": _state.Paragraph = _state.Paragraph with { KeepLinesTogether = param != 0, KeepLinesTogetherIsSet = true }; break;
                 case "ql": _state.Paragraph = _state.Paragraph with { Alignment = TextAlignment.Left }; break;
                 case "qc": _state.Paragraph = _state.Paragraph with { Alignment = TextAlignment.Center }; break;
                 case "qr": _state.Paragraph = _state.Paragraph with { Alignment = TextAlignment.Right }; break;

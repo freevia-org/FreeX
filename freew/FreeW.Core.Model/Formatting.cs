@@ -688,6 +688,9 @@ public sealed record ParagraphFormatting
     /// </summary>
     public bool PageBreakBefore { get; init; }
 
+    /// <summary>True for an authored value, including false. A legacy true value remains explicit without this flag.</summary>
+    public bool PageBreakBeforeIsSet { get; init; }
+
     /// <summary>
     /// When true, this paragraph is kept on the same page as the one that follows it
     /// (pPr/w:keepNext). Defaults to false so existing paragraphs are unaffected. Round-trips to docx
@@ -696,6 +699,9 @@ public sealed record ParagraphFormatting
     /// </summary>
     public bool KeepWithNext { get; init; }
 
+    /// <summary>True for an authored value, including false. A legacy true value remains explicit without this flag.</summary>
+    public bool KeepWithNextIsSet { get; init; }
+
     /// <summary>
     /// When true, all lines of this paragraph are kept together on a single page rather than split
     /// across a page boundary (pPr/w:keepLines). Defaults to false so existing paragraphs are
@@ -703,6 +709,9 @@ public sealed record ParagraphFormatting
     /// <see cref="PageBreakBefore"/>; the editor maps it to WPF <c>Paragraph.KeepTogether</c>.
     /// </summary>
     public bool KeepLinesTogether { get; init; }
+
+    /// <summary>True for an authored value, including false. A legacy true value remains explicit without this flag.</summary>
+    public bool KeepLinesTogetherIsSet { get; init; }
 
     /// <summary>
     /// When true, widow/orphan control is enabled for this paragraph (pPr/w:widowControl), preventing a
