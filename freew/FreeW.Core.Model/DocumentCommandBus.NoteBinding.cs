@@ -130,7 +130,7 @@ public sealed partial class DocumentCommandBus
         }
         public void ValidateSupported(IDocumentCommand child)
         {
-            if (child is NoteStoryEditCommand edit)
+            if (child is INoteOwnedCommand edit)
             {
                 if (!ReferenceEquals(edit.Owner.Document, _expectedDocument) || !ReferenceEquals(edit.Owner.Note, _expectedNote))
                     throw new InvalidOperationException("The prepared edit belongs to another note.");
@@ -150,7 +150,7 @@ public sealed partial class DocumentCommandBus
         public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext)
         {
             ValidateSupported(child);
-            return new BoundNoteCommand(this, child, new CapturedContext(child is NoteStoryEditCommand ? _expectedDocument : Projection, sourceContext.RevisionAuthor));
+            return new BoundNoteCommand(this, child, new CapturedContext(child is INoteOwnedCommand ? _expectedDocument : Projection, sourceContext.RevisionAuthor));
         }
     }
 
@@ -218,7 +218,7 @@ public sealed partial class DocumentCommandBus
                     guarded.ApplyAfterAvailabilityPreflight(projectionContext);
                 else child.Apply(projectionContext);
                 _projectionWasEmptyAfterApply = binding.Projection.Blocks.Count == 0;
-                if (child is NoteStoryEditCommand) binding.RefreshProjection();
+                if (child is INoteOwnedCommand) binding.RefreshProjection();
                 else binding.PublishProjection();
             }
             catch (Exception failure)
@@ -226,7 +226,7 @@ public sealed partial class DocumentCommandBus
                 try
                 {
                     child.Revert(projectionContext);
-                    if (child is NoteStoryEditCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
+                    if (child is INoteOwnedCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
                     _needsRevert = false;
                 }
                 catch (Exception rollback) { throw new AggregateException(failure, rollback); }
@@ -238,9 +238,9 @@ public sealed partial class DocumentCommandBus
             binding.Validate(context); binding.RefreshProjection();
             ValidateRevertOwnership(context);
             if (!_needsRevert) return;
-            if (child is not NoteStoryEditCommand && _projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();
+            if (child is not INoteOwnedCommand && _projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();
             child.Revert(projectionContext);
-            if (child is NoteStoryEditCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
+            if (child is INoteOwnedCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
             _needsRevert = false;
         }
     }

@@ -64,6 +64,33 @@ public static class StoryParagraphRunEditPlanner
         return Array.AsReadOnly(new[] { first, second });
     }
 
+    /// <summary>Splits at an actual source run boundary, preserving the side of textless atomic marks.</summary>
+    public static IReadOnlyList<Paragraph>? PlanSplitAtRunBoundary(Paragraph source, int runIndex, int offset, bool afterAtomic = false)
+    {
+        if (source.Runs.Count == 0) return runIndex == 0 && offset == 0 ? PlanSplit(source, 0) : null;
+        if (runIndex < 0 || runIndex >= source.Runs.Count) return null;
+        var selected = source.Runs[runIndex];
+        if (offset < 0 || offset > selected.Text.Length || IsAtomic(selected) && offset != 0 && offset != selected.Text.Length
+            || offset > 0 && offset < selected.Text.Length && char.IsHighSurrogate(selected.Text[offset - 1]) && char.IsLowSurrogate(selected.Text[offset])) return null;
+        var raw = source.Runs.Take(runIndex).Sum(run => run.Text.Length) + offset;
+        var split = PlanSplit(source, raw);
+        if (split is null || source.BookmarkBoundaries.Count > 0) return null; // run-affinity bookmark cuts need a separate exact mapper
+        var first = split[0]; var second = split[1]; first.Runs.Clear(); second.Runs.Clear();
+        for (var index = 0; index < source.Runs.Count; index++)
+        {
+            var run = source.Runs[index];
+            if (index < runIndex) first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+            else if (index > runIndex) second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+            else if (IsAtomic(run)) (afterAtomic ? first : second).Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+            else
+            {
+                if (offset > 0) first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..offset]));
+                if (offset < run.Text.Length) second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[offset..]));
+            }
+        }
+        return split;
+    }
+
     public static StoryParagraphRunEditPlan? PlanReplace(
         Paragraph source,
         int startOffset,

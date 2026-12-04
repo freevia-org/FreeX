@@ -6,6 +6,7 @@ public sealed class NoteStoryOwner
     public TextDocument Document { get; }
     public int Id { get; }
     public bool IsFootnote { get; }
+    public bool IsOrdered => Story is not null;
     internal object Note { get; }
     private NoteStoryOwner(TextDocument document, int id, bool footnote)
     {
@@ -43,6 +44,11 @@ public sealed class NoteStoryOwner
         var snapshot = story.Storage.NoteStructure();
         if (!snapshot.Containers.TryGetValue(cell, out var address)) throw Error("The cell is foreign to this note.");
         return new(this, story, cell, address);
+    }
+    public IReadOnlyList<Block> ContainerBlocks(NoteContainerAddress container)
+    {
+        Validate(); container.Validate(this, Story);
+        return container.Cell is null ? Roots : Story!.Storage.NoteStructure().Content(container.Inner!);
     }
     public NoteParagraphAddress ParagraphAddress(Paragraph paragraph)
     {
@@ -96,6 +102,16 @@ public sealed class NoteStoryOwner
     }
 }
 
+public static class NoteStoryPayload
+{
+    public static IReadOnlyList<Block> Clone(IReadOnlyList<Block> roots)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        var shell = new TextDocument(); shell.Blocks.AddRange(roots);
+        return DocumentModelCloner.CloneBlocks(shell, RevisionClonePolicy.Preserve);
+    }
+}
+
 /// <summary>A root/cell container with exact enclosing table, row, cell and wrapper identities.</summary>
 public sealed class NoteContainerAddress
 {
@@ -104,6 +120,7 @@ public sealed class NoteContainerAddress
     internal HeaderFooterContainerAddress? Inner { get; }
     internal IReadOnlyList<HeaderFooterCellPathStep> Path => Inner?.Path ?? [];
     public TableCell? Cell { get; }
+    internal bool HasStory(NoteOrderedStory? story) => ReferenceEquals(_story, story);
     internal NoteContainerAddress(NoteStoryOwner owner, NoteOrderedStory? story, TableCell? cell, HeaderFooterContainerAddress? inner)
     { Owner = owner; _story = story; Cell = cell; Inner = inner; }
     internal void Validate(NoteStoryOwner owner, NoteOrderedStory? story)
@@ -119,6 +136,56 @@ public sealed class NoteParagraphAddress
     public NoteContainerAddress Container { get; }
     public Paragraph Paragraph { get; }
     private readonly HeaderFooterWrapperOwnership _wrapper;
+    internal NoteStoryOwner Owner => Container.Owner;
+    internal void Validate()
+    {
+        Owner.Validate(); Container.Validate(Owner, Owner.Story);
+        var blocks = Container.Cell is null ? Owner.Roots : Owner.Story!.Storage.NoteStructure().Content(Container.Inner!);
+        if (!blocks.Any(block => ReferenceEquals(block, Paragraph)) || !_wrapper.SameOwner(new(Paragraph)))
+            throw Owner.Error("The paragraph address is stale.");
+    }
+    internal void Capture(DocumentOwnershipCapture capture)
+    {
+        Owner.CaptureReplayOwnership(capture); capture.Block(Paragraph);
+        foreach (var step in Container.Path) capture.Cell(step.Table, step.Row, step.Cell);
+    }
+    internal void ValidateStage(DocumentOwnershipView view)
+    {
+        if (!ReferenceEquals(view.Read<object?>(Owner.Note, "note-owner")[0], Owner.Note)
+            || !Container.HasStory(view.Read<NoteOrderedStory?>(Owner.Note, "note-mode")[0])
+            || !_wrapper.SameOwner(view.Wrapper(Paragraph))) throw Owner.Error("The note paragraph replay owner changed.");
+        var roots = view.Read<Block>(Owner.Note, "roots");
+        if (Container.Path.Count == 0)
+        {
+            if (!roots.Any(block => ReferenceEquals(block, Paragraph))) throw Owner.Error("The root paragraph is detached.");
+            return;
+        }
+        if (!roots.Any(block => ReferenceEquals(block, Container.Path[0].Table))) throw Owner.Error("The note table root is detached.");
+        for (var index = 0; index < Container.Path.Count; index++)
+        {
+            var step = Container.Path[index];
+            if (!view.Read<TableRow>(step.Table, "rows").Any(row => ReferenceEquals(row, step.Row))
+                || !view.Read<TableCell>(step.Row, "cells").Any(cell => ReferenceEquals(cell, step.Cell)))
+                throw Owner.Error("The note cell path changed.");
+            if (index + 1 < Container.Path.Count && !view.Read<Table>(step.Cell, "tables").Any(table => ReferenceEquals(table, Container.Path[index + 1].Table)))
+                throw Owner.Error("The nested note cell path changed.");
+        }
+        if (!view.Read<Paragraph>(Container.Path[^1].Cell, "paragraphs").Any(p => ReferenceEquals(p, Paragraph)))
+            throw Owner.Error("The cell paragraph is detached.");
+    }
+    internal void ValidateContentLocks()
+    {
+        Validate(); Check(Paragraph.BlockContentControl);
+        foreach (var step in Container.Path)
+        {
+            Check(step.Table.BlockContentControl);
+            if (Locked(step.Row.RowContentControl?.Properties.LockMode) || Locked(step.Cell.CellContentControl?.Properties.LockMode))
+                throw Owner.Error("The note paragraph has a content-locked ancestor.");
+        }
+        void Check(BlockContentControl? control)
+        { for (; control is not null; control = control.Parent) if (Locked(control.LockMode)) throw Owner.Error("The note paragraph is content locked."); }
+        static bool Locked(ContentControlLockMode? mode) => mode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
+    }
     internal NoteParagraphAddress(NoteContainerAddress container, Paragraph paragraph)
     { Container = container; Paragraph = paragraph; _wrapper = new(paragraph); }
     public NoteSpliceRequest Replace(IReadOnlyList<Paragraph> replacement)
@@ -221,7 +288,17 @@ public sealed class NoteStoryEdit
         void CheckBlock(Block block, bool contentOnly = false)
         {
             for (var c = block.BlockContentControl; c is not null; c = c.Parent)
-                if (contentOnly ? ContentLocked(c.LockMode) : Locked(c.LockMode)) Deny();
+                if (ContentLocked(c.LockMode) || !contentOnly && c.LockMode == ContentControlLockMode.ControlLocked
+                    && !EnvelopeSurvives(block, c)) Deny();
+        }
+        bool EnvelopeSurvives(Block block, BlockContentControl control)
+        {
+            var current = undo ? After : Before; var replacement = undo ? Before : After;
+            var container = block is Paragraph p && current.Paragraphs.TryGetValue(p, out var paragraph)
+                ? paragraph.Container.Cell : block is Table table && current.Tables.TryGetValue(table, out var address) ? address.Container.Cell : null;
+            IReadOnlyList<Block> blocks = container is null ? replacement.Roots
+                : replacement.Cells.TryGetValue(container, out var content) ? content.Blocks() : [];
+            return blocks.Any(candidate => ReferenceEquals(candidate.BlockContentControl, control));
         }
         void Deny() => throw Owner.Error("The note splice contains a locked owner.");
     }
@@ -267,10 +344,13 @@ public sealed class NoteStoryEdit
 }
 
 /// <summary>A canonical note structural command; may run on its owner's bus or its bound projection.</summary>
-public sealed class NoteStoryEditCommand(NoteStoryEdit edit) : IDocumentCommand,
+internal interface INoteOwnedCommand { NoteStoryOwner Owner { get; } }
+
+public sealed class NoteStoryEditCommand(NoteStoryEdit edit) : IDocumentCommand, INoteOwnedCommand,
     IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
 {
     internal NoteStoryOwner Owner => edit.Owner;
+    NoteStoryOwner INoteOwnedCommand.Owner => Owner;
     public string Label => "Edit Note Story";
     public bool HasEffect(IDocumentCommandContext context) { ValidateContext(context); edit.Validate(false, false); return edit.HasChanges; }
     public void Apply(IDocumentCommandContext context) { ValidateContext(context); edit.Apply(); }

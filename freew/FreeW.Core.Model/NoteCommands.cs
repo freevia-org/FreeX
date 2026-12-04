@@ -142,7 +142,7 @@ public sealed class InsertTableCellNoteCommand(
 public sealed class ReplaceNoteContentCommand(
     int id,
     bool footnote,
-    IReadOnlyList<Paragraph> replacement) : IDocumentCommand
+    IReadOnlyList<Paragraph> replacement) : IDocumentCommand, IDocumentCommandOwnershipPreflight
 {
     private Paragraph[]? _previous;
 
@@ -175,11 +175,20 @@ public sealed class ReplaceNoteContentCommand(
         _previous = null;
     }
 
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => _ = FindContent(context.Document);
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) => _ = FindContent(context.Document);
+
     private List<Paragraph>? FindContent(TextDocument document)
     {
         if (footnote)
-            return document.Footnotes.TryGetValue(id, out var footnoteValue) ? footnoteValue.Content : null;
-        return document.Endnotes.TryGetValue(id, out var endnoteValue) ? endnoteValue.Content : null;
+        {
+            if (!document.Footnotes.TryGetValue(id, out var note)) return null;
+            if (note.HasOrderedBlocks) throw new InvalidOperationException("Paragraph-only note replacement cannot replace ordered roots.");
+            return note.Content;
+        }
+        if (!document.Endnotes.TryGetValue(id, out var endnote)) return null;
+        if (endnote.HasOrderedBlocks) throw new InvalidOperationException("Paragraph-only note replacement cannot replace ordered roots.");
+        return endnote.Content;
     }
 
     private static Paragraph CloneParagraph(Paragraph paragraph) =>
