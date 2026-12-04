@@ -110,6 +110,74 @@ public sealed class NoteParagraphRibbonRoutingTests
         window.Editor.CanRedo.Should().BeFalse();
     });
 
+    [Theory]
+    [InlineData(false, "replace")]
+    [InlineData(true, "replace")]
+    [InlineData(false, "hide")]
+    [InlineData(true, "lock")]
+    public Task InvalidNoteParagraphMenuDisablesAndRefusesAnExplicitClickWithoutBodyFallback(bool endnote, string invalidation) => InWindow(window =>
+    {
+        var fixture = CreateDocument(endnote); window.Editor.LoadDocument(fixture.Document); window.UpdateLayout(); Pump();
+        window.Editor.FindNext("BODY_TARGET").Should().BeTrue(); Focus(window, window.Editor);
+        window.Editor.InsertText("BODY_HISTORY"); window.Editor.Undo(); Pump();
+        window.Editor.CanRedo.Should().BeTrue();
+        window.Editor.FindNext("BODY_TARGET").Should().BeTrue(); Focus(window, window.Editor);
+        var note = OpenNote(window, endnote); note.FindNext("NOTE_TARGET").Should().BeTrue(); Focus(window, note);
+        var orphanProjection = note.Document;
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var originalProtection = window.Editor.Protection;
+        SelectTab(window, "home"); Button? anchor = null;
+        foreach (var width in new[] { 1400, 1200, 1000, 800 })
+        {
+            window.Width = width; window.UpdateLayout(); Pump();
+            anchor = window.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(control => Equals(control.Tag, "collapsed:paragraph") && control.IsVisible);
+            if (anchor is not null) break;
+        }
+        anchor.Should().NotBeNull("the actual adaptive paragraph menu must be available");
+        anchor!.Focus().Should().BeTrue();
+        if (invalidation == "replace")
+        {
+            var source = Content(fixture.Document, endnote, 47);
+            var replacement = new Paragraph { Formatting = source.Formatting, MarkFormatting = source.MarkFormatting, StyleId = source.StyleId };
+            replacement.Runs.Add(new Run(string.Empty, fixture.Marker) { NoteReferenceMark = fixture.Kind, StyleId = "MarkerCharacter" });
+            replacement.Runs.Add(new Run("REPLACEMENT", source.Runs[1].Formatting));
+            if (endnote) fixture.Document.Endnotes[47] = new Endnote(47) { Content = { replacement } };
+            else fixture.Document.Footnotes[47] = new Footnote(47) { Content = { replacement } };
+            note.Document.Should().BeSameAs(orphanProjection);
+        }
+        else if (invalidation == "hide")
+        {
+            pane.Toggle(); pane.IsVisible.Should().BeFalse();
+        }
+        else
+        {
+            window.Editor.SetProtection(ProtectionMode.ReadOnly); window.Editor.IsEditingLocked.Should().BeTrue();
+        }
+        var ownerBefore = Snapshot(fixture.Document); var orphanBefore = Snapshot(orphanProjection);
+        var undo = window.Editor.CanUndo; var redo = window.Editor.CanRedo;
+        var flyout = anchor.Flyout.Should().BeOfType<MenuFlyout>().Which;
+        flyout.ShowAt(anchor); Pump(); window.UpdateLayout(); Pump(); flyout.IsOpen.Should().BeTrue();
+        try
+        {
+            var item = flyout.Items.OfType<MenuItem>().Single(control => Equals(control.Tag, "freew.align-center"));
+            item.IsVisible.Should().BeTrue(); TopLevel.GetTopLevel(item).Should().NotBeNull();
+            Observe((endnote ? "endnote-" : "footnote-") + invalidation, "freew.align-center", "invalid-before-click",
+                window, note, Content(fixture.Document, endnote, 47), item);
+            item.IsEnabled.Should().BeFalse("an invalid known note must never retry the stale primary selection");
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump();
+            Observe((endnote ? "endnote-" : "footnote-") + invalidation, "freew.align-center", "invalid-after-click",
+                window, note, Content(fixture.Document, endnote, 47), item);
+            (Snapshot(fixture.Document) == ownerBefore).Should().BeTrue();
+            (Snapshot(orphanProjection) == orphanBefore).Should().BeTrue();
+            window.Editor.CanUndo.Should().Be(undo); window.Editor.CanRedo.Should().Be(redo);
+        }
+        finally { flyout.Hide(); }
+        if (invalidation == "lock") window.Editor.SetProtection(originalProtection);
+        window.Editor.CanRedo.Should().BeTrue("the refused gesture must retain the existing redo entry");
+        window.Editor.Redo(); Pump(); Body(fixture.Document, 0).PlainText.Should().Be("BODY_HISTORY tail");
+    });
+
     private sealed record Fixture(TextDocument Document, bool Endnote, NoteReferenceMarkKind Kind,
         object Note, object OtherNote, RunFormatting Marker);
 
