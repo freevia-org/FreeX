@@ -33,8 +33,8 @@ public sealed class ParagraphFormattingMetadataTests
         editor.LoadDocument(document);
         // Loading parks the caret in the first plain-text paragraph, which is the unrelated
         // second block here. Select the intended rich paragraph through the public Find route.
-        editor.FindNext("body").Should().BeTrue();
-        editor.SelectedText.Should().Be("body");
+        editor.FindNext("RICH_BODY_TARGET").Should().BeTrue();
+        editor.SelectedText.Should().Be("RICH_BODY_TARGET");
         editor.GetCaretFormatting().Paragraph.Should().Be(paragraph.Formatting);
 
         VerifyFormattingAndHistory(editor, editor, document, () => (Paragraph)document.Blocks[0]);
@@ -147,7 +147,7 @@ public sealed class ParagraphFormattingMetadataTests
             StyleId = "Normal",
             Formatting = ParagraphFormatting.Default with { IndentLeftPt = 18, IndentLeftIsSet = true },
         };
-        paragraph.Runs.Add(new Run("body", RunFormatting.Default with { Bold = true }) { StyleId = "LiteralStyle" });
+        paragraph.Runs.Add(new Run("RICH_BODY_TARGET", RunFormatting.Default with { Bold = true }) { StyleId = "LiteralStyle" });
         paragraph.Runs.Add(endnote ? Run.EndnoteReference(47) : Run.FootnoteReference(47));
         document.Blocks.Add(paragraph);
         document.Blocks.Add(new Paragraph("unrelated body"));
