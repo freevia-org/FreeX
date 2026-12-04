@@ -31,6 +31,11 @@ public sealed class ParagraphFormattingMetadataTests
         });
         using var editor = new DocumentView();
         editor.LoadDocument(document);
+        // Loading parks the caret in the first plain-text paragraph, which is the unrelated
+        // second block here. Select the intended rich paragraph through the public Find route.
+        editor.FindNext("body").Should().BeTrue();
+        editor.SelectedText.Should().Be("body");
+        editor.GetCaretFormatting().Paragraph.Should().Be(paragraph.Formatting);
 
         VerifyFormattingAndHistory(editor, editor, document, () => (Paragraph)document.Blocks[0]);
     }, CancellationToken.None);
