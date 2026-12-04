@@ -225,11 +225,14 @@ public sealed class SplitNoteHistoryLifecycleTests
 
     private static void HistoryKey(Window window, bool redo)
     {
-        var modifiers = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
-        if (redo) modifiers |= RawInputModifiers.Shift;
+        var mac = OperatingSystem.IsMacOS();
+        var modifiers = mac ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        if (redo && mac) modifiers |= RawInputModifiers.Shift;
+        var key = redo && !mac ? Key.Y : Key.Z;
+        var physicalKey = redo && !mac ? PhysicalKey.Y : PhysicalKey.Z;
         // Normal headless window dispatch, not a physical OS keyboard claim.
-        window.KeyPress(Key.Z, modifiers, PhysicalKey.Z, null);
-        window.KeyRelease(Key.Z, RawInputModifiers.None, PhysicalKey.Z, null); Pump();
+        window.KeyPress(key, modifiers, physicalKey, null);
+        window.KeyRelease(key, RawInputModifiers.None, physicalKey, null); Pump();
     }
 
     private static object ParagraphState(Paragraph paragraph) => new

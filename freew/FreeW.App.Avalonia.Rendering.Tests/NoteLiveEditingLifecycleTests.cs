@@ -147,11 +147,14 @@ public sealed class NoteLiveEditingLifecycleTests
 
     private static void HistoryKey(Window window, bool redo)
     {
-        var modifiers = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
-        if (redo) modifiers |= RawInputModifiers.Shift;
+        var mac = OperatingSystem.IsMacOS();
+        var modifiers = mac ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        if (redo && mac) modifiers |= RawInputModifiers.Shift;
+        var key = redo && !mac ? Key.Y : Key.Z;
+        var physicalKey = redo && !mac ? PhysicalKey.Y : PhysicalKey.Z;
         // Actual window key dispatch in the headless adapter, not a physical OS key claim.
-        window.KeyPress(Key.Z, modifiers, PhysicalKey.Z, null);
-        window.KeyRelease(Key.Z, RawInputModifiers.None, PhysicalKey.Z, null); Pump();
+        window.KeyPress(key, modifiers, physicalKey, null);
+        window.KeyRelease(key, RawInputModifiers.None, physicalKey, null); Pump();
     }
 
     // The body reference factories keep ID text 47/48 in Run.Text; visible note numbering is 23/24.
