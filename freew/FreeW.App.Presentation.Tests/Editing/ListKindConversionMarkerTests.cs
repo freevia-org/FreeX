@@ -61,6 +61,30 @@ public sealed class ListKindConversionMarkerTests
             "cross-kind conversion must not render the previous kind's imported glyph or placeholder pattern");
     }
 
+    [Theory]
+    [InlineData(ListKind.Number)]
+    [InlineData(ListKind.Bullet)]
+    public void MixedSelectionKeepsCompatibleAuthoredMarkersWhileConvertingTheOtherKind(ListKind requested)
+    {
+        var document = CreateDocument(false, requested);
+        var paragraphs = document.Blocks.Cast<Paragraph>().ToArray(); var first = paragraphs[0]; var second = paragraphs[1];
+        var other = requested == ListKind.Number ? ListKind.Bullet : ListKind.Number;
+        second.Formatting = second.Formatting with
+        {
+            ListKind = other, ListMarkerText = other == ListKind.Bullet ? "–" : "%1)",
+            ListNumberFormat = other == ListKind.Bullet ? ListNumberFormat.Decimal : ListNumberFormat.LowerLetter,
+            ListStartOverride = null,
+        };
+        var firstFormatting = first.Formatting; var before = Snapshot(paragraphs); var raw = Raw(paragraphs);
+        var owner = new DocumentEditingSession(); owner.LoadDocument(document);
+        owner.Paragraphs.ToggleListKind([0, 1], requested).Should().BeTrue();
+        first.Formatting.Should().Be(firstFormatting, "the already-compatible imported marker remains authored as it was");
+        Raw(paragraphs).Should().Be(raw); var after = Snapshot(paragraphs); var markers = Markers(paragraphs);
+        owner.Commands.Undo().Should().BeTrue(); Snapshot(paragraphs).Should().Be(before); owner.Commands.CanUndo.Should().BeFalse();
+        owner.Commands.Redo().Should().BeTrue(); Snapshot(paragraphs).Should().Be(after); Raw(paragraphs).Should().Be(raw);
+        markers.Select(marker => marker.MarkerText).Should().Equal(requested == ListKind.Number ? new[] { "c)", "4." } : new[] { "–", "•" });
+    }
+
     private static RunFormatting TextFormat => RunFormatting.Default with { FontSizePt = 20, ColorHex = "#235F91" };
     private static RunFormatting MarkerFormat => RunFormatting.Default with { FontSizePt = 7, VerticalAlign = VerticalAlign.Superscript };
     private static TextDocument CreateDocument(bool note, ListKind originalKind)
