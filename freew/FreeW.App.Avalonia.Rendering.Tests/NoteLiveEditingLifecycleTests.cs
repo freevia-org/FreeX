@@ -39,7 +39,7 @@ public sealed class NoteLiveEditingLifecycleTests
         AssertMarker(Content(bodyControl, endnote, 47), fixture);
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
         var draft = OpenNote(window, pane, endnote, 47); Focus(window, draft);
-        AssertDraft(draft, fixture, string.Empty); draft.GetCaretFormatting().FontSizePt.Should().Be(20);
+        AssertDraft(draft, fixture, string.Empty); draft.GetCaretFormatting().Run.FontSizePt.Should().Be(20);
         var fontHashes = Fonts(window.Editor.Document);
         draft.InsertText("LIVE_TOKEN"); Pump();
         AssertDraft(draft, fixture, "LIVE_TOKEN");
