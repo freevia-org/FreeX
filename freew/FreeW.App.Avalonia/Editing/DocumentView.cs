@@ -8646,8 +8646,8 @@ public sealed partial class DocumentView : Control
         var advance = LayoutNoteContentCore(number, content, x, y: 0, availWidth: availWidth, emitItems: false,
             observeSurface: surface =>
             {
-                var overhang = surface.Borders.Edges.Where(edge => edge.IsVisible).Select(edge => edge.WidthDip / 2).DefaultIfEmpty(0).Max();
-                var top = surface.Bounds.Top - overhang; var bottom = surface.Bounds.Bottom + overhang;
+                var ink = NoteTableInkBounds(surface.Bounds, surface.Borders);
+                var top = ink.Top; var bottom = ink.Bottom;
                 if (surface.Clip is { } clip) { top = Math.Max(top, clip.Top); bottom = Math.Min(bottom, clip.Bottom); }
                 inkTop = Math.Min(inkTop, top); inkBottom = Math.Max(inkBottom, bottom);
             });
@@ -9414,8 +9414,8 @@ public sealed partial class DocumentView : Control
             Include(bottom - extent, bottom, note.Clip);
         }, observeSurface: surface =>
         {
-            var overhang = surface.Borders.Edges.Where(edge => edge.IsVisible).Select(edge => edge.WidthDip / 2).DefaultIfEmpty(0).Max();
-            Include(surface.Bounds.Top - overhang, surface.Bounds.Bottom + overhang, surface.Clip);
+            var ink = NoteTableInkBounds(surface.Bounds, surface.Borders);
+            Include(ink.Top, ink.Bottom, surface.Clip);
         });
         return new(advance, double.IsPositiveInfinity(inkTop) ? 0 : inkTop,
             double.IsNegativeInfinity(inkBottom) ? 0 : inkBottom);

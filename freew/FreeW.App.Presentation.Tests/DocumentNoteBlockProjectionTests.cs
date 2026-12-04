@@ -67,4 +67,27 @@ public sealed class DocumentNoteBlockProjectionTests
         plan.Failure!.NoteId.Should().Be(47); plan.Failure!.RequiredHeightDip.Should().Be(100);
         NoteStoryOwner.Capture(document, 47, true).Roots.Should().ContainSingle().Which.Should().BeSameAs(table);
     }
+    [Fact]
+    public void MeasuredAtomicTableMovesIntactToAProvidedLargerCapacity()
+    {
+        var document = TextDocument.CreateEmpty(); var table = Table.Create(1, 2);
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("left words"));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("right words"));
+        document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [table]);
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(document, [47], 240,
+            index => new DocumentFootnotePageCapacity(index, index == 0 ? 20 : 100), request =>
+            {
+                var fragment = request.Fragments.Should().ContainSingle().Which;
+                fragment.BlockRange!.Units.Should().ContainSingle().Which.Source.Should().BeSameAs(table);
+                return new DocumentFootnoteMeasurement(80, 0, 83);
+            });
+        plan.Failure.Should().BeNull();
+        var actual = plan.Pages.Where(page => page.HasContent).Should().ContainSingle().Which;
+        actual.AvailableHeightDip.Should().Be(100); actual.EstimatedHeightDip.Should().Be(83);
+        var result = actual.Fragments.Should().ContainSingle().Which;
+        result.StartsNote.Should().BeTrue(); result.EndsNote.Should().BeTrue();
+        result.BlockRange!.Units.Should().ContainSingle().Which.Source.Should().BeSameAs(table);
+        result.Text.Should().Contain("left words").And.Contain("right words");
+    }
+
 }

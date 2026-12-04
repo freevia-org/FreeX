@@ -71,6 +71,17 @@ public sealed partial class DocumentView
             }
             markerPending = markerBeforeMeasurement; observing = wasObserving;
             var plan = HeaderFooterTableLayoutPlanner.Build(table, available, _doc.UsesLegacyCompatibilityLayout, measurements);
+            // Centered strokes own ink beyond the nominal grid. Reserve it before/after the
+            // block so a thick border cannot collide with the preceding/following root paragraph.
+            var topOutset = 0d; var bottomOutset = 0d;
+            foreach (var cell in plan.Cells)
+            {
+                var ink = NoteTableInkBounds(new Rect(cell.Bounds.XDip, cell.Bounds.YDip,
+                    cell.Bounds.WidthDip, cell.Bounds.HeightDip), cell.Borders);
+                topOutset = Math.Max(topOutset, -ink.Top);
+                bottomOutset = Math.Max(bottomOutset, ink.Bottom - plan.HeightDip);
+            }
+            top += topOutset;
             // Parent surfaces precede nested surfaces; children are clipped to their actual cells.
             foreach (var cell in plan.Cells)
             {
@@ -90,7 +101,7 @@ public sealed partial class DocumentView
                     left + cell.ContentBounds.XDip, top + cell.ContentBounds.YDip + cell.ContentOffsetDip,
                     Math.Max(1, cell.ContentBounds.WidthDip), emit, cell.Fill.EffectiveBold, childClip, cell.SourceCell.WrapText);
             }
-            return top + plan.HeightDip;
+            return top + plan.HeightDip + bottomOutset;
         }
 
         try
@@ -123,6 +134,23 @@ public sealed partial class DocumentView
             _noteTextPlans.RemoveRange(firstPlan, _noteTextPlans.Count - firstPlan);
             throw;
         }
+    }
+
+    private static Rect NoteTableInkBounds(Rect bounds, TableCellBorderVisualPlan borders)
+    {
+        var ink = bounds;
+        foreach (var edge in borders.Edges.Where(edge => edge.IsVisible))
+            foreach (var segment in TableCellBorderVisualPlanner.BuildStrokeSegments(edge,
+                bounds.Left, bounds.Top, bounds.Right, bounds.Bottom, waveRegistrationDip: -4.0))
+            {
+                var half = edge.WidthDip / 2;
+                var stroke = new Rect(Math.Min(segment.X1Dip, segment.X2Dip) - half,
+                    Math.Min(segment.Y1Dip, segment.Y2Dip) - half,
+                    Math.Abs(segment.X2Dip - segment.X1Dip) + 2 * half,
+                    Math.Abs(segment.Y2Dip - segment.Y1Dip) + 2 * half);
+                ink = ink.Union(stroke);
+            }
+        return ink;
     }
 
     private void DrawNoteTableSurfaces(DrawingContext context)

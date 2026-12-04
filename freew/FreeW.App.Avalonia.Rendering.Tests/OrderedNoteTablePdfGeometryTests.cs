@@ -6,6 +6,7 @@ using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
@@ -120,6 +121,48 @@ public sealed class OrderedNoteTablePdfGeometryTests
             string.Concat(markerLetters.Select(letter => letter.Value)).Should().Be("23");
             markerLetters.Should().OnlyContain(letter => letter.Font.IsBold && Math.Abs(letter.PointSize - 7) < .001);
         }, CancellationToken.None);
+
+    [Fact]
+    public Task EmptyCellMarkStrutAndThickBorderInkFitTheReservedFootnoteBand() => Session.Dispatch(() =>
+    {
+        var document = Document(false);
+        document.Footer = new HeaderFooter(); document.Footer.Paragraphs.Add(P("FOOTERTAG"));
+        var table = Table(90, 150);
+        var blank = P(string.Empty); blank.Runs.Clear();
+        var mark = DocumentEmbeddedFontTests.Formatting() with { FontSizePt = 36 };
+        blank.MarkFormatting = mark;
+        table.Rows[0].Cells[0].Paragraphs.Add(blank);
+        table.Rows[0].Cells[1].Paragraphs.Add(P("STRUTCELL"));
+        var edge = new CellBorderEdge(ColorHex: "#235F91", WidthPt: 6);
+        foreach (var cell in table.Rows[0].Cells)
+            cell.Borders = new CellBorders { Top = edge, Bottom = edge, Left = edge, Right = edge };
+        Block[] roots = [table, P("AFTERSTRUT")]; Install(document, false, roots);
+        var assertSource = CaptureSource(document, false, roots);
+        using var view = BodyTableGlyphPdfSaveTests.Layout(document);
+        var actualMarkHeightPt = view.Build("Ag", mark).Height / (4d / 3);
+        actualMarkHeightPt.Should().BeGreaterThan(30, "this is a real large document-font strut");
+        using var output = new MemoryStream();
+        FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+        using var pdf = PdfDocument.Open(output.ToArray()); assertSource();
+        var body = Token(pdf, "BODYANCHOR"); var after = Token(pdf, "AFTERSTRUT");
+        var cellText = Token(pdf, "STRUTCELL"); var footer = Token(pdf, "FOOTERTAG");
+        body.Page.Should().Be(cellText.Page); after.Page.Should().Be(cellText.Page); footer.Page.Should().Be(cellText.Page);
+        var strokes = pdf.GetPage(cellText.Page).ExperimentalAccess.Paths.Where(path => path.IsStroked
+            && path.StrokeColor?.ToRGBValues() is { } rgb && Math.Round(rgb.Item1 * 255) == 0x23
+            && Math.Round(rgb.Item2 * 255) == 0x5F && Math.Round(rgb.Item3 * 255) == 0x91)
+            .SelectMany(path => path.SelectMany(subpath => subpath.Commands.OfType<PdfSubpath.Line>())
+                .Select(line => (Bottom: Math.Min(line.From.Y, line.To.Y) - (double)path.LineWidth / 2,
+                    Top: Math.Max(line.From.Y, line.To.Y) + (double)path.LineWidth / 2))).ToArray();
+        strokes.Should().NotBeEmpty("actual saved non-text border ink must be measured and painted");
+        var top = strokes.Max(stroke => stroke.Top); var bottom = strokes.Min(stroke => stroke.Bottom);
+        (top - bottom).Should().BeGreaterThanOrEqualTo(actualMarkHeightPt,
+            "the empty large-mark cell participates even though its parallel cell has only small text");
+        top.Should().BeLessThan(body.Letters.Min(letter => letter.GlyphRectangle.Bottom));
+        bottom.Should().BeGreaterThanOrEqualTo(document.Page.MarginBottomPt - .02);
+        after.Letters.Max(letter => letter.GlyphRectangle.Top).Should().BeLessThanOrEqualTo(bottom + .02);
+        after.Letters.Min(letter => letter.GlyphRectangle.Bottom)
+            .Should().BeGreaterThan(footer.Letters.Max(letter => letter.GlyphRectangle.Top));
+    }, CancellationToken.None);
 
     private static TextDocument Document(bool endnote)
     {
