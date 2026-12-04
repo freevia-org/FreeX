@@ -77,7 +77,7 @@ public sealed class DocxNoteOrderedTableRoundtripTests
     private static void AssertRawModelMarker(IReadOnlyList<Paragraph> content, bool endnote)
     {
         var marker = content.SelectMany(paragraph => paragraph.Runs).Should()
-            .ContainSingle(run => run.NoteReferenceMark is not null).Which;
+            .ContainSingle(run => run.NoteReferenceMark != null).Which;
         marker.NoteReferenceMark.Should().Be(endnote ? NoteReferenceMarkKind.Endnote : NoteReferenceMarkKind.Footnote);
         marker.Text.Should().BeEmpty("the automatic note mark must not be rewritten into a numeric text cache");
         marker.Formatting.FontSizePt.Should().Be(7);
