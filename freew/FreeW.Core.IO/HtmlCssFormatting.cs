@@ -162,10 +162,22 @@ internal static class HtmlCssFormatting
         };
         if (align is not null)
             Append(sb, "text-align", align);
+        AppendParagraphFlow(sb, f);
+        return sb.ToString();
+    }
+
+    public static string ParagraphFlowStyle(ParagraphFormatting f)
+    {
+        var sb = new StringBuilder();
+        AppendParagraphFlow(sb, f);
+        return sb.ToString();
+    }
+
+    private static void AppendParagraphFlow(StringBuilder sb, ParagraphFormatting f)
+    {
         if (f.PageBreakBefore || f.PageBreakBeforeIsSet) Append(sb, "break-before", f.PageBreakBefore ? "page" : "auto");
         if (f.KeepWithNext || f.KeepWithNextIsSet) Append(sb, "break-after", f.KeepWithNext ? "avoid" : "auto");
         if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet) Append(sb, "break-inside", f.KeepLinesTogether ? "avoid" : "auto");
-        return sb.ToString();
     }
 
     private static void Append(StringBuilder sb, string name, string value)
