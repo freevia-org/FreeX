@@ -125,10 +125,10 @@ public sealed class NoteDraftContextMenuRoutingTests
         Snapshot(oldWrapper).Should().Be(oldBefore); Snapshot(fixture.Document).Should().Be(ownerBefore);
         draft.SelectedText.Should().Be(selected); draft.CanUndo.Should().Be(undo); draft.CanRedo.Should().Be(redo);
         window.Editor.SelectedText.Should().Be(ownerSelected); window.Editor.CanUndo.Should().Be(ownerUndo); window.Editor.CanRedo.Should().Be(ownerRedo);
-        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); Apply(pane);
+        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); AssertNoManualApply(pane);
         Content(fixture.Document, endnote, 48).PlainText.Should().Be("CURRENT_DIRTY tail");
         AssertMarker(Content(fixture.Document, endnote, 48), fixture);
-        Content(fixture.Document, endnote, 47).PlainText.Should().BeEmpty();
+        Content(fixture.Document, endnote, 47).PlainText.Should().Be("NOTE_TOKEN tail");
     });
 
     [Theory]
@@ -219,7 +219,7 @@ public sealed class NoteDraftContextMenuRoutingTests
         draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
         AssertDraft(draft, fixture, "NOTE_TOKEN tail"); draft.SelectedText.Should().Be("NOTE_TOKEN");
         window.Editor.SelectedText.Should().Be("BODY_EDIT");
-        var wrapper = draft.Document; var ownerBefore = Snapshot(fixture.Document);
+        var wrapper = draft.Document; var unrelatedBefore = Snapshot(fixture.Document, endnote, 47);
         var ownerSelection = window.Editor.SelectedText; var ownerUndo = window.Editor.CanUndo; var ownerRedo = window.Editor.CanRedo;
         clipboard.Content = new PlatformClipboardContent(Text: "PASTED");
         var menu = OpenMenu(window, draft); var availability = Availability(menu);
@@ -252,26 +252,35 @@ public sealed class NoteDraftContextMenuRoutingTests
             clipboard.Written.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat,
                 PlatformClipboardFormatScope.Application).Should().NotBeNull();
         }
-        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
         window.Editor.SelectedText.Should().Be(ownerSelection);
-        window.Editor.CanUndo.Should().Be(ownerUndo); window.Editor.CanRedo.Should().Be(ownerRedo);
+        window.Editor.CanUndo.Should().Be(ownerUndo);
+        window.Editor.CanRedo.Should().Be(operation == "undo" || ownerRedo);
         var expected = operation switch { "cut" or "delete" => " tail", "paste" => "PASTED tail", "undo" => string.Empty, _ => "NOTE_TOKEN tail" };
         AssertDraft(draft, fixture, expected);
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         if (operation == "select-all") draft.SelectedText.Should().Be("23NOTE_TOKEN tail");
         if (operation == "undo")
         {
             draft.CanRedo.Should().BeTrue(); draft.Redo(); expected = "NOTE_TOKEN tail"; AssertDraft(draft, fixture, expected);
+            AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         }
         else if (operation is "cut" or "paste" or "delete")
         {
             draft.Undo(); AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+            AssertAcceptedNote(fixture.Document, endnote, 47, draft);
             draft.Redo(); AssertDraft(draft, fixture, expected);
+            AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         }
-        Snapshot(fixture.Document).Should().Be(ownerBefore);
-        Apply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
+        Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
+        AssertNoManualApply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
         AssertMarker(Content(fixture.Document, endnote, 47), fixture);
-        window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.Undo();
+        AssertDraft(draft, fixture, operation is "copy" or "undo" or "select-all" ? string.Empty : "NOTE_TOKEN tail");
+        AssertAcceptedNote(fixture.Document, endnote, 47, draft);
+        Snapshot(fixture.Document, endnote, 47).Should().Be(unrelatedBefore);
         window.Editor.Redo(); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
+        AssertDraft(draft, fixture, expected); AssertAcceptedNote(fixture.Document, endnote, 47, draft);
         AssertMarker(Content(fixture.Document, endnote, 47), fixture);
     });
 
@@ -311,9 +320,10 @@ public sealed class NoteDraftContextMenuRoutingTests
         Snapshot(oldWrapper).Should().Be(oldBefore); Snapshot(fixture.Document).Should().Be(ownerBefore);
         draft.SelectedText.Should().Be(selected); draft.CanUndo.Should().Be(undo); draft.CanRedo.Should().Be(redo);
         window.Editor.SelectedText.Should().Be(ownerSelected); window.Editor.CanUndo.Should().Be(ownerUndo); window.Editor.CanRedo.Should().Be(ownerRedo);
-        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); Apply(pane);
+        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); AssertNoManualApply(pane);
         Content(fixture.Document, endnote, 48).PlainText.Should().Be("CURRENT_DIRTY tail");
         AssertMarker(Content(fixture.Document, endnote, 48), fixture);
+        Content(fixture.Document, endnote, 47).PlainText.Should().Be("OLD_TOKEN tail");
     });
 
     private static ContextMenu OpenMenu(MainWindow window, DocumentView editor)
@@ -403,11 +413,15 @@ public sealed class NoteDraftContextMenuRoutingTests
         draft.IsVisible.Should().BeTrue(); draft.IsEnabled.Should().BeTrue(); draft.ShowRuler = false;
         return draft;
     }
-    private static void Apply(NotesPane pane)
+    private static void AssertNoManualApply(NotesPane pane)
     {
-        var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
-        apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        pane.GetVisualDescendants().OfType<Button>().Where(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply))
+            .Should().OnlyContain(button => !button.IsVisible, "normal note edits are already accepted without Apply");
+    }
+    private static void AssertAcceptedNote(TextDocument owner, bool endnote, int id, DocumentView view)
+    {
+        JsonSerializer.Serialize(BlockState(Content(owner, endnote, id)))
+            .Should().Be(JsonSerializer.Serialize(BlockState(Paragraph(view))), "the owner and live view must agree including raw marker/run metadata");
     }
     private static void Load(MainWindow window, TextDocument document)
     {
@@ -452,11 +466,11 @@ public sealed class NoteDraftContextMenuRoutingTests
             cell.Paragraphs.Select(paragraph => BlockState(paragraph)).ToArray()).ToArray()).ToArray() },
         _ => new { kind = block.GetType().Name },
     };
-    private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
+    private static string Snapshot(TextDocument document, bool? ignoredEndnote = null, int? ignoredId = null) => JsonSerializer.Serialize(new
     {
         blocks = document.Blocks.Select(BlockState).ToArray(),
-        footnotes = document.Footnotes.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
-        endnotes = document.Endnotes.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
+        footnotes = document.Footnotes.Where(pair => !(ignoredEndnote == false && pair.Key == ignoredId)).OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
+        endnotes = document.Endnotes.Where(pair => !(ignoredEndnote == true && pair.Key == ignoredId)).OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
     });
     private static void Observe(string caseName, string stage, MainWindow window, DocumentView current,
         TextDocument oldWrapper, ControlledClipboard clipboard, ContextMenu menu, Dictionary<string, bool> availability)
