@@ -786,7 +786,7 @@ public sealed class DocumentEditingSession
         if (blockIndex < 0 || blockIndex >= Document.Blocks.Count)
             return blockIndex;
         var heading = Document.Blocks[blockIndex];
-        var reordered = OutlineTools.MoveSubtree(Document.Blocks, blockIndex, moveUp);
+        var reordered = OutlineTools.MoveSubtree(Document, blockIndex, moveUp);
         if (ReferenceEquals(reordered, Document.Blocks))
             return blockIndex;
 

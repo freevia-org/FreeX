@@ -96,7 +96,7 @@ public sealed class DocumentStyle
 
     /// <summary>
     /// The Word outline level carried by <c>w:pPr/w:outlineLvl</c> for a paragraph style.
-    /// Heading styles use levels 0 through 8; null preserves an ordinary, non-outline style.
+    /// Heading styles use levels 0 through 8; 9 explicitly selects body text; null leaves the level unspecified.
     /// </summary>
     public int? OutlineLevel { get; init; }
     public RunFormatting Run { get; set; } = RunFormatting.Default;

@@ -61,8 +61,8 @@ public static class DocumentOutline
         {
             if (blocks[i] is not Paragraph paragraph)
                 continue;
-            if (TryGetLevel(paragraph.StyleId, out var level))
-                entries.Add(new OutlineEntry(i, level, paragraph.PlainText, paragraph.StyleId!));
+            if (TryGetLevel(document, paragraph, out var level))
+                entries.Add(new OutlineEntry(i, level, paragraph.PlainText, paragraph.StyleId ?? string.Empty));
         }
         return entries;
     }
@@ -90,18 +90,22 @@ public static class DocumentOutline
         var entries = new List<OutlineEntry>();
         foreach (var location in DocumentBodyParagraphs.Enumerate(document))
         {
-            if (TryGetLevel(location.Paragraph.StyleId, out var level))
+            if (TryGetLevel(document, location.Paragraph, out var level))
             {
                 entries.Add(new OutlineEntry(
                     location.BlockIndex,
                     level,
                     location.Paragraph.PlainText,
-                    location.Paragraph.StyleId!,
+                    location.Paragraph.StyleId ?? string.Empty,
                     location.TableParagraph));
             }
         }
         return entries;
     }
+
+    /// <summary>Classifies a paragraph through direct/style/default data and Word's built-in exception.</summary>
+    public static bool TryGetLevel(TextDocument document, Paragraph paragraph, out int level) =>
+        ParagraphOutlineResolver.TryGetLevel(paragraph, document, out level);
 
     /// <summary>
     /// Returns true and the outline level when <paramref name="styleId"/> names a heading/title style:

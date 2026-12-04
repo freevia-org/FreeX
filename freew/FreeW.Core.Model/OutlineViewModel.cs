@@ -57,7 +57,7 @@ public static class OutlineViewModel
             bool isHeading;
             int level;
 
-            if (blocks[i] is Paragraph paragraph && DocumentOutline.TryGetLevel(paragraph.StyleId, out var headingLevel))
+            if (blocks[i] is Paragraph paragraph && DocumentOutline.TryGetLevel(document, paragraph, out var headingLevel))
             {
                 isHeading = true;
                 level = headingLevel;

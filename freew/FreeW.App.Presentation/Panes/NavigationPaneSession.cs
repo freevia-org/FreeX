@@ -139,7 +139,7 @@ public sealed class NavigationPaneSession
         var document = _document();
         var blockIndex = State.SelectedHeadingBlockIndex ?? -1;
         return FreeWContextMenuPlanner.BuildOutline(
-            document.Blocks,
+            document,
             blockIndex,
             blockIndex >= 0 && _mutations.IsHeadingCollapsed(blockIndex));
     }
@@ -263,7 +263,7 @@ public sealed class NavigationPaneSession
         {
             if (matches is not null)
             {
-                var (start, end) = OutlineTools.SubtreeRange(document.Blocks, entry.BlockIndex);
+                var (start, end) = OutlineTools.SubtreeRange(document, entry.BlockIndex);
                 if (!matches.Value.AnyInRange(start, end))
                     continue;
             }

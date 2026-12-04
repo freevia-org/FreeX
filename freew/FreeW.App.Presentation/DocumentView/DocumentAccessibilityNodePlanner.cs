@@ -690,7 +690,7 @@ public static class DocumentAccessibilityNodePlanner
             runIndex++;
         }
 
-        var isHeading = DocumentOutline.TryGetLevel(paragraph.StyleId, out var headingLevel);
+        var isHeading = DocumentOutline.TryGetLevel(document, paragraph, out var headingLevel);
         var accessibleValue = PrefixMarker(accessibleMarker, paragraph.PlainText);
 
         return new DocumentAccessibilityNode(

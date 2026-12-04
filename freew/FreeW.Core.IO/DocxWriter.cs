@@ -4090,6 +4090,9 @@ public static partial class DocxWriter
                 _ => "left"
             })));
 
+        if (f.OutlineLevel is { } directOutline)
+            pPr.Add(BuildOutlineLevel(directOutline));
+
         // Paragraph MARK's own rPr (w:pPr/w:rPr, CT_ParaRPr): the tracked-change marker (a tracked Enter
         // that split a paragraph, or a tracked Backspace/Delete that would merge it into the next one on
         // accept) plus any direct character formatting the mark itself carries (bold/italic/size/color/...),
@@ -10372,21 +10375,16 @@ public static partial class DocxWriter
             // and formatting-only paragraph styles are unaffected.
             if (style.Type != StyleType.Character)
             {
-                var pPr = BuildStyleParagraphProperties(style.Paragraph, includeFlowBorderAndShading: true);
+                var styleOutline = ParagraphOutlineResolver.GetStyleOutlineLevel(style);
+                var pPr = BuildStyleParagraphProperties(style.Paragraph with { OutlineLevel = styleOutline }, includeFlowBorderAndShading: true);
                 if (chapterPageNumberingStyleIds.Contains(style.Id))
                 {
                     pPr ??= new XElement(W + "pPr");
                     // A PAGE field with w:pgNumType/@chapStyle is resolved by Word only when the
                     // requested Heading style is associated with the same linked multilevel num.
-                    pPr.AddFirst(new XElement(W + "numPr",
-                        new XElement(W + "ilvl", new XAttribute(W + "val", style.OutlineLevel ?? 0)),
+                    AddStyleNumbering(pPr, new XElement(W + "numPr",
+                        new XElement(W + "ilvl", new XAttribute(W + "val", styleOutline is >= 0 and <= 8 ? styleOutline.Value : 0)),
                         new XElement(W + "numId", new XAttribute(W + "val", MultiLevelNumId))));
-                }
-                if (style.OutlineLevel is { } outlineLevel)
-                {
-                    pPr ??= new XElement(W + "pPr");
-                    pPr.Add(new XElement(W + "outlineLvl",
-                        new XAttribute(W + "val", Math.Clamp(outlineLevel, 0, 8))));
                 }
                 // Style-level numbering FreeW does not model: when the style carried an original w:numPr and
                 // the merge plan remapped that numId (a definition exists in the preserved numbering.xml),
@@ -10399,7 +10397,7 @@ public static partial class DocxWriter
                     && preservedNumbering.NumIdRemap.TryGetValue(sn.NumId, out var mappedNumId))
                 {
                     pPr ??= new XElement(W + "pPr");
-                    pPr.Add(new XElement(W + "numPr",
+                    AddStyleNumbering(pPr, new XElement(W + "numPr",
                         new XElement(W + "ilvl", new XAttribute(W + "val", sn.Ilvl)),
                         new XElement(W + "numId", new XAttribute(W + "val", mappedNumId))));
                 }
@@ -10617,6 +10615,21 @@ public static partial class DocxWriter
         return rPr.HasElements ? rPr : null;
     }
 
+    private static void AddStyleNumbering(XElement pPr, XElement numbering)
+    {
+        // numPr precedes border/spacing/alignment/outlineLvl, but follows the early flow properties.
+        // Adding it at either end would make one of those style combinations schema-invalid.
+        var previous = pPr.Elements().LastOrDefault(e => e.Name.Namespace == W
+            && e.Name.LocalName is "pStyle" or "keepNext" or "keepLines" or "pageBreakBefore" or "framePr" or "widowControl");
+        if (previous is null) pPr.AddFirst(numbering); else previous.AddAfterSelf(numbering);
+    }
+
+    private static XElement BuildOutlineLevel(int level)
+    {
+        if (level is < 0 or > 9) throw new InvalidDataException("Paragraph outline level must be in 0..9.");
+        return new XElement(W + "outlineLvl", new XAttribute(W + "val", level));
+    }
+
     /// <summary>
     /// Builds the <c>w:pPr</c> inside <c>w:docDefaults/w:pPrDefault</c>. Emits the default paragraph
     /// flow toggles and spacing from authored presence or changed/unannotated model values. Returns null
@@ -10636,6 +10649,7 @@ public static partial class DocxWriter
         if (f.ContextualSpacing is { } contextualSpacing)
             pPr.Add(new XElement(W + "contextualSpacing",
                 contextualSpacing ? null : new XAttribute(W + "val", "0")));
+        if (f.OutlineLevel is { } outline) pPr.Add(BuildOutlineLevel(outline));
         return pPr.HasElements ? pPr : null;
     }
 
@@ -10756,6 +10770,7 @@ public static partial class DocxWriter
                 _ => "left"
             })));
 
+        if (f.OutlineLevel is { } outline) pPr.Add(BuildOutlineLevel(outline));
         return pPr.HasElements ? pPr : null;
     }
 

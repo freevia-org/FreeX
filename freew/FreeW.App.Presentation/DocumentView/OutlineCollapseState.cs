@@ -13,11 +13,13 @@ public sealed class OutlineCollapseState
 
     public int Count => _collapsedHeadingIndices.Count;
 
-    public bool Collapse(IReadOnlyList<Block> blocks, int headingIndex)
+    public bool Collapse(IReadOnlyList<Block> blocks, int headingIndex) => CollapseCore(blocks, headingIndex, null);
+    public bool Collapse(TextDocument document, int headingIndex) => CollapseCore(document.Blocks, headingIndex, document);
+    private bool CollapseCore(IReadOnlyList<Block> blocks, int headingIndex, TextDocument? document)
     {
         ArgumentNullException.ThrowIfNull(blocks);
 
-        var (start, end) = OutlineTools.SubtreeRange(blocks, headingIndex);
+        var (start, end) = document is null ? OutlineTools.SubtreeRange(blocks, headingIndex) : OutlineTools.SubtreeRange(document, headingIndex);
         return end > start && _collapsedHeadingIndices.Add(headingIndex);
     }
 
@@ -36,14 +38,16 @@ public sealed class OutlineCollapseState
     /// their state is restored when that ancestor expands. Indices that no longer identify headings are
     /// pruned as part of the projection.
     /// </summary>
-    public IReadOnlySet<int> BuildHiddenBlockIndices(IReadOnlyList<Block> blocks)
+    public IReadOnlySet<int> BuildHiddenBlockIndices(IReadOnlyList<Block> blocks) => BuildHiddenCore(blocks, null);
+    public IReadOnlySet<int> BuildHiddenBlockIndices(TextDocument document) => BuildHiddenCore(document.Blocks, document);
+    private IReadOnlySet<int> BuildHiddenCore(IReadOnlyList<Block> blocks, TextDocument? document)
     {
         ArgumentNullException.ThrowIfNull(blocks);
 
         var hidden = new HashSet<int>();
         foreach (var headingIndex in _collapsedHeadingIndices.ToArray())
         {
-            var (start, end) = OutlineTools.SubtreeRange(blocks, headingIndex);
+            var (start, end) = document is null ? OutlineTools.SubtreeRange(blocks, headingIndex) : OutlineTools.SubtreeRange(document, headingIndex);
             if (end <= start)
             {
                 _collapsedHeadingIndices.Remove(headingIndex);

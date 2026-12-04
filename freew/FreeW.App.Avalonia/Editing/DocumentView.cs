@@ -1279,7 +1279,7 @@ public sealed partial class DocumentView : Control
 
     public void CollapseHeading(int blockIndex)
     {
-        if (!_outlineCollapse.Collapse(_doc.Blocks, blockIndex))
+        if (!_outlineCollapse.Collapse(_doc, blockIndex))
             return;
         InvalidateLayoutAndVisual();
     }
@@ -7660,7 +7660,7 @@ public sealed partial class DocumentView : Control
         var listMarkerSequence = new DocumentListMarkerSequencePlanner(
             _doc.MultiLevelList.NumberFormats, _doc.MultiLevelList.LevelTexts);
         var preservedNumberingMarkers = PreservedNumberingMarkerPlanner.Build(_doc);
-        var hiddenBlocks = _outlineCollapse.BuildHiddenBlockIndices(_doc.Blocks);
+        var hiddenBlocks = _outlineCollapse.BuildHiddenBlockIndices(_doc);
         for (var blockIndex = 0; blockIndex < _doc.Blocks.Count; blockIndex++)
         {
             if (hiddenBlocks.Contains(blockIndex))

@@ -221,22 +221,21 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
         paragraph.Formatting = resolved.Paragraph;
 
-        // text:h with an outline level maps onto a FreeW heading style (HeadingN, N in 1..3 supported here).
-        if (element.Name == Text + "h" && resolved.NamedStyleId is null)
+        paragraph.StyleId = resolved.NamedStyleId;
+        if (element.Name == Text + "h")
         {
-            var levelAttr = (string?)element.Attribute(Text + "outline-level");
-            var outline = int.TryParse(levelAttr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 1;
-            paragraph.StyleId = outline switch
-            {
-                <= 1 => "Heading1",
-                2 => "Heading2",
-                _ => "Heading3"
-            };
+            var token = (string?)element.Attribute(Text + "outline-level");
+            var level = token is null ? 1
+                : int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed
+                    : throw new InvalidDataException("Invalid ODF paragraph heading level.");
+            if (level is < 1 or > 9)
+                throw new InvalidDataException("ODF heading levels outside 1..9 cannot be represented by the paragraph outline model.");
+            paragraph.Formatting = paragraph.Formatting with { OutlineLevel = level - 1 };
+            // Legacy unstyled headings still expose built-in IDs, preserving the actual level rather
+            // than clamping h4..h9 to Heading3. Never rename an existing common named identity.
+            paragraph.StyleId ??= "Heading" + level.ToString(CultureInfo.InvariantCulture);
         }
-        else if (!string.IsNullOrEmpty(resolved.NamedStyleId))
-        {
-            paragraph.StyleId = resolved.NamedStyleId;
-        }
+        else paragraph.Formatting = paragraph.Formatting with { OutlineLevel = 9 };
 
         ReadInline(element, paragraph, ctx, resolved.Run);
         return paragraph;
@@ -795,7 +794,13 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
     private void WriteParagraph(
         Paragraph p, XElement parent, TextDocument document, OdtStyleWriter styles, OdtPictureWriter pictures)
     {
-        var headingLevel = HeadingLevel(p.StyleId);
+        // ODF node kind is transport data. Preserve it even where Word's built-in-heading
+        // exception would ignore the same direct value during semantic outline classification.
+        var headingLevel = p.Formatting.OutlineLevel is { } direct
+            ? direct is >= 0 and <= 8 ? direct + 1 : direct == 9 ? 0
+                : throw new InvalidDataException("Paragraph outline level must be in 0..9.")
+            : ParagraphOutlineResolver.ResolveLevel(p, document) is { } resolvedLevel ? Math.Max(1, resolvedLevel)
+                : p.StyleId == "Subtitle" ? 2 : 0;
         var styleName = styles.ParagraphStyle(p, document);
 
         var el = new XElement(headingLevel > 0 ? Text + "h" : Text + "p",
@@ -1130,14 +1135,6 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         return new XDocument(new XDeclaration("1.0", "UTF-8", null), root);
     }
 
-    private static int HeadingLevel(string? styleId) => styleId switch
-    {
-        "Heading1" or "Title" => 1,
-        "Heading2" or "Subtitle" => 2,
-        "Heading3" => 3,
-        _ => 0
-    };
-
     // ----------------------------------------------------------------------------------------------------
     // Unit / colour helpers
     // ----------------------------------------------------------------------------------------------------
@@ -1252,8 +1249,7 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                         ParseParagraph(s.Element(Style + "paragraph-properties")),
                         (string?)s.Attribute(Style + "display-name"),
                         (string?)s.Attribute(Style + "next-style-name"),
-                        int.TryParse((string?)s.Attribute(Style + "default-outline-level"), NumberStyles.Integer,
-                            CultureInfo.InvariantCulture, out var outline) && outline is > 0 and <= 9 ? outline - 1 : null);
+                        ReadDefaultOutlineLevel((string?)s.Attribute(Style + "default-outline-level")));
                     if (container.Name == Office + "styles") _common[(family, name)] = entry;
                     else _automatic.TryAdd((family, name), entry); // content.xml's body references take precedence.
 
@@ -1297,6 +1293,15 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                     }
                 }
             }
+        }
+
+        private static int? ReadDefaultOutlineLevel(string? value)
+        {
+            if (value is null) return null;
+            if (value.Length == 0) return 9; // ODF's empty default-outline-level cancels the parent hint.
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var level) && level is >= 1 and <= 9)
+                return level - 1;
+            throw new InvalidDataException("ODF default heading levels outside 1..9 cannot be represented by the paragraph outline model.");
         }
 
         public void ApplyParagraphCatalog(TextDocument document)
@@ -1626,8 +1631,8 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
                     named.SetAttributeValue(Style + "parent-style-name", nativeParent);
                 if (style.NextStyleId is { } next && _commonNames.TryGetValue(next, out var nativeNext))
                     named.SetAttributeValue(Style + "next-style-name", nativeNext);
-                if (style.OutlineLevel is >= 0 and <= 8)
-                    named.SetAttributeValue(Style + "default-outline-level", style.OutlineLevel + 1);
+                if (ParagraphOutlineResolver.GetStyleOutlineLevel(style) is { } outline)
+                    named.SetAttributeValue(Style + "default-outline-level", outline == 9 ? "" : (outline + 1).ToString(CultureInfo.InvariantCulture));
                 named.Add(BuildRunStyle("unused", style.Run).Element(Style + "text-properties"));
                 common.Add(named);
             }

@@ -172,15 +172,25 @@ public static class FreeWContextMenuPlanner
         return null;
     }
 
-    public static RibbonMenu BuildOutline(IReadOnlyList<Block> blocks, int blockIndex, bool isCollapsed)
+    public static RibbonMenu BuildOutline(IReadOnlyList<Block> blocks, int blockIndex, bool isCollapsed) =>
+        BuildOutlineCore(blocks, blockIndex, isCollapsed, null);
+
+    public static RibbonMenu BuildOutline(TextDocument document, int blockIndex, bool isCollapsed) =>
+        BuildOutlineCore(document.Blocks, blockIndex, isCollapsed, document);
+
+    private static RibbonMenu BuildOutlineCore(IReadOnlyList<Block> blocks, int blockIndex, bool isCollapsed, TextDocument? document)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         var paragraph = blockIndex >= 0 && blockIndex < blocks.Count ? blocks[blockIndex] as Paragraph : null;
-        var isHeading = paragraph is not null && DocumentOutline.TryGetLevel(paragraph.StyleId, out _);
-        var canMoveUp = isHeading && !ReferenceEquals(OutlineTools.MoveSubtree(blocks, blockIndex, true), blocks);
-        var canMoveDown = isHeading && !ReferenceEquals(OutlineTools.MoveSubtree(blocks, blockIndex, false), blocks);
-        var canPromote = isHeading && !string.Equals(OutlineTools.Promote(paragraph!.StyleId), paragraph.StyleId, StringComparison.Ordinal);
-        var canDemote = isHeading && !string.Equals(OutlineTools.Demote(paragraph!.StyleId), paragraph.StyleId, StringComparison.Ordinal);
+        var level = paragraph is null ? null : ParagraphOutlineResolver.ResolveLevel(paragraph, document);
+        var isHeading = level.HasValue;
+        var canMoveUp = isHeading && !ReferenceEquals(document is null ? OutlineTools.MoveSubtree(blocks, blockIndex, true)
+            : OutlineTools.MoveSubtree(document, blockIndex, true), blocks);
+        var canMoveDown = isHeading && !ReferenceEquals(document is null ? OutlineTools.MoveSubtree(blocks, blockIndex, false)
+            : OutlineTools.MoveSubtree(document, blockIndex, false), blocks);
+        var canPromote = isHeading && level > 0;
+        var canDemote = isHeading && level < (document is not null && paragraph!.StyleId is { } id
+            && document.Styles.ContainsKey(id) && !DocumentOutline.TryGetLevel(id, out _) ? DocumentOutline.MaxOutlineLevel : OutlineTools.MaxHeadingLevel);
 
         return new RibbonMenu(
         [
