@@ -54,7 +54,7 @@ public sealed class OrderedNoteEditorRoutingTests
     public Task ActualCollapsedCaretUsesAnEmptyControlsOwnLockAndTypingPrototype(ContentControlLockMode mode, bool allowed) => InWindow(window =>
     {
         var f = Create(true, false); f.Paragraph.Runs.RemoveRange(1, 2);
-        var control = new ContentControl(ContentControlKind.RichText, LockMode: mode);
+        var control = new FreeW.Core.Model.ContentControl(ContentControlKind.RichText, LockMode: mode);
         var empty = new Run("", f.Paragraph.MarkFormatting) { Control = control }; f.Paragraph.Runs.Add(empty);
         var editor = Open(window, f); Focus(window, editor); editor.SelectedText.Should().BeEmpty();
         editor.InsertText("typed"); Pump();
