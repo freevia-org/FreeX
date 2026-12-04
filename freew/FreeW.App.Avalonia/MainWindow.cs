@@ -347,9 +347,9 @@ public sealed partial class MainWindow : Window
             Copy: () => RunUiTask(() => CopyAsync()),
             Paste: () => RunUiTask(PasteAsync),
             PasteTextOnly: () => RunUiTask(PastePlainTextAsync),
-            SelectAll: () => ResolveActiveDocumentEditor().SelectAll(),
-            Undo: () => ResolveHistoryDocumentEditor().Undo(),
-            Redo: () => ResolveHistoryDocumentEditor().Redo(),
+            SelectAll: () => ResolveClipboardEditor(forMutation: false)?.SelectAll(),
+            Undo: () => ResolveHistoryCommandEditor()?.Undo(),
+            Redo: () => ResolveHistoryCommandEditor()?.Redo(),
             RevealFormatting: ToggleRevealFormatting,
             SpellingAndGrammar: StartSpellingAndGrammarCheck,
             Thesaurus: ToggleThesaurusPane,
@@ -2421,6 +2421,9 @@ public sealed partial class MainWindow : Window
         // Link commands follow the pane whose caret opened the ribbon action.
         registry.Register(new RibbonCommandId("freew.remove-hyperlink"),
             new ActionRibbonCommand(() => ResolveActiveDocumentEditor().RemoveHyperlink()));
+        registry.Register(new RibbonCommandId("freew.undo"), new EditorHistoryRibbonCommand(ResolveHistoryCommandEditor, redo: false));
+        registry.Register(new RibbonCommandId("freew.redo"), new EditorHistoryRibbonCommand(ResolveHistoryCommandEditor, redo: true));
+        registry.Register(new RibbonCommandId("freew.select-all"), new ActionRibbonCommand(() => ResolveClipboardEditor(forMutation: false)?.SelectAll()));
         _ribbonRegistry = registry;
         _mailMerge = mailMerge;
         registry.Register(new RibbonCommandId("freew.start-mail-merge"),
@@ -3637,13 +3640,61 @@ public sealed partial class MainWindow : Window
         _scroller.Offset = new Vector(horizontal, target);
     }
 
+    private sealed class EditorHistoryRibbonCommand(Func<DocumentView?> resolve, bool redo) : IRibbonStatefulCommand
+    {
+        public RibbonCommandState GetState() => new(IsEnabled:
+            resolve() is { } editor && (redo ? editor.CanRedo : editor.CanUndo));
+
+        public void Execute(RibbonCommandContext context)
+        {
+            if (resolve() is not { } editor) return;
+            if (redo) { if (editor.CanRedo) editor.Redo(); }
+            else if (editor.CanUndo) editor.Undo();
+        }
+    }
+
+    private sealed record ClipboardEditorTarget(DocumentView Editor, TextDocument Document, object SelectionStamp);
+
+    private DocumentView? ResolveClipboardEditor(bool forMutation)
+    {
+        var editor = ResolveFindDialogEditor();
+        if (editor is null || forMutation && (editor.IsEditingLocked
+            || ReferenceEquals(editor, _notesPane.CurrentEditor) && _editor.IsEditingLocked))
+            return null;
+        return editor;
+    }
+
+    private ClipboardEditorTarget? CaptureClipboardTarget(bool forMutation)
+    {
+        var editor = ResolveClipboardEditor(forMutation);
+        return editor is null ? null : new(editor, editor.Document, editor.CaptureClipboardSelectionStamp());
+    }
+
+    private bool IsCurrentClipboardTarget(ClipboardEditorTarget target, bool forMutation) =>
+        IsLiveFindEditor(target.Editor) && ReferenceEquals(target.Editor, ResolveClipboardEditor(forMutation))
+        && ReferenceEquals(target.Editor.Document, target.Document)
+        && (!forMutation || !target.Editor.IsEditingLocked
+            && (!ReferenceEquals(target.Editor, _notesPane.CurrentEditor) || !_editor.IsEditingLocked))
+        && target.Editor.MatchesClipboardSelectionStamp(target.SelectionStamp);
+
+    private DocumentView? ResolveHistoryCommandEditor()
+    {
+        var editor = ResolveFindDialogEditor();
+        if (editor is null) return null;
+        if (ReferenceEquals(editor, _notesPane.CurrentEditor))
+            return _editor.IsEditingLocked ? null : editor;
+        return ResolveHistoryDocumentEditor();
+    }
+
     private async Task<FreeWClipboardTransferResult> CopyAsync(DocumentView? source = null, bool requireNativeDocument = false)
     {
         // shell-clipboard F2: unlike the WPF shell's native RichTextBox Copy/Cut (which places RTF
         // and an HTML/Xaml payload on the clipboard automatically), this editor is a custom control
         // with no such native behaviour, so it must build the rich payload itself -- otherwise every
         // Copy+Paste round trip silently drops all character formatting, even within this document.
-        var editor = source ?? ResolveActiveDocumentEditor();
+        var editor = source ?? ResolveClipboardEditor(forMutation: false);
+        if (editor is null || !IsLiveFindEditor(editor))
+            return new FreeWClipboardTransferResult(FreeWClipboardTransferStatus.Unsupported);
         var (document, ranges) = editor.GetSelectionRichSnapshot();
         TextDocument? richDocument = null;
         // ...and alongside it FreeW's own flavour, which keeps what RTF/HTML cannot express — a content
@@ -3764,15 +3815,13 @@ public sealed partial class MainWindow : Window
 
     private async Task CutAsync()
     {
-        var editor = ResolveActiveDocumentEditor();
-        if (editor.IsDisplaySelectionDeletionBlocked())
-            return;
-        var selection = editor.CaptureClipboardSelectionStamp();
+        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
+        var editor = target.Editor;
+        if (editor.IsDisplaySelectionDeletionBlocked()) return;
         var requireNativeDocument = editor.TryGetDisplaySelectionProjection(out _, out _);
         var copy = await CopyAsync(editor, requireNativeDocument);
         if ((copy.IsSuccess || !requireNativeDocument && copy.CanCommitCut)
-            && ReferenceEquals(editor, ResolveActiveDocumentEditor())
-            && editor.MatchesClipboardSelectionStamp(selection))
+            && IsCurrentClipboardTarget(target, forMutation: true))
             editor.TryDeleteSelection();
     }
 
@@ -3792,7 +3841,9 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task PasteAsync()
     {
+        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
         var transfer = await FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(_platformClipboard);
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         if (!transfer.IsSuccess || transfer.Payload is null)
         {
             ApplyClipboardFeedback(transfer);
@@ -3800,8 +3851,9 @@ public sealed partial class MainWindow : Window
         }
 
         var plan = FreeWClipboardApplicationWorkflow.PlanPaste(transfer.Payload, PasteSpecialOption.KeepSourceFormatting);
-        if (!ApplyClipboardPastePlan(plan, ResolveActiveDocumentEditor()))
-            _status.Text = FreeWClipboardApplicationWorkflow.EmptyClipboardMessage;
+        if (!ApplyClipboardPastePlan(plan, target.Editor, out var unsupported))
+            _status.Text = unsupported ? FreeWClipboardApplicationWorkflow.ClipboardUnsupportedMessage
+                : FreeWClipboardApplicationWorkflow.EmptyClipboardMessage;
     }
 
     /// <summary>
@@ -3816,9 +3868,16 @@ public sealed partial class MainWindow : Window
     /// (a screenshot tool that also copies the saved file path, say) must still get the text inserted
     /// after the image rather than silently dropped.
     /// </summary>
-    private bool ApplyClipboardPastePlan(FreeWClipboardPastePlan plan, DocumentView? source = null)
+    private bool ApplyClipboardPastePlan(FreeWClipboardPastePlan plan, DocumentView editor, out bool unsupported)
     {
-        var editor = source ?? ResolveActiveDocumentEditor();
+        unsupported = false;
+        // Notes Apply transfers paragraphs only: reject unsupported blocks before any deletion.
+        if (ReferenceEquals(editor, _notesPane.CurrentEditor) && plan.RichDocument is { } notePayload
+            && notePayload.Blocks.Any(block => block is not Paragraph))
+        {
+            unsupported = true;
+            return false;
+        }
         if (plan.RichDocument is not { } richDocument)
         {
             return plan.TextKind == DocumentPasteTextKind.TextOnly
@@ -3836,19 +3895,25 @@ public sealed partial class MainWindow : Window
 
     private async Task PastePlainTextAsync()
     {
+        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
         var transfer = await FreeWClipboardApplicationWorkflow.ReadTextAsync(_platformClipboard);
-        ApplyClipboardText(transfer, DocumentPasteTextKind.TextOnly);
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
+        ApplyClipboardText(transfer, DocumentPasteTextKind.TextOnly, target.Editor);
     }
 
     private async Task PasteMergeFormattingAsync()
     {
+        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
         var transfer = await FreeWClipboardApplicationWorkflow.ReadTextAsync(_platformClipboard);
-        ApplyClipboardText(transfer, DocumentPasteTextKind.MergeFormatting);
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
+        ApplyClipboardText(transfer, DocumentPasteTextKind.MergeFormatting, target.Editor);
     }
 
     private async Task OpenPasteSpecialAsync()
     {
+        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
         var transfer = await FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(_platformClipboard);
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         if (!transfer.IsSuccess || transfer.Payload is null)
         {
             ApplyClipboardFeedback(transfer);
@@ -3856,17 +3921,20 @@ public sealed partial class MainWindow : Window
         }
 
         var option = await PasteSpecialDialog.ShowAsync(this);
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         if (option is null)
             return;
 
         var plan = FreeWClipboardApplicationWorkflow.PlanPaste(transfer.Payload, option.Value);
-        if (!ApplyClipboardPastePlan(plan))
-            _status.Text = FreeWClipboardApplicationWorkflow.EmptyClipboardMessage;
+        if (!ApplyClipboardPastePlan(plan, target.Editor, out var unsupported))
+            _status.Text = unsupported ? FreeWClipboardApplicationWorkflow.ClipboardUnsupportedMessage
+                : FreeWClipboardApplicationWorkflow.EmptyClipboardMessage;
     }
 
     private bool ApplyClipboardText(
         FreeWClipboardTransferResult transfer,
-        DocumentPasteTextKind kind)
+        DocumentPasteTextKind kind,
+        DocumentView editor)
     {
         if (!transfer.IsSuccess || transfer.Payload is null)
         {
@@ -3874,7 +3942,6 @@ public sealed partial class MainWindow : Window
             return false;
         }
 
-        var editor = ResolveActiveDocumentEditor();
         var pasted = kind == DocumentPasteTextKind.TextOnly
             ? editor.PastePlainText(transfer.Payload.Text)
             : editor.PasteMergeFormatting(transfer.Payload.Text);
@@ -4677,6 +4744,18 @@ public sealed partial class MainWindow : Window
 
     private void OnSplitHistoryKeyDown(object? sender, KeyEventArgs e)
     {
+        if (FocusManager?.GetFocusedElement() is Visual focused
+            && (focused is DocumentView documentEditor
+                ? !ReferenceEquals(documentEditor, _editor) && !ReferenceEquals(documentEditor, _splitEditor)
+                : focused.GetVisualAncestors().OfType<DocumentView>().Any()))
+        {
+            // Only a live note gets the local history route; stale/nested owners cannot retry the body.
+            var liveNote = ReferenceEquals(focused, _notesPane.CurrentEditor);
+            if ((!liveNote || _editor.IsEditingLocked) && (e.Key is Key.Z or Key.Y)
+                && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
+                e.Handled = true;
+            return;
+        }
         if (!_viewSession.CurrentDepth.IsSplitActive
             || (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0
             || e.Key is not (Key.Z or Key.Y))

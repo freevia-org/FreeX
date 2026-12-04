@@ -57,8 +57,8 @@ public sealed partial class MainWindow
 
         return command switch
         {
-            FreeWKeyboardCommand.Undo => ResolveHistoryDocumentEditor().CanUndo,
-            FreeWKeyboardCommand.Redo => ResolveHistoryDocumentEditor().CanRedo,
+            FreeWKeyboardCommand.Undo => ResolveHistoryCommandEditor()?.CanUndo == true,
+            FreeWKeyboardCommand.Redo => ResolveHistoryCommandEditor()?.CanRedo == true,
             _ => true,
         };
     }
