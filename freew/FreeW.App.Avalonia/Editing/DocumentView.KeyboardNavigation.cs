@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Input;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
@@ -31,6 +32,12 @@ public sealed partial class DocumentView
             return false;
         }
 
+        if (HasNativeNoteCaret && plan.Intent == DocumentTextNavigationIntent.None && args.Key is Key.Up or Key.Down)
+        {
+            if (_nativeNoteCaret is { } note && NativeNoteTargetIsCurrent(note.Target) && TryNativeNoteCaretRect(out var rect))
+                TryNativeNoteHit(new Point(rect.X, rect.Y + (args.Key == Key.Up ? -rect.Height / 2 : rect.Height * 1.5)), plan.ExtendSelection);
+            return true;
+        }
         if (plan.Intent == DocumentTextNavigationIntent.None)
             return false;
         if (_hfCaret is not null)
@@ -41,6 +48,13 @@ public sealed partial class DocumentView
             // A plain arrow collapses a selection to its directional edge without taking
             // an extra step. All other motion uses text elements, preserving emoji and
             // combining sequences; Shift keeps the original selection anchor.
+            if (!plan.ExtendSelection && _nativeNoteCaret is { } note && _nativeNoteAnchor is { } anchor
+                && ReferenceEquals(note.Target.Address.Paragraph, anchor.Target.Address.Paragraph) && note.Offset != anchor.Offset)
+            {
+                PlaceNativeNoteCaret(note.Target, plan.Intent == DocumentTextNavigationIntent.PreviousCharacter
+                    ? Math.Min(note.Offset, anchor.Offset) : Math.Max(note.Offset, anchor.Offset));
+                return true;
+            }
             if (!plan.ExtendSelection && _cellCaret is not null && _cellAnchor is not null && HasCellTextSelection())
                 return CollapseCellKeyboardSelection(plan.Intent == DocumentTextNavigationIntent.PreviousCharacter);
             if (!plan.ExtendSelection && _cellCaret is null && NormalizedSelection() is { } selection)
@@ -62,7 +76,8 @@ public sealed partial class DocumentView
         int BlockIndex,
         int RowIndex = -1,
         int GridColumnIndex = -1,
-        int ParagraphIndex = -1);
+        int ParagraphIndex = -1,
+        NativeNoteParagraph? NoteTarget = null);
 
     private sealed class KeyboardParagraphTexts(DocumentView owner, IReadOnlyList<KeyboardParagraph> paragraphs) : IReadOnlyList<string>
     {
@@ -83,6 +98,11 @@ public sealed partial class DocumentView
             }
             else if (_doc.Blocks[blockIndex] is Table table)
             {
+                if (IsRecursiveNoteTable(table))
+                {
+                    paragraphs.AddRange(NativeNoteParagraphs().Where(item => item.Block == blockIndex).Select(NoteKeyboardParagraph));
+                    continue;
+                }
                 for (var row = 0; row < table.Rows.Count; row++)
                 {
                     foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
@@ -106,6 +126,7 @@ public sealed partial class DocumentView
 
     private KeyboardParagraph? CurrentKeyboardParagraph()
     {
+        if (_nativeNoteCaret is { } note) return NativeNoteTargetIsCurrent(note.Target) ? NoteKeyboardParagraph(note.Target) : null;
         if (_cellCaret is { } cell)
             return GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is { } paragraph
                 ? new(paragraph, cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) : null;
@@ -119,7 +140,7 @@ public sealed partial class DocumentView
         if (CurrentKeyboardParagraph() is not { } paragraph)
             return false;
         var text = KeyboardParagraphText(paragraph);
-        var offset = _cellCaret?.Offset ?? _caret.Offset;
+        var offset = _nativeNoteCaret?.Offset ?? _cellCaret?.Offset ?? _caret.Offset;
         var staysInParagraph = plan.Intent switch
         {
             DocumentTextNavigationIntent.PreviousCharacter or DocumentTextNavigationIntent.PreviousWord
@@ -149,14 +170,17 @@ public sealed partial class DocumentView
         // crossing or document-edge gesture.
         if (TryHandleLocalTextNavigation(plan))
             return true;
+        if (_nativeNoteCaret is { } sourceNote && !NativeNoteTargetIsCurrent(sourceNote.Target)) return true;
         var paragraphs = BuildKeyboardParagraphs();
-        var currentIndex = paragraphs.FindIndex(paragraph => _cellCaret is { } cell
+        var currentIndex = paragraphs.FindIndex(paragraph => _nativeNoteCaret is { } note
+            ? ReferenceEquals(paragraph.Model, note.Target.Address.Paragraph)
+            : _cellCaret is { } cell
             ? paragraph.BlockIndex == cell.TableBlock && paragraph.RowIndex == cell.Row
                 && paragraph.GridColumnIndex == cell.Col && paragraph.ParagraphIndex == cell.ParaIdx
             : paragraph.BlockIndex == _caret.Block && paragraph.RowIndex < 0);
         if (currentIndex < 0)
             return true;
-        var currentOffset = _cellCaret?.Offset ?? _caret.Offset;
+        var currentOffset = _nativeNoteCaret?.Offset ?? _cellCaret?.Offset ?? _caret.Offset;
         var current = new DocumentTextNavigationPosition(currentIndex, currentOffset);
         var target = DocumentTextNavigationPlanner.Move(new KeyboardParagraphTexts(this, paragraphs), current, plan.Intent);
         BodyCaretAffinity? affinity = null;
@@ -175,6 +199,8 @@ public sealed partial class DocumentView
     private void ApplyKeyboardParagraphNavigation(KeyboardParagraph paragraph, int offset, bool extend,
         BodyCaretAffinity? affinity = null, CellLiteralAffinity? cellAffinity = null)
     {
+        if (paragraph.NoteTarget is { } note) { PlaceNativeNoteCaret(note, offset, extend); return; }
+        ClearNativeNoteCaret();
         ApplyCaretNavigation(paragraph.RowIndex < 0
             ? new(new DocumentTextPosition(paragraph.BlockIndex, offset))
             : new(new DocumentTextPosition(paragraph.BlockIndex, 0),
@@ -194,7 +220,8 @@ public sealed partial class DocumentView
         if (paragraph.RowIndex < 0 && TryGetShapedBodyLineEdge(paragraph.BlockIndex, offset, toStart, out edge, out affinity))
             return true;
         var glyphs = _placed.Where(glyph => glyph.Block == paragraph.BlockIndex
-            && (paragraph.RowIndex < 0 ? !glyph.IsCell
+            && (paragraph.NoteTarget is { } note ? ReferenceEquals(glyph.NoteTarget?.Address.Paragraph, note.Address.Paragraph)
+                : paragraph.RowIndex < 0 ? !glyph.IsCell
                 : glyph.CellRow == paragraph.RowIndex && glyph.CellCol == paragraph.GridColumnIndex
                     && glyph.CellParaIdx == paragraph.ParagraphIndex)).ToArray();
         var index = Array.FindLastIndex(glyphs,

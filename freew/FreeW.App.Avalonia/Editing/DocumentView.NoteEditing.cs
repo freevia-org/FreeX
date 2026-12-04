@@ -13,18 +13,30 @@ public sealed partial class DocumentView
         out int start, out int end)
     {
         owner = null!; address = null!; display = null!; start = end = 0;
-        if (CurrentNoteOwner() is not { } current || TrackChangesEnabled || _shapeCaret is not null || _hfCaret is not null
-            || SelectedCellRange is not null || _selectedFloating is not null || _selectedInlineObject is not null) return false;
-        if (TryResolveDisplaySelection(out var selection))
+        try
         {
-            display = selection.Address; start = Math.Min(selection.Anchor, selection.Active); end = Math.Max(selection.Anchor, selection.Active);
+            // Capture validates the canonical graph as well as the selected address. A stale
+            // ancestor or control must refuse input before either can become a new authority.
+            if (CurrentNoteOwner() is not { } current || TrackChangesEnabled || _shapeCaret is not null || _hfCaret is not null
+                || SelectedCellRange is not null || _selectedFloating is not null || _selectedInlineObject is not null) return false;
+            if (TryResolveDisplaySelection(out var selection))
+            {
+                display = selection.Address; start = Math.Min(selection.Anchor, selection.Active); end = Math.Max(selection.Anchor, selection.Active);
+            }
+            else if (TryResolveCollapsedDisplayCaret(out var caret, out var offset)) { display = caret; start = end = offset; }
+            else return false;
+            owner = current;
+            address = display.NoteTarget?.Address ?? current.ParagraphAddress(display.Model);
+            if (!address.IsCurrent) return false;
         }
-        else if (TryResolveCollapsedDisplayCaret(out var caret, out var offset)) { display = caret; start = end = offset; }
-        else return false;
-        owner = current;
-        try { address = current.ParagraphAddress(display.Model); }
         catch (InvalidOperationException) { return false; }
         return true;
+    }
+
+    private NoteStoryOwner? CurrentNoteInputOwner()
+    {
+        try { return CurrentNoteOwner(); }
+        catch (InvalidOperationException) { return null; }
     }
 
     private bool TryNotePoint(KeyboardParagraph address, int offset, out NoteTextPoint point)
@@ -75,7 +87,7 @@ public sealed partial class DocumentView
         if (!TryLiveNoteTarget(out var owner, out var address, out var display, out var start, out var end))
         {
             // A truly empty note has a derived caret paragraph until the first authored edit.
-            if (text.Length > 0 && text.IndexOfAny(['\r', '\n']) < 0 && !IsEditingLocked && !TrackChangesEnabled && CurrentNoteOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
+            if (text.Length > 0 && text.IndexOfAny(['\r', '\n']) < 0 && !IsEditingLocked && !TrackChangesEnabled && CurrentNoteInputOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
             {
                 var paragraph = new Paragraph(); paragraph.Runs.Add(new Run(text, _pendingRunFmt ?? ParagraphMarkFormatting.GetRawSeed(CurrentParagraph() ?? paragraph)));
                 _bus.Execute(new NoteStoryEditCommand(empty.PrepareSplice(empty.RootContainer(), 0, 0, [paragraph])));
@@ -118,7 +130,7 @@ public sealed partial class DocumentView
     private bool TryLiveNoteEnter()
     {
         if (!HasLiveNoteBinding) return false;
-        if (!IsEditingLocked && !TrackChangesEnabled && CurrentNoteOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
+        if (!IsEditingLocked && !TrackChangesEnabled && CurrentNoteInputOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
         {
             MaterializeEmptyNote(empty, ["", ""]); return true;
         }
@@ -147,7 +159,7 @@ public sealed partial class DocumentView
     {
         pasted = false; if (!HasLiveNoteBinding) return false;
         var payload = _editingSession.Interaction.PlanPasteText(text, kind);
-        if (payload.HasText && !IsEditingLocked && !TrackChangesEnabled && CurrentNoteOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
+        if (payload.HasText && !IsEditingLocked && !TrackChangesEnabled && CurrentNoteInputOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
         {
             MaterializeEmptyNote(empty, payload.Lines); pasted = true; return true;
         }
@@ -229,6 +241,7 @@ public sealed partial class DocumentView
 
     private void PlaceNoteCaret(Paragraph source, int rawOffset, bool atStart = false)
     {
+        if (HasRecursiveNoteTables() && TryPlaceNativeNoteParagraph(source, rawOffset, atStart)) return;
         KeyboardParagraph? target = null;
         for (var block = 0; block < _doc.Blocks.Count && target is null; block++)
         {

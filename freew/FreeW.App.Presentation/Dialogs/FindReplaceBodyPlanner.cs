@@ -40,7 +40,8 @@ public enum FindReplaceWalkStage
 /// A match inside a table nested in a table cell (see <see cref="FindReplaceBodyPlanner.FindNextNested"/>).
 /// <see cref="HayStart"/>/<see cref="HayLength"/> address it in its flow's projected haystack (what
 /// <see cref="FindReplaceBodyPlanner.PlanReplaceNested"/> re-finds it by); the paragraph and offset members
-/// say where it starts and ends in the cell's paragraphs.
+/// say where it starts and ends in the cell's paragraphs. Source paragraph references are the
+/// actual search witnesses; a native note host must still capture and validate its canonical note address.
 /// </summary>
 public sealed record FindReplaceNestedMatch(
     int Block,
@@ -53,7 +54,8 @@ public sealed record FindReplaceNestedMatch(
     int EndOffset,
     string MatchedText,
     string Context,
-    IReadOnlyList<FindReplaceNestedStep>? Path = null)
+    IReadOnlyList<FindReplaceNestedStep>? Path = null,
+    Paragraph? SourceFirstParagraph = null, Paragraph? SourceLastParagraph = null)
 {
     /// <summary>The position just past the match, where the walk resumes when it is not replaced.</summary>
     public FindReplaceNestedPosition End => new(Block, Flow, HayStart + HayLength);
@@ -309,7 +311,7 @@ public static class FindReplaceBodyPlanner
                         projection.Maps[last].ToPlain(end),
                         projection.Text.Substring(start, length),
                         FindReplaceStoryPlanner.Excerpt(projection.Text, start, length),
-                        flow.Path);
+                        flow.Path, flow.Paragraphs[first], flow.Paragraphs[last]);
                 }
             }
         }

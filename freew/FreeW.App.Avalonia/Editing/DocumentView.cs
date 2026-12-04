@@ -665,6 +665,7 @@ public sealed partial class DocumentView : Control
             _doc.Blocks.Add(new Paragraph());
         _caret = new DocPosition(FirstEditableBlock(), 0);
         _selectionAnchor = null;
+        ClearNativeNoteCaret();
         _cellCaret = null; // AV-TBL: clear cell state on document load
         _cellAnchor = null;
         _outlineCollapse.Clear();
@@ -897,6 +898,7 @@ public sealed partial class DocumentView : Control
 
         if (nested is { } reached)
         {
+            if (TrySelectNativeNoteFind(request, reached)) return true;
             ShowFindNestedMatch(request, reached, reached.End);
             return true;
         }
@@ -960,6 +962,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal Rect? FindNestedCueRect()
     {
+        if (HasNativeNoteCaret) return null;
         if (_findNested is not { Match: { Path: { Count: > 0 } path } match } state
             || state.Caret != CaptureFindMarkCaret()
             || match.Block < 0
@@ -1993,6 +1996,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void PlaceCaretInCell(int tableBlockIndex, int row, int col, int paraIdx, int offset)
     {
+        ClearNativeNoteCaret();
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         var para = GetCellParagraph(tableBlockIndex, row, col, paraIdx);
@@ -3278,6 +3282,12 @@ public sealed partial class DocumentView : Control
 
     public (Table Table, int RowIndex, int ColumnIndex)? CaretTableCell()
     {
+        if (_nativeNoteCaret is { } note)
+        {
+            if (!NativeNoteTargetIsCurrent(note.Target)) return null;
+            var rowIndex = note.Target.Table.Rows.FindIndex(row => row.Cells.Any(cell => ReferenceEquals(cell, note.Target.Cell)));
+            return rowIndex < 0 ? null : (note.Target.Table, rowIndex, note.Target.Table.Rows[rowIndex].Cells.IndexOf(note.Target.Cell));
+        }
         if (_cellCaret is not { } cc)
             return null;
         if (cc.TableBlock < 0 || cc.TableBlock >= _doc.Blocks.Count
@@ -6819,6 +6829,7 @@ public sealed partial class DocumentView : Control
         ClearBodyTextLines();
         ClearCellTextLayouts();
         _placed.Clear();
+        _nativeNoteRegions.Clear();
         _markers.Clear();
         _rects.Clear();
         ClearBodyTableBorderOwnership();
@@ -7213,6 +7224,11 @@ public sealed partial class DocumentView : Control
             .ToList();
         _placed.Clear();
         _placed.AddRange(shiftedPlaced);
+        for (var i = 0; i < _nativeNoteRegions.Count; i++)
+        {
+            var region = _nativeNoteRegions[i];
+            _nativeNoteRegions[i] = (region.Bounds.Translate(new Vector(0, OffsetFor(region.Bounds.X, region.Bounds.Y))), region.Target);
+        }
         ShiftBodyTuples(OffsetFor, OffsetForOwnedObject);
         ShiftBodyObjects(OffsetForOwnedObject);
     }
@@ -7258,6 +7274,11 @@ public sealed partial class DocumentView : Control
             .ToList();
         _placed.Clear();
         _placed.AddRange(placed);
+        for (var i = 0; i < _nativeNoteRegions.Count; i++)
+        {
+            var region = _nativeNoteRegions[i];
+            _nativeNoteRegions[i] = (MoveRect(region.Bounds), region.Target);
+        }
 
         for (var i = 0; i < _markers.Count; i++)
         {
@@ -7765,7 +7786,8 @@ public sealed partial class DocumentView : Control
                 // numbering from where the table left off, instead of the body-level counter being frozen
                 // at its pre-table value. Mirrors the WPF host's Render() loop.
                 TableCellListMarkerPlanner.AdvanceThroughTable(table, listMarkerSequence);
-                LayoutTablePaged(blockIndex, table, textWidth);
+                if (IsRecursiveNoteTable(table)) LayoutRecursiveNoteTable(blockIndex, table, textWidth);
+                else LayoutTablePaged(blockIndex, table, textWidth);
             }
             else
             {
@@ -7889,6 +7911,7 @@ public sealed partial class DocumentView : Control
         ClearBodyTextLines();
         ClearCellTextLayouts();
         _placed.Clear();
+        _nativeNoteRegions.Clear();
         _markers.Clear();
         _rects.Clear();
         ClearBodyTableBorderOwnership();
@@ -13046,6 +13069,8 @@ public sealed partial class DocumentView : Control
         var proofingOffsets = BuildProofingOffsetSet();
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
+        // Ownership is observed once per synchronous paint pass, never once per glyph.
+        var nativeNoteSelectionCurrent = NativeNoteSelectionOwnersCurrent();
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
             var pc = _placed[placedIndex];
@@ -13066,7 +13091,7 @@ public sealed partial class DocumentView : Control
                     ContentControlShadeBrush,
                     new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
-            if (selection is { } sel && IsWithin(sel, pc.Block, pc.Offset))
+            if (pc.NoteTarget is not null ? NativeNoteGlyphSelected(pc, nativeNoteSelectionCurrent) : selection is { } sel && IsWithin(sel, pc.Block, pc.Offset))
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
 
             // Character shading takes precedence over highlight; both fill behind glyphs.
@@ -17913,6 +17938,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
+        if (HasNativeNoteCaret) return TryNativeNoteCaretRect(out rect);
         if (TryGetShapedBodyCaret(out rect) || TryGetCellLiteralCaret(out rect))
             return true;
         // AV-TBL: when the caret is inside a cell, search by cell address + para-offset instead of
@@ -18764,6 +18790,9 @@ public sealed partial class DocumentView : Control
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrlOrMeta = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && TryNativeNoteHit(point, shift))
+        { _nativeNoteDragPointer = e.Pointer; e.Pointer.Capture(this); e.Handled = true; return; }
+        if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearNativeNoteCaret();
 
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryBeginRulerInteraction(point, e.Pointer))
         {
@@ -19022,6 +19051,8 @@ public sealed partial class DocumentView : Control
     {
         base.OnPointerMoved(e);
         var point = e.GetPosition(this);
+        if (_nativeNoteDragPointer is not null)
+        { TryNativeNoteHit(point, extend: true); e.Handled = true; return; }
 
         if (UpdateRulerInteraction(point))
         {
@@ -19142,6 +19173,7 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        _nativeNoteDragPointer = null;
         if (_rulerDrag is not null)
             CancelRulerInteraction();
         if (_bodyDragPending || _bodyDragActive)
@@ -19175,6 +19207,11 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_nativeNoteDragPointer is { } notePointer)
+        {
+            TryNativeNoteHit(e.GetPosition(this), extend: true); _nativeNoteDragPointer = null;
+            notePointer.Capture(null); e.Handled = true; return;
+        }
         if (_rulerDrag is not null)
         {
             CommitRulerInteraction(e.GetPosition(this));
@@ -27354,6 +27391,7 @@ public sealed partial class DocumentView : Control
     }
 
     private Paragraph? CurrentParagraph() =>
+        _nativeNoteCaret is { } note ? NativeNoteTargetIsCurrent(note.Target) ? note.Target.Address.Paragraph : null :
         _caret.Block >= 0 && _caret.Block < _doc.Blocks.Count ? _doc.Blocks[_caret.Block] as Paragraph : null;
 
     private int CurrentLength() => BlockLength(_caret.Block);
@@ -28525,7 +28563,8 @@ public sealed partial class DocumentView : Control
         ModelContentControl? Control = null,
         bool IsLegacyFormField = false,
         string? ShapedText = null,
-        int FlowBreakBodyPageIndex = -1)
+        int FlowBreakBodyPageIndex = -1,
+        NativeNoteParagraph? NoteTarget = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;

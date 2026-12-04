@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Free.Shared.Shell.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation;
@@ -15,6 +17,8 @@ internal sealed partial class NotesPane : Border
     private readonly ListBox _list;
     private readonly TextBlock _selectedLabel;
     private readonly DocumentView _subEditor;
+    private readonly ScrollViewer _editorViewport;
+    private bool _caretScrollQueued;
     private readonly Button _delete;
     private readonly DocumentNotesPaneSession _session;
     private readonly DocumentView _ownerEditor;
@@ -68,9 +72,16 @@ internal sealed partial class NotesPane : Border
             Margin = new Thickness(10, 0, 10, 2),
             IsVisible = false,
         };
-        _subEditor = new DocumentView { MinHeight = 76, MaxHeight = 145, Margin = new Thickness(8, 0, 8, 4), IsVisible = false };
+        _subEditor = new DocumentView { IsVisible = false };
+        _editorViewport = new ScrollViewer
+        {
+            MinHeight = 76, MaxHeight = 145, Margin = new Thickness(8, 0, 8, 4), IsVisible = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = _subEditor,
+        };
         _subEditor.GotFocus += (_, _) => FontEditorFocused?.Invoke(_subEditor);
-        _subEditor.CaretMoved += () => FontEditorStateChanged?.Invoke();
+        _subEditor.CaretMoved += () => { FontEditorStateChanged?.Invoke(); RequestCaretScroll(); };
         _subEditor.DocumentChanged += () => FontEditorStateChanged?.Invoke();
         _delete = MakeButton(FreeWUiTextCatalog.NotesDelete, DeleteSelected);
         _delete.IsVisible = false;
@@ -90,19 +101,37 @@ internal sealed partial class NotesPane : Border
         layout.Children.Add(_list);
         layout.Children.Add(_selectedLabel);
         layout.Children.Add(buttons);
-        layout.Children.Add(_subEditor);
+        layout.Children.Add(_editorViewport);
         Child = layout;
         _ownerEditor.DocumentChanged += OnOwnerDocumentChanged;
         AttachedToVisualTree += (_, _) =>
         {
             _ownerEditor.DocumentChanged -= OnOwnerDocumentChanged;
             _ownerEditor.DocumentChanged += OnOwnerDocumentChanged;
+            _subEditor.ScrollToCaretRequested -= RequestCaretScroll;
+            _subEditor.ScrollToCaretRequested += RequestCaretScroll;
         };
         DetachedFromVisualTree += (_, _) =>
         {
             _ownerEditor.DocumentChanged -= OnOwnerDocumentChanged;
+            _subEditor.ScrollToCaretRequested -= RequestCaretScroll;
             _subEditor.DetachLiveNoteDocument();
         };
+    }
+
+    private void RequestCaretScroll()
+    {
+        if (_caretScrollQueued) return;
+        _caretScrollQueued = true;
+        // Run after the pending measure/arrange, without forcing a nested layout from a caret event.
+        Dispatcher.UIThread.Post(() =>
+        {
+            _caretScrollQueued = false;
+            if (CurrentEditor is not { } editor || TopLevel.GetTopLevel(editor) is null) return;
+            var left = editor.ScrollTargetLeft; var top = editor.ScrollTargetTop;
+            if (!double.IsFinite(left) || !double.IsFinite(top)) return;
+            editor.BringIntoView(new Rect(Math.Max(0, left - 8), Math.Max(0, top - 8), 20, 40));
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnOwnerDocumentChanged() => Refresh();
@@ -145,12 +174,14 @@ internal sealed partial class NotesPane : Border
         _selectedLabel.Text = selected?.Label ?? string.Empty;
         _selectedLabel.IsVisible = state.HasSelection;
         _subEditor.IsVisible = state.HasSelection;
+        _editorViewport.IsVisible = state.HasSelection;
         _delete.IsVisible = state.CanDelete;
         if (state.EditorDocument is { } editorDocument && selected is not null)
             _subEditor.LoadLiveNoteDocument(editorDocument, _ownerEditor, selected.Key.Id, selected.Key.IsFootnote,
                 _ownerEditor.ResolveNoteDraftDisplayNumber(selected.Key.Id, selected.Key.IsFootnote));
         else
             _subEditor.DetachLiveNoteDocument();
+        if (state.HasSelection) RequestCaretScroll();
     }
 
     private void DeleteSelected()

@@ -137,6 +137,11 @@ public sealed class NoteParagraphAddress
     public Paragraph Paragraph { get; }
     private readonly HeaderFooterWrapperOwnership _wrapper;
     internal NoteStoryOwner Owner => Container.Owner;
+    /// <summary>Whether this captured paragraph still has its exact canonical note owner path.</summary>
+    public bool IsCurrent
+    {
+        get { try { Validate(); return true; } catch (InvalidOperationException) { return false; } }
+    }
     internal void Validate()
     {
         Owner.Validate(); Container.Validate(Owner, Owner.Story);

@@ -8,8 +8,14 @@ public sealed partial class DocumentView
         int offset, bool sourceToDisplay, out int mapped)
     {
         mapped = 0;
-        if (offset < 0 || GetCellParagraph(block, row, column, paragraphIndex) is not { } paragraph) return false;
-        var spans = BuildDisplaySelectionSpans(new(paragraph, block, row, column, paragraphIndex));
+        return GetCellParagraph(block, row, column, paragraphIndex) is { } paragraph
+            && TryMapCellFindBoundary(new(paragraph, block, row, column, paragraphIndex), offset, sourceToDisplay, out mapped);
+    }
+    private bool TryMapCellFindBoundary(KeyboardParagraph target, int offset, bool sourceToDisplay, out int mapped)
+    {
+        mapped = 0;
+        if (offset < 0) return false;
+        var spans = BuildDisplaySelectionSpans(target);
         var sourceStart = 0; var displayStart = 0; int? candidate = null;
         foreach (var span in spans)
         {
