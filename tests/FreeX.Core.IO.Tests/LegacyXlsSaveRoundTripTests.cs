@@ -329,6 +329,44 @@ public sealed class LegacyXlsSaveRoundTripTests
         result.Warnings.Should().ContainSingle(warning => warning.StartsWith("[macros]", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Save_KeepsRichTextOfUnchangedCells_AndDropsItForEditedText()
+    {
+        var source = new HSSFWorkbook();
+        var sourceSheet = source.CreateSheet("Sheet1");
+        var bold = source.CreateFont();
+        bold.IsBold = true;
+        var kept = new HSSFRichTextString("Hello World");
+        kept.ApplyFont(0, 5, bold);
+        var edited = new HSSFRichTextString("Bold start");
+        edited.ApplyFont(0, 4, bold);
+        var row = sourceSheet.CreateRow(0);
+        row.CreateCell(0).SetCellValue(kept);
+        row.CreateCell(1).SetCellValue(edited);
+        byte[] sourceBytes;
+        using (var buffer = new MemoryStream())
+        {
+            source.Write(buffer);
+            sourceBytes = buffer.ToArray();
+        }
+
+        var adapter = new LegacyXlsFileAdapter();
+        var workbook = adapter.Load(new MemoryStream(sourceBytes));
+        var sheet = workbook.Sheets[0];
+        sheet.SetCell(new ModelCellAddress(sheet.Id, 1, 2), new TextValue("Plain now"));
+        sheet.SetCell(new ModelCellAddress(sheet.Id, 20, 1), new NumberValue(1));
+
+        var saved = new HSSFWorkbook(new MemoryStream(SaveToBytes(adapter, workbook, out _)));
+        var savedRow = saved.GetSheetAt(0).GetRow(0);
+
+        var keptCell = (HSSFRichTextString)savedRow.GetCell(0).RichStringCellValue;
+        keptCell.String.Should().Be("Hello World");
+        keptCell.NumFormattingRuns.Should().BeGreaterThan(0, "formatting runs FreeX does not model must not be flattened");
+        saved.GetFontAt(keptCell.GetFontAtIndex(0)).IsBold.Should().BeTrue();
+        savedRow.GetCell(1).StringCellValue.Should().Be("Plain now");
+        ((HSSFRichTextString)savedRow.GetCell(1).RichStringCellValue).NumFormattingRuns.Should().Be(0);
+    }
+
     private static byte[] SaveToBytes(LegacyXlsFileAdapter adapter, Workbook workbook, out XlsxSaveResult result)
     {
         using var output = new MemoryStream();

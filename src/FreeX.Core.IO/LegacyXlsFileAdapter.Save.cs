@@ -218,6 +218,11 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         private int _textTruncated;
         private int _stylesOverLimit;
 
+        // Rich text (formatting runs inside one cell) of the sheet being written, captured before
+        // its cells are cleared. FreeX does not model runs, so a cell whose text is unchanged gets
+        // its original runs back instead of being flattened to plain text.
+        private Dictionary<(int Row, int Col), HSSFRichTextString> _sourceRichText = new();
+
         public BiffWorkbookWriter(HSSFWorkbook hssf, Workbook workbook, LegacyXlsSource? source)
         {
             _hssf = hssf;
@@ -369,12 +374,33 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
 
         private void WriteSheet(Sheet modelSheet, HSSFSheet target)
         {
+            _sourceRichText = CaptureRichText(target);
             ClearCellsAndRows(target);
             ReplaceMergedRegions(modelSheet, target);
             WriteColumns(modelSheet, target);
             WriteRows(modelSheet, target);
             WriteStyleOnlyCells(modelSheet, target);
             WriteCells(modelSheet, target);
+        }
+
+        private static Dictionary<(int Row, int Col), HSSFRichTextString> CaptureRichText(HSSFSheet target)
+        {
+            var richText = new Dictionary<(int Row, int Col), HSSFRichTextString>();
+            for (var rowIndex = target.FirstRowNum; rowIndex <= target.LastRowNum; rowIndex++)
+            {
+                if (target.GetRow(rowIndex) is not { } row)
+                    continue;
+                foreach (var cell in row.Cells)
+                {
+                    if (cell.CellType == CellType.String &&
+                        cell.RichStringCellValue is HSSFRichTextString { NumFormattingRuns: > 0 } rich)
+                    {
+                        richText[(rowIndex, cell.ColumnIndex)] = rich;
+                    }
+                }
+            }
+
+            return richText;
         }
 
         private static void ClearCellsAndRows(HSSFSheet target)
@@ -678,6 +704,10 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
                     break;
                 case BoolValue boolean:
                     cell.SetCellValue(boolean.Value);
+                    break;
+                case TextValue text when _sourceRichText.TryGetValue((cell.RowIndex, cell.ColumnIndex), out var rich) &&
+                    string.Equals(rich.String, text.Value, StringComparison.Ordinal):
+                    cell.SetCellValue(rich);
                     break;
                 case TextValue text:
                     cell.SetCellValue(TruncateText(text.Value));
