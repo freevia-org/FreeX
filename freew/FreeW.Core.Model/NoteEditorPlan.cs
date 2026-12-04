@@ -98,10 +98,10 @@ public static class NoteEditorPlanner
             deletion.AfterPlan.ApplyTo(edited);
         }
         var zeroBefore = 0; var raw = 0;
-        for (var index = 0; index < source.Runs.Count; index++)
+        for (var runIndex = 0; runIndex < source.Runs.Count; runIndex++)
         {
-            var run = source.Runs[index];
-            if (raw == from && run.Text.Length == 0 && (index < start.RunIndex || index == start.RunIndex && start.AfterAtomic)) zeroBefore++;
+            var run = source.Runs[runIndex];
+            if (raw == from && run.Text.Length == 0 && (runIndex < start.RunIndex || runIndex == start.RunIndex && start.AfterAtomic)) zeroBefore++;
             raw += run.Text.Length;
         }
         var cut = start == end && edited.Runs.Count > start.RunIndex
