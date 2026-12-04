@@ -41,6 +41,62 @@ public sealed class MultilevelListOwnerResourceTests
         }
     }
 
+    [Theory]
+    [InlineData("body")]
+    [InlineData("split")]
+    [InlineData("footnote")]
+    [InlineData("endnote")]
+    public void ResourceOnlyEditUsesCanonicalAuthorityAndRefreshesContextsThroughOneUndoRedo(string story)
+    {
+        var (owner, note, source) = Create(story == "endnote");
+        var split = new DocumentEditingSession(); split.BindSharedDocument(owner);
+        var target = story is "footnote" or "endnote" ? note : story == "split" ? split : owner;
+        var before = Snapshot(owner.Document); var graph = Snapshot(owner.Document, omitNumberFormats: true);
+        var changed = 0; owner.Changed += () => changed++;
+
+        target.SetMultiLevelNumberFormats(Definition.NumberFormats).Should().BeTrue();
+        owner.Document.MultiLevelList.NumberFormats.Should().Equal(Definition.NumberFormats);
+        Snapshot(owner.Document, omitNumberFormats: true).Should().Be(graph,
+            "the direct resource setter changes no paragraph, raw run, field, mark, style or level-text pattern");
+        AssertContexts(); var after = Snapshot(owner.Document); changed.Should().Be(1);
+        // Equal canonical data is a no-op even when requested through a projection.
+        target.SetMultiLevelNumberFormats(Definition.NumberFormats).Should().BeFalse(); changed.Should().Be(1);
+        split.Commands.Undo().Should().BeTrue(); Snapshot(owner.Document).Should().Be(before); AssertContexts();
+        owner.Commands.CanUndo.Should().BeFalse(); owner.Commands.CanRedo.Should().BeTrue();
+        note.Commands.Redo().Should().BeTrue(); Snapshot(owner.Document).Should().Be(after); AssertContexts();
+        owner.Commands.CanUndo.Should().BeTrue(); owner.Commands.CanRedo.Should().BeFalse(); changed.Should().Be(3);
+        source.Formatting.ListKind.Should().Be(ListKind.Number); source.StyleId.Should().Be("NoteStyle");
+
+        void AssertContexts()
+        {
+            note.Document.MultiLevelList.NumberFormats.Should().Equal(owner.Document.MultiLevelList.NumberFormats);
+            note.Document.MultiLevelList.LevelTexts.Should().Equal(owner.Document.MultiLevelList.LevelTexts);
+            split.Document.Should().BeSameAs(owner.Document);
+        }
+    }
+
+    [Theory]
+    [InlineData("detached")]
+    [InlineData("replaced-note")]
+    public void ResourceOnlyEditRefusesAnUnavailableNoteBindingWithoutChangingCanonicalDataOrRedo(string unavailable)
+    {
+        var (owner, note, source) = Create(false); var original = owner.Document.Footnotes[47];
+        owner.InsertBlockAfter(0, new Paragraph("redo sentinel")); owner.Commands.Undo().Should().BeTrue();
+        if (unavailable == "detached") note.Commands.DetachBinding();
+        else owner.Document.Footnotes[47] = new Footnote(47) { Content = { source, original.Content[1] } };
+        var before = Snapshot(owner.Document); var projectionBefore = Snapshot(note.Document);
+        var changed = 0; owner.Changed += () => changed++;
+
+        Action set = () => note.SetMultiLevelNumberFormats(Definition.NumberFormats);
+        set.Should().Throw<InvalidOperationException>();
+        Snapshot(owner.Document).Should().Be(before); Snapshot(note.Document).Should().Be(projectionBefore);
+        owner.Commands.CanUndo.Should().BeFalse(); owner.Commands.CanRedo.Should().BeTrue(); changed.Should().Be(0);
+        owner.Document.Footnotes[47] = original;
+        owner.Commands.Redo().Should().BeTrue(); ((Paragraph)owner.Document.Blocks[1]).PlainText.Should().Be("redo sentinel");
+        owner.Document.MultiLevelList.NumberFormats[0].Should().Be(ListNumberFormat.UpperRoman);
+        source.Formatting.ListKind.Should().Be(ListKind.Number);
+    }
+
     [Fact]
     public void SwitchingTheVisibleNoteDoesNotRetargetAcceptedHistoryOrLeaveItsResourceContextStale()
     {
@@ -133,10 +189,10 @@ public sealed class MultilevelListOwnerResourceTests
         var note = new DocumentEditingSession(); note.BindNoteDocument(TextDocument.CreateEmpty(), owner, 47, !endnote);
         return (owner, note, source);
     }
-    private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
+    private static string Snapshot(TextDocument document, bool omitNumberFormats = false) => JsonSerializer.Serialize(new
     {
         Blocks = document.Blocks.Cast<object>().ToArray(),
         Footnotes = document.Footnotes.Values.Select(note => note.Content), Endnotes = document.Endnotes.Values.Select(note => note.Content),
-        document.MultiLevelList.NumberFormats, document.MultiLevelList.LevelTexts
+        numberFormats = omitNumberFormats ? null : document.MultiLevelList.NumberFormats, document.MultiLevelList.LevelTexts
     });
 }
