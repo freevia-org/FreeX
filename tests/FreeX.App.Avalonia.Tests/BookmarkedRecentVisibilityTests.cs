@@ -23,8 +23,10 @@ public sealed class BookmarkedRecentVisibilityTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
-    [Fact]
-    public Task NativeRecent_SettledUnscopedFalse_BookmarkedAvailabilityRemainsSelectable() => Run(context =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NativeRecent_SettledUnscopedFalse_BookmarkedAvailabilityRemainsSelectable(bool persistFileUri) => Run(context =>
     {
         var menu = CreateRecentMenu(context.Window);
         FindMenuItem(menu, context.MissingPath).Should().BeNull("ordinary missing paths still use the existence filter");
@@ -36,22 +38,25 @@ public sealed class BookmarkedRecentVisibilityTests
             "an unscoped false probe does not resolve a stored bookmark's availability; the entry must remain reachable for scoped Open");
         item!.IsEnabled.Should().BeTrue();
         return Task.CompletedTask;
-    });
+    }, persistFileUri);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task BackstageRecent_SettledUnscopedFalse_BookmarkedAvailabilityRemainsSelectable(bool openPane) => Run(async context =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task BackstageRecent_SettledUnscopedFalse_BookmarkedAvailabilityRemainsSelectable(
+        bool openPane, bool persistFileUri) => Run(async context =>
     {
         await ShowPane(context.Window, openPane);
         FindRecentButton(context.Window, context.MissingPath).Should().BeNull();
         AssertRecentStoreUnchanged(context);
 
-        var button = FindRecentButton(context.Window, context.BookmarkedPath);
+        var button = FindRecentButton(context.Window, context.BookmarkedStoredPath);
         button.Should().NotBeNull(
             "a persisted bookmark must be offered for a scoped availability check rather than hidden by an unscoped false probe");
         button!.IsEnabled.Should().BeTrue();
-    });
+    }, persistFileUri);
 
     [Fact]
     public Task NativeRecent_PathOnlyMissingControls_RemainFiltered() => Run(context =>
@@ -88,7 +93,7 @@ public sealed class BookmarkedRecentVisibilityTests
         AssertRecentStoreUnchanged(context);
     });
 
-    private static Task Run(Func<VisibilityContext, Task> test) => Session.Dispatch(async () =>
+    private static Task Run(Func<VisibilityContext, Task> test, bool persistFileUri = false) => Session.Dispatch(async () =>
     {
         using var directory = new TestTemporaryDirectory("freex-bookmarked-recent-");
         var originalProduct = AppProduct.Current;
@@ -111,18 +116,30 @@ public sealed class BookmarkedRecentVisibilityTests
             store.Snapshot().Should().BeEmpty();
 
             var bookmarked = WriteWorkbook(directory.Path);
+            var bookmarkedStoredPath = persistFileUri ? new Uri(bookmarked).AbsoluteUri : bookmarked;
+            if (persistFileUri)
+            {
+                bookmarkedStoredPath.Should().StartWith("file:").And.NotBe(bookmarked);
+                LocalFilePath.TryNormalize(bookmarkedStoredPath, out var resolvedPath).Should().BeTrue();
+                resolvedPath.Should().Be(bookmarked);
+            }
             var missing = Path.Combine(directory.Path, "PathOnlyMissing.fxl");
             var pinned = Path.Combine(directory.Path, "PinnedMissing.fxl");
-            store.AddOrUpdate(bookmarked, new WorkbookFileAccessIdentity(
+            store.AddOrUpdate(bookmarkedStoredPath, new WorkbookFileAccessIdentity(
                 bookmarked, "macos-security-scoped-bookmark", "synthetic-bookmark-token"));
             store.AddOrUpdate(missing);
             store.AddOrUpdate(pinned);
             store.Pin(pinned);
+            var originalRecentJson = File.ReadAllText(recentPath);
 
             // A controlled false result models availability unknown until scoped Open. The token
             // is synthetic: these tests neither resolve a native bookmark nor prove an OS grant.
             // Seed after construction so the original constructor cache never probes these entries.
-            var paths = new[] { bookmarked, missing, pinned };
+            // The native menu checks a normalized local path, while Backstage sees the stored
+            // URI. Settle BOTH keys to false so the cache's optimistic default cannot mask a
+            // broken bookmark eligibility lookup on either side of normalization.
+            var paths = new[] { bookmarkedStoredPath, bookmarked, missing, pinned }
+                .Distinct(PlatformPathIdentityComparer.Current).ToArray();
             var remaining = paths.Length;
             var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var cache = new RecentFilePathExistenceCache(probe: _ => false, onProbed: _ =>
@@ -139,7 +156,8 @@ public sealed class BookmarkedRecentVisibilityTests
 
             window.Show();
             await Layout(window);
-            await test(new VisibilityContext(window, recentPath, bookmarked, missing, pinned));
+            await test(new VisibilityContext(window, recentPath, bookmarked, bookmarkedStoredPath,
+                missing, pinned, originalRecentJson));
         }
         finally
         {
@@ -178,13 +196,20 @@ public sealed class BookmarkedRecentVisibilityTests
 
     private static void AssertRecentStoreUnchanged(VisibilityContext context)
     {
+        File.ReadAllText(context.RecentPath).Should().Be(context.OriginalRecentJson,
+            "projection must preserve all persisted paths, timestamps, pins and bookmark metadata");
         var persisted = RecentFilesStore.Load(context.RecentPath);
         persisted.LastLoadError.Should().BeNull();
         var entries = persisted.Snapshot();
         entries.Should().HaveCount(3, "UI filtering must not be confused with persisted MRU deletion");
-        var identity = entries.Single(entry => entry.Path == context.BookmarkedPath).FileAccessIdentity;
+        entries.Select(entry => entry.Path).Should().BeEquivalentTo(new[]
+        {
+            context.BookmarkedStoredPath, context.MissingPath, context.PinnedPath
+        });
+        var identity = entries.Single(entry => entry.Path == context.BookmarkedStoredPath).FileAccessIdentity;
         identity.Should().NotBeNull();
-        identity!.HasBookmark.Should().BeTrue();
+        identity!.LocalPath.Should().Be(context.BookmarkedPath);
+        identity.HasBookmark.Should().BeTrue();
         identity.BookmarkKind.Should().Be("macos-security-scoped-bookmark");
         identity.BookmarkPayload.Should().Be("synthetic-bookmark-token");
         entries.Single(entry => entry.Path == context.MissingPath).FileAccessIdentity.Should().BeNull();
@@ -229,7 +254,7 @@ public sealed class BookmarkedRecentVisibilityTests
         var workbook = WorkbookFactory.Create();
         var sheet = workbook.GetSheet("Sheet1")!;
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("synthetic-recent"));
-        var path = Path.Combine(directory, "Bookmarked.fxl");
+        var path = Path.Combine(directory, "Bookmarked fixture.fxl");
         using var stream = File.Create(path);
         new NativeJsonAdapter().Save(workbook, stream);
         return path;
@@ -245,7 +270,8 @@ public sealed class BookmarkedRecentVisibilityTests
         typeof(ShippingMainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private sealed record VisibilityContext(
-        ShippingMainWindow Window, string RecentPath, string BookmarkedPath, string MissingPath, string PinnedPath);
+        ShippingMainWindow Window, string RecentPath, string BookmarkedPath, string BookmarkedStoredPath,
+        string MissingPath, string PinnedPath, string OriginalRecentJson);
 }
 
 file static class ShippingRecentVisibilityWindowLifetime

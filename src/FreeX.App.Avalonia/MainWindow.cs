@@ -28203,9 +28203,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Keep these entries reachable so Open can acquire access before checking the file.
         var bookmarkedPaths = entries
             .Where(entry => entry.FileAccessIdentity?.HasBookmark == true)
-            .Select(entry => entry.Path)
+            .Select(entry => LocalFilePath.TryNormalize(entry.Path, out var localPath) ? localPath : entry.Path)
             .ToHashSet(PlatformPathIdentityComparer.Current);
-        return path => bookmarkedPaths.Contains(path) || _recentFilePathExistenceCache.Exists(path);
+        return path =>
+            bookmarkedPaths.Contains(LocalFilePath.TryNormalize(path, out var localPath) ? localPath : path) ||
+            _recentFilePathExistenceCache.Exists(path);
     }
 
     private NativeMenu CreateNativeOpenRecentMenu(bool isIdle)
