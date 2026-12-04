@@ -112,9 +112,8 @@ public sealed class AvaloniaSaveFormatPreferenceTests
     {
         await Session.Dispatch(async () =>
         {
-            var directory = Path.Combine(Path.GetTempPath(), $"freex-save-format-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(directory);
-            var requestedPath = Path.Combine(directory, "workbook");
+            using var temporaryDirectory = new TestTemporaryDirectory("freex-save-format-");
+            var requestedPath = Path.Combine(temporaryDirectory.Path, "workbook");
             var expectedPath = requestedPath + format;
             var optionsSession = new FreeXOptionsRuntimeSession(
                 load: () => new AppOptions { DefaultFormat = format }, save: static _ => true);
@@ -157,7 +156,6 @@ public sealed class AvaloniaSaveFormatPreferenceTests
                 window.WorkbookSaveAsPickerOverrideForTest = null;
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
-                Directory.Delete(directory, recursive: true);
             }
             return true;
         }, CancellationToken.None);
