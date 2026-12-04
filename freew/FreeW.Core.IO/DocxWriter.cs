@@ -2473,7 +2473,9 @@ public static partial class DocxWriter
         HashSet<string> usedPartNames)
     {
         var images = new List<ImagePart>();
-        foreach (var paragraph in paragraphs)
+        // Text boxes keep note-local image relationships too. The run mapper below must use
+        // this identical walk so each serialized inner run resolves to its own image part.
+        foreach (var paragraph in EnumerateHyperlinkParagraphs(paragraphs))
             foreach (var run in paragraph.Runs)
                 if (run.Image is { } image)
                 {
@@ -2494,7 +2496,7 @@ public static partial class DocxWriter
     {
         var map = new Dictionary<Run, ImagePart>();
         var next = 0;
-        foreach (var paragraph in paragraphs)
+        foreach (var paragraph in EnumerateHyperlinkParagraphs(paragraphs))
             foreach (var run in paragraph.Runs)
                 if (run.Image is not null && next < images.Count)
                     map[run] = images[next++];
