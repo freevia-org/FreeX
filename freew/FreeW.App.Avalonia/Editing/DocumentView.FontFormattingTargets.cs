@@ -19,14 +19,15 @@ public sealed partial class DocumentView
         internal object? PendingOwned { get; }
     }
 
-    private enum FontOwner { Body, Cell, HeaderFooter, Shape }
+    private enum FontOwner { Body, Cell, HeaderFooter, Shape, Note }
     private sealed record FontSpan(Paragraph Paragraph, int Start, int End,
         Func<Paragraph?> Read, Func<Action<Paragraph>, IDocumentCommand> Command, Func<bool> Allowed,
         bool IncludesMark = false);
     private sealed record FontTarget(FontOwner Owner, TextDocument Document, object Key,
         IReadOnlyList<FontSpan> Spans, bool Collapsed, Paragraph? CaretParagraph = null, int CaretOffset = 0,
         IReadOnlyList<DocumentTextRange>? BodyRanges = null,
-        (int Block, int Run, Shape Shape, int[] Path, int StartParagraph, int Start, int EndParagraph, int End)? Shape = null);
+        (int Block, int Run, Shape Shape, int[] Path, int StartParagraph, int Start, int EndParagraph, int End)? Shape = null,
+        NativeNoteFontRange? Note = null);
     private sealed record PendingFontFormatting(FontTarget Target, RunFormatting Formatting, TextCaretState Caret);
     private FontTarget? _executingFontTarget;
     private PendingFontFormatting? _pendingFontFormatting;
@@ -94,6 +95,7 @@ public sealed partial class DocumentView
     private FontTarget? ResolveFontTarget()
     {
         if (IsEditingLocked || CurrentFindNestedCueIsActive()) return null;
+        if (HasNativeNoteCaret) return ResolveNativeNoteFontTarget();
         if (_shapeCaret is { } shapeCaret)
         {
             var path = _activeShapeTextChildPath?.ToArray() ?? [];
@@ -248,6 +250,7 @@ public sealed partial class DocumentView
     private bool FontTargetIsValid(FontTarget target)
     {
         if (!ReferenceEquals(target.Document, _doc) || IsEditingLocked) return false;
+        if (target.Note is { } note) return NativeNoteFontRangeIsCurrent(note);
         if (target.Owner == FontOwner.HeaderFooter) HeaderFooter.ValidateOrderedDocumentOwnership(_doc);
         if (target.Collapsed && target.Owner == FontOwner.Body
             && (!ReferenceEquals(CurrentParagraph(), target.CaretParagraph) || !FontParagraphRangeIsEditable(target.CaretParagraph!, target.CaretOffset, target.CaretOffset))) return false;
@@ -301,7 +304,11 @@ public sealed partial class DocumentView
 
     private static IEnumerable<RunFormatting> FontTargetFormats(FontTarget target)
     {
-        if (target.Shape is { } shape)
+        if (target.Note is { } note)
+        {
+            foreach (var format in FontRangeFormats(note.Target.Address.Paragraph, note.From, note.To)) yield return format;
+        }
+        else if (target.Shape is { } shape)
         {
             for (var index = shape.StartParagraph; index <= shape.EndParagraph; index++)
             {
@@ -348,6 +355,11 @@ public sealed partial class DocumentView
             var formatting = transform(FontCaretFormatting(target));
             _pendingFontFormatting = new(target, formatting, CaptureTextCaretState());
             if (target.Owner == FontOwner.Body) _pendingRunFmt = formatting;
+            return;
+        }
+        if (target.Note is { } note)
+        {
+            NoteEditorPlanner.FormatLiteral(note.Target.Address, note.From, note.To, transform)?.Execute(_bus, "Character Formatting");
             return;
         }
         if (target.Owner == FontOwner.Body)

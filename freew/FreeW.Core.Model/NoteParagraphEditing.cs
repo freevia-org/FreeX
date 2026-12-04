@@ -3,6 +3,9 @@ namespace FreeW.Core.Model;
 /// <summary>A raw run boundary. AfterAtomic disambiguates the two sides of a textless reference/field.</summary>
 public readonly record struct NoteTextPoint(Run? SourceRun, int RunIndex, int Offset, bool AfterAtomic = false);
 
+/// <summary>Detached literal text and direct formatting; no resource, owner or run metadata is admitted.</summary>
+public readonly record struct NoteLiteralFragment(string Text, RunFormatting Formatting);
+
 internal readonly struct NoteRunState : IEquatable<NoteRunState>
 {
     private readonly Run _run;
@@ -120,7 +123,22 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
 public static class NoteLiteralEditPlanner
 {
     public static NoteParagraphRunEditCommand? Prepare(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
-        string text, RunFormatting? formatting = null)
+        string text, RunFormatting? formatting = null) => PrepareCore(address, start, end, text, formatting, null);
+
+    public static NoteParagraphRunEditCommand? PrepareRichLiteralRuns(NoteParagraphAddress address, NoteTextPoint start,
+        NoteTextPoint end, IReadOnlyList<NoteLiteralFragment> fragments)
+    {
+        ArgumentNullException.ThrowIfNull(fragments);
+        var payload = fragments.ToArray();
+        foreach (var fragment in payload)
+        {
+            ArgumentNullException.ThrowIfNull(fragment.Text); ArgumentNullException.ThrowIfNull(fragment.Formatting);
+        }
+        return PrepareCore(address, start, end, string.Concat(payload.Select(fragment => fragment.Text)), null, payload);
+    }
+
+    private static NoteParagraphRunEditCommand? PrepareCore(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
+        string text, RunFormatting? formatting, IReadOnlyList<NoteLiteralFragment>? fragments)
     {
         ArgumentNullException.ThrowIfNull(address); ArgumentNullException.ThrowIfNull(text); address.Validate();
         var source = address.Paragraph;
@@ -139,24 +157,21 @@ public static class NoteLiteralEditPlanner
             if (prototype?.Control is { Kind: not (ContentControlKind.RichText or ContentControlKind.PlainText) }) return null;
             if (prototype is not null) targets.Add(prototype);
             var insideLiteral = run is not null && !StoryParagraphRunEditPlanner.IsAtomic(run) && start.Offset > 0 && start.Offset < run.Text.Length;
-            var inserted = new Run(text, formatting ?? prototype?.Formatting ?? ParagraphMarkFormatting.GetRawSeed(source))
-            { StyleId = prototype?.StyleId, Control = prototype?.Control,
-                HyperlinkUrl = insideLiteral ? prototype?.HyperlinkUrl : null, HyperlinkAnchor = insideLiteral ? prototype?.HyperlinkAnchor : null,
-                HyperlinkTooltip = insideLiteral ? prototype?.HyperlinkTooltip : null };
-            if (run is null) plan = new([inserted], source.BookmarkBoundaries.ToArray(), 0, 0, text.Length);
+            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, insideLiteral);
+            if (run is null) plan = new(inserted, source.BookmarkBoundaries.ToArray(), 0, 0, text.Length);
             else
             {
                 var replacement = new List<Run>();
                 if (StoryParagraphRunEditPlanner.IsAtomic(run))
                 {
                     var copy = RevisionEditPlanner.CloneRunWithText(run, run.Text);
-                    if (start.AfterAtomic) { replacement.Add(copy); replacement.Add(inserted); }
-                    else { replacement.Add(inserted); replacement.Add(copy); }
+                    if (start.AfterAtomic) { replacement.Add(copy); replacement.AddRange(inserted); }
+                    else { replacement.AddRange(inserted); replacement.Add(copy); }
                 }
                 else
                 {
                     if (start.Offset > 0) replacement.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..start.Offset]));
-                    replacement.Add(inserted);
+                    replacement.AddRange(inserted);
                     if (start.Offset < run.Text.Length) replacement.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[start.Offset..]));
                 }
                 plan = StoryParagraphRunEditPlanner.PlanReplaceRuns(source, start.RunIndex, 1, replacement);
@@ -178,9 +193,7 @@ public static class NoteLiteralEditPlanner
             }
             if (targets.Count == 0 || targets.Any(run => !ReferenceEquals(run.Control, targets[0].Control))) return null;
             prototype = targets[0];
-            var inserted = text.Length == 0 ? Array.Empty<Run>() : new[] { new Run(text, formatting ?? prototype.Formatting)
-                { StyleId = prototype.StyleId, Control = prototype.Control, HyperlinkUrl = prototype.HyperlinkUrl,
-                    HyperlinkAnchor = prototype.HyperlinkAnchor, HyperlinkTooltip = prototype.HyperlinkTooltip } };
+            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, inheritHyperlink: true);
             plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, inserted);
         }
         if (plan is null || targets.Any(run => run.Revision != RevisionKind.None || run.MoveRevisionId is not null)) return null;
@@ -188,6 +201,50 @@ public static class NoteLiteralEditPlanner
         try { command.ValidateAvailability(); } catch (InvalidOperationException) { return null; }
         return command;
     }
+    private static Run[] InsertedRuns(Paragraph source, Run? prototype, string text, RunFormatting? formatting,
+        IReadOnlyList<NoteLiteralFragment>? fragments, bool inheritHyperlink)
+    {
+        var payload = fragments ?? new[] { new NoteLiteralFragment(text, formatting ?? prototype?.Formatting ?? ParagraphMarkFormatting.GetRawSeed(source)) };
+        return payload.Where(fragment => fragment.Text.Length > 0).Select(fragment => new Run(fragment.Text, fragment.Formatting)
+        {
+            StyleId = prototype?.StyleId, Control = prototype?.Control,
+            HyperlinkUrl = inheritHyperlink ? prototype?.HyperlinkUrl : null,
+            HyperlinkAnchor = inheritHyperlink ? prototype?.HyperlinkAnchor : null,
+            HyperlinkTooltip = inheritHyperlink ? prototype?.HyperlinkTooltip : null,
+        }).ToArray();
+    }
+
+    /// <summary>Formats a nonempty raw literal range on one captured paragraph. Atomic runs are preserved, never inferred from cached text.</summary>
+    public static NoteParagraphRunEditCommand? PrepareFormatting(NoteParagraphAddress address, int from, int to,
+        Func<RunFormatting, RunFormatting> transform)
+    {
+        ArgumentNullException.ThrowIfNull(address); ArgumentNullException.ThrowIfNull(transform); address.Validate();
+        var source = address.Paragraph; var text = source.PlainText;
+        static bool SplitsSurrogate(string value, int boundary) => boundary > 0 && boundary < value.Length
+            && char.IsHighSurrogate(value[boundary - 1]) && char.IsLowSurrogate(value[boundary]);
+        if (from < 0 || to <= from || to > text.Length || address.Owner.Document.TrackRevisions
+            || SplitsSurrogate(text, from) || SplitsSurrogate(text, to)) return null;
+        var targets = new List<Run>(); var offset = 0;
+        foreach (var run in source.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (Math.Min(to, end) > Math.Max(from, offset) || run.Text.Length == 0 && from < offset && offset < to)
+            {
+                if (StoryParagraphRunEditPlanner.IsAtomic(run) || run.Revision != RevisionKind.None || run.MoveRevisionId is not null
+                    || run.Control?.Kind is not null and not (ContentControlKind.PlainText or ContentControlKind.RichText)) return null;
+                targets.Add(run);
+            }
+            offset = end;
+        }
+        if (targets.Count == 0) return null;
+        var clone = DocumentModelCloner.CloneParagraphTextRange(source, from, to, RevisionClonePolicy.Preserve,
+            transform, preserveUnselectedText: true);
+        var command = new NoteParagraphRunEditCommand(address,
+            new(clone.Runs.ToArray(), clone.BookmarkBoundaries.ToArray(), from, to, to), targets);
+        try { command.ValidateAvailability(); } catch (InvalidOperationException) { return null; }
+        return command;
+    }
+
     public static bool TryOffset(Paragraph source, NoteTextPoint point, out int offset)
     {
         offset = 0;
