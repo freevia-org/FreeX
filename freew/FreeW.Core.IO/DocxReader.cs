@@ -8136,8 +8136,6 @@ public static partial class DocxReader
         double? ReadIndent(string name) => indent?.Attribute(W + name) is { } value ? DxaToPoints(value.Value) : null;
         var jc = pPr.Element(W + "jc")?.Attribute(W + "val")?.Value;
         var shd = pPr.Element(W + "shd");
-        var shading = shd?.Attribute(W + "fill")?.Value;
-        var shadingPattern = ShadingPatterns.FromToken(shd?.Attribute(W + "val")?.Value);
 
         // A list paragraph references a numbering definition via pPr/w:numPr (w:numId + w:ilvl).
         // Resolve the numId to a ListKind through numbering.xml; the ilvl becomes the ListLevel.
@@ -8240,7 +8238,7 @@ public static partial class DocxReader
         var formatting = ParagraphFormatting.Default with
         {
             OutlineLevel = ReadOutlineLevel(pPr),
-            Border = ReadParagraphBorder(pPr.Element(W + "pBdr")),
+            BorderDefinition = ReadParagraphBorder(pPr.Element(W + "pBdr")),
             PageBreakBefore = pageBreakBefore,
             PageBreakBeforeIsSet = pPr.Element(W + "pageBreakBefore") is not null,
             KeepWithNext = keepWithNext,
@@ -8274,8 +8272,7 @@ public static partial class DocxReader
             // toggle). Otherwise the render cascade inherits the paragraph's style rather than 0/docDefault.
             SpaceBeforeIsSet = spacing?.Attribute(W + "beforeAutospacing") is not null || spacing?.Attribute(W + "before") is not null,
             SpaceAfterIsSet = spacing?.Attribute(W + "afterAutospacing") is not null || spacing?.Attribute(W + "after") is not null,
-            ShadingColorHex = shading is null or "auto" ? null : "#" + shading.TrimStart('#'),
-            ShadingPattern = shadingPattern,
+            Shading = ReadParagraphShading(shd),
             Alignment = jc switch
             {
                 "center" => TextAlignment.Center,
@@ -8351,39 +8348,12 @@ public static partial class DocxReader
     /// <summary>Reads a paragraph box border (w:pBdr) into a <see cref="ParagraphBorder"/>, or null if absent/off.</summary>
     private static ParagraphBorder? ReadParagraphBorder(XElement? pBdr)
     {
-        if (pBdr is null)
-            return null;
-        // Take the first edge that is actually drawn (val not none/nil); paragraphs use a uniform box.
-        var edge = pBdr.Elements().FirstOrDefault(e =>
-            (e.Attribute(W + "val")?.Value ?? "single") is not ("none" or "nil"));
-        if (edge is null)
-            return null;
-
-        var color = edge.Attribute(W + "color")?.Value;
-        var width = EighthPointsToPoints(edge.Attribute(W + "sz")?.Value);
-        var lineStyle = BorderLineStyles.FromToken(edge.Attribute(W + "val")?.Value);
-        bool Drawn(string name) =>
-            (pBdr.Element(W + name)?.Attribute(W + "val")?.Value ?? "none") is not ("none" or "nil");
-        var top = Drawn("top");
-        var left = Drawn("left");
-        var bottom = Drawn("bottom");
-        var right = Drawn("right");
-
-        // A bottom-only rule: the only drawn edge is w:bottom (top/left/right absent or off). This is how
-        // CreateHorizontalRule writes itself; recovering the flag keeps the round-trip lossless.
-        var bottomOnly = bottom && !top && !left && !right;
-
-        return new ParagraphBorder(
-            color is null or "auto" ? "#000000" : "#" + color.TrimStart('#'),
-            width > 0 ? width : 0.5,
-            bottomOnly)
-        {
-            LineStyle = lineStyle,
-            Top = top,
-            Left = left,
-            Bottom = bottom,
-            Right = right,
-        };
+        if (pBdr is null) return null;
+        // Native pBdr is partial: an omitted edge inherits, while nil/none cancels just that edge.
+        var leaf = pBdr.Name == W + "bdr" && !pBdr.HasElements;
+        ParagraphBorderStroke? Edge(string name) => ReadParagraphBorderStroke(leaf ? pBdr : pBdr.Element(W + name));
+        return ParagraphBorder.FromNative(new(Edge("top"), Edge("left"), Edge("bottom"), Edge("right"),
+            leaf ? null : Edge("between"), leaf ? null : Edge("bar")), pBdr.ToString(SaveOptions.DisableFormatting));
     }
 
     /// <summary>Reads a page border (w:pgBorders) into a <see cref="PageBorder"/>, or null if absent/off.</summary>

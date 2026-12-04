@@ -17,7 +17,10 @@ public sealed class DocumentParagraphFormattingCoordinator
     }
 
     public bool SetBorderTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets, ParagraphBorder? border) =>
-        Format(paragraphTargets, formatting => formatting with { Border = border });
+        Format(paragraphTargets, (target, formatting) => border is not null
+            ? formatting with { BorderDefinition = border }
+            : DocumentParagraphFormattingResolver.Resolve(_session.Document, target.Paragraph).Border is null
+                ? formatting : formatting with { BorderDefinition = ParagraphBorder.Cleared });
 
     public bool ToggleBorderTargets(
         IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
@@ -30,7 +33,7 @@ public sealed class DocumentParagraphFormattingCoordinator
 
         var enable = targets.Any(index => index.Paragraph.Formatting.Border is null);
         var border = enable ? new ParagraphBorder(colorHex, widthPt) : null;
-        return Format(targets, formatting => formatting with { Border = border });
+        return SetBorderTargets(targets, border);
     }
 
     public bool SetShadingTargets(
@@ -39,10 +42,20 @@ public sealed class DocumentParagraphFormattingCoordinator
         ShadingPattern pattern = ShadingPattern.Clear)
     {
         var normalizedColor = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
-        return Format(paragraphTargets, formatting => formatting with
+        return Format(paragraphTargets, (target, formatting) =>
         {
-            ShadingColorHex = normalizedColor,
-            ShadingPattern = normalizedColor is null ? ShadingPattern.Clear : pattern,
+            var effective = DocumentParagraphFormattingResolver.Resolve(_session.Document, target.Paragraph);
+            if (normalizedColor is null)
+                return effective.Shading is null || effective.Shading.IsNil ? formatting
+                    : formatting with { Shading = ParagraphShading.Nil };
+            return formatting with
+            {
+                Shading = (formatting.Shading ?? effective.Shading ?? new ParagraphShading()) with
+                {
+                    Background = WordParagraphColor.Literal(normalizedColor),
+                    PatternToken = ShadingPatterns.ToToken(pattern),
+                },
+            };
         });
     }
 

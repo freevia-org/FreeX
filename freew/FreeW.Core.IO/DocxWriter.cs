@@ -4039,37 +4039,9 @@ public static partial class DocxWriter
             pPr.Add(new XElement(W + "suppressLineNumbers"));
         else if (f.SuppressLineNumbersIsSet)
             pPr.Add(new XElement(W + "suppressLineNumbers", new XAttribute(W + "val", "0")));
-        // Paragraph border (w:pBdr) — CT_PPrBase order: after numPr, before shd.
-        // A box whose drawn edges are selected by the per-edge flags (all four = a box) with one shared
-        // colour/width/line-style, analogous to w:tblBorders. A horizontal rule is the bottom-only case.
-        if (f.Border is { } border)
-        {
-            var styleToken = BorderLineStyles.ToToken(border.LineStyle);
-            XElement Edge(string name) => new(W + name,
-                new XAttribute(W + "val", styleToken),
-                new XAttribute(W + "sz", PointsToEighthPoints(border.WidthPt)),
-                new XAttribute(W + "space", 0),
-                new XAttribute(W + "color", border.ColorHex.TrimStart('#')));
-            // BottomOnly forces a bottom-only rule (the horizontal-rule case); otherwise honour the per-edge
-            // flags. An edge that is off is omitted entirely (a null is dropped by XElement) so the round-trip
-            // reads it back as off.
-            var drawBottom = border.BottomOnly || border.Bottom;
-            var drawTop = !border.BottomOnly && border.Top;
-            var drawLeft = !border.BottomOnly && border.Left;
-            var drawRight = !border.BottomOnly && border.Right;
-            if (drawTop || drawLeft || drawBottom || drawRight)
-                pPr.Add(new XElement(W + "pBdr",
-                    drawTop ? Edge("top") : null,
-                    drawLeft ? Edge("left") : null,
-                    drawBottom ? Edge("bottom") : null,
-                    drawRight ? Edge("right") : null));
-        }
-        // Paragraph shading (background fill) — CT_PPrBase order: after pBdr, before tabs.
-        if (f.ShadingColorHex is { Length: > 0 } shading)
-            pPr.Add(new XElement(W + "shd",
-                new XAttribute(W + "val", ShadingPatterns.ToToken(f.ShadingPattern)),
-                new XAttribute(W + "color", "auto"),
-                new XAttribute(W + "fill", shading.TrimStart('#'))));
+        // Partial/native edge presence and both shading channels survive independently of display projection.
+        if (f.BorderDefinition is { } border) pPr.Add(BuildParagraphBorder(border));
+        if (f.Shading is { } shading) pPr.Add(BuildParagraphShading(shading));
         // Tab stops (w:tabs) — CT_PPrBase order: after shd, before suppressAutoHyphens.
         if (f.TabStops.Count > 0)
             pPr.Add(new XElement(W + "tabs",
@@ -10907,30 +10879,8 @@ public static partial class DocxWriter
         if (includeFlowBorderAndShading && f.SuppressLineNumbersIsSet)
             pPr.Add(new XElement(W + "suppressLineNumbers",
                 f.SuppressLineNumbers ? null : new XAttribute(W + "val", "0")));
-        if (includeFlowBorderAndShading && f.Border is { } border)
-        {
-            var styleToken = BorderLineStyles.ToToken(border.LineStyle);
-            XElement Edge(string name) => new(W + name,
-                new XAttribute(W + "val", styleToken),
-                new XAttribute(W + "sz", PointsToEighthPoints(border.WidthPt)),
-                new XAttribute(W + "space", 0),
-                new XAttribute(W + "color", border.ColorHex.TrimStart('#')));
-            var drawBottom = border.BottomOnly || border.Bottom;
-            var drawTop = !border.BottomOnly && border.Top;
-            var drawLeft = !border.BottomOnly && border.Left;
-            var drawRight = !border.BottomOnly && border.Right;
-            if (drawTop || drawLeft || drawBottom || drawRight)
-                pPr.Add(new XElement(W + "pBdr",
-                    drawTop ? Edge("top") : null,
-                    drawLeft ? Edge("left") : null,
-                    drawBottom ? Edge("bottom") : null,
-                    drawRight ? Edge("right") : null));
-        }
-        if (includeFlowBorderAndShading && f.ShadingColorHex is { Length: > 0 } shading)
-            pPr.Add(new XElement(W + "shd",
-                new XAttribute(W + "val", ShadingPatterns.ToToken(f.ShadingPattern)),
-                new XAttribute(W + "color", "auto"),
-                new XAttribute(W + "fill", shading.TrimStart('#'))));
+        if (includeFlowBorderAndShading && f.BorderDefinition is { } border) pPr.Add(BuildParagraphBorder(border));
+        if (includeFlowBorderAndShading && f.Shading is { } shading) pPr.Add(BuildParagraphShading(shading));
 
         // Children MUST follow the CT_PPr / EG_PPrBase schema sequence, matching the order used by the
         // main BuildParagraphProperties. The relevant subset emitted here, in schema order, is:
