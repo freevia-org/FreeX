@@ -85,6 +85,87 @@ public sealed class ListKindConversionMarkerTests
         markers.Select(marker => marker.MarkerText).Should().Equal(requested == ListKind.Number ? new[] { "c)", "4." } : new[] { "–", "•" });
     }
 
+    [Theory]
+    [InlineData(false, ListKind.Number)]
+    [InlineData(true, ListKind.Number)]
+    [InlineData(false, ListKind.Bullet)]
+    [InlineData(true, ListKind.Bullet)]
+    public void MultiLevelToFlatConversionDoesNotReviveDormantForeignMarkers(bool note, ListKind requested)
+    {
+        var originalKind = requested == ListKind.Number ? ListKind.Bullet : ListKind.Number;
+        var document = CreateDocument(note, originalKind);
+        document.MultiLevelList.SetNumberFormat(0, ListNumberFormat.UpperRoman);
+        document.MultiLevelList.SetLevelText(0, "(%1)");
+        document.MultiLevelList.SetNumberFormat(1, ListNumberFormat.LowerLetter);
+        document.MultiLevelList.SetLevelText(1, "%1/%2:");
+        var owner = new DocumentEditingSession(); owner.LoadDocument(document);
+        var editor = owner;
+        if (note)
+        {
+            var projection = TextDocument.CreateEmpty(); projection.DefaultRun = document.DefaultRun; projection.DefaultParagraph = document.DefaultParagraph;
+            projection.Styles.Clear(); foreach (var (id, style) in document.Styles) projection.Styles[id] = new DocumentStyle(style);
+            projection.MultiLevelList.SetNumberFormats(document.MultiLevelList.NumberFormats);
+            projection.MultiLevelList.SetLevelTexts(document.MultiLevelList.LevelTexts);
+            editor = new DocumentEditingSession(); editor.BindNoteDocument(projection, owner, 47, footnote: true);
+            editor.Document.Blocks[0].Should().BeSameAs(document.Footnotes[47].Content[0]);
+        }
+        Paragraph[] Accepted() => note ? document.Footnotes[47].Content.ToArray() : document.Blocks.Cast<Paragraph>().ToArray();
+        string Resources() => JsonSerializer.Serialize(new { owner = document.MultiLevelList, projection = editor.Document.MultiLevelList });
+        var before = Snapshot(Accepted()); var raw = Raw(Accepted()); var unrelated = Unrelated(document, note); var resources = Resources();
+        var dormantMarkers = Accepted().Select(paragraph => paragraph.Formatting.ListMarkerText).ToArray();
+        var dormantFormats = Accepted().Select(paragraph => paragraph.Formatting.ListNumberFormat).ToArray();
+
+        // Same-kind toggling off and re-enabling a plain paragraph retain its authored dormant data.
+        editor.Paragraphs.ToggleListKind([0, 1], originalKind).Should().BeTrue();
+        Accepted().Select(paragraph => paragraph.Formatting.ListKind).Should().Equal(ListKind.None, ListKind.None);
+        Accepted().Select(paragraph => paragraph.Formatting.ListMarkerText).Should().Equal(dormantMarkers);
+        Accepted().Select(paragraph => paragraph.Formatting.ListNumberFormat).Should().Equal(dormantFormats);
+        var off = Snapshot(Accepted());
+        editor.Paragraphs.ToggleListKind([0, 1], originalKind).Should().BeTrue();
+        Accepted().Select(paragraph => paragraph.Formatting.ListMarkerText).Should().Equal(dormantMarkers);
+        Accepted().Select(paragraph => paragraph.Formatting.ListNumberFormat).Should().Equal(dormantFormats);
+        owner.Commands.Undo().Should().BeTrue(); Snapshot(Accepted()).Should().Be(off);
+        owner.Commands.Undo().Should().BeTrue(); Snapshot(Accepted()).Should().Be(before);
+        owner.Commands.CanUndo.Should().BeFalse(); Raw(Accepted()).Should().Be(raw); Resources().Should().Be(resources);
+
+        editor.Paragraphs.ToggleListKind([0, 1], ListKind.MultiLevel).Should().BeTrue();
+        Accepted().Select(paragraph => paragraph.Formatting.ListKind).Should().Equal(ListKind.MultiLevel, ListKind.MultiLevel);
+        Accepted().Select(paragraph => paragraph.Formatting.ListMarkerText).Should().Equal(dormantMarkers);
+        Accepted().Select(paragraph => paragraph.Formatting.ListNumberFormat).Should().Equal(dormantFormats);
+        Markers(Accepted(), document.MultiLevelList).Select(marker => marker.MarkerText).Should().Equal("(I)", "(II)");
+        var multilevel = Snapshot(Accepted());
+        editor.Paragraphs.ToggleListKind([0, 1], requested).Should().BeTrue();
+        Accepted().Select(paragraph => paragraph.Formatting.ListKind).Should().Equal(requested, requested);
+        var after = Snapshot(Accepted()); var convertedMarkers = Markers(Accepted(), document.MultiLevelList);
+        Raw(Accepted()).Should().Be(raw); Resources().Should().Be(resources); Unrelated(document, note).Should().Be(unrelated);
+        Snapshot(editor.Document.Blocks.Cast<Paragraph>()).Should().Be(after);
+
+        // Both actual gestures belong to the owner's sole history, including a bound note projection.
+        owner.Commands.Undo().Should().BeTrue(); Snapshot(Accepted()).Should().Be(multilevel);
+        Snapshot(editor.Document.Blocks.Cast<Paragraph>()).Should().Be(multilevel);
+        Markers(Accepted(), document.MultiLevelList).Select(marker => marker.MarkerText).Should().Equal("(I)", "(II)");
+        Resources().Should().Be(resources); Raw(Accepted()).Should().Be(raw);
+        owner.Commands.Undo().Should().BeTrue(); Snapshot(Accepted()).Should().Be(before);
+        owner.Commands.CanUndo.Should().BeFalse(); editor.Commands.CanRedo.Should().BeTrue();
+        owner.Commands.Redo().Should().BeTrue(); Snapshot(Accepted()).Should().Be(multilevel);
+        owner.Commands.Redo().Should().BeTrue(); Snapshot(Accepted()).Should().Be(after);
+        Snapshot(editor.Document.Blocks.Cast<Paragraph>()).Should().Be(after);
+        Raw(Accepted()).Should().Be(raw); Resources().Should().Be(resources); Unrelated(document, note).Should().Be(unrelated);
+        owner.Commands.CanUndo.Should().BeTrue(); editor.Commands.CanRedo.Should().BeFalse();
+        if (note)
+        {
+            var marker = Accepted()[0].Runs[0]; marker.Text.Should().BeEmpty();
+            marker.NoteReferenceMark.Should().Be(NoteReferenceMarkKind.Footnote);
+            marker.StyleId.Should().Be("NoteMarkerCharacter"); marker.Formatting.Should().Be(MarkerFormat);
+        }
+
+        convertedMarkers.Select(marker => marker.Kind).Should().Equal(requested, requested);
+        convertedMarkers.Select(marker => marker.MarkerText).Should().Equal(requested == ListKind.Number ? new[] { "1.", "2." } : new[] { "•", "•" },
+            "flat conversion must not reactivate the previous kind's marker after multilevel ignored it");
+        Accepted().Select(paragraph => paragraph.Formatting.ListMarkerText).Should().Equal(new string?[] { null, null });
+        Accepted().Select(paragraph => paragraph.Formatting.ListNumberFormat).Should().Equal(ListNumberFormat.Decimal, ListNumberFormat.Decimal);
+    }
+
     private static RunFormatting TextFormat => RunFormatting.Default with { FontSizePt = 20, ColorHex = "#235F91" };
     private static RunFormatting MarkerFormat => RunFormatting.Default with { FontSizePt = 7, VerticalAlign = VerticalAlign.Superscript };
     private static TextDocument CreateDocument(bool note, ListKind originalKind)
@@ -120,9 +201,9 @@ public sealed class ListKindConversionMarkerTests
         paragraph.Runs.Add(new Run("cached-source") { FieldKind = RunFieldKind.PageNumber });
         return paragraph;
     }
-    private static DocumentListMarkerPlan[] Markers(IEnumerable<Paragraph> paragraphs)
+    private static DocumentListMarkerPlan[] Markers(IEnumerable<Paragraph> paragraphs, MultiLevelListFormat? multilevel = null)
     {
-        var sequence = new DocumentListMarkerSequencePlanner(); return paragraphs.Select(sequence.Advance).ToArray();
+        var sequence = new DocumentListMarkerSequencePlanner(multilevel?.NumberFormats, multilevel?.LevelTexts); return paragraphs.Select(sequence.Advance).ToArray();
     }
     private static string Snapshot(IEnumerable<Paragraph> paragraphs) => JsonSerializer.Serialize(paragraphs.ToArray());
     private static string Raw(IEnumerable<Paragraph> paragraphs) => JsonSerializer.Serialize(paragraphs.Select(paragraph => new
@@ -131,6 +212,6 @@ public sealed class ListKindConversionMarkerTests
     {
         body = note ? document.Blocks.Cast<Paragraph>().ToArray() : Array.Empty<Paragraph>(),
         unrelatedNote = document.Footnotes[900], document.DefaultRun, document.DefaultParagraph,
-        document.FootnoteNumbering, styles = document.Styles.OrderBy(pair => pair.Key).ToArray(),
+        document.FootnoteNumbering, document.MultiLevelList, styles = document.Styles.OrderBy(pair => pair.Key).ToArray(),
     });
 }
