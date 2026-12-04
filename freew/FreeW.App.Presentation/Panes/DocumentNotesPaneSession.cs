@@ -247,6 +247,8 @@ public sealed class DocumentNotesPaneSession
         wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
         wrapper.UseWordApplicationDefaultLineSpacing = document.UseWordApplicationDefaultLineSpacing;
         wrapper.Preserved.DocumentDefaults = document.Preserved.DocumentDefaults?.Duplicate();
+        wrapper.MultiLevelList.SetNumberFormats(document.MultiLevelList.NumberFormats);
+        wrapper.MultiLevelList.SetLevelTexts(document.MultiLevelList.LevelTexts);
         wrapper.Theme = document.Theme;
         wrapper.ThemeScriptFonts = document.ThemeScriptFonts;
         wrapper.Styles.Clear();

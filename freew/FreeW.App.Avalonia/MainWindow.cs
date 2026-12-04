@@ -1099,11 +1099,27 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenMultilevelListDialogAsync()
     {
-        var result = await MultilevelListDialog.ShowAsync(this, _editor.Document.MultiLevelList.NumberFormats);
-        var commit = MultilevelListDialogPlanner.PlanCommit(result);
-        if (commit.ShouldApply)
-            _editor.ApplyMultiLevelListDefinition(commit.Definition!);
-        _editor.Focus();
+        var editor = ResolveRibbonParagraphEditor();
+        RecordParagraphRibbonExecution(editor);
+        if (editor is null || editor.CaptureParagraphFormattingWitness() is not { } witness) return;
+        var document = editor.Document;
+        var ownerDocument = _editor.Document;
+        var selection = editor.CaptureClipboardSelectionStamp();
+        bool IsLiveOwner() => ReferenceEquals(ownerDocument, _editor.Document)
+            && ReferenceEquals(document, editor.Document) && IsLiveFindEditor(editor);
+        try
+        {
+            var result = await MultilevelListDialog.ShowAsync(this, ownerDocument.MultiLevelList.NumberFormats.ToArray());
+            var commit = MultilevelListDialogPlanner.PlanCommit(result);
+            if (commit.ShouldApply && IsLiveOwner() && editor.MatchesClipboardSelectionStamp(selection)
+                && editor.MatchesParagraphFormattingWitness(witness))
+                editor.ApplyMultiLevelListDefinition(commit.Definition!);
+        }
+        finally
+        {
+            // A successful edit changes generation; only owner liveness controls final focus.
+            if (IsLiveOwner()) editor.Focus();
+        }
     }
 
     private async Task OpenTableOfAuthoritiesDialogAsync()

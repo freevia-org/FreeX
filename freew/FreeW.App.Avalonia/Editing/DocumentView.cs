@@ -22974,26 +22974,40 @@ public sealed partial class DocumentView : Control
         FormatParagraphSelection(formatting => formatting with { Alignment = alignment, AlignmentIsSet = true });
     }
 
-    public void ApplyMultiLevelListToSelection()
-    {
-        FormatSelectedParagraphs(formatting => formatting with
-        {
-            ListKind = ListKind.MultiLevel,
-            ListLevel = formatting.ListLevel
-        });
-    }
+    public void ApplyMultiLevelListToSelection() =>
+        ApplySelectedParagraphFormatting(_editingSession.ApplyMultilevelList);
+
+    public void ChangeMultiLevelListLevel(int delta) =>
+        ApplySelectedParagraphFormatting(indices => _editingSession.ChangeMultilevelListLevel(indices, delta));
 
     public void ApplyMultiLevelNumberFormats(IReadOnlyList<ListNumberFormat> numberFormats)
-        => _editingSession.SetMultiLevelNumberFormats(numberFormats);
+    {
+        if (CanFormatParagraphSelection) _editingSession.SetMultiLevelNumberFormats(numberFormats);
+    }
 
     public void ApplyMultiLevelListDefinition(MultilevelListDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        var indices = SelectedParagraphIndices();
-        if (indices.Count == 0)
-            return;
+        ApplySelectedParagraphFormatting(indices => _editingSession.ApplyMultilevelListDefinition(indices, definition));
+    }
 
-        _editingSession.ApplyMultilevelListDefinition(indices, definition);
+    // Modal paragraph editors capture the actual source objects as well as native selection state.
+    // Equal-data paragraph replacement must not retarget a dialog to somebody else's paragraph.
+    private sealed record ParagraphFormattingWitness(TextDocument Document, int[] Indices, Paragraph[] Paragraphs);
+
+    internal object? CaptureParagraphFormattingWitness()
+    {
+        var indices = SelectedParagraphFormattingIndices().ToArray();
+        return indices.Length == 0 ? null
+            : new ParagraphFormattingWitness(_doc, indices, indices.Select(index => (Paragraph)_doc.Blocks[index]).ToArray());
+    }
+
+    internal bool MatchesParagraphFormattingWitness(object witness)
+    {
+        if (witness is not ParagraphFormattingWitness target || !ReferenceEquals(target.Document, _doc)) return false;
+        var indices = SelectedParagraphFormattingIndices();
+        return indices.SequenceEqual(target.Indices) && target.Indices.Select((index, ordinal) =>
+            ReferenceEquals(_doc.Blocks[index], target.Paragraphs[ordinal])).All(matches => matches);
     }
 
     /// <summary>

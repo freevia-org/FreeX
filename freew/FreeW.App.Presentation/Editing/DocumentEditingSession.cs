@@ -73,6 +73,7 @@ public sealed class DocumentEditingSession
     private readonly Func<string?> _revisionAuthor;
     private readonly Func<string?> _revisionDateXml;
     private DocumentCommandBus _commands;
+    private TextDocument _resourceDocument;
 
     public DocumentEditingSession(
         Func<string?>? revisionAuthor = null,
@@ -81,6 +82,7 @@ public sealed class DocumentEditingSession
         _revisionAuthor = revisionAuthor ?? (() => null);
         _revisionDateXml = revisionDateXml ?? CurrentRevisionDateXml;
         Document = TextDocument.CreateEmpty();
+        _resourceDocument = Document;
         _commands = CreateCommandBus(Document);
         Body = new DocumentBodyEditingCoordinator(this);
         Interaction = new DocumentEditorInteractionSession(this);
@@ -142,6 +144,7 @@ public sealed class DocumentEditingSession
         _commands.Changed -= OnCommandsChanged;
         _commands.DetachBinding();
         Document = document;
+        _resourceDocument = document;
         _commands = CreateCommandBus(document);
     }
 
@@ -160,6 +163,8 @@ public sealed class DocumentEditingSession
         catch { commands.DetachNoteBinding(); throw; }
         _commands.Changed -= OnCommandsChanged;
         _commands = commands;
+        _resourceDocument = owner._resourceDocument;
+        SynchronizeNumberingContext();
         _commands.Changed += OnCommandsChanged;
     }
 
@@ -177,6 +182,8 @@ public sealed class DocumentEditingSession
         catch { commands.DetachBinding(); throw; }
         _commands.Changed -= OnCommandsChanged;
         _commands = commands;
+        _resourceDocument = owner._resourceDocument;
+        SynchronizeNumberingContext();
         _commands.Changed += OnCommandsChanged;
     }
 
@@ -954,37 +961,64 @@ public sealed class DocumentEditingSession
         foreach (var index in targets)
         {
             var paragraph = (Paragraph)Document.Blocks[index];
-            var updated = MultilevelListDialogPlanner.ApplyDefinition(
-                paragraph.Formatting,
-                definition);
-            commands.Add(new SetParagraphFormattingCommand(index, updated));
-            var linkedStyleId = MultilevelListDialogPlanner.ResolveLinkedHeadingStyleId(
-                updated.ListLevel,
-                definition);
-            if (linkedStyleId is not null && Document.Styles.ContainsKey(linkedStyleId))
-                commands.Add(new SetParagraphStyleCommand(index, linkedStyleId));
+            var updated = MultilevelListDialogPlanner.ApplyDefinition(paragraph.Formatting, definition);
+            var linkedStyleId = MultilevelListDialogPlanner.ResolveLinkedHeadingStyleId(updated.ListLevel, definition);
+            if (linkedStyleId is not null && !_resourceDocument.Styles.ContainsKey(linkedStyleId)) linkedStyleId = null;
+            commands.Add(new SourceBoundParagraphFormattingCommand(Document, index, paragraph, updated, linkedStyleId));
         }
-        commands.Add(new SetMultiLevelNumberFormatsCommand(definition.NumberFormats));
-        DocumentUndoGroupExecutor.Execute(_commands, commands, "Define Multilevel List");
-        return true;
+
+        // The model has one global outline definition. A note owns its pPr, while its original
+        // main document owns numbering resources; neither a split view nor a note gets a new history.
+        using var scope = _commands.BeginCommandScope(); // Reject detached/stale bindings before any edit.
+        _commands.Execute(new CompositeDocumentCommand("Define Multilevel List", commands));
+        _commands.HistoryAuthority.Execute(new SetMultiLevelNumberFormatsCommand(definition.NumberFormats));
+        return scope.Commit("Define Multilevel List");
     }
 
-    /// <summary>Replaces the document's multilevel number formats as one reversible formatting edit.</summary>
+    /// <summary>Changes list levels on this story without editing ordinary paragraph indents.</summary>
+    public bool ChangeMultilevelListLevel(IReadOnlyList<int> blockIndices, int delta) =>
+        FormatMultilevelParagraphs(blockIndices, format => format.ListKind == ListKind.None ? format
+            : format with { ListLevel = Math.Clamp(format.ListLevel + delta, 0, MultiLevelListFormat.LevelCount - 1) });
+
+    public bool ApplyMultilevelList(IReadOnlyList<int> blockIndices) =>
+        FormatMultilevelParagraphs(blockIndices, format => format with { ListKind = ListKind.MultiLevel });
+
+    private bool FormatMultilevelParagraphs(IReadOnlyList<int> blockIndices,
+        Func<ParagraphFormatting, ParagraphFormatting> transform)
+    {
+        var commands = ResolveParagraphIndices(blockIndices).Select(index =>
+        {
+            var paragraph = (Paragraph)Document.Blocks[index];
+            return new SourceBoundParagraphFormattingCommand(Document, index, paragraph, transform(paragraph.Formatting));
+        }).ToArray();
+        if (commands.Length == 0) return false;
+        using var scope = _commands.BeginCommandScope();
+        // Preflight every target together, before the first paragraph is changed.
+        var context = new SessionCommandContext(Document, _revisionAuthor);
+        if (!commands.Any(command => command.HasEffect(context))) return false;
+        _commands.Execute(new CompositeDocumentCommand("List Level", commands));
+        return scope.Commit("List Level");
+    }
+
+    /// <summary>Replaces the canonical document's multilevel number formats as one reversible edit.</summary>
     public bool SetMultiLevelNumberFormats(IReadOnlyList<ListNumberFormat> numberFormats)
     {
         ArgumentNullException.ThrowIfNull(numberFormats);
         var normalized = numberFormats
             .Take(MultiLevelListFormat.LevelCount)
-            .Concat(Enumerable.Repeat(
-                ListNumberFormat.Decimal,
-                MultiLevelListFormat.LevelCount))
-            .Take(MultiLevelListFormat.LevelCount)
-            .ToArray();
-        if (Document.MultiLevelList.NumberFormats.SequenceEqual(normalized))
-            return false;
+            .Concat(Enumerable.Repeat(ListNumberFormat.Decimal, MultiLevelListFormat.LevelCount))
+            .Take(MultiLevelListFormat.LevelCount).ToArray();
+        using var scope = _commands.BeginCommandScope();
+        if (_resourceDocument.MultiLevelList.NumberFormats.SequenceEqual(normalized)) return false;
+        _commands.HistoryAuthority.Execute(new SetMultiLevelNumberFormatsCommand(normalized));
+        return scope.Commit("Define Multilevel List");
+    }
 
-        _commands.Execute(new SetMultiLevelNumberFormatsCommand(normalized));
-        return true;
+    private void SynchronizeNumberingContext()
+    {
+        if (ReferenceEquals(Document, _resourceDocument)) return;
+        Document.MultiLevelList.SetNumberFormats(_resourceDocument.MultiLevelList.NumberFormats);
+        Document.MultiLevelList.SetLevelTexts(_resourceDocument.MultiLevelList.LevelTexts);
     }
 
     /// <summary>Creates a catalog style and applies it to the requested paragraphs as one undo step.</summary>
@@ -2239,7 +2273,13 @@ public sealed class DocumentEditingSession
         return commands;
     }
 
-    private void OnCommandsChanged() => Changed?.Invoke();
+    private void OnCommandsChanged()
+    {
+        // Owner notifications also follow Undo/Redo. Refresh the projection's read-only resource
+        // context before renderers observe it; this copy is not an independent authored edit.
+        SynchronizeNumberingContext();
+        Changed?.Invoke();
+    }
 
     private sealed class RunFormattingRangeCommand(
         int blockIndex,

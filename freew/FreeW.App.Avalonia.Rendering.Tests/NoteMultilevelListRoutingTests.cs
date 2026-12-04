@@ -132,6 +132,55 @@ public sealed class NoteMultilevelListRoutingTests
         AssertMarker(fixture);
     });
 
+    [Theory]
+    [InlineData("body")]
+    [InlineData("split")]
+    [InlineData("footnote")]
+    [InlineData("endnote")]
+    public Task DefineDialogOkCommitsToItsCapturedStoryWithOneCanonicalHistory(string surface) => InWindow(window =>
+    {
+        var fixture = CreateDocument(surface == "endnote"); Load(window, fixture);
+        var editor = SelectSurface(window, fixture, surface); var target = Target(fixture, surface);
+        var before = Snapshot(fixture.Document); var beforeFormat = target.Formatting;
+        var otherAndRaw = Snapshot(fixture.Document, target, omitNumberFormats: true);
+        ClickMultilevelItem(window, "freew.multilevel-define");
+        var dialog = window.OwnedWindows.OfType<MultilevelListDialog>().Should().ContainSingle().Which;
+        var panel = dialog.Content.Should().BeOfType<StackPanel>().Which;
+        var combos = panel.Children.OfType<ComboBox>().ToArray(); var starts = panel.Children.OfType<TextBox>().ToArray();
+        combos[1].SelectedIndex = 0; combos[2].SelectedIndex = 1; combos[3].SelectedIndex = 3;
+        starts[0].Text = "5"; starts[1].Text = "7";
+        dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsDefault)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        dialog.IsVisible.Should().BeFalse();
+        target.Formatting.Should().Be(beforeFormat with { ListKind = ListKind.MultiLevel, ListStartOverride = 7 });
+        fixture.Document.MultiLevelList.NumberFormats.Should().Equal(NondecimalFormats());
+        editor.Document.MultiLevelList.NumberFormats.Should().Equal(NondecimalFormats());
+        Snapshot(fixture.Document, target, omitNumberFormats: true).Should().Be(otherAndRaw); AssertMarker(fixture);
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+        var after = Snapshot(fixture.Document); editor.Undo(); Pump(); Snapshot(fixture.Document).Should().Be(before);
+        window.Editor.CanUndo.Should().BeFalse(); window.Editor.Redo(); Pump(); Snapshot(fixture.Document).Should().Be(after);
+        window.Editor.CanRedo.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task EqualDataParagraphReplacementWhileDefineIsOpenDoesNotRetargetTheDialog() => InWindow(window =>
+    {
+        var fixture = CreateDocument(false); Load(window, fixture);
+        var editor = SelectSurface(window, fixture, "body"); var source = Target(fixture, "body");
+        var index = fixture.Document.Blocks.IndexOf(source);
+        ClickMultilevelItem(window, "freew.multilevel-define");
+        var dialog = window.OwnedWindows.OfType<MultilevelListDialog>().Should().ContainSingle().Which;
+        var replacement = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        fixture.Document.Blocks[index] = replacement;
+        var before = Snapshot(fixture.Document); var orphan = JsonSerializer.Serialize(source);
+        dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsDefault)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        dialog.IsVisible.Should().BeFalse(); Snapshot(fixture.Document).Should().Be(before);
+        JsonSerializer.Serialize(source).Should().Be(orphan); fixture.Document.Blocks[index].Should().BeSameAs(replacement);
+        window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeFalse();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+    });
+
     private sealed record Fixture(TextDocument Document, bool Endnote, NoteReferenceMarkKind Kind, RunFormatting Marker);
     private static Fixture CreateDocument(bool endnote)
     {

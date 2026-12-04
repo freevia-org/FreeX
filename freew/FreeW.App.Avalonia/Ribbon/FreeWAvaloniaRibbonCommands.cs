@@ -159,8 +159,8 @@ internal static class FreeWAvaloniaRibbonCommands
         MultilevelListRibbonWorkflow.Register(
             r,
             new MultilevelListRibbonPorts(
-                editor.ApplyMultiLevelListDefinition,
-                delta => ChangeListLevel(editor, demote: delta > 0),
+                definition => ApplyParagraph(target => target.ApplyMultiLevelListDefinition(definition)),
+                delta => ApplyParagraph(target => target.ChangeMultiLevelListLevel(delta)),
                 callbacks.OpenMultilevelListDialog));
         r.Bind(FreeWRibbonCommandAction.IndentLeft, new FreeWRibbonParagraphValueCommand(
             paragraphFormatting, FreeWParagraphValueKind.IndentLeft));
@@ -565,11 +565,14 @@ internal static class FreeWAvaloniaRibbonCommands
             .Concat(new[] { FreeWRibbonCommandAction.IndentLeft, FreeWRibbonCommandAction.IndentRight,
                 FreeWRibbonCommandAction.SpaceBefore, FreeWRibbonCommandAction.SpaceAfter,
                 FreeWRibbonCommandAction.LineSpacing, FreeWRibbonCommandAction.ParaShading,
-                FreeWRibbonCommandAction.ParagraphDialog }).ToHashSet();
+                FreeWRibbonCommandAction.ParagraphDialog, FreeWRibbonCommandAction.MultilevelList,
+                FreeWRibbonCommandAction.MultilevelDemote, FreeWRibbonCommandAction.MultilevelPromote,
+                FreeWRibbonCommandAction.MultilevelDefine }).ToHashSet();
         var ids = FreeWRibbonCommandWorkflow.Routes.Where(route => actions.Contains(route.Action))
             .Select(route => route.CommandId).Concat(new[] { "freew.increase-indent", "freew.decrease-indent",
                 "freew.line-spacing-1", "freew.line-spacing-115", "freew.line-spacing-15", "freew.line-spacing-2" })
-            .Concat(FreeWRibbonPaletteCatalog.ParagraphShading.Select(choice => choice.CommandId));
+            .Concat(FreeWRibbonPaletteCatalog.ParagraphShading.Select(choice => choice.CommandId))
+            .Concat(MultilevelListDialogPlanner.Presets.Select(preset => preset.CommandId));
         foreach (var id in ids.Distinct())
             if (registry.TryGet(new RibbonCommandId(id), out var command) && command is not null)
                 registry.Register(new RibbonCommandId(id), new ParagraphTargetCommand(command, resolve, executed));
@@ -640,17 +643,6 @@ internal static class FreeWAvaloniaRibbonCommands
     }
 
     private const double ParagraphSpacingTogglePoints = 12.0;
-
-    private static void ChangeListLevel(DocumentView editor, bool demote)
-    {
-        if (editor.GetCaretFormatting().Paragraph.ListKind == ListKind.None)
-            return;
-
-        if (demote)
-            editor.IncreaseIndent();
-        else
-            editor.DecreaseIndent();
-    }
 
     private static void ToggleSpaceBefore(DocumentView editor)
     {
