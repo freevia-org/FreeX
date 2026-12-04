@@ -241,7 +241,9 @@ public sealed class DocxThemePalettePreservationTests
             actual = Payload(actual);
             expected = Payload(expected);
         }
-        XNode.DeepEquals(actual, expected).Should().BeTrue("the native theme keeps every unedited slot, attribute and opaque node");
+        var equal = XNode.DeepEquals(actual, expected);
+        equal.Should().BeTrue("the native theme keeps every unedited slot, attribute and opaque node. Exact fixture differences: {0}",
+            equal ? "none" : DescribeDifferences(actual, expected));
         static XElement Payload(XElement source)
         {
             var copy = new XElement(source);
@@ -250,6 +252,35 @@ public sealed class DocxThemePalettePreservationTests
                 || attribute.Name.Namespace == XNamespace.Xml && attribute.Name.LocalName is "lang" or "space" or "base").ToArray()) attribute.Remove();
             return copy;
         }
+    }
+
+    // Diagnostic output only: neither tree nor the strict XNode.DeepEquals result is normalized.
+    private static string DescribeDifferences(XElement actual, XElement expected)
+    {
+        var differences = new List<string>();
+        Visit(actual, expected, "/" + expected.Name);
+        return string.Join("\n", differences);
+
+        void Visit(XElement left, XElement right, string path)
+        {
+            if (left.Name != right.Name) differences.Add(path + " QName actual=" + left.Name + " expected=" + right.Name);
+            var actualAttributes = left.Attributes().Select(attribute => attribute.Name + "=" + Quote(attribute.Value)).ToArray();
+            var expectedAttributes = right.Attributes().Select(attribute => attribute.Name + "=" + Quote(attribute.Value)).ToArray();
+            if (!actualAttributes.SequenceEqual(expectedAttributes))
+                differences.Add(path + " attribute sequence actual=[" + string.Join(", ", actualAttributes)
+                    + "] expected=[" + string.Join(", ", expectedAttributes) + "]");
+            var actualNodes = left.Nodes().Select(Node).ToArray();
+            var expectedNodes = right.Nodes().Select(Node).ToArray();
+            if (!actualNodes.SequenceEqual(expectedNodes))
+                differences.Add(path + " child sequence actual=[" + string.Join(", ", actualNodes)
+                    + "] expected=[" + string.Join(", ", expectedNodes) + "]");
+            var actualElements = left.Elements().ToArray(); var expectedElements = right.Elements().ToArray();
+            for (var index = 0; index < Math.Min(actualElements.Length, expectedElements.Length); index++)
+                Visit(actualElements[index], expectedElements[index], path + "/" + expectedElements[index].Name + "[" + index + "]");
+        }
+        static string Node(XNode node) => node is XElement element ? "element:" + element.Name
+            : node.NodeType + ":" + Quote(node is XText text ? text.Value : node.ToString(SaveOptions.DisableFormatting));
+        static string Quote(string value) => System.Text.Json.JsonSerializer.Serialize(value);
     }
 
     private static readonly XNamespace Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
