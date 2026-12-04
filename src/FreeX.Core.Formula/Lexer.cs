@@ -528,6 +528,9 @@ public sealed class Lexer
         var value = _pos < _text.Length && (_text[_pos] == ':' || _text[_pos] == '#')
             ? valueSpan.ToString()
             : ToUpperInvariantIfNeeded(valueSpan);
+        // OOXML stores an eta-reduced function argument (GROUPBY(A2:A9,B2:B9,SUM)) as _xleta.SUM.
+        if (value.StartsWith("_XLETA.", StringComparison.Ordinal))
+            value = value["_XLETA.".Length..];
         return new Token(TokenType.NamedRange, value, start);
     }
 
