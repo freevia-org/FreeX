@@ -316,11 +316,13 @@ public sealed class DocumentParagraphFormattingOwnershipTests
             "Ribbon",
             "FreeWAvaloniaRibbonCommands.cs"));
 
-        foreach (var source in new[] { wpf, avalonia })
-        {
-            source.Should().Contain("editor.ToggleList(ListKind.Bullet)");
-            source.Should().Contain("editor.ToggleList(ListKind.Number)");
-        }
+        wpf.Should().Contain("editor.ToggleList(ListKind.Bullet)")
+            .And.Contain("editor.ToggleList(ListKind.Number)");
+        avalonia.Should().Contain("CreateParagraphEditingPorts(editor, callbacks, resolveParagraphEditor, ApplyParagraph)")
+            .And.Contain("var target = resolveParagraphEditor();")
+            .And.Contain("if (target is { CanFormatParagraphSelection: true }) { target.Focus(); apply(target); }")
+            .And.Contain("ToggleBullets: () => apply(target => target.ToggleList(ListKind.Bullet))")
+            .And.Contain("ToggleNumbering: () => apply(target => target.ToggleList(ListKind.Number))");
 
         wpf.Should().NotContain("ToggleBullets: new RoutedEditCommand");
         wpf.Should().NotContain("ToggleNumbering: new RoutedEditCommand");

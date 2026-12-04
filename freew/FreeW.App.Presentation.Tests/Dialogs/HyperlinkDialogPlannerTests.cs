@@ -75,9 +75,13 @@ public sealed class HyperlinkDialogPlannerTests
             .And.Contain("public string? HyperlinkDisplayTextAtCaret()")
             .And.Contain("private IReadOnlyList<WpfHyperlink> HyperlinkSpanAtCaret()")
             .And.Contain("SameLogicalHyperlink(previous, current)");
-        avaloniaHost.Should().Contain("var editor = ResolveActiveDocumentEditor();")
-            .And.Contain("initialDisplay: editor.HyperlinkDisplayTextAtCaret()")
-            .And.Contain("initialAddress: editor.HyperlinkTargetAtCaret()");
+        avaloniaHost.Should().Contain("if (CaptureHyperlinkTarget(existingLink: true) is not { } target) return;")
+            .And.Contain("initialDisplay: target.Editor.HyperlinkDisplayTextAtCaret()")
+            .And.Contain("initialAddress: target.Editor.HyperlinkTargetAtCaret()")
+            .And.Contain("if (dialog.Address is { } address && IsCurrentHyperlinkTarget(target))")
+            .And.Contain("target.Editor.EditHyperlink(address, dialog.DisplayText)")
+            .And.Contain("target.Editor.MatchesHyperlinkTargetWitness(target.StoryWitness)")
+            .And.Contain("finally { FinishHyperlinkDialog(target); }");
         catalog.Should().Contain("Pair(\"hyperlink\", \"HyperlinkDialog\")")
             .And.NotContain("AvaloniaOnly(\"hyperlink\"");
     }
