@@ -348,7 +348,8 @@ public sealed class StyleCatalogAuthoringHostTests
             .And.Contain("StyleDefinitionDialogPlanner.CreateModifySession(")
             .And.Contain("session.PlanAcceptance()")
             .And.Contain("FontDialog.Prompt(owner, session.Run)")
-            .And.Contain("ParagraphBreaksDialog.Prompt(owner, session.Paragraph)")
+            .And.Contain("ParagraphBreaksDialog.Prompt(owner, session.ParagraphDialogFormatting)")
+            .And.Contain("session.ApplyParagraphDialogResult(paragraph)")
             .And.Contain("TabsDialog.Prompt(owner, session.Paragraph.TabStops")
             .And.Contain("BordersAndShadingDialog.Prompt(owner, session.Paragraph")
             .And.NotContain("StyleManager.");
