@@ -132,6 +132,34 @@ public sealed class NoteDraftContextMenuRoutingTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LockedOwnerNoteMenuAllowsCopyAndSelectionButDisablesMutations(bool endnote) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote);
+        Content(fixture.Document, endnote, 47).Runs.Add(new Run("NOTE_TOKEN tail", fixture.Typing));
+        Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        window.Editor.SetProtection(ProtectionMode.ReadOnly); window.Editor.IsEditingLocked.Should().BeTrue();
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47);
+        draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
+        var wrapper = draft.Document; var before = Snapshot(wrapper); var ownerBefore = Snapshot(fixture.Document);
+        var menu = OpenMenu(window, draft); var availability = Availability(menu);
+        foreach (var id in new[] { FreeWContextMenuPlanner.EditorCut, FreeWContextMenuPlanner.EditorPaste,
+            FreeWContextMenuPlanner.EditorDelete, FreeWContextMenuPlanner.EditorUndo, FreeWContextMenuPlanner.EditorRedo })
+            Item(menu, id).IsEnabled.Should().BeFalse("the note belongs to a read-only document");
+        Item(menu, FreeWContextMenuPlanner.EditorCopy).IsEnabled.Should().BeTrue();
+        Item(menu, FreeWContextMenuPlanner.EditorSelectAll).IsEnabled.Should().BeTrue();
+        Observe(Name(endnote, "locked-owner"), "before", window, draft, wrapper, clipboard, menu, availability);
+        Click(menu, FreeWContextMenuPlanner.EditorCopy);
+        clipboard.WriteCalls.Should().Be(1); clipboard.Written!.Text.Should().Be("NOTE_TOKEN");
+        Click(OpenMenu(window, draft), FreeWContextMenuPlanner.EditorSelectAll);
+        draft.SelectedText.Should().Be("23NOTE_TOKEN tail"); clipboard.ReadCalls.Should().Be(0);
+        Snapshot(wrapper).Should().Be(before); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        AssertMarker(Paragraph(draft), fixture);
+    });
+
+    [Theory]
     [InlineData(false, "copy")]
     [InlineData(true, "copy")]
     [InlineData(false, "cut")]
