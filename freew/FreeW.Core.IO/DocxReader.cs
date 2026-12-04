@@ -950,7 +950,7 @@ public static partial class DocxReader
         or "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
         or NumberingRelType or SettingsRelType or ThemeRelType or FontTableRelType
         or FootnotesRelType or EndnotesRelType or CommentsRelType or CommentsExtendedRelType
-        or BibliographyRelType or ImageRelType or ChartRelType or OleObjectRelType or SubDocumentRelType
+        or BibliographyRelType or ImageRelType or ChartRelType or OleObjectRelType or SubDocumentRelType or AltChunkRelType
         or DiagramDataRelType or DiagramLayoutRelType or DiagramStyleRelType or DiagramColorsRelType or DiagramDrawingRelType;
 
     /// <summary>
