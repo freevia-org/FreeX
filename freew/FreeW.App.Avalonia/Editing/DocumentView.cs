@@ -1393,11 +1393,11 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        // A match that runs across paragraph marks, or one in a table cell or the header/footer whose
-        // replacement carries formatting, a paragraph mark, or keeps the found text and only reformats
-        // it, is the same shared planners' job as the body's and Replace All's.
+        // Cell matches use the source planner even for plain replacements: the cell may contain
+        // fields whose cached source text differs from the displayed caret coordinates. The typing
+        // fallback rejects such paragraphs. Keep the same run-preserving path as Replace All.
         if (CurrentSelectionAsFindMatch() is { } located
-            && (located.IsSpanning || (needsPlanner &&(located.IsInTableCell || located.IsInHeaderFooter))))
+            && (located.IsSpanning || located.IsInTableCell || needsPlanner && located.IsInHeaderFooter))
         {
             if (located.IsInHeaderFooter)
                 ReplaceHeaderFooterMatchThroughPlanner(request, located);
@@ -1415,8 +1415,8 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        // Plain text replacements (a table cell's or the header/footer's included, whose formatted ones
-        // went to the planners above) are rewritten in place.
+        // Ordinary body and header/footer plain-text replacements use their typing paths;
+        // located cell replacements have already used the shared source planner above.
         if (plan.ReplacesText && !plan.InsertsParagraphMark && !plan.InsertsBreak)
         {
             ReplaceSelectionWith(plan.Text);
@@ -1526,8 +1526,13 @@ public sealed partial class DocumentView : Control
             _caret = new DocPosition(match.Block, 0);
             ClampCaret();
             Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
-            var cell = (TableBlock: match.Block, Row: match.TableRow!.Value, Col: match.TableCol!.Value,
-                ParaIdx: paragraph, Offset: offset);
+            // The planner reports raw source offsets; the cell caret uses rendered text offsets.
+            // If a source boundary is ambiguous (for example an empty cached atom), retain this
+            // cell at its display start rather than treating a raw offset as a display caret.
+            var displayOffset = TryMapCellFindBoundary(match.Block, match.TableRow!.Value,
+                match.TableCol!.Value, paragraph, offset, sourceToDisplay: true, out var mapped) ? mapped : 0;
+            var cell = (TableBlock: match.Block, Row: match.TableRow.Value, Col: match.TableCol.Value,
+                ParaIdx: paragraph, Offset: displayOffset);
             _cellAnchor = cell;
             _cellCaret = cell;
             var glyph = FindCellGlyphOffset(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, cell.Offset);
