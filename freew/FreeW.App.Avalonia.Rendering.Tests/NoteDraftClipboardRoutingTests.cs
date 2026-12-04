@@ -279,7 +279,7 @@ public sealed class NoteDraftClipboardRoutingTests
         var ownerBefore = Snapshot(fixture.Document); var wrapper = draft.Document;
         var expected = markerOnly ? "RICH_TOKEN" : "RICH_TOKEN tail";
         var caseName = Name(endnote, markerOnly ? "rich-marker-only" : "rich-replace-literal");
-        ObserveRichPayload(caseName, source, decoded, clipboard);
+        ObserveRichPayload(caseName, source, decoded, clipboard, draft.Document, Paragraph(draft));
         Observe(caseName, "before", window, draft, wrapper, clipboard);
         Press(window, Key.V); Pump(); Observe(caseName, "after", window, draft, wrapper, clipboard);
         draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document).Should().Be(ownerBefore);
@@ -338,7 +338,7 @@ public sealed class NoteDraftClipboardRoutingTests
         var wrapper = draft.Document; var draftBefore = Snapshot(wrapper); var ownerBefore = Snapshot(fixture.Document);
         var undo = draft.CanUndo; var redo = draft.CanRedo; var selected = draft.SelectedText;
         var caseName = Name(endnote, "rich-foreign-style");
-        ObserveRichPayload(caseName, source, decoded, clipboard);
+        ObserveRichPayload(caseName, source, decoded, clipboard, draft.Document, Paragraph(draft));
         Observe(caseName, "before", window, draft, wrapper, clipboard);
         Press(window, Key.V); Pump(); Observe(caseName, "after-ordinary-paste", window, draft, wrapper, clipboard);
         draft.Document.Should().BeSameAs(wrapper); Snapshot(wrapper).Should().Be(draftBefore);
@@ -400,7 +400,7 @@ public sealed class NoteDraftClipboardRoutingTests
         payload[1].Formatting.ColorHex.Should().Be("#207040"); payload[1].Formatting.CharacterSpacingPt.Should().Be(0);
         var wrapper = draft.Document; var ownerBefore = Snapshot(fixture.Document);
         var caseName = Name(endnote, markerOnly ? "rich-multiple-marker-only" : "rich-multiple-replacement");
-        ObserveRichPayload(caseName, source, decoded, clipboard);
+        ObserveRichPayload(caseName, source, decoded, clipboard, draft.Document, Paragraph(draft));
         Press(window, Key.V); Pump(); Observe(caseName, "after", window, draft, wrapper, clipboard);
         draft.Document.Should().BeSameAs(wrapper); Snapshot(fixture.Document).Should().Be(ownerBefore);
         AssertRich(Paragraph(draft));
@@ -436,7 +436,8 @@ public sealed class NoteDraftClipboardRoutingTests
         window.KeyRelease(Key.V, RawInputModifiers.None, PhysicalKey.V, null); Pump();
     }
 
-    private static void ObserveRichPayload(string caseName, TextDocument source, TextDocument decoded, ControlledClipboard clipboard)
+    private static void ObserveRichPayload(string caseName, TextDocument source, TextDocument decoded, ControlledClipboard clipboard,
+        TextDocument destination, Paragraph destinationParagraph)
     {
         if (Environment.GetEnvironmentVariable("FREEX_NOTE_MARKER_EVIDENCE") is not { Length: > 0 } directory) return;
         Directory.CreateDirectory(directory);
@@ -445,9 +446,41 @@ public sealed class NoteDraftClipboardRoutingTests
             source = JsonSerializer.Deserialize<JsonElement>(Snapshot(source)),
             decoded = JsonSerializer.Deserialize<JsonElement>(Snapshot(decoded)),
             decodedStyles = decoded.Styles.Select(pair => new { pair.Key, pair.Value.Run }).ToArray(),
+            admission = DocumentNoteClipboardPastePlanner.TryGetLiteralParagraph(decoded, destination, destinationParagraph, out _),
+            sourceDefaults = decoded.DefaultRun, destinationDefaults = destination.DefaultRun,
+            destinationParagraph = new { destinationParagraph.StyleId, destinationParagraph.Formatting },
+            contexts = decoded.Blocks.OfType<Paragraph>().Select(paragraph => new
+            {
+                paragraph.StyleId, paragraph.Formatting, paragraph.MarkRevision, paragraph.EndsSpanningField,
+                hasNumbering = paragraph.PreservedNumbering is not null,
+                hasSection = paragraph.SectionBreak is not null, hasDropCap = paragraph.DropCap is not null,
+                hasSpanningField = paragraph.SpanningFieldStart is not null || paragraph.SpanningFieldOwner is not null,
+                hasControl = paragraph.BlockContentControl is not null, hasCustomXml = paragraph.BlockCustomXml is not null,
+                hasParagraphRevision = paragraph.ParagraphFormatRevision is not null,
+                paragraph.BookmarkNames, paragraph.BookmarkBoundaries,
+                sourceParagraphFormat = DocumentParagraphFormattingResolver.Resolve(decoded, paragraph),
+                runs = paragraph.Runs.Select(run => new
+                {
+                    run.Text, run.StyleId, run.Revision,
+                    hasNonText = RevisionEditPlanner.RunCarriesNonTextContent(run),
+                    hasFormatRevision = run.FormatRevision is not null, hasNestedRevision = run.NestedRevision is not null,
+                    sourceEffective = DocumentRunFormattingResolver.Resolve(decoded, paragraph, run),
+                    destinationEffective = DocumentRunFormattingResolver.Resolve(destination, destinationParagraph, run),
+                }).ToArray(),
+            }).ToArray(),
+            sourceFaces = Faces(decoded), destinationFaces = Faces(destination),
             nativeBytes = clipboard.Content.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat,
                 PlatformClipboardFormatScope.Application)?.Length,
         }, new JsonSerializerOptions { WriteIndented = true }));
+
+        static object[] Faces(TextDocument document) => document.EmbeddedFonts.Select(font => (object)new
+        {
+            font.Family,
+            regular = font.Regular is null ? null : DocumentEmbeddedFontTests.Hash(font.Regular),
+            bold = font.Bold is null ? null : DocumentEmbeddedFontTests.Hash(font.Bold),
+            italic = font.Italic is null ? null : DocumentEmbeddedFontTests.Hash(font.Italic),
+            boldItalic = font.BoldItalic is null ? null : DocumentEmbeddedFontTests.Hash(font.BoldItalic),
+        }).ToArray();
     }
 
     private sealed record NoteFixture(TextDocument Document, NoteReferenceMarkKind Kind, RunFormatting Typing, RunFormatting Marker);
