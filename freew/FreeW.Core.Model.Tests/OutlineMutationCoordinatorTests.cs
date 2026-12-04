@@ -56,7 +56,10 @@ public sealed class OutlineMutationCoordinatorTests
     [InlineData(-1, "Normal")]
     [InlineData(0, "Title")]
     [InlineData(1, "Heading1")]
-    [InlineData(99, "Heading6")]
+    [InlineData(7, "Heading7")]
+    [InlineData(8, "Heading8")]
+    [InlineData(9, "Heading9")]
+    [InlineData(99, "Heading9")]
     public void SetHeadingLevel_uses_one_shared_level_mapping(int level, string expectedStyleId)
     {
         var (document, bus) = Create(new Paragraph("Text") { StyleId = "Heading3" });

@@ -1267,8 +1267,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetHeadingLevel(int blockIndex, int level)
     {
-        var styleId = OutlineViewController.HeadingStyleIdForLevel(level);
-        ShiftHeadingStyle(blockIndex, _ => styleId);
+        OutlineMutationCoordinator.SetHeadingLevel(_bus, _doc, blockIndex, level);
     }
 
     private void ShiftHeadingStyle(int blockIndex, Func<string?, string?> shift)

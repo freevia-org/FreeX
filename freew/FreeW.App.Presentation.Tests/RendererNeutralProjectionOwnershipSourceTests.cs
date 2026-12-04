@@ -56,8 +56,8 @@ public sealed class RendererNeutralProjectionOwnershipSourceTests
         avalonia.Should().Contain("new DocumentListMarkerSequencePlanner(");
         wpf.Should().NotContain("new MultiLevelListMarkerState(");
         avalonia.Should().NotContain("new MultiLevelListMarkerState(");
-        wpf.Should().Contain("OutlineViewController.HeadingStyleIdForLevel(level)");
-        avalonia.Should().Contain("OutlineViewController.HeadingStyleIdForLevel(level)");
+        wpf.Should().Contain("OutlineMutationCoordinator.SetHeadingLevel(");
+        avalonia.Should().Contain("OutlineMutationCoordinator.SetHeadingLevel(");
         wpf.Should().Contain("DocumentTextRangeProjection.TryProject(");
         avalonia.Should().Contain("DocumentTextRangeProjection.TryProject(");
     }

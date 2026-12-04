@@ -530,6 +530,9 @@ public sealed record ParagraphFormatting
     /// </summary>
     public bool Rtl { get; init; }
 
+    /// <summary>Preserves an authored bidi off token independently of omission.</summary>
+    public bool RtlIsSet { get; init; }
+
     public double SpaceBeforePt { get; init; }
     public double SpaceAfterPt { get; init; } = 8;
 
@@ -601,6 +604,9 @@ public sealed record ParagraphFormatting
     /// <summary>Source-only inherited line declaration context, independent of visible formatting.</summary>
     [System.ComponentModel.Browsable(false)]
     public InheritedLineSpacingSource InheritedLineSpacing { get; init; }
+
+    /// <summary>Native logical axes and physical fallback attributes; resolved using effective paragraph direction.</summary>
+    public ParagraphLogicalIndents? LogicalIndents { get; init; }
 
     public double IndentLeftPt { get; init; }
     public double IndentRightPt { get; init; }

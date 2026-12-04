@@ -190,7 +190,7 @@ public sealed class DocumentParagraphFormattingCoordinator
         double spaceAfterPt,
         LineSpacingRule lineRule,
         double lineSpacingValue) =>
-        Format(paragraphTargets, formatting =>
+        Format(paragraphTargets, (target, formatting) =>
         {
             var updated = formatting with
             {
@@ -207,6 +207,7 @@ public sealed class DocumentParagraphFormattingCoordinator
                 SpaceAfterIsSet = true,
                 LineSpacingIsSet = true,
             };
+            updated = MapDialogIndentation(target, updated, indentLeftPt, indentRightPt);
             return lineRule == LineSpacingRule.Multiple
                 ? updated with
                 {
@@ -236,10 +237,21 @@ public sealed class DocumentParagraphFormattingCoordinator
         bool suppressLineNumbers,
         bool contextualSpacing,
         ParagraphBreaksDialogIntent? intent = null) =>
-        Format(paragraphTargets, formatting => ParagraphBreaksDialogPlanner.ApplyResult(formatting,
-            new ParagraphBreaksDialogResult(indentLeftPt, indentRightPt, firstLineIndentPt, spaceBeforePt,
-                spaceAfterPt, lineSpacing, keepWithNext, keepLinesTogether, widowControl, pageBreakBefore,
-                suppressAutoHyphens, suppressLineNumbers, contextualSpacing) { Intent = intent }));
+        Format(paragraphTargets, (target, formatting) => MapDialogIndentation(target,
+            ParagraphBreaksDialogPlanner.ApplyResult(formatting,
+                new ParagraphBreaksDialogResult(indentLeftPt, indentRightPt, firstLineIndentPt, spaceBeforePt,
+                    spaceAfterPt, lineSpacing, keepWithNext, keepLinesTogether, widowControl, pageBreakBefore,
+                    suppressAutoHyphens, suppressLineNumbers, contextualSpacing) { Intent = intent }), indentLeftPt, indentRightPt, intent));
+
+    private ParagraphFormatting MapDialogIndentation(ParagraphFormattingTarget target, ParagraphFormatting updated, double left, double right, ParagraphBreaksDialogIntent? intent = null)
+    {
+        var setLeft = intent?.Applies(ParagraphBreaksDialogEdits.Left) ?? true;
+        var setRight = intent?.Applies(ParagraphBreaksDialogEdits.Right) ?? true;
+        if (!setLeft && !setRight) return updated;
+        var effective = DocumentParagraphFormattingResolver.Resolve(_session.Document, target.Paragraph);
+        return effective.LogicalIndents is null ? updated
+            : ParagraphLogicalIndents.WithPhysicalEdit(updated, effective.Rtl, Math.Max(0, left), Math.Max(0, right), setLeft, setRight);
+    }
 
     private bool Toggle(
         IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
@@ -258,6 +270,10 @@ public sealed class DocumentParagraphFormattingCoordinator
     private bool Format(
         IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         Func<ParagraphFormatting, ParagraphFormatting> transform) =>
+        _session.FormatParagraphTargets(ResolveTargets(paragraphTargets), transform);
+
+    private bool Format(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
+        Func<ParagraphFormattingTarget, ParagraphFormatting, ParagraphFormatting> transform) =>
         _session.FormatParagraphTargets(ResolveTargets(paragraphTargets), transform);
 
     private static IReadOnlyList<ParagraphFormattingTarget> ResolveTargets(IReadOnlyList<ParagraphFormattingTarget> targets)

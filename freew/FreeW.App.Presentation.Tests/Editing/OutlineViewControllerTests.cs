@@ -225,10 +225,10 @@ public sealed class OutlineViewControllerTests
             ("Level 8", 8),
             ("Level 9", 9));
         OutlineViewPlanner.OutlineLevelOptions.First().Should().Be(new OutlineLevelOption("Body Text", -1));
-        OutlineViewPlanner.OutlineLevelOptions[1].Should().Be(new OutlineLevelOption("Title", 0));
-        OutlineViewPlanner.OutlineLevelOptions.Last().Should()
-            .Be(new OutlineLevelOption($"Level {OutlineTools.MaxHeadingLevel}", OutlineTools.MaxHeadingLevel));
-        OutlineViewPlanner.OutlineLevelOptionIndex(2).Should().Be(3);
+        OutlineViewPlanner.OutlineLevelOptions.Skip(1).Select(option => option.Level)
+            .Should().Equal(Enumerable.Range(1, 9));
+        OutlineViewPlanner.OutlineLevelOptions.Should().NotContain(option => option.Level == 0);
+        OutlineViewPlanner.OutlineLevelOptionIndex(2).Should().Be(2);
         OutlineViewPlanner.OutlineLevelOptionIndex(99).Should().Be(0);
 
         OutlineViewPlanner.CommandPlans.Select(plan => (plan.Command, plan.Label, plan.StartsGroup))

@@ -613,6 +613,15 @@ public sealed class DocumentEditingSession
         Func<ParagraphFormatting, ParagraphFormatting> transform,
         string undoLabel = "Paragraph Formatting")
     {
+        ArgumentNullException.ThrowIfNull(transform);
+        return FormatParagraphTargets(targets, (_, formatting) => transform(formatting), undoLabel);
+    }
+
+    public bool FormatParagraphTargets(
+        IReadOnlyList<ParagraphFormattingTarget> targets,
+        Func<ParagraphFormattingTarget, ParagraphFormatting, ParagraphFormatting> transform,
+        string undoLabel = "Paragraph Formatting")
+    {
         ArgumentNullException.ThrowIfNull(targets);
         ArgumentNullException.ThrowIfNull(transform);
         ArgumentException.ThrowIfNullOrWhiteSpace(undoLabel);
@@ -620,7 +629,7 @@ public sealed class DocumentEditingSession
         // Composite preflight checks every source owner and lock before writing the first paragraph.
         var commands = targets
             .Select(target => (IDocumentCommand)new SourceBoundParagraphFormattingCommand(target,
-                transform(target.Paragraph.Formatting))).ToArray();
+                transform(target, target.Paragraph.Formatting))).ToArray();
         var context = new SessionCommandContext(Document, _revisionAuthor);
         if (!commands.Any(command => command.HasEffect(context))) return false;
         _commands.Execute(new CompositeDocumentCommand(undoLabel, commands));

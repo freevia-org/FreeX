@@ -4648,15 +4648,15 @@ public sealed partial class DocumentView : RichTextBox
 
     /// <summary>
     /// Sets the heading level of the paragraph at <paramref name="modelBlockIndex"/> directly (no
-    /// step-promote/demote). <paramref name="level"/> 0 maps to "Title", 1–<see cref="OutlineTools.MaxHeadingLevel"/>
+    /// step-promote/demote). <paramref name="level"/> 0 maps to "Title", 1–<see cref="DocumentOutline.MaxOutlineLevel"/>
     /// map to "Heading1"–"HeadingN", and -1 (or any value below 0) maps to "Normal" (body text).
     /// No-op when <paramref name="modelBlockIndex"/> is out of range or the paragraph is already at the
     /// requested level.
     /// </summary>
     public void SetHeadingLevel(int modelBlockIndex, int level)
     {
-        var styleId = OutlineViewController.HeadingStyleIdForLevel(level);
-        ShiftHeadingStyle(modelBlockIndex, _ => styleId);
+        CommitToModel();
+        OutlineMutationCoordinator.SetHeadingLevel(_commands, _model, modelBlockIndex, level);
     }
 
     /// <summary>
