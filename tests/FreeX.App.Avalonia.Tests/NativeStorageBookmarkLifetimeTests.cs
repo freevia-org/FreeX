@@ -395,6 +395,49 @@ public sealed class NativeStorageBookmarkLifetimeTests
         gateway.NativeActiveScopes.Should().Be(0);
     }
 
+    [Fact]
+    public async Task MovedFile_OutlivesSourceAndDestinationItems_AndRetainsDestinationGrantAndBookmarkTarget()
+    {
+        using var scratch = new Scratch();
+        var sourcePath = scratch.WriteWorkbook();
+        var original = File.ReadAllBytes(sourcePath);
+        var destinationPath = Path.Combine(scratch.Path, "destination");
+        Directory.CreateDirectory(destinationPath);
+        var movedPath = Path.Combine(destinationPath, Path.GetFileName(sourcePath));
+        using var sourceGateway = new FreeXStorageBookmarkGateway(sourcePath);
+        using var destinationGateway = new FreeXStorageBookmarkGateway(destinationPath);
+        using var source = Assert.IsAssignableFrom<IStorageBookmarkFile>(
+            await sourceGateway.Provider.OpenFileBookmarkAsync(sourceGateway.Bookmark));
+        using var destination = Assert.IsAssignableFrom<IStorageBookmarkFolder>(
+            await destinationGateway.Provider.OpenFolderBookmarkAsync(destinationGateway.Bookmark));
+        using var moved = Assert.IsAssignableFrom<IStorageFile>(await source.MoveAsync(destination));
+        source.Dispose();
+        destination.Dispose();
+        var destinationActiveAfterParentsEnded = destinationGateway.IsScopeActive;
+        File.Exists(sourcePath).Should().BeFalse("the real move must remove the original directory entry");
+        moved.TryGetLocalPath().Should().Be(movedPath);
+        File.ReadAllBytes(movedPath).Should().Equal(original);
+        using (var raw = File.OpenRead(movedPath))
+            Marker(new NativeJsonAdapter().Load(raw)).Should().Be(new TextValue("synthetic-bookmark"));
+        using (var stream = await moved.OpenReadAsync())
+            Marker(new NativeJsonAdapter().Load(stream)).Should().Be(new TextValue("synthetic-bookmark"));
+        (await moved.SaveBookmarkAsync()).Should().NotBeNullOrWhiteSpace();
+        var savedTarget = destinationGateway.NativeSaveUris.Last();
+        moved.Dispose();
+        File.ReadAllBytes(movedPath).Should().Equal(original, "reading and bookmarking must not rewrite the moved workbook");
+        destinationActiveAfterParentsEnded.Should().BeTrue("the moved item must independently retain its destination folder grant");
+        savedTarget.Should().Be(moved.Path.AbsoluteUri);
+        savedTarget.Should().NotBe(destination.Path.AbsoluteUri);
+        destinationGateway.NativeSaveUris.Should().HaveCount(2, "the destination provider owns the moved child's bookmark creation");
+        sourceGateway.NativeSaveUris.Should().HaveCount(1, "only the source's initial bookmark belongs to its provider");
+        sourceGateway.NativeOpenCalls.Should().Be(1);
+        sourceGateway.NativeCloseCalls.Should().Be(1);
+        sourceGateway.NativeActiveScopes.Should().Be(0);
+        destinationGateway.NativeOpenCalls.Should().Be(1);
+        destinationGateway.NativeCloseCalls.Should().Be(1, "destination folder and moved child share one balanced native grant");
+        destinationGateway.NativeActiveScopes.Should().Be(0);
+    }
+
     private static ScalarValue Marker(Workbook workbook) => workbook.GetSheet("Sheet1")!.GetValue(1, 1);
 
     private sealed class ObservingAdapter(FreeXStorageBookmarkGateway gateway, bool failAfterRead) : IFileAdapter
