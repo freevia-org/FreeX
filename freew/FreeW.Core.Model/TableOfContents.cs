@@ -346,9 +346,14 @@ public static class TableOfContents
         if (document.Styles.TryGetValue(id, out var style) && !string.IsNullOrWhiteSpace(style.Name))
             return style.Name;
         if (id == "Title") return "Title";
+        return ExactSourceHeadingLevel(id) is { } level ? $"Heading {level}" : id;
+    }
+
+    private static int? ExactSourceHeadingLevel(string id)
+    {
         for (var level = 1; level <= DocumentOutline.MaxOutlineLevel; level++)
-            if (id == $"Heading{level}") return $"Heading {level}";
-        return id;
+            if (string.Equals(id, $"Heading{level}", StringComparison.Ordinal)) return level;
+        return null;
     }
 
     /// <summary>
@@ -368,16 +373,17 @@ public static class TableOfContents
                 continue;
             }
 
-            if (entry.Level > 0
-                && string.Equals(entry.StyleId, $"Heading{entry.Level}", StringComparison.Ordinal))
+            // The entry level is the mapped TOC output level, not the source heading's outline.
+            // Source Heading6 still needs native outline5 even when its TOC entry is mapped to3.
+            if (ExactSourceHeadingLevel(entry.StyleId) is { } sourceLevel)
             {
                 document.Styles[entry.StyleId] = new DocumentStyle
                 {
                     Id = entry.StyleId,
-                    Name = $"Heading {entry.Level}",
+                    Name = $"Heading {sourceLevel}",
                     BasedOnStyleId = "Normal",
                     NextStyleId = "Normal",
-                    OutlineLevel = entry.Level - 1
+                    OutlineLevel = sourceLevel - 1
                 };
             }
         }
