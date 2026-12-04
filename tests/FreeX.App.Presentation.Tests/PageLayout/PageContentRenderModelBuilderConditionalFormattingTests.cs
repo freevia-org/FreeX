@@ -243,7 +243,8 @@ public sealed class PageContentRenderModelBuilderConditionalFormattingTests
 
         layout.Cells.Single(c => c.Row == 1).Fill.Should().Be(new PresentationRgb(0, 0, 0));
         layout.Cells.Single(c => c.Row == 3).Fill.Should().Be(new PresentationRgb(255, 255, 255));
-        layout.Cells.Single(c => c.Row == 2).Fill.Should().Be(new PresentationRgb(128, 128, 128));
+        // Excel truncates the blended channel (black -> white at 50% is 127, measured with Range.DisplayFormat).
+        layout.Cells.Single(c => c.Row == 2).Fill.Should().Be(new PresentationRgb(127, 127, 127));
     }
 
     [Fact]

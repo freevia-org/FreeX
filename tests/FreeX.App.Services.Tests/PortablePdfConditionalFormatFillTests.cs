@@ -95,8 +95,8 @@ public sealed class PortablePdfConditionalFormatFillTests
 
         plan.Cells.Single(c => c.Row == 1).ConditionalFillColor.Should().Be(new CellColor(0, 0, 0));
         plan.Cells.Single(c => c.Row == 3).ConditionalFillColor.Should().Be(new CellColor(255, 255, 255));
-        plan.Cells.Single(c => c.Row == 2).ConditionalFillColor.Should().Be(new CellColor(128, 128, 128),
-            "the middle value must resolve to the interpolated midpoint between the scale's min and max colors, " +
+        plan.Cells.Single(c => c.Row == 2).ConditionalFillColor.Should().Be(new CellColor(127, 127, 127),
+            "the middle value must resolve to the interpolated midpoint between the scale's min and max colors (Excel truncates: 127), " +
             "matching the print-preview path's color-scale evaluation (PageContentRenderModelBuilderConditionalFormattingTests)");
     }
 

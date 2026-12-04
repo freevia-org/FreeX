@@ -211,7 +211,8 @@ public sealed class ConditionalFormatRenderEvaluatorTests
 
         var result = new ConditionalFormatRenderEvaluator(sheet, workbook).Evaluate(target, sheet.GetValue(target));
 
-        result.Style!.Value.FillColor.Should().Be(new CellColor(128, 128, 128));
+        // Excel truncates the blended channel (black -> white at 50% is 127, measured with Range.DisplayFormat).
+        result.Style!.Value.FillColor.Should().Be(new CellColor(127, 127, 127));
         result.DataBar.Should().NotBeNull();
         result.DataBar!.Value.EndFraction.Should().BeApproximately(0.5, 1e-9);
         result.IconSet.Should().NotBeNull();
