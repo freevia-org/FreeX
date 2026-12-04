@@ -137,6 +137,46 @@ public sealed class NoteParagraphDialogRoutingTests
         window.Editor.Redo(); Pump(); Body(fixture.Document, 0).PlainText.Should().Be("BODY_HISTORY tail");
     });
 
+    [Theory]
+    [InlineData("selection")]
+    [InlineData("paragraph")]
+    [InlineData("readonly")]
+    public Task CancelRefocusesTheSameLiveNoteAfterSelectionGenerationOrProtectionChanges(string change) => InWindow(window =>
+    {
+        var fixture = CreateDocument(false); Load(window, fixture); PrimeRedo(window, fixture);
+        var editor = OpenNote(window, false); Select(window, editor, "NOTE_TARGET");
+        var projection = editor.Document; var protection = window.Editor.Protection;
+        var beforeExternal = Snapshot(fixture.Document); var dialog = OpenDialog(window);
+        try
+        {
+            if (change == "selection") { editor.FindNext("tail").Should().BeTrue(); editor.SelectedText.Should().Be("tail"); }
+            else if (change == "paragraph") { editor.SetAlignment(TextAlignment.Center); Pump(); Content(fixture.Document, false, 47).Formatting.Alignment.Should().Be(TextAlignment.Center); }
+            else { window.Editor.SetProtection(ProtectionMode.ReadOnly); window.Editor.IsEditingLocked.Should().BeTrue(); }
+            var afterExternal = Snapshot(fixture.Document); var wrapper = Snapshot(projection); var selected = editor.SelectedText;
+            var undo = window.Editor.CanUndo; var redo = window.Editor.CanRedo; var currentProtection = window.Editor.Protection;
+            Observe("footnote-cancel-" + change, "after-external-before-cancel", window, editor, dialog);
+            ClickDialog(dialog, accept: false); Pump();
+            Observe("footnote-cancel-" + change, "after-cancel-before-target", window, editor);
+            (Snapshot(fixture.Document) == afterExternal).Should().BeTrue(); (Snapshot(projection) == wrapper).Should().BeTrue();
+            editor.Document.Should().BeSameAs(projection); Owner(fixture.Document, false, 47).Should().BeSameAs(fixture.Note);
+            editor.SelectedText.Should().Be(selected); window.Editor.Protection.Should().Be(currentProtection);
+            window.Editor.CanUndo.Should().Be(undo); window.Editor.CanRedo.Should().Be(redo);
+            editor.IsEnabled.Should().BeTrue("read-only notes still support navigation and focus");
+            window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+            if (change == "paragraph")
+            {
+                window.Editor.Undo(); Pump(); (Snapshot(fixture.Document) == beforeExternal).Should().BeTrue();
+                window.Editor.Redo(); Pump(); (Snapshot(fixture.Document) == afterExternal).Should().BeTrue();
+            }
+        }
+        finally { if (change == "readonly") window.Editor.SetProtection(protection); }
+        if (change != "paragraph")
+        {
+            window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
+            window.Editor.Redo(); Pump(); Body(fixture.Document, 0).PlainText.Should().Be("BODY_HISTORY tail");
+        }
+    });
+
     private sealed record Fixture(TextDocument Document, bool Endnote, NoteReferenceMarkKind Kind,
         object Note, object OtherNote, RunFormatting Marker);
 
