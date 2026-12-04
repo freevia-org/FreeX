@@ -251,7 +251,7 @@ public sealed partial class DocumentView
                     _placed.Add(new(block, glyphOffset++, endX, endY, 0, endHeight, item.Format, '\0', true,
                         target.Row, target.Column, target.ParagraphIndex, endOffset, NoteTarget: target));
                     // A single glyph can exceed a narrow cell's wrap width. Include the actual
-                    // rendered ink/caret, using only this paragraph's newly placed glyph range.
+                    // placed glyph/caret extents, using only this paragraph's newly placed glyph range.
                     for (var index = paragraphPlacedStart; index < _placed.Count; index++)
                     {
                         var placed = _placed[index];
