@@ -98,7 +98,8 @@ internal static class XlsxClosedXmlCellMapper
 
         normalized = normalized
             .Replace("_xlfn.", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("_xlws.", "", StringComparison.OrdinalIgnoreCase);
+            .Replace("_xlws.", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("_xleta.", "", StringComparison.OrdinalIgnoreCase);
 
         var dataTableMatch = DataTableFormulaTextPattern.Match(normalized);
         if (dataTableMatch.Success)

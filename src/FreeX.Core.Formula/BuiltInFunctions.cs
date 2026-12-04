@@ -617,6 +617,16 @@ public static partial class BuiltInFunctions
         ["BYCOL"]     = (ByColFunc,     2, 2),
         ["MAKEARRAY"] = (MakeArrayFunc, 3, 3),
         ["ISOMITTED"] = (IsOmitted,     1, 1),
+
+        // Grouping / pivoting (dispatched by FormulaEvaluator.EvaluateGroupByFamily).
+        ["GROUPBY"]   = (GroupByRegistryStub, 3, 8),
+        ["PIVOTBY"]   = (GroupByRegistryStub, 4, 11),
+
+        // Exponential triple smoothing forecasts.
+        ["FORECAST.ETS"]             = (ForecastEts, 3, 6),
+        ["FORECAST.ETS.CONFINT"]     = (ForecastEtsConfint, 3, 7),
+        ["FORECAST.ETS.SEASONALITY"] = (ForecastEtsSeasonality, 2, 4),
+        ["FORECAST.ETS.STAT"]        = (ForecastEtsStat, 3, 6),
     };
 
     private static readonly HashSet<string> VolatileFunctions = ["NOW", "TODAY", "RAND", "RANDBETWEEN", "RANDARRAY", "INDIRECT", "OFFSET", "CELL", "INFO"];
