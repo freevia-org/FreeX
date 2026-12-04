@@ -15,11 +15,14 @@ public sealed class FileAdapterStabilityTests
         yield return [".tab", new DelimitedTextFileAdapter(".tab", "Tab-delimited text", '\t')];
         yield return [".xml", new SpreadsheetXmlFileAdapter()];
         yield return [".fxl", new NativeJsonAdapter()];
+        yield return [".xls", new LegacyXlsFileAdapter()];
+        yield return [".xlt", new LegacyXlsFileAdapter()];
     }
 
     public static IEnumerable<object[]> StructuredSaveAdapters()
     {
         yield return [".xlsx", new XlsxFileAdapter()];
+        yield return [".xls", new LegacyXlsFileAdapter()];
         yield return [".xml", new SpreadsheetXmlFileAdapter()];
         yield return [".fxl", new NativeJsonAdapter()];
     }
