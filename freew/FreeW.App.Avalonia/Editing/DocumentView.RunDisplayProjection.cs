@@ -62,7 +62,8 @@ public sealed partial class DocumentView
             }, owner);
         SetNoteDisplayContext(document, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote, displayNumber, fresh);
         if (fresh && _doc.Blocks.FirstOrDefault() is Table table && table.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { NestedTables.Count: 0 } cell
-            && cell.Paragraphs.FirstOrDefault() is { } firstCellParagraph) PlaceNoteCaret(firstCellParagraph, 0);
+            && cell.Paragraphs.FirstOrDefault() is { } firstCellParagraph)
+            PlaceInitialNoteCellCaret(firstCellParagraph, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote);
     }
 
     internal void DetachLiveNoteDocument()
