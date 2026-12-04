@@ -572,7 +572,7 @@ internal static class FreeWAvaloniaRibbonCommands
             .Select(route => route.CommandId).Concat(new[] { "freew.increase-indent", "freew.decrease-indent",
                 "freew.line-spacing-1", "freew.line-spacing-115", "freew.line-spacing-15", "freew.line-spacing-2" })
             .Concat(FreeWRibbonPaletteCatalog.ParagraphShading.Select(choice => choice.CommandId))
-            .Concat(MultilevelListDialogPlanner.Presets.Select(preset => preset.CommandId));
+            .Concat(MultilevelListRibbonWorkflow.PresetCommandIds);
         foreach (var id in ids.Distinct())
             if (registry.TryGet(new RibbonCommandId(id), out var command) && command is not null)
                 registry.Register(new RibbonCommandId(id), new ParagraphTargetCommand(command, resolve, executed));

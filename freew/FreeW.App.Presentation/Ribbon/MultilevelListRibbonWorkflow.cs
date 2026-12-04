@@ -16,6 +16,10 @@ public sealed record MultilevelListRibbonPorts(
 /// </summary>
 public static class MultilevelListRibbonWorkflow
 {
+    /// <summary>Preset routes that native adapters must include in their target-availability policy.</summary>
+    public static IReadOnlyList<string> PresetCommandIds { get; } = Array.AsReadOnly(
+        MultilevelListDialogPlanner.Presets.Select(preset => preset.CommandId).ToArray());
+
     public static void Register(
         FreeWRibbonCommandBindingPorts bindings,
         MultilevelListRibbonPorts ports)

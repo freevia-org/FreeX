@@ -25,9 +25,11 @@ public sealed class MultilevelListRibbonWorkflowTests
         Execute(bindings, FreeWRibbonCommandAction.MultilevelList);
         applied.Should().ContainSingle().Which.Should().BeSameAs(MultilevelListDialogPlanner.DefaultDefinition);
 
-        foreach (var preset in MultilevelListDialogPlanner.Presets)
+        MultilevelListRibbonWorkflow.PresetCommandIds.Should().Equal(
+            MultilevelListDialogPlanner.Presets.Select(preset => preset.CommandId));
+        foreach (var commandId in MultilevelListRibbonWorkflow.PresetCommandIds)
         {
-            bindings.TryGet(preset.CommandId, out var command).Should().BeTrue();
+            bindings.TryGet(commandId, out var command).Should().BeTrue();
             command!.Execute(RibbonCommandContext.Empty);
         }
         applied.Skip(1).Should().Equal(MultilevelListDialogPlanner.Presets.Select(preset => preset.Definition));
