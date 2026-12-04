@@ -1,73 +1,73 @@
 <Project>
   <PropertyGroup>
-    <AvaloniaGridVersion>12.0.5-freex.grid.6.fontfeatures.6</AvaloniaGridVersion>
-    <AvaloniaGridArchiveSha256>b0b513d319dd04d8ca60cb8c5340ba508185e49e2b690c3ece439b2419b54a1c</AvaloniaGridArchiveSha256>
-    <AvaloniaGridArchiveBytes>15844343</AvaloniaGridArchiveBytes>
-    <AvaloniaGridArchiveUrl>https://github.com/freevia-org/FreeX/releases/download/freex-build-dependencies/freex-avalonia-grid-12.0.5-freex.grid.6.fontfeatures.6-review.zip</AvaloniaGridArchiveUrl>
+    <AvaloniaGridVersion>12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1</AvaloniaGridVersion>
+    <AvaloniaGridArchiveSha256>7cb0690371c9ed580ee92327f72f08cf05f5aea223da88ff17047e90624fa371</AvaloniaGridArchiveSha256>
+    <AvaloniaGridArchiveBytes>15873866</AvaloniaGridArchiveBytes>
+    <AvaloniaGridArchiveUrl>https://github.com/freevia-org/FreeX/releases/download/freex-build-dependencies/freex-avalonia-grid-12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1-review.zip</AvaloniaGridArchiveUrl>
   </PropertyGroup>
   <ItemGroup>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>1182ef6740c34a32670add421b339b56a2418ee0eeeadd39247ed2f9b9d3d4f6</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>6132a0298e3f9b13f613dc2a4cedaa281c2b7a69a177ef5d9ef9ad8b3ff2da96</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Controls.ColorPicker.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>536b947a0931754d360b407a5400bec7414f5584e87f0b69da7f23bbb6c730bd</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Controls.ColorPicker.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>8e342945f6bd3fb02ac3938420a9a429707aa103c45527879572809728b33c02</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Desktop.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>29d2f3a30335cc5e091dd61c52e3f82bd594c24cf5465d8f5202b4ed37393776</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Desktop.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>d6e3f80f3f0f9c4c86a2bbf92314375c4853b15606c96eb76d52c0327c8a2fe1</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Fonts.Inter.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>65152085b51fa4ca8623c98e8cc95bff99ceea564020535c27a5e7c7ca59c9b8</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Fonts.Inter.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>b6f84871500e43050e81531aa572bda6549ef90ff0e249ce6a6ae999e56e6b1f</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>9e07436ac44190e3276e23c7e176eefb9b4f3b42d9de08528323308b45ae69d1</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>5bfa485c23e6f261473ea9ad64b206cad30b2c0bb87e2eb1df02dc4baa6dd2c8</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.AtSpi.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>5e64c6d5d60a3813dc2d7926d459c96322c33a4de7739870a5d005ae4a64644e</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.AtSpi.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>f151b95ec3542993f62c5341334628865a09a9bf520c80a6fad9199212c6bee0</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.HarfBuzz.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>bbf5dca4f742502969413e0bf04eab9b8f9fb90df37a5d56fd23f1370a326c48</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.HarfBuzz.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>b7431f732845615492a8377e800f487756db0593070196328a67d4c16b9785a8</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>2fdd3a8312210dc58ff551f278ce2992ade7462cbc142ec826b2d46cfffbd400</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>690bfef6ea10031ce8e31d0eb0df61ce706eea5cfc575949701b26a491df66d4</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.NUnit.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>c63831ae5faa3ce7b031c73f83ecf820502087f05d5f9184d6a4a782b23c805f</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.NUnit.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>79024748f2895a9d90f52519e073693117a926ec8adff48189bb6c19a7defc46</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.Vnc.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>0a6ec222a004a524e256b3126775252bbc6fafb088941882c2fdd3dae78ecee4</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.Vnc.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>c3c5ff113dc404da87f0dc0875556a8898b7d2b30ceb9e3530ca1f38b41a30bb</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.XUnit.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>7c93898f5640826627b6343a5b1c642508b4817b10b9869e29de2361cd6d984a</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.XUnit.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>7018dd9c1def287c13c66c063e234cc7e832606a772ecbb647643fd4286eef9f</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.LinuxFramebuffer.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>9312ec0122b69e1d95fc254b74a2ae7996ec5dfa17d7dd0bdf0fa7f5b16ce936</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.LinuxFramebuffer.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>6d5fb96a93345fcfc6415231a8dce89b25c86aa5e5baefb68f98002a4161e45e</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Markup.Xaml.Loader.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>51ed39f43e3650f938d0be286bc244d33cd1aa52a7406756614b0911807676c6</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Markup.Xaml.Loader.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>4550f90d2a67cc608c05d5808caa7a2a202406b00407e7067213d8297a96db4b</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Native.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>732f617e9c53f360b2f1233ff7abc5755a83ba3eb1996cda07f2f7264173a4c4</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Native.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>0a0479259aa5affc4b1bc3ae6082dc4230534da51fc5a74423f229ddadd1506a</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Remote.Protocol.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>d4a6839c9dca4a31b686e648c970250c8b046cb932e3917b5111299a25571c62</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Remote.Protocol.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>16606dc9073199b9d79d425e8de993c71b83d1ca6cfb16ffcfb4f035c7657c0f</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Skia.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>b6d3dcb5f098b4afab582d9a612cd0563eabf9dc0ac4125921e2e38c8f59b539</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Skia.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>bb9a98d3fc10fde5c791be5103e7c9296ec225d228672be9b864686c6a275fe7</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Fluent.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>cbe87091fcaf6a1187b502ac7cb38045bb12e004c927eff4cb571b4423912867</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Fluent.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>f9a7f21da530582e48225cc92be386bbdcd659b30c495910802680825fed66cb</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Simple.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>e91d4ae7b4eed464c1df29732ac768701f65e851a9951a6dc4f2448c280afc7d</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Simple.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>6739eb17f53e2993d80df4884091614f0d9cfdfbd40c2b99c6fb19e0920dbd0e</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>8178577fa125591e13a6f802712ce4b2da17fc8cf88829be9038f45d1a930e16</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>f60686ea5ee3aa2942cc9bd5dfd641400dd8a03150fb01aa25a7a92ed225f721</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.Interoperability.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>e44ad005342cc84d1b72b29e95fbdeeeaba543acf1234d8b4e77b0c6040e6a13</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.Interoperability.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>22f297bcf8e07df5067ac8f0e3a93bc96271b340a7ae90acdd80e687c329efb9</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.X11.12.0.5-freex.grid.6.fontfeatures.6.nupkg">
-      <Sha256>43dd8aa61a02c55f2ce5f59971e22e3e8f49aa9fab60348c898f97a90bc0bfae</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.X11.12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1.nupkg">
+      <Sha256>4ee88af8fcdae17404a83c46515a3d97b7e9b32e34a8483ee8e18630f59b5719</Sha256>
     </_AvaloniaGridPinnedPackage>
   </ItemGroup>
 </Project>
