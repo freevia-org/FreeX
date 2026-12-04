@@ -86,8 +86,14 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
         replacement.Rows.Clear(); replacement.Rows.AddRange(f.Middle.Rows); // Same actual rows/cells/paragraphs; different table owner.
         f.OuterCell.NestedTables[f.MiddleIndex] = replacement;
         Action typing = () => editor.InsertText("X"); typing.Should().NotThrow(); Pump();
-        AssertSource(f, Cache + Token); AssertDecoys(f); f.OuterCell.NestedTables[f.MiddleIndex].Should().BeSameAs(replacement);
+        captured.IsCurrent.Should().BeFalse();
+        f.Paragraph.PlainText.Should().Be(Cache + Token); f.TargetCell.Paragraphs[0].Should().BeSameAs(f.Paragraph); AssertDecoys(f);
+        f.OuterCell.NestedTables[f.MiddleIndex].Should().BeSameAs(replacement);
+        Action readRoots = () => _ = f.Owner.Roots; readRoots.Should().Throw<NoteStoryIntegrityException>();
         window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
+        // Restore only the test's external corruption before validating the complete original graph.
+        f.OuterCell.NestedTables[f.MiddleIndex] = f.Middle;
+        AssertSource(f, Cache + Token); AssertDecoys(f);
     });
 
     [Theory]
@@ -96,11 +102,18 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
     public Task AnAncestorLockedAfterSelectionRefusesTypingBeforeModelOrOwnerHistoryChanges(bool footnote) => InWindow(window =>
     {
         var f = Create(footnote, authoredFirst: false); var editor = Open(window, f); SeedRedo(window); SelectNested(window, editor, f);
-        f.MiddleCell.CellContentControl = new(new FreeW.Core.Model.ContentControl(ContentControlKind.RichText,
+        var captured = f.Owner.ParagraphAddress(f.Paragraph); var originalControl = f.MiddleCell.CellContentControl;
+        var locked = new TableContentControl(new FreeW.Core.Model.ContentControl(ContentControlKind.RichText,
             Tag: "late-ancestor-lock", LockMode: ContentControlLockMode.ContentLocked));
+        f.MiddleCell.CellContentControl = locked;
         Action typing = () => editor.InsertText("X"); typing.Should().NotThrow(); Pump();
-        AssertSource(f, Cache + Token); AssertDecoys(f);
+        captured.IsCurrent.Should().BeFalse();
+        f.Paragraph.PlainText.Should().Be(Cache + Token); f.TargetCell.Paragraphs[0].Should().BeSameAs(f.Paragraph); AssertDecoys(f);
+        f.MiddleCell.CellContentControl.Should().BeSameAs(locked);
+        Action readRoots = () => _ = f.Owner.Roots; readRoots.Should().Throw<NoteStoryIntegrityException>();
         window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
+        f.MiddleCell.CellContentControl = originalControl;
+        AssertSource(f, Cache + Token); AssertDecoys(f);
     });
 
     private sealed record Fixture(TextDocument Document, NoteStoryOwner Owner, bool Footnote, Table Outer, TableCell OuterCell,
