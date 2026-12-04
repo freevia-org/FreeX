@@ -27474,22 +27474,32 @@ public sealed partial class DocumentView : Control
         // AV-TBL2: also clear cross-cell block selection (indices may have shifted after mutation).
         _cellBlockAnchor = null;
         _cellBlockFocus  = null;
-        if (_caret.Block >= _doc.Blocks.Count)
-            _caret = new DocPosition(Math.Max(0, _doc.Blocks.Count - 1), 0);
-        _caret = _caret with { Offset = Math.Clamp(_caret.Offset, 0, CurrentLength()) };
         // History can be invoked here for an edit in another story, or for formatting that
         // does not change text positions. Keep this view's selection when no caret-restoring
         // command ran; clamp both endpoints if a structural edit changed the available text.
         if (preserveSelection)
         {
-            if (anchor is { } position)
+            DocPosition ClampDisplayEndpoint(DocPosition position)
             {
                 var block = Math.Clamp(position.Block, 0, Math.Max(0, _doc.Blocks.Count - 1));
-                _selectionAnchor = new DocPosition(block, Math.Clamp(position.Offset, 0, BlockLength(block)));
+                // The ordinary editing length is zero for paragraphs containing references or
+                // fields. History selection uses their actual displayed text without admitting edits.
+                var text = block < _doc.Blocks.Count && _doc.Blocks[block] is Paragraph paragraph
+                    ? KeyboardParagraphText(new(paragraph, block)) : string.Empty;
+                var offset = Math.Clamp(position.Offset, 0, text.Length);
+                if (SplitsDisplaySelectionSurrogate(text, offset)) offset--;
+                return new DocPosition(block, offset);
             }
-            else _selectionAnchor = null;
+            _caret = ClampDisplayEndpoint(_caret);
+            _selectionAnchor = anchor is { } position ? ClampDisplayEndpoint(position) : null;
         }
-        else _selectionAnchor = _caret;
+        else
+        {
+            if (_caret.Block >= _doc.Blocks.Count)
+                _caret = new DocPosition(Math.Max(0, _doc.Blocks.Count - 1), 0);
+            _caret = _caret with { Offset = Math.Clamp(_caret.Offset, 0, CurrentLength()) };
+            _selectionAnchor = _caret;
+        }
         InvalidateVisual();
     }
 
