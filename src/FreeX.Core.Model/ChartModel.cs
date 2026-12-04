@@ -270,6 +270,32 @@ public sealed class ChartModel
     public bool? LegendItalic { get; set; }
     public List<ChartLegendEntryModel> LegendEntries { get; set; } = [];
     public double DoughnutHoleSize { get; set; } = 0.55;
+
+    /// <summary>
+    /// Pie of Pie / Bar of Pie (<c>&lt;c:ofPieChart&gt;</c>): how the series is split between the
+    /// main pie and the secondary plot (<c>&lt;c:splitType&gt;</c>). <see cref="ChartOfPieSplitType.Auto"/>
+    /// is Excel's default and, like Excel, moves the last three points to the secondary plot.
+    /// </summary>
+    public ChartOfPieSplitType OfPieSplitType { get; set; } = ChartOfPieSplitType.Auto;
+
+    /// <summary>
+    /// <c>&lt;c:splitPos&gt;</c>: the number of trailing points for <see cref="ChartOfPieSplitType.Position"/>,
+    /// the "less than" threshold for <see cref="ChartOfPieSplitType.Value"/>, or the percentage threshold
+    /// (0-100) for <see cref="ChartOfPieSplitType.Percent"/>. Null means the source left it unspecified.
+    /// </summary>
+    public double? OfPieSplitPosition { get; set; }
+
+    /// <summary>
+    /// <c>&lt;c:custSplit&gt;&lt;c:secondPiePt&gt;</c>: zero-based point indices placed in the secondary
+    /// plot when <see cref="OfPieSplitType"/> is <see cref="ChartOfPieSplitType.Custom"/>.
+    /// </summary>
+    public List<int> OfPieCustomSplitPoints { get; set; } = [];
+
+    /// <summary><c>&lt;c:secondPieSize&gt;</c>: size of the secondary plot as a percentage of the main pie (5-200).</summary>
+    public int OfPieSecondPlotSize { get; set; } = 75;
+
+    /// <summary><c>&lt;c:gapWidth&gt;</c> of an of-pie chart: the gap between the two plots as a percentage of the secondary plot (0-500).</summary>
+    public int OfPieGapWidth { get; set; } = 100;
     public double FirstSliceAngle { get; set; }
     public int ExplodedSliceIndex { get; set; } = -1;
     public double ExplodedSliceDistance { get; set; } = 0.1;

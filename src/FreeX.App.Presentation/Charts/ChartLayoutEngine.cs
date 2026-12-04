@@ -105,6 +105,8 @@ public static class ChartLayoutEngine
             or ChartType.Pie
             or ChartType.ThreeDPie
             or ChartType.Doughnut
+            or ChartType.PieOfPie
+            or ChartType.BarOfPie
             or ChartType.Funnel
             or ChartType.Waterfall
             or ChartType.Histogram
@@ -180,6 +182,7 @@ public static class ChartLayoutEngine
         return chart.Type switch
         {
             ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut => LayoutPie(request),
+            ChartType.PieOfPie or ChartType.BarOfPie => LayoutOfPie(request),
             ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.ThreeDBar => LayoutBar(request),
             ChartType.Scatter => LayoutScatter(request),
             ChartType.Bubble => LayoutBubble(request),
@@ -434,6 +437,78 @@ public static class ChartLayoutEngine
             Type = chart.Type,
             PlotArea = plot.ToRect(),
             Series = seriesLayouts,
+            Legend = legend,
+            DataLabels = dataLabels,
+        };
+    }
+
+    private static ChartLayout LayoutOfPie(ChartLayoutRequest request)
+    {
+        var chart = request.Chart;
+        var legend = LegendLayoutBuilder.Build(request, out var plot);
+        var dataLabels = new List<DataLabelBox>();
+        if (request.Series.Count == 0)
+        {
+            return new ChartLayout
+            {
+                Type = chart.Type,
+                PlotArea = plot.ToRect(),
+                Series = [new SeriesLayout { SeriesIndex = 0, Kind = SeriesGeometryKind.PieSlices, Slices = [] }],
+                Legend = legend,
+                DataLabels = dataLabels,
+            };
+        }
+
+        // Like a plain pie, an of-pie chart plots only its first series.
+        var series = request.Series[0];
+        var points = new List<OfPiePoint>(series.Values.Count);
+        for (var i = 0; i < series.Values.Count; i++)
+        {
+            if (series.Values[i] is { } v && v > 0)
+                points.Add(new OfPiePoint(i, v, i < request.Categories.Count ? request.Categories[i] : ""));
+        }
+
+        var pointCount = Math.Max(series.Values.Count, request.Categories.Count);
+        var geometry = OfPieLayoutPlanner.Plan(chart, points, pointCount, plot.ToRect(), series.SeriesIndex);
+        if (chart.ShowDataLabels)
+        {
+            foreach (var slice in geometry.Slices)
+            {
+                var text = ChartDataLabelTextPlanner.FormatPieDataLabel(chart, series.Name ?? "", slice.Label, slice.Value, slice.Fraction);
+                if (!string.IsNullOrEmpty(text))
+                    dataLabels.Add(BuildPieDataLabel(request, slice.Arc, slice.PointIndex, text));
+            }
+
+            foreach (var bar in geometry.Bars)
+            {
+                var label = bar.PointIndex < request.Categories.Count ? request.Categories[bar.PointIndex] : "";
+                var fraction = geometry.Fractions.TryGetValue(bar.PointIndex, out var f) ? f : 0;
+                var text = ChartDataLabelTextPlanner.FormatPieDataLabel(chart, series.Name ?? "", label, bar.Value, fraction);
+                if (string.IsNullOrEmpty(text))
+                    continue;
+
+                var anchor = bar.Rect.Center;
+                var size = request.TextMeasurer.Measure(text, null, chart.DataLabelFontSize, false, false);
+                dataLabels.Add(new DataLabelBox(0, bar.PointIndex, text, anchor, CenteredRect(anchor, size)));
+            }
+        }
+
+        return new ChartLayout
+        {
+            Type = chart.Type,
+            PlotArea = plot.ToRect(),
+            Series =
+            [
+                new SeriesLayout
+                {
+                    SeriesIndex = series.SeriesIndex,
+                    Name = series.Name,
+                    Kind = SeriesGeometryKind.PieSlices,
+                    Slices = geometry.Slices,
+                    SecondaryBars = geometry.Bars,
+                    OfPieSeriesLines = geometry.SeriesLines,
+                },
+            ],
             Legend = legend,
             DataLabels = dataLabels,
         };

@@ -605,6 +605,47 @@ public sealed class AvaloniaChartRenderer
             };
             canvas.Children.Add(path);
         }
+
+        // Bar of Pie: the secondary stacked bar, coloured per point like the slices.
+        foreach (var bar in series.SecondaryBars)
+        {
+            if (bar.Rect.Width <= 0 || bar.Rect.Height <= 0)
+                continue;
+
+            IBrush barFill = ChartStylePlanner.ResolvePointFillColor(_chart, series.SeriesIndex, bar.PointIndex, _theme) is { } overrideColor
+                ? SolidBrush(overrideColor)
+                : PaletteFill(bar.PointIndex);
+            var rect = new AvaloniaRectangle
+            {
+                Width = bar.Rect.Width,
+                Height = bar.Rect.Height,
+                Fill = barFill,
+                Stroke = stroke,
+                StrokeThickness = 1,
+            };
+            Canvas.SetLeft(rect, bar.Rect.Left);
+            Canvas.SetTop(rect, bar.Rect.Top);
+            canvas.Children.Add(rect);
+        }
+
+        if (series.OfPieSeriesLines.Count > 0)
+        {
+            var (lineColor, thickness, dashStyle) = ChartStylePlanner.ResolveSeriesLineStroke(_chart, _theme);
+            var dashArray = ToAvaloniaStrokeDashArray(dashStyle);
+            foreach (var (from, to) in series.OfPieSeriesLines)
+            {
+                var line = new Line
+                {
+                    StartPoint = new AvaloniaPoint(from.X, from.Y),
+                    EndPoint = new AvaloniaPoint(to.X, to.Y),
+                    Stroke = SolidBrush(lineColor),
+                    StrokeThickness = thickness,
+                };
+                if (dashArray is not null)
+                    line.StrokeDashArray = dashArray;
+                canvas.Children.Add(line);
+            }
+        }
     }
 
     private void RenderBubbles(Canvas canvas, SeriesLayout series)
@@ -1821,7 +1862,7 @@ public sealed class AvaloniaChartRenderer
             ? SolidBrush(lTextColor)
             : AxisLabelBrush;
 
-        var isPie = _chart.Type is ModelChartType.Pie or ModelChartType.ThreeDPie or ModelChartType.Doughnut;
+        var isPie = ChartTypeSupport.IsPieFamily(_chart.Type);
         foreach (var entry in legend.Entries)
         {
             // CE2: When the series has NoFill, its legend swatch must also be transparent so the
