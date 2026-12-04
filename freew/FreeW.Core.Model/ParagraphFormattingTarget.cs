@@ -10,6 +10,7 @@ public sealed class ParagraphFormattingTarget
     private readonly int _blockIndex;
     private readonly CellOwner? _cell;
     private readonly StoryOwner? _story;
+    private readonly BodyTableParagraphOwnerPath? _bodyPath;
     private readonly HeaderFooterWrapperOwnership _paragraphWrapper;
 
     private sealed record CellOwner(int RowIndex, int Column, Table Table, TableRow Row, TableCell Cell,
@@ -18,10 +19,10 @@ public sealed class ParagraphFormattingTarget
         int Slot, HeaderFooter Story, HeaderFooterParagraphAddress? OrderedAddress);
 
     private ParagraphFormattingTarget(TextDocument document, int blockIndex, int ordinal, Paragraph source,
-        CellOwner? cell = null, StoryOwner? story = null)
+        CellOwner? cell = null, StoryOwner? story = null, BodyTableParagraphOwnerPath? bodyPath = null)
     {
         _document = document; _blockIndex = blockIndex; Ordinal = ordinal; Paragraph = source;
-        _cell = cell; _story = story; _paragraphWrapper = new(source);
+        _cell = cell; _story = story; _bodyPath = bodyPath; _paragraphWrapper = new(source);
         Validate(document);
     }
 
@@ -45,6 +46,24 @@ public sealed class ParagraphFormattingTarget
         var row = table.Rows[rowIndex];
         return new(document, tableIndex, paragraphIndex, source,
             new(rowIndex, cellStartColumn, table, row, cell, row.RowContentControl, cell.CellContentControl, new(table)));
+    }
+
+    /// <summary>Each ancestor enters an exact parent cell's NestedTables[index]; grid columns
+    /// denote cell starts, never flattened paragraph ordinals. Header/footer paths use their own factory.</summary>
+    public static ParagraphFormattingTarget ForCellPath(TextDocument document, int tableIndex,
+        IReadOnlyList<(int RowIndex, int CellStartColumn, int NestedTableIndex)> ancestors,
+        int rowIndex, int cellStartColumn, int paragraphIndex, Paragraph source)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(ancestors);
+        ArgumentNullException.ThrowIfNull(source);
+        if (ancestors.Count == 0) return ForCell(document, tableIndex, rowIndex, cellStartColumn, paragraphIndex, source);
+        var path = BodyTableParagraphOwnerPath.Capture(document, tableIndex, ancestors);
+        var table = path.Resolve(document, tableIndex);
+        var cell = BodyTableParagraphOwnerPath.CellAt(table, rowIndex, cellStartColumn) ?? throw Stale();
+        var row = table.Rows[rowIndex];
+        return new(document, tableIndex, paragraphIndex, source,
+            new(rowIndex, cellStartColumn, table, row, cell, row.RowContentControl, cell.CellContentControl, new(table)),
+            bodyPath: path);
     }
 
     /// <summary>Slot order: Header, Footer, FirstHeader, FirstFooter, EvenHeader, EvenFooter.</summary>
@@ -125,10 +144,11 @@ public sealed class ParagraphFormattingTarget
             if (!ReferenceEquals(document.Blocks[_blockIndex], Paragraph)) throw Stale();
             return;
         }
-        if (!ReferenceEquals(document.Blocks[_blockIndex], target.Table)
+        var ownedTable = _bodyPath?.Resolve(document, _blockIndex) ?? document.Blocks[_blockIndex] as Table;
+        if (!ReferenceEquals(ownedTable, target.Table)
             || !target.Wrapper.SameOwner(new HeaderFooterWrapperOwnership(target.Table))
             || target.RowIndex >= target.Table.Rows.Count || !ReferenceEquals(target.Table.Rows[target.RowIndex], target.Row)
-            || !TableCellCommandAddress.TryGetCell(document, _blockIndex, target.RowIndex, target.Column, out var cell)
+            || BodyTableParagraphOwnerPath.CellAt(target.Table, target.RowIndex, target.Column) is not { } cell
             || !ReferenceEquals(cell, target.Cell) || !ReferenceEquals(target.Row.RowContentControl, target.RowControl)
             || !ReferenceEquals(cell.CellContentControl, target.CellControl)
             || Ordinal < 0 || Ordinal >= cell.Paragraphs.Count || !ReferenceEquals(cell.Paragraphs[Ordinal], Paragraph)) throw Stale();
@@ -139,6 +159,7 @@ public sealed class ParagraphFormattingTarget
         CheckBlock(Paragraph);
         if (Paragraph.Runs.Any(run => Locked(run.Control?.LockMode))) throw LockedError();
         if (_cell is { } cell) CheckCell(cell.Table, cell.Row, cell.Cell);
+        _bodyPath?.ValidateAvailability();
         if (_story is { } story)
         {
             if (story.Story.IsReadOnly) throw LockedError();
