@@ -25,13 +25,21 @@ public sealed class DocumentNoteBlockProjection
         var roots = owner.Roots;
         if (!owner.IsOrdered || !roots.Any(block => block is Table)) return null;
         var units = new List<DocumentNoteBlockUnit>();
+        // The general body traversal groups cell paragraphs before nested tables. Note aliases
+        // use authored container order; use that same owner for both structure and display bounds.
+        IEnumerable<Paragraph> CanonicalParagraphs(Block source)
+        {
+            if (source is Paragraph paragraph) { yield return paragraph; yield break; }
+            foreach (var row in ((Table)source).Rows)
+                foreach (var cell in row.Cells)
+                    foreach (var child in owner.ContainerBlocks(owner.CellContainer(cell)))
+                        foreach (var descendant in CanonicalParagraphs(child)) yield return descendant;
+        }
         foreach (var block in roots)
         {
             if (block is Table)
             {
-                var paragraphs = TextDocumentStoryTraversal.EnumerateBlockParagraphs([block],
-                    TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs
-                    | TextDocumentStoryTraversalOptions.IncludeNestedTables).ToArray();
+                var paragraphs = CanonicalParagraphs(block).ToArray();
                 if (paragraphs.Length == 0)
                 {
                     var at = units.Count == 0 ? 0 : units[^1].DisplayStartUtf16 + units[^1].DisplayLengthUtf16;
