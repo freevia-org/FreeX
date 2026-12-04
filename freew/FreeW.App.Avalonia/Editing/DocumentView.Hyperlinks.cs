@@ -357,15 +357,16 @@ public sealed partial class DocumentView
             return;
         }
         if (target.DisplayAddress is not { } address) return;
-        void Rebuild(Paragraph paragraph)
-        {
-            if (!ReferenceEquals(paragraph, target.Paragraph)) throw new InvalidOperationException("The hyperlink paragraph owner changed.");
-            plan.ApplyTo(paragraph);
-        }
         IDocumentCommand command = address.RowIndex < 0
-            ? new ReplaceParagraphRunsCommand(address.BlockIndex, Rebuild)
-            : new ReplaceCellParagraphRunsCommand(address.BlockIndex, address.RowIndex, address.GridColumnIndex, address.ParagraphIndex, Rebuild);
-        ExecuteTextEditWithCaretHistory(command, () => { ClearPendingFontFormatting(); PlaceDisplaySelectionCaret(address, caret); });
+            ? SourceBoundParagraphRunEditCommand.ForBody(_doc, address.BlockIndex, target.Paragraph, plan, "Edit hyperlink")
+            : SourceBoundParagraphRunEditCommand.ForCell(_doc, address.BlockIndex, address.RowIndex,
+                address.GridColumnIndex, address.ParagraphIndex, target.Paragraph, plan, "Edit hyperlink");
+        RunTextGesture("Edit hyperlink", () =>
+        {
+            _bus.Execute(command);
+            ClearPendingFontFormatting();
+            PlaceDisplaySelectionCaret(address, caret);
+        });
         Focus();
     }
 }
