@@ -585,9 +585,9 @@ public static class DocumentMerge
                     Footnote clone;
                     if (footnote.HasOrderedBlocks)
                     {
-                        var copied = DocumentModelCloner.CloneFootnote(footnote, RevisionClonePolicy.Preserve);
-                        clone = copied.Id == mappedId ? copied : Footnote.FromOrderedBlocks(mappedId, copied.OrderedBlocks!);
-                        clone.HasAutomaticReferenceMark = copied.HasAutomaticReferenceMark;
+                        var copiedNote = DocumentModelCloner.CloneFootnote(footnote, RevisionClonePolicy.Preserve);
+                        clone = copiedNote.Id == mappedId ? copiedNote : Footnote.FromOrderedBlocks(mappedId, copiedNote.OrderedBlocks!);
+                        clone.HasAutomaticReferenceMark = copiedNote.HasAutomaticReferenceMark;
                         // Aliases include every nested paragraph once, for the existing annotation,
                         // style, numbering and preserved-part remapping below; roots remain authoritative.
                         paragraphs.AddRange(clone.Content);
@@ -615,9 +615,9 @@ public static class DocumentMerge
                     Endnote clone;
                     if (endnote.HasOrderedBlocks)
                     {
-                        var copied = DocumentModelCloner.CloneEndnote(endnote, RevisionClonePolicy.Preserve);
-                        clone = copied.Id == mappedId ? copied : Endnote.FromOrderedBlocks(mappedId, copied.OrderedBlocks!);
-                        clone.HasAutomaticReferenceMark = copied.HasAutomaticReferenceMark;
+                        var copiedNote = DocumentModelCloner.CloneEndnote(endnote, RevisionClonePolicy.Preserve);
+                        clone = copiedNote.Id == mappedId ? copiedNote : Endnote.FromOrderedBlocks(mappedId, copiedNote.OrderedBlocks!);
+                        clone.HasAutomaticReferenceMark = copiedNote.HasAutomaticReferenceMark;
                         paragraphs.AddRange(clone.Content);
                         tables.AddRange(EnumerateTables(clone.OrderedBlocks!));
                     }
