@@ -145,6 +145,8 @@ public sealed partial class MainWindow : Window
     private DocumentView? _fontRibbonTarget;
     private bool _paragraphRibbonExecuted;
     private DocumentView? _paragraphRibbonTarget;
+    private bool _hyperlinkRibbonExecuted;
+    private DocumentView? _hyperlinkRibbonTarget;
     private bool _synchronizingSplitEditors;
     private readonly FreeWViewSession _viewSession = new(FreeWViewDepthCapabilities.FullDesktop);
     private ScrollViewer? _sideToSidePreviewScrollViewer;
@@ -389,7 +391,11 @@ public sealed partial class MainWindow : Window
         _reviewBalloonsPane = new ReviewBalloonsPane(_editor);
         _revealPane = new RevealFormattingPane(_editor);
         _notesPane = new NotesPane(_editor);
-        _notesPane.ConfigureEditorContextMenu(ConfigureEditorContextMenu);
+        _notesPane.ConfigureEditorContextMenu(editor =>
+        {
+            ConfigureEditorContextMenu(editor);
+            ConfigureEditorHyperlinkActivation(editor);
+        });
         _notesPane.FontEditorFocused += editor =>
         {
             _lastFontEditor = editor;
@@ -474,7 +480,7 @@ public sealed partial class MainWindow : Window
         _editor.ViewModeChanged += () => UpdateStatus(_editor);
         _editor.ViewModeChanged += UpdateViewModeButtons;
         _editor.ViewModeChanged += UpdateHorizontalScrolling;
-        _editor.HyperlinkActivated += OpenExternalUri;
+        ConfigureEditorHyperlinkActivation(_editor);
         ConfigureEditorContextMenu(_editor);
 
         UpdateViewModeButtons();
@@ -1999,6 +2005,7 @@ public sealed partial class MainWindow : Window
         _splitPreviewGrid = splitGrid;
         _splitEditor = splitEditor;
         ConfigureEditorContextMenu(splitEditor);
+        ConfigureEditorHyperlinkActivation(splitEditor);
         _workspace.Child = splitGrid;
         if (_notesPane.IsVisible) _notesPane.Refresh();
         _editor.Focus();
@@ -2444,9 +2451,17 @@ public sealed partial class MainWindow : Window
         var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge,
             ResolveRibbonFontEditor, RecordFontRibbonExecution, CanUseBodyTableCommands,
             ResolveRibbonParagraphEditor, RecordParagraphRibbonExecution);
-        // Link commands follow the pane whose caret opened the ribbon action.
+        // Resolve text ownership at execution time, before ribbon focus can become body focus.
+        var insertHyperlink = new HyperlinkRibbonCommand(
+            () => ResolveHyperlinkEditor() is not null, () => RunUiTask(OpenHyperlinkDialogAsync));
+        registry.Register(new RibbonCommandId("freew.hyperlink"), insertHyperlink);
+        registry.Register(new RibbonCommandId("freew.insert-hyperlink"), insertHyperlink);
+        registry.Register(new RibbonCommandId("freew.edit-hyperlink"), new HyperlinkRibbonCommand(
+            CanEditCurrentHyperlink, () => RunUiTask(OpenEditHyperlinkDialogAsync)));
+        registry.Register(new RibbonCommandId("freew.hyperlink-tooltip"), new HyperlinkRibbonCommand(
+            CanEditCurrentHyperlink, () => RunUiTask(OpenHyperlinkTooltipDialogAsync)));
         registry.Register(new RibbonCommandId("freew.remove-hyperlink"),
-            new ActionRibbonCommand(() => ResolveActiveDocumentEditor().RemoveHyperlink()));
+            new HyperlinkRibbonCommand(CanEditCurrentHyperlink, RemoveCurrentHyperlink));
         registry.Register(new RibbonCommandId("freew.undo"), new EditorHistoryRibbonCommand(ResolveHistoryCommandEditor, redo: false));
         registry.Register(new RibbonCommandId("freew.redo"), new EditorHistoryRibbonCommand(ResolveHistoryCommandEditor, redo: true));
         registry.Register(new RibbonCommandId("freew.select-all"), new ActionRibbonCommand(() => ResolveClipboardEditor(forMutation: false)?.SelectAll()));
@@ -2523,7 +2538,14 @@ public sealed partial class MainWindow : Window
             afterExecute: () =>
             {
                 RefreshRibbonCommandStates();
-                if (_paragraphRibbonExecuted)
+                if (_hyperlinkRibbonExecuted)
+                {
+                    var target = _hyperlinkRibbonTarget;
+                    _hyperlinkRibbonExecuted = false;
+                    _hyperlinkRibbonTarget = null;
+                    if (target is not null && IsLiveFindEditor(target)) target.Focus();
+                }
+                else if (_paragraphRibbonExecuted)
                 {
                     var target = _paragraphRibbonTarget;
                     _paragraphRibbonExecuted = false;
@@ -4402,6 +4424,69 @@ public sealed partial class MainWindow : Window
 
     // ── AV-INSERT2: Insert depth 2 dialog launchers ─────────────────────────────
 
+    private sealed record HyperlinkEditorTarget(
+        DocumentView Editor, TextDocument Document, TextDocument OwnerDocument,
+        object SelectionStamp, object StoryWitness);
+
+    private sealed class HyperlinkRibbonCommand(Func<bool> canExecute, Action execute) : IRibbonStatefulCommand
+    {
+        public RibbonCommandState GetState() => new(IsEnabled: canExecute());
+        // The action resolves and validates again; a stale enabled state grants no mutation authority.
+        public void Execute(RibbonCommandContext context) => execute();
+    }
+
+    private DocumentView? ResolveHyperlinkEditor()
+    {
+        var editor = ResolveFindDialogEditor();
+        return editor is { CanEditHyperlinkTarget: true } ? editor : null;
+    }
+
+    private bool CanEditCurrentHyperlink() => ResolveHyperlinkEditor() is { } editor
+        && editor.CanEditExistingHyperlinkTarget;
+
+    private HyperlinkEditorTarget? CaptureHyperlinkTarget(bool existingLink = false)
+    {
+        var editor = ResolveHyperlinkEditor();
+        if (existingLink && editor is not { CanEditExistingHyperlinkTarget: true }) editor = null;
+        _hyperlinkRibbonExecuted = true;
+        _hyperlinkRibbonTarget = editor;
+        try
+        {
+            if (editor is null || editor.CaptureHyperlinkTargetWitness() is not { } witness) return null;
+            return new(editor, editor.Document, _editor.Document, editor.CaptureClipboardSelectionStamp(), witness);
+        }
+        catch
+        {
+            _hyperlinkRibbonExecuted = false;
+            _hyperlinkRibbonTarget = null;
+            throw;
+        }
+    }
+
+    private bool IsLiveHyperlinkOwner(HyperlinkEditorTarget target) =>
+        IsLiveFindEditor(target.Editor) && ReferenceEquals(target.OwnerDocument, _editor.Document)
+        && ReferenceEquals(target.Document, target.Editor.Document);
+
+    private bool IsCurrentHyperlinkTarget(HyperlinkEditorTarget target) =>
+        IsLiveHyperlinkOwner(target) && target.Editor.CanEditHyperlinkTarget
+        && target.Editor.MatchesClipboardSelectionStamp(target.SelectionStamp)
+        && target.Editor.MatchesHyperlinkTargetWitness(target.StoryWitness);
+
+    private void RestoreHyperlinkFocus(HyperlinkEditorTarget target)
+    {
+        // An accepted edit legitimately changes the old selection/generation witness.
+        // Cancellation also returns focus to a still-live owner after unrelated edits.
+        if (IsLiveHyperlinkOwner(target)) target.Editor.Focus();
+    }
+
+    private void FinishHyperlinkDialog(HyperlinkEditorTarget target)
+    {
+        // Keyboard commands do not run the ribbon renderer's afterExecute callback.
+        _hyperlinkRibbonExecuted = false;
+        _hyperlinkRibbonTarget = null;
+        RestoreHyperlinkFocus(target);
+    }
+
     /// <summary>
     /// AV-INSERT2: Opens the Insert Hyperlink dialog. Pre-fills the display field with the current selection
     /// text (Word's behaviour), and on OK inserts/converts the hyperlink via
@@ -4409,47 +4494,53 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenHyperlinkDialogAsync()
     {
-        var editor = ResolveActiveDocumentEditor();
-        var dialog = new HyperlinkDialog(initialDisplay: editor.SelectedText);
-        await dialog.ShowDialog(this);
-        if (dialog.Address is { } address)
-            editor.InsertHyperlink(dialog.DisplayText ?? string.Empty, address);
-        editor.Focus();
+        if (CaptureHyperlinkTarget() is not { } target) return;
+        try
+        {
+            var dialog = new HyperlinkDialog(initialDisplay: target.Editor.SelectedText);
+            await dialog.ShowDialog(this);
+            if (dialog.Address is { } address && IsCurrentHyperlinkTarget(target))
+                target.Editor.InsertHyperlink(dialog.DisplayText ?? string.Empty, address);
+        }
+        finally { FinishHyperlinkDialog(target); }
     }
 
-    /// <summary>
-    /// AV-LINKS: Opens Edit Hyperlink for the link under the caret and retargets it on OK.
-    /// </summary>
+    /// <summary>Opens Edit Hyperlink for the link in the captured text story.</summary>
     private async Task OpenEditHyperlinkDialogAsync()
     {
-        var editor = ResolveActiveDocumentEditor();
-        if (!editor.IsCaretOnHyperlink())
-            return;
-
-        var dialog = new HyperlinkDialog(
-            initialDisplay: editor.HyperlinkDisplayTextAtCaret(),
-            initialAddress: editor.HyperlinkTargetAtCaret(),
-            mode: HyperlinkDialogMode.Edit);
-        await dialog.ShowDialog(this);
-        if (dialog.Address is { } address)
-            editor.EditHyperlink(address, dialog.DisplayText);
-        editor.Focus();
+        if (CaptureHyperlinkTarget(existingLink: true) is not { } target) return;
+        try
+        {
+            var dialog = new HyperlinkDialog(
+                initialDisplay: target.Editor.HyperlinkDisplayTextAtCaret(),
+                initialAddress: target.Editor.HyperlinkTargetAtCaret(),
+                mode: HyperlinkDialogMode.Edit);
+            await dialog.ShowDialog(this);
+            if (dialog.Address is { } address && IsCurrentHyperlinkTarget(target))
+                target.Editor.EditHyperlink(address, dialog.DisplayText);
+        }
+        finally { FinishHyperlinkDialog(target); }
     }
 
-    /// <summary>
-    /// AV-LINKS: Opens ScreenTip for the link under the caret and sets or clears it on OK.
-    /// </summary>
+    /// <summary>Sets or clears the ScreenTip in the captured text story.</summary>
     private async Task OpenHyperlinkTooltipDialogAsync()
     {
-        var editor = ResolveActiveDocumentEditor();
-        if (!editor.IsCaretOnHyperlink())
-            return;
+        if (CaptureHyperlinkTarget(existingLink: true) is not { } target) return;
+        try
+        {
+            var dialog = new ScreenTipDialog(target.Editor.HyperlinkTooltipAtCaret());
+            await dialog.ShowDialog(this);
+            if (dialog.ScreenTip is { } tip && IsCurrentHyperlinkTarget(target))
+                target.Editor.SetHyperlinkTooltip(tip);
+        }
+        finally { FinishHyperlinkDialog(target); }
+    }
 
-        var dialog = new ScreenTipDialog(editor.HyperlinkTooltipAtCaret());
-        await dialog.ShowDialog(this);
-        if (dialog.ScreenTip is { } tip)
-            editor.SetHyperlinkTooltip(tip);
-        editor.Focus();
+    private void RemoveCurrentHyperlink()
+    {
+        if (CaptureHyperlinkTarget(existingLink: true) is not { } target) return;
+        if (IsCurrentHyperlinkTarget(target)) target.Editor.RemoveHyperlink();
+        RestoreHyperlinkFocus(target);
     }
 
     /// <summary>
@@ -5055,6 +5146,14 @@ public sealed partial class MainWindow : Window
         var result = DesktopPathLauncher.OpenDirectory(folder);
         if (result.Error is not null)
             _status.Text = UiText.Format("Shell_OpenFolderFailed_Status_Format", result.Error.Message);
+    }
+
+    private void ConfigureEditorHyperlinkActivation(DocumentView editor)
+    {
+        editor.HyperlinkActivated += uri =>
+        {
+            if (IsLiveFindEditor(editor)) OpenExternalUri(uri);
+        };
     }
 
     // Opens an external URL raised by DocumentView.HyperlinkActivated through the shared scheme allowlist.
