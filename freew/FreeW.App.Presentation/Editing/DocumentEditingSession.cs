@@ -140,7 +140,7 @@ public sealed class DocumentEditingSession
         ChartDesignPreview.Cancel();
         SmartArtDesignPreview.Cancel();
         _commands.Changed -= OnCommandsChanged;
-        _commands.DetachNoteBinding();
+        _commands.DetachBinding();
         Document = document;
         _commands = CreateCommandBus(document);
     }
@@ -158,6 +158,23 @@ public sealed class DocumentEditingSession
             () => ReferenceEquals(owner.Document, expectedDocument) && ReferenceEquals(owner.Commands, ownerCommands));
         try { LoadDocument(projection); }
         catch { commands.DetachNoteBinding(); throw; }
+        _commands.Changed -= OnCommandsChanged;
+        _commands = commands;
+        _commands.Changed += OnCommandsChanged;
+    }
+
+    /// <summary>Binds a second view to the same document and its original command history.</summary>
+    public void BindSharedDocument(DocumentEditingSession owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (ReferenceEquals(owner, this)) throw new ArgumentException("A shared view requires a separate owner session.", nameof(owner));
+        var expectedDocument = owner.Document;
+        var ownerCommands = owner.Commands;
+        var commands = DocumentCommandBus.CreateDocumentBound(ownerCommands, expectedDocument,
+            new SessionCommandContext(expectedDocument, _revisionAuthor),
+            () => ReferenceEquals(owner.Document, expectedDocument) && ReferenceEquals(owner.Commands, ownerCommands));
+        try { LoadDocument(expectedDocument); }
+        catch { commands.DetachBinding(); throw; }
         _commands.Changed -= OnCommandsChanged;
         _commands = commands;
         _commands.Changed += OnCommandsChanged;

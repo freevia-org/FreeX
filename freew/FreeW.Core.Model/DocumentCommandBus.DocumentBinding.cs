@@ -1,0 +1,141 @@
+namespace FreeW.Core.Model;
+
+public sealed partial class DocumentCommandBus
+{
+    private ICommandOwnerBinding? _ownerBinding;
+    private bool _ownerBindingAttached;
+    private bool HasOwnerBinding => _ownerBinding is not null;
+    private bool IsOwnerBindingCurrent => _ownerBindingAttached && _ownerBinding?.IsCurrent == true
+        && ReferenceEquals(_context.Document, _ownerBinding.ViewDocument);
+    public bool IsNoteBound => _ownerBinding is NoteBinding;
+    public bool IsNoteBindingCurrent => IsNoteBound && IsOwnerBindingCurrent;
+    public bool IsDocumentBound => _ownerBinding is SharedDocumentBinding;
+    public bool IsDocumentBindingCurrent => IsDocumentBound && IsOwnerBindingCurrent;
+    public DocumentCommandBus HistoryAuthority => _ownerBinding?.Owner ?? this;
+
+    private interface ICommandOwnerBinding
+    {
+        DocumentCommandBus Owner { get; }
+        TextDocument ViewDocument { get; }
+        bool IsCurrent { get; }
+        void RefreshProjection();
+        IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext context);
+    }
+
+    /// <summary>Shares the original document's history without giving a stale view a new target.</summary>
+    public static DocumentCommandBus CreateDocumentBound(DocumentCommandBus owner,
+        TextDocument expectedOwnerDocument, IDocumentCommandContext viewContext, Func<bool>? ownerIsCurrent = null)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(expectedOwnerDocument);
+        ArgumentNullException.ThrowIfNull(viewContext);
+        if (owner.HasOwnerBinding || !ReferenceEquals(expectedOwnerDocument, viewContext.Document))
+            throw new ArgumentException("A shared view requires the same document and an unbound owner bus.");
+        var binding = new SharedDocumentBinding(owner, expectedOwnerDocument, ownerIsCurrent);
+        binding.Validate(owner._context);
+        var result = new DocumentCommandBus(viewContext) { _ownerBinding = binding, _ownerBindingAttached = true };
+        owner.Changed += result.OnBoundOwnerChanged;
+        return result;
+    }
+
+    /// <summary>Stops view notifications and new commands; accepted history remains with the owner.</summary>
+    public void DetachBinding()
+    {
+        if (_ownerBindingAttached && _ownerBinding is { } binding)
+        {
+            binding.Owner.Changed -= OnBoundOwnerChanged;
+            _ownerBindingAttached = false;
+        }
+    }
+
+    public void DetachNoteBinding() => DetachBinding();
+
+    private void OnBoundOwnerChanged()
+    {
+        if (!HasOwnerBinding || !_ownerBindingAttached) return;
+        if (_ownerBinding!.IsCurrent) _ownerBinding.RefreshProjection();
+        Changed?.Invoke();
+    }
+
+    private DocumentCommandBus RequireOwner()
+    {
+        if (!IsOwnerBindingCurrent)
+            throw new InvalidOperationException("The original document editing binding is no longer current.");
+        return _ownerBinding!.Owner;
+    }
+
+    private sealed record CapturedContext(TextDocument Document, string? RevisionAuthor) : IDocumentCommandContext;
+
+    private sealed class SharedDocumentBinding(DocumentCommandBus owner, TextDocument document,
+        Func<bool>? ownerIsCurrent) : ICommandOwnerBinding
+    {
+        public DocumentCommandBus Owner => owner;
+        public TextDocument ViewDocument => document;
+        public bool IsCurrent => ReferenceEquals(owner._context.Document, document) && (ownerIsCurrent?.Invoke() ?? true);
+        public void Validate(IDocumentCommandContext context)
+        {
+            if (!ReferenceEquals(context.Document, document) || !IsCurrent)
+                throw new InvalidOperationException("The original shared document owner has been replaced.");
+        }
+        public void RefreshProjection() { } // The two views already reference the same document.
+        public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext context) =>
+            new BoundDocumentCommand(this, child, new CapturedContext(document, context.RevisionAuthor));
+    }
+
+    private sealed class BoundDocumentCommand(SharedDocumentBinding binding, IDocumentCommand child,
+        IDocumentCommandContext viewContext) : IDocumentCommand,
+        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+    {
+        private bool _needsRevert;
+        public string Label => child.Label;
+        public int EstimatedBytes => child.EstimatedBytes;
+        public DocumentCommandMutationKind MutationKind => child.MutationKind;
+        public bool HasEffect(IDocumentCommandContext context)
+        {
+            binding.Validate(context);
+            return child.HasEffect(viewContext);
+        }
+        public void ValidateApplyOwnership(IDocumentCommandContext context)
+        {
+            binding.Validate(context);
+            if (child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateApplyOwnership(viewContext);
+        }
+        public void ValidateRevertOwnership(IDocumentCommandContext context)
+        {
+            binding.Validate(context);
+            if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateRevertOwnership(viewContext);
+        }
+        public void ValidateApplyAvailability(IDocumentCommandContext context)
+        {
+            binding.Validate(context);
+            if (child is IDocumentCommandAvailabilityPreflight guarded) guarded.ValidateApplyAvailability(viewContext);
+        }
+        public void Apply(IDocumentCommandContext context)
+        {
+            ValidateApplyOwnership(context); ValidateApplyAvailability(context); ApplyCore(context, false);
+        }
+        public void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => ApplyCore(context, true);
+        private void ApplyCore(IDocumentCommandContext context, bool preflighted)
+        {
+            binding.Validate(context); _needsRevert = true;
+            try
+            {
+                if (preflighted && child is IDocumentCommandAvailabilityPreflight guarded)
+                    guarded.ApplyAfterAvailabilityPreflight(viewContext);
+                else child.Apply(viewContext);
+            }
+            catch (Exception failure)
+            {
+                try { child.Revert(viewContext); _needsRevert = false; }
+                catch (Exception rollback) { throw new AggregateException(failure, rollback); }
+                throw;
+            }
+        }
+        public void Revert(IDocumentCommandContext context)
+        {
+            ValidateRevertOwnership(context);
+            if (!_needsRevert) return;
+            child.Revert(viewContext); _needsRevert = false;
+        }
+    }
+}

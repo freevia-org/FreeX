@@ -2,13 +2,6 @@ namespace FreeW.Core.Model;
 
 public sealed partial class DocumentCommandBus
 {
-    private NoteBinding? _noteBinding;
-    private bool _noteBindingAttached;
-
-    public bool IsNoteBound => _noteBinding is not null;
-    public bool IsNoteBindingCurrent => _noteBindingAttached && _noteBinding?.IsCurrent == true;
-    public DocumentCommandBus HistoryAuthority => _noteBinding?.Owner ?? this;
-
     /// <summary>Routes projection commands to the original note's owner history, preserving their context.</summary>
     public static DocumentCommandBus CreateNoteBound(DocumentCommandBus owner,
         TextDocument expectedOwnerDocument, int noteId, bool footnote,
@@ -17,7 +10,7 @@ public sealed partial class DocumentCommandBus
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(expectedOwnerDocument);
         ArgumentNullException.ThrowIfNull(projectionContext);
-        if (owner.IsNoteBound || ReferenceEquals(expectedOwnerDocument, projectionContext.Document))
+        if (owner.HasOwnerBinding || ReferenceEquals(expectedOwnerDocument, projectionContext.Document))
             throw new ArgumentException("A note projection needs a separate document and an unbound owner bus.");
         if (projectionContext.Document.Blocks.Any(block => block is not Paragraph))
             throw new InvalidOperationException("A note projection cannot discard unsupported non-paragraph blocks.");
@@ -27,38 +20,14 @@ public sealed partial class DocumentCommandBus
         binding.RefreshProjection();
         var result = new DocumentCommandBus(projectionContext)
         {
-            _noteBinding = binding,
-            _noteBindingAttached = true,
+            _ownerBinding = binding,
+            _ownerBindingAttached = true,
         };
-        owner.Changed += result.OnNoteOwnerChanged;
+        owner.Changed += result.OnBoundOwnerChanged;
         return result;
     }
 
-    /// <summary>Ends forwarding only. Commands already in owner history retain their original model binding.</summary>
-    public void DetachNoteBinding()
-    {
-        if (_noteBindingAttached && _noteBinding is { } binding)
-        {
-            binding.Owner.Changed -= OnNoteOwnerChanged;
-            _noteBindingAttached = false;
-        }
-    }
-
-    private void OnNoteOwnerChanged()
-    {
-        if (!IsNoteBound || !_noteBindingAttached) return;
-        if (_noteBinding!.IsCurrent) _noteBinding.RefreshProjection();
-        Changed?.Invoke();
-    }
-
-    private DocumentCommandBus RequireNoteOwner()
-    {
-        if (!IsNoteBindingCurrent)
-            throw new InvalidOperationException("The original note editing binding is no longer current.");
-        return _noteBinding!.Owner;
-    }
-
-    private sealed class NoteBinding
+    private sealed class NoteBinding : ICommandOwnerBinding
     {
         public DocumentCommandBus Owner { get; }
         private readonly TextDocument _expectedDocument;
@@ -69,6 +38,7 @@ public sealed partial class DocumentCommandBus
         private Paragraph? _emptyPlaceholder;
         public bool IsEmpty => Content.Count == 0;
         public TextDocument Projection { get; }
+        public TextDocument ViewDocument => Projection;
 
         public NoteBinding(DocumentCommandBus owner, TextDocument expectedDocument, int id,
             bool footnote, TextDocument projection, Func<bool>? ownerIsCurrent)
@@ -127,8 +97,6 @@ public sealed partial class DocumentCommandBus
         public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext) =>
             new BoundNoteCommand(this, child, new CapturedContext(Projection, sourceContext.RevisionAuthor));
     }
-
-    private sealed record CapturedContext(TextDocument Document, string? RevisionAuthor) : IDocumentCommandContext;
 
     private sealed class BoundNoteCommand(NoteBinding binding, IDocumentCommand child,
         IDocumentCommandContext projectionContext) : IDocumentCommand,

@@ -13,7 +13,7 @@ public sealed partial class DocumentCommandBus
     /// </summary>
     public CommandScope BeginCommandScope(Action? commandApplied = null)
     {
-        if (IsNoteBound) return RequireNoteOwner().BeginCommandScope(commandApplied);
+        if (HasOwnerBinding) return RequireOwner().BeginCommandScope(commandApplied);
         EnsureOutsideCommandScopeCallback();
         return new(this, commandApplied);
     }
