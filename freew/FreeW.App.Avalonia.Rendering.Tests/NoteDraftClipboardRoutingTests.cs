@@ -1,0 +1,428 @@
+using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Free.Shared.AppServices;
+using Free.Shared.Ribbon.Avalonia;
+using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation;
+using FreeW.App.Presentation.Editing;
+using FreeW.App.Presentation.Options;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Rendering.Tests;
+
+public sealed class NoteDraftClipboardRoutingTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BodyAndSplitControlsCompleteTheActualShellClipboardAndHistoryOperations(bool split) => InWindow((window, clipboard) =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
+        document.Blocks.Add(new Paragraph("BODY_TOKEN SPLIT_TOKEN")); Load(window, document);
+        var editor = split ? OpenSplit(window) : window.Editor;
+        var token = split ? "SPLIT_TOKEN" : "BODY_TOKEN";
+        editor.FindNext(token).Should().BeTrue(); Focus(window, editor);
+        var original = Snapshot(document);
+        Press(window, Key.C); Pump();
+        clipboard.WriteCalls.Should().Be(1); clipboard.Written!.Text.Should().Be(token);
+        Snapshot(document).Should().Be(original);
+
+        clipboard.HoldWrite(); Press(window, Key.X);
+        clipboard.WriteCalls.Should().Be(2); clipboard.Written!.Text.Should().Be(token);
+        Snapshot(document).Should().Be(original, "Cut must wait for the actual pending clipboard write");
+        clipboard.CompleteWrite(); Pump();
+        var cutText = split ? "BODY_TOKEN " : " SPLIT_TOKEN";
+        Observe(split ? "split-control" : "body-control", "cut-completed", window, editor, document, clipboard);
+        Paragraph(editor).PlainText.Should().Be(cutText,
+            "this positive control proves completion reaches the shell's post-await deletion");
+        NativeHistory(window, redo: false); Paragraph(editor).PlainText.Should().Be("BODY_TOKEN SPLIT_TOKEN");
+        NativeHistory(window, redo: true); Paragraph(editor).PlainText.Should().Be(cutText);
+        NativeHistory(window, redo: false);
+        editor.FindNext(token).Should().BeTrue(); Focus(window, editor);
+        clipboard.Content = new PlatformClipboardContent(Text: "PASTED"); clipboard.HoldRead(); Press(window, Key.V);
+        clipboard.ReadCalls.Should().Be(1); Paragraph(editor).PlainText.Should().Be("BODY_TOKEN SPLIT_TOKEN");
+        clipboard.CompleteRead(); Pump();
+        var pasted = split ? "BODY_TOKEN PASTED" : "PASTED SPLIT_TOKEN";
+        Observe(split ? "split-control" : "body-control", "paste-completed", window, editor, document, clipboard);
+        Paragraph(editor).PlainText.Should().Be(pasted,
+            "this positive control proves completion reaches the shell's post-await insertion");
+        NativeHistory(window, redo: false); Paragraph(editor).PlainText.Should().Be("BODY_TOKEN SPLIT_TOKEN");
+        NativeHistory(window, redo: true); Paragraph(editor).PlainText.Should().Be(pasted);
+    });
+
+    [Theory]
+    [InlineData(false, "copy")]
+    [InlineData(true, "copy")]
+    [InlineData(false, "cut")]
+    [InlineData(true, "cut")]
+    [InlineData(false, "paste")]
+    [InlineData(true, "paste")]
+    [InlineData(false, "undo")]
+    [InlineData(true, "undo")]
+    public Task FocusedNoteOwnsTheShellClipboardOrNativeHistoryCommand(bool endnote, string operation) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); draft.InsertText("NOTE_TOKEN tail");
+        draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
+        AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+        window.Editor.SelectedText.Should().Be("BODY_EDIT"); draft.SelectedText.Should().Be("NOTE_TOKEN");
+        var ownerBefore = Snapshot(fixture.Document); var oldWrapper = draft.Document;
+        var bodySelection = window.Editor.SelectedText; var bodyUndo = window.Editor.CanUndo; var bodyRedo = window.Editor.CanRedo;
+        bodyUndo.Should().BeTrue(); draft.CanUndo.Should().BeTrue();
+        clipboard.Content = new PlatformClipboardContent(Text: "PASTED");
+        Observe(Name(endnote, operation), "before", window, draft, oldWrapper, clipboard);
+        switch (operation)
+        {
+            case "copy": Press(window, Key.C); break;
+            case "cut": Press(window, Key.X); break;
+            case "paste": Press(window, Key.V); break;
+            case "undo": NativeHistory(window, redo: false); break;
+            default: throw new ArgumentOutOfRangeException(nameof(operation));
+        }
+        Pump(); Observe(Name(endnote, operation), "after", window, draft, oldWrapper, clipboard);
+        if (operation is "copy" or "cut")
+        {
+            clipboard.WriteCalls.Should().Be(1); clipboard.Written!.Text.Should().Be("NOTE_TOKEN");
+            clipboard.Written.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat,
+                PlatformClipboardFormatScope.Application).Should().NotBeNull();
+        }
+        draft.Document.Should().BeSameAs(oldWrapper);
+        Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.SelectedText.Should().Be(bodySelection);
+        window.Editor.CanUndo.Should().Be(bodyUndo); window.Editor.CanRedo.Should().Be(bodyRedo);
+        var expected = operation switch { "cut" => " tail", "paste" => "PASTED tail", "undo" => string.Empty, _ => "NOTE_TOKEN tail" };
+        AssertDraft(draft, fixture, expected);
+        if (operation == "undo")
+        {
+            draft.CanRedo.Should().BeTrue(); NativeHistory(window, redo: true);
+            expected = "NOTE_TOKEN tail"; AssertDraft(draft, fixture, expected);
+        }
+        else if (operation != "copy")
+        {
+            draft.Undo(); AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+            draft.Redo(); AssertDraft(draft, fixture, expected);
+        }
+        Snapshot(fixture.Document).Should().Be(ownerBefore);
+        Apply(pane); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
+        AssertMarker(Content(fixture.Document, endnote, 47), fixture);
+        window.Editor.Undo(); Snapshot(fixture.Document).Should().Be(ownerBefore);
+        window.Editor.Redo(); Content(fixture.Document, endnote, 47).PlainText.Should().Be(expected);
+        AssertMarker(Content(fixture.Document, endnote, 47), fixture);
+    });
+
+    [Theory]
+    [InlineData(false, "cut")]
+    [InlineData(true, "cut")]
+    [InlineData(false, "paste")]
+    [InlineData(true, "paste")]
+    public Task PendingClipboardCommandCannotFollowTheReusedEditorIntoAnotherNote(bool endnote, string operation) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); draft.InsertText("NOTE_TOKEN tail");
+        draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
+        var oldWrapper = draft.Document;
+        clipboard.Content = new PlatformClipboardContent(Text: "LATE_TEXT");
+        if (operation == "cut") clipboard.HoldWrite(); else clipboard.HoldRead();
+        Press(window, operation == "cut" ? Key.X : Key.V);
+        Observe(Name(endnote, "stale-" + operation), "pending", window, draft, oldWrapper, clipboard);
+        if (operation == "cut") clipboard.WriteCalls.Should().Be(1); else clipboard.ReadCalls.Should().Be(1);
+        // Both actual read/write waits are held. Switching reuses the control but changes its exact document.
+        var reused = OpenNote(window, pane, endnote, 48); reused.Should().BeSameAs(draft);
+        draft.Document.Should().NotBeSameAs(oldWrapper); draft.InsertText("CURRENT_DIRTY tail");
+        draft.FindNext("CURRENT_DIRTY").Should().BeTrue(); Focus(window, draft);
+        var currentWrapper = draft.Document; var currentBefore = Snapshot(currentWrapper);
+        var oldAfterSwitch = Snapshot(oldWrapper); var ownerBefore = Snapshot(fixture.Document);
+        var currentSelection = draft.SelectedText; var currentUndo = draft.CanUndo; var currentRedo = draft.CanRedo;
+        var ownerSelection = window.Editor.SelectedText; var ownerUndo = window.Editor.CanUndo; var ownerRedo = window.Editor.CanRedo;
+        Observe(Name(endnote, "stale-" + operation), "before-release", window, draft, oldWrapper, clipboard);
+        if (operation == "cut") clipboard.CompleteWrite(); else clipboard.CompleteRead();
+        Pump(); Observe(Name(endnote, "stale-" + operation), "after-release", window, draft, oldWrapper, clipboard);
+        draft.Document.Should().BeSameAs(currentWrapper);
+        Snapshot(currentWrapper).Should().Be(currentBefore); Snapshot(oldWrapper).Should().Be(oldAfterSwitch);
+        Snapshot(fixture.Document).Should().Be(ownerBefore);
+        draft.SelectedText.Should().Be(currentSelection); draft.CanUndo.Should().Be(currentUndo); draft.CanRedo.Should().Be(currentRedo);
+        window.Editor.SelectedText.Should().Be(ownerSelection); window.Editor.CanUndo.Should().Be(ownerUndo); window.Editor.CanRedo.Should().Be(ownerRedo);
+        AssertDraft(draft, fixture, "CURRENT_DIRTY tail"); Apply(pane);
+        Content(fixture.Document, endnote, 48).PlainText.Should().Be("CURRENT_DIRTY tail");
+        AssertMarker(Content(fixture.Document, endnote, 48), fixture);
+        Content(fixture.Document, endnote, 47).PlainText.Should().BeEmpty();
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OrdinaryNotePasteRefusesAnUnsupportedTablePayloadBeforeDeletingOrFlatteningTheSelection(bool endnote) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); draft.InsertText("NOTE_TOKEN tail");
+        draft.FindNext("NOTE_TOKEN").Should().BeTrue(); Focus(window, draft);
+        var rich = TextDocument.CreateEmpty(); rich.Blocks.Clear();
+        var table = new Table(); var row = new TableRow(); var cell = new TableCell();
+        cell.Paragraphs.Add(new Paragraph("TABLE_TEXT")); row.Cells.Add(cell); table.Rows.Add(row); rich.Blocks.Add(table);
+        var content = FreeWClipboardApplicationWorkflow.CreateWriteContent("TABLE_TEXT", rich, rich);
+        content.Should().NotBeNull(); clipboard.Content = content!;
+        // Prove the actual clipboard codec carries the table, not a malformed or plain-text-only fixture.
+        var decoded = FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(clipboard);
+        decoded.IsCompletedSuccessfully.Should().BeTrue(); var payload = decoded.Result.Payload;
+        payload.Should().NotBeNull(); payload!.RichDocument.Should().NotBeNull();
+        payload.RichDocument!.Blocks.Should().ContainSingle().Which.Should().BeOfType<Table>();
+        var readsBefore = clipboard.ReadCalls;
+        var ownerBefore = Snapshot(fixture.Document); var wrapper = draft.Document; var currentBefore = Snapshot(wrapper);
+        var selected = draft.SelectedText; var undo = draft.CanUndo; var redo = draft.CanRedo;
+        Observe(Name(endnote, "table-refusal"), "before", window, draft, wrapper, clipboard);
+        Press(window, Key.V); Pump(); Observe(Name(endnote, "table-refusal"), "after", window, draft, wrapper, clipboard);
+        clipboard.ReadCalls.Should().Be(readsBefore + 1);
+        draft.Document.Should().BeSameAs(wrapper); Snapshot(wrapper).Should().Be(currentBefore);
+        Snapshot(fixture.Document).Should().Be(ownerBefore); draft.SelectedText.Should().Be(selected);
+        draft.CanUndo.Should().Be(undo); draft.CanRedo.Should().Be(redo);
+        AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+    });
+
+    private sealed record NoteFixture(TextDocument Document, NoteReferenceMarkKind Kind, RunFormatting Typing, RunFormatting Marker);
+
+    private static NoteFixture CreateNotes(bool endnote)
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
+        var body = new Paragraph("BODY_TOKEN tail"); document.Blocks.Add(body);
+        var typing = DocumentEmbeddedFontTests.Formatting() with
+        { FontSizePt = 20, ColorHex = "#235F91", VerticalAlign = VerticalAlign.Baseline };
+        var marker = DocumentEmbeddedFontTests.Formatting(true) with
+        { FontSizePt = 7, ColorHex = "#602B80", VerticalAlign = VerticalAlign.Superscript };
+        var kind = endnote ? NoteReferenceMarkKind.Endnote : NoteReferenceMarkKind.Footnote;
+        document.Styles["MarkerCharacter"] = new DocumentStyle
+        { Id = "MarkerCharacter", Name = "Marker character", Type = StyleType.Character, Run = marker };
+        var numbering = endnote ? document.EndnoteNumbering : document.FootnoteNumbering;
+        numbering.StartAt = 23; numbering.NumberFormat = NoteNumberFormat.Decimal;
+        foreach (var id in new[] { 47, 48 })
+        {
+            body.Runs.Add(endnote ? Run.EndnoteReference(id) : Run.FootnoteReference(id));
+            var paragraph = new Paragraph { MarkFormatting = typing };
+            paragraph.Runs.Add(new Run(string.Empty, marker) { NoteReferenceMark = kind, StyleId = "MarkerCharacter" });
+            if (endnote) document.Endnotes.Add(id, new Endnote(id) { Content = { paragraph } });
+            else document.Footnotes.Add(id, new Footnote(id) { Content = { paragraph } });
+        }
+        return new NoteFixture(document, kind, typing, marker);
+    }
+
+    private static void PrepareBodyHistoryAndSelection(MainWindow window)
+    {
+        window.Editor.FindNext("BODY_TOKEN").Should().BeTrue(); Focus(window, window.Editor);
+        window.Editor.InsertText("BODY_EDIT"); window.Editor.CanUndo.Should().BeTrue();
+        window.Editor.FindNext("BODY_EDIT").Should().BeTrue(); window.Editor.SelectedText.Should().Be("BODY_EDIT");
+    }
+
+    private static Paragraph Paragraph(DocumentView view) => view.Document.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>().Which;
+    private static Paragraph Content(TextDocument document, bool endnote, int id) =>
+        (endnote ? document.Endnotes[id].Content : document.Footnotes[id].Content).Single();
+    private static void AssertMarker(Paragraph paragraph, NoteFixture fixture)
+    {
+        paragraph.MarkFormatting.Should().Be(fixture.Typing);
+        paragraph.Runs[0].NoteReferenceMark.Should().Be(fixture.Kind); paragraph.Runs[0].Text.Should().BeEmpty();
+        paragraph.Runs[0].Formatting.Should().Be(fixture.Marker); paragraph.Runs[0].StyleId.Should().Be("MarkerCharacter");
+        paragraph.Runs.Should().ContainSingle(run => run.NoteReferenceMark != null);
+    }
+    private static void AssertDraft(DocumentView draft, NoteFixture fixture, string text)
+    {
+        var paragraph = Paragraph(draft); paragraph.PlainText.Should().Be(text); AssertMarker(paragraph, fixture);
+        paragraph.Runs.Where(run => run.Text.Length > 0).Should().OnlyContain(run => run.Formatting == fixture.Typing
+            && run.StyleId == null && run.NoteReferenceMark == null);
+    }
+    private static DocumentView OpenNote(MainWindow window, NotesPane pane, bool endnote, int id)
+    {
+        pane.ShowAndSelect(!endnote, id); window.UpdateLayout(); Pump(); pane.IsVisible.Should().BeTrue();
+        var draft = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+        draft.IsVisible.Should().BeTrue(); draft.IsEnabled.Should().BeTrue(); draft.ShowRuler = false;
+        return draft;
+    }
+    private static void Apply(NotesPane pane)
+    {
+        var apply = pane.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, FreeWUiTextCatalog.NotesApply));
+        apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+    }
+    private static void Load(MainWindow window, TextDocument document)
+    {
+        window.Editor.LoadDocument(document); window.UpdateLayout(); Pump(); window.Editor.IsVisible.Should().BeTrue();
+    }
+    private static void Focus(MainWindow window, DocumentView editor)
+    {
+        editor.IsVisible.Should().BeTrue(); editor.IsEnabled.Should().BeTrue(); TopLevel.GetTopLevel(editor).Should().BeSameAs(window);
+        editor.Focus().Should().BeTrue(); Pump(); window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+    }
+    private static void Press(Window window, Key key)
+    {
+        var physical = key switch { Key.C => PhysicalKey.C, Key.X => PhysicalKey.X, Key.V => PhysicalKey.V,
+            _ => throw new ArgumentOutOfRangeException(nameof(key)) };
+        var modifiers = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+        window.KeyPress(key, modifiers, physical, null); window.KeyRelease(key, RawInputModifiers.None, physical, null); Pump();
+    }
+    private static void NativeHistory(MainWindow window, bool redo)
+    {
+        // Exercise the real owning window's native-menu ICommand adapter, not physical macOS input.
+        var modifiers = redo ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Meta;
+        var item = MenuItems(window.BuildMacOsMenu()).Single(entry => entry.Gesture?.Key == Key.Z && entry.Gesture.KeyModifiers == modifiers);
+        item.Command.Should().NotBeNull(); item.Command!.CanExecute(null).Should().BeTrue(); item.Command.Execute(null); Pump();
+    }
+    private static IEnumerable<NativeMenuItem> MenuItems(NativeMenu menu)
+    {
+        foreach (var item in menu.Items.OfType<NativeMenuItem>())
+        {
+            yield return item;
+            if (item.Menu is { } child)
+                foreach (var entry in MenuItems(child)) yield return entry;
+        }
+    }
+    private static DocumentView OpenSplit(MainWindow window)
+    {
+        var tabs = window.GetVisualDescendants().OfType<TabControl>()
+            .Single(control => control.Items.OfType<TabItem>().Any(item => Equals(item.Tag, "view")));
+        tabs.Template.Should().NotBeNull(); tabs.ApplyTemplate();
+        var presenter = tabs.GetVisualDescendants().OfType<ItemsPresenter>().Single(item => item.Name == "PART_ItemsPresenter");
+        presenter.ApplyTemplate(); Pump(); window.UpdateLayout(); Pump();
+        var tab = tabs.Items.OfType<TabItem>().Single(item => Equals(item.Tag, "view"));
+        tabs.ContainerFromIndex(tabs.Items.IndexOf(tab)).Should().BeSameAs(tab);
+        AvaloniaRibbonRenderer.TryActivateTopLevelKeyTip(tabs, "W").Should().BeTrue(); Pump(); window.UpdateLayout(); Pump();
+        tabs.SelectedItem.Should().BeSameAs(tab); tab.IsSelected.Should().BeTrue();
+        var content = tab.Content.Should().BeAssignableTo<Control>().Which;
+        tabs.SelectedContent.Should().BeSameAs(content); content.IsVisible.Should().BeTrue();
+        var host = tabs.GetVisualDescendants().OfType<ContentPresenter>().Single(item => item.Name == "PART_SelectedContentHost");
+        host.Content.Should().BeSameAs(content); host.Child.Should().BeSameAs(content); host.IsVisible.Should().BeTrue();
+        var button = window.GetVisualDescendants().OfType<ToggleButton>().Single(item => Equals(item.Tag, "freew.split-window") && item.IsVisible);
+        button.IsEnabled.Should().BeTrue(); button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); window.UpdateLayout(); Pump();
+        var split = window.GetVisualDescendants().OfType<DocumentView>().Single(editor => !ReferenceEquals(editor, window.Editor) && editor.IsVisible);
+        split.Document.Should().BeSameAs(window.Editor.Document); return split;
+    }
+    private static void Pump() => Dispatcher.UIThread.RunJobs();
+    private static string Name(bool endnote, string operation) => (endnote ? "endnote-" : "footnote-") + operation;
+
+    private static object BlockState(Block block) => block switch
+    {
+        Paragraph paragraph => new
+        {
+            kind = "paragraph", paragraph.PlainText, paragraph.MarkFormatting, paragraph.StyleId,
+            runs = paragraph.Runs.Select(run => new { run.Text, run.Formatting, run.StyleId, run.NoteReferenceMark, run.FootnoteId, run.EndnoteId }).ToArray(),
+        },
+        Table table => new { kind = "table", rows = table.Rows.Select(row => row.Cells.Select(cell =>
+            cell.Paragraphs.Select(paragraph => BlockState(paragraph)).ToArray()).ToArray()).ToArray() },
+        _ => new { kind = block.GetType().Name },
+    };
+    private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
+    {
+        blocks = document.Blocks.Select(BlockState).ToArray(),
+        footnotes = document.Footnotes.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
+        endnotes = document.Endnotes.OrderBy(pair => pair.Key).Select(pair => new { pair.Key, paragraphs = pair.Value.Content.Select(paragraph => BlockState(paragraph)).ToArray() }).ToArray(),
+    });
+    private static void Observe(string caseName, string stage, MainWindow window, DocumentView current, TextDocument oldWrapper, ControlledClipboard clipboard)
+    {
+        if (Environment.GetEnvironmentVariable("FREEX_NOTE_MARKER_EVIDENCE") is not { Length: > 0 } directory) return;
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, caseName + "-clipboard-" + stage + ".json"), JsonSerializer.Serialize(new
+        {
+            caseName, stage, physicalInput = false,
+            owner = JsonSerializer.Deserialize<JsonElement>(Snapshot(window.Editor.Document)),
+            current = JsonSerializer.Deserialize<JsonElement>(Snapshot(current.Document)),
+            old = JsonSerializer.Deserialize<JsonElement>(Snapshot(oldWrapper)),
+            ownerSelectedText = window.Editor.SelectedText, currentSelectedText = current.SelectedText,
+            ownerCanUndo = window.Editor.CanUndo, ownerCanRedo = window.Editor.CanRedo,
+            currentCanUndo = current.CanUndo, currentCanRedo = current.CanRedo,
+            clipboard.ReadCalls, clipboard.WriteCalls, writtenText = clipboard.Written?.Text,
+            writtenFormats = clipboard.Written?.CustomData.Select(data => new
+            {
+                data.Format.Name, data.Format.Scope,
+                bytes = data.Bytes?.Length, hash = data.Bytes is null ? null : Convert.ToHexString(SHA256.HashData(data.Bytes)),
+            }).ToArray(),
+        }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private sealed class ControlledClipboard : IPlatformClipboard
+    {
+        private TaskCompletionSource<PlatformClipboardReadResult<PlatformClipboardContent>>? _read;
+        private TaskCompletionSource<PlatformClipboardWriteResult>? _write;
+        public PlatformClipboardContent Content { get; set; } = new(Text: "PASTED");
+        public PlatformClipboardContent? Written { get; private set; }
+        public int ReadCalls { get; private set; }
+        public int WriteCalls { get; private set; }
+        // Deliberately inline continuations: completion happens on the same UI dispatcher as the
+        // awaiting shell. Positive controls prove its post-I/O work completes before assertions.
+        public void HoldRead() => _read = new();
+        public void HoldWrite() => _write = new();
+        public void CompleteRead()
+        {
+            Dispatcher.UIThread.CheckAccess().Should().BeTrue();
+            _read.Should().NotBeNull(); _read!.TrySetResult(PlatformClipboardReadResult<PlatformClipboardContent>.Success(Content)).Should().BeTrue();
+        }
+        public void CompleteWrite()
+        {
+            Dispatcher.UIThread.CheckAccess().Should().BeTrue();
+            _write.Should().NotBeNull(); _write!.TrySetResult(PlatformClipboardWriteResult.Success()).Should().BeTrue();
+        }
+        public ValueTask<PlatformClipboardReadResult<PlatformClipboardContent>> ReadAsync(PlatformClipboardReadRequest request, CancellationToken cancellationToken = default)
+        {
+            ReadCalls++;
+            return _read is null ? ValueTask.FromResult(PlatformClipboardReadResult<PlatformClipboardContent>.Success(Content)) : new(_read.Task);
+        }
+        public ValueTask<PlatformClipboardWriteResult> WriteAsync(PlatformClipboardContent content, CancellationToken cancellationToken = default)
+        {
+            Written = content; WriteCalls++;
+            return _write is null ? ValueTask.FromResult(PlatformClipboardWriteResult.Success()) : new(_write.Task);
+        }
+        public ValueTask<PlatformClipboardWriteResult> ClearAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(PlatformClipboardWriteResult.Success());
+        public void RefuseOutstanding()
+        {
+            _read?.TrySetResult(PlatformClipboardReadResult<PlatformClipboardContent>.Unavailable());
+            _write?.TrySetResult(PlatformClipboardWriteResult.Unavailable());
+        }
+    }
+
+    private static Task InWindow(Action<MainWindow, ControlledClipboard> action) => Session.Dispatch(() =>
+    {
+        var application = global::Avalonia.Application.Current ?? throw new InvalidOperationException("The normal Skia test app must be initialized.");
+        var priorStyles = application.Styles.ToArray(); var normalStyles = priorStyles; var fluent = new FluentTheme();
+        var clipboard = new ControlledClipboard(); MainWindow? window = null;
+        Exception? primary = null; var cleanup = new List<Exception>(); application.Styles.Add(fluent);
+        try
+        {
+            application.TryGetResource(typeof(TabControl), application.ActualThemeVariant, out var theme).Should().BeTrue(); theme.Should().BeOfType<ControlTheme>();
+            window = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
+                platformClipboard: clipboard, promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave), suppressStartupRecoveryOffer: true)
+            { Width = 1400, Height = 1000 };
+            window.Show(); Pump(); window.UpdateLayout(); Pump(); window.IsVisible.Should().BeTrue();
+            var started = application.Styles.Where(style => !ReferenceEquals(style, fluent)).ToArray();
+            started.Take(priorStyles.Length).Should().Equal(priorStyles); normalStyles = started;
+            action(window, clipboard);
+        }
+        catch (Exception error) { primary = error; }
+        finally
+        {
+            try { clipboard.RefuseOutstanding(); Pump(); } catch (Exception error) { cleanup.Add(error); }
+            if (window is not null)
+            {
+                foreach (var child in window.OwnedWindows.ToArray()) { try { child.Close(); } catch (Exception error) { cleanup.Add(error); } }
+                try { window.Close(); Pump(); } catch (Exception error) { cleanup.Add(error); }
+            }
+            try { application.Styles.Remove(fluent).Should().BeTrue(); } catch (Exception error) { cleanup.Add(error); }
+            try { application.Styles.Should().Equal(normalStyles); } catch (Exception error) { cleanup.Add(error); }
+        }
+        if (primary is not null && cleanup.Count > 0) throw new AggregateException("Clipboard fixture and cleanup failed.", new[] { primary }.Concat(cleanup));
+        if (primary is not null) ExceptionDispatchInfo.Capture(primary).Throw();
+        if (cleanup.Count > 0) throw new AggregateException("Clipboard fixture cleanup failed.", cleanup);
+    }, CancellationToken.None);
+}
