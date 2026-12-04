@@ -117,6 +117,11 @@ public sealed class DocumentParagraphFormattingCoordinator
         return Format(targets, formatting =>
         {
             var index = pending.Dequeue();
+            // Imported flat-list markers belong to their kind: a bullet glyph is not a number
+            // pattern, and a number placeholder is not a bullet glyph. Keep compatible authored
+            // markers on paragraphs already using the requested kind in a mixed selection.
+            var convertFlatMarker = (formatting.ListKind is ListKind.Bullet or ListKind.Number)
+                && (kind is ListKind.Bullet or ListKind.Number) && formatting.ListKind != kind;
             return enable
                 ? formatting with
                 {
@@ -124,6 +129,8 @@ public sealed class DocumentParagraphFormattingCoordinator
                     ListStartOverride = formatting.ListKind == kind
                         ? formatting.ListStartOverride
                         : index == restartTarget ? 1 : null,
+                    ListMarkerText = convertFlatMarker ? null : formatting.ListMarkerText,
+                    ListNumberFormat = convertFlatMarker ? ListNumberFormat.Decimal : formatting.ListNumberFormat,
                 }
                 : formatting with
                 {
