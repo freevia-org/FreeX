@@ -19,7 +19,10 @@ public sealed class FreeWLiveNoteAutosaveLifecycleTests : IDisposable
     {
         var document = TextDocument.CreateEmpty();
         document.Blocks.Clear();
-        document.Blocks.Add(new Paragraph("BODY"));
+        var body = new Paragraph("BODY");
+        body.Runs.Add(footnote ? Run.FootnoteReference(47) : Run.EndnoteReference(47));
+        document.Blocks.Add(body);
+        var bodyText = body.PlainText; // The body reference's raw Text caches its source ID.
         var kind = footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote;
         var marker = RunFormatting.Default with { FontSizePt = 7, VerticalAlign = VerticalAlign.Superscript };
         var typing = RunFormatting.Default with { FontSizePt = 20, ColorHex = "#235F91" };
@@ -96,7 +99,7 @@ public sealed class FreeWLiveNoteAutosaveLifecycleTests : IDisposable
         {
             var recovered = FreeWAutosaveProfile.Session.ReadSnapshot(store.GetSnapshotPath("live-note"));
             recovered.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>()
-                .Which.PlainText.Should().Be("BODY");
+                .Which.PlainText.Should().Be(bodyText);
             var paragraph = (footnote ? recovered.Footnotes[47].Content : recovered.Endnotes[47].Content).Single();
             paragraph.PlainText.Should().Be(text);
             paragraph.MarkFormatting.Should().Be(typing);
