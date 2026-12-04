@@ -173,7 +173,11 @@ public sealed partial class DocumentView
         offset > 0 && offset < text.Length && char.IsHighSurrogate(text[offset - 1]) && char.IsLowSurrogate(text[offset]);
 
     private static void ApplyDisplayInsertion(Paragraph paragraph, DocumentRunDisplaySpan? literal,
-        int modelOffset, int runBoundary, Run insertion)
+        int modelOffset, int runBoundary, Run insertion) =>
+        ApplyDisplayInsertion(paragraph, literal, modelOffset, runBoundary, [insertion]);
+
+    private static void ApplyDisplayInsertion(Paragraph paragraph, DocumentRunDisplaySpan? literal,
+        int modelOffset, int runBoundary, IReadOnlyList<Run> insertions)
     {
         var rebuilt = new List<Run>();
         var boundaries = new int[paragraph.Runs.Count + 1];
@@ -181,14 +185,19 @@ public sealed partial class DocumentView
         {
             boundaries[index] = rebuilt.Count;
             if (literal is null && index == runBoundary)
-                rebuilt.Add(insertion);
+                rebuilt.AddRange(insertions);
             if (index == paragraph.Runs.Count)
                 break;
             if (literal?.SourceRunIndex == index)
             {
                 var single = new Paragraph();
                 single.Runs.Add(paragraph.Runs[index]);
-                RevisionEditPlanner.InsertRunAtOffset(single, modelOffset, insertion);
+                var insertionOffset = modelOffset;
+                foreach (var insertion in insertions)
+                {
+                    RevisionEditPlanner.InsertRunAtOffset(single, insertionOffset, insertion);
+                    insertionOffset += insertion.Text.Length;
+                }
                 rebuilt.AddRange(single.Runs);
             }
             else rebuilt.Add(paragraph.Runs[index]);

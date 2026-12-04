@@ -3871,12 +3871,13 @@ public sealed partial class MainWindow : Window
     private bool ApplyClipboardPastePlan(FreeWClipboardPastePlan plan, DocumentView editor, out bool unsupported)
     {
         unsupported = false;
-        // Notes Apply transfers paragraphs only: reject unsupported blocks before any deletion.
-        if (ReferenceEquals(editor, _notesPane.CurrentEditor) && plan.RichDocument is { } notePayload
-            && notePayload.Blocks.Any(block => block is not Paragraph))
+        // A staged note owns no document-resource transfer. Its scoped paste validates the whole
+        // rich payload before deletion and never falls back to unrelated flattened clipboard text.
+        if (ReferenceEquals(editor, _notesPane.CurrentEditor) && plan.RichDocument is { } notePayload)
         {
-            unsupported = true;
-            return false;
+            var pasted = editor.PasteKeepSourceFormatting(notePayload);
+            unsupported = !pasted;
+            return pasted;
         }
         if (plan.RichDocument is not { } richDocument)
         {

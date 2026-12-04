@@ -26457,6 +26457,7 @@ public sealed partial class DocumentView : Control
 
     private bool PasteKeepSourceFormattingCore(TextDocument source)
     {
+        if (TryPasteNoteLiteralParagraph(source, out var notePasted)) return notePasted;
         if (source is null
             || source.Blocks.Count == 0
             || IsEditingLocked

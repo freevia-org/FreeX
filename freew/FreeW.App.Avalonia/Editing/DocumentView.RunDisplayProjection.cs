@@ -40,6 +40,83 @@ public sealed partial class DocumentView
         InvalidateLayoutAndVisual();
     }
 
+    private bool TryPasteNoteLiteralParagraph(TextDocument payload, out bool pasted)
+    {
+        pasted = false;
+        if (_noteDraftDisplayContext is not { } note || !ReferenceEquals(note.Document, _doc)) return false;
+        if (payload is null || IsEditingLocked || TrackChangesEnabled || _cellCaret is not null || _hfCaret is not null
+            || _shapeCaret is not null || _selectedFloating is not null || _selectedInlineObject is not null
+            || SelectedCellRange is not null || CurrentParagraph() is not { } source
+            || source.BlockContentControl is not null || source.BlockCustomXml is not null || source.SectionBreak is not null
+            || source.DropCap is not null || source.PreservedNumbering is not null || source.ParagraphFormatRevision is not null
+            || source.MarkRevision != RevisionKind.None || source.SpanningFieldStart is not null
+            || source.SpanningFieldOwner is not null || source.EndsSpanningField
+            || source.BookmarkBoundaries.Any(boundary => boundary.OwnerControl is not null)
+            || !source.Runs.All(run => SupportsNoteDraftSplitRun(run, note.Kind))
+            || !DocumentNoteClipboardPastePlanner.TryGetLiteralParagraph(payload, _doc, source, out var incoming))
+            return true;
+
+        var selection = NormalizedSelection();
+        var start = selection?.Start ?? _caret; var end = selection?.End ?? _caret;
+        if (start.Block != end.Block || start.Block != _caret.Block) return true;
+        var address = new KeyboardParagraph(source, start.Block);
+        var insertions = DocumentModelCloner.CloneParagraph(incoming!, RevisionClonePolicy.Preserve).Runs.ToArray();
+        var edited = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        int sourceStart;
+        if (selection is not null)
+        {
+            var display = DocumentDisplaySelectionPlanner.Plan(BuildDisplaySelectionSpans(address), start.Offset, end.Offset);
+            if (!display.CanMutate || display.WholeAtomicRuns.Count > 0
+                || !TryGetFindBodySourceRange(start, end, out var range)) return true;
+            sourceStart = range.Start.Offset;
+            var replacement = StoryParagraphRunEditPlanner.PlanReplace(source, range.Start.Offset, range.End.Offset, insertions);
+            if (replacement is null) return true;
+            replacement.ApplyTo(edited);
+        }
+        else
+        {
+            // Source offset zero cannot express whether the caret is before or after an empty note
+            // marker. Retain the actual displayed literal/run boundary used by ordinary insertion.
+            var spans = BuildDisplaySelectionSpans(address);
+            var text = string.Concat(spans.Select(span => span.DisplayText));
+            var offset = start.Offset;
+            if (offset < 0 || offset > text.Length || SplitsDisplaySelectionSurrogate(text, offset)) return true;
+            DocumentRunDisplaySpan? literal = null;
+            var position = 0; var modelOffset = 0; var runBoundary = source.Runs.Count;
+            foreach (var span in spans)
+            {
+                var spanEnd = position + span.DisplayText.Length;
+                if (span.DisplayText.Length > 0 && position >= offset && runBoundary == source.Runs.Count)
+                    runBoundary = span.SourceRunIndex;
+                if (span.IsAtomic && offset > position && offset < spanEnd) return true;
+                if (!span.IsAtomic && span.DisplayText.Length > 0 && offset >= position && offset <= spanEnd)
+                {
+                    var local = offset - position;
+                    if (span.DisplayToModelBoundaries is null && span.DisplayText.Length != span.SourceRun.Text.Length) return true;
+                    modelOffset = span.DisplayToModelBoundaries?[local] ?? local;
+                    if (modelOffset < 0 || modelOffset > span.SourceRun.Text.Length
+                        || SplitsDisplaySelectionSurrogate(span.SourceRun.Text, modelOffset)) return true;
+                    literal = span;
+                    break;
+                }
+                position = spanEnd;
+            }
+            sourceStart = literal is null ? source.Runs.Take(runBoundary).Sum(run => run.Text.Length)
+                : source.Runs.Take(literal.SourceRunIndex).Sum(run => run.Text.Length) + modelOffset;
+            ApplyDisplayInsertion(edited, literal, modelOffset, runBoundary, insertions);
+        }
+        var planned = _doc.Blocks.ToArray(); planned[start.Block] = edited;
+        if (!TryPlanNoteDraftFindCaret(planned, start.Block, sourceStart + insertions.Sum(run => run.Text.Length), out var caret))
+            return true;
+        ExecuteTextEditWithCaretHistory(new ReplaceBlocksCommand(start.Block, 1, [edited]), () =>
+        {
+            ClearPendingFontFormatting(); _caret = caret; _selectionAnchor = _caret;
+            CaretMoved?.Invoke();
+        });
+        InvalidateLayoutAndVisual(); Focus(); pasted = true;
+        return true;
+    }
+
     private bool TrySplitNoteDraftParagraph()
     {
         if (_noteDraftDisplayContext is not { } note || !ReferenceEquals(note.Document, _doc)
