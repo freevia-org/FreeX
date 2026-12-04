@@ -174,9 +174,13 @@ public sealed class OrderedNotePublicationTests
         if (foreign == "note") { var end = new Endnote(48); end.Content.Add(paragraph); f.Document.Endnotes[48] = end; }
         if (foreign == "nested-cell") paragraph = f.Aliases.Single();
         var beforeRoots = f.NoteOwner.Roots.ToArray(); var beforeAliases = f.Aliases.ToArray();
+        var beforeBody = f.Document.Blocks.ToArray();
+        var beforeBodyText = f.Document.Blocks.OfType<Paragraph>().Select(p => p.PlainText).ToArray();
         Action prepare = () => f.NoteOwner.PrepareSplice(f.NoteOwner.RootContainer(), 1, 0, [paragraph]);
         prepare.Should().Throw<InvalidOperationException>();
-        f.NoteOwner.Roots.Should().Equal(beforeRoots); f.Aliases.Should().Equal(beforeAliases); AssertGraph(f);
+        f.NoteOwner.Roots.Should().Equal(beforeRoots); f.Aliases.Should().Equal(beforeAliases);
+        f.Document.Blocks.Should().Equal(beforeBody);
+        f.Document.Blocks.OfType<Paragraph>().Select(p => p.PlainText).Should().Equal(beforeBodyText); AssertGraph(f);
     }
 
     [Fact]
@@ -397,11 +401,13 @@ public sealed class OrderedNotePublicationTests
         f.Story?.EnsureValidStructure();
         if (f.NoteOwner.Roots.Count == 0) f.Projection.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>();
         else f.Projection.Blocks.Should().Equal(f.NoteOwner.Roots);
-        f.Document.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be("body trap");
+        f.Document.Blocks[0].Should().BeSameAs(f.Body);
+        f.Body.PlainText.Should().Be("body trap");
     }
     private sealed record Fixture(TextDocument Document, DocumentCommandBus Owner, DocumentCommandBus View,
         TextDocument Projection, NoteStoryOwner NoteOwner, bool Footnote)
     {
+        internal Paragraph Body { get; } = (Paragraph)Document.Blocks[0];
         internal List<Paragraph> Aliases => Footnote ? Document.Footnotes[47].Content : Document.Endnotes[47].Content;
         internal NoteOrderedStory? Story => Footnote ? Document.Footnotes[47].OrderedStory : Document.Endnotes[47].OrderedStory;
         internal bool IsOrdered => Story is not null;
