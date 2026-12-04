@@ -3719,7 +3719,8 @@ public static partial class DocxWriter
             // records an edit made inside a field: a per-run wrapper here, not one around the whole sdt.
             // Splitting the span on a revision boundary instead would emit the same field twice, each copy
             // claiming part of its text — the reader already threads control + revision independently, so
-            // the nested form round-trips. Content controls are not also hyperlinks/comments in practice.
+            // the nested form round-trips. A controlled run may independently carry a hyperlink;
+            // keep that wrapper inside the same SDT/revision span rather than dropping its link metadata.
             var control = runs[i].Control;
             if (control is not null
                 && (control.Kind != ContentControlKind.Citation || runs[i].ComplexField is null)
@@ -3734,6 +3735,17 @@ public static partial class DocxWriter
                     EmitBookmarkBoundariesAt(i, content, control);
                     var wrapped = runs[i];
                     var runElement = BuildRun(wrapped, drawings, hyperlinks, preservedNumbering, restartOverrides);
+                    XAttribute? linkTarget = wrapped.HyperlinkUrl is { Length: > 0 } controlledUrl
+                        && hyperlinks.TryGetValue(controlledUrl, out var controlledRelationshipId)
+                        ? new XAttribute(R + "id", controlledRelationshipId)
+                        : wrapped.HyperlinkAnchor is { Length: > 0 } controlledAnchor
+                            ? new XAttribute(W + "anchor", controlledAnchor)
+                            : null;
+                    if (linkTarget is not null)
+                        runElement = new XElement(W + "hyperlink", linkTarget,
+                            wrapped.HyperlinkTooltip is { Length: > 0 } controlledTooltip
+                                ? new XAttribute(W + "tooltip", controlledTooltip) : null,
+                            runElement);
                     if (wrapped.Revision == RevisionKind.None)
                     {
                         controlRevisionWrapper = null;

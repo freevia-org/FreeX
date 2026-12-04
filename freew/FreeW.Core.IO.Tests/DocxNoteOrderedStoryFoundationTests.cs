@@ -70,6 +70,12 @@ public sealed class DocxNoteOrderedStoryFoundationTests
         image.Attribute("Target")!.Value.Should().StartWith(endnote ? "media/endnote_image" : "media/footnote_image");
         archive.GetEntry("word/" + image.Attribute("Target")!.Value).Should().NotBeNull();
         relations.Root!.Elements(Rel + "Relationship").Should().ContainSingle(item => (string?)item.Attribute("Target") == "https://example.invalid/note-cell");
+        var link = note.Descendants(W + "hyperlink").Should().ContainSingle().Which;
+        var linkId = link.Attribute(R + "id")!.Value;
+        relations.Root.Elements(Rel + "Relationship").Should().ContainSingle(item =>
+            (string?)item.Attribute("Id") == linkId && (string?)item.Attribute("Target") == "https://example.invalid/note-cell");
+        link.Ancestors(W + "sdt").Should().ContainSingle().Which.Element(W + "sdtPr")!
+            .Element(W + "tag")!.Attribute(W + "val")!.Value.Should().Be("note-cell-control");
         note.Descendants(W + "tag").Should().ContainSingle(item => (string?)item.Attribute(W + "val") == "note-cell-control");
         note.Descendants(W + "numPr").Should().ContainSingle(); archive.GetEntry("word/numbering.xml").Should().NotBeNull();
         output.Position = 0; var reopened = DocxReader.Read(output);
@@ -78,6 +84,73 @@ public sealed class DocxNoteOrderedStoryFoundationTests
         rich.Runs.Should().ContainSingle(run => run.FieldKind == RunFieldKind.PageNumber).Which.Text.Should().Be("cached-source");
         rich.Runs.Should().ContainSingle(run => run.Image != null).Which.Image!.Bytes.Should().Equal(png);
         rich.Runs.Should().ContainSingle(run => run.HyperlinkUrl == "https://example.invalid/note-cell").Which.Control!.Tag.Should().Be("note-cell-control");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ControlledBodyHyperlinksKeepTheirControlRevisionAndUrlOrAnchor(bool internalAnchor)
+    {
+        var control = new ContentControl(ContentControlKind.RichText, Tag: "controlled-link");
+        var linked = new Run("linked")
+        {
+            Control = control,
+            HyperlinkUrl = internalAnchor ? null : "https://example.invalid/body-link",
+            HyperlinkAnchor = internalAnchor ? "body-target" : null,
+            HyperlinkTooltip = "link tooltip",
+            Revision = RevisionKind.Inserted,
+            RevisionAuthor = "Reviewer",
+            RevisionDateXml = "2026-06-19T08:00:00Z"
+        };
+        var plain = new Run(" plain")
+        {
+            Control = control,
+            Revision = linked.Revision,
+            RevisionAuthor = linked.RevisionAuthor,
+            RevisionDateXml = linked.RevisionDateXml
+        };
+        var paragraph = new Paragraph(); paragraph.Runs.Add(linked); paragraph.Runs.Add(plain);
+        if (internalAnchor) paragraph.BookmarkName = "body-target";
+        var document = TextDocument.CreateEmpty(); document.Blocks.Clear(); document.Blocks.Add(paragraph);
+        for (var save = 0; save < 2; save++)
+        {
+            using var output = Save(document);
+            using var archive = new ZipArchive(output, ZipArchiveMode.Read, leaveOpen: true);
+            var sdt = Part(archive, "word/document.xml").Descendants(W + "sdt").Should().ContainSingle().Which;
+            var inserted = sdt.Element(W + "sdtContent")!.Elements(W + "ins").Should().ContainSingle().Which;
+            inserted.Elements().Select(element => element.Name.LocalName).Should().Equal("hyperlink", "r");
+            var hyperlink = inserted.Element(W + "hyperlink")!;
+            hyperlink.Attribute(W + "tooltip")!.Value.Should().Be("link tooltip");
+            if (internalAnchor)
+            {
+                hyperlink.Attribute(W + "anchor")!.Value.Should().Be("body-target");
+                hyperlink.Attribute(R + "id").Should().BeNull();
+            }
+            else
+            {
+                var id = hyperlink.Attribute(R + "id")!.Value;
+                Part(archive, "word/_rels/document.xml.rels").Root!.Elements(Rel + "Relationship")
+                    .Should().ContainSingle(item => (string?)item.Attribute("Id") == id
+                        && (string?)item.Attribute("Target") == "https://example.invalid/body-link");
+            }
+            output.Position = 0; document = DocxReader.Read(output);
+            var reopenedParagraph = document.Paragraphs.Should().ContainSingle().Which;
+            reopenedParagraph.BookmarkName.Should().Be(internalAnchor ? "body-target" : null);
+            var runs = reopenedParagraph.Runs;
+            runs.Select(run => run.Text).Should().Equal("linked", " plain");
+            runs[0].HyperlinkUrl.Should().Be(linked.HyperlinkUrl);
+            runs[0].HyperlinkAnchor.Should().Be(linked.HyperlinkAnchor);
+            runs[0].HyperlinkTooltip.Should().Be("link tooltip");
+            runs[1].HyperlinkUrl.Should().BeNull(); runs[1].HyperlinkAnchor.Should().BeNull();
+            runs[1].Control.Should().BeSameAs(runs[0].Control);
+            foreach (var run in runs)
+            {
+                run.Control!.Tag.Should().Be("controlled-link");
+                run.Revision.Should().Be(RevisionKind.Inserted);
+                run.RevisionAuthor.Should().Be("Reviewer");
+                run.RevisionDateXml.Should().Be("2026-06-19T08:00:00Z");
+            }
+        }
     }
 
     [Theory]
