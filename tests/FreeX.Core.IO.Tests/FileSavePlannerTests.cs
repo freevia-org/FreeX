@@ -161,9 +161,7 @@ public sealed class FileSavePlannerTests
     [InlineData("Book.xlsm")]
     [InlineData("Template.xltx")]
     [InlineData("Template.xltm")]
-    [InlineData("Legacy.xls")]
     [InlineData("Binary.xlsb")]
-    [InlineData("LegacyTemplate.xlt")]
     public void TryResolveExistingPath_RealExcelAdaptersRejectOpenOnlyFormats(string currentFilePath)
     {
         var resolved = FileSavePlanner.TryResolveExistingPath(
@@ -191,5 +189,11 @@ public sealed class FileSavePlannerTests
         FileSavePlanner.TryResolveExistingPath("Data.xml", adapters, out var xmlTarget).Should().BeTrue();
         xmlTarget.Should().NotBeNull();
         xmlTarget!.Adapter.Should().BeOfType<SpreadsheetXmlFileAdapter>();
+
+        FileSavePlanner.TryResolveExistingPath("Legacy.xls", adapters, out var xlsTarget).Should().BeTrue();
+        xlsTarget!.Adapter.Should().BeOfType<LegacyXlsFileAdapter>();
+
+        FileSavePlanner.TryResolveExistingPath("LegacyTemplate.xlt", adapters, out var xltTarget).Should().BeTrue();
+        xltTarget!.Adapter.Should().BeOfType<LegacyXlsFileAdapter>();
     }
 }
