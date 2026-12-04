@@ -5,6 +5,7 @@ using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Graphics.Colors;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
@@ -28,8 +29,10 @@ public sealed class OrderedNotePublicPdfSaveTests
             document.Blocks.Add(body);
 
             var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0];
+            var outerBorders = Borders("#235F91"); cell.Borders = outerBorders;
             cell.Paragraphs.Clear(); cell.Paragraphs.Add(P("CELL_BEFORE")); cell.Paragraphs.Add(P("CELL_AFTER"));
             var nested = Table.Create(1, 1); var nestedCell = nested.Rows[0].Cells[0];
+            var innerBorders = Borders("#602B80"); nestedCell.Borders = innerBorders;
             nestedCell.Paragraphs.Clear(); nestedCell.Paragraphs.Add(P("DEEP_NOTE"));
             cell.NestedTables.Add(nested); cell.NestedTableParagraphOffsets.Add(1);
             Block[] roots = tableOnly ? [table] : [P("ROOT_BEFORE"), table, P("ROOT_AFTER")];
@@ -64,6 +67,7 @@ public sealed class OrderedNotePublicPdfSaveTests
             owner.Roots.Should().Equal(roots); document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(body);
             cell.NestedTables.Should().ContainSingle().Which.Should().BeSameAs(nested);
             cell.NestedTableParagraphOffsets.Should().Equal(1);
+            cell.Borders.Should().BeSameAs(outerBorders); nestedCell.Borders.Should().BeSameAs(innerBorders);
             nestedCell.Paragraphs.Should().ContainSingle().Which.Should().BeSameAs(paragraphs.Single(p => p.PlainText == "DEEP_NOTE"));
             foreach (var item in source)
             {
@@ -77,7 +81,28 @@ public sealed class OrderedNotePublicPdfSaveTests
             }
             report.Backend.Should().Be(PdfExportBackend.Skia);
             AssertOrderedOnce(plannedText, expected); AssertOrderedOnce(savedText, expected);
+            // Text-only flattening is not table rendering: both authored table owners must also
+            // leave their distinct border pigments as real non-text ink in the saved PDF.
+            var paths = Enumerable.Range(1, pdf.NumberOfPages)
+                .SelectMany(page => pdf.GetPage(page).ExperimentalAccess.Paths).ToArray();
+            foreach (var color in new[] { new PdfColor(0x23, 0x5F, 0x91), new PdfColor(0x60, 0x2B, 0x80) })
+                paths.Should().Contain(path => path.Any() &&
+                    (path.IsStroked && Matches(path.StrokeColor, color) || path.IsFilled && Matches(path.FillColor, color)));
         }, CancellationToken.None);
+
+    private static CellBorders Borders(string color)
+    {
+        var edge = new CellBorderEdge(ColorHex: color, WidthPt: 1);
+        return new CellBorders { Top = edge, Bottom = edge, Left = edge, Right = edge };
+    }
+
+    private static bool Matches(IColor? actual, PdfColor expected)
+    {
+        if (actual is null) return false;
+        var (red, green, blue) = actual.ToRGBValues();
+        return Math.Round(red * 255) == expected.R && Math.Round(green * 255) == expected.G
+            && Math.Round(blue * 255) == expected.B;
+    }
 
     private static Paragraph P(string text)
     {
