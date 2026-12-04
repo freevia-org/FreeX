@@ -15,7 +15,7 @@ public sealed class TableInsertionHistoryIdentityTests
         var source = cell.Paragraphs[0]; var insertedCells = rowInsertion ? row.Cells.ToArray()
             : table.Rows.Select(r => r.Cells[1]).ToArray();
         source.StyleId = "InsertedStyle";
-        source.MarkFormatting = RunFormatting.Default with { Italic = true };
+        var mark = RunFormatting.Default with { Italic = true }; source.MarkFormatting = mark;
         source.Runs.Clear();
         var field = new Run("cached-source") { FieldKind = RunFieldKind.PageNumber };
         source.Runs.Add(field); source.Runs.Add(new Run("literal", RunFormatting.Default with { Bold = true }));
@@ -34,7 +34,7 @@ public sealed class TableInsertionHistoryIdentityTests
             .Zip(insertedCells).Should().OnlyContain(pair => ReferenceEquals(pair.First, pair.Second));
         cell.Paragraphs[0].Should().BeSameAs(source);
         bus.Redo().Should().BeTrue(); source.Formatting.Should().Be(after); bus.CanRedo.Should().BeFalse();
-        source.StyleId.Should().Be("InsertedStyle"); source.MarkFormatting.Italic.Should().BeTrue();
+        source.StyleId.Should().Be("InsertedStyle"); source.MarkFormatting.Should().BeSameAs(mark);
         source.Runs.Zip(runs).Should().OnlyContain(pair => ReferenceEquals(pair.First, pair.Second));
         field.Text.Should().Be("cached-source"); field.FieldKind.Should().Be(RunFieldKind.PageNumber);
         source.Runs[1].Formatting.Bold.Should().BeTrue();
