@@ -223,7 +223,6 @@ public sealed partial class MainWindow : Window
         _screenClipService = screenClipService ?? new AvaloniaScreenClipService();
         _platformClipboard = platformClipboard ?? new AvaloniaPlatformClipboard(
             () => TopLevel.GetTopLevel(this)?.Clipboard);
-        _editor.CanPasteProvider = () => _platformClipboard.IsAvailable;
         _printService = printService ?? PlatformPrintServiceSelector.Select(
             windowsFactory: static () => new WindowsPrintService(),
             cupsFactory: static () => new CupsPrintService());
@@ -389,6 +388,7 @@ public sealed partial class MainWindow : Window
         _reviewBalloonsPane = new ReviewBalloonsPane(_editor);
         _revealPane = new RevealFormattingPane(_editor);
         _notesPane = new NotesPane(_editor);
+        _notesPane.ConfigureEditorContextMenu(ConfigureEditorContextMenu);
         _notesPane.FontEditorFocused += editor =>
         {
             _lastFontEditor = editor;
@@ -475,7 +475,7 @@ public sealed partial class MainWindow : Window
         _editor.ViewModeChanged += UpdateViewModeButtons;
         _editor.ViewModeChanged += UpdateHorizontalScrolling;
         _editor.HyperlinkActivated += OpenExternalUri;
-        _editor.ContextMenuCommandRequested += OnEditorContextMenuCommandRequested;
+        ConfigureEditorContextMenu(_editor);
 
         UpdateViewModeButtons();
         // shared-startup-args F1: FreeWApplicationStartup used to plan startup arguments capped at
@@ -1976,6 +1976,7 @@ public sealed partial class MainWindow : Window
 
         _splitPreviewGrid = splitGrid;
         _splitEditor = splitEditor;
+        ConfigureEditorContextMenu(splitEditor);
         _workspace.Child = splitGrid;
         _editor.Focus();
     }
@@ -3767,14 +3768,33 @@ public sealed partial class MainWindow : Window
     // Clipboard access is a shared OS resource that fails routinely (Wayland portal unavailable, an
     // X11 clipboard manager missing, unsupported content), and such a failure escaping here would
     // terminate the process on an everyday right-click.
-    private void OnEditorContextMenuCommandRequested(RibbonCommandId commandId) =>
-        RunEditorContextMenuCommandGuarded(commandId);
+    private void ConfigureEditorContextMenu(DocumentView editor)
+    {
+        editor.CanPasteProvider = () => IsLiveFindEditor(editor) && _platformClipboard.IsAvailable;
+        editor.ContextMenuStateProvider = () =>
+        {
+            var canEdit = ReferenceEquals(editor, ResolveClipboardEditor(forMutation: true));
+            var history = ResolveEditorContextMenuHistory(editor);
+            return new FreeWEditorContextMenuState(
+                CanUndo: canEdit && history?.CanUndo == true,
+                CanRedo: canEdit && history?.CanRedo == true,
+                HasSelection: editor.SelectedText.Length > 0,
+                CanPaste: editor.CanPasteProvider?.Invoke() == true,
+                CanEdit: canEdit);
+        };
+        editor.ContextMenuCommandRequested += commandId => RunEditorContextMenuCommandGuarded(editor, commandId);
+    }
 
-    private async void RunEditorContextMenuCommandGuarded(RibbonCommandId commandId)
+    private DocumentView? ResolveEditorContextMenuHistory(DocumentView source) =>
+        ReferenceEquals(source, _notesPane.CurrentEditor) ? source
+            : ReferenceEquals(source, _editor) || ReferenceEquals(source, _splitEditor)
+                ? ResolveHistoryDocumentEditor() : null;
+
+    private async void RunEditorContextMenuCommandGuarded(DocumentView source, RibbonCommandId commandId)
     {
         try
         {
-            await ApplyEditorContextMenuCommandAsync(commandId);
+            await ApplyEditorContextMenuCommandAsync(source, commandId);
         }
         catch (Exception ex)
         {
@@ -3785,37 +3805,43 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task ApplyEditorContextMenuCommandAsync(RibbonCommandId commandId)
+    private async Task ApplyEditorContextMenuCommandAsync(DocumentView source, RibbonCommandId commandId)
     {
+        var forMutation = commandId.Value is not (FreeWContextMenuPlanner.EditorCopy or FreeWContextMenuPlanner.EditorSelectAll);
+        var target = new ClipboardEditorTarget(source, source.Document, source.CaptureClipboardSelectionStamp());
+        if (!IsCurrentClipboardTarget(target, forMutation)) return;
         switch (commandId.Value)
         {
             case FreeWContextMenuPlanner.EditorUndo:
-                ResolveHistoryDocumentEditor().Undo();
+                if (ResolveEditorContextMenuHistory(source) is { CanUndo: true } undo) undo.Undo();
                 break;
             case FreeWContextMenuPlanner.EditorRedo:
-                ResolveHistoryDocumentEditor().Redo();
+                if (ResolveEditorContextMenuHistory(source) is { CanRedo: true } redo) redo.Redo();
                 break;
             case FreeWContextMenuPlanner.EditorCut:
-                await CutAsync();
+                await CutAsync(target);
                 break;
             case FreeWContextMenuPlanner.EditorCopy:
-                await CopyAsync();
+                await CopyAsync(source);
                 break;
             case FreeWContextMenuPlanner.EditorPaste:
-                await PasteAsync();
+                await PasteAsync(target);
                 break;
             case FreeWContextMenuPlanner.EditorDelete:
-                ResolveActiveDocumentEditor().TryDeleteSelection();
+                source.TryDeleteSelection();
                 break;
             case FreeWContextMenuPlanner.EditorSelectAll:
-                ResolveActiveDocumentEditor().SelectAllText();
+                source.SelectAll();
                 break;
         }
     }
 
-    private async Task CutAsync()
+    private Task CutAsync() => CaptureClipboardTarget(forMutation: true) is { } target
+        ? CutAsync(target) : Task.CompletedTask;
+
+    private async Task CutAsync(ClipboardEditorTarget target)
     {
-        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         var editor = target.Editor;
         if (editor.IsDisplaySelectionDeletionBlocked()) return;
         var requireNativeDocument = editor.TryGetDisplaySelectionProjection(out _, out _);
@@ -3839,9 +3865,12 @@ public sealed partial class MainWindow : Window
     /// plain-text-only clipboard (no RTF/HTML) degrades gracefully to the same plain-text insertion the
     /// old ReadTextAsync path would have produced.
     /// </summary>
-    private async Task PasteAsync()
+    private Task PasteAsync() => CaptureClipboardTarget(forMutation: true) is { } target
+        ? PasteAsync(target) : Task.CompletedTask;
+
+    private async Task PasteAsync(ClipboardEditorTarget target)
     {
-        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         var transfer = await FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(_platformClipboard);
         if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         if (!transfer.IsSuccess || transfer.Payload is null)

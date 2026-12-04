@@ -28,6 +28,12 @@ internal sealed partial class NotesPane : Border
 
     internal DocumentView? FontEditor => !_ownerEditor.IsEditingLocked ? CurrentEditor : null;
 
+    internal void ConfigureEditorContextMenu(Action<DocumentView> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        configure(_subEditor);
+    }
+
     internal NotesPane(DocumentView editor)
     {
         _ownerEditor = editor;

@@ -440,6 +440,7 @@ public sealed partial class DocumentView : Control
     }
 
     internal Func<bool>? CanPasteProvider { get; set; }
+    internal Func<FreeWEditorContextMenuState>? ContextMenuStateProvider { get; set; }
 
     /// <summary>Raised after any change to the document (edit, undo/redo, load) so the shell can refresh chrome.</summary>
     public event Action? DocumentChanged;
@@ -634,6 +635,8 @@ public sealed partial class DocumentView : Control
 
     public void LoadDocument(TextDocument document)
     {
+        if (!ReferenceEquals(document, _doc))
+            _activeContextMenu?.Close();
         _noteDraftDisplayContext = null;
         ReleaseEmbeddedFonts();
         ClearBodyTextLines();
@@ -18405,22 +18408,26 @@ public sealed partial class DocumentView : Control
     private void OpenEditorContextMenu()
     {
         var spellingDiagnostic = CurrentProofingDiagnostic;
+        var selectionStamp = CaptureClipboardSelectionStamp();
+        var state = ContextMenuStateProvider?.Invoke() ?? new FreeWEditorContextMenuState(
+            CanUndo,
+            CanRedo,
+            HasSelection: SelectedText.Length > 0,
+            CanPaste: CanPasteProvider?.Invoke() == true,
+            CanEdit: !IsEditingLocked);
         var menu = AvaloniaContextMenuRenderer.BuildContextMenu(
-            FreeWContextMenuPlanner.BuildEditor(new FreeWEditorContextMenuState(
-                CanUndo,
-                CanRedo,
-                HasSelection: SelectedText.Length > 0,
-                CanPaste: CanPasteProvider?.Invoke() == true,
-                CanEdit: !IsEditingLocked),
+            FreeWContextMenuPlanner.BuildEditor(state,
                 spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling } diagnostic
                     ? new FreeWSpellingContextMenuState(
                         diagnostic,
-                        CanEdit: !IsEditingLocked,
+                        CanEdit: state.CanEdit,
                         CanIgnore: true,
                         CanAddToDictionary: true)
                     : null),
             commandId =>
             {
+                if (!MatchesClipboardSelectionStamp(selectionStamp))
+                    return;
                 if (spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling } diagnostic)
                 {
                     if (FreeWContextMenuPlanner.TryParseIndex(
@@ -18428,6 +18435,8 @@ public sealed partial class DocumentView : Control
                         FreeWContextMenuPlanner.EditorSpellingReplacementPrefix,
                         out var replacementIndex))
                     {
+                        if (IsEditingLocked || ContextMenuStateProvider?.Invoke().CanEdit == false)
+                            return;
                         var suggestions = ProofingCorrectionCatalog.SuggestionsFor(diagnostic.Word);
                         if (replacementIndex < suggestions.Count)
                             ReplaceCurrentProofingWord(suggestions[replacementIndex]);
