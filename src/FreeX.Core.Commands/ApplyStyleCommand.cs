@@ -195,6 +195,8 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
             }
         }
 
+        UnifyFacingBorders(sheet, ctx);
+
         // Report the affected cells (mirroring PropagateCalculatedColumnCommand's use of its own
         // snapshot) so WorkbookSession's undo/redo selection-restore path (ApplySuccessfulHistoryResult
         // / CommandOutcome.AffectedCells contract) knows which sheet and range this style command
@@ -209,6 +211,84 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
             return new CommandOutcome(true, IsNoOp: true);
 
         return new CommandOutcome(true, AffectedCells: _snapshot.ConvertAll(s => s.Address));
+    }
+
+    /// <summary>
+    /// Excel stores one border per shared cell edge: drawing, restyling or removing a cell's left
+    /// border changes the right border of the cell to its left as well, and the last write wins
+    /// (a thin line drawn over a thick one shows thin; "No Border" on one side clears the other).
+    /// Each cell here keeps its own four edges, so after the diff lands the cells just outside the
+    /// range receive the matching facing edge.
+    /// </summary>
+    private void UnifyFacingBorders(Sheet sheet, ICommandContext ctx)
+    {
+        if (_diff.BorderLeft is null && _diff.BorderRight is null && _diff.BorderTop is null && _diff.BorderBottom is null)
+            return;
+
+        var wholeRows = _range.End.Row >= CellAddress.MaxRow;
+        var wholeCols = _range.End.Col >= CellAddress.MaxCol;
+        var cache = new Dictionary<(StyleId, int), StyleId>();
+
+        if (_diff.BorderLeft is { } left && !wholeCols && _range.Start.Col > 1 && !wholeRows)
+        {
+            for (var r = _range.Start.Row; r <= _range.End.Row; r++)
+                SetFacingEdge(sheet, ctx, r, _range.Start.Col - 1, new StyleDiff(BorderRight: left), cache, 0);
+        }
+
+        if (_diff.BorderRight is { } right && !wholeCols && _range.End.Col < CellAddress.MaxCol && !wholeRows)
+        {
+            for (var r = _range.Start.Row; r <= _range.End.Row; r++)
+                SetFacingEdge(sheet, ctx, r, _range.End.Col + 1, new StyleDiff(BorderLeft: right), cache, 1);
+        }
+
+        if (_diff.BorderTop is { } top && !wholeRows && _range.Start.Row > 1 && !wholeCols)
+        {
+            for (var c = _range.Start.Col; c <= _range.End.Col; c++)
+                SetFacingEdge(sheet, ctx, _range.Start.Row - 1, c, new StyleDiff(BorderBottom: top), cache, 2);
+        }
+
+        if (_diff.BorderBottom is { } bottom && !wholeRows && _range.End.Row < CellAddress.MaxRow && !wholeCols)
+        {
+            for (var c = _range.Start.Col; c <= _range.End.Col; c++)
+                SetFacingEdge(sheet, ctx, _range.End.Row + 1, c, new StyleDiff(BorderTop: bottom), cache, 3);
+        }
+    }
+
+    private void SetFacingEdge(
+        Sheet sheet,
+        ICommandContext ctx,
+        uint row,
+        uint col,
+        StyleDiff facing,
+        Dictionary<(StyleId, int), StyleId> cache,
+        int side)
+    {
+        var address = new CellAddress(_sheetId, row, col);
+        var cell = sheet.GetCell(row, col);
+        var oldStyleOnly = sheet.GetStyleOnly(row, col);
+        var baseStyleId = cell?.StyleId ?? oldStyleOnly ?? StyleId.Default;
+
+        var key = (baseStyleId, side);
+        if (!cache.TryGetValue(key, out var newStyleId))
+        {
+            newStyleId = ctx.Workbook.RegisterStyle(facing.ApplyTo(ctx.Workbook.GetStyle(baseStyleId)));
+            cache[key] = newStyleId;
+        }
+
+        if (newStyleId == baseStyleId)
+            return;
+
+        if (cell is not null)
+        {
+            _snapshot!.Add((address, cell.Clone(), null, null));
+            cell.StyleId = newStyleId;
+            return;
+        }
+
+        var oldSource = sheet.GetStyleOnlySource(row, col);
+        _snapshot!.Add((address, null, oldStyleOnly, oldSource));
+        sheet.SetStyleOnly(row, col, newStyleId);
+        sheet.ClearStyleOnlySource(row, col);
     }
 
     /// <summary>r246: every snapshot this command keeps -- see the r237 invariant.</summary>

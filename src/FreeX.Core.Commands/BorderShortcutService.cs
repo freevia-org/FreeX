@@ -39,6 +39,29 @@ public static class BorderShortcutService
         };
     }
 
+    /// <summary>
+    /// One edge of a multi-cell selection (Home > Borders > Top/Bottom/Left/Right Border): only the
+    /// cells on that outer edge of <paramref name="range"/> get the border, as in Excel where the
+    /// edge belongs to the selection, not to every cell in it.
+    /// </summary>
+    public static StyleDiff GetSelectionEdgeBorderDiff(
+        BorderEdge edge,
+        GridRange range,
+        CellAddress address,
+        BorderStyle style,
+        CellColor color)
+    {
+        var border = CreateBorder(style, color);
+        return edge switch
+        {
+            BorderEdge.Top => new StyleDiff(BorderTop: BorderWhen(address.Row == range.Start.Row, border)),
+            BorderEdge.Right => new StyleDiff(BorderRight: BorderWhen(address.Col == range.End.Col, border)),
+            BorderEdge.Bottom => new StyleDiff(BorderBottom: BorderWhen(address.Row == range.End.Row, border)),
+            BorderEdge.Left => new StyleDiff(BorderLeft: BorderWhen(address.Col == range.Start.Col, border)),
+            _ => throw new ArgumentOutOfRangeException(nameof(edge), edge, null)
+        };
+    }
+
     public static StyleDiff GetOutlineBorderDiff(GridRange range, CellAddress address) =>
         GetOutlineBorderDiff(range, address, BorderStyle.Thin);
 

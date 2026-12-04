@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
@@ -99,12 +100,33 @@ public sealed class CellBorderPresetPlannerTests
     {
         var range = Range(2, 3, 4, 5);
 
-        var diff = CellBorderPresetPlanner.Plan(preset, range, range.Start, color: Accent);
+        var address = preset is CellBorderPreset.Right or CellBorderPreset.Bottom ? range.End : range.Start;
+        var diff = CellBorderPresetPlanner.Plan(preset, range, address, color: Accent);
 
         (diff.BorderTop is not null).Should().Be(preset == CellBorderPreset.Top);
         (diff.BorderRight is not null).Should().Be(preset == CellBorderPreset.Right);
         (diff.BorderBottom is not null).Should().Be(preset == CellBorderPreset.Bottom);
         (diff.BorderLeft is not null).Should().Be(preset == CellBorderPreset.Left);
+    }
+
+    [Theory]
+    [InlineData(CellBorderPreset.Top)]
+    [InlineData(CellBorderPreset.Right)]
+    [InlineData(CellBorderPreset.Bottom)]
+    [InlineData(CellBorderPreset.Left)]
+    [InlineData(CellBorderPreset.ThickBottom)]
+    [InlineData(CellBorderPreset.DoubleBottom)]
+    public void Plan_EdgeChoicesOnAMultiCellSelectionLeaveTheInteriorCellsAlone(CellBorderPreset preset)
+    {
+        // Excel applies Top/Right/Bottom/Left Border to the edge of the whole selection, not to
+        // every cell in it.
+        var range = Range(2, 3, 4, 5);
+        var center = new CellAddress(range.Start.Sheet, 3, 4);
+
+        var diff = CellBorderPresetPlanner.Plan(preset, range, center, color: Accent);
+
+        BorderShortcutService.HasBorderChanges(diff).Should().BeFalse();
+        CellBorderPresetPlanner.RequiresPerCellPlanning(preset).Should().BeTrue();
     }
 
     [Theory]
@@ -132,12 +154,12 @@ public sealed class CellBorderPresetPlannerTests
     [InlineData(CellBorderPreset.Outside, true)]
     [InlineData(CellBorderPreset.Inside, true)]
     [InlineData(CellBorderPreset.NoBorder, false)]
-    [InlineData(CellBorderPreset.Top, false)]
-    [InlineData(CellBorderPreset.Right, false)]
-    [InlineData(CellBorderPreset.Bottom, false)]
-    [InlineData(CellBorderPreset.Left, false)]
-    [InlineData(CellBorderPreset.ThickBottom, false)]
-    [InlineData(CellBorderPreset.DoubleBottom, false)]
+    [InlineData(CellBorderPreset.Top, true)]
+    [InlineData(CellBorderPreset.Right, true)]
+    [InlineData(CellBorderPreset.Bottom, true)]
+    [InlineData(CellBorderPreset.Left, true)]
+    [InlineData(CellBorderPreset.ThickBottom, true)]
+    [InlineData(CellBorderPreset.DoubleBottom, true)]
     [InlineData(CellBorderPreset.ThickOutside, true)]
     [InlineData(CellBorderPreset.TopAndBottom, true)]
     [InlineData(CellBorderPreset.TopAndThickBottom, true)]
@@ -154,7 +176,7 @@ public sealed class CellBorderPresetPlannerTests
     {
         var range = Range(2, 3, 4, 5);
 
-        var diff = CellBorderPresetPlanner.Plan(preset, range, range.Start, color: Accent);
+        var diff = CellBorderPresetPlanner.Plan(preset, range, range.End, color: Accent);
 
         diff.BorderBottom.Should().Be(new CellBorder(expectedStyle, Accent));
         diff.BorderTop.Should().BeNull();

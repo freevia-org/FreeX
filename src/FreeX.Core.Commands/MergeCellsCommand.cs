@@ -209,21 +209,46 @@ public sealed class MergeCellsCommand : IWorkbookCommand, IAffectedCellsCommand,
             }
         }
 
+        // Excel formats the whole merged area from its top-left cell (probed through COM): every
+        // covered cell takes the anchor's fill, font, alignment and number format, so after an
+        // Unmerge all the cells carry the anchor's look and whatever the covered cells looked like
+        // before is gone. Only the outer border edges stay as each cell had them; interior edges
+        // disappear with the merge.
+        var anchorCell = sheet.GetCell(topLeft);
+        var anchorStyleId = anchorCell?.StyleId ?? sheet.GetStyleOnly(topLeft.Row, topLeft.Col) ?? StyleId.Default;
+        var anchorStyle = ctx.Workbook.GetStyle(anchorStyleId);
+
         var affected = new List<CellAddress>();
         foreach (var addr in _range.AllCells())
         {
-            if (addr == topLeft) continue;
             var oldCell = sheet.GetCell(addr);
-            if (oldCell is null || oldCell.StyleId == StyleId.Default)
+            var oldStyleId = oldCell?.StyleId ?? sheet.GetStyleOnly(addr.Row, addr.Col) ?? StyleId.Default;
+            var newStyleId = MergedCellStyleId(ctx.Workbook, anchorStyle, ctx.Workbook.GetStyle(oldStyleId), addr);
+
+            if (addr == topLeft)
+            {
+                if (anchorCell is not null && newStyleId != anchorCell.StyleId)
+                    anchorCell.StyleId = newStyleId;
+                continue;
+            }
+
+            if (oldCell is null || (oldCell.StyleId == StyleId.Default && newStyleId == StyleId.Default))
             {
                 sheet.ClearCell(addr);
                 if (oldCell is not null)
                     affected.Add(addr);
+                if (oldCell is null && newStyleId != StyleId.Default)
+                {
+                    var styled = Cell.FromValue(BlankValue.Instance);
+                    styled.StyleId = newStyleId;
+                    sheet.SetCell(addr, styled);
+                    affected.Add(addr);
+                }
                 continue;
             }
 
             var cleared = Cell.FromValue(BlankValue.Instance);
-            cleared.StyleId = oldCell.StyleId;
+            cleared.StyleId = newStyleId;
             sheet.SetCell(addr, cleared);
             affected.Add(addr);
         }
@@ -231,6 +256,23 @@ public sealed class MergeCellsCommand : IWorkbookCommand, IAffectedCellsCommand,
 
         sheet.AddMergedRegion(_range);
         return new CommandOutcome(true, AffectedCells: affected, IsNoOp: NothingChanged(sheet));
+    }
+
+    private StyleId MergedCellStyleId(Workbook workbook, CellStyle anchorStyle, CellStyle ownStyle, CellAddress address)
+    {
+        var merged = anchorStyle.Clone();
+        var none = new CellBorder(BorderStyle.None);
+        var firstRow = address.Row == _range.Start.Row;
+        var lastRow = address.Row == _range.End.Row;
+        var firstCol = address.Col == _range.Start.Col;
+        var lastCol = address.Col == _range.End.Col;
+        merged.BorderTop = firstRow ? ownStyle.BorderTop : none;
+        merged.BorderBottom = lastRow ? ownStyle.BorderBottom : none;
+        merged.BorderLeft = firstCol ? ownStyle.BorderLeft : none;
+        merged.BorderRight = lastCol ? ownStyle.BorderRight : none;
+        merged.BorderDiagonalDown = none;
+        merged.BorderDiagonalUp = none;
+        return workbook.RegisterStyle(merged);
     }
 
     /// <summary>
@@ -377,6 +419,7 @@ public sealed class UnmergeCellsCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
     private bool _removed;
+    private List<(CellAddress Address, Cell? OldCell)>? _restyled;
 
     public string Label => "Unmerge Cells";
 
@@ -399,7 +442,58 @@ public sealed class UnmergeCellsCommand : IWorkbookCommand
         // & Center / Merge Cells toggle-to-unmerge branches) already pre-filter to real merged
         // regions, but this command is public and must not rely on that caller discipline.
         _removed = sheet.RemoveMergedRegion(_range);
+        _restyled = null;
+        if (_removed)
+            PropagateAnchorFormatting(sheet, ctx.Workbook);
+
         return new CommandOutcome(true, IsNoOp: !_removed);
+    }
+
+    /// <summary>
+    /// Excel gives every cell of an unmerged area the formatting of the merged cell (probed through
+    /// COM), so a fill, font or alignment applied while the cells were merged reaches all of them.
+    /// Each cell keeps its own borders.
+    /// </summary>
+    private void PropagateAnchorFormatting(Sheet sheet, Workbook workbook)
+    {
+        if (_range.CellCount <= 1 || _range.CellCount > PasteCommandFactory.MaxTiledPasteCellCount)
+            return;
+
+        var anchor = _range.Start;
+        var anchorStyle = workbook.GetStyle(
+            sheet.GetCell(anchor)?.StyleId ?? sheet.GetStyleOnly(anchor.Row, anchor.Col) ?? StyleId.Default);
+
+        foreach (var address in _range.AllCells())
+        {
+            if (address == anchor)
+                continue;
+
+            var cell = sheet.GetCell(address);
+            var ownId = cell?.StyleId ?? sheet.GetStyleOnly(address.Row, address.Col) ?? StyleId.Default;
+            var own = workbook.GetStyle(ownId);
+            var restyled = anchorStyle.Clone();
+            restyled.BorderTop = own.BorderTop;
+            restyled.BorderBottom = own.BorderBottom;
+            restyled.BorderLeft = own.BorderLeft;
+            restyled.BorderRight = own.BorderRight;
+            restyled.BorderDiagonalDown = own.BorderDiagonalDown;
+            restyled.BorderDiagonalUp = own.BorderDiagonalUp;
+            var newId = workbook.RegisterStyle(restyled);
+            if (newId == ownId)
+                continue;
+
+            (_restyled ??= []).Add((address, cell?.Clone()));
+            if (cell is not null)
+            {
+                cell.StyleId = newId;
+            }
+            else
+            {
+                var styled = Cell.FromValue(BlankValue.Instance);
+                styled.StyleId = newId;
+                sheet.SetCell(address, styled);
+            }
+        }
     }
 
     public void Revert(ICommandContext ctx)
@@ -408,6 +502,19 @@ public sealed class UnmergeCellsCommand : IWorkbookCommand
             return;
 
         var sheet = ctx.GetSheet(_sheetId);
+        if (_restyled is not null)
+        {
+            foreach (var (address, oldCell) in _restyled)
+            {
+                if (oldCell is null)
+                    sheet.ClearCell(address);
+                else
+                    sheet.SetCell(address, oldCell.Clone());
+            }
+
+            _restyled = null;
+        }
+
         if (!sheet.MergedRegions.Contains(_range))
             sheet.AddMergedRegion(_range);
         _removed = false;

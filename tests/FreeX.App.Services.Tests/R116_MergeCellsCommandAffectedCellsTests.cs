@@ -54,8 +54,7 @@ public sealed class R116_MergeCellsCommandAffectedCellsTests
     {
         // Sibling coverage for the OTHER blanking branch in MergeCellsCommand.Apply: a swallowed
         // cell that carries a non-default style is blanked via sheet.SetCell(BlankValue) rather
-        // than sheet.ClearCell, to preserve its formatting across a later Unmerge (R47). That
-        // branch must report the address as affected too.
+        // than sheet.ClearCell. That branch must report the address as affected too.
         var (workbook, sheet, _, service, recalcEngine) = CreateEditService();
         var a1 = new CellAddress(sheet.Id, 1, 1);
         var b1 = new CellAddress(sheet.Id, 1, 2);
@@ -73,7 +72,9 @@ public sealed class R116_MergeCellsCommandAffectedCellsTests
 
         result.Success.Should().BeTrue();
         result.AffectedCells.Should().Contain(b1);
-        sheet.GetCell(b1)!.StyleId.Should().Be(yellowFill, "the swallowed cell's own formatting must still survive the merge");
+        // Excel formats the whole merged area from the top-left cell, so B1 takes A1's (default)
+        // look and its own yellow fill is gone.
+        sheet.GetCell(b1)!.StyleId.Should().Be(StyleId.Default);
         sheet.GetCell(c1)!.Value.Should().Be(new NumberValue(1),
             "B1's value was blanked by the merge even though its style was preserved, so C1 must recalculate to 1");
     }
