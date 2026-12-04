@@ -19,6 +19,7 @@ using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.Model;
 using TextAlignment = FreeW.Core.Model.TextAlignment;
+using ContentControl = FreeW.Core.Model.ContentControl;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
