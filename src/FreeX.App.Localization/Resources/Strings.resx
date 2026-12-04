@@ -11461,6 +11461,12 @@ Saved PDF file:&#xD;
   <data name="ChartType_Doughnut" xml:space="preserve">
     <value>Doughnut</value>
   </data>
+  <data name="ChartType_PieOfPie" xml:space="preserve">
+    <value>Pie of Pie</value>
+  </data>
+  <data name="ChartType_BarOfPie" xml:space="preserve">
+    <value>Bar of Pie</value>
+  </data>
   <data name="MainWindow_Header_3TrafficLightsRimmed" xml:space="preserve">
     <value>3 Traffic Lights (Rimmed)</value>
   </data>

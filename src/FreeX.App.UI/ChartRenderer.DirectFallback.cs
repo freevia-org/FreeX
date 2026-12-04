@@ -205,7 +205,7 @@ public static partial class ChartRenderer
         WorkbookTheme theme,
         Rect rect)
     {
-        if (chart.Type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut)
+        if (ChartTypeSupport.IsPieFamily(chart.Type))
         {
             DrawDirectPieChart(dc, chart, data, rect);
             return;
