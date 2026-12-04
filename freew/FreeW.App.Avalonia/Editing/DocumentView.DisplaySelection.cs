@@ -23,6 +23,7 @@ public sealed partial class DocumentView
     /// <summary>Whether this selection must not reach legacy cached-text deletion or Cut paths.</summary>
     public bool IsDisplaySelectionDeletionBlocked()
     {
+        if (HasLiveNoteBinding) return !IsLiveNoteSelectionDeletionAvailable();
         if (!TryResolveDisplaySelection(out var target))
             return HasUnsupportedRichDisplaySelection();
         var plan = PlanDisplaySelection(target);

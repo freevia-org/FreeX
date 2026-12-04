@@ -19741,6 +19741,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertTextCore(string text)
     {
+        if (TryLiveNoteLiteral(text)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
         if (SelectionNeedsDisplayProjection() && !TryResolveContentControlTextCaret(out _)
@@ -20957,6 +20958,7 @@ public sealed partial class DocumentView : Control
 
     private void BackspaceCore()
     {
+        if (TryLiveNoteDelete(backward: true)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
         if (SelectionNeedsDisplayProjection() && !TryResolveContentControlTextCaret(out _)
@@ -21121,6 +21123,7 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForwardCore()
     {
+        if (TryLiveNoteDelete(backward: false)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
         if (SelectionNeedsDisplayProjection() && !TryResolveContentControlTextCaret(out _)
@@ -21298,6 +21301,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreakCore()
     {
+        if (TryLiveNoteEnter()) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
         if (_shapeCaret is not null)
@@ -21868,6 +21872,7 @@ public sealed partial class DocumentView : Control
 
     private void DeleteSelectionCore()
     {
+        if (HasLiveNoteBinding) { DeleteLiveNoteSelection(); return; }
         if (IsEditingLocked)
             return;
 
@@ -26290,6 +26295,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryDeleteSelectionCore()
     {
+        if (HasLiveNoteBinding) return DeleteLiveNoteSelection();
         if (IsEditingLocked)
             return false;
 
@@ -26437,6 +26443,7 @@ public sealed partial class DocumentView : Control
 
     private bool PasteNormalizedTextCore(string? clipboardText, DocumentPasteTextKind kind)
     {
+        if (TryLiveNotePaste(clipboardText, kind, out var notePasted)) return notePasted;
         if (IsEditingLocked)
             return false;
 
