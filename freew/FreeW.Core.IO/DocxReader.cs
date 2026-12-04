@@ -3189,27 +3189,84 @@ public static partial class DocxReader
         while (target.Styles.Keys.Any(id => id.StartsWith(prefix + sequence + "_", StringComparison.Ordinal)))
             sequence++;
         prefix += sequence + "_";
-        var defaultStyleId = prefix + "DocumentDefaults";
-
         var styleMap = nested.Styles.Keys.ToDictionary(
             id => id,
             id => target.Styles.ContainsKey(id) ? prefix + id : id,
             StringComparer.Ordinal);
+        var reservedIds = new HashSet<string>(target.Styles.Keys.Concat(styleMap.Values), StringComparer.Ordinal);
+        var reservedNames = new HashSet<string>(target.Styles.Values.Concat(nested.Styles.Values)
+            .Select(style => style.Name.Trim()), StringComparer.OrdinalIgnoreCase);
+        string AllocateId(string suffix)
+        {
+            var stem = prefix + suffix; var candidate = stem; var index = 1;
+            while (!reservedIds.Add(candidate)) candidate = stem + "_" + index++;
+            return candidate;
+        }
+        string AllocateName(string stem)
+        {
+            var candidate = stem; var index = 1;
+            while (!reservedNames.Add(candidate)) candidate = stem + " " + index++;
+            return candidate;
+        }
+        var defaultStyleId = AllocateId("DocumentDefaults");
         target.Styles[defaultStyleId] = new DocumentStyle
         {
             Id = defaultStyleId,
-            Name = "Imported document defaults",
+            Name = AllocateName("Imported document defaults"),
             Run = nested.DefaultRun,
             Paragraph = nested.DefaultParagraph
         };
+
+        // The public imported style keeps exactly the established flattened run formatting.
+        // Its paragraph inheritance must stay layered: projecting logical axes before the actual
+        // paragraph's final direction would turn them into fixed physical values. Neutral-run
+        // context styles retain those layers without introducing another run-format ancestor.
+        var paragraphContexts = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? paragraphDefaults = null;
+        var paragraphSequence = 1;
+        string ParagraphDefaults()
+        {
+            if (paragraphDefaults is not null) return paragraphDefaults;
+            paragraphDefaults = AllocateId("ParagraphDefaults");
+            target.Styles[paragraphDefaults] = new DocumentStyle
+            {
+                Id = paragraphDefaults, Name = AllocateName("Imported paragraph defaults"),
+                Type = StyleType.Paragraph, IsDefault = false, QuickFormat = false,
+                Run = RunFormatting.Default, Paragraph = nested.DefaultParagraph,
+            };
+            return paragraphDefaults;
+        }
+        string ParagraphParent(string? sourceId)
+        {
+            var chain = new List<DocumentStyle>(); var seen = new HashSet<string>(StringComparer.Ordinal);
+            var parent = ParagraphDefaults();
+            for (var current = sourceId; current is not null && seen.Add(current)
+                && nested.Styles.TryGetValue(current, out var source) && source.Type == StyleType.Paragraph;
+                current = source.BasedOnStyleId)
+            {
+                if (paragraphContexts.TryGetValue(current, out var existing)) { parent = existing; break; }
+                chain.Add(source);
+            }
+            // Iterative, memoized and cycle-bounded just like the existing run overlay. No emitted
+            // basedOn edge points back into an unfinished context or a reused host-name style.
+            for (var index = chain.Count - 1; index >= 0; index--)
+            {
+                var source = chain[index]; var id = AllocateId("ParagraphContext" + paragraphSequence++);
+                target.Styles[id] = new DocumentStyle
+                {
+                    Id = id, Name = AllocateName("Imported paragraph context"),
+                    Type = StyleType.Paragraph, IsDefault = false, QuickFormat = false,
+                    BasedOnStyleId = parent, Run = RunFormatting.Default, Paragraph = source.Paragraph,
+                    OutlineLevel = ParagraphOutlineResolver.GetStyleOutlineLevel(source),
+                };
+                paragraphContexts[source.Id] = id; parent = id;
+            }
+            return parent;
+        }
         foreach (var style in nested.Styles.Values)
         {
-            // r167: this is the third hand-written "merge another document's style catalog into this
-            // one" in FreeW, after DocumentMerge and DocumentCompare. All three disambiguated only by
-            // ID. A nested style whose display NAME already belongs to a differently-id'd style in the
-            // host produced two w:style elements sharing one w:name -- invalid OOXML that Word
-            // collapses unpredictably on reload. Reuse the host's own style when the name is taken, so
-            // the altChunk content adopts it rather than importing a same-named shadow copy.
+            // Keep the existing source-name reuse contract. Synthetic context names are reserved
+            // against every source name before allocation, so they cannot trigger this branch.
             if (StyleManager.FindStyleIdByName(target, style.Name) is { } existingId
                 && !string.Equals(existingId, styleMap[style.Id], StringComparison.Ordinal))
             {
@@ -3219,18 +3276,17 @@ public static partial class DocxReader
 
             var id = styleMap[style.Id];
             var (effectiveRun, effectiveParagraph) = ResolveNestedStyle(nested, style.Id);
+            var paragraphStyle = style.Type == StyleType.Paragraph;
             target.Styles[id] = new DocumentStyle
             {
                 Id = id,
                 Name = style.Name,
                 Type = style.Type,
-                // Style inheritance is flattened against the nested document's defaults. The host's
-                // defaults must not leak into materialized altChunk content.
-                BasedOnStyleId = null,
+                BasedOnStyleId = paragraphStyle ? ParagraphParent(style.BasedOnStyleId) : null,
                 NextStyleId = RemapStyleId(style.NextStyleId, styleMap),
-                OutlineLevel = style.OutlineLevel,
+                OutlineLevel = paragraphStyle ? ParagraphOutlineResolver.GetStyleOutlineLevel(style) : style.OutlineLevel,
                 Run = effectiveRun,
-                Paragraph = effectiveParagraph,
+                Paragraph = paragraphStyle ? style.Paragraph : effectiveParagraph,
                 TableBorders = style.TableBorders
             };
         }
