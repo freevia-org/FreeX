@@ -73,7 +73,7 @@ public sealed class RecursiveOrderedNoteCommandRoutingTests
         var read = FreeWClipboardApplicationWorkflow.ReadPasteSpecialAsync(clipboard); read.IsCompletedSuccessfully.Should().BeTrue();
         var payload = read.Result.Payload?.RichDocument; payload.Should().NotBeNull();
         var copied = payload!.Blocks.Should().ContainSingle().Which.Should().BeOfType<Paragraph>().Which;
-        copied.PlainText.Should().Be(Token); copied.Runs.Should().OnlyContain(run => run.NoteReferenceMark is null && run.FieldKind == RunFieldKind.None);
+        copied.PlainText.Should().Be(Token); copied.Runs.Should().OnlyContain(run => run.NoteReferenceMark == null && run.FieldKind == RunFieldKind.None);
         foreach (var run in copied.Runs) AssertFormat(run.Formatting, f.LiteralFormat);
         AssertSource(f, Cache + Token); AssertUnrelated(f); editor.SelectedText.Should().Be(Token);
         window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
