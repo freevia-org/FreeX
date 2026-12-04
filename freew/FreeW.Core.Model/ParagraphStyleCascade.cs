@@ -144,8 +144,41 @@ public static class ParagraphStyleCascade
         var afterFrom = direct.SpaceAfterIsSet || !documentDefaults.SpaceAfterIsSet
             ? direct
             : documentDefaults;
+        var defaults = ParagraphFormatting.Default;
+        var shadingFrom = direct.ShadingColorHex is not null ? direct : documentDefaults;
         return direct with
         {
+            Alignment = direct.AlignmentIsSet || direct.Alignment != defaults.Alignment
+                ? direct.Alignment
+                : documentDefaults.Alignment,
+            // Alignment's presence remains local, as in the named-style projection above.
+            AlignmentIsSet = direct.AlignmentIsSet,
+            IndentLeftPt = direct.IndentLeftIsSet || direct.IndentLeftPt != defaults.IndentLeftPt
+                ? direct.IndentLeftPt : documentDefaults.IndentLeftPt,
+            IndentRightPt = direct.IndentRightIsSet || direct.IndentRightPt != defaults.IndentRightPt
+                ? direct.IndentRightPt : documentDefaults.IndentRightPt,
+            FirstLineIndentPt = direct.FirstLineIndentIsSet || direct.FirstLineIndentPt != defaults.FirstLineIndentPt
+                ? direct.FirstLineIndentPt : documentDefaults.FirstLineIndentPt,
+            IndentLeftIsSet = direct.IndentLeftIsSet || documentDefaults.IndentLeftIsSet,
+            IndentRightIsSet = direct.IndentRightIsSet || documentDefaults.IndentRightIsSet,
+            FirstLineIndentIsSet = direct.FirstLineIndentIsSet || documentDefaults.FirstLineIndentIsSet,
+            Border = direct.Border ?? documentDefaults.Border,
+            ShadingColorHex = shadingFrom.ShadingColorHex,
+            ShadingPattern = shadingFrom.ShadingPattern,
+            WidowControl = direct.WidowControlIsSet || !documentDefaults.WidowControlIsSet
+                ? direct.WidowControl : documentDefaults.WidowControl,
+            WidowControlIsSet = direct.WidowControlIsSet || documentDefaults.WidowControlIsSet,
+            SuppressAutoHyphens = direct.SuppressAutoHyphensIsSet || direct.SuppressAutoHyphens
+                ? direct.SuppressAutoHyphens : documentDefaults.SuppressAutoHyphens,
+            SuppressAutoHyphensIsSet = direct.SuppressAutoHyphensIsSet || direct.SuppressAutoHyphens
+                || documentDefaults.SuppressAutoHyphensIsSet || documentDefaults.SuppressAutoHyphens,
+            SuppressLineNumbers = direct.SuppressLineNumbersIsSet || !documentDefaults.SuppressLineNumbersIsSet
+                ? direct.SuppressLineNumbers : documentDefaults.SuppressLineNumbers,
+            SuppressLineNumbersIsSet = direct.SuppressLineNumbersIsSet || documentDefaults.SuppressLineNumbersIsSet,
+            // RTL's false value does not distinguish an authored off choice from omission.
+            Rtl = direct.Rtl || documentDefaults.Rtl,
+            TabStops = documentDefaults.TabStops.Count == 0 && direct.TabStops.Count == 0
+                ? direct.TabStops : MergeTabStops(documentDefaults.TabStops, direct.TabStops),
             PageBreakBefore = direct.PageBreakBeforeIsSet || direct.PageBreakBefore ? direct.PageBreakBefore : documentDefaults.PageBreakBefore,
             PageBreakBeforeIsSet = direct.PageBreakBeforeIsSet || direct.PageBreakBefore || documentDefaults.PageBreakBeforeIsSet || documentDefaults.PageBreakBefore,
             KeepWithNext = direct.KeepWithNextIsSet || direct.KeepWithNext ? direct.KeepWithNext : documentDefaults.KeepWithNext,
