@@ -39,13 +39,13 @@ public sealed class TableRectangleParagraphFormattingTests
         var formats = fixture.Selected.Select(p => p.Formatting).ToArray(); var changes = 0;
         editor.DocumentChanged += () => changes++;
         ClickParagraphCommand(window, "freew.align-center");
-        fixture.Selected.Select(p => p.Formatting).Should().Equal(formats.Select(f => f with { Alignment = TextAlignment.Center }));
+        fixture.Selected.Select(p => p.Formatting).Should().Equal(formats.Select(f => f with { Alignment = TextAlignment.Center, AlignmentIsSet = true }));
         changes.Should().Be(1); Raw(fixture.All).Should().Be(raw); RawFormatting(fixture.Unselected).Should().Be(untouched);
         var aligned = Snapshot(fixture.Document);
         editor.Undo(); Pump(); Snapshot(fixture.Document).Should().Be(before); editor.CanUndo.Should().BeFalse();
         editor.Redo(); Pump(); Snapshot(fixture.Document).Should().Be(aligned); editor.CanRedo.Should().BeFalse();
         SelectCells(window, fixture); ClickParagraphCommand(window, "freew.space-before-toggle");
-        fixture.Selected.Select(p => p.Formatting).Should().Equal(formats.Select(f => f with { Alignment = TextAlignment.Center, SpaceBeforePt = 0 }));
+        fixture.Selected.Select(p => p.Formatting).Should().Equal(formats.Select(f => f with { Alignment = TextAlignment.Center, AlignmentIsSet = true, SpaceBeforePt = 0, SpaceBeforeIsSet = true }));
         Raw(fixture.All).Should().Be(raw); RawFormatting(fixture.Unselected).Should().Be(untouched);
         var spaced = Snapshot(fixture.Document);
         editor.Undo(); Pump(); Snapshot(fixture.Document).Should().Be(aligned);
@@ -155,12 +155,12 @@ public sealed class TableRectangleParagraphFormattingTests
         var raw = Raw(fixture.All); var untouched = RawFormatting(fixture.Unselected);
         var original = fixture.Selected.Select(p => p.Formatting).ToArray();
         ClickParagraphCommand(window, "freew.align-center");
-        fixture.Selected.Select(p => p.Formatting).Should().Equal(original.Select(f => f with { Alignment = TextAlignment.Center }));
+        fixture.Selected.Select(p => p.Formatting).Should().Equal(original.Select(f => f with { Alignment = TextAlignment.Center, AlignmentIsSet = true }));
         var aligned = Snapshot(fixture.Document); editor.Undo(); Pump(); Snapshot(fixture.Document).Should().Be(before);
         editor.CanUndo.Should().BeFalse(); editor.Redo(); Pump(); Snapshot(fixture.Document).Should().Be(aligned);
         SelectCells(window, fixture); var dialog = OpenParagraphDialog(window); SetFields(dialog); Accept(dialog);
         fixture.Selected.Select(p => p.Formatting).Should().Equal(original.Select(f => f with
-            { Alignment = TextAlignment.Center, IndentLeftPt = 42, IndentLeftIsSet = true, SpaceBeforePt = 14, SpaceBeforeIsSet = true }));
+            { Alignment = TextAlignment.Center, AlignmentIsSet = true, IndentLeftPt = 42, IndentLeftIsSet = true, SpaceBeforePt = 14, SpaceBeforeIsSet = true }));
         Raw(fixture.All).Should().Be(raw); RawFormatting(fixture.Unselected).Should().Be(untouched);
         outer.NestedTables.Single().Should().BeSameAs(nested); outer.NestedTableParagraphOffsets.Should().Equal(1);
         nested.Rows[0].Cells[0].NestedTables.Single().Should().BeSameAs(grandchild);
