@@ -283,12 +283,9 @@ public static partial class XlsxChartPartReader
     }
 
     /// <summary>
-    /// Maps a <c>&lt;c:areaChart&gt;</c>'s <c>&lt;c:grouping val="…"/&gt;</c> to the matching Area
-    /// <see cref="ChartType"/> (mirroring <see cref="ReadBarChartType"/> for the bar/column family):
-    /// <c>stacked</c> → <see cref="ChartType.StackedArea"/>, <c>percentStacked</c> →
-    /// <see cref="ChartType.PercentStackedArea"/>, and <c>standard</c> / missing → plain
-    /// <see cref="ChartType.Area"/>. Without this, a Stacked or 100%-Stacked Area chart round-trips
-    /// as a plain overlapping Area chart.
+    /// Maps a line group's <c>&lt;c:grouping val="…"/&gt;</c> (<c>&lt;c:lineChart&gt;</c> or
+    /// <c>&lt;c:line3DChart&gt;</c>) to <see cref="ChartLineGrouping"/>: Excel's Line, Stacked Line and
+    /// 100% Stacked Line subtypes. <c>standard</c> / missing → <see cref="ChartLineGrouping.Standard"/>.
     /// </summary>
     private static ChartLineGrouping ReadLineGrouping(XElement? lineChart) =>
         lineChart?.Element(ChartNs + "grouping")?.Attribute("val")?.Value switch
@@ -298,6 +295,14 @@ public static partial class XlsxChartPartReader
             _ => ChartLineGrouping.Standard
         };
 
+    /// <summary>
+    /// Maps a <c>&lt;c:areaChart&gt;</c>'s <c>&lt;c:grouping val="…"/&gt;</c> to the matching Area
+    /// <see cref="ChartType"/> (mirroring <see cref="ReadBarChartType"/> for the bar/column family):
+    /// <c>stacked</c> → <see cref="ChartType.StackedArea"/>, <c>percentStacked</c> →
+    /// <see cref="ChartType.PercentStackedArea"/>, and <c>standard</c> / missing → plain
+    /// <see cref="ChartType.Area"/>. Without this, a Stacked or 100%-Stacked Area chart round-trips
+    /// as a plain overlapping Area chart.
+    /// </summary>
     private static ChartType ReadAreaChartType(XElement? areaChart) =>
         areaChart?.Element(ChartNs + "grouping")?.Attribute("val")?.Value switch
         {

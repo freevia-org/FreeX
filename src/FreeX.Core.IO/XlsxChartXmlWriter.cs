@@ -571,8 +571,7 @@ internal static partial class XlsxChartXmlWriter
             _ => "clustered"
         };
 
-    // c:areaChart uses ST_Grouping (percentStacked | standard | stacked) — no "clustered" member,
-    // unlike the bar/column ST_BarGrouping above — so a plain/3-D Area chart writes "standard".
+    // c:lineChart / c:line3DChart use the same ST_Grouping as c:areaChart.
     private static string ToXlsxLineGrouping(ChartLineGrouping grouping) =>
         grouping switch
         {
@@ -581,6 +580,8 @@ internal static partial class XlsxChartXmlWriter
             _ => "standard"
         };
 
+    // c:areaChart uses ST_Grouping (percentStacked | standard | stacked) — no "clustered" member,
+    // unlike the bar/column ST_BarGrouping above — so a plain/3-D Area chart writes "standard".
     private static string ToXlsxAreaGrouping(ChartType chartType) =>
         chartType switch
         {
