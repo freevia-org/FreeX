@@ -1064,6 +1064,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _session = _sessionFactory.Create(source, InitialViewportHeight, InitialViewportWidth, includeObjects: true);
         }
 
+        TrackNativeStartupPlaceholder(source);
+
         _fileWorkflow = new WorkbookFileWorkflow(
             _session.FileAdapters,
             _openService,

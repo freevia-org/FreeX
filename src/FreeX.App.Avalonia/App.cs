@@ -275,19 +275,34 @@ public sealed class App : Application
 
         // The original startup window can have closed while sibling workbook views remain.
         // Resolve the target when AppKit delivers the request, never retain that old instance.
-        var target = ActivateNativeWorkbookWindow();
+        // File activation is an external document open. Inspect the current window without
+        // focusing its worksheet or settling an editor in an existing document.
+        var target = MainWindow.FindRegisteredWorkbookWindow() ?? CreateIndependentWindow(show: false);
         var openableFiles = target.ResolveNativeActivatedFiles(files);
         if (openableFiles.Count == 0)
         {
+            target.ActivateForNativeWorkbookOpen();
             await target.OpenActivatedFilesAsync(files);
             return;
         }
 
         for (var index = 0; index < openableFiles.Count; index++)
         {
-            var window = index == 0 ? target : OpenIndependentWindow();
-            // Retain the actual storage item: on macOS its bookmark grants subsequent access.
-            await window.OpenActivatedFilesAsync([openableFiles[index]]);
+            var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;
+            var window = reusePlaceholder ? target : CreateIndependentWindow(show: false);
+            // Identity/bookmark creation can await before the normal Open busy flag is set.
+            // Reserve every selected window so another native request gets its own document.
+            window.BeginNativeFileActivation();
+            try
+            {
+                window.ActivateForNativeWorkbookOpen();
+                // Retain the actual storage item: on macOS its bookmark grants subsequent access.
+                await window.OpenActivatedFilesAsync([openableFiles[index]]);
+            }
+            finally
+            {
+                window.EndNativeFileActivation();
+            }
         }
     }
 
@@ -338,7 +353,9 @@ public sealed class App : Application
     /// </summary>
     private static MainWindow OpenRecoveryWindow() => OpenIndependentWindow();
 
-    private static MainWindow OpenIndependentWindow()
+    private static MainWindow OpenIndependentWindow() => CreateIndependentWindow(show: true);
+
+    private static MainWindow CreateIndependentWindow(bool show)
     {
         var window = new MainWindow([], deferStartupFileOpen: true);
         var snapshotStore = AutosaveSnapshotStore.CreateDefault(PlatformApplicationDataPathProvider.LocalInstance);
@@ -346,8 +363,11 @@ public sealed class App : Application
         window.AttachAutosaveCoordinator(autosaveCoordinator);
         window.Closed += (_, _) => autosaveCoordinator.OnWindowClosed();
         autosaveCoordinator.Start();
-        window.Show();
-        window.Activate();
+        if (show)
+        {
+            window.Show();
+            window.Activate();
+        }
         return window;
     }
 }
