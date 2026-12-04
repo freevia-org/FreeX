@@ -117,10 +117,10 @@ public sealed class DocumentParagraphFormattingCoordinator
         return Format(targets, formatting =>
         {
             var index = pending.Dequeue();
-            // Imported flat-list markers belong to their kind: a bullet glyph is not a number
-            // pattern, and a number placeholder is not a bullet glyph. Keep compatible authored
-            // markers on paragraphs already using the requested kind in a mixed selection.
-            var convertFlatMarker = (formatting.ListKind is ListKind.Bullet or ListKind.Number)
+            // Imported flat markers can remain dormant while a paragraph uses a multilevel list.
+            // Switching a listed paragraph to a different flat kind must not revive that metadata.
+            // Keep compatible authored markers, plain-paragraph dormancy and toggle-off semantics.
+            var convertFlatMarker = (formatting.ListKind is ListKind.Bullet or ListKind.Number or ListKind.MultiLevel)
                 && (kind is ListKind.Bullet or ListKind.Number) && formatting.ListKind != kind;
             return enable
                 ? formatting with
