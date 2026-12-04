@@ -114,6 +114,18 @@ public sealed class NoteLiteralEditorTests
     }
 
     [Fact]
+    public void AForeignAncestorOfTheNoteEnvelopeAlsoRefusesLiteralPublicationBeforeSiblingWrites()
+    {
+        var f = Create(true, false); var run = f.Paragraph.Runs[2];
+        var command = NoteLiteralEditPlanner.Prepare(f.Story.ParagraphAddress(f.Paragraph), new(run, 2, 1), new(run, 2, 1), "X")!;
+        var foreign = new Paragraph("foreign") { BlockContentControl = new(BlockContentControlKind.Group, Parent: f.Paragraph.BlockContentControl) };
+        f.Document.Blocks.Add(foreign); var formats = f.Document.MultiLevelList.NumberFormats.ToArray();
+        Action edit = () => f.Owner.Execute(new CompositeDocumentCommand("foreign envelope", [Resource(), command]));
+        edit.Should().Throw<InvalidOperationException>(); f.Paragraph.PlainText.Should().Be("cached-sourceabc");
+        f.Document.MultiLevelList.NumberFormats.Should().Equal(formats); foreign.PlainText.Should().Be("foreign");
+    }
+
+    [Fact]
     public void LiteralHistoryRemainsCompatibleWithAnAcceptedLegacyFormattingCommandThatRebuildsRuns()
     {
         var document = new TextDocument(); document.Blocks.Add(new Paragraph("BODY")); var p = new Paragraph("abc");
