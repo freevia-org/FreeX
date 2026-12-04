@@ -20,6 +20,22 @@ public sealed class RecursiveLambdaMachineTests
         result.Should().Be(new NumberValue(150 * 151 / 2d));
     }
 
+    [Theory]
+    [InlineData(15, 610)]
+    [InlineData(20, 6765)]
+    public void NamedTreeRecursiveLambda_BeyondMachineStepBudget_StillComputes(int n, double expected)
+    {
+        // Fib(20) makes ~22,000 calls but is only 20 deep: past the machine's step budget, well
+        // within what Excel (and the existing evaluator) compute.
+        var workbook = new Workbook("Test");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.NamedFormulas["Fib"] = "LAMBDA(n,IF(n<2,n,Fib(n-1)+Fib(n-2)))";
+
+        var result = _evaluator.Evaluate($"=Fib({n})", sheet, workbook);
+
+        result.Should().Be(new NumberValue(expected));
+    }
+
     [Fact]
     public void NamedRecursiveLambda_UsesLiteralCellValueAsRootArgument()
     {

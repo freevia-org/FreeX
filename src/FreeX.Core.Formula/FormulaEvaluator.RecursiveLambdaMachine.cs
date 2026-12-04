@@ -88,11 +88,18 @@ public sealed partial class FormulaEvaluator
         {
             // The evaluator subset is side-effect-free, so a hard heap-work bound can return
             // #NUM immediately without risking either CLR stack overflow or unbounded memory.
-            if (frames.Count > MaxRecursiveLambdaMachineFrames || steps++ >= MaxRecursiveLambdaMachineSteps)
+            if (frames.Count > MaxRecursiveLambdaMachineFrames)
             {
                 result = ErrorValue.Num;
                 return true;
             }
+
+            // The step budget bounds total work, not depth. A shallow tree recursion such as
+            // Fib(20) (about 22,000 calls, never more than 20 deep) exceeds it, and Excel computes
+            // it, so hand it back to the existing evaluator instead of reporting #NUM. Nothing
+            // evaluated so far has side effects, so re-evaluating from the start is safe.
+            if (steps++ >= MaxRecursiveLambdaMachineSteps)
+                return false;
 
             var frame = frames.Peek();
             switch (frame.Phase)
