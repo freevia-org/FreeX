@@ -1,8 +1,13 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Threading;
+using Free.Shared.AppServices;
 using FreeW.App.Avalonia;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.Dialogs;
+using FreeW.App.Presentation.Options;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Tests;
@@ -73,12 +78,29 @@ public sealed class MacOsRedoShortcutTests
     {
         await Session.Dispatch(() =>
         {
-            var window = new MainWindow([]);
+            var window = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
             try
             {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
                 if (split)
+                {
                     window.ToggleSplit();
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                }
                 var editor = split ? window.SplitEditorForTests! : window.Editor;
+                editor.IsVisible.Should().BeTrue();
+                editor.IsEnabled.Should().BeTrue();
+                TopLevel.GetTopLevel(editor).Should().BeSameAs(window);
+                editor.Focus().Should().BeTrue();
+                Dispatcher.UIThread.RunJobs();
+                window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
                 var original = editor.Document.PlainText;
                 editor.InsertText("edited");
                 var edited = editor.Document.PlainText;
@@ -106,6 +128,7 @@ public sealed class MacOsRedoShortcutTests
             finally
             {
                 window.Close();
+                Dispatcher.UIThread.RunJobs();
             }
         }, CancellationToken.None);
     }
