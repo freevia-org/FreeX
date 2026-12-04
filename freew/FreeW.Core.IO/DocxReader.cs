@@ -931,12 +931,23 @@ public static partial class DocxReader
         // Unknown internal document relationships still own real OPC data. Keep their graph rather
         // than losing it on reopen (including a foreign part at a conventional theme filename).
         // Modelled relationships remain under their existing readers/writers and are not duplicated.
-        foreach (var relationship in OpcRelationships.Load(archive, "word/_rels/document.xml.rels"))
+        var sourceDocumentRelationships = OpcRelationships.Load(archive, "word/_rels/document.xml.rels");
+        var modelledOwners = sourceDocumentRelationships
+            .Where(relationship => !relationship.IsExternal && IsModelledDocumentRelationship(relationship.Type))
+            .Select(relationship => OpcPathHelper.ResolveAbsolutePartName("/word", relationship.Target))
+            .Where(part => part is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var relationship in OpcRelationships.Load(archive, "_rels/.rels"))
+            if (!relationship.IsExternal && IsWriterOwnedPackageRelationship(relationship.Type))
+                modelledOwners.Add(OpcPathHelper.ResolveAbsolutePartName("/", relationship.Target));
+        foreach (var relationship in sourceDocumentRelationships)
         {
             if (relationship.IsExternal || IsModelledDocumentRelationship(relationship.Type))
                 continue;
             var partName = OpcPathHelper.ResolveAbsolutePartName("/word", relationship.Target);
-            if (partName is null || !CapturePreservedPart(archive, document, partName,
+            // An unfamiliar alias does not make an already modelled owner opaque. Copying e.g.
+            // styles.xml again would emit duplicate OPC entries alongside the live style catalog.
+            if (partName is null || modelledOwners.Contains(partName)
+                || !CapturePreservedPart(archive, document, partName,
                     overrides, contentTypeDefaults, relationship.Type))
                 continue;
             CaptureReferencedParts(archive, document, partName, overrides, contentTypeDefaults);
