@@ -35,7 +35,9 @@ public sealed class ParagraphFormattingMetadataTests
         // second block here. Select the intended rich paragraph through the public Find route.
         editor.FindNext("RICH_BODY_TARGET").Should().BeTrue();
         editor.SelectedText.Should().Be("RICH_BODY_TARGET");
-        editor.GetCaretFormatting().Paragraph.Should().Be(paragraph.Formatting);
+        // The probe resolves TabStops into a new list; compare formatting values, not list identity.
+        editor.GetCaretFormatting().Paragraph.Should().BeEquivalentTo(
+            paragraph.Formatting, options => options.WithStrictOrdering());
 
         VerifyFormattingAndHistory(editor, editor, document, () => (Paragraph)document.Blocks[0]);
     }, CancellationToken.None);
