@@ -108,14 +108,12 @@ public sealed class DocDefaultsParagraphEditTests
     [Theory]
     [InlineData("shading-theme")]
     [InlineData("border-theme")]
-    [InlineData("logical-indent")]
     public void EditingALiteralIsRefusedWhenAnUnprojectedAttributeStillControlsItsMeaning(string kind)
     {
         var source = Native(kind switch
         {
             "shading-theme" => "<w:shd w:val=\"clear\" w:fill=\"112233\" w:themeFill=\"accent1\"/>",
             "border-theme" => "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"112233\" w:themeColor=\"accent1\"/></w:pBdr>",
-            "logical-indent" => "<w:ind w:start=\"360\"/>",
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         });
         source.DefaultParagraph = kind switch
@@ -126,6 +124,23 @@ public sealed class DocDefaultsParagraphEditTests
         };
         var before = Snapshot(source); Action write = () => Write(source);
         write.Should().Throw<InvalidDataException>().WithMessage("*document-default property*");
+        Snapshot(source).Should().Be(before);
+    }
+
+    [Fact]
+    public void AProjectedLogicalIndentCanBeEditedWithoutDiscardingTheOtherAxisOrOpaqueMetadata()
+    {
+        var source = Native("<w:ind w:start=\"360\" w:end=\"720\" x:hint=\"retain\"/>");
+        source.DefaultParagraph = source.DefaultParagraph with { IndentLeftPt = 42, IndentLeftIsSet = true };
+        var before = Snapshot(source); var bytes = Write(source);
+        var indentation = Defaults(bytes).Element(W + "ind")!;
+        ((string?)indentation.Attribute(W + "start")).Should().Be("840");
+        ((string?)indentation.Attribute(W + "end")).Should().Be("720");
+        ((string?)indentation.Attribute(Extension + "hint")).Should().Be("retain");
+        indentation.Attribute(W + "left").Should().BeNull();
+        var read = Read(bytes);
+        var effective = ParagraphStyleCascade.Resolve(read, read.Blocks.OfType<Paragraph>().Single());
+        effective.IndentLeftPt.Should().Be(42); effective.IndentRightPt.Should().Be(36);
         Snapshot(source).Should().Be(before);
     }
 
