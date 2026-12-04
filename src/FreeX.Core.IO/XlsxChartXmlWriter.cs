@@ -412,7 +412,7 @@ internal static partial class XlsxChartXmlWriter
         Func<int, bool> includeSeries) =>
         new(chartNs + "lineChart",
             // CT_LineChart requires <c:grouping> before the series.
-            new XElement(chartNs + "grouping", new XAttribute("val", "standard")),
+            new XElement(chartNs + "grouping", new XAttribute("val", ToXlsxLineGrouping(chart.LineGrouping))),
             BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries, forceLineShapeProperties: true),
             ToChartGuideLineXml(chart, chartNs, drawingNs));
 
@@ -424,7 +424,7 @@ internal static partial class XlsxChartXmlWriter
         XNamespace drawingNs,
         Func<int, bool> includeSeries) =>
         new(chartNs + "line3DChart",
-            new XElement(chartNs + "grouping", new XAttribute("val", "standard")),
+            new XElement(chartNs + "grouping", new XAttribute("val", ToXlsxLineGrouping(chart.LineGrouping))),
             BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries, forceLineShapeProperties: true),
             ToChartGuideLineXml(chart, chartNs, drawingNs));
 
@@ -573,6 +573,14 @@ internal static partial class XlsxChartXmlWriter
 
     // c:areaChart uses ST_Grouping (percentStacked | standard | stacked) — no "clustered" member,
     // unlike the bar/column ST_BarGrouping above — so a plain/3-D Area chart writes "standard".
+    private static string ToXlsxLineGrouping(ChartLineGrouping grouping) =>
+        grouping switch
+        {
+            ChartLineGrouping.Stacked => "stacked",
+            ChartLineGrouping.PercentStacked => "percentStacked",
+            _ => "standard"
+        };
+
     private static string ToXlsxAreaGrouping(ChartType chartType) =>
         chartType switch
         {

@@ -35,6 +35,13 @@ public enum ChartType
     ThreeDSurface
 }
 
+/// <summary>
+/// How the series of a line group are combined, mirroring OOXML <c>&lt;c:grouping&gt;</c> on
+/// <c>&lt;c:lineChart&gt;</c>/<c>&lt;c:line3DChart&gt;</c>: Excel's Line, Stacked Line and
+/// 100% Stacked Line subtypes (and their "with Markers" variants) differ only in this value.
+/// </summary>
+public enum ChartLineGrouping { Standard, Stacked, PercentStacked }
+
 // R62-io-chart-legend-datalabels-6-2: TopRight added (at the end, preserving the existing members'
 // ordinal values) so a legend explicitly placed at the top-right corner (<c:legendPos val="tr"/>,
 // a real ST_LegendPos value reachable from Excel's Format Legend pane, most commonly on pie charts)

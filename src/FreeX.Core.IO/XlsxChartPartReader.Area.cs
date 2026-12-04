@@ -290,6 +290,14 @@ public static partial class XlsxChartPartReader
     /// <see cref="ChartType.Area"/>. Without this, a Stacked or 100%-Stacked Area chart round-trips
     /// as a plain overlapping Area chart.
     /// </summary>
+    private static ChartLineGrouping ReadLineGrouping(XElement? lineChart) =>
+        lineChart?.Element(ChartNs + "grouping")?.Attribute("val")?.Value switch
+        {
+            "stacked" => ChartLineGrouping.Stacked,
+            "percentStacked" => ChartLineGrouping.PercentStacked,
+            _ => ChartLineGrouping.Standard
+        };
+
     private static ChartType ReadAreaChartType(XElement? areaChart) =>
         areaChart?.Element(ChartNs + "grouping")?.Attribute("val")?.Value switch
         {
