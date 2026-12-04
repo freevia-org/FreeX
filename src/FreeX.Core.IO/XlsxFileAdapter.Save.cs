@@ -247,7 +247,7 @@ public sealed partial class XlsxFileAdapter
                 }
                 else if (cell.HasFormula)
                 {
-                    var formula = XlsxClosedXmlCellMapper.NormalizeFormulaText(cell.FormulaText!);
+                    var formula = XlsxFutureFunctionPrefixer.AddPrefixes(XlsxClosedXmlCellMapper.NormalizeFormulaText(cell.FormulaText!));
                     var anchorAddr = new CellAddress(sheet.Id, row, col);
                     // Prefer the live spill extent (populated by RecalcEngine.SetSpillRange once the
                     // workbook has been recalculated), but fall back to TryGetArrayExtent so an

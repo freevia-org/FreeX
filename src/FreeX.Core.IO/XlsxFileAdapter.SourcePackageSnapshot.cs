@@ -9024,7 +9024,7 @@ public sealed partial class XlsxFileAdapter
                 return false;
             }
 
-            formula.Value = XlsxClosedXmlCellMapper.NormalizeFormulaText(formulaText);
+            formula.Value = XlsxFutureFunctionPrefixer.AddPrefixes(XlsxClosedXmlCellMapper.NormalizeFormulaText(formulaText));
             RewriteFormulaCachedValue(cell, worksheetNs, value);
             return true;
         }
