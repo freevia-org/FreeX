@@ -102,7 +102,11 @@ public sealed partial class DocumentCommandBus
                 }
                 command = new CompositeDocumentCommand(label, commands);
                 if (decorate is not null)
-                    command = decorate(command) ?? throw new InvalidOperationException("The command decorator returned null.");
+                {
+                    var decorated = decorate(command) ?? throw new InvalidOperationException("The command decorator returned null.");
+                    if (!ReferenceEquals(decorated, command))
+                        command = new SourceGuardedDecoration(command, decorated);
+                }
             }
             catch (Exception exception)
             {
@@ -116,6 +120,48 @@ public sealed partial class DocumentCommandBus
             Complete(committed: true);
             _owner.RecordAppliedCommand(command);
             return true;
+        }
+
+        // A public caller can decorate history with UI state without knowing core's internal
+        // ownership protocol. Keep source preflight visible to a genuine outer group, so an
+        // invalid owner is refused before that group reverts any ordinary sibling command.
+        private sealed class SourceGuardedDecoration(IDocumentCommand source, IDocumentCommand decorated)
+            : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight
+        {
+            public string Label => decorated.Label;
+            public int EstimatedBytes => decorated.EstimatedBytes;
+            public DocumentCommandMutationKind MutationKind => decorated.MutationKind;
+            public bool HasEffect(IDocumentCommandContext context) => decorated.HasEffect(context);
+            public void ValidateApplyOwnership(IDocumentCommandContext context)
+            {
+                if (source is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateApplyOwnership(context);
+            }
+            public void ValidateRevertOwnership(IDocumentCommandContext context)
+            {
+                if (source is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateRevertOwnership(context);
+            }
+            public void ValidateApplyAvailability(IDocumentCommandContext context)
+            {
+                if (source is IDocumentCommandAvailabilityPreflight guarded) guarded.ValidateApplyAvailability(context);
+            }
+            public void Apply(IDocumentCommandContext context)
+            {
+                ValidateApplyOwnership(context);
+                ValidateApplyAvailability(context);
+                ApplyAfterAvailabilityPreflight(context);
+            }
+            public void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context)
+            {
+                ValidateApplyOwnership(context);
+                if (decorated is IDocumentCommandAvailabilityPreflight guarded)
+                    guarded.ApplyAfterAvailabilityPreflight(context);
+                else decorated.Apply(context);
+            }
+            public void Revert(IDocumentCommandContext context)
+            {
+                ValidateRevertOwnership(context);
+                decorated.Revert(context);
+            }
         }
 
         /// <summary>Reverts only this scope's commands, retaining preceding outer-group edits.</summary>
