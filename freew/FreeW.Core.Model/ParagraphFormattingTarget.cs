@@ -1,0 +1,169 @@
+namespace FreeW.Core.Model;
+
+/// <summary>
+/// A paragraph-properties destination with its original document and container ownership. An
+/// equal-data table, section or story replacement does not inherit this destination's authority.
+/// </summary>
+public sealed class ParagraphFormattingTarget
+{
+    private readonly TextDocument _document;
+    private readonly int _blockIndex;
+    private readonly CellOwner? _cell;
+    private readonly StoryOwner? _story;
+    private readonly HeaderFooterWrapperOwnership _paragraphWrapper;
+
+    private sealed record CellOwner(int RowIndex, int Column, Table Table, TableRow Row, TableCell Cell,
+        TableContentControl? RowControl, TableContentControl? CellControl, HeaderFooterWrapperOwnership Wrapper);
+    private sealed record StoryOwner(int SectionIndex, bool Final, Section? Section, SectionHeadersFooters Store,
+        int Slot, HeaderFooter Story, HeaderFooterParagraphAddress? OrderedAddress);
+
+    private ParagraphFormattingTarget(TextDocument document, int blockIndex, int ordinal, Paragraph source,
+        CellOwner? cell = null, StoryOwner? story = null)
+    {
+        _document = document; _blockIndex = blockIndex; Ordinal = ordinal; Paragraph = source;
+        _cell = cell; _story = story; _paragraphWrapper = new(source);
+        Validate(document);
+    }
+
+    public Paragraph Paragraph { get; }
+    public int Ordinal { get; }
+
+    public static ParagraphFormattingTarget ForBody(TextDocument document, int blockIndex, Paragraph source)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(source);
+        return new(document, blockIndex, blockIndex, source);
+    }
+
+    /// <summary>The column is the cell's logical grid start, including horizontally merged cells.</summary>
+    public static ParagraphFormattingTarget ForCell(TextDocument document, int tableIndex, int rowIndex,
+        int cellStartColumn, int paragraphIndex, Paragraph source)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(source);
+        if (tableIndex < 0 || tableIndex >= document.Blocks.Count || document.Blocks[tableIndex] is not Table table
+            || !TableCellCommandAddress.TryGetCell(document, tableIndex, rowIndex, cellStartColumn, out var cell))
+            throw Stale();
+        var row = table.Rows[rowIndex];
+        return new(document, tableIndex, paragraphIndex, source,
+            new(rowIndex, cellStartColumn, table, row, cell, row.RowContentControl, cell.CellContentControl, new(table)));
+    }
+
+    /// <summary>Slot order: Header, Footer, FirstHeader, FirstFooter, EvenHeader, EvenFooter.</summary>
+    public static ParagraphFormattingTarget ForHeaderFooter(TextDocument document, int sectionIndex,
+        bool useFinalSectionStore, int slot, int paragraphIndex, Paragraph source)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(source);
+        var sections = document.Sections;
+        if (sectionIndex < 0 || sectionIndex >= sections.Count
+            || (useFinalSectionStore && sectionIndex != sections.Count - 1)) throw Stale();
+        var section = sections[sectionIndex];
+        var final = useFinalSectionStore || ReferenceEquals(section.HeadersFooters, document.FinalSectionHeadersFooters);
+        var store = section.HeadersFooters;
+        var story = Slot(store, slot) ?? throw Stale();
+        HeaderFooter.ValidateOrderedDocumentOwnership(document);
+        story.EnsureValidStructure();
+        return new(document, -1, paragraphIndex, source, story: new(sectionIndex, final, final ? null : section,
+            store, slot, story, story.HasOrderedBlocks ? story.ResolveParagraph(paragraphIndex) : null));
+    }
+
+    /// <summary>Includes both source identity and all enclosing owners, independent of paragraph values.</summary>
+    public bool HasSameOwner(ParagraphFormattingTarget other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return IsCurrent && other.IsCurrent && ReferenceEquals(_document, other._document)
+            && ReferenceEquals(Paragraph, other.Paragraph) && _blockIndex == other._blockIndex && Ordinal == other.Ordinal
+            && ReferenceEquals(_cell?.Cell, other._cell?.Cell) && ReferenceEquals(_story?.Store, other._story?.Store)
+            && _story?.Slot == other._story?.Slot;
+    }
+
+    public bool IsCurrent
+    {
+        get { try { Validate(_document); return true; } catch (InvalidOperationException) { return false; } }
+    }
+
+    public bool CanFormat
+    {
+        get { try { Validate(_document); ValidateAvailability(); return true; } catch (InvalidOperationException) { return false; } }
+    }
+
+    public bool ContinuesNumberList
+    {
+        get
+        {
+            Validate(_document);
+            var previous = _cell is { } cell ? cell.Cell.Paragraphs.ElementAtOrDefault(Ordinal - 1)
+                : _story is { } story ? story.Story.Paragraphs.ElementAtOrDefault(Ordinal - 1)
+                : Ordinal > 0 ? _document.Blocks[Ordinal - 1] as Paragraph : null;
+            return previous?.Formatting.ListKind == ListKind.Number;
+        }
+    }
+
+    internal void Validate(TextDocument document)
+    {
+        if (!ReferenceEquals(document, _document)
+            || !_paragraphWrapper.SameOwner(new HeaderFooterWrapperOwnership(Paragraph))) throw Stale();
+        if (_story is { } story)
+        {
+            var sections = document.Sections;
+            if (story.SectionIndex >= sections.Count
+                || (story.Final ? story.SectionIndex != sections.Count - 1
+                    : !ReferenceEquals(sections[story.SectionIndex], story.Section))
+                || !ReferenceEquals(sections[story.SectionIndex].HeadersFooters, story.Store)
+                || !ReferenceEquals(Slot(story.Store, story.Slot), story.Story)) throw Stale();
+            HeaderFooter.ValidateOrderedDocumentOwnership(document);
+            story.Story.EnsureValidStructure();
+            if (story.OrderedAddress is { } address)
+            {
+                if (!ReferenceEquals(address.Paragraph, Paragraph) || !story.Story.TryGetFlatIndex(address, out _)) throw Stale();
+            }
+            else if (story.Story.HasOrderedBlocks || Ordinal < 0 || Ordinal >= story.Story.Paragraphs.Count
+                || !ReferenceEquals(story.Story.Paragraphs[Ordinal], Paragraph)) throw Stale();
+            return;
+        }
+        if (_blockIndex < 0 || _blockIndex >= document.Blocks.Count) throw Stale();
+        if (_cell is not { } target)
+        {
+            if (!ReferenceEquals(document.Blocks[_blockIndex], Paragraph)) throw Stale();
+            return;
+        }
+        if (!ReferenceEquals(document.Blocks[_blockIndex], target.Table)
+            || !target.Wrapper.SameOwner(new HeaderFooterWrapperOwnership(target.Table))
+            || target.RowIndex >= target.Table.Rows.Count || !ReferenceEquals(target.Table.Rows[target.RowIndex], target.Row)
+            || !TableCellCommandAddress.TryGetCell(document, _blockIndex, target.RowIndex, target.Column, out var cell)
+            || !ReferenceEquals(cell, target.Cell) || !ReferenceEquals(target.Row.RowContentControl, target.RowControl)
+            || !ReferenceEquals(cell.CellContentControl, target.CellControl)
+            || Ordinal < 0 || Ordinal >= cell.Paragraphs.Count || !ReferenceEquals(cell.Paragraphs[Ordinal], Paragraph)) throw Stale();
+    }
+
+    internal void ValidateAvailability()
+    {
+        CheckBlock(Paragraph);
+        if (Paragraph.Runs.Any(run => Locked(run.Control?.LockMode))) throw LockedError();
+        if (_cell is { } cell) CheckCell(cell.Table, cell.Row, cell.Cell);
+        if (_story is { } story)
+        {
+            if (story.Story.IsReadOnly) throw LockedError();
+            if (story.OrderedAddress is { } address)
+                foreach (var step in address.Container.Path) CheckCell(step.Table, step.Row, step.Cell);
+        }
+    }
+
+    private static void CheckCell(Table table, TableRow row, TableCell cell)
+    {
+        CheckBlock(table);
+        if (Locked(row.RowContentControl?.Properties.LockMode) || Locked(cell.CellContentControl?.Properties.LockMode))
+            throw LockedError();
+    }
+    private static void CheckBlock(Block block)
+    {
+        var seen = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
+        for (var control = block.BlockContentControl; control is not null; control = control.Parent)
+            if (!seen.Add(control) || Locked(control.LockMode)) throw LockedError();
+    }
+    private static bool Locked(ContentControlLockMode? mode) =>
+        mode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
+    private static HeaderFooter? Slot(SectionHeadersFooters store, int slot) => slot switch
+    { 0 => store.Header, 1 => store.Footer, 2 => store.FirstHeader, 3 => store.FirstFooter,
+        4 => store.EvenHeader, 5 => store.EvenFooter, _ => null };
+    private static InvalidOperationException Stale() => new("The paragraph formatting target no longer has its original source owner.");
+    private static InvalidOperationException LockedError() => new("The source paragraph is locked against formatting edits.");
+}

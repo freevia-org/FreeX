@@ -602,20 +602,28 @@ public sealed class DocumentEditingSession
         string undoLabel = "Paragraph Formatting")
     {
         ArgumentNullException.ThrowIfNull(blockIndices);
+        return FormatParagraphTargets(ResolveParagraphIndices(blockIndices)
+            .Select(index => ParagraphFormattingTarget.ForBody(Document, index, (Paragraph)Document.Blocks[index])).ToArray(),
+            transform, undoLabel);
+    }
+
+    /// <summary>Formats captured body, cell or header/footer sources through this owner's sole history.</summary>
+    public bool FormatParagraphTargets(
+        IReadOnlyList<ParagraphFormattingTarget> targets,
+        Func<ParagraphFormatting, ParagraphFormatting> transform,
+        string undoLabel = "Paragraph Formatting")
+    {
+        ArgumentNullException.ThrowIfNull(targets);
         ArgumentNullException.ThrowIfNull(transform);
         ArgumentException.ThrowIfNullOrWhiteSpace(undoLabel);
-        var targets = ResolveParagraphIndices(blockIndices);
-        if (targets.Count == 0)
-            return false;
-
-        DocumentUndoGroupExecutor.Execute(
-            _commands,
-            targets
-                .Select(index => (IDocumentCommand)new SetParagraphFormattingCommand(
-                    index,
-                    transform(((Paragraph)Document.Blocks[index]).Formatting)))
-                .ToArray(),
-            undoLabel);
+        if (targets.Count == 0 || targets.Any(target => !target.CanFormat)) return false;
+        // Composite preflight checks every source owner and lock before writing the first paragraph.
+        var commands = targets
+            .Select(target => (IDocumentCommand)new SourceBoundParagraphFormattingCommand(target,
+                transform(target.Paragraph.Formatting))).ToArray();
+        var context = new SessionCommandContext(Document, _revisionAuthor);
+        if (!commands.Any(command => command.HasEffect(context))) return false;
+        _commands.Execute(new CompositeDocumentCommand(undoLabel, commands));
         return true;
     }
 
@@ -974,6 +982,36 @@ public sealed class DocumentEditingSession
         _commands.HistoryAuthority.Execute(new SetMultiLevelNumberFormatsCommand(definition.NumberFormats));
         return scope.Commit("Define Multilevel List");
     }
+
+    /// <summary>Uses the same outline policy for explicitly captured nested paragraph sources.</summary>
+    public bool ApplyMultilevelListDefinitionTargets(
+        IReadOnlyList<ParagraphFormattingTarget> targets, MultilevelListDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        ArgumentNullException.ThrowIfNull(definition);
+        if (targets.Count == 0 || targets.Any(target => !target.CanFormat)) return false;
+        var commands = targets.Select(target =>
+        {
+            var updated = MultilevelListDialogPlanner.ApplyDefinition(target.Paragraph.Formatting, definition);
+            var style = MultilevelListDialogPlanner.ResolveLinkedHeadingStyleId(updated.ListLevel, definition);
+            if (style is not null && !_resourceDocument.Styles.ContainsKey(style)) style = null;
+            return (IDocumentCommand)new SourceBoundParagraphFormattingCommand(target, updated, style);
+        }).ToArray();
+        var context = new SessionCommandContext(Document, _revisionAuthor);
+        if (!commands.Any(command => command.HasEffect(context))
+            && _resourceDocument.MultiLevelList.NumberFormats.SequenceEqual(definition.NumberFormats)) return false;
+        using var scope = _commands.BeginCommandScope();
+        _commands.Execute(new CompositeDocumentCommand("Define Multilevel List", commands));
+        _commands.HistoryAuthority.Execute(new SetMultiLevelNumberFormatsCommand(definition.NumberFormats));
+        return scope.Commit("Define Multilevel List");
+    }
+
+    public bool ApplyMultilevelListTargets(IReadOnlyList<ParagraphFormattingTarget> targets) =>
+        FormatParagraphTargets(targets, format => format with { ListKind = ListKind.MultiLevel }, "List Level");
+
+    public bool ChangeMultilevelListLevelTargets(IReadOnlyList<ParagraphFormattingTarget> targets, int delta) =>
+        FormatParagraphTargets(targets, format => format.ListKind == ListKind.None ? format
+            : format with { ListLevel = Math.Clamp(format.ListLevel + delta, 0, MultiLevelListFormat.LevelCount - 1) }, "List Level");
 
     /// <summary>Changes list levels on this story without editing ordinary paragraph indents.</summary>
     public bool ChangeMultilevelListLevel(IReadOnlyList<int> blockIndices, int delta) =>

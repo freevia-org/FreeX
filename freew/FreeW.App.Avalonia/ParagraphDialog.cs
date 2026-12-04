@@ -269,10 +269,12 @@ public sealed class ParagraphDialog : FreeWDialogWindow
     public static async Task ShowAndApplyAsync(Window owner, DocumentView editor, Func<bool>? stillCurrent = null)
     {
         var document = editor.Document;
+        var paragraphOwner = editor.CaptureParagraphFormattingWitness();
         var selection = editor.CaptureClipboardSelectionStamp();
         bool IsCurrentOwner() => ReferenceEquals(document, editor.Document)
             && (stillCurrent?.Invoke() ?? true);
-        bool CanApply() => IsCurrentOwner() && editor.CanFormatParagraphSelection
+        bool CanApply() => paragraphOwner is not null && IsCurrentOwner()
+            && editor.MatchesParagraphFormattingWitness(paragraphOwner) && editor.CanFormatParagraphSelection
             && editor.MatchesClipboardSelectionStamp(selection);
         if (!CanApply()) return;
         var (_, current) = editor.GetCaretFormatting();

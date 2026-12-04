@@ -22782,7 +22782,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetLineSpacing(LineSpacingRule rule, double value)
     {
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetLineSpacing(indices, rule, value));
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetLineSpacingTargets(indices, rule, value));
     }
 
     /// <summary>
@@ -22975,10 +22975,10 @@ public sealed partial class DocumentView : Control
     }
 
     public void ApplyMultiLevelListToSelection() =>
-        ApplySelectedParagraphFormatting(_editingSession.ApplyMultilevelList);
+        ApplySelectedParagraphFormatting(_editingSession.ApplyMultilevelListTargets);
 
     public void ChangeMultiLevelListLevel(int delta) =>
-        ApplySelectedParagraphFormatting(indices => _editingSession.ChangeMultilevelListLevel(indices, delta));
+        ApplySelectedParagraphFormatting(indices => _editingSession.ChangeMultilevelListLevelTargets(indices, delta));
 
     public void ApplyMultiLevelNumberFormats(IReadOnlyList<ListNumberFormat> numberFormats)
     {
@@ -22988,26 +22988,27 @@ public sealed partial class DocumentView : Control
     public void ApplyMultiLevelListDefinition(MultilevelListDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        ApplySelectedParagraphFormatting(indices => _editingSession.ApplyMultilevelListDefinition(indices, definition));
+        ApplySelectedParagraphFormatting(indices => _editingSession.ApplyMultilevelListDefinitionTargets(indices, definition));
     }
 
     // Modal paragraph editors capture the actual source objects as well as native selection state.
     // Equal-data paragraph replacement must not retarget a dialog to somebody else's paragraph.
-    private sealed record ParagraphFormattingWitness(TextDocument Document, int[] Indices, Paragraph[] Paragraphs);
+    private sealed record ParagraphFormattingWitness(TextDocument Document, DocumentView Owner,
+        DocumentCommandBus Binding, ParagraphFormattingTarget[] Targets);
 
     internal object? CaptureParagraphFormattingWitness()
     {
-        var indices = SelectedParagraphFormattingIndices().ToArray();
-        return indices.Length == 0 ? null
-            : new ParagraphFormattingWitness(_doc, indices, indices.Select(index => (Paragraph)_doc.Blocks[index]).ToArray());
+        var targets = SelectedParagraphFormattingTargets().ToArray();
+        return targets.Length == 0 ? null : new ParagraphFormattingWitness(_doc, CommandOwnerEditor ?? this, _bus, targets);
     }
 
     internal bool MatchesParagraphFormattingWitness(object witness)
     {
-        if (witness is not ParagraphFormattingWitness target || !ReferenceEquals(target.Document, _doc)) return false;
-        var indices = SelectedParagraphFormattingIndices();
-        return indices.SequenceEqual(target.Indices) && target.Indices.Select((index, ordinal) =>
-            ReferenceEquals(_doc.Blocks[index], target.Paragraphs[ordinal])).All(matches => matches);
+        if (witness is not ParagraphFormattingWitness target || !ReferenceEquals(target.Document, _doc)
+            || !ReferenceEquals(target.Owner, CommandOwnerEditor ?? this) || !ReferenceEquals(target.Binding, _bus)) return false;
+        var current = SelectedParagraphFormattingTargets();
+        return current.Count == target.Targets.Length
+            && current.Select((item, index) => target.Targets[index].HasSameOwner(item)).All(matches => matches);
     }
 
     /// <summary>
@@ -23040,39 +23041,8 @@ public sealed partial class DocumentView : Control
         return result;
     }
 
-    /// <summary>
-    /// Whether this body, shared-body, or live-note selection can receive paragraph formatting.
-    /// Paragraph edits preserve runs, so a live note's reference mark does not make its paragraph
-    /// ineligible. Nested text and drawing targets must not reuse a retained body caret.
-    /// </summary>
-    public bool CanFormatParagraphSelection => SelectedParagraphFormattingIndices().Count > 0;
-
-    private IReadOnlyList<int> SelectedParagraphFormattingIndices()
-    {
-        if (IsEditingLocked || _cellCaret is not null || _hfCaret is not null || _shapeCaret is not null
-            || SelectedCellRange is not null || _selectedInlineObject is not null || _selectedFloating is not null
-            || _selectedFloatingGroupChild is not null || _selectedFloatingObjects.Count > 0
-            || CurrentFindNestedCueIsActive())
-            return Array.Empty<int>();
-
-        var selection = NormalizedSelection();
-        var first = selection?.Start.Block ?? _caret.Block;
-        var last = selection?.End.Block ?? _caret.Block;
-        if (first < 0 || last < first || last >= _doc.Blocks.Count)
-            return Array.Empty<int>();
-
-        var result = new List<int>();
-        for (var index = first; index <= last; index++)
-        {
-            if (_doc.Blocks[index] is not Paragraph paragraph)
-                continue;
-            // Refuse the whole selection before any command or undo-group side effect.
-            if (!IsParagraphFormattingEligible(paragraph))
-                return Array.Empty<int>();
-            result.Add(index);
-        }
-        return result;
-    }
+    /// <summary>Formatting addresses the actual native paragraph owner, including a cell or story.</summary>
+    public bool CanFormatParagraphSelection => SelectedParagraphFormattingTargets().Count > 0;
 
     private bool IsParagraphFormattingEligible(Paragraph paragraph)
     {
@@ -23117,18 +23087,18 @@ public sealed partial class DocumentView : Control
     /// are wrapped in a single undo group so one Undo reverts them all atomically.
     /// Mirrors the WPF DocumentView.FormatSelectedModelParagraphs.
     /// </summary>
-    private void ApplySelectedParagraphFormatting(Func<IReadOnlyList<int>, bool> apply)
+    private void ApplySelectedParagraphFormatting(Func<IReadOnlyList<ParagraphFormattingTarget>, bool> apply)
     {
         ArgumentNullException.ThrowIfNull(apply);
-        var indices = SelectedParagraphFormattingIndices();
-        if (indices.Count == 0)
+        var targets = SelectedParagraphFormattingTargets();
+        if (targets.Count == 0)
             return;
 
-        _ = apply(indices);
+        _ = RunTextGesture("Paragraph Formatting", () => apply(targets));
     }
 
     private void FormatParagraphSelection(Func<ParagraphFormatting, ParagraphFormatting> transform) =>
-        ApplySelectedParagraphFormatting(indices => _editingSession.FormatParagraphs(indices, transform));
+        ApplySelectedParagraphFormatting(targets => _editingSession.FormatParagraphTargets(targets, transform));
 
     private void FormatSelectedParagraphs(Func<ParagraphFormatting, ParagraphFormatting> transform)
     {
@@ -23140,28 +23110,28 @@ public sealed partial class DocumentView : Control
     }
 
     public void ToggleKeepWithNext() =>
-        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNext);
+        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepWithNextTargets);
 
     public void ToggleKeepLinesTogether() =>
-        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogether);
+        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleKeepLinesTogetherTargets);
 
     public void ToggleWidowControl() =>
-        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleWidowControl);
+        ApplySelectedParagraphFormatting(ParagraphEdits.ToggleWidowControlTargets);
 
     public void SetParagraphBorder(ParagraphBorder? border) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorder(indices, border));
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetBorderTargets(indices, border));
 
     public void ToggleParagraphBorder(string colorHex = "#000000", double widthPt = 0.5) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleBorder(indices, colorHex, widthPt));
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleBorderTargets(indices, colorHex, widthPt));
 
     public void SetParagraphShading(string? colorHex, ShadingPattern pattern = ShadingPattern.Clear) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetShading(indices, colorHex, pattern));
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetShadingTargets(indices, colorHex, pattern));
 
     public void ToggleParagraphShading(string? colorHex = "#FFF2CC") =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleShading(indices, colorHex));
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleShadingTargets(indices, colorHex));
 
     public void SetParagraphTabStops(IReadOnlyList<TabStop> tabStops) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStops(indices, tabStops));
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.SetTabStopsTargets(indices, tabStops));
 
     public bool IsCaretInTable() => CaretTableCell() is not null;
 
@@ -23217,7 +23187,7 @@ public sealed partial class DocumentView : Control
         bool suppressAutoHyphens,
         bool suppressLineNumbers,
         bool contextualSpacing)
-        => ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormatting(
+        => ApplySelectedParagraphFormatting(indices => ParagraphEdits.ApplyDialogFormattingTargets(
             indices,
             indentLeftPt,
             indentRightPt,
@@ -25563,7 +25533,7 @@ public sealed partial class DocumentView : Control
 
     /// <summary>Toggle bullet/number formatting over every paragraph spanned by the selection.</summary>
     public void ToggleList(ListKind kind) =>
-        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleListKind(indices, kind));
+        ApplySelectedParagraphFormatting(indices => ParagraphEdits.ToggleListKindTargets(indices, kind));
 
     // AV-LIST: Tab at the start of a list item (caret offset == 0) demotes (Tab) or promotes
     // (Shift+Tab) the list level. Returns true when the key was consumed; false when the caller

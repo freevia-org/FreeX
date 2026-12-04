@@ -3,7 +3,7 @@ using FreeW.Core.Model;
 namespace FreeW.App.Presentation.Editing;
 
 /// <summary>
-/// Owns paragraph-formatting decisions after a renderer has projected its native selection to model indices.
+/// Owns paragraph-formatting decisions after a renderer has projected its native selection to captured paragraph sources.
 /// </summary>
 public sealed class DocumentParagraphFormattingCoordinator
 {
@@ -14,68 +14,68 @@ public sealed class DocumentParagraphFormattingCoordinator
         _session = session;
     }
 
-    public bool SetBorder(IReadOnlyList<int> blockIndices, ParagraphBorder? border) =>
-        Format(blockIndices, formatting => formatting with { Border = border });
+    public bool SetBorderTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets, ParagraphBorder? border) =>
+        Format(paragraphTargets, formatting => formatting with { Border = border });
 
-    public bool ToggleBorder(
-        IReadOnlyList<int> blockIndices,
+    public bool ToggleBorderTargets(
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         string colorHex = "#000000",
         double widthPt = 0.5)
     {
-        var targets = ResolveTargets(blockIndices);
+        var targets = ResolveTargets(paragraphTargets);
         if (targets.Count == 0)
             return false;
 
-        var enable = targets.Any(index => ((Paragraph)_session.Document.Blocks[index]).Formatting.Border is null);
+        var enable = targets.Any(index => index.Paragraph.Formatting.Border is null);
         var border = enable ? new ParagraphBorder(colorHex, widthPt) : null;
         return Format(targets, formatting => formatting with { Border = border });
     }
 
-    public bool SetShading(
-        IReadOnlyList<int> blockIndices,
+    public bool SetShadingTargets(
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         string? colorHex,
         ShadingPattern pattern = ShadingPattern.Clear)
     {
         var normalizedColor = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
-        return Format(blockIndices, formatting => formatting with
+        return Format(paragraphTargets, formatting => formatting with
         {
             ShadingColorHex = normalizedColor,
             ShadingPattern = normalizedColor is null ? ShadingPattern.Clear : pattern,
         });
     }
 
-    public bool ToggleShading(
-        IReadOnlyList<int> blockIndices,
+    public bool ToggleShadingTargets(
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         string? colorHex = "#FFF2CC")
     {
-        var targets = ResolveTargets(blockIndices);
+        var targets = ResolveTargets(paragraphTargets);
         if (targets.Count == 0)
             return false;
 
         var normalizedColor = string.IsNullOrWhiteSpace(colorHex) ? null : colorHex;
         var clear = normalizedColor is null
             || targets.All(index => string.Equals(
-                ((Paragraph)_session.Document.Blocks[index]).Formatting.ShadingColorHex,
+                index.Paragraph.Formatting.ShadingColorHex,
                 normalizedColor,
                 StringComparison.OrdinalIgnoreCase));
-        return SetShading(targets, clear ? null : normalizedColor);
+        return SetShadingTargets(targets, clear ? null : normalizedColor);
     }
 
-    public bool ToggleKeepWithNext(IReadOnlyList<int> blockIndices) =>
+    public bool ToggleKeepWithNextTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets) =>
         Toggle(
-            blockIndices,
+            paragraphTargets,
             formatting => formatting.KeepWithNext,
             (formatting, value) => formatting with { KeepWithNext = value });
 
-    public bool ToggleKeepLinesTogether(IReadOnlyList<int> blockIndices) =>
+    public bool ToggleKeepLinesTogetherTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets) =>
         Toggle(
-            blockIndices,
+            paragraphTargets,
             formatting => formatting.KeepLinesTogether,
             (formatting, value) => formatting with { KeepLinesTogether = value });
 
-    public bool ToggleWidowControl(IReadOnlyList<int> blockIndices) =>
+    public bool ToggleWidowControlTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets) =>
         Toggle(
-            blockIndices,
+            paragraphTargets,
             formatting => formatting.WidowControl,
             (formatting, value) => formatting with
             {
@@ -88,17 +88,17 @@ public sealed class DocumentParagraphFormattingCoordinator
     /// A mixed selection becomes uniformly listed; a selection already using the requested
     /// kind becomes plain paragraphs. Removing list formatting also clears list-only state.
     /// </summary>
-    public bool ToggleListKind(IReadOnlyList<int> blockIndices, ListKind kind)
+    public bool ToggleListKindTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets, ListKind kind)
     {
         if (kind is ListKind.None)
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "A concrete list kind is required.");
 
-        var targets = ResolveTargets(blockIndices);
+        var targets = ResolveTargets(paragraphTargets);
         if (targets.Count == 0)
             return false;
 
         var enable = targets.Any(index =>
-            ((Paragraph)_session.Document.Blocks[index]).Formatting.ListKind != kind);
+            index.Paragraph.Formatting.ListKind != kind);
 
         // Turning a plain Number list on is the only gesture that ever creates one, so it is also
         // the only place that can tell a brand-new list apart from one being resumed. When the
@@ -110,10 +110,10 @@ public sealed class DocumentParagraphFormattingCoordinator
         // newly-enabled run carries the restart marker: the planner reads ListStartOverride per
         // paragraph, so marking every paragraph would split the run into one-item lists.
         var restartTarget = enable && kind == ListKind.Number && !ContinuesAdjacentNumberList(targets)
-            ? targets.Min()
-            : (int?)null;
+            ? targets.OrderBy(target => target.Ordinal).First()
+            : null;
 
-        var pending = new Queue<int>(targets);
+        var pending = new Queue<ParagraphFormattingTarget>(targets);
         return Format(targets, formatting =>
         {
             var index = pending.Dequeue();
@@ -145,22 +145,19 @@ public sealed class DocumentParagraphFormattingCoordinator
     /// True when the paragraph immediately preceding this selection is already a Number list --
     /// i.e. this toggle extends that existing list rather than starting an unrelated new one.
     /// </summary>
-    private bool ContinuesAdjacentNumberList(IReadOnlyList<int> targets)
+    private bool ContinuesAdjacentNumberList(IReadOnlyList<ParagraphFormattingTarget> targets)
     {
-        var precedingIndex = targets.Min() - 1;
-        return precedingIndex >= 0
-            && _session.Document.Blocks[precedingIndex] is Paragraph preceding
-            && preceding.Formatting.ListKind == ListKind.Number;
+        return targets.OrderBy(target => target.Ordinal).First().ContinuesNumberList;
     }
 
-    public bool SetLineSpacing(IReadOnlyList<int> blockIndices, double multiplier) =>
-        SetLineSpacing(blockIndices, LineSpacingRule.Multiple, multiplier);
+    public bool SetLineSpacingTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets, double multiplier) =>
+        SetLineSpacingTargets(paragraphTargets, LineSpacingRule.Multiple, multiplier);
 
-    public bool SetLineSpacing(
-        IReadOnlyList<int> blockIndices,
+    public bool SetLineSpacingTargets(
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         LineSpacingRule rule,
         double value) =>
-        Format(blockIndices, formatting => rule == LineSpacingRule.Multiple
+        Format(paragraphTargets, formatting => rule == LineSpacingRule.Multiple
             ? formatting with
             {
                 LineRule = rule,
@@ -174,15 +171,15 @@ public sealed class DocumentParagraphFormattingCoordinator
                 LineSpacingIsSet = true,
             });
 
-    public bool SetTabStops(IReadOnlyList<int> blockIndices, IReadOnlyList<TabStop> tabStops)
+    public bool SetTabStopsTargets(IReadOnlyList<ParagraphFormattingTarget> paragraphTargets, IReadOnlyList<TabStop> tabStops)
     {
         ArgumentNullException.ThrowIfNull(tabStops);
         var normalized = tabStops.ToArray();
-        return Format(blockIndices, formatting => formatting with { TabStops = normalized });
+        return Format(paragraphTargets, formatting => formatting with { TabStops = normalized });
     }
 
-    public bool ApplyDialogFormatting(
-        IReadOnlyList<int> blockIndices,
+    public bool ApplyDialogFormattingTargets(
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         TextAlignment alignment,
         double indentLeftPt,
         double indentRightPt,
@@ -191,7 +188,7 @@ public sealed class DocumentParagraphFormattingCoordinator
         double spaceAfterPt,
         LineSpacingRule lineRule,
         double lineSpacingValue) =>
-        Format(blockIndices, formatting =>
+        Format(paragraphTargets, formatting =>
         {
             var updated = formatting with
             {
@@ -221,8 +218,8 @@ public sealed class DocumentParagraphFormattingCoordinator
                 };
         });
 
-    public bool ApplyDialogFormatting(
-        IReadOnlyList<int> blockIndices,
+    public bool ApplyDialogFormattingTargets(
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         double indentLeftPt,
         double indentRightPt,
         double firstLineIndentPt,
@@ -236,7 +233,7 @@ public sealed class DocumentParagraphFormattingCoordinator
         bool suppressAutoHyphens,
         bool suppressLineNumbers,
         bool contextualSpacing) =>
-        Format(blockIndices, formatting => formatting with
+        Format(paragraphTargets, formatting => formatting with
         {
             IndentLeftPt = Math.Max(0, indentLeftPt),
             IndentRightPt = Math.Max(0, indentRightPt),
@@ -264,31 +261,109 @@ public sealed class DocumentParagraphFormattingCoordinator
         });
 
     private bool Toggle(
-        IReadOnlyList<int> blockIndices,
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         Func<ParagraphFormatting, bool> isSet,
         Func<ParagraphFormatting, bool, ParagraphFormatting> set)
     {
-        var targets = ResolveTargets(blockIndices);
+        var targets = ResolveTargets(paragraphTargets);
         if (targets.Count == 0)
             return false;
 
-        var value = targets.Any(index => !isSet(((Paragraph)_session.Document.Blocks[index]).Formatting));
+        var value = targets.Any(index => !isSet(index.Paragraph.Formatting));
         return Format(targets, formatting => set(formatting, value));
     }
 
     private bool Format(
-        IReadOnlyList<int> blockIndices,
+        IReadOnlyList<ParagraphFormattingTarget> paragraphTargets,
         Func<ParagraphFormatting, ParagraphFormatting> transform) =>
-        _session.FormatParagraphs(ResolveTargets(blockIndices), transform);
+        _session.FormatParagraphTargets(ResolveTargets(paragraphTargets), transform);
 
-    private IReadOnlyList<int> ResolveTargets(IReadOnlyList<int> blockIndices)
+    private static IReadOnlyList<ParagraphFormattingTarget> ResolveTargets(IReadOnlyList<ParagraphFormattingTarget> targets)
     {
-        ArgumentNullException.ThrowIfNull(blockIndices);
-        return blockIndices
-            .Where(index => index >= 0
-                && index < _session.Document.Blocks.Count
-                && _session.Document.Blocks[index] is Paragraph)
-            .Distinct()
-            .ToArray();
+        ArgumentNullException.ThrowIfNull(targets);
+        return targets.Any(target => !target.CanFormat) ? [] : targets.DistinctBy(target => target.Paragraph).ToArray();
     }
+
+    private IReadOnlyList<ParagraphFormattingTarget> ResolveBodyTargets(IReadOnlyList<int> paragraphTargets)
+    {
+        ArgumentNullException.ThrowIfNull(paragraphTargets);
+        return paragraphTargets.Where(index => index >= 0 && index < _session.Document.Blocks.Count
+                && _session.Document.Blocks[index] is Paragraph).Distinct()
+            .Select(index => ParagraphFormattingTarget.ForBody(_session.Document, index,
+                (Paragraph)_session.Document.Blocks[index])).ToArray();
+    }
+
+    // Keep the body/note index API for existing portable callers; nested renderers pass typed targets.
+    public bool SetBorder(IReadOnlyList<int> blockIndices, ParagraphBorder? border) =>
+        SetBorderTargets(ResolveBodyTargets(blockIndices), border);
+
+    public bool ToggleBorder(
+        IReadOnlyList<int> blockIndices,
+        string colorHex = "#000000",
+        double widthPt = 0.5) =>
+        ToggleBorderTargets(ResolveBodyTargets(blockIndices), colorHex, widthPt);
+
+    public bool SetShading(
+        IReadOnlyList<int> blockIndices,
+        string? colorHex,
+        ShadingPattern pattern = ShadingPattern.Clear) =>
+        SetShadingTargets(ResolveBodyTargets(blockIndices), colorHex, pattern);
+
+    public bool ToggleShading(
+        IReadOnlyList<int> blockIndices,
+        string? colorHex = "#FFF2CC") =>
+        ToggleShadingTargets(ResolveBodyTargets(blockIndices), colorHex);
+
+    public bool ToggleKeepWithNext(IReadOnlyList<int> blockIndices) =>
+        ToggleKeepWithNextTargets(ResolveBodyTargets(blockIndices));
+
+    public bool ToggleKeepLinesTogether(IReadOnlyList<int> blockIndices) =>
+        ToggleKeepLinesTogetherTargets(ResolveBodyTargets(blockIndices));
+
+    public bool ToggleWidowControl(IReadOnlyList<int> blockIndices) =>
+        ToggleWidowControlTargets(ResolveBodyTargets(blockIndices));
+
+    public bool ToggleListKind(IReadOnlyList<int> blockIndices, ListKind kind) =>
+        ToggleListKindTargets(ResolveBodyTargets(blockIndices), kind);
+
+    public bool SetLineSpacing(IReadOnlyList<int> blockIndices, double multiplier) =>
+        SetLineSpacingTargets(ResolveBodyTargets(blockIndices), multiplier);
+
+    public bool SetLineSpacing(
+        IReadOnlyList<int> blockIndices,
+        LineSpacingRule rule,
+        double value) =>
+        SetLineSpacingTargets(ResolveBodyTargets(blockIndices), rule, value);
+
+    public bool SetTabStops(IReadOnlyList<int> blockIndices, IReadOnlyList<TabStop> tabStops) =>
+        SetTabStopsTargets(ResolveBodyTargets(blockIndices), tabStops);
+
+    public bool ApplyDialogFormatting(
+        IReadOnlyList<int> blockIndices,
+        TextAlignment alignment,
+        double indentLeftPt,
+        double indentRightPt,
+        double firstLineIndentPt,
+        double spaceBeforePt,
+        double spaceAfterPt,
+        LineSpacingRule lineRule,
+        double lineSpacingValue) =>
+        ApplyDialogFormattingTargets(ResolveBodyTargets(blockIndices), alignment, indentLeftPt, indentRightPt, firstLineIndentPt, spaceBeforePt, spaceAfterPt, lineRule, lineSpacingValue);
+
+    public bool ApplyDialogFormatting(
+        IReadOnlyList<int> blockIndices,
+        double indentLeftPt,
+        double indentRightPt,
+        double firstLineIndentPt,
+        double spaceBeforePt,
+        double spaceAfterPt,
+        double lineSpacing,
+        bool keepWithNext,
+        bool keepLinesTogether,
+        bool widowControl,
+        bool pageBreakBefore,
+        bool suppressAutoHyphens,
+        bool suppressLineNumbers,
+        bool contextualSpacing) =>
+        ApplyDialogFormattingTargets(ResolveBodyTargets(blockIndices), indentLeftPt, indentRightPt, firstLineIndentPt, spaceBeforePt, spaceAfterPt, lineSpacing, keepWithNext, keepLinesTogether, widowControl, pageBreakBefore, suppressAutoHyphens, suppressLineNumbers, contextualSpacing);
 }
