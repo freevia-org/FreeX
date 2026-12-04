@@ -105,8 +105,12 @@ public sealed class NestedParagraphFormattingCommandTests
         target.IsCurrent.Should().BeTrue();
         Action foreign = () => ParagraphFormattingTarget.ForHeaderFooter(document, 0, true, 0, 0, new Paragraph("foreign"));
         foreign.Should().Throw<InvalidOperationException>();
-        row.RowContentControl = new(new ContentControl(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked));
-        ParagraphFormattingTarget.ForHeaderFooter(document, 0, true, 0, 0, source).CanFormat.Should().BeFalse();
+        var lockedTable = Table.Create(1, 1);
+        var lockedSource = lockedTable.Rows[0].Cells[0].Paragraphs[0];
+        lockedTable.Rows[0].RowContentControl = new(new ContentControl(ContentControlKind.RichText,
+            LockMode: ContentControlLockMode.ContentLocked));
+        document.Header = HeaderFooter.FromOrderedBlocks([lockedTable]);
+        ParagraphFormattingTarget.ForHeaderFooter(document, 0, true, 0, 0, lockedSource).CanFormat.Should().BeFalse();
     }
 
     private static (TextDocument Document, Paragraph Source, ParagraphFormattingTarget Target) Create(string surface)
