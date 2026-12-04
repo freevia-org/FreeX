@@ -466,7 +466,6 @@ internal sealed partial class NotesPane
     internal int ItemCountForTest => _list.ItemCount;
     internal DocumentView SubEditorForTest => _subEditor;
     internal void SelectForTest(bool footnote, int id) => ShowAndSelect(footnote, id);
-    internal void ApplyForTest() => ApplySelected();
     internal void DeleteForTest() => DeleteSelected();
 }
 

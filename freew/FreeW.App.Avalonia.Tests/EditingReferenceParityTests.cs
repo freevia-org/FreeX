@@ -188,7 +188,7 @@ public sealed class EditingReferenceParityTests
         }, CancellationToken.None);
 
     [Fact]
-    public Task NotesAndThesaurusPanes_AreModelessRefreshableAndApplyActions() =>
+    public Task NotesAndThesaurusPanes_AreModelessRefreshableAndAcceptActions() =>
         Session.Dispatch(async () =>
         {
             var view = ViewWith(new Paragraph("A happy day"));
@@ -198,8 +198,8 @@ public sealed class EditingReferenceParityTests
             notes.ItemCountForTest.Should().Be(1);
             notes.SubEditorForTest.SetSelectionRangePublic(0, 0, 0, 3);
             notes.SubEditorForTest.InsertText("new rich text");
-            notes.ApplyForTest();
             view.Document.Footnotes[1].PlainText.Should().Be("new rich text");
+            view.CanUndo.Should().BeTrue("the note edit is already in the document history");
             view.Undo();
             view.Document.Footnotes[1].PlainText.Should().Be("old");
 
