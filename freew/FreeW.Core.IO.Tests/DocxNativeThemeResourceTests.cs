@@ -80,11 +80,16 @@ public sealed class DocxNativeThemeResourceTests
     }
 
     [Theory]
-    [InlineData("/word/theme/theme1.xml")]
-    [InlineData("/word/theme/_rels/theme1.xml.rels")]
-    public void ConflictingWriterOwnedThemeRootIsRefusedBeforeChangingStreamSourceOrHistory(string collision)
+    [InlineData("/word/theme/theme1.xml", true)]
+    [InlineData("/word/theme/_rels/theme1.xml.rels", true)]
+    [InlineData("/word/theme/theme1.xml", false)]
+    [InlineData("/word/theme/_rels/theme1.xml.rels", false)]
+    public void ConflictingWriterOwnedThemeRootIsRefusedBeforeChangingStreamSourceOrHistory(string collision, bool withResources)
     {
-        var source = Read(Native("word/theme/theme1.xml", "source"));
+        var source = withResources ? Read(Native("word/theme/theme1.xml", "source")) : Read(Write(TextDocument.CreateEmpty()));
+        source.Theme.NativeThemeXml.Should().NotBeNull();
+        if (withResources) source.Theme.NativeResources.Should().NotBeEmpty();
+        else source.Theme.NativeResources.Should().BeEmpty();
         var originalTheme = source.Theme;
         var bus = new DocumentCommandBus(new Context(source));
         bus.Execute(new DesignCatalogCommand("Theme Colors", document =>

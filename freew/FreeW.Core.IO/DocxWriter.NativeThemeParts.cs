@@ -12,6 +12,10 @@ public static partial class DocxWriter
     private static IReadOnlyList<PreservedPart> PlanNativeThemeParts(
         DocumentTheme theme, XDocument themeDocument, IReadOnlyList<PreservedPart> existing)
     {
+        var reserved = existing.Select(part => "/" + OpcPathHelper.NormalizeZipEntryPath(part.PartName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var destinationRootRels = OpcPathHelper.GetRelationshipPartName(ThemePartName);
+        if (reserved.Contains(ThemePartName) || reserved.Contains(destinationRootRels))
+            throw new InvalidDataException("A preserved package graph collides with the writer-owned native theme.");
         var source = theme.NativeResources.Select(resource => resource.CopyPart())
             .ToDictionary(part => PartName(part.PartName), StringComparer.OrdinalIgnoreCase);
         var references = themeDocument.Descendants().Attributes()
@@ -38,10 +42,6 @@ public static partial class DocxWriter
             var rels = OpcPathHelper.GetRelationshipPartName(name);
             if (source.ContainsKey(rels)) owners[rels] = name;
         }
-        var reserved = existing.Select(part => PartName(part.PartName)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var destinationRootRels = OpcPathHelper.GetRelationshipPartName(ThemePartName);
-        if (reserved.Contains(ThemePartName) || reserved.Contains(destinationRootRels))
-            throw new InvalidDataException("A preserved package graph collides with the writer-owned native theme.");
         reserved.Add(ThemePartName); reserved.Add(destinationRootRels);
         foreach (var fixedPart in new[]
         {
