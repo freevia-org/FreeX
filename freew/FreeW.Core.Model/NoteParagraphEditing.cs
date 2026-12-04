@@ -60,10 +60,10 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
             || !_address.Paragraph.BookmarkBoundaries.SequenceEqual(expected.BookmarkBoundaries)
             || _afterState.Any(state => !state.IsCurrent) || _beforeState.Any(state => !state.IsCurrent))
             throw Owner.Error("The planned note run payload has changed.");
-        // Public model lists have no reverse-owner registry. Capture only this paragraph/path,
-        // then read canonical parents to refuse a late foreign attachment before any sibling edit.
-        var capture = new DocumentOwnershipCapture(); _address.Capture(capture);
-        DocumentReplayParentFence.Validate(Owner.Document, capture.Finish());
+        // Public lists have no reverse-owner registry. The selected note's node/control graph
+        // must not acquire a second body/story parent, including a foreign wrapper ancestor.
+        // Recording remains paragraph/path-scoped; this wider read is the integrity preflight.
+        NoteGraphOwnership.ValidateCurrent(Owner);
     }
     internal void ValidateAvailability()
     {
