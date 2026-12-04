@@ -145,11 +145,12 @@ public sealed partial class DocumentView
             // Linking cached field text is not a request to replace the field, even when fully selected.
             return plan.CanMutate && plan.WholeAtomicRuns.Count == 0 && CanDeleteDisplaySelection(target.Paragraph, plan);
         }
-        if (!TryHyperlinkInsertionBoundary(target, from, out var literal, out _, out _)) return false;
+        if (!TryHyperlinkInsertionBoundary(target, from, out var literal, out _, out var boundary)) return false;
+        var prototype = HyperlinkInsertionPrototype(target, literal, boundary);
         return (target.HeaderFooter is not { } header || HfTypingIsAllowed(header, from))
-            && (literal?.SourceRun.Control is not { }
-                || ContentControlInteractionPlanner.CanEditContentControlText(literal.SourceRun, RestrictEditingPolicy))
-            && literal?.SourceRun.MoveRevisionId is null;
+            && (prototype.Control is null
+                || ContentControlInteractionPlanner.CanEditContentControlText(prototype, RestrictEditingPolicy))
+            && prototype.MoveRevisionId is null;
     }
 
     private static bool TryHyperlinkInsertionBoundary(HyperlinkParagraphTarget target, int offset,
@@ -175,6 +176,22 @@ public sealed partial class DocumentView
             position = end;
         }
         return offset >= 0 && offset <= position;
+    }
+
+    private static Run HyperlinkInsertionPrototype(HyperlinkParagraphTarget target,
+        DocumentRunDisplaySpan? literal, int runBoundary)
+    {
+        if (literal is not null) return literal.SourceRun;
+        var sourceOffset = target.Paragraph.Runs.Take(runBoundary).Sum(run => run.Text.Length);
+        var position = 0;
+        foreach (var run in target.Paragraph.Runs)
+        {
+            // Keep the real empty control's lock and revision authority in the eligibility check.
+            if (position == sourceOffset && run.Text.Length == 0 && run.Control is not null
+                && !StoryParagraphRunEditPlanner.IsAtomic(run)) return run;
+            position += run.Text.Length;
+        }
+        return StoryParagraphRunEditPlanner.TypingRun(target.Paragraph, sourceOffset, string.Empty);
     }
 
     private static LinkInfo? HyperlinkOf(Run run) =>
@@ -254,7 +271,7 @@ public sealed partial class DocumentView
         if (text.Length == 0 || !TryHyperlinkInsertionBoundary(target, from, out var literal, out var local, out var boundary)) return;
         var edited = DocumentModelCloner.CloneParagraph(target.Paragraph, RevisionClonePolicy.Preserve);
         // The literal's source index disambiguates offset zero AFTER a displayed zero-width note mark.
-        var prototype = literal?.SourceRun ?? StoryParagraphRunEditPlanner.TypingRun(target.Paragraph, target.Paragraph.PlainText.Length, string.Empty);
+        var prototype = HyperlinkInsertionPrototype(target, literal, boundary);
         var insertion = DisplaySelectionInsertion(prototype, text, TrackChangesEnabled, RevisionAuthor,
             TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
         insertion.Formatting = PendingFontFormattingForCurrentCaret(target.Paragraph, from) ?? prototype.Formatting;
