@@ -1007,7 +1007,9 @@ public sealed class FreeWRibbonCommandWorkflowTests
         wpf.Should().NotContain("new ActionRibbonCommand(onToggleBalloons)");
         wpf.Should().NotContain("var onToggleBalloons");
         wpf.Should().Contain("return FreeWRibbonExecutionProfile.Build(registry).Registry;");
-        avalonia.Should().Contain("return FreeWRibbonExecutionProfile.Build(r).Registry;");
+        // Avalonia applies active-story capability guards to the shared registry before returning it.
+        avalonia.Should().Contain("var registry = FreeWRibbonExecutionProfile.Build(r).Registry;");
+        avalonia.Should().Contain("return registry;");
         wpf.Should().NotContain(".Build().Registry");
         avalonia.Should().NotContain(".Build().Registry");
         wpf.Should().NotContain("FreeWRibbonCommandWorkflow.Register(");
