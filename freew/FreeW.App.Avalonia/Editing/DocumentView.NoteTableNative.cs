@@ -14,6 +14,7 @@ public sealed partial class DocumentView
     private sealed record NativeNoteParagraph(NoteParagraphAddress Address, int Block, Table Table,
         TableCell Cell, int Row, int Column, int ParagraphIndex);
     private sealed record NativeNoteCaret(NativeNoteParagraph Target, int Offset);
+    private const double NativeNoteCaretWidth = 1.5;
     private NativeNoteCaret? _nativeNoteCaret;
     private NativeNoteCaret? _nativeNoteAnchor;
     private IPointer? _nativeNoteDragPointer;
@@ -107,7 +108,7 @@ public sealed partial class DocumentView
         var glyph = _placed.FirstOrDefault(item => ReferenceEquals(item.NoteTarget?.Address.Paragraph, caret.Target.Address.Paragraph)
             && item.CellParaOffset == caret.Offset);
         if (glyph.NoteTarget is null) return false;
-        rect = new(glyph.X, glyph.Y, 1.5, glyph.LineHeight); return true;
+        rect = new(glyph.X, glyph.Y, NativeNoteCaretWidth, glyph.LineHeight); return true;
     }
     private bool TryNativeNoteHit(Point point, bool extend)
     {
@@ -213,7 +214,8 @@ public sealed partial class DocumentView
                 {
                     if (item.Table is { } nested) { PlaceTable(nested, left + cell.Left, cy); cy += nested.Height; continue; }
                     var target = item.Paragraph!; var source = target.Address.Paragraph; cy += item.Before;
-                    _nativeNoteRegions.Add((new(left + cell.Left, cy, Math.Max(10, cell.Width - cell.Left), item.Lines!.Sum(line => line.Height)), target));
+                    var hitBounds = new Rect(left + cell.Left, cy, Math.Max(10, cell.Width - cell.Left), item.Lines!.Sum(line => line.Height));
+                    var paragraphPlacedStart = _placed.Count;
                     if (item.Marker is { } marker) _markers.Add(new(left + cell.Left, cy, marker, item.Format, source, ListMarkerOwnerKind.BodyTableCell));
                     var endX = left + cell.Left + item.MarkerInset; var endY = cy; var endHeight = Build("Ag", item.Format).Height; var endOffset = 0;
                     foreach (var line in item.Lines!)
@@ -248,6 +250,15 @@ public sealed partial class DocumentView
                     }
                     _placed.Add(new(block, glyphOffset++, endX, endY, 0, endHeight, item.Format, '\0', true,
                         target.Row, target.Column, target.ParagraphIndex, endOffset, NoteTarget: target));
+                    // A single glyph can exceed a narrow cell's wrap width. Include the actual
+                    // rendered ink/caret, using only this paragraph's newly placed glyph range.
+                    for (var index = paragraphPlacedStart; index < _placed.Count; index++)
+                    {
+                        var placed = _placed[index];
+                        hitBounds = hitBounds.Union(new Rect(placed.X, placed.Y,
+                            placed.Sentinel ? NativeNoteCaretWidth : placed.W, placed.LineHeight));
+                    }
+                    _nativeNoteRegions.Add((hitBounds, target));
                     cy += item.After;
                 }
             }
