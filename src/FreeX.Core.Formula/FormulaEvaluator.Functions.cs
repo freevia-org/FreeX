@@ -32,7 +32,12 @@ public sealed partial class FormulaEvaluator
             // name at all) still yields #NAME? like Excel.
             if (TryEvaluateNamedFormula(functionName, context, out var namedFormulaValue) &&
                 namedFormulaValue is LambdaValue namedLambda)
+            {
+                if (TryEvaluateRecursiveNamedLambda(namedLambda, functionName, node.Arguments, context, out var recursiveResult))
+                    return recursiveResult;
+
                 return InvokeLambdaWithArgs(namedLambda, node.Arguments, context);
+            }
 
             return ErrorValue.Name;
         }

@@ -68,6 +68,7 @@ public sealed partial class NativeJsonAdapter
         ChartTitleFontSize = chart.ChartTitleFontSize,
         ChartTitleBold = chart.ChartTitleBold,
         RadarFilled = chart.RadarFilled,
+        LineGrouping = chart.LineGrouping,
         AxisTitleTextColor = chart.AxisTitleTextColor,
         AxisTitleTextThemeColor = FromThemeColorReference(chart.AxisTitleTextThemeColor),
         AxisTitleFontSize = chart.AxisTitleFontSize,
