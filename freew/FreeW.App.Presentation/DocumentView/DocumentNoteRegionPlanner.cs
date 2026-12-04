@@ -26,6 +26,8 @@ public sealed record DocumentNoteRegionRow(
     public DocumentNoteTextProjection? TextProjection { get; init; }
     /// <summary>The exact interval painted/measured by this row/fragment, excluding its reference label.</summary>
     public DocumentNoteTextRange? TextRange { get; init; }
+    /// <summary>Measured canonical blocks; tables are indivisible in the initial structural lane.</summary>
+    public DocumentNoteBlockRange? BlockRange { get; init; }
 }
 
 /// <summary>One note paragraph's resolved text layout (sizes in points, distances in device-independent pixels).</summary>
@@ -116,6 +118,8 @@ public sealed record DocumentFootnoteContinuationFragment(
     public DocumentNoteTextProjection? TextProjection { get; init; }
     /// <summary>The exact interval painted/measured by this row/fragment, excluding its reference label.</summary>
     public DocumentNoteTextRange? TextRange { get; init; }
+    /// <summary>Measured canonical blocks; tables are indivisible in the initial structural lane.</summary>
+    public DocumentNoteBlockRange? BlockRange { get; init; }
 }
 
 /// <summary>Footnote fragments assigned to one physical page before the following body content is laid out.</summary>
@@ -288,6 +292,7 @@ public static class DocumentNoteRegionPlanner
                     : UnitsThatFit(state, maxLines * charsPerLine);
                 var text = state.PrefixText(wordCount);
                 var range = state.PrefixRange(wordCount);
+                var blockRange = state.PrefixBlocks(wordCount);
                 state.Consume(wordCount);
                 var lines = Math.Max(1, (int)Math.Ceiling(text.Length / (double)charsPerLine));
                 var height = lines * noteMetrics.LineHeightDip;
@@ -301,7 +306,7 @@ public static class DocumentNoteRegionPlanner
                     endsNote,
                     height)
                 {
-                    Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = range,
+                    Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = range, BlockRange = blockRange,
                 });
                 state.StartsNote = false;
                 remaining -= height + (endsNote ? noteMetrics.RowGapDip : 0);
@@ -582,6 +587,7 @@ public static class DocumentNoteRegionPlanner
                 var wordCount = UnitsThatFit(state, maxCharacters);
                 var text = state.PrefixText(wordCount);
                 var range = state.PrefixRange(wordCount);
+                var blockRange = state.PrefixBlocks(wordCount);
                 state.Consume(wordCount);
 
                 var estimatedLines = Math.Max(1, (int)Math.Ceiling(text.Length / (double)charsPerLine));
@@ -594,7 +600,7 @@ public static class DocumentNoteRegionPlanner
                     text,
                     state.StartsNote,
                     endsNote,
-                    estimatedHeight) { Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = range });
+                    estimatedHeight) { Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = range, BlockRange = blockRange });
                 state.StartsNote = false;
                 remainingHeight -= estimatedHeight;
 
@@ -650,7 +656,7 @@ public static class DocumentNoteRegionPlanner
                     var fragment = new DocumentFootnoteContinuationFragment(state.Row.NoteId, state.Row.SequenceIndex,
                         state.StartsNote ? state.Row.Label : null, state.PrefixText(words),
                         state.StartsNote, words == count, 0)
-                    { Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = state.PrefixRange(words) };
+                    { Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = state.PrefixRange(words), BlockRange = state.PrefixBlocks(words) };
                     var metrics = measure(new(capacity, separator, fragments.Append(fragment).ToArray()));
                     if (!double.IsFinite(metrics.AdvanceHeightDip) || metrics.AdvanceHeightDip < 0
                         || !double.IsFinite(metrics.InkTopDip) || !double.IsFinite(metrics.InkBottomDip)
@@ -733,7 +739,7 @@ public static class DocumentNoteRegionPlanner
                 fragment.Label ?? string.Empty,
                 fragment.Text,
                 fragment.EstimatedHeightDip)
-                { Layout = fragment.Layout, TextProjection = fragment.TextProjection, TextRange = fragment.TextRange })
+                { Layout = fragment.Layout, TextProjection = fragment.TextProjection, TextRange = fragment.TextRange, BlockRange = fragment.BlockRange })
             .ToList();
         var hasSeparator = page.SeparatorKind is not DocumentFootnoteSeparatorKind.None;
         return new DocumentNoteRegionPlan(
@@ -1104,6 +1110,7 @@ public static class DocumentNoteRegionPlanner
             {
                 Layout = perNote ? LayoutOf(rowMetrics) : NoteRowLayout.Unspecified,
                 TextProjection = projection, TextRange = projection.Slice(0, text.Length),
+                BlockRange = DocumentNoteBlockProjection.Create(document, projection) is { } blocks ? blocks.Slice(0, blocks.Units.Count) : null,
             });
         }
 
@@ -1239,12 +1246,15 @@ public static class DocumentNoteRegionPlanner
     private sealed class FootnoteFragmentState
     {
         private readonly int[] _unitEnds;
+        private readonly DocumentNoteBlockRange? _blocks;
         private int _nextUnit;
         private int _displayStart;
 
         public FootnoteFragmentState(DocumentNoteRegionRow row)
         {
             Row = row;
+            _blocks = row.BlockRange;
+            if (_blocks is not null) { _unitEnds = []; return; }
             // Keep an ordinary word plus its first horizontal separator together. Additional
             // whitespace and hard breaks are independently consumable, so blank paragraphs are
             // not made into one unbreakable "word". CRLF remains one known display interval.
@@ -1268,10 +1278,13 @@ public static class DocumentNoteRegionPlanner
 
         public DocumentNoteRegionRow Row { get; }
         public bool StartsNote { get; set; } = true;
-        public int RemainingUnitCount => _unitEnds.Length - _nextUnit;
-        public int PrefixLength(int count) => count == 0 ? 0 : _unitEnds[_nextUnit + count - 1] - _displayStart;
-        public string PrefixText(int count) => Row.Text.Substring(_displayStart, PrefixLength(count));
-        public DocumentNoteTextRange? PrefixRange(int count) => Row.TextProjection?.Slice(_displayStart, PrefixLength(count));
+        public int RemainingUnitCount => (_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit;
+        public int PrefixLength(int count) => _blocks is not null ? PrefixBlocks(count)!.TextRange.DisplayLengthUtf16
+            : count == 0 ? 0 : _unitEnds[_nextUnit + count - 1] - _displayStart;
+        public string PrefixText(int count) => _blocks is not null ? PrefixBlocks(count)!.TextRange.Text : Row.Text.Substring(_displayStart, PrefixLength(count));
+        public DocumentNoteTextRange? PrefixRange(int count) => _blocks is not null ? PrefixBlocks(count)!.TextRange : Row.TextProjection?.Slice(_displayStart, PrefixLength(count));
+        public DocumentNoteBlockRange? PrefixBlocks(int count) => _blocks is null ? null
+            : new(_blocks.Projection, _blocks.Units.Skip(_nextUnit).Take(count).ToArray());
         public void Consume(int count)
         {
             _displayStart += PrefixLength(count);

@@ -90,6 +90,7 @@ public sealed partial class DocumentView
     private void ClearNoteTextLayouts()
     {
         _noteItems.Clear();
+        _noteTableSurfaces.Clear();
         try { foreach (var plan in _noteTextPlans) plan.Dispose(); }
         finally { _noteTextPlans.Clear(); _noteTextDiagnostics.Clear(); }
     }
@@ -246,11 +247,11 @@ public sealed partial class DocumentView
             _ => global::Avalonia.Media.TextAlignment.Left,
         }, true, false, defaults, wrapping, 0, 0, 0);
 
-    private NoteTextPlan FormatNoteParagraph(NoteParagraphText paragraph, double width, double firstInset)
+    private NoteTextPlan FormatNoteParagraph(NoteParagraphText paragraph, double width, double firstInset, bool wrap = true)
     {
         var source = NoteTextSource(paragraph, out var spans);
         var defaults = spans.Count > 0 ? spans[0].Properties : NoteTextProperties(paragraph.Mark);
-        var properties = NoteParagraphProperties(paragraph, TextWrapping.Wrap, defaults);
+        var properties = NoteParagraphProperties(paragraph, wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, defaults);
         var formatted = FormatLiteralTextLines(new NoteLineSource(source, paragraph.Text.Length), properties,
             line => (line == 0 ? firstInset : 0, Math.Max(1, width - (line == 0 ? firstInset : 0))),
             line => ApplyLineSpacing(line.Height, paragraph.Paragraph));
@@ -396,7 +397,8 @@ public sealed partial class DocumentView
     }
 
     private double LayoutRichNoteContent(string number, DocumentNoteTextRange range,
-        double x, double y, double width, bool emitItems, NoteRowLayout layout, Action<NoteRenderItem>? observeItem)
+        double x, double y, double width, bool emitItems, NoteRowLayout layout, Action<NoteRenderItem>? observeItem,
+        Paragraph? onlySourceParagraph = null, bool tableBold = false, bool wrap = true)
     {
         var owned = new List<NoteTextPlan>();
         var itemStart = _noteItems.Count;
@@ -416,7 +418,11 @@ public sealed partial class DocumentView
         var firstParagraph = true;
         try
         {
-            foreach (var snapshot in range.Paragraphs)
+            // A typed empty cell still owns its captured paragraph/mark snapshot even when a
+            // zero-length text slice has no intersecting spans. Do not broaden generic Slice.
+            IReadOnlyList<DocumentNoteTextParagraph> snapshots = onlySourceParagraph is null ? range.Paragraphs
+                : new[] { range.Projection.Paragraphs.Single(snapshot => ReferenceEquals(snapshot.SourceParagraph, onlySourceParagraph)) };
+            foreach (var snapshot in snapshots)
             {
                 var paragraphEnd = snapshot.DisplayStartUtf16 + snapshot.DisplayLengthUtf16;
                 var rangeEnd = range.DisplayStartUtf16 + range.DisplayLengthUtf16;
@@ -424,6 +430,12 @@ public sealed partial class DocumentView
                 var to = Math.Min(rangeEnd, paragraphEnd);
                 if (to < from || to == from && snapshot.DisplayLengthUtf16 > 0) continue;
                 var paragraph = NoteParagraph(range, snapshot);
+                if (tableBold)
+                {
+                    RunFormatting Bold(RunFormatting f) => (f.ExplicitlyOff & RunToggleOverrides.Bold) == 0 ? f with { Bold = true } : f;
+                    paragraph = paragraph with { Mark = Bold(paragraph.Mark),
+                        Styles = paragraph.Styles.Select(style => style with { Formatting = Bold(style.Formatting) }).ToArray() };
+                }
                 var startsParagraph = from == snapshot.DisplayStartUtf16;
                 var endsParagraph = to == paragraphEnd;
                 var pf = paragraph.Paragraph;
@@ -461,11 +473,11 @@ public sealed partial class DocumentView
 
                 if (paragraph.Text.Length == 0)
                     Place(FormatEmptyNoteLine(paragraph, available, firstInset), paragraph, 0);
-                else if (_doc.Page.AutoHyphenation && !pf.SuppressAutoHyphens)
+                else if (wrap && _doc.Page.AutoHyphenation && !pf.SuppressAutoHyphens)
                     foreach (var piece in FormatHyphenatedNote(paragraph, available, firstInset))
                         Place(piece.Plan, piece.Paragraph, piece.Inset, piece.Wrapped);
                 else
-                    Place(FormatNoteParagraph(paragraph, available, firstInset), paragraph, 0);
+                    Place(FormatNoteParagraph(paragraph, available, firstInset, wrap), paragraph, 0);
                 // Inter-paragraph spacing belongs to the source paragraph, not a flattened note
                 // row. The enclosing note region still owns its existing final-note trailing gap.
                 if (endsParagraph)
