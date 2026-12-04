@@ -1,0 +1,133 @@
+namespace FreeW.Core.Model;
+
+/// <summary>
+/// Applies a detached run edit to one exact body or table-cell paragraph. Numeric addresses locate
+/// the source; document, paragraph and cell-container identities authorize execution and history.
+/// </summary>
+public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight
+{
+    private readonly TextDocument _document;
+    private readonly Paragraph _source;
+    private readonly int _blockIndex;
+    private readonly CellTarget? _cell;
+    private readonly StoryParagraphRunEditPlan _after;
+    private StoryParagraphRunEditPlan? _before;
+
+    private sealed record CellTarget(int RowIndex, int CellStartColumn, int ParagraphIndex,
+        Table Table, TableRow Row, TableCell Cell);
+
+    private SourceBoundParagraphRunEditCommand(TextDocument document, int blockIndex, Paragraph source,
+        CellTarget? cell, StoryParagraphRunEditPlan plan, string label)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(label);
+        _document = document;
+        _source = source;
+        _blockIndex = blockIndex;
+        _cell = cell;
+        _after = Copy(plan);
+        Label = label;
+        ValidateSource();
+    }
+
+    public static SourceBoundParagraphRunEditCommand ForBody(TextDocument document, int blockIndex,
+        Paragraph source, StoryParagraphRunEditPlan plan, string label = "Edit text") =>
+        new(document, blockIndex, source, null, plan, label);
+
+    /// <summary>The column is the cell's logical grid start, not its index in the row's cell list.</summary>
+    public static SourceBoundParagraphRunEditCommand ForCell(TextDocument document, int blockIndex,
+        int rowIndex, int cellStartColumn, int paragraphIndex, Paragraph source,
+        StoryParagraphRunEditPlan plan, string label = "Edit table cell")
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(source);
+        if (!TableCellCommandAddress.TryGetCell(document, blockIndex, rowIndex, cellStartColumn, out var cell))
+            throw new InvalidOperationException("The selected paragraph run edit no longer has its table-cell owner.");
+        var table = (Table)document.Blocks[blockIndex];
+        return new(document, blockIndex, source,
+            new(rowIndex, cellStartColumn, paragraphIndex, table, table.Rows[rowIndex], cell), plan, label);
+    }
+
+    public string Label { get; }
+    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyText;
+    public int EstimatedBytes => 256 + _after.Runs.Sum(run => run.Text.Length * 2 + 128)
+        + (_before?.Runs.Sum(run => run.Text.Length * 2 + 128) ?? 0);
+
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        Validate(context);
+        return true;
+    }
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        Validate(context);
+        _before = Snapshot(_source);
+        Copy(_after).ApplyTo(_source);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        ValidateDocument(context);
+        if (_before is null) return;
+        ValidateSource();
+        Copy(_before).ApplyTo(_source);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context);
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        ValidateDocument(context);
+        if (_before is not null) ValidateSource();
+    }
+
+    private void Validate(IDocumentCommandContext context)
+    {
+        ValidateDocument(context);
+        ValidateSource();
+    }
+
+    private void ValidateDocument(IDocumentCommandContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (!ReferenceEquals(context.Document, _document))
+            throw new InvalidOperationException("The paragraph run edit belongs to a different document.");
+    }
+
+    private void ValidateSource()
+    {
+        if (_blockIndex < 0 || _blockIndex >= _document.Blocks.Count)
+            throw ChangedOwner();
+        if (_cell is not { } target)
+        {
+            if (!ReferenceEquals(_document.Blocks[_blockIndex], _source)) throw ChangedOwner();
+            return;
+        }
+        if (!ReferenceEquals(_document.Blocks[_blockIndex], target.Table)
+            || target.RowIndex < 0 || target.RowIndex >= target.Table.Rows.Count
+            || !ReferenceEquals(target.Table.Rows[target.RowIndex], target.Row)
+            || !TableCellCommandAddress.TryGetCell(_document, _blockIndex, target.RowIndex, target.CellStartColumn, out var cell)
+            || !ReferenceEquals(cell, target.Cell)
+            || target.ParagraphIndex < 0 || target.ParagraphIndex >= cell.Paragraphs.Count
+            || !ReferenceEquals(cell.Paragraphs[target.ParagraphIndex], _source)) throw ChangedOwner();
+    }
+
+    private static InvalidOperationException ChangedOwner() =>
+        new("The paragraph run edit no longer belongs to its original source owner.");
+
+    private static StoryParagraphRunEditPlan Snapshot(Paragraph source) =>
+        new(source.Runs.Select(Clone).ToArray(), source.BookmarkBoundaries.ToArray(), 0, 0, 0);
+
+    private static StoryParagraphRunEditPlan Copy(StoryParagraphRunEditPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan.Runs);
+        ArgumentNullException.ThrowIfNull(plan.BookmarkBoundaries);
+        return plan with { Runs = plan.Runs.Select(Clone).ToArray(), BookmarkBoundaries = plan.BookmarkBoundaries.ToArray() };
+    }
+
+    // Preserve semantic content-control/drawing identities and all raw run metadata, while detaching
+    // each mutable Run. Applying or undoing cannot mutate the caller's plan or a retained snapshot.
+    private static Run Clone(Run source) => RevisionEditPlanner.CloneRunWithText(source, source.Text);
+}
