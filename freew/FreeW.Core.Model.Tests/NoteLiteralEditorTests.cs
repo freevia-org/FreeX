@@ -135,9 +135,24 @@ public sealed class NoteLiteralEditorTests
         var address = NoteStoryOwner.Capture(document, 47, true).ParagraphAddress(p); var run = p.Runs[0];
         NoteEditorPlanner.Literal(address, new(run, 0, 1), new(run, 0, 1), "X")!.Execute(view, "typing");
         view.Execute(new ReplaceParagraphRunsCommand(0, paragraph =>
-        { foreach (var item in paragraph.Runs) item.Formatting = item.Formatting with { Bold = true }; }));
-        owner.Undo(); p.PlainText.Should().Be("aXbc"); owner.Undo(); p.PlainText.Should().Be("abc");
-        owner.Redo(); p.PlainText.Should().Be("aXbc"); owner.Redo(); p.Runs.Should().OnlyContain(item => item.Formatting.Bold);
+        {
+            var rebuilt = paragraph.Runs.Select(item =>
+            {
+                var clone = RevisionEditPlanner.CloneRunWithText(item, item.Text);
+                clone.Formatting = clone.Formatting with { Bold = true };
+                return clone;
+            }).ToArray();
+            paragraph.Runs.Clear(); paragraph.Runs.AddRange(rebuilt);
+        }));
+        p.Runs.Should().OnlyContain(item => item.Formatting.Bold);
+        owner.Undo();
+        p.PlainText.Should().Be("aXbc"); p.Runs.Should().OnlyContain(item => !item.Formatting.Bold);
+        owner.Undo();
+        p.PlainText.Should().Be("abc");
+        owner.Redo();
+        p.PlainText.Should().Be("aXbc");
+        owner.Redo();
+        p.Runs.Should().OnlyContain(item => item.Formatting.Bold);
         note.Content.Should().ContainSingle().Which.Should().BeSameAs(p);
     }
 
