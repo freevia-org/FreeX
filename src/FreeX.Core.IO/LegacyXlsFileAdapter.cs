@@ -24,7 +24,7 @@ using ModelVerticalAlignment = FreeX.Core.Model.VerticalAlignment;
 
 namespace FreeX.Core.IO;
 
-public sealed class LegacyXlsFileAdapter : IFileAdapter
+public sealed partial class LegacyXlsFileAdapter : IFileAdapter
 {
     private const int LegacyXlsMaxColumnIndex = 255;
     private const short LegacyPaperSizeLetter = 1;
@@ -117,9 +117,9 @@ public sealed class LegacyXlsFileAdapter : IFileAdapter
     public string FormatName => "XLS 97-2003 Workbook";
     public IReadOnlyList<FileFormatDescriptor> Formats { get; } =
     [
-        new(".xls", "XLS 97-2003 Workbook", CanOpen: true, CanSave: false),
+        new(".xls", "XLS 97-2003 Workbook", CanOpen: true, CanSave: true),
         new(".xlsb", "XLSB Binary Workbook", CanOpen: true, CanSave: false),
-        new(".xlt", "XLT 97-2003 Template", CanOpen: true, CanSave: false, OpensAsTemplate: true)
+        new(".xlt", "XLT 97-2003 Template", CanOpen: true, CanSave: true, OpensAsTemplate: true)
     ];
 
     // R92-io-legacy-format-read-5-1: message reported whenever the workbook could not be parsed
@@ -134,14 +134,13 @@ public sealed class LegacyXlsFileAdapter : IFileAdapter
         "and was loaded as static values only -- formulas, charts, conditional formatting, data " +
         "validation, autofilter, and defined names were not preserved.";
 
-    // R92-io-legacy-format-read-5-2: .xls Save always throws (NotSupportedException below), forcing
-    // every edit through Save As XLSX/XLSM -- which discards the VBA project bytes entirely since no
-    // code path carries them into a newly-written OOXML package. Surface the loss at open time so
-    // the user knows before they save over the macros.
+    // R92-io-legacy-format-read-5-2: saving back to .xls/.xlt keeps the VBA project (see
+    // LegacyXlsFileAdapter.Save.cs), but no code path carries it into a newly-written OOXML package
+    // or any other format. Surface that at open time so the user knows before choosing Save As.
     private const string MacroProjectNotPreservedWarning =
-        "[macros]: This workbook contains a VBA macro project. FreeX cannot edit or preserve legacy " +
-        ".xls macros; they will be permanently discarded when this file is saved (Save As is " +
-        "required, since .xls itself cannot be saved back to).";
+        "[macros]: This workbook contains a VBA macro project. FreeX cannot run or edit its macros. " +
+        "They are kept when you save in the Excel 97-2003 format (.xls or .xlt), and discarded if " +
+        "you save in any other format.";
 
     public Workbook Load(Stream stream) => LoadWithWarnings(stream).Workbook;
 
@@ -164,7 +163,7 @@ public sealed class LegacyXlsFileAdapter : IFileAdapter
             try
             {
                 using var hssfStream = new MemoryStream(bytes, writable: false);
-                var workbook = LoadHssf(hssfStream, warnings);
+                var workbook = LoadHssf(hssfStream, bytes, warnings);
                 return new XlsxLoadResult(workbook, warnings);
             }
             catch (Exception primaryFailure)
@@ -173,19 +172,18 @@ public sealed class LegacyXlsFileAdapter : IFileAdapter
                 using var fallbackStream = new MemoryStream(bytes, writable: false);
                 var workbook = LoadWithExcelDataReaderOrThrowInvalidData(fallbackStream, primaryFailure);
                 warnings.Add(LegacyBinaryFallbackWarning);
+                MarkValuesOnly(workbook);
                 return new XlsxLoadResult(workbook, warnings);
             }
         }
 
         var nonSeekableWorkbook = LoadWithExcelDataReaderOrThrowInvalidData(stream, primaryFailure: null);
         warnings.Add(LegacyBinaryFallbackWarning);
+        MarkValuesOnly(nonSeekableWorkbook);
         return new XlsxLoadResult(nonSeekableWorkbook, warnings);
     }
 
-    public void Save(Workbook workbook, Stream stream) =>
-        throw new NotSupportedException("Legacy .xls files are currently open-only. Use Save As XLSX Workbook instead.");
-
-    private static Workbook LoadHssf(Stream stream, List<string> warnings)
+    private static Workbook LoadHssf(Stream stream, byte[] sourceBytes, List<string> warnings)
     {
         var hasVbaProjectPackage = TryHasVbaProjectPackage(stream);
         if (hasVbaProjectPackage)
@@ -253,6 +251,11 @@ public sealed class LegacyXlsFileAdapter : IFileAdapter
                 " dropped and will not appear after loading.");
         }
 
+        var sourceSheetIds = workbook.Sheets
+            .Take(hssf.NumberOfSheets)
+            .Select(sheet => sheet.Id)
+            .ToList();
+        RegisterSource(workbook, sourceBytes, sourceSheetIds, styleCache);
         return workbook;
     }
 

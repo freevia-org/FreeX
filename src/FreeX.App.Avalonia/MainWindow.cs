@@ -1882,6 +1882,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             SheetScrollViewer_PointerWheelChanged,
             RoutingStrategies.Tunnel,
             handledEventsToo: true);
+        // Page navigation belongs to the worksheet before ScrollViewer consumes the keys for
+        // its own disabled scrollbars. Editor and other control targets retain their own input.
+        _sheetScrollViewer.AddHandler(
+            InputElement.KeyDownEvent,
+            SheetScrollViewer_KeyDown,
+            RoutingStrategies.Tunnel);
 
         _verticalWorksheetScrollBar.Orientation = Orientation.Vertical;
         _verticalWorksheetScrollBar.Width = WorksheetScrollBarThickness;
@@ -29372,6 +29378,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return _worksheetWheelAccumulator.Accumulate(delta);
     }
 
+    private void SheetScrollViewer_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled ||
+            e.Key is not (Key.PageUp or Key.PageDown) ||
+            (e.Source is not WorksheetCellBorder && !ReferenceEquals(e.Source, _sheetGridHost)) ||
+            IsTextEditingEventSource(e) ||
+            _isOpening || _isSaving ||
+            IsKeyForOpenBackstage())
+        {
+            return;
+        }
+
+        MainWindow_KeyDown(this, e);
+        // The guarded pipeline can yield; own this packet before bubbling resumes.
+        e.Handled = true;
+    }
+
     private void SheetScrollViewer_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
         if (_formulaBox.IsFocused)
@@ -29799,6 +29822,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             RefreshShell(_session.StartupStatus);
             _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
             _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
+            HideBackstageOverlay();
             // A workbook saved with "Read-Only Recommended" or a write-reservation password used
             // to open fully editable on this shell with no prompt at all until this fix
             // (R75-services-protection-security-4-2); mirrors the WPF host's
@@ -30132,7 +30156,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 _fileWorkflow.SaveFormats,
                 _session.Workbook.Name,
                 _session.DisplayName,
-                NativeWorkbookExtension);
+                _optionsRuntimeSession.LiveOptions.DefaultFormat);
             if (!savePlan.CanShowPicker)
             {
                 ShowSaveIssue(savePlan.Message);
@@ -30172,7 +30196,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
                 var pathPlan = _fileWorkflow.PlanSavePathNormalization(
                     path,
-                    NativeWorkbookExtension,
+                    savePlan.Picker.DefaultExtensionWithDot,
                     File.Exists);
                 if (pathPlan.ShouldConfirmOverwrite &&
                     !await ConfirmNormalizedOverwriteAsync(

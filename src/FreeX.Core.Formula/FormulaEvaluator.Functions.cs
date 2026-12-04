@@ -32,10 +32,18 @@ public sealed partial class FormulaEvaluator
             // name at all) still yields #NAME? like Excel.
             if (TryEvaluateNamedFormula(functionName, context, out var namedFormulaValue) &&
                 namedFormulaValue is LambdaValue namedLambda)
+            {
+                if (TryEvaluateRecursiveNamedLambda(namedLambda, functionName, node.Arguments, context, out var recursiveResult))
+                    return recursiveResult;
+
                 return InvokeLambdaWithArgs(namedLambda, node.Arguments, context);
+            }
 
             return ErrorValue.Name;
         }
+
+        if (functionName is "GROUPBY" or "PIVOTBY")
+            return EvaluateGroupByFamily(node, context, entry.MinArgs, entry.MaxArgs);
 
         // Short-circuit functions evaluate arguments lazily to avoid propagating errors from untaken branches.
         if (functionName is "IF" or "IFERROR" or "IFNA" or "CHOOSE" or "IFS" or "SWITCH")

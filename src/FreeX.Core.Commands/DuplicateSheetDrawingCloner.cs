@@ -876,6 +876,7 @@ internal static class DuplicateSheetDrawingCloner
             OfPieSecondPlotSize = chart.OfPieSecondPlotSize,
             OfPieGapWidth = chart.OfPieGapWidth,
             RadarFilled = chart.RadarFilled,
+            LineGrouping = chart.LineGrouping,
             FirstSliceAngle = chart.FirstSliceAngle,
             ExplodedSliceIndex = chart.ExplodedSliceIndex,
             ExplodedSliceDistance = chart.ExplodedSliceDistance,
