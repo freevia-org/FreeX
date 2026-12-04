@@ -40,6 +40,9 @@ public sealed partial class DocumentView
             { position = end; continue; }
             if (span.IsAtomic)
             {
+                // A zero-display object has two raw sides at one glyph offset. The current native
+                // caret has no source-run affinity for that case; do not borrow a later control.
+                if (span.DisplayText.Length == 0 && offset == position) return false;
                 if (offset > position && offset < end) return false;
                 if (offset == position) atomic ??= new(span.SourceRun, span.SourceRunIndex, 0);
                 if (offset == end) atomic = new(span.SourceRun, span.SourceRunIndex, span.SourceRun.Text.Length, true);
