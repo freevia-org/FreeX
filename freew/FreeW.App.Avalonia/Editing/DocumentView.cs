@@ -4532,16 +4532,21 @@ public sealed partial class DocumentView : Control
                 return;
 
             EnsurePage(pageIndex);
-            if (AppendRichNotePdf(note, pagesOps[pageIndex], pageIndex, pageHeightPt, shapedFonts))
+            var noteOps = new List<PdfDrawOp>();
+            if (AppendRichNotePdf(note, noteOps, pageIndex, pageHeightPt, shapedFonts))
+            {
+                pagesOps[pageIndex].AddRange(ClipNoteTablePdf(note, pageIndex, pageHeightPt, noteOps));
                 return;
+            }
             var (fmt, drawY) = ResolveNoteDrawPosition(note);
             var fontSizePt = fmt.FontSizePt ?? DefaultFontSizePt;
             var xPt = (note.X - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
             var baseline = drawY + Build(text, fmt, note.Fmt).Baseline;
             var yPt = pageHeightPt - ((baseline - _surfacePlan.PageTopDip(pageIndex)) / PxPerPoint);
             var face = fmt.Bold ? Free.Shared.Pdf.PdfFontFace.Bold : Free.Shared.Pdf.PdfFontFace.Regular;
-            pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
+            noteOps.Add(new Free.Shared.Pdf.PdfText(
                 Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, PdfFontFamilyForFormatting(text, fmt)));
+            pagesOps[pageIndex].AddRange(ClipNoteTablePdf(note, pageIndex, pageHeightPt, noteOps));
         }
 
         // In-front floating drawings are appended after body text, matching Render's second
@@ -4612,6 +4617,11 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        foreach (var surface in _noteTableSurfaces)
+        {
+            EnsurePage(surface.PageIndex);
+            pagesOps[surface.PageIndex].AddRange(BuildPdfHeaderFooterTableSurface(surface, pageHeightPt));
+        }
         foreach (var item in _noteItems)
             AddNoteRegion(item);
 
@@ -7449,9 +7459,11 @@ public sealed partial class DocumentView : Control
             item.Y = point.Y;
         }
 
+        ProjectNoteTableSurfaces(Move);
         for (var i = 0; i < _noteItems.Count; i++)
         {
             var item = _noteItems[i];
+            if (item.Clip is { } clip) item.Clip = new Rect(Move(clip.X, clip.Y), clip.Size);
             var point = Move(item.X, item.Y);
             item.X = point.X;
             item.Y = point.Y;
@@ -8628,7 +8640,18 @@ public sealed partial class DocumentView : Control
     /// clamping, instead of the previous 1-line-per-note estimate.
     /// </summary>
     private double MeasureNoteContentHeight(string number, IReadOnlyList<Paragraph> content, double x, double availWidth)
-        => LayoutNoteContentCore(number, content, x, y: 0, availWidth: availWidth, emitItems: false);
+    {
+        var inkTop = 0d; var inkBottom = 0d;
+        var advance = LayoutNoteContentCore(number, content, x, y: 0, availWidth: availWidth, emitItems: false,
+            observeSurface: surface =>
+            {
+                var ink = NoteTableInkBounds(surface.Bounds, surface.Borders);
+                var top = ink.Top; var bottom = ink.Bottom;
+                if (surface.Clip is { } clip) { top = Math.Max(top, clip.Top); bottom = Math.Min(bottom, clip.Bottom); }
+                inkTop = Math.Min(inkTop, top); inkBottom = Math.Max(inkBottom, bottom);
+            });
+        return Math.Max(advance, inkBottom) + Math.Max(0, -inkTop);
+    }
 
     /// <summary>
     /// DB3: Computes the display number string for a note (footnote or endnote) given its
@@ -8719,9 +8742,16 @@ public sealed partial class DocumentView : Control
         bool emitItems,
         NoteRowLayout layout = default,
         Action<NoteRenderItem>? observeItem = null,
-        DocumentNoteTextRange? sourceRange = null)
+        DocumentNoteTextRange? sourceRange = null, DocumentNoteBlockRange? blockRange = null,
+        Action<HfTableSurface>? observeSurface = null)
     {
         sourceRange ??= ResolveNoteTextRange(content, number);
+        if (blockRange is null && sourceRange is { } full
+            && full.DisplayStartUtf16 == 0 && full.DisplayLengthUtf16 == full.Projection.Text.Length
+            && DocumentNoteBlockProjection.Create(_doc, full.Projection) is { } blocks)
+            blockRange = blocks.Slice(0, blocks.Units.Count);
+        if (blockRange is not null)
+            return LayoutOrderedNoteContent(number, blockRange, x, y, availWidth, emitItems, layout, observeItem, observeSurface);
         if (sourceRange is not null)
             return LayoutRichNoteContent(number, sourceRange, x, y, availWidth, emitItems, layout, observeItem);
 
@@ -9332,7 +9362,7 @@ public sealed partial class DocumentView : Control
     }
 
     private double LayoutFootnotePageContent(IReadOnlyList<DocumentFootnoteContinuationFragment> fragments,
-        double originY, bool emitItems, Action<NoteRenderItem>? observeItem = null)
+        double originY, bool emitItems, Action<NoteRenderItem>? observeItem = null, Action<HfTableSurface>? observeSurface = null)
     {
         if (fragments.Count == 0) return originY;
         var y = originY + FootnoteTopPadding;
@@ -9341,7 +9371,7 @@ public sealed partial class DocumentView : Control
             var fragment = fragments[index];
             y = LayoutNoteContentCore(fragment.Label ?? string.Empty,
                 fragment.TextProjection?.SourceFootnote?.Content ?? [new Paragraph(fragment.Text)],
-                _contentLeft, y, _contentWidth, emitItems, fragment.Layout, observeItem, fragment.TextRange);
+                _contentLeft, y, _contentWidth, emitItems, fragment.Layout, observeItem, fragment.TextRange, fragment.BlockRange, observeSurface);
             if (fragment.EndsNote && fragment.TextRange is null)
                 y += fragment.Layout.IsSpecified && !double.IsNaN(fragment.Layout.GapAfterDip)
                     ? Math.Max(0, fragment.Layout.GapAfterDip)
@@ -9354,6 +9384,12 @@ public sealed partial class DocumentView : Control
     {
         var inkTop = double.PositiveInfinity;
         var inkBottom = double.NegativeInfinity;
+        void Include(double top, double bottom, Rect? clip = null)
+        {
+            if (clip is { } bounds) { top = Math.Max(top, bounds.Top); bottom = Math.Min(bottom, bounds.Bottom); }
+            if (bottom < top) return;
+            inkTop = Math.Min(inkTop, top); inkBottom = Math.Max(inkBottom, bottom);
+        }
         var advance = LayoutFootnotePageContent(fragments, 0, emitItems: false, observeItem: note =>
         {
             if (note.Line is { } line)
@@ -9362,8 +9398,7 @@ public sealed partial class DocumentView : Control
                 var lineExtent = line.Extent;
                 if (lineExtent <= 0) return;
                 var lineBottom = note.Y + line.Height + lineAfter;
-                inkTop = Math.Min(inkTop, lineBottom - lineExtent);
-                inkBottom = Math.Max(inkBottom, lineBottom);
+                Include(lineBottom - lineExtent, lineBottom, note.Clip);
                 return;
             }
             var (formatting, y) = ResolveNoteDrawPosition(note);
@@ -9375,8 +9410,11 @@ public sealed partial class DocumentView : Control
             var extent = text.Extent;
             if (extent <= 0) return;
             var bottom = y + text.Height + after;
-            inkTop = Math.Min(inkTop, bottom - extent);
-            inkBottom = Math.Max(inkBottom, bottom);
+            Include(bottom - extent, bottom, note.Clip);
+        }, observeSurface: surface =>
+        {
+            var ink = NoteTableInkBounds(surface.Bounds, surface.Borders);
+            Include(ink.Top, ink.Bottom, surface.Clip);
         });
         return new(advance, double.IsPositiveInfinity(inkTop) ? 0 : inkTop,
             double.IsNegativeInfinity(inkBottom) ? 0 : inkBottom);
@@ -13396,9 +13434,11 @@ public sealed partial class DocumentView : Control
             foreach (var (x1, x2, sy) in _noteSeparators)
                 context.DrawLine(NoteSeparatorPen, new Point(x1, sy), new Point(x2, sy));
 
+            DrawNoteTableSurfaces(context);
             foreach (var note in _noteItems)
             {
                 if (string.IsNullOrEmpty(note.Text)) continue;
+                using var noteClip = note.Clip is { } clip ? context.PushClip(clip) : (IDisposable?)null;
                 if (note.Line is { } line)
                 {
                     line.Draw(context, new Point(note.X, note.Y));
@@ -28708,6 +28748,7 @@ public sealed partial class DocumentView : Control
         /// <summary>Owned by the note plan, together with the cache backing its shaped runs.</summary>
         public global::Avalonia.Media.TextFormatting.TextLine? Line;
         public NoteParagraphText? NoteParagraph;
+        public Rect? Clip;
         /// <summary>Top-left X in page-space coordinates.</summary>
         public double X;
         /// <summary>Top Y in page-space coordinates.</summary>
