@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -153,7 +154,7 @@ public sealed class NoteDraftContextMenuRoutingTests
         // A closed menu has no user-reachable click. Never synthesize a click on a closed old item.
         if (menu.IsOpen && menu.IsVisible)
         {
-            menu.PlacementTarget.Should().BeSameAs(draft);
+            AssertMenuHost(menu, draft, window);
             Click(menu, FreeWContextMenuPlanner.EditorCut);
         }
         else
@@ -180,7 +181,15 @@ public sealed class NoteDraftContextMenuRoutingTests
         var focused = window.FocusManager!.GetFocusedElement().Should().BeOfType<MenuItem>().Which;
         var menu = focused.GetLogicalAncestors().OfType<ContextMenu>().Single();
         menu.IsOpen.Should().BeTrue(); menu.IsVisible.Should().BeTrue();
-        menu.PlacementTarget.Should().BeSameAs(editor); return menu;
+        AssertMenuHost(menu, editor, window); return menu;
+    }
+    private static void AssertMenuHost(ContextMenu menu, DocumentView editor, MainWindow window)
+    {
+        // ContextMenu.Open(control) sets the actual Popup target, not its optional configured property.
+        var popup = menu.Parent.Should().BeOfType<Popup>().Which;
+        popup.Child.Should().BeSameAs(menu); popup.IsOpen.Should().BeTrue();
+        popup.PlacementTarget.Should().BeSameAs(editor);
+        TopLevel.GetTopLevel(popup.PlacementTarget).Should().BeSameAs(window);
     }
     private static MenuItem Item(ContextMenu menu, string id) => menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
     private static Dictionary<string, bool> Availability(ContextMenu menu) => menu.Items.OfType<MenuItem>()
@@ -293,7 +302,12 @@ public sealed class NoteDraftContextMenuRoutingTests
         File.WriteAllText(Path.Combine(directory, caseName + "-context-menu-" + stage + ".json"), JsonSerializer.Serialize(new
         {
             caseName, stage, physicalInput = false, menu.IsOpen, menu.IsVisible,
-            placementTargetIsCurrentEditor = ReferenceEquals(menu.PlacementTarget, current),
+            configuredPlacementTargetIsNull = menu.PlacementTarget is null,
+            actualPopupPresent = menu.Parent is Popup,
+            actualPopupChildIsMenu = menu.Parent is Popup host && ReferenceEquals(host.Child, menu),
+            actualPlacementTargetIsCurrentEditor = menu.Parent is Popup popup && ReferenceEquals(popup.PlacementTarget, current),
+            actualPlacementTargetOwnedByWindow = menu.Parent is Popup owned && owned.PlacementTarget is { } target
+                && ReferenceEquals(TopLevel.GetTopLevel(target), window),
             focusedType = window.FocusManager!.GetFocusedElement()?.GetType().Name,
             focusedCurrentEditor = ReferenceEquals(window.FocusManager!.GetFocusedElement(), current), availability,
             currentDocumentIsOld = ReferenceEquals(current.Document, oldWrapper),
@@ -375,7 +389,8 @@ public sealed class NoteDraftContextMenuRoutingTests
                     if (window.FocusManager?.GetFocusedElement() is MenuItem focusedItem)
                     {
                         foreach (var menu in focusedItem.GetLogicalAncestors().OfType<ContextMenu>())
-                            if (menu.PlacementTarget is { } target && ReferenceEquals(TopLevel.GetTopLevel(target), window))
+                            if (menu.Parent is Popup popup && ReferenceEquals(popup.Child, menu)
+                                && popup.PlacementTarget is { } target && ReferenceEquals(TopLevel.GetTopLevel(target), window))
                                 menu.Close();
                         Pump();
                     }
