@@ -23,7 +23,7 @@ public sealed class HyperlinkShortcutTests
     [InlineData(RawInputModifiers.Meta, false)]
     [InlineData(RawInputModifiers.Control, true)]
     [InlineData(RawInputModifiers.Meta, true)]
-    public Task PrimaryChordOpensExistingDialogWithoutChangingTheDocument(
+    public Task PrimaryChordOpensDialogOnlyForEditableTextWithoutChangingTheDocument(
         RawInputModifiers modifier, bool protectedDocument) => InWindow(window =>
     {
         window.Editor.InsertText("selected text");
@@ -35,8 +35,24 @@ public sealed class HyperlinkShortcutTests
         var changes = 0;
         window.Editor.DocumentChanged += () => changes++;
         var canUndo = window.Editor.CanUndo;
+        foreach (var id in new[] { "freew.hyperlink", "freew.insert-hyperlink" })
+        {
+            window.RibbonRegistryForTests!.TryGet(new RibbonCommandId(id), out var command).Should().BeTrue();
+            command.Should().BeAssignableTo<IRibbonStatefulCommand>().Which.GetState().IsEnabled
+                .Should().Be(!protectedDocument, "hyperlink authoring requires an editable text target");
+        }
 
         Press(window, Key.K, PhysicalKey.K, modifier);
+
+        if (protectedDocument)
+        {
+            window.OwnedWindows.Should().BeEmpty("read-only text cannot open a hyperlink authoring dialog");
+            window.Editor.Document.PlainText.Should().Be("selected text");
+            window.Editor.SelectedText.Should().Be("selected text");
+            window.Editor.CanUndo.Should().Be(canUndo);
+            changes.Should().Be(0);
+            return;
+        }
 
         var dialog = window.OwnedWindows.OfType<HyperlinkDialog>().Should().ContainSingle().Which;
         dialog.GetVisualDescendants().OfType<TextBox>()
