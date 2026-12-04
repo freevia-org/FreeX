@@ -871,6 +871,7 @@ internal static class DuplicateSheetDrawingCloner
             EmbeddedSeriesData = chart.EmbeddedSeriesData?.ToList(),
             DoughnutHoleSize = chart.DoughnutHoleSize,
             RadarFilled = chart.RadarFilled,
+            LineGrouping = chart.LineGrouping,
             FirstSliceAngle = chart.FirstSliceAngle,
             ExplodedSliceIndex = chart.ExplodedSliceIndex,
             ExplodedSliceDistance = chart.ExplodedSliceDistance,

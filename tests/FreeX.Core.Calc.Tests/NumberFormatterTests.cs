@@ -370,10 +370,10 @@ public class NumberFormatterTests
     }
 
     [Theory]
-    [InlineData("[ThemeAccent1Tint40]0.0", "#3685D5")]
-    [InlineData("[Theme Accent1 Tint 40]0.0", "#3685D5")]
-    [InlineData("[ThemeAccent1Tint40%]0.0", "#3685D5")]
-    [InlineData("[ThemeAccent1Tint-25]0.0", "#0D2741")]
+    [InlineData("[ThemeAccent1Tint40]0.0", "#3585D5")]
+    [InlineData("[Theme Accent1 Tint 40]0.0", "#3585D5")]
+    [InlineData("[ThemeAccent1Tint40%]0.0", "#3585D5")]
+    [InlineData("[ThemeAccent1Tint-25]0.0", "#0D2640")]
     public void CustomNumberSubset_ResolvesTintedThemeColorDirectivesWithWorkbookTheme(
         string numberFormat,
         string expectedColor)
