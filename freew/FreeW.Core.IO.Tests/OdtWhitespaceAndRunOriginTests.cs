@@ -53,10 +53,42 @@ public sealed class OdtWhitespaceAndRunOriginTests
             """;
         var d = Load(Native(body));
         var p = d.Blocks.OfType<Paragraph>().Single();
-        string.Concat(p.Runs.Where(r => r.FootnoteId is null).Select(r => r.Text)).Should().Be("alpha beta");
+        string.Concat(p.Runs.Where(r => r.FootnoteId is null).Select(r => r.Text)).Should().Be("alpha  beta");
         d.Footnotes.Values.Single().Content.Single().PlainText.Should().Be("note");
         d.Blocks.OfType<Table>().Single().Rows.Single().Cells.Single().NestedTables.Single()
             .Rows.Single().Cells.Single().Paragraphs.Single().PlainText.Should().Be("nested");
+    }
+
+    public static IEnumerable<object[]> ObjectBoundaryCases()
+    {
+        foreach (var kind in new[] { "image", "note" })
+        {
+            yield return [kind, "OBJECT beta ", " beta"];
+            yield return [kind, " alpha OBJECT", "alpha "];
+            yield return [kind, " alpha OBJECT beta ", "alpha  beta"];
+            yield return [kind, " \nOBJECT\t ", ""];
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ObjectBoundaryCases))]
+    public void InlineObjectsKeepTheirOwnWhitespaceBoundariesWithoutImportingPayloadText(string kind, string content, string expected)
+    {
+        const string image = "<draw:frame svg:width=\"1pt\" svg:height=\"1pt\"><draw:image xlink:href=\"Pictures/pixel.png\"/></draw:frame>";
+        const string note = "<text:note text:note-class=\"footnote\"><text:note-citation/><text:note-body><text:p> note payload </text:p></text:note-body></text:note>";
+        var d = Load(Native("<text:p>" + content.Replace("OBJECT", kind == "image" ? image : note, StringComparison.Ordinal) + "</text:p>", picture: kind == "image"));
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var p = d.Blocks.OfType<Paragraph>().Single();
+            string.Concat(p.Runs.Where(r => r.Image is null && r.FootnoteId is null).Select(r => r.Text)).Should().Be(expected);
+            if (kind == "image") p.Runs.Count(r => r.Image is not null).Should().Be(1);
+            else
+            {
+                p.Runs.Count(r => r.FootnoteId is not null).Should().Be(1);
+                d.Footnotes.Values.Single().Content.Single().PlainText.Should().Be("note payload");
+            }
+            var before = Snapshot(d); var bytes = Save(d); Snapshot(d).Should().Be(before); d = Load(bytes);
+        }
     }
 
     [Fact]
@@ -145,12 +177,17 @@ public sealed class OdtWhitespaceAndRunOriginTests
     private static TextDocument Load(byte[] b) { using var s = new MemoryStream(b); return new OdtFileAdapter().Load(s); }
     private static byte[] Save(TextDocument d) { using var s = new MemoryStream(); new OdtFileAdapter().Save(d, s); return s.ToArray(); }
     private static string Snapshot(TextDocument d) => JsonSerializer.Serialize(new { Blocks = d.Blocks.Cast<object>().ToArray(), d.DefaultRun, d.DefaultParagraph, d.Styles });
-    private static byte[] Native(string body, string common = "", string automatic = "", string defaults = "")
+    private static byte[] Native(string body, string common = "", string automatic = "", string defaults = "", bool picture = false)
     {
-        const string declarations = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" office:version=\"1.3\"";
+        const string declarations = "xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" office:version=\"1.3\"";
         using var buffer = new MemoryStream(); using (var z = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
             Put(z, "mimetype", "application/vnd.oasis.opendocument.text");
+            if (picture)
+            {
+                using var image = z.CreateEntry("Pictures/pixel.png", CompressionLevel.NoCompression).Open();
+                image.Write(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="));
+            }
             Put(z, "content.xml", $"<office:document-content {declarations}><office:automatic-styles>{automatic}</office:automatic-styles><office:body><office:text>{body}</office:text></office:body></office:document-content>");
             Put(z, "styles.xml", $"<office:document-styles {declarations}><office:styles><style:default-style style:family=\"paragraph\"><style:text-properties {defaults}/></style:default-style>{common}</office:styles></office:document-styles>");
             Put(z, "META-INF/manifest.xml", """
@@ -159,7 +196,7 @@ public sealed class OdtWhitespaceAndRunOriginTests
                   <manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>
                   <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
                 </manifest:manifest>
-                """);
+                """.Replace("</manifest:manifest>", (picture ? "<manifest:file-entry manifest:full-path=\"Pictures/pixel.png\" manifest:media-type=\"image/png\"/>" : "") + "</manifest:manifest>", StringComparison.Ordinal));
         }
         return buffer.ToArray();
     }
