@@ -231,6 +231,170 @@ public sealed class NativeStorageBookmarkLifetimeTests
         gateway.NativeActiveScopes.Should().Be(0);
     }
 
+    [Fact]
+    public async Task ExactNoncanonicalNativeUri_SurvivesNestedReadSaveReleaseAndFinalClose()
+    {
+        using var scratch = new Scratch();
+        var path = scratch.WriteWorkbook();
+        var original = File.ReadAllBytes(path);
+        var canonical = new Uri(path).AbsoluteUri;
+        var exactNativeKey = canonical.Insert(canonical.LastIndexOf('/') + 1, "./");
+        new Uri(exactNativeKey).AbsoluteUri.Should().NotBe(exactNativeKey,
+            "the fixture must distinguish the native key from .NET URI reserialization");
+        using var gateway = new FreeXStorageBookmarkGateway(path, nativeResolvedUri: exactNativeKey);
+        using var item = Assert.IsAssignableFrom<IStorageBookmarkFile>(
+            await gateway.Provider.OpenFileBookmarkAsync(gateway.Bookmark));
+        using (var stream = await item.OpenReadAsync())
+            Marker(new NativeJsonAdapter().Load(stream)).Should().Be(new TextValue("synthetic-bookmark"));
+        (await item.SaveBookmarkAsync()).Should().NotBeNullOrWhiteSpace();
+        await item.ReleaseBookmarkAsync();
+        item.Dispose();
+        File.ReadAllBytes(path).Should().Equal(original);
+        gateway.NativeOpenUris.Should().Equal(exactNativeKey);
+        gateway.NativeCloseUris.Should().Equal(exactNativeKey);
+        gateway.NativeReleaseUris.Should().NotBeEmpty().And.OnlyContain(uri => uri == exactNativeKey);
+        gateway.NativeSaveUris.Skip(1).Should().Equal(exactNativeKey);
+        gateway.NativeActiveScopes.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task FolderChild_OutlivesParentAndEnumerator_AndBookmarksTheChildTarget()
+    {
+        using var scratch = new Scratch();
+        var directory = Path.Combine(scratch.Path, "folder");
+        Directory.CreateDirectory(directory);
+        var path = scratch.WriteWorkbook(directory);
+        var original = File.ReadAllBytes(path);
+        using var gateway = new FreeXStorageBookmarkGateway(directory);
+        using var folder = Assert.IsAssignableFrom<IStorageBookmarkFolder>(
+            await gateway.Provider.OpenFolderBookmarkAsync(gateway.Bookmark));
+        IStorageFile child;
+        await using (var enumerator = folder.GetItemsAsync().GetAsyncEnumerator())
+        {
+            (await enumerator.MoveNextAsync()).Should().BeTrue();
+            child = Assert.IsAssignableFrom<IStorageFile>(enumerator.Current);
+        }
+        using (child)
+        {
+            folder.Dispose();
+            var activeAfterOwnersEnded = gateway.IsScopeActive;
+            using (var stream = await child.OpenReadAsync())
+                Marker(new NativeJsonAdapter().Load(stream)).Should().Be(new TextValue("synthetic-bookmark"));
+            (await child.SaveBookmarkAsync()).Should().NotBeNullOrWhiteSpace();
+            var target = gateway.NativeSaveUris.Last();
+            child.Dispose();
+            File.ReadAllBytes(path).Should().Equal(original);
+            target.Should().Be(child.Path.AbsoluteUri, "saving a child bookmark must not bookmark its scope-owning folder");
+            target.Should().NotBe(folder.Path.AbsoluteUri);
+            activeAfterOwnersEnded.Should().BeTrue("the child independently owns its folder grant");
+            gateway.NativeOpenCalls.Should().Be(1);
+            gateway.NativeCloseCalls.Should().Be(1);
+            gateway.NativeActiveScopes.Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public async Task ProviderShutdown_WithLiveItemAndStream_ClosesOnceAndLateDisposalMakesNoNativeCalls()
+    {
+        using var scratch = new Scratch();
+        var path = scratch.WriteWorkbook();
+        var original = File.ReadAllBytes(path);
+        using var gateway = new FreeXStorageBookmarkGateway(path);
+        using var item = Assert.IsAssignableFrom<IStorageBookmarkFile>(
+            await gateway.Provider.OpenFileBookmarkAsync(gateway.Bookmark));
+        using var stream = await item.OpenReadAsync();
+        Marker(new NativeJsonAdapter().Load(stream)).Should().Be(new TextValue("synthetic-bookmark"));
+        gateway.Dispose();
+        var shutdownCalls = (gateway.NativeOpenCalls, gateway.NativeCloseCalls, gateway.NativeReleaseUris.Count);
+        var activeAtShutdown = gateway.NativeActiveScopes;
+        var streamError = Record.Exception(stream.Dispose);
+        var itemError = Record.Exception(item.Dispose);
+        var secondDisposeError = Record.Exception(gateway.Dispose);
+        IDisposable? unexpectedScope = null;
+        var acquireError = Record.Exception(() => { unexpectedScope = gateway.AcquireRecordedScope(); });
+        var unexpectedScopeDisposeError = Record.Exception(() => unexpectedScope?.Dispose());
+        File.ReadAllBytes(path).Should().Equal(original);
+        streamError.Should().BeNull();
+        itemError.Should().BeNull();
+        secondDisposeError.Should().BeNull();
+        unexpectedScopeDisposeError.Should().BeNull();
+        acquireError.Should().BeOfType<ObjectDisposedException>();
+        activeAtShutdown.Should().Be(0);
+        shutdownCalls.Should().Be((1, 1, 1));
+        (gateway.NativeOpenCalls, gateway.NativeCloseCalls, gateway.NativeReleaseUris.Count).Should().Be(shutdownCalls);
+        gateway.NativeDisposeCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConcurrentAcquisition_ThrowingFirstStartDoesNotPublishOwnership_AndRetryIsBalanced()
+    {
+        using var scratch = new Scratch();
+        var path = scratch.WriteWorkbook();
+        var original = File.ReadAllBytes(path);
+        using var releaseFirst = new ManualResetEventSlim();
+        var firstEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondAttempted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gateway = new FreeXStorageBookmarkGateway(path, scopeOpenBehavior: call =>
+        {
+            if (call != 1) return true;
+            firstEntered.TrySetResult(true);
+            if (!releaseFirst.Wait(TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("The coordinated acquisition was not released.");
+            throw new IOException("synthetic-acquisition-failure");
+        });
+        Task<(IDisposable? Lease, Exception? Error)> Attempt(Action? started = null) => Task.Run(() =>
+        {
+            started?.Invoke();
+            try { return (Lease: gateway.AcquireRecordedScope(), Error: (Exception?)null); }
+            catch (Exception error) { return (Lease: (IDisposable?)null, Error: error); }
+        });
+        var first = Attempt();
+        Task<(IDisposable? Lease, Exception? Error)>? second = null;
+        (IDisposable? Lease, Exception? Error)[]? attempts = null;
+        var disposalErrors = new List<Exception>();
+        var activeDuringRetryRead = false;
+        try
+        {
+            try
+            {
+                await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                second = Attempt(() => secondAttempted.TrySetResult(true));
+                await secondAttempted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally { releaseFirst.Set(); }
+            attempts = await Task.WhenAll(first, second!).WaitAsync(TimeSpan.FromSeconds(10));
+            // Final ownership/count assertions decide correctness; timeouts only guard deadlock.
+            // A published pre-start counter stays poisoned after the injected exception even if
+            // the second caller reaches the API just after the first native call throws.
+            activeDuringRetryRead = gateway.IsScopeActive;
+            using var rawFile = File.OpenRead(path);
+            Marker(new NativeJsonAdapter().Load(rawFile)).Should().Be(new TextValue("synthetic-bookmark"));
+        }
+        finally
+        {
+            releaseFirst.Set();
+            attempts ??= await (second is null ? Task.WhenAll(first) : Task.WhenAll(first, second))
+                .WaitAsync(TimeSpan.FromSeconds(10));
+            foreach (var attempt in attempts)
+            {
+                var error = Record.Exception(() => attempt.Lease?.Dispose());
+                if (error is not null) disposalErrors.Add(error);
+            }
+        }
+        File.ReadAllBytes(path).Should().Equal(original);
+        var completed = attempts ?? throw new InvalidOperationException("Coordinated attempts were not reaped.");
+        completed.Should().HaveCount(2);
+        completed[0].Error.Should().BeOfType<IOException>().Which.Message.Should().Be("synthetic-acquisition-failure");
+        completed[0].Lease.Should().BeNull();
+        completed[1].Error.Should().BeNull();
+        completed[1].Lease.Should().NotBeNull();
+        disposalErrors.Should().BeEmpty();
+        activeDuringRetryRead.Should().BeTrue();
+        gateway.NativeOpenCalls.Should().Be(2, "failed acquisition must not let a concurrent retry borrow an unpublished grant");
+        gateway.NativeCloseCalls.Should().Be(1, "only the successful retry owns a native grant");
+        gateway.NativeActiveScopes.Should().Be(0);
+    }
+
     private static ScalarValue Marker(Workbook workbook) => workbook.GetSheet("Sheet1")!.GetValue(1, 1);
 
     private sealed class ObservingAdapter(FreeXStorageBookmarkGateway gateway, bool failAfterRead) : IFileAdapter
@@ -272,12 +436,12 @@ public sealed class NativeStorageBookmarkLifetimeTests
 
         public string Path { get; }
 
-        public string WriteWorkbook()
+        public string WriteWorkbook(string? directory = null)
         {
             var workbook = WorkbookFactory.Create();
             var sheet = workbook.GetSheet("Sheet1")!;
             sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("synthetic-bookmark"));
-            var path = System.IO.Path.Combine(Path, "SyntheticBookmark.fxl");
+            var path = System.IO.Path.Combine(directory ?? Path, "SyntheticBookmark.fxl");
             using var stream = File.Create(path);
             new NativeJsonAdapter().Save(workbook, stream);
             return path;
