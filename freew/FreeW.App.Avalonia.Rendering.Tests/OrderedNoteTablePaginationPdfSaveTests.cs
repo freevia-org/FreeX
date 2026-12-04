@@ -97,6 +97,9 @@ public sealed class OrderedNoteTablePaginationPdfSaveTests
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Styles.Clear();
         document.DefaultRun = DocumentEmbeddedFontTests.Formatting();
+        document.Page.WidthPt = 612; document.Page.HeightPt = 792;
+        document.Page.MarginTopPt = 72; document.Page.MarginBottomPt = 72;
+        document.Page.MarginLeftPt = 72; document.Page.MarginRightPt = 72;
         var body = new Paragraph(); body.Runs.Add(new Run("BODYANCHOR ", document.DefaultRun));
         body.Runs.Add(endnote ? Run.EndnoteReference(Id) : Run.FootnoteReference(Id)); document.Blocks.Add(body);
         var numbering = endnote ? document.EndnoteNumbering : document.FootnoteNumbering;
@@ -153,6 +156,8 @@ public sealed class OrderedNoteTablePaginationPdfSaveTests
         {
             owner.Roots.Should().ContainSingle().Which.Should().BeSameAs(f.Table); f.Document.Blocks.Should().Equal(body);
             f.Document.Page.WidthPt.Should().Be(width); f.Document.Page.HeightPt.Should().Be(height);
+            f.Document.Page.MarginTopPt.Should().Be(72); f.Document.Page.MarginBottomPt.Should().Be(72);
+            f.Document.Page.MarginLeftPt.Should().Be(72); f.Document.Page.MarginRightPt.Should().Be(72);
             f.Table.Rows.Should().Equal(rows); f.Table.ColumnWidthsPt.Should().Equal(100, 140);
             f.Table.PreferredWidthPt.Should().Be(240); f.Table.AutoFit.Should().Be(AutoFitMode.Fixed);
             f.Table.DefaultCellMargins.Should().BeSameAs(margins);
