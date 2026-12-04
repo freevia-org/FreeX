@@ -122,11 +122,25 @@ public sealed partial class DocumentView
         {
             MaterializeEmptyNote(empty, ["", ""]); return true;
         }
-        if (!TryLiveNoteTarget(out _, out var address, out var display, out var start, out var end) || IsEditingLocked || start != end
-            || !TryNotePoint(display, start, out var point)) return true;
+        if (!TryLiveNoteTarget(out _, out var address, out var display, out var start, out var end) || IsEditingLocked) return true;
+        if (start == end && display.Model.PlainText.Length == 0 && display.Model.Formatting.ListKind != ListKind.None
+            && display.Model.Runs.All(run => run.NoteReferenceMark == (_liveNoteIsFootnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote)
+                || !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Text.Length == 0))
+        {
+            var format = display.Model.Formatting.ListLevel == 0
+                ? display.Model.Formatting with { ListKind = ListKind.None, ListLevel = 0 }
+                : display.Model.Formatting with { ListLevel = display.Model.Formatting.ListLevel - 1 };
+            var target = display.RowIndex < 0 ? ParagraphFormattingTarget.ForBody(_doc, display.BlockIndex, display.Model)
+                : ParagraphFormattingTarget.ForCell(_doc, display.BlockIndex, display.RowIndex, display.GridColumnIndex, display.ParagraphIndex, display.Model);
+            if (target.CanFormat) { _bus.Execute(new SourceBoundParagraphFormattingCommand(target, format)); PlaceNoteCaret(display.Model, 0); }
+            return true;
+        }
+        if (!TryNotePoint(display, start, out var point) || !TryNotePoint(display, end, out var to)
+            || !NoteSelectionIsLiteral(display, start, end, point, to)) return true;
         var next = display.Model.StyleId is { } id && _doc.Styles.TryGetValue(id, out var style) && style.NextStyleId is { } nextId
             && _doc.Styles.ContainsKey(nextId) ? nextId : null;
-        ApplyNotePlan(NoteEditorPlanner.Split(address, point, next), "Split note paragraph"); return true;
+        ApplyNotePlan(start == end ? NoteEditorPlanner.Split(address, point, next)
+            : NoteEditorPlanner.PasteLines(address, point, to, ["", ""], nextStyle: next), "Split note paragraph"); return true;
     }
 
     private bool TryLiveNotePaste(string? text, DocumentPasteTextKind kind, out bool pasted)

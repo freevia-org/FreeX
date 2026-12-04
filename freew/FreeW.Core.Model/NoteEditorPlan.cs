@@ -83,7 +83,7 @@ public static class NoteEditorPlanner
         var plan = new NoteEditorPlan(owner, [edit, removal], first, offset); return plan.IsAvailable ? plan : null;
     }
     public static NoteEditorPlan? PasteLines(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
-        IReadOnlyList<string> lines, RunFormatting? formatting = null)
+        IReadOnlyList<string> lines, RunFormatting? formatting = null, string? nextStyle = null)
     {
         if (lines.Count == 0) return null;
         if (lines.Count == 1) return Literal(address, start, end, lines[0], formatting);
@@ -110,7 +110,7 @@ public static class NoteEditorPlanner
         if (cut is null) return null;
         var split = StoryParagraphRunEditPlanner.PlanSplitAtRunBoundary(edited, cut.Value.RunIndex, cut.Value.Offset, cut.Value.AfterAtomic);
         if (split is null) return null;
-        var first = split[0]; var last = split[1];
+        var first = split[0]; var last = split[1]; if (nextStyle is not null) last.StyleId = nextStyle;
         var prototype = start.SourceRun is { } prototypeRun && !StoryParagraphRunEditPlanner.IsAtomic(prototypeRun) ? prototypeRun : null;
         Run NewText(string text) => new(text, formatting ?? prototype?.Formatting ?? ParagraphMarkFormatting.GetRawSeed(source));
         if (lines[0].Length > 0) first.Runs.Add(NewText(lines[0]));
