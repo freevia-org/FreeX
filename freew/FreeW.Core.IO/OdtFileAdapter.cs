@@ -1129,17 +1129,8 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         return new XDocument(new XDeclaration("1.0", "UTF-8", null), root);
     }
 
-    private static ParagraphFormatting ResolveParagraphFormatting(Paragraph p, TextDocument document)
-    {
-        // Direct formatting on the paragraph wins; otherwise inherit the referenced style's paragraph block.
-        if (p.StyleId is { } styleId && document.Styles.TryGetValue(styleId, out var style))
-        {
-            // Merge: take direct alignment/indents but fall back to the style for unset values is non-trivial;
-            // for the modelled subset we emit the paragraph's own formatting (already carries style cascade).
-            _ = style;
-        }
-        return p.Formatting;
-    }
+    private static ParagraphFormatting ResolveParagraphFormatting(Paragraph p, TextDocument document) =>
+        ParagraphFlowExport.Resolve(document, p);
 
     private static int HeadingLevel(string? styleId) => styleId switch
     {

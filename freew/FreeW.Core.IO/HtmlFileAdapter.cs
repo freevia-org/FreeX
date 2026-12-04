@@ -470,7 +470,7 @@ public sealed class HtmlFileAdapter : IDocumentFileAdapter
         var images = new List<HtmlEmbeddedImage>();
         var body = new StringBuilder();
         var noteLabels = BuildNoteMarkerLabels(document);
-        WriteBlocks(body, document.Blocks, imageMode, images, noteLabels, saveMode);
+        WriteBlocks(body, document, document.Blocks, imageMode, images, noteLabels, saveMode);
         WriteNoteStores(body, document, imageMode, images, noteLabels, saveMode);
         var noteNumberingCss = BuildNoteNumberingCss(document);
 
@@ -1375,6 +1375,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
 
     private static void WriteBlocks(
         StringBuilder sb,
+        TextDocument document,
         IReadOnlyList<Block> blocks,
         HtmlImageMode imageMode,
         List<HtmlEmbeddedImage> images,
@@ -1402,7 +1403,10 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                 while (i < blocks.Count && blocks[i] is Paragraph item && item.Formatting.ListKind == kind
                     && item.Formatting.ListMarkerText == markerText && item.Formatting.ListNumberFormat == numberFormat)
                 {
-                    sb.Append("<li>");
+                    var flowStyle = HtmlCssFormatting.ParagraphFlowStyle(ParagraphFlowExport.Resolve(document, item));
+                    sb.Append("<li");
+                    if (flowStyle.Length > 0) sb.Append(" style=\"").Append(WebUtility.HtmlEncode(flowStyle)).Append('"');
+                    sb.Append('>');
                     WriteRuns(sb, item.Runs, imageMode, images, noteLabels);
                     sb.AppendLine("</li>");
                     i++;
@@ -1415,10 +1419,10 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
             switch (blocks[i])
             {
                 case Paragraph p:
-                    WriteParagraph(sb, p, imageMode, images, noteLabels, saveMode);
+                    WriteParagraph(sb, document, p, imageMode, images, noteLabels, saveMode);
                     break;
                 case Table table:
-                    WriteTable(sb, table, imageMode, images, noteLabels, saveMode);
+                    WriteTable(sb, document, table, imageMode, images, noteLabels, saveMode);
                     break;
             }
         }
@@ -1426,6 +1430,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
 
     private static void WriteParagraph(
         StringBuilder sb,
+        TextDocument document,
         Paragraph paragraph,
         HtmlImageMode imageMode,
         List<HtmlEmbeddedImage> images,
@@ -1435,7 +1440,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         string? semanticClass = null)
     {
         var tag = HeadingTag(paragraph.StyleId) ?? "p";
-        var style = HtmlCssFormatting.ParagraphStyle(paragraph.Formatting);
+        var style = HtmlCssFormatting.ParagraphStyle(ParagraphFlowExport.Resolve(document, paragraph));
         sb.Append('<').Append(tag);
 
         var classes = new List<string>();
@@ -1469,6 +1474,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
 
     private static void WriteTable(
         StringBuilder sb,
+        TextDocument document,
         Table table,
         HtmlImageMode imageMode,
         List<HtmlEmbeddedImage> images,
@@ -1498,11 +1504,12 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
 
                 // A single-paragraph cell writes bare runs (no <p> wrapper) only when it has no
                 // nested table; with one, the paragraph and the table must stay distinguishable.
-                if (cell.Paragraphs.Count == 1 && cell.NestedTables.Count == 0)
+                if (cell.Paragraphs.Count == 1 && cell.NestedTables.Count == 0
+                    && HtmlCssFormatting.ParagraphFlowStyle(ParagraphFlowExport.Resolve(document, cell.Paragraphs[0])).Length == 0)
                     WriteRuns(sb, cell.Paragraphs[0].Runs, imageMode, images, noteLabels);
                 else
                     foreach (var paragraph in cell.Paragraphs)
-                        WriteParagraph(sb, paragraph, imageMode, images, noteLabels, saveMode);
+                        WriteParagraph(sb, document, paragraph, imageMode, images, noteLabels, saveMode);
 
                 // r151-remediation: the reader now attaches a <table> found inside a <td> to
                 // cell.NestedTables instead of flattening its text into the cell's paragraphs.
@@ -1511,7 +1518,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                 // which at least preserved the text. HTML nests natively, so this is just a
                 // recursive WriteTable inside the <td>.
                 foreach (var nestedTable in cell.NestedTables)
-                    WriteTable(sb, nestedTable, imageMode, images, noteLabels, saveMode);
+                    WriteTable(sb, document, nestedTable, imageMode, images, noteLabels, saveMode);
 
                 sb.AppendLine("</td>");
             }
@@ -1743,6 +1750,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
     {
         WriteNoteStore(
             sb,
+            document,
             endnote: false,
             document.Footnotes.Values
                 .OrderBy(note => note.Id)
@@ -1754,6 +1762,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
             saveMode);
         WriteNoteStore(
             sb,
+            document,
             endnote: true,
             document.Endnotes.Values
                 .OrderBy(note => note.Id)
@@ -1767,6 +1776,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
 
     private static void WriteNoteStore(
         StringBuilder sb,
+        TextDocument document,
         bool endnote,
         IEnumerable<(int Id, bool AutomaticReference, IReadOnlyList<Paragraph> Content)> notes,
         NoteNumberingOptions numbering,
@@ -1805,6 +1815,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
             {
                 WriteParagraph(
                     sb,
+                    document,
                     new Paragraph(),
                     imageMode,
                     images,
@@ -1819,6 +1830,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                 {
                     WriteParagraph(
                         sb,
+                        document,
                         note.Content[index],
                         imageMode,
                         images,

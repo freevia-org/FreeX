@@ -77,7 +77,7 @@ public static class RtfWriter
         }
 
         foreach (var block in document.Blocks)
-            WriteBlock(sb, block, fonts, colors, listTable);
+            WriteBlock(sb, block, document, fonts, colors, listTable);
 
         sb.Append('}');
 
@@ -302,23 +302,23 @@ public static class RtfWriter
 
     // ---- body -------------------------------------------------------------------------------------------
 
-    private static void WriteBlock(StringBuilder sb, Block block, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
+    private static void WriteBlock(StringBuilder sb, Block block, TextDocument document, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
     {
         switch (block)
         {
             case Paragraph paragraph:
-                WriteParagraph(sb, paragraph, fonts, colors, listTable);
+                WriteParagraph(sb, paragraph, document, fonts, colors, listTable);
                 break;
             case Table table:
-                WriteTable(sb, table, fonts, colors, listTable);
+                WriteTable(sb, table, document, fonts, colors, listTable);
                 break;
         }
     }
 
-    private static void WriteParagraph(StringBuilder sb, Paragraph paragraph, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
+    private static void WriteParagraph(StringBuilder sb, Paragraph paragraph, TextDocument document, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
     {
         sb.Append(@"\pard");
-        WriteParagraphProperties(sb, paragraph.Formatting, listTable);
+        WriteParagraphProperties(sb, ParagraphFlowExport.Resolve(document, paragraph), listTable);
         WriteRuns(sb, paragraph.Runs, fonts, colors);
         sb.Append(@"\par");
         sb.Append('\n');
@@ -431,13 +431,13 @@ public static class RtfWriter
 
     // ---- tables ----------------------------------------------------------------------------------------
 
-    private static void WriteTable(StringBuilder sb, Table table, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
+    private static void WriteTable(StringBuilder sb, Table table, TextDocument document, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
     {
         foreach (var row in table.Rows)
-            WriteTableRow(sb, table, row, fonts, colors, listTable);
+            WriteTableRow(sb, table, row, document, fonts, colors, listTable);
     }
 
-    private static void WriteTableRow(StringBuilder sb, Table table, TableRow row, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
+    private static void WriteTableRow(StringBuilder sb, Table table, TableRow row, TextDocument document, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
     {
         // Compute cumulative cell boundaries (\cellxN) in twips. Use the explicit grid when present,
         // otherwise fall back to a uniform division of a default 6-inch (8640 twip) text width.
@@ -452,7 +452,7 @@ public static class RtfWriter
         for (var i = 0; i < row.Cells.Count; i++)
         {
             var cell = row.Cells[i];
-            WriteCellContent(sb, cell, fonts, colors, listTable);
+            WriteCellContent(sb, cell, document, fonts, colors, listTable);
             sb.Append(@"\cell");
         }
 
@@ -484,14 +484,14 @@ public static class RtfWriter
         return boundaries;
     }
 
-    private static void WriteCellContent(StringBuilder sb, TableCell cell, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
+    private static void WriteCellContent(StringBuilder sb, TableCell cell, TextDocument document, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
     {
         for (var i = 0; i < cell.Paragraphs.Count; i++)
         {
             var paragraph = cell.Paragraphs[i];
 
             sb.Append(@"\pard\intbl");
-            WriteParagraphProperties(sb, paragraph.Formatting, listTable);
+            WriteParagraphProperties(sb, ParagraphFlowExport.Resolve(document, paragraph), listTable);
             sb.Append(' ');
             WriteRuns(sb, paragraph.Runs, fonts, colors);
             // Paragraphs inside a cell are separated by \par; the final one is terminated by \cell.
@@ -510,7 +510,7 @@ public static class RtfWriter
         foreach (var nestedTable in cell.NestedTables)
         {
             sb.Append(@"{\nestedtbl ");
-            WriteTable(sb, nestedTable, fonts, colors, listTable);
+            WriteTable(sb, nestedTable, document, fonts, colors, listTable);
             sb.Append('}');
         }
     }
