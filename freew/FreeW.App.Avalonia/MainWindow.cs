@@ -463,7 +463,6 @@ public sealed partial class MainWindow : Window
         _editor.DocumentChanged += () => { if (_reviewingPane.IsVisible) _reviewingPane.Refresh(); };
         _editor.DocumentChanged += () => { if (_reviewBalloonsPane.IsVisible) _reviewBalloonsPane.Refresh(); };
         _editor.DocumentChanged += () => { if (_revealPane.IsVisible) _revealPane.Refresh(); };
-        _editor.DocumentChanged += () => { if (_notesPane.IsVisible) _notesPane.Refresh(); };
         _editor.DocumentChanged += () => { if (_thesaurusPane.IsVisible) _thesaurusPane.Refresh(); };
         _editor.DocumentChanged += () => { if (_outlineMode) _outlineView.Refresh(); };
         _editor.ScrollToCaretRequested += ScrollCaretIntoView;
@@ -2418,7 +2417,8 @@ public sealed partial class MainWindow : Window
 
         // AV-MAIL: capture the Mailings engine so the shell can drive dialog-bound commands with async
         // Avalonia dialogs over the same session the ribbon commands share.
-        var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge, ResolveRibbonFontEditor, RecordFontRibbonExecution);
+        var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge,
+            ResolveRibbonFontEditor, RecordFontRibbonExecution, CanUseBodyTableCommands);
         // Link commands follow the pane whose caret opened the ribbon action.
         registry.Register(new RibbonCommandId("freew.remove-hyperlink"),
             new ActionRibbonCommand(() => ResolveActiveDocumentEditor().RemoveHyperlink()));
@@ -3683,8 +3683,14 @@ public sealed partial class MainWindow : Window
         var editor = ResolveFindDialogEditor();
         if (editor is null) return null;
         if (ReferenceEquals(editor, _notesPane.CurrentEditor))
-            return _editor.IsEditingLocked ? null : editor;
+            return _editor.IsEditingLocked || !editor.SharesHistoryAuthority(_editor) ? null : editor;
         return ResolveHistoryDocumentEditor();
+    }
+
+    private bool CanUseBodyTableCommands()
+    {
+        var current = ResolveFindDialogEditor();
+        return current is not null && !ReferenceEquals(current, _notesPane.CurrentEditor);
     }
 
     private async Task<FreeWClipboardTransferResult> CopyAsync(DocumentView? source = null, bool requireNativeDocument = false)
@@ -3786,7 +3792,8 @@ public sealed partial class MainWindow : Window
     }
 
     private DocumentView? ResolveEditorContextMenuHistory(DocumentView source) =>
-        ReferenceEquals(source, _notesPane.CurrentEditor) ? source
+        ReferenceEquals(source, _notesPane.CurrentEditor)
+            ? (source.SharesHistoryAuthority(_editor) ? source : null)
             : ReferenceEquals(source, _editor) || ReferenceEquals(source, _splitEditor)
                 ? ResolveHistoryDocumentEditor() : null;
 
@@ -4779,8 +4786,8 @@ public sealed partial class MainWindow : Window
                 ? !ReferenceEquals(documentEditor, _editor) && !ReferenceEquals(documentEditor, _splitEditor)
                 : focused.GetVisualAncestors().OfType<DocumentView>().Any()))
         {
-            // Bypass outer split interception for nested controls and notes. Only a locked note
-            // needs consumption here because its staged editor does not carry the owner's lock.
+            // Bound notes handle the owning bus through their own editor. Nested controls and
+            // note keys must not be reinterpreted as a request to the last-edited split pane.
             var liveNote = ReferenceEquals(focused, _notesPane.CurrentEditor);
             if (liveNote && _editor.IsEditingLocked && (e.Key is Key.Z or Key.Y)
                 && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)

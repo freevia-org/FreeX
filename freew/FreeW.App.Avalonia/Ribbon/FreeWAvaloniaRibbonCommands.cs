@@ -81,7 +81,8 @@ internal static class FreeWAvaloniaRibbonCommands
     /// with the async file-picker / prompt and keep the same session the ribbon commands use.
     /// </summary>
     public static RibbonCommandRegistry Build(DocumentView editor, FreeWRibbonHostExecutionPorts callbacks, out MailMergeEngine mailMerge,
-        Func<DocumentView?>? fontEditor = null, Action<DocumentView?>? fontExecuted = null)
+        Func<DocumentView?>? fontEditor = null, Action<DocumentView?>? fontExecuted = null,
+        Func<bool>? allowBodyTableCommands = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(callbacks);
@@ -501,9 +502,10 @@ internal static class FreeWAvaloniaRibbonCommands
         DesignRibbonWorkflow.Register(r, CreateDesignRibbonBindings(editor, callbacks, formatting));
 
         // ── AV-PICTAB: Picture Format + Drawing Format contextual tabs ────────
+        var tableFamily = tableCommands.Build();
         FreeWRibbonEditorExecutionProfile.RegisterFamilies(
             r,
-            tableCommands.Build(),
+            tableFamily,
             referenceCommands.Build(),
             headerFooterCommands.Build());
         RegisterNativeFloatingCommands(r, editor, callbacks);
@@ -521,7 +523,58 @@ internal static class FreeWAvaloniaRibbonCommands
             r,
             CreateChartSmartArtExecutionPorts(editor, callbacks));
 
-        return FreeWRibbonExecutionProfile.Build(r).Registry;
+        var registry = FreeWRibbonExecutionProfile.Build(r).Registry;
+        if (allowBodyTableCommands is not null || editor.IsLiveNoteEditor)
+            GuardBodyTableCommands(registry, tableFamily,
+                () => !editor.IsLiveNoteEditor && (allowBodyTableCommands?.Invoke() ?? true));
+        return registry;
+    }
+
+    private static void GuardBodyTableCommands(RibbonCommandRegistry registry,
+        FreeWRibbonEditorCommandFamilyPorts tableFamily, Func<bool> allowed)
+    {
+        var actions = FreeWRibbonEditorExecutionProfile.TableActions.Append(FreeWRibbonCommandAction.TextToTable).ToHashSet();
+        var commandIds = FreeWRibbonCommandWorkflow.Routes.Where(route => actions.Contains(route.Action))
+            .Select(route => new RibbonCommandId(route.CommandId))
+            .Concat(tableFamily.AdapterCommands?.Keys ?? Enumerable.Empty<RibbonCommandId>())
+            .Concat(Enumerable.Range(0, DocumentTableStyle.Catalog.Count)
+                .Select(index => new RibbonCommandId(FreeWContextMenuPlanner.TableStylesPrefix + index)))
+            .Append(new RibbonCommandId(TableStyleRibbonWorkflow.ParentCommandId)).Distinct();
+        foreach (var id in commandIds)
+        {
+            if (!registry.TryGet(id, out var command) || command is null) continue;
+            // Preserve each actual route's command: the legacy insertion alias has different
+            // dimensions from the canonical button, and previews retain their own lifecycle.
+            registry.Register(id, command is IRibbonPreviewCommand preview
+                ? new GuardedBodyTablePreviewCommand(command, preview, allowed)
+                : new GuardedBodyTableCommand(command, allowed));
+        }
+    }
+
+    private class GuardedBodyTableCommand(IRibbonCommand command, Func<bool> allowed) : IRibbonStatefulCommand
+    {
+        protected bool IsAllowed => allowed();
+        public RibbonCommandState GetState()
+        {
+            var state = command is IRibbonStatefulCommand stateful ? stateful.GetState() : RibbonCommandState.Default;
+            return state with { IsEnabled = IsAllowed && state.IsEnabled };
+        }
+        public void Execute(RibbonCommandContext context)
+        {
+            // Check before the inner command's PrepareExecution can focus the primary body.
+            if (IsAllowed) command.Execute(context);
+        }
+    }
+
+    private sealed class GuardedBodyTablePreviewCommand(IRibbonCommand command,
+        IRibbonPreviewCommand preview, Func<bool> allowed)
+        : GuardedBodyTableCommand(command, allowed), IRibbonPreviewCommand
+    {
+        public void BeginPreview(RibbonCommandContext context)
+        {
+            if (IsAllowed) preview.BeginPreview(context);
+        }
+        public void CancelPreview() => preview.CancelPreview();
     }
 
     private const double ParagraphSpacingTogglePoints = 12.0;

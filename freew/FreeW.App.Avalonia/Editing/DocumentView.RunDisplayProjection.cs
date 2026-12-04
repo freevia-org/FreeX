@@ -9,6 +9,62 @@ public sealed partial class DocumentView
 {
     private sealed record NoteDraftDisplayContext(TextDocument Document, NoteReferenceMarkKind Kind, string Number);
     private NoteDraftDisplayContext? _noteDraftDisplayContext;
+    private DocumentView? _liveNoteOwnerEditor;
+    private TextDocument? _liveNoteOwnerDocument;
+    private int? _liveNoteId;
+    private bool _liveNoteIsFootnote;
+
+    private bool HasLiveNoteBinding => _liveNoteOwnerEditor is not null;
+    internal bool IsLiveNoteEditor => HasLiveNoteBinding;
+    internal bool SharesHistoryAuthority(DocumentView other) =>
+        ReferenceEquals(_bus.HistoryAuthority, other._bus.HistoryAuthority);
+    internal bool IsLiveNoteBindingCurrent => _liveNoteOwnerEditor is { } owner
+        && ReferenceEquals(owner.Document, _liveNoteOwnerDocument) && _bus.IsNoteBindingCurrent;
+
+    internal void LoadLiveNoteDocument(TextDocument document, DocumentView owner, int id, bool footnote, string displayNumber)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(displayNumber);
+        if (ReferenceEquals(owner, this)) throw new ArgumentException("A note editor requires a separate owning editor.", nameof(owner));
+        var fresh = !ReferenceEquals(document, _doc) || !ReferenceEquals(owner, _liveNoteOwnerEditor)
+            || _liveNoteId != id || _liveNoteIsFootnote != footnote || !IsLiveNoteBindingCurrent;
+        if (fresh)
+            LoadDocumentCore(document, () =>
+            {
+                _editingSession.BindNoteDocument(document, owner._editingSession, id, footnote);
+                _liveNoteId = id;
+                _liveNoteIsFootnote = footnote;
+            }, owner);
+        SetNoteDisplayContext(document, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote, displayNumber, fresh);
+    }
+
+    internal void DetachLiveNoteDocument()
+    {
+        if (!HasLiveNoteBinding) return;
+        _activeContextMenu?.Close();
+        _bus.DetachNoteBinding();
+    }
+
+    private void ClampLiveNoteCaret()
+    {
+        DocPosition Clamp(DocPosition position)
+        {
+            var block = Math.Clamp(position.Block, 0, Math.Max(0, _doc.Blocks.Count - 1));
+            var text = block < _doc.Blocks.Count && _doc.Blocks[block] is Paragraph paragraph
+                ? KeyboardParagraphText(new(paragraph, block)) : string.Empty;
+            var offset = Math.Clamp(position.Offset, 0, text.Length);
+            if (SplitsDisplaySelectionSurrogate(text, offset)) offset--;
+            return new DocPosition(block, offset);
+        }
+        var caret = Clamp(_caret);
+        var anchor = _selectionAnchor is { } previous ? Clamp(previous) : (DocPosition?)null;
+        if (caret == _caret && anchor == _selectionAnchor) return;
+        _caret = caret;
+        _selectionAnchor = anchor;
+        _bodyCaretAffinity = null;
+        _pendingBodyHitAffinity = null;
+    }
 
     /// <summary>Loads the normal notes-pane draft with display-only numbering from its owning editor.</summary>
     internal void LoadNoteDraftDocument(TextDocument document, NoteReferenceMarkKind kind, string displayNumber)
@@ -18,6 +74,11 @@ public sealed partial class DocumentView
         // replacing that editor's selection, pending formatting, or command history.
         var freshDraft = !ReferenceEquals(document, _doc);
         if (freshDraft) LoadDocument(document);
+        SetNoteDisplayContext(document, kind, displayNumber, freshDraft);
+    }
+
+    private void SetNoteDisplayContext(TextDocument document, NoteReferenceMarkKind kind, string displayNumber, bool freshDraft)
+    {
         var context = new NoteDraftDisplayContext(document, kind, displayNumber);
         if (_noteDraftDisplayContext == context) return;
         _noteDraftDisplayContext = context;

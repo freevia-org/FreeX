@@ -78,6 +78,8 @@ public sealed partial class DocumentView
     }
 
     private sealed record TextCaretState(
+        TextDocument Document,
+        DocumentCommandBus? NoteBinding,
         DocPosition BodyCaret,
         DocPosition? BodyAnchor,
         BodyCaretAffinity? BodyLineAffinity,
@@ -95,12 +97,19 @@ public sealed partial class DocumentView
         IReadOnlyList<(int BlockIndex, int RunIndex, string Kind)> FloatingSelections);
 
     private TextCaretState CaptureTextCaretState() => new(
+        _doc, HasLiveNoteBinding ? _bus : null,
         _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
         _shapeCaret, _shapeSelectionAnchor, _activeShapeTextChildPath?.ToArray(),
         _selectedFloating, _selectedInlineObject, _selectedFloatingGroupChild, _selectedFloatingObjects.ToArray());
 
     private void RestoreTextCaretState(TextCaretState state)
     {
+        // History commands retain their original projection even after this reusable view has
+        // switched notes. Replaying that model edit must not install its caret in another note.
+        if (!ReferenceEquals(state.Document, _doc)
+            || state.NoteBinding is not null
+                && (!ReferenceEquals(state.NoteBinding, _bus) || !IsLiveNoteBindingCurrent))
+            return;
         // A user may select a table or drawing after the edit, then undo it. Those
         // transient modes must not continue to outrank the restored text story.
         _cellBlockAnchor = null;

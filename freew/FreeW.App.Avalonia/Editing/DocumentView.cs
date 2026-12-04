@@ -587,19 +587,20 @@ public sealed partial class DocumentView : Control
     public AutoCorrectOptions AutoCorrectOptions { get; set; } = AutoCorrectOptions.Default;
 
     public bool CanUndo =>
-        _bus.CanUndo && AllowsRestrictEditingHistoryOperation(
+        (!HasLiveNoteBinding || IsLiveNoteBindingCurrent) && _bus.CanUndo && AllowsRestrictEditingHistoryOperation(
             RestrictEditingOperationKind.HistoryUndo,
             _bus.NextUndoMutationKind);
 
     public bool CanRedo =>
-        _bus.CanRedo && AllowsRestrictEditingHistoryOperation(
+        (!HasLiveNoteBinding || IsLiveNoteBindingCurrent) && _bus.CanRedo && AllowsRestrictEditingHistoryOperation(
             RestrictEditingOperationKind.HistoryRedo,
             _bus.NextRedoMutationKind);
 
     public RestrictEditingEnforcementDecision GetRestrictEditingHistoryDecision(
         RestrictEditingOperationKind historyOperation,
         DocumentCommandMutationKind? mutationKind) =>
-        _editingSession.Review.DecisionForHistory(historyOperation, mutationKind);
+        _liveNoteOwnerEditor?.GetRestrictEditingHistoryDecision(historyOperation, mutationKind)
+            ?? _editingSession.Review.DecisionForHistory(historyOperation, mutationKind);
     public bool SpellCheckEnabled { get; private set; } = true;
     /// <summary>Raised whenever document protection or Mark-as-Final state changes.</summary>
     public event EventHandler? ProtectionStateChanged;
@@ -617,23 +618,28 @@ public sealed partial class DocumentView : Control
     public bool IsMarkedAsFinal => _doc.MarkedAsFinal;
 
     /// <summary>True when free typing/editing should be blocked by final/protection state.</summary>
-    public bool IsEditingLocked => RestrictEditingPolicy.IsBodyEditingLocked;
+    public bool IsEditingLocked => (HasLiveNoteBinding && !IsLiveNoteBindingCurrent)
+        || RestrictEditingPolicy.IsBodyEditingLocked;
 
     public RestrictEditingEnforcementPolicy RestrictEditingPolicy =>
-        _editingSession.Review.RestrictEditingPolicy;
+        _liveNoteOwnerEditor?.RestrictEditingPolicy ?? _editingSession.Review.RestrictEditingPolicy;
 
     public RestrictEditingEnforcementDecision GetRestrictEditingDecision(RestrictEditingOperationKind operation) =>
-        _editingSession.Review.DecisionFor(operation);
+        _liveNoteOwnerEditor?.GetRestrictEditingDecision(operation) ?? _editingSession.Review.DecisionFor(operation);
 
     private bool AllowsRestrictEditingOperation(RestrictEditingOperationKind operation) =>
-        _editingSession.Review.Allows(operation);
+        _liveNoteOwnerEditor?.AllowsRestrictEditingOperation(operation) ?? _editingSession.Review.Allows(operation);
 
     private bool AllowsRestrictEditingHistoryOperation(
         RestrictEditingOperationKind operation,
         DocumentCommandMutationKind? mutationKind) =>
-        _editingSession.Review.AllowsHistory(operation, mutationKind);
+        _liveNoteOwnerEditor?.AllowsRestrictEditingHistoryOperation(operation, mutationKind)
+            ?? _editingSession.Review.AllowsHistory(operation, mutationKind);
 
-    public void LoadDocument(TextDocument document)
+    public void LoadDocument(TextDocument document) =>
+        LoadDocumentCore(document, () => _editingSession.LoadDocument(document), liveNoteOwner: null);
+
+    private void LoadDocumentCore(TextDocument document, Action bindSession, DocumentView? liveNoteOwner)
     {
         if (!ReferenceEquals(document, _doc))
             _activeContextMenu?.Close();
@@ -647,7 +653,10 @@ public sealed partial class DocumentView : Control
         _pendingCellLiteralAffinity = null;
         _clipboardModelGeneration++;
         ClearPendingFontFormatting();
-        _editingSession.LoadDocument(document);
+        _liveNoteOwnerEditor = liveNoteOwner;
+        _liveNoteOwnerDocument = liveNoteOwner?.Document;
+        _liveNoteId = null;
+        bindSession();
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
             _doc.Blocks.Add(new Paragraph());
@@ -705,6 +714,7 @@ public sealed partial class DocumentView : Control
 
     public void Undo()
     {
+        if (HasLiveNoteBinding && !IsLiveNoteBindingCurrent) return;
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryUndo,
                 _bus.NextUndoMutationKind))
@@ -717,7 +727,8 @@ public sealed partial class DocumentView : Control
             if (!TextHistoryStateRestored)
             {
                 RestoreSelectedFloatingGroupChildPath(selectedChild);
-                ClampCaret();
+                if (HasLiveNoteBinding) ClampLiveNoteCaret();
+                else ClampCaret();
             }
             try
             {
@@ -733,6 +744,7 @@ public sealed partial class DocumentView : Control
 
     public void Redo()
     {
+        if (HasLiveNoteBinding && !IsLiveNoteBindingCurrent) return;
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryRedo,
                 _bus.NextRedoMutationKind))
@@ -745,7 +757,8 @@ public sealed partial class DocumentView : Control
             if (!TextHistoryStateRestored)
             {
                 RestoreSelectedFloatingGroupChildPath(selectedChild);
-                ClampCaret();
+                if (HasLiveNoteBinding) ClampLiveNoteCaret();
+                else ClampCaret();
             }
             try
             {
@@ -22446,9 +22459,14 @@ public sealed partial class DocumentView : Control
 
     public bool TrackChangesEnabled
     {
-        get => _trackChangesEnabled;
+        get => _liveNoteOwnerEditor?.TrackChangesEnabled ?? _trackChangesEnabled;
         private set
         {
+            if (_liveNoteOwnerEditor is { } owner)
+            {
+                owner.TrackChangesEnabled = value;
+                return;
+            }
             _trackChangesEnabled = value;
             _doc.TrackRevisions = value;
         }
@@ -22458,10 +22476,15 @@ public sealed partial class DocumentView : Control
     /// Whether formatting-only edits participate in tracked revisions. Word persists the inverse policy
     /// as <c>w:doNotTrackFormatting</c>.
     /// </summary>
-    public bool TrackFormattingEnabled => !_doc.DoNotTrackFormatting;
+    public bool TrackFormattingEnabled => _liveNoteOwnerEditor?.TrackFormattingEnabled ?? !_doc.DoNotTrackFormatting;
 
     /// <summary>The default revision author stamped on tracked changes this editor records.</summary>
-    public string RevisionAuthor { get; set; } = "FreeW User";
+    private string _revisionAuthor = "FreeW User";
+    public string RevisionAuthor
+    {
+        get => _liveNoteOwnerEditor?.RevisionAuthor ?? _revisionAuthor;
+        set => _revisionAuthor = value;
+    }
 
     private ReviewDisplayState _reviewDisplayState = ReviewDisplayState.Default;
 
@@ -23255,7 +23278,7 @@ public sealed partial class DocumentView : Control
     public void InsertHeaderFooterDocumentInfo() => InsertActiveHeaderFooterField("FILENAME");
 
     // Generic insertion targets a top-level body block; nested body-cell insertion is unsupported.
-    public bool CanInsertTable => !IsEditingLocked && _hfCaret is null && _shapeCaret is null
+    public bool CanInsertTable => !HasLiveNoteBinding && !IsEditingLocked && _hfCaret is null && _shapeCaret is null
         && _cellCaret is null && SelectedCellRange is null;
 
     /// <summary>Insert a bordered table after the current body block and enter its first cell.</summary>
@@ -23289,7 +23312,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ConvertCurrentParagraphToTable()
     {
-        if (IsEditingLocked || _doc.Blocks.Count == 0)
+        if (HasLiveNoteBinding || IsEditingLocked || _doc.Blocks.Count == 0)
             return;
 
         var block = Math.Clamp(_caret.Block, 0, _doc.Blocks.Count - 1);
@@ -23307,7 +23330,7 @@ public sealed partial class DocumentView : Control
 
     public void ConvertSelectedParagraphsToTable(char delimiter)
     {
-        if (IsEditingLocked)
+        if (HasLiveNoteBinding || IsEditingLocked)
             return;
 
         var indices = SelectedParagraphIndices();
@@ -26552,7 +26575,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertDocument(TextDocument source)
     {
-        if (source is null || IsEditingLocked || source.Blocks.Count == 0)
+        if (HasLiveNoteBinding || source is null || IsEditingLocked || source.Blocks.Count == 0)
             return;
 
         _editingSession.InsertDocumentAfter(_caret.Block, source);
@@ -27411,6 +27434,8 @@ public sealed partial class DocumentView : Control
     {
         RefreshEmbeddedFonts();
         _clipboardModelGeneration++;
+        if (HasLiveNoteBinding && IsLiveNoteBindingCurrent)
+            ClampLiveNoteCaret();
         RebindHeaderFooterCaretOwner();
         // An edit ends the nested-table cue (and the walk Find Next had on it).
         _findNested = null;

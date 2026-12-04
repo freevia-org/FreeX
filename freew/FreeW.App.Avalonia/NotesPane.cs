@@ -15,7 +15,6 @@ internal sealed partial class NotesPane : Border
     private readonly ListBox _list;
     private readonly TextBlock _selectedLabel;
     private readonly DocumentView _subEditor;
-    private readonly Button _apply;
     private readonly Button _delete;
     private readonly DocumentNotesPaneSession _session;
     private readonly DocumentView _ownerEditor;
@@ -23,7 +22,8 @@ internal sealed partial class NotesPane : Border
     internal event Action? FontEditorStateChanged;
 
     internal DocumentView? CurrentEditor => IsVisible
-        && _subEditor.IsVisible && _subEditor.IsEnabled && _session.IsCurrentEditor(_subEditor.Document)
+        && _subEditor.IsVisible && _subEditor.IsEnabled && _subEditor.IsLiveNoteBindingCurrent
+        && _session.IsCurrentEditor(_subEditor.Document)
             ? _subEditor : null;
 
     internal DocumentView? FontEditor => !_ownerEditor.IsEditingLocked ? CurrentEditor : null;
@@ -40,16 +40,7 @@ internal sealed partial class NotesPane : Border
         _session = new DocumentNotesPaneSession(
             () => editor.Document,
             new DocumentNotesPaneMutationActions(
-                (id, footnote, paragraphs) =>
-                {
-                    var exists = footnote
-                        ? editor.Document.Footnotes.ContainsKey(id)
-                        : editor.Document.Endnotes.ContainsKey(id);
-                    if (!exists)
-                        return false;
-                    editor.ReplaceNoteContent(id, footnote, paragraphs);
-                    return true;
-                },
+                (_, _, _) => false,
                 (id, footnote) =>
                 {
                     var exists = footnote
@@ -59,7 +50,7 @@ internal sealed partial class NotesPane : Border
                         return false;
                     editor.DeleteNote(id, footnote);
                     return true;
-                }));
+                }), liveEditing: true);
         Width = double.NaN;
         MinHeight = 190;
         MaxHeight = 310;
@@ -81,13 +72,11 @@ internal sealed partial class NotesPane : Border
         _subEditor.GotFocus += (_, _) => FontEditorFocused?.Invoke(_subEditor);
         _subEditor.CaretMoved += () => FontEditorStateChanged?.Invoke();
         _subEditor.DocumentChanged += () => FontEditorStateChanged?.Invoke();
-        _apply = MakeButton(FreeWUiTextCatalog.NotesApply, ApplySelected);
         _delete = MakeButton(FreeWUiTextCatalog.NotesDelete, DeleteSelected);
-        _apply.IsVisible = false;
         _delete.IsVisible = false;
 
         var buttons = AvaloniaCompactDialogChrome.CreateActionRow(
-            [_apply, _delete],
+            [_delete],
             new Thickness(8, 0, 8, 6),
             AvaloniaCompactDialogChrome.WindowsStyle with { ActionSpacing = 6 });
         DockPanel.SetDock(buttons, Dock.Bottom);
@@ -103,13 +92,28 @@ internal sealed partial class NotesPane : Border
         layout.Children.Add(buttons);
         layout.Children.Add(_subEditor);
         Child = layout;
+        _ownerEditor.DocumentChanged += OnOwnerDocumentChanged;
+        AttachedToVisualTree += (_, _) =>
+        {
+            _ownerEditor.DocumentChanged -= OnOwnerDocumentChanged;
+            _ownerEditor.DocumentChanged += OnOwnerDocumentChanged;
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _ownerEditor.DocumentChanged -= OnOwnerDocumentChanged;
+            _subEditor.DetachLiveNoteDocument();
+        };
     }
+
+    private void OnOwnerDocumentChanged() => Refresh();
 
     public void Toggle()
     {
         IsVisible = !IsVisible;
         if (IsVisible)
             Refresh();
+        else
+            _subEditor.DetachLiveNoteDocument();
     }
 
     public void ShowAndSelect(bool footnote, int id)
@@ -141,18 +145,12 @@ internal sealed partial class NotesPane : Border
         _selectedLabel.Text = selected?.Label ?? string.Empty;
         _selectedLabel.IsVisible = state.HasSelection;
         _subEditor.IsVisible = state.HasSelection;
-        _apply.IsVisible = state.CanApply;
         _delete.IsVisible = state.CanDelete;
         if (state.EditorDocument is { } editorDocument && selected is not null)
-            _subEditor.LoadNoteDraftDocument(editorDocument,
-                selected.Key.IsFootnote ? FreeW.Core.Model.NoteReferenceMarkKind.Footnote
-                    : FreeW.Core.Model.NoteReferenceMarkKind.Endnote,
+            _subEditor.LoadLiveNoteDocument(editorDocument, _ownerEditor, selected.Key.Id, selected.Key.IsFootnote,
                 _ownerEditor.ResolveNoteDraftDisplayNumber(selected.Key.Id, selected.Key.IsFootnote));
-    }
-
-    private void ApplySelected()
-    {
-        if (FontEditor is not null) Render(_session.Apply(_subEditor.Document.Blocks));
+        else
+            _subEditor.DetachLiveNoteDocument();
     }
 
     private void DeleteSelected()

@@ -41,8 +41,9 @@ public sealed record DocumentNotesPaneViewState(
     TextDocument? EditorDocument,
     DocumentNotesPaneFilter Filter = DocumentNotesPaneFilter.All)
 {
+    public bool IsLiveEditing { get; init; }
     public bool HasSelection => SelectedIndex >= 0 && SelectedIndex < Items.Count;
-    public bool CanApply => HasSelection;
+    public bool CanApply => HasSelection && !IsLiveEditing;
     public bool CanDelete => HasSelection;
     public DocumentNoteProjection? SelectedNote => HasSelection ? Items[SelectedIndex] : null;
 }
@@ -59,17 +60,20 @@ public sealed class DocumentNotesPaneSession
 {
     private readonly Func<TextDocument> _document;
     private readonly DocumentNotesPaneMutationActions _mutations;
+    private readonly bool _liveEditing;
     private TextDocument? _sourceDocument;
     private object? _sourceOwner;
     private DocumentNoteKey? _sourceKey;
 
     public DocumentNotesPaneSession(
         Func<TextDocument> document,
-        DocumentNotesPaneMutationActions mutations)
+        DocumentNotesPaneMutationActions mutations,
+        bool liveEditing = false)
     {
         _document = document ?? throw new ArgumentNullException(nameof(document));
         _mutations = mutations ?? throw new ArgumentNullException(nameof(mutations));
-        State = new DocumentNotesPaneViewState([], -1, null);
+        _liveEditing = liveEditing;
+        State = new DocumentNotesPaneViewState([], -1, null) { IsLiveEditing = liveEditing };
     }
 
     public DocumentNotesPaneViewState State { get; private set; }
@@ -129,7 +133,7 @@ public sealed class DocumentNotesPaneSession
     public DocumentNotesPaneOutcome Apply(IReadOnlyList<Block> editedBlocks)
     {
         ArgumentNullException.ThrowIfNull(editedBlocks);
-        if (!IsCurrentSource() || State.SelectedNote is not { } selected)
+        if (_liveEditing || !IsCurrentSource() || State.SelectedNote is not { } selected)
             return new DocumentNotesPaneOutcome(State);
 
         var paragraphs = editedBlocks
@@ -195,18 +199,49 @@ public sealed class DocumentNotesPaneSession
         int selectedIndex,
         DocumentNotesPaneFilter filter)
     {
-        _sourceDocument = document;
-        _sourceKey = selectedIndex >= 0 && selectedIndex < items.Count ? items[selectedIndex].Key : null;
-        _sourceOwner = _sourceKey is { } key ? ResolveOwner(document, key) : null;
-        var editorDocument = selectedIndex >= 0 && selectedIndex < items.Count
-            ? BuildEditorDocument(document, items[selectedIndex].Key)
+        var sourceKey = selectedIndex >= 0 && selectedIndex < items.Count ? items[selectedIndex].Key : (DocumentNoteKey?)null;
+        var sourceOwner = sourceKey is { } key ? ResolveOwner(document, key) : null;
+        // A live editor is a projection of this exact note, not a pending replacement. Owner
+        // notifications must not replace its document, caret, pending formatting, or command binding.
+        var retainEditor = _liveEditing && sourceOwner is not null
+            && ReferenceEquals(_sourceDocument, document) && _sourceKey == sourceKey
+            && ReferenceEquals(_sourceOwner, sourceOwner);
+        var editorDocument = retainEditor ? State.EditorDocument : sourceKey is { } selected
+            ? BuildEditorDocument(document, selected)
             : null;
-        return new DocumentNotesPaneViewState(items, selectedIndex, editorDocument, filter);
+        if (_liveEditing && editorDocument is not null)
+        {
+            CopyEditorContext(document, editorDocument);
+            editorDocument.Protection = document.Protection;
+            editorDocument.MarkedAsFinal = document.MarkedAsFinal;
+            editorDocument.TrackRevisions = document.TrackRevisions;
+            editorDocument.DoNotTrackFormatting = document.DoNotTrackFormatting;
+        }
+        _sourceDocument = document;
+        _sourceKey = sourceKey;
+        _sourceOwner = sourceOwner;
+        return new DocumentNotesPaneViewState(items, selectedIndex, editorDocument, filter)
+        { IsLiveEditing = _liveEditing };
     }
 
     private static TextDocument BuildEditorDocument(TextDocument document, DocumentNoteKey key)
     {
         var wrapper = TextDocument.CreateEmpty();
+        CopyEditorContext(document, wrapper);
+        wrapper.Blocks.Clear();
+
+        var content = key.IsFootnote
+            ? document.Footnotes.GetValueOrDefault(key.Id)?.Content
+            : document.Endnotes.GetValueOrDefault(key.Id)?.Content;
+        if (content is not null)
+            wrapper.Blocks.AddRange(content.Select(DocumentMerge.CloneBlock));
+        if (wrapper.Blocks.Count == 0)
+            wrapper.Blocks.Add(new Paragraph());
+        return wrapper;
+    }
+
+    private static void CopyEditorContext(TextDocument document, TextDocument wrapper)
+    {
         wrapper.DefaultRun = document.DefaultRun;
         wrapper.DefaultParagraph = document.DefaultParagraph;
         wrapper.UseWordApplicationDefaultRunFormatting = document.UseWordApplicationDefaultRunFormatting;
@@ -218,16 +253,7 @@ public sealed class DocumentNotesPaneSession
         foreach (var (id, style) in document.Styles)
             wrapper.Styles[id] = new DocumentStyle(style);
         // EmbeddedFont is immutable; its original font payloads remain read-only in the draft.
+        wrapper.EmbeddedFonts.Clear();
         wrapper.EmbeddedFonts.AddRange(document.EmbeddedFonts);
-        wrapper.Blocks.Clear();
-
-        var content = key.IsFootnote
-            ? document.Footnotes.GetValueOrDefault(key.Id)?.Content
-            : document.Endnotes.GetValueOrDefault(key.Id)?.Content;
-        if (content is not null)
-            wrapper.Blocks.AddRange(content.Select(DocumentMerge.CloneBlock));
-        if (wrapper.Blocks.Count == 0)
-            wrapper.Blocks.Add(new Paragraph());
-        return wrapper;
     }
 }
