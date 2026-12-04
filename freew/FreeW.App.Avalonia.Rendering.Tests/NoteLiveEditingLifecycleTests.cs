@@ -114,29 +114,34 @@ public sealed class NoteLiveEditingLifecycleTests
     {
         var fixture = CreateNotes(endnote); Load(window, fixture.Document);
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        DocumentView Current() => pane.GetVisualDescendants().OfType<DocumentView>().Single();
         var note = OpenNote(window, pane, endnote, 47); Focus(window, note);
         note.InsertText("LIVE_TOKEN"); Pump(); AssertDraft(note, fixture, "LIVE_TOKEN");
         window.Editor.FindNext("BODY_TOKEN").Should().BeTrue(); Focus(window, window.Editor);
         window.Editor.InsertText("BODY_EDIT"); Pump();
         Body(window.Editor.Document).PlainText.Should().Be("BODY_EDIT tail");
-        note = pane.GetVisualDescendants().OfType<DocumentView>().Single(); Focus(window, note);
+        note = Current(); Focus(window, note);
         Observe(endnote, "note-history-before-key-undo", window, pane);
         HistoryKey(window, redo: false); Observe(endnote, "note-history-after-key-undo-body", window, pane);
         Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail");
         Content(window.Editor.Document, endnote, 47).PlainText.Should().Be("LIVE_TOKEN");
         AssertCurrentNote(pane, fixture, "LIVE_TOKEN");
+        note = Current();
         note.CanUndo.Should().Be(window.Editor.CanUndo); note.CanRedo.Should().Be(window.Editor.CanRedo);
         Focus(window, note); HistoryKey(window, redo: false);
         Content(window.Editor.Document, endnote, 47).PlainText.Should().BeEmpty();
         Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail");
         AssertCurrentNote(pane, fixture, string.Empty);
+        note = Current();
         Focus(window, note); HistoryKey(window, redo: true);
         Content(window.Editor.Document, endnote, 47).PlainText.Should().Be("LIVE_TOKEN");
         Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail");
+        note = Current();
         Focus(window, note); HistoryKey(window, redo: true);
         Body(window.Editor.Document).PlainText.Should().Be("BODY_EDIT tail");
         Content(window.Editor.Document, endnote, 47).PlainText.Should().Be("LIVE_TOKEN");
         AssertCurrentNote(pane, fixture, "LIVE_TOKEN"); AssertMarker(Content(window.Editor.Document, endnote, 47), fixture);
+        note = Current();
         note.CanUndo.Should().Be(window.Editor.CanUndo); note.CanRedo.Should().Be(window.Editor.CanRedo);
     });
 
