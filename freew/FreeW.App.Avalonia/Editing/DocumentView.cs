@@ -728,7 +728,7 @@ public sealed partial class DocumentView : Control
             {
                 RestoreSelectedFloatingGroupChildPath(selectedChild);
                 if (HasLiveNoteBinding) ClampLiveNoteCaret();
-                else ClampCaret();
+                else ClampCaret(preserveSelection: true);
             }
             try
             {
@@ -758,7 +758,7 @@ public sealed partial class DocumentView : Control
             {
                 RestoreSelectedFloatingGroupChildPath(selectedChild);
                 if (HasLiveNoteBinding) ClampLiveNoteCaret();
-                else ClampCaret();
+                else ClampCaret(preserveSelection: true);
             }
             try
             {
@@ -27458,8 +27458,9 @@ public sealed partial class DocumentView : Control
         InvalidateVisual();
     }
 
-    private void ClampCaret()
+    private void ClampCaret(bool preserveSelection = false)
     {
+        var anchor = preserveSelection ? _selectionAnchor : null;
         // AV-TBL: clear cell caret on undo/redo to avoid stale cell addresses.
         _cellCaret = null;
         _cellAnchor = null;
@@ -27469,7 +27470,19 @@ public sealed partial class DocumentView : Control
         if (_caret.Block >= _doc.Blocks.Count)
             _caret = new DocPosition(Math.Max(0, _doc.Blocks.Count - 1), 0);
         _caret = _caret with { Offset = Math.Clamp(_caret.Offset, 0, CurrentLength()) };
-        _selectionAnchor = _caret;
+        // History can be invoked here for an edit in another story, or for formatting that
+        // does not change text positions. Keep this view's selection when no caret-restoring
+        // command ran; clamp both endpoints if a structural edit changed the available text.
+        if (preserveSelection)
+        {
+            if (anchor is { } position)
+            {
+                var block = Math.Clamp(position.Block, 0, Math.Max(0, _doc.Blocks.Count - 1));
+                _selectionAnchor = new DocPosition(block, Math.Clamp(position.Offset, 0, BlockLength(block)));
+            }
+            else _selectionAnchor = null;
+        }
+        else _selectionAnchor = _caret;
         InvalidateVisual();
     }
 

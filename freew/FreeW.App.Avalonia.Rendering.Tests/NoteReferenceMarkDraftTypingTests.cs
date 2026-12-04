@@ -68,7 +68,8 @@ public sealed class NoteReferenceMarkDraftTypingTests
                 draft.IsVisible.Should().BeTrue(); draft.IsEnabled.Should().BeTrue();
                 var paragraph = draft.Document.Blocks.OfType<Paragraph>().Single();
                 var draftMarker = paragraph.Runs.Single(run => run.NoteReferenceMark is not null);
-                draftMarker.Should().NotBeSameAs(marker);
+                draftMarker.Should().BeSameAs(marker,
+                    "the live projection starts with the accepted note run rather than a detached draft");
                 draftMarker.Text.Should().BeEmpty(); draftMarker.Formatting.Should().Be(markerFormatting);
                 draftMarker.StyleId.Should().Be("marker-character"); paragraph.MarkFormatting.Should().Be(rawMark);
                 paragraph.PlainText.Should().BeEmpty(); draft.CanUndo.Should().BeFalse();
