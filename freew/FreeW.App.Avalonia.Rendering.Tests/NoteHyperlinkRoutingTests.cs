@@ -257,7 +257,7 @@ public sealed class NoteHyperlinkRoutingTests
         AssertTarget(fixture, current(), word, url, tip, raw, unrelated);
         if (operation is "insert" or "edit") seedDisplay.Should().Be(word);
         if (operation == "edit") seedAddress.Should().Be(oldUrl);
-        if (operation == "tip") seedTip.Should().Be(oldTip);
+        if (operation == "tip") seedTip.Should().Be(oldTip ?? string.Empty);
         AssertOneHistoryStep(window, fixture, current, word, url, tip, raw, unrelated, before);
     }
 
