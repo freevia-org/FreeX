@@ -133,7 +133,7 @@ public sealed class SourceBoundParagraphRunEditCommandTests
         var format = RunFormatting.Default with { FontSizePt = 18, Bold = true, ColorHex = "#235F91" };
         var control = new ContentControl(ContentControlKind.RichText, Tag: "source-owner");
         var paragraph = new Paragraph { StyleId = "SourceParagraph", MarkFormatting = format,
-            Formatting = ParagraphFormatting.Default with { LeftIndentPt = 11 } };
+            Formatting = ParagraphFormatting.Default with { IndentLeftPt = 11, IndentLeftIsSet = true } };
         paragraph.Runs.Add(new Run("before "));
         paragraph.Runs.Add(new Run("cached-source") { FieldKind = RunFieldKind.PageNumber });
         paragraph.Runs.Add(new Run("link", format) { StyleId = "SourceCharacter", Control = control,
