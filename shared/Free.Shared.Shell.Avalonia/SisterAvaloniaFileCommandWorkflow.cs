@@ -120,6 +120,8 @@ public sealed class SisterAvaloniaFileCommandWorkflow
 
     public void MarkDirty() => _workflow.MarkDirty();
 
+    public void RecordContentChange() => _workflow.RecordContentChange();
+
     public void MarkDirtyWithPath(string? path, Action? beforeChanged = null) =>
         _workflow.MarkDirtyWithPath(path, beforeChanged);
 

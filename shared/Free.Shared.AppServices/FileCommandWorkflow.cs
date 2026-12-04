@@ -51,6 +51,19 @@ public sealed class FileCommandWorkflow
     public void MarkDirty() => _session.MarkDirtyIfClean(_onChanged);
 
     /// <summary>
+    /// Records an accepted document edit, including edits made while already dirty. Autosave uses
+    /// this generation to distinguish later content from its last snapshot. Dirty-state UI only
+    /// needs notification when the document first becomes dirty.
+    /// </summary>
+    public void RecordContentChange()
+    {
+        var wasDirty = _session.IsDirty;
+        _session.MarkDirty();
+        if (!wasDirty)
+            _onChanged();
+    }
+
+    /// <summary>
     /// Records the undo-stack depth/version at the moment of a successful save (or of loading a
     /// clean document), so a later <see cref="TryMarkCleanIfAtSavePoint"/> call can detect "the
     /// user undid/redid back to exactly what is on disk" and clear <see cref="IsDirty"/> without an

@@ -4771,7 +4771,7 @@ public sealed partial class MainWindow : Window
         _lastEditedDocumentEditor = source;
 
         if (!_suppressEditorDirty)
-            _fileWorkflow.MarkDirty();
+            _fileWorkflow.RecordContentChange();
 
         UpdateStatus(source);
 

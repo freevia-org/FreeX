@@ -33,14 +33,15 @@ public sealed class FreeWLiveNoteAutosaveLifecycleTests : IDisposable
         owner.LoadDocument(document);
         var note = new DocumentEditingSession();
         note.BindNoteDocument(TextDocument.CreateEmpty(), owner, 47, footnote);
+        var dirtyNotifications = 0;
         var workflow = new FileCommandWorkflow(
             maxRecentEntries: () => 10,
-            onChanged: () => { },
+            onChanged: () => dirtyNotifications++,
             promptSaveChanges: _ => SaveChangesPrompt.Cancel,
             save: () => false,
             loadRecentFilesStore: () => new RecentFilesStore(Path.Combine(_temporaryDirectory.Path, "recent.json")));
         // Same notification and dirty-generation binding as MainWindow and AutosaveAdapter.
-        owner.Changed += workflow.MarkDirty;
+        owner.Changed += workflow.RecordContentChange;
         var store = new AutosaveSnapshotStore(_temporaryDirectory.Path);
         var writes = 0;
         using var autosave = new FreeWAutosaveSession(
@@ -58,6 +59,7 @@ public sealed class FreeWLiveNoteAutosaveLifecycleTests : IDisposable
 
         note.Commands.Execute(new ReplaceBlocksCommand(0, 1, [NoteParagraph("first edit")]));
         workflow.IsDirty.Should().BeTrue();
+        dirtyNotifications.Should().Be(1);
         AcceptedText().Should().Be("first edit");
         autosave.Snapshot();
         AssertRecovery("first edit");
@@ -67,6 +69,7 @@ public sealed class FreeWLiveNoteAutosaveLifecycleTests : IDisposable
 
         note.Commands.Execute(new ReplaceBlocksCommand(0, 1, [NoteParagraph("second edit")]));
         workflow.IsDirty.Should().BeTrue();
+        dirtyNotifications.Should().Be(1, "another accepted edit does not change the dirty-state UI");
         AcceptedText().Should().Be("second edit");
         autosave.Snapshot();
         AssertRecovery("second edit");
@@ -83,6 +86,7 @@ public sealed class FreeWLiveNoteAutosaveLifecycleTests : IDisposable
         autosave.Snapshot();
         AssertRecovery("second edit");
         writes.Should().Be(4);
+        dirtyNotifications.Should().Be(1);
 
         Paragraph NoteParagraph(string text)
         {

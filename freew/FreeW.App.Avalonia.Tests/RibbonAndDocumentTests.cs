@@ -244,7 +244,7 @@ public class RibbonAndDocumentTests
         documentCommandSession.Should().Contain("_workflow.SavePathAsync(path, filterIndex, kind)");
         mainWindow.Should().Contain("SaveCompatibilityWarningDialog.ShowAsync(this, plan)");
         mainWindow.Should().Contain("_documentPersistence.BuildSavePickerPlan(");
-        mainWindow.Should().Contain("_fileWorkflow.MarkDirty();");
+        mainWindow.Should().Contain("_fileWorkflow.RecordContentChange();");
         mainWindow.Should().Contain("_documentFileWorkflow.ApplyOpenResultAsync(result)");
         sharedShellWorkflow.Should().Contain("new FileCommandWorkflow(");
         sharedShellWorkflow.Should().Contain("ApplicationWindowTitlePolicy.Compose(");
