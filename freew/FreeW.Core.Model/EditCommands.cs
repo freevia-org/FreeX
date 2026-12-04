@@ -461,15 +461,30 @@ public sealed class ReplaceTableCellParagraphRunsCommand(
 /// disappears again on <see cref="TrackChanges.RejectAll"/> instead of becoming permanent content
 /// immediately.</para>
 /// </summary>
-public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocumentCommand
+public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocumentCommand, IDocumentCommandOwnershipPreflight
 {
     private int _appliedAt = -1;
+    private TextDocument? _document;
+    private Table? _table;
+    private TableRow? _insertedRow;
+    private TableRow[]? _rowsBefore;
+    private TableRow[]? _rowsAfter;
+    private TableCell[]? _insertedCells;
+    private bool _isApplied;
 
     public string Label => "Insert Row";
 
     public void Apply(IDocumentCommandContext context)
     {
+        ValidateOwner(context);
         if (!TryGetTable(context, blockIndex, out var table)) return;
+        if (_insertedRow is not null)
+        {
+            ValidateHistoryState(applied: false);
+            table.Rows.Insert(_appliedAt, _insertedRow);
+            _isApplied = true;
+            return;
+        }
         var at = Math.Clamp(rowIndex, 0, table.Rows.Count);
 
         // Compute the total grid width from the first row (or ColumnCount fallback).
@@ -508,17 +523,51 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
             row.RowRevisionDateXml = TrackedFormattingRevisionFactory.CurrentDateXml();
         }
 
+        _rowsBefore = table.Rows.ToArray();
+        _insertedCells = row.Cells.ToArray();
         table.Rows.Insert(at, row);
+        _rowsAfter = table.Rows.ToArray();
+        _document = context.Document;
+        _table = table;
+        _insertedRow = row;
         _appliedAt = at;
+        _isApplied = true;
     }
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (_appliedAt < 0)
-            return;
-        if (!TryGetTable(context, blockIndex, out var revertTable)) return;
-        revertTable.Rows.RemoveAt(_appliedAt);
-        _appliedAt = -1;
+        ValidateOwner(context);
+        if (!_isApplied) return;
+        ValidateHistoryState(applied: true);
+        _table!.Rows.RemoveAt(_appliedAt);
+        // Retain the authored row, cells and paragraphs for commands later in this history.
+        _isApplied = false;
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_insertedRow is not null) ValidateHistoryState(applied: false);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_isApplied) ValidateHistoryState(applied: true);
+    }
+
+    private void ValidateOwner(IDocumentCommandContext context)
+    {
+        if (_table is not null && (!ReferenceEquals(context.Document, _document)
+            || !TryGetTable(context, blockIndex, out var table) || !ReferenceEquals(table, _table)))
+            throw new InvalidOperationException("The row insertion no longer belongs to its original table.");
+    }
+
+    private void ValidateHistoryState(bool applied)
+    {
+        if (_isApplied != applied || !_table!.Rows.SequenceEqual(applied ? _rowsAfter! : _rowsBefore!)
+            || !_insertedRow!.Cells.SequenceEqual(_insertedCells!))
+            throw new InvalidOperationException("The inserted row is not in its expected history state.");
     }
 
     /// <summary>
@@ -685,86 +734,129 @@ public sealed class DeleteTableRowCommand(int blockIndex, int rowIndex) : IDocum
 /// cell starts before the target column), the cell's GridSpan is incremented instead of inserting a
 /// stand-alone cell, keeping the rectangular grid intact (matching Word's behaviour).</para>
 /// </summary>
-public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : IDocumentCommand
+public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : IDocumentCommand, IDocumentCommandOwnershipPreflight
 {
     private int _appliedAt = -1;
-    // Per-row action: either an inserted cell (for removal on undo) or a widened spanning cell (for
-    // GridSpan decrement on undo).  Null means the row was untouched (can't happen in practice).
-    private List<(TableRow Row, TableCell Cell, bool WasSpanIncrement)>? _actions;
+    private TextDocument? _document;
+    private Table? _table;
+    // Span zero denotes an authored inserted cell; other values retain the original merged span.
+    private List<(TableRow Row, TableCell Cell, int CellIndex, int Span)>? _actions;
+    private int _widthIndex = -1;
+    private double _insertedWidth;
+    private TableCell[][]? _cellsBefore;
+    private TableCell[][]? _cellsAfter;
+    private double[]? _widthsBefore;
+    private double[]? _widthsAfter;
+    private bool _isApplied;
 
     public string Label => "Insert Column";
 
     public void Apply(IDocumentCommandContext context)
     {
+        ValidateOwner(context);
         if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
-        _appliedAt = Math.Max(columnIndex, 0);
-        var actions = new List<(TableRow, TableCell, bool)>(table.Rows.Count);
-        foreach (var row in table.Rows)
+        if (_actions is null)
         {
-            // Walk the row to find the cell covering _appliedAt and whether we're at its boundary.
-            var gridPos = 0;
-            var handled = false;
-            for (var i = 0; i < row.Cells.Count; i++)
+            _appliedAt = Math.Max(columnIndex, 0);
+            var actions = new List<(TableRow Row, TableCell Cell, int CellIndex, int Span)>(table.Rows.Count);
+            foreach (var row in table.Rows)
             {
-                var span = Math.Max(1, row.Cells[i].GridSpan);
-                if (_appliedAt >= gridPos && _appliedAt < gridPos + span)
+                var gridPos = 0;
+                var handled = false;
+                for (var i = 0; i < row.Cells.Count; i++)
                 {
-                    if (_appliedAt > gridPos)
+                    var span = Math.Max(1, row.Cells[i].GridSpan);
+                    if (_appliedAt >= gridPos && _appliedAt < gridPos + span)
                     {
-                        // BF3: Target falls STRICTLY inside this cell's span — widen it.
-                        row.Cells[i].GridSpan = span + 1;
-                        actions.Add((row, row.Cells[i], true));
+                        // Inside a merge, widen its existing cell; at a boundary, author one cell once.
+                        actions.Add(_appliedAt > gridPos
+                            ? (row, row.Cells[i], i, span)
+                            : (row, new TableCell(string.Empty), i, 0));
+                        handled = true;
+                        break;
                     }
-                    else
-                    {
-                        // Target is at the START of this cell (a cell boundary) — insert a new cell.
-                        var cell = new TableCell(string.Empty);
-                        row.Cells.Insert(i, cell);
-                        actions.Add((row, cell, false));
-                    }
-                    handled = true;
-                    break;
+                    gridPos += span;
                 }
-                gridPos += span;
+                if (!handled) actions.Add((row, new TableCell(string.Empty), row.Cells.Count, 0));
             }
-            if (!handled)
+            _document = context.Document;
+            _table = table;
+            _actions = actions;
+            _cellsBefore = table.Rows.Select(row => row.Cells.ToArray()).ToArray();
+            _cellsAfter = actions.Select(action =>
             {
-                // _appliedAt is beyond the row's current grid extent — append a new cell.
-                var cell = new TableCell(string.Empty);
-                row.Cells.Add(cell);
-                actions.Add((row, cell, false));
+                var cells = action.Row.Cells.ToList();
+                if (action.Span == 0) cells.Insert(action.CellIndex, action.Cell);
+                return cells.ToArray();
+            }).ToArray();
+            _widthsBefore = table.ColumnWidthsPt.ToArray();
+            if (table.ColumnWidthsPt.Count > 0)
+            {
+                _widthIndex = Math.Clamp(_appliedAt, 0, table.ColumnWidthsPt.Count);
+                _insertedWidth = table.ColumnWidthsPt.Average();
             }
+            var widthsAfter = table.ColumnWidthsPt.ToList();
+            if (_widthIndex >= 0) widthsAfter.Insert(_widthIndex, _insertedWidth);
+            _widthsAfter = widthsAfter.ToArray();
         }
-        _actions = actions;
-        // Keep ColumnWidthsPt consistent with the new column count (H4). Insert a default width at the
-        // same position; use the average of neighbours when available, else zero (auto).
-        if (table.ColumnWidthsPt.Count > 0)
-        {
-            var insertAt = Math.Clamp(_appliedAt, 0, table.ColumnWidthsPt.Count);
-            var defaultWidth = table.ColumnWidthsPt.Average();
-            table.ColumnWidthsPt.Insert(insertAt, defaultWidth);
-        }
+        ValidateActions(applied: false);
+        foreach (var (row, cell, index, span) in _actions!)
+            if (span > 0) cell.GridSpan = span + 1;
+            else row.Cells.Insert(index, cell);
+        if (_widthIndex >= 0) table.ColumnWidthsPt.Insert(_widthIndex, _insertedWidth);
+        _isApplied = true;
     }
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (_appliedAt < 0 || _actions is null)
-            return;
-        foreach (var (row, cell, wasSpanIncrement) in _actions)
+        ValidateOwner(context);
+        if (!_isApplied || _actions is null) return;
+        ValidateActions(applied: true);
+        foreach (var (row, cell, index, span) in _actions)
+            if (span > 0) cell.GridSpan = span;
+            else row.Cells.RemoveAt(index);
+        if (_widthIndex >= 0) _table!.ColumnWidthsPt.RemoveAt(_widthIndex);
+        // Keep the action objects: source-bound edits must find these same paragraphs after Redo.
+        _isApplied = false;
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_actions is not null) ValidateActions(applied: false);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_isApplied) ValidateActions(applied: true);
+    }
+
+    private void ValidateOwner(IDocumentCommandContext context)
+    {
+        if (_table is not null && (!ReferenceEquals(context.Document, _document)
+            || !InsertTableRowCommand.TryGetTable(context, blockIndex, out var table) || !ReferenceEquals(table, _table)))
+            throw new InvalidOperationException("The column insertion no longer belongs to its original table.");
+    }
+
+    private void ValidateActions(bool applied)
+    {
+        var table = _table!; var actions = _actions!;
+        if (_isApplied != applied || table.Rows.Count != actions.Count)
+            throw new InvalidOperationException("The inserted column is not in its expected history state.");
+        for (var r = 0; r < actions.Count; r++)
         {
-            if (wasSpanIncrement)
-                cell.GridSpan = Math.Max(1, cell.GridSpan - 1);  // restore widened span
-            else
-                row.Cells.Remove(cell);  // remove the inserted cell by reference
+            var (row, cell, index, span) = actions[r];
+            if (!ReferenceEquals(table.Rows[r], row)
+                || !row.Cells.SequenceEqual(applied ? _cellsAfter![r] : _cellsBefore![r])
+                || (span > 0 || applied
+                    ? index >= row.Cells.Count || !ReferenceEquals(row.Cells[index], cell)
+                        || (span > 0 && Math.Max(1, cell.GridSpan) != span + (applied ? 1 : 0))
+                    : index > row.Cells.Count || row.Cells.Contains(cell)))
+                throw new InvalidOperationException("The inserted column no longer has its original row/cell owners.");
         }
-        _actions = null;
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
-        if (table.ColumnWidthsPt.Count > 0)
-        {
-            var removeAt = Math.Clamp(_appliedAt, 0, table.ColumnWidthsPt.Count - 1);
-            table.ColumnWidthsPt.RemoveAt(removeAt);
-        }
-        _appliedAt = -1;
+        if (!table.ColumnWidthsPt.SequenceEqual(applied ? _widthsAfter! : _widthsBefore!))
+            throw new InvalidOperationException("The inserted column width is no longer in its expected history state.");
     }
 }
 
