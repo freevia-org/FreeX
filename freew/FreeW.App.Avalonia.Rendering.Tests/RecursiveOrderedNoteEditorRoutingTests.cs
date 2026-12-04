@@ -174,7 +174,7 @@ public sealed class RecursiveOrderedNoteEditorRoutingTests
         var owner = NoteStoryOwner.Capture(document, 47, footnote);
         owner.ParagraphAddress(p).Container.Cell.Should().BeSameAs(target);
         var decoys = TextDocumentStoryTraversal.EnumerateBlockParagraphs(owner.Roots,
-            TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs).Where(item => !ReferenceEquals(item, p)).ToArray();
+            TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs | TextDocumentStoryTraversalOptions.IncludeNestedTables).Where(item => !ReferenceEquals(item, p)).ToArray();
         return new(document, owner, footnote, outer, outerCell, authoredFirst ? 0 : 1, middle, middleCell, inner, target, p,
             decoys, decoys.Select(item => item.PlainText).ToArray(), body, body.PlainText, other);
     }
