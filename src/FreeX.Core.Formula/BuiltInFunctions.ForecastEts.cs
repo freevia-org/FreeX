@@ -373,6 +373,9 @@ public static partial class BuiltInFunctions
     {
         if (period > 1 && y.Length < 2 * period) period = 1;
         bool seasonal = period > 1;
+        int holdout = seasonal
+            ? Math.Min((int)Math.Floor(0.4 * y.Length), Math.Max(10, Math.Max(2 * period, (int)Math.Round(0.2 * y.Length))))
+            : 0;
 
         double bestSse = double.PositiveInfinity, bestA = 0.5, bestB = 0.1, bestG = seasonal ? 0.1 : 0;
         const int grid = 10;
@@ -381,7 +384,9 @@ public static partial class BuiltInFunctions
                 for (int ig = 0; ig <= (seasonal ? grid : 0); ig++)
                 {
                     double a = ia / (double)grid, b = ib / (double)grid, g = ig / (double)grid;
-                    double sse = EtsRun(y, period, a, b, g, null);
+                    double sse = seasonal
+                        ? EtsSeasonalValidationCost(y, period, a, b, g, holdout)
+                        : EtsRun(y, period, a, b, g, null);
                     if (sse < bestSse) (bestSse, bestA, bestB, bestG) = (sse, a, b, g);
                 }
 
@@ -396,7 +401,9 @@ public static partial class BuiltInFunctions
                 {
                     if (!seasonal && dg != 0) continue;
                     double a = Math.Clamp(bestA + da, 0, 1), b = Math.Clamp(bestB + db, 0, 1), g = Math.Clamp(bestG + dg, 0, 1);
-                    double sse = EtsRun(y, period, a, b, g, null);
+                    double sse = seasonal
+                        ? EtsSeasonalValidationCost(y, period, a, b, g, holdout)
+                        : EtsRun(y, period, a, b, g, null);
                     if (sse < bestSse - 1e-12 * Math.Max(1, bestSse))
                     {
                         (bestSse, bestA, bestB, bestG) = (sse, a, b, g);
@@ -411,6 +418,23 @@ public static partial class BuiltInFunctions
         return fit;
     }
 
+    private static double EtsSeasonalValidationCost(double[] values, int period, double alpha, double beta, double gamma, int holdout)
+    {
+        int trainingLength = values.Length - holdout;
+        if (holdout <= 0 || trainingLength <= period) return EtsRun(values, period, alpha, beta, gamma, null);
+
+        var training = values[..trainingLength];
+        var fit = new EtsFit { Alpha = alpha, Beta = beta, Gamma = gamma, Period = period };
+        EtsRun(training, period, alpha, beta, gamma, fit);
+        double cost = 0;
+        for (int step = 1; step <= holdout; step++)
+        {
+            double error = values[trainingLength + step - 1] - EtsForecastAt(fit, trainingLength, step);
+            cost += error * error;
+        }
+        return cost;
+    }
+
     // Runs the additive Holt-Winters recursions and returns the sum of squared one-step errors. The first
     // season initialises the level, trend and seasonal states (for no seasonality, the first two points).
     private static double EtsRun(double[] y, int period, double alpha, double beta, double gamma, EtsFit? capture)
@@ -422,10 +446,27 @@ public static partial class BuiltInFunctions
         if (period > 1)
         {
             double first = 0, second = 0;
-            for (int i = 0; i < period; i++) { first += y[i]; second += y[i + period]; }
+            for (int i = 0; i < period; i++)
+            {
+                first += y[i];
+                if (i + period < n) second += y[i + period];
+            }
             first /= period;
-            second /= period;
-            trend = (second - first) / period;
+            if (n >= 2 * period)
+            {
+                second /= period;
+                trend = (second - first) / period;
+            }
+            else
+            {
+                double meanIndex = (period - 1) / 2.0, numerator = 0, denominator = 0;
+                for (int i = 0; i < period; i++)
+                {
+                    numerator += (i - meanIndex) * (y[i] - first);
+                    denominator += (i - meanIndex) * (i - meanIndex);
+                }
+                trend = denominator == 0 ? 0 : numerator / denominator;
+            }
             for (int i = 0; i < period; i++) season[i] = y[i] - first;
             // The first season's mean sits at its centre; carry the level forward to its last point.
             level = first + trend * (period - 1) / 2.0;
