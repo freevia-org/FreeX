@@ -82,6 +82,8 @@ public sealed class TestInfrastructureCentralizationTests
                 "removes the per-test product folder under the real ApplicationData root, not a temp directory",
             ["tests/FreeX.App.Avalonia.Tests/RecentFilesFreshAcrossWindowsTests.cs"] =
                 "removes the per-test product folder under the real ApplicationData root, not a temp directory",
+            ["tests/FreeX.App.Avalonia.Tests/NativeStorageBookmarkLifetimeTests.cs"] =
+                "removes an owned per-test folder under FREEX_EXTERNAL_TMP or the OS temp root",
             ["tests/FreeX.App.Host.Tests/R115_SaveGateSiblingWindowRaceTests.cs"] =
                 "needs a 30 second lock-retry window to outlast a parked background save; the shared helper retries for 3 seconds",
             ["tests/FreeX.Tools.Tests/MacOsPublicPreviewReadinessPreflightTests.cs"] =
