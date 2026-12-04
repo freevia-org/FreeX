@@ -222,6 +222,24 @@ public sealed partial class DocumentView
     private bool HasNoteDraftDisplayContext =>
         _noteDraftDisplayContext is { } note && ReferenceEquals(note.Document, _doc);
 
+    private bool TrySelectAllNoteDraftDisplayText()
+    {
+        var lastBlock = _doc.Blocks.Count - 1;
+        if (!HasNoteDraftDisplayContext || lastBlock < 0
+            || !HasNoteDraftDisplayOffsets(0, lastBlock)
+            || _doc.Blocks[lastBlock] is not Paragraph paragraph)
+            return false;
+
+        var displayLength = KeyboardParagraphText(new(paragraph, lastBlock)).Length;
+        _selectionAnchor = new DocPosition(0, 0);
+        _caret = new DocPosition(lastBlock, displayLength);
+        _cellCaret = null;
+        _cellAnchor = null;
+        InvalidateVisual();
+        CaretMoved?.Invoke();
+        return true;
+    }
+
     private bool HasNoteDraftDisplayOffsets(int firstBlock, int? lastBlock = null)
     {
         if (!HasNoteDraftDisplayContext) return false;

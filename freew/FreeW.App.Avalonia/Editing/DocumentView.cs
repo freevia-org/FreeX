@@ -22811,6 +22811,8 @@ public sealed partial class DocumentView : Control
             SelectAllHeaderFooterText();
             return;
         }
+        if (TrySelectAllNoteDraftDisplayText())
+            return;
         if (_doc.Blocks.Count == 0)
             return;
         _selectionAnchor = new DocPosition(0, 0);
@@ -26440,6 +26442,8 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (TrySelectAllNoteDraftDisplayText())
+            return;
         if (_editingSession.Interaction.SelectAllBodyText() is not { } selection)
             return;
 
