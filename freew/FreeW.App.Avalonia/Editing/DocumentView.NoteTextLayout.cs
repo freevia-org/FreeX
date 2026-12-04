@@ -418,9 +418,12 @@ public sealed partial class DocumentView
         var firstParagraph = true;
         try
         {
-            foreach (var snapshot in range.Paragraphs)
+            // A typed empty cell still owns its captured paragraph/mark snapshot even when a
+            // zero-length text slice has no intersecting spans. Do not broaden generic Slice.
+            IReadOnlyList<DocumentNoteTextParagraph> snapshots = onlySourceParagraph is null ? range.Paragraphs
+                : new[] { range.Projection.Paragraphs.Single(snapshot => ReferenceEquals(snapshot.SourceParagraph, onlySourceParagraph)) };
+            foreach (var snapshot in snapshots)
             {
-                if (onlySourceParagraph is not null && !ReferenceEquals(snapshot.SourceParagraph, onlySourceParagraph)) continue;
                 var paragraphEnd = snapshot.DisplayStartUtf16 + snapshot.DisplayLengthUtf16;
                 var rangeEnd = range.DisplayStartUtf16 + range.DisplayLengthUtf16;
                 var from = Math.Max(range.DisplayStartUtf16, snapshot.DisplayStartUtf16);
