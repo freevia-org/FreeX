@@ -166,6 +166,47 @@ public sealed class NoteDraftClipboardRoutingTests
     });
 
     [Theory]
+    [InlineData(false, false, "cut")]
+    [InlineData(false, true, "cut")]
+    [InlineData(true, false, "cut")]
+    [InlineData(true, true, "cut")]
+    [InlineData(false, false, "paste")]
+    [InlineData(false, true, "paste")]
+    [InlineData(true, false, "paste")]
+    [InlineData(true, true, "paste")]
+    public Task PendingClipboardCommandCannotMutateEitherEditorAfterFocusChanges(bool startsInNote, bool endnote, string operation) => InWindow((window, clipboard) =>
+    {
+        var fixture = CreateNotes(endnote); Load(window, fixture.Document); PrepareBodyHistoryAndSelection(window);
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); draft.InsertText("NOTE_TOKEN tail");
+        draft.FindNext("NOTE_TOKEN").Should().BeTrue();
+        var wrapper = draft.Document;
+        Focus(window, startsInNote ? draft : window.Editor);
+        clipboard.Content = new PlatformClipboardContent(Text: "LATE_TEXT");
+        if (operation == "cut") clipboard.HoldWrite(); else clipboard.HoldRead();
+        Press(window, operation == "cut" ? Key.X : Key.V);
+        if (operation == "cut") clipboard.WriteCalls.Should().Be(1); else clipboard.ReadCalls.Should().Be(1);
+
+        // The original document and selection remain valid. Only the active editor changes.
+        Focus(window, startsInNote ? window.Editor : draft);
+        var ownerBefore = Snapshot(fixture.Document); var draftBefore = Snapshot(wrapper);
+        var ownerSelection = window.Editor.SelectedText; var draftSelection = draft.SelectedText;
+        var ownerUndo = window.Editor.CanUndo; var ownerRedo = window.Editor.CanRedo;
+        var draftUndo = draft.CanUndo; var draftRedo = draft.CanRedo;
+        var name = Name(endnote, (startsInNote ? "note-to-body-" : "body-to-note-") + operation);
+        Observe(name, "before-release", window, draft, wrapper, clipboard);
+        if (operation == "cut") clipboard.CompleteWrite(); else clipboard.CompleteRead();
+        Pump(); Observe(name, "after-release", window, draft, wrapper, clipboard);
+
+        draft.Document.Should().BeSameAs(wrapper);
+        Snapshot(fixture.Document).Should().Be(ownerBefore); Snapshot(wrapper).Should().Be(draftBefore);
+        window.Editor.SelectedText.Should().Be(ownerSelection); draft.SelectedText.Should().Be(draftSelection);
+        window.Editor.CanUndo.Should().Be(ownerUndo); window.Editor.CanRedo.Should().Be(ownerRedo);
+        draft.CanUndo.Should().Be(draftUndo); draft.CanRedo.Should().Be(draftRedo);
+        AssertDraft(draft, fixture, "NOTE_TOKEN tail");
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public Task OrdinaryNotePasteRefusesAnUnsupportedTablePayloadBeforeDeletingOrFlatteningTheSelection(bool endnote) => InWindow((window, clipboard) =>
