@@ -43,9 +43,10 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(source);
-        if (!TableCellCommandAddress.TryGetCell(document, blockIndex, rowIndex, cellStartColumn, out var cell))
+        if (blockIndex < 0 || blockIndex >= document.Blocks.Count
+            || document.Blocks[blockIndex] is not Table table
+            || !TableCellCommandAddress.TryGetCell(document, blockIndex, rowIndex, cellStartColumn, out var cell))
             throw new InvalidOperationException("The selected paragraph run edit no longer has its table-cell owner.");
-        var table = (Table)document.Blocks[blockIndex];
         return new(document, blockIndex, source,
             new(rowIndex, cellStartColumn, paragraphIndex, table, table.Rows[rowIndex], cell), plan, label);
     }
