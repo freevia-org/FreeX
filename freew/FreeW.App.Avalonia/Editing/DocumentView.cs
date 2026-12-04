@@ -587,19 +587,19 @@ public sealed partial class DocumentView : Control
     public AutoCorrectOptions AutoCorrectOptions { get; set; } = AutoCorrectOptions.Default;
 
     public bool CanUndo =>
-        (!HasLiveNoteBinding || IsLiveNoteBindingCurrent) && _bus.CanUndo && AllowsRestrictEditingHistoryOperation(
+        (!HasBoundHistory || IsBoundHistoryCurrent) && _bus.CanUndo && AllowsRestrictEditingHistoryOperation(
             RestrictEditingOperationKind.HistoryUndo,
             _bus.NextUndoMutationKind);
 
     public bool CanRedo =>
-        (!HasLiveNoteBinding || IsLiveNoteBindingCurrent) && _bus.CanRedo && AllowsRestrictEditingHistoryOperation(
+        (!HasBoundHistory || IsBoundHistoryCurrent) && _bus.CanRedo && AllowsRestrictEditingHistoryOperation(
             RestrictEditingOperationKind.HistoryRedo,
             _bus.NextRedoMutationKind);
 
     public RestrictEditingEnforcementDecision GetRestrictEditingHistoryDecision(
         RestrictEditingOperationKind historyOperation,
         DocumentCommandMutationKind? mutationKind) =>
-        _liveNoteOwnerEditor?.GetRestrictEditingHistoryDecision(historyOperation, mutationKind)
+        CommandOwnerEditor?.GetRestrictEditingHistoryDecision(historyOperation, mutationKind)
             ?? _editingSession.Review.DecisionForHistory(historyOperation, mutationKind);
     public bool SpellCheckEnabled { get; private set; } = true;
     /// <summary>Raised whenever document protection or Mark-as-Final state changes.</summary>
@@ -618,28 +618,29 @@ public sealed partial class DocumentView : Control
     public bool IsMarkedAsFinal => _doc.MarkedAsFinal;
 
     /// <summary>True when free typing/editing should be blocked by final/protection state.</summary>
-    public bool IsEditingLocked => (HasLiveNoteBinding && !IsLiveNoteBindingCurrent)
+    public bool IsEditingLocked => (HasBoundHistory && !IsBoundHistoryCurrent)
         || RestrictEditingPolicy.IsBodyEditingLocked;
 
     public RestrictEditingEnforcementPolicy RestrictEditingPolicy =>
-        _liveNoteOwnerEditor?.RestrictEditingPolicy ?? _editingSession.Review.RestrictEditingPolicy;
+        CommandOwnerEditor?.RestrictEditingPolicy ?? _editingSession.Review.RestrictEditingPolicy;
 
     public RestrictEditingEnforcementDecision GetRestrictEditingDecision(RestrictEditingOperationKind operation) =>
-        _liveNoteOwnerEditor?.GetRestrictEditingDecision(operation) ?? _editingSession.Review.DecisionFor(operation);
+        CommandOwnerEditor?.GetRestrictEditingDecision(operation) ?? _editingSession.Review.DecisionFor(operation);
 
     private bool AllowsRestrictEditingOperation(RestrictEditingOperationKind operation) =>
-        _liveNoteOwnerEditor?.AllowsRestrictEditingOperation(operation) ?? _editingSession.Review.Allows(operation);
+        CommandOwnerEditor?.AllowsRestrictEditingOperation(operation) ?? _editingSession.Review.Allows(operation);
 
     private bool AllowsRestrictEditingHistoryOperation(
         RestrictEditingOperationKind operation,
         DocumentCommandMutationKind? mutationKind) =>
-        _liveNoteOwnerEditor?.AllowsRestrictEditingHistoryOperation(operation, mutationKind)
+        CommandOwnerEditor?.AllowsRestrictEditingHistoryOperation(operation, mutationKind)
             ?? _editingSession.Review.AllowsHistory(operation, mutationKind);
 
     public void LoadDocument(TextDocument document) =>
         LoadDocumentCore(document, () => _editingSession.LoadDocument(document), liveNoteOwner: null);
 
-    private void LoadDocumentCore(TextDocument document, Action bindSession, DocumentView? liveNoteOwner)
+    private void LoadDocumentCore(TextDocument document, Action bindSession, DocumentView? liveNoteOwner,
+        DocumentView? sharedDocumentOwner = null)
     {
         if (!ReferenceEquals(document, _doc))
             _activeContextMenu?.Close();
@@ -656,6 +657,8 @@ public sealed partial class DocumentView : Control
         _liveNoteOwnerEditor = liveNoteOwner;
         _liveNoteOwnerDocument = liveNoteOwner?.Document;
         _liveNoteId = null;
+        _sharedDocumentOwnerEditor = sharedDocumentOwner;
+        _sharedDocumentOwnerDocument = sharedDocumentOwner?.Document;
         bindSession();
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
@@ -714,7 +717,7 @@ public sealed partial class DocumentView : Control
 
     public void Undo()
     {
-        if (HasLiveNoteBinding && !IsLiveNoteBindingCurrent) return;
+        if (HasBoundHistory && !IsBoundHistoryCurrent) return;
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryUndo,
                 _bus.NextUndoMutationKind))
@@ -744,7 +747,7 @@ public sealed partial class DocumentView : Control
 
     public void Redo()
     {
-        if (HasLiveNoteBinding && !IsLiveNoteBindingCurrent) return;
+        if (HasBoundHistory && !IsBoundHistoryCurrent) return;
         if (!AllowsRestrictEditingHistoryOperation(
                 RestrictEditingOperationKind.HistoryRedo,
                 _bus.NextRedoMutationKind))
@@ -22459,10 +22462,10 @@ public sealed partial class DocumentView : Control
 
     public bool TrackChangesEnabled
     {
-        get => _liveNoteOwnerEditor?.TrackChangesEnabled ?? _trackChangesEnabled;
+        get => CommandOwnerEditor?.TrackChangesEnabled ?? _trackChangesEnabled;
         private set
         {
-            if (_liveNoteOwnerEditor is { } owner)
+            if (CommandOwnerEditor is { } owner)
             {
                 owner.TrackChangesEnabled = value;
                 return;
@@ -22476,13 +22479,13 @@ public sealed partial class DocumentView : Control
     /// Whether formatting-only edits participate in tracked revisions. Word persists the inverse policy
     /// as <c>w:doNotTrackFormatting</c>.
     /// </summary>
-    public bool TrackFormattingEnabled => _liveNoteOwnerEditor?.TrackFormattingEnabled ?? !_doc.DoNotTrackFormatting;
+    public bool TrackFormattingEnabled => CommandOwnerEditor?.TrackFormattingEnabled ?? !_doc.DoNotTrackFormatting;
 
     /// <summary>The default revision author stamped on tracked changes this editor records.</summary>
     private string _revisionAuthor = "FreeW User";
     public string RevisionAuthor
     {
-        get => _liveNoteOwnerEditor?.RevisionAuthor ?? _revisionAuthor;
+        get => CommandOwnerEditor?.RevisionAuthor ?? _revisionAuthor;
         set => _revisionAuthor = value;
     }
 
@@ -22564,6 +22567,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public bool ToggleTrackChanges()
     {
+        if (HasBoundHistory && !IsBoundHistoryCurrent) return TrackChangesEnabled;
+        if (CommandOwnerEditor is { } owner) return owner.ToggleTrackChanges();
         TrackChangesEnabled = !TrackChangesEnabled;
         InvalidateVisual();
         DocumentChanged?.Invoke();
@@ -22572,6 +22577,8 @@ public sealed partial class DocumentView : Control
 
     public bool ToggleTrackFormatting()
     {
+        if (HasBoundHistory && !IsBoundHistoryCurrent) return TrackFormattingEnabled;
+        if (CommandOwnerEditor is { } owner) return owner.ToggleTrackFormatting();
         _doc.DoNotTrackFormatting = TrackFormattingEnabled;
         DocumentChanged?.Invoke();
         return TrackFormattingEnabled;

@@ -13,13 +13,37 @@ public sealed partial class DocumentView
     private TextDocument? _liveNoteOwnerDocument;
     private int? _liveNoteId;
     private bool _liveNoteIsFootnote;
+    private DocumentView? _sharedDocumentOwnerEditor;
+    private TextDocument? _sharedDocumentOwnerDocument;
 
     private bool HasLiveNoteBinding => _liveNoteOwnerEditor is not null;
+    private bool HasBoundHistory => HasLiveNoteBinding || _sharedDocumentOwnerEditor is not null;
+    private bool IsBoundHistoryCurrent => HasLiveNoteBinding ? IsLiveNoteBindingCurrent : IsSharedDocumentBindingCurrent;
+    private DocumentView? CommandOwnerEditor => _liveNoteOwnerEditor ?? _sharedDocumentOwnerEditor;
     internal bool IsLiveNoteEditor => HasLiveNoteBinding;
     internal bool SharesHistoryAuthority(DocumentView other) =>
         ReferenceEquals(_bus.HistoryAuthority, other._bus.HistoryAuthority);
     internal bool IsLiveNoteBindingCurrent => _liveNoteOwnerEditor is { } owner
         && ReferenceEquals(owner.Document, _liveNoteOwnerDocument) && _bus.IsNoteBindingCurrent;
+    internal bool IsSharedDocumentBindingCurrent => _sharedDocumentOwnerEditor is { } owner
+        && ReferenceEquals(owner.Document, _sharedDocumentOwnerDocument)
+        && ReferenceEquals(_doc, _sharedDocumentOwnerDocument) && _bus.IsDocumentBindingCurrent;
+
+    internal void LoadSharedDocument(DocumentView owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (ReferenceEquals(owner, this)) throw new ArgumentException("A shared view requires a separate owning editor.", nameof(owner));
+        if (ReferenceEquals(owner, _sharedDocumentOwnerEditor) && IsSharedDocumentBindingCurrent) return;
+        LoadDocumentCore(owner.Document, () => _editingSession.BindSharedDocument(owner._editingSession),
+            liveNoteOwner: null, sharedDocumentOwner: owner);
+    }
+
+    internal void DetachSharedDocument()
+    {
+        if (_sharedDocumentOwnerEditor is null) return;
+        _activeContextMenu?.Close();
+        _bus.DetachBinding();
+    }
 
     internal void LoadLiveNoteDocument(TextDocument document, DocumentView owner, int id, bool footnote, string displayNumber)
     {

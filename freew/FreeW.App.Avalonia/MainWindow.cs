@@ -143,7 +143,6 @@ public sealed partial class MainWindow : Window
     private DocumentView? _lastFontEditor;
     private bool _fontRibbonExecuted;
     private DocumentView? _fontRibbonTarget;
-    private DocumentView? _lastEditedDocumentEditor;
     private bool _synchronizingSplitEditors;
     private readonly FreeWViewSession _viewSession = new(FreeWViewDepthCapabilities.FullDesktop);
     private ScrollViewer? _sideToSidePreviewScrollViewer;
@@ -752,7 +751,7 @@ public sealed partial class MainWindow : Window
     }
 
     private bool IsLiveFindEditor(DocumentView editor) =>
-        (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor)
+        (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor) && editor.IsSharedDocumentBindingCurrent
             || ReferenceEquals(editor, _notesPane.CurrentEditor))
         && editor.IsVisible && editor.IsEnabled && ReferenceEquals(TopLevel.GetTopLevel(editor), this);
 
@@ -802,7 +801,7 @@ public sealed partial class MainWindow : Window
     }
 
     private bool IsLiveFontEditor(DocumentView editor) =>
-        (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor)
+        (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor) && editor.IsSharedDocumentBindingCurrent
             || ReferenceEquals(editor, _notesPane.FontEditor))
         && editor.IsVisible && editor.IsEnabled && ReferenceEquals(TopLevel.GetTopLevel(editor), this)
         && editor.CanOpenFontDialogForCurrentTextTarget();
@@ -1880,6 +1879,7 @@ public sealed partial class MainWindow : Window
     }
     private void RestoreLiveWorkspace()
     {
+        _splitEditor?.DetachSharedDocument();
         if (_splitPreviewGrid is not null && _liveWorkspaceContent is not null)
         {
             _splitPreviewGrid.Children.Remove(_liveWorkspaceContent);
@@ -1889,7 +1889,6 @@ public sealed partial class MainWindow : Window
         _splitPreviewGrid = null;
         _splitEditor = null;
         _lastFocusedDocumentEditor = _editor;
-        _lastEditedDocumentEditor = null;
         ResetSideToSideNavigation();
 
         if (_liveWorkspaceContent is not null && !ReferenceEquals(_workspace.Child, _liveWorkspaceContent))
@@ -1897,6 +1896,7 @@ public sealed partial class MainWindow : Window
             DetachFromParent(_liveWorkspaceContent);
             _workspace.Child = _liveWorkspaceContent;
         }
+        if (_notesPane.IsVisible) _notesPane.Refresh();
         UpdateHorizontalScrolling();
     }
 
@@ -1948,11 +1948,11 @@ public sealed partial class MainWindow : Window
             ViewTableGridlines = _editor.ViewTableGridlines,
             ShowRuler = _editor.ShowRuler,
         };
-        // Both panes deliberately attach to the same model instance. Synchronization below only
-        // refreshes the peer projection, so neither pane loses its command history on every edit.
-        splitEditor.LoadDocument(_editor.Document);
+        // The second view has its own caret/context, while the primary owns the only history.
+        splitEditor.LoadSharedDocument(_editor);
         splitEditor.ApplyViewDepthLayout(plan.Layout);
         splitEditor.DocumentChanged += () => OnDocumentEditorChanged(splitEditor);
+        splitEditor.DetachedFromVisualTree += (_, _) => splitEditor.DetachSharedDocument();
         splitEditor.GotFocus += (_, _) =>
         {
             _lastFocusedDocumentEditor = splitEditor;
@@ -1977,6 +1977,7 @@ public sealed partial class MainWindow : Window
         _splitEditor = splitEditor;
         ConfigureEditorContextMenu(splitEditor);
         _workspace.Child = splitGrid;
+        if (_notesPane.IsVisible) _notesPane.Refresh();
         _editor.Focus();
     }
 
@@ -3681,10 +3682,7 @@ public sealed partial class MainWindow : Window
     private DocumentView? ResolveHistoryCommandEditor()
     {
         var editor = ResolveFindDialogEditor();
-        if (editor is null) return null;
-        if (ReferenceEquals(editor, _notesPane.CurrentEditor))
-            return _editor.IsEditingLocked || !editor.SharesHistoryAuthority(_editor) ? null : editor;
-        return ResolveHistoryDocumentEditor();
+        return editor is not null && editor.SharesHistoryAuthority(_editor) ? editor : null;
     }
 
     private bool CanUseBodyTableCommands()
@@ -3792,10 +3790,7 @@ public sealed partial class MainWindow : Window
     }
 
     private DocumentView? ResolveEditorContextMenuHistory(DocumentView source) =>
-        ReferenceEquals(source, _notesPane.CurrentEditor)
-            ? (source.SharesHistoryAuthority(_editor) ? source : null)
-            : ReferenceEquals(source, _editor) || ReferenceEquals(source, _splitEditor)
-                ? ResolveHistoryDocumentEditor() : null;
+        IsLiveFindEditor(source) && source.SharesHistoryAuthority(_editor) ? source : null;
 
     private async void RunEditorContextMenuCommandGuarded(DocumentView source, RibbonCommandId commandId)
     {
@@ -4742,41 +4737,29 @@ public sealed partial class MainWindow : Window
         if (_synchronizingSplitEditors)
             return;
 
-        if (_splitEditor is { } peer)
+        if (!ReferenceEquals(source, _editor))
         {
-            _synchronizingSplitEditors = true;
-            try
+            // A bound split receives the same accepted owner notification. Refresh view chrome,
+            // but never count it as another mutation or replace the primary from a stale peer.
+            if (ReferenceEquals(source, _splitEditor) && source.IsSharedDocumentBindingCurrent)
             {
-                if (ReferenceEquals(source, _editor))
-                {
-                    if (ReferenceEquals(peer.Document, _editor.Document))
-                        peer.RefreshFromSharedDocument();
-                    else
-                        peer.LoadDocument(_editor.Document);
-                }
-                else
-                {
-                    if (ReferenceEquals(_editor.Document, source.Document))
-                        _editor.RefreshFromSharedDocument();
-                    else
-                        _editor.LoadDocument(source.Document);
-                }
+                UpdateStatus(source);
+                RefreshRibbonCommandStates();
             }
-            finally
-            {
-                _synchronizingSplitEditors = false;
-            }
+            return;
         }
 
-        _lastEditedDocumentEditor = source;
+        if (_splitEditor is { } peer && !peer.IsSharedDocumentBindingCurrent)
+        {
+            _synchronizingSplitEditors = true;
+            try { peer.LoadSharedDocument(_editor); }
+            finally { _synchronizingSplitEditors = false; }
+        }
 
         if (!_suppressEditorDirty)
             _fileWorkflow.RecordContentChange();
 
-        UpdateStatus(source);
-
-        if (!ReferenceEquals(source, _editor))
-            RefreshSplitEditorChrome();
+        UpdateStatus(ResolveActiveDocumentEditor());
     }
 
     private void OnSplitHistoryKeyDown(object? sender, KeyEventArgs e)
@@ -4787,7 +4770,7 @@ public sealed partial class MainWindow : Window
                 : focused.GetVisualAncestors().OfType<DocumentView>().Any()))
         {
             // Bound notes handle the owning bus through their own editor. Nested controls and
-            // note keys must not be reinterpreted as a request to the last-edited split pane.
+            // note keys must not be reinterpreted as a request to another editor.
             var liveNote = ReferenceEquals(focused, _notesPane.CurrentEditor);
             if (liveNote && _editor.IsEditingLocked && (e.Key is Key.Z or Key.Y)
                 && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
@@ -4799,25 +4782,12 @@ public sealed partial class MainWindow : Window
             || e.Key is not (Key.Z or Key.Y))
             return;
 
-        if (e.Key == Key.Z && !FreeWKeyboardGestures.IsCommandRedo(e))
-            ResolveHistoryDocumentEditor().Undo();
-        else
-            ResolveHistoryDocumentEditor().Redo();
+        if (ResolveHistoryCommandEditor() is { } editor)
+        {
+            if (e.Key == Key.Z && !FreeWKeyboardGestures.IsCommandRedo(e)) editor.Undo();
+            else editor.Redo();
+        }
         e.Handled = true;
-    }
-
-    private void RefreshSplitEditorChrome()
-    {
-        StopReadAloudAfterDocumentChange();
-        if (_navPane.IsVisible) _navPane.Refresh();
-        if (_selectionPane.IsVisible) _selectionPane.Refresh();
-        if (_reviewingPane.IsVisible) _reviewingPane.Refresh();
-        if (_reviewBalloonsPane.IsVisible) _reviewBalloonsPane.Refresh();
-        if (_revealPane.IsVisible) _revealPane.Refresh();
-        if (_notesPane.IsVisible) _notesPane.Refresh();
-        if (_thesaurusPane.IsVisible) _thesaurusPane.Refresh();
-        if (_outlineMode) _outlineView.Refresh();
-        RefreshRibbonCommandStates();
     }
 
     private void MarkDocumentSavedWithPath(string path) =>
@@ -4874,13 +4844,10 @@ public sealed partial class MainWindow : Window
 
     private DocumentView ResolveActiveDocumentEditor() =>
         _lastFocusedDocumentEditor is { IsVisible: true, IsEnabled: true } editor
+            && (ReferenceEquals(editor, _editor)
+                || ReferenceEquals(editor, _splitEditor) && editor.IsSharedDocumentBindingCurrent)
             ? editor
             : _editor;
-
-    private DocumentView ResolveHistoryDocumentEditor() =>
-        _lastEditedDocumentEditor is { IsEnabled: true } editor
-            ? editor
-            : ResolveActiveDocumentEditor();
 
     // ── Backstage (File screen) ───────────────────────────────────────────────
 
