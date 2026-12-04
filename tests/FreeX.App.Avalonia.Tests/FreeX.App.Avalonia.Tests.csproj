@@ -50,4 +50,7 @@
   <ItemGroup Condition="'$(FreeXGridNativeTestHelper)' != ''">
     <Reference Include="Avalonia.Native.UnitTests" HintPath="$(FreeXGridNativeTestHelper)" />
   </ItemGroup>
+  <ItemGroup Condition="'$(FreeXGridNativeTestHelper)' == ''">
+    <ProjectReference Include="../FreeX.App.Avalonia.NativeBridgeGateway/FreeX.App.Avalonia.NativeBridgeGateway.csproj" />
+  </ItemGroup>
 </Project>
