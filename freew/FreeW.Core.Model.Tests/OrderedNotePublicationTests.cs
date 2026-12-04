@@ -317,6 +317,66 @@ public sealed class OrderedNotePublicationTests
         Action remove = () => f.View.Execute(Splice(f, 0, 1, [])); remove.Should().Throw<InvalidOperationException>(); AssertGraph(f);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CandidateWrapperCannotAlsoBeAnAncestorOfAForeignBodyOrTextBoxEnvelope(bool textBox, bool afterPreparation)
+    {
+        var f = Create(true);
+        var shared = new BlockContentControl(BlockContentControlKind.Group, Tag: "shared-parent");
+        var candidate = new Paragraph("note candidate") { BlockContentControl = shared };
+        var foreign = new Paragraph("foreign content")
+        {
+            BlockContentControl = new(BlockContentControlKind.Group, Tag: "foreign-leaf", Parent: shared)
+        };
+        NoteStoryEdit? prepared = afterPreparation
+            ? f.NoteOwner.PrepareSplice(f.NoteOwner.RootContainer(), 0, 0, [candidate]) : null;
+        AddForeign(f, foreign, textBox);
+        var formats = f.Document.MultiLevelList.NumberFormats.ToArray(); var notifications = 0;
+        f.Owner.Changed += () => notifications++;
+        if (afterPreparation)
+        {
+            Action apply = () => f.Owner.Execute(new CompositeDocumentCommand("foreign wrapper", [Resource(), new NoteStoryEditCommand(prepared!)]));
+            apply.Should().Throw<NoteStoryIntegrityException>().WithMessage("*wrapper is shared*");
+        }
+        else
+        {
+            Action prepare = () => f.NoteOwner.PrepareSplice(f.NoteOwner.RootContainer(), 0, 0, [candidate]);
+            prepare.Should().Throw<NoteStoryIntegrityException>().WithMessage("*wrapper is shared*");
+        }
+        f.Aliases.Should().BeEmpty(); f.IsOrdered.Should().BeFalse(); f.NoteOwner.Roots.Should().BeEmpty();
+        f.Document.MultiLevelList.NumberFormats.Should().Equal(formats); notifications.Should().Be(0);
+        f.Owner.CanUndo.Should().BeFalse(); foreign.PlainText.Should().Be("foreign content");
+        foreign.BlockContentControl!.Parent.Should().BeSameAs(shared);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnrelatedNestedForeignBlockWrappersRemainAccepted(bool textBox)
+    {
+        var f = Create(false);
+        var independent = new BlockContentControl(BlockContentControlKind.Group, Tag: "foreign-parent");
+        var leaf = new BlockContentControl(BlockContentControlKind.Group, Tag: "foreign-leaf", Parent: independent);
+        var foreign = new Paragraph("foreign content") { BlockContentControl = leaf }; AddForeign(f, foreign, textBox);
+        var own = new BlockContentControl(BlockContentControlKind.Group, Tag: "note-envelope");
+        var candidate = new Paragraph("note content") { BlockContentControl = own };
+        f.View.Execute(Splice(f, 0, 0, [candidate]));
+        f.Aliases.Should().ContainSingle().Which.Should().BeSameAs(candidate);
+        foreign.BlockContentControl.Should().BeSameAs(leaf); leaf.Parent.Should().BeSameAs(independent);
+        candidate.BlockContentControl.Should().BeSameAs(own); candidate.BlockContentControl!.Parent.Should().BeNull();
+        f.Owner.Undo(); f.Aliases.Should().BeEmpty(); f.Owner.Redo(); f.Aliases[0].Should().BeSameAs(candidate);
+    }
+
+    private static void AddForeign(Fixture f, Paragraph foreign, bool textBox)
+    {
+        if (!textBox) { f.Document.Blocks.Add(foreign); return; }
+        var shape = new Shape(); shape.TextParagraphs.Add(foreign);
+        var host = new Paragraph(); host.Runs.Add(Run.FromShape(shape)); f.Document.Blocks.Add(host);
+    }
+
     private static Fixture Populated()
     {
         var f = Create(true); f.View.Execute(Splice(f, 0, 0, [Table.Create(1, 1)])); return f;

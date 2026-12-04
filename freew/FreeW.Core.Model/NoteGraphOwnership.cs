@@ -53,7 +53,19 @@ internal static class NoteGraphOwnership
                         throw owner.Error("A note wrapper spans different containers.");
                     wrappers[wrapper] = parent;
                 }
-                else if (wrappers.ContainsKey(wrapper)) throw owner.Error("A note wrapper is shared with another owner.");
+                else
+                {
+                    // Foreign body/text-box stories permit nested block wrappers. The candidate
+                    // note's direct envelope may be an ancestor rather than that block's leaf.
+                    // Inspect the complete identity chain without rejecting unrelated nesting.
+                    if (wrapper is BlockContentControl control)
+                    {
+                        var chain = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
+                        for (BlockContentControl? current = control; current is not null && chain.Add(current); current = current.Parent)
+                            if (wrappers.ContainsKey(current)) throw owner.Error("A note wrapper is shared with another owner.");
+                    }
+                    else if (wrappers.ContainsKey(wrapper)) throw owner.Error("A note wrapper is shared with another owner.");
+                }
             }
             void BlockNode(Block block, object parent)
             {
