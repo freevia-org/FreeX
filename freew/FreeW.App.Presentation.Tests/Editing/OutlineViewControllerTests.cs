@@ -340,7 +340,7 @@ public sealed class OutlineViewControllerTests
     private static TextDocument Sample()
     {
         var document = TextDocument.CreateEmpty();
-        document.Styles["Title"].OutlineLevel = 0;
+        document.Styles["Title"] = new DocumentStyle(document.Styles["Title"]) { OutlineLevel = 0 };
         document.Blocks.Clear();
         document.Blocks.Add(Heading(0, "My Title"));
         document.Blocks.Add(new Paragraph("intro line one\nintro line two"));
