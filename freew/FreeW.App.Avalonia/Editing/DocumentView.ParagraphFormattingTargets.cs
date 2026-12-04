@@ -7,14 +7,30 @@ public sealed partial class DocumentView
 {
     private IReadOnlyList<ParagraphFormattingTarget> SelectedParagraphFormattingTargets()
     {
-        if (IsEditingLocked || _shapeCaret is not null || SelectedCellRange is not null
+        if (IsEditingLocked || _shapeCaret is not null
             || _selectedInlineObject is not null || _selectedFloating is not null
             || _selectedFloatingGroupChild is not null || _selectedFloatingObjects.Count > 0
             || CurrentFindNestedCueIsActive()) return [];
         try
         {
             var targets = new List<ParagraphFormattingTarget>();
-            if (_hfCaret is { } hf)
+            if (SelectedCellRange is { } rectangle)
+            {
+                if (rectangle.TableBlock < 0 || rectangle.TableBlock >= _doc.Blocks.Count
+                    || _doc.Blocks[rectangle.TableBlock] is not Table table) return [];
+                var seen = new HashSet<TableCell>(ReferenceEqualityComparer.Instance);
+                for (var row = rectangle.MinRow; row <= rectangle.MaxRow && row < table.Rows.Count; row++)
+                    for (var col = rectangle.MinCol; col <= rectangle.MaxCol; col++)
+                    {
+                        // The selection already expands merged boundaries. Resolve every grid slot
+                        // to its real owning cell, including vertical-merge restart rows, only once.
+                        if (CanonicalCellEntry(table, rectangle.TableBlock, row, col) is not { } entry) return [];
+                        if (!seen.Add(entry.Cell)) continue;
+                        if (!AddRectangleCellParagraphTargets(targets, rectangle.TableBlock, entry, [],
+                                new HashSet<Table>(ReferenceEqualityComparer.Instance) { table })) return [];
+                    }
+            }
+            else if (_hfCaret is { } hf)
             {
                 // Canonicalize an ordered story's native caret before capturing source ownership.
                 ResolveOrderedHfSelectionOwners();
@@ -67,4 +83,43 @@ public sealed partial class DocumentView
             return [];
         }
     }
+
+    private bool AddRectangleCellParagraphTargets(List<ParagraphFormattingTarget> targets, int tableBlock,
+        TableCellEntry entry, IReadOnlyList<(int RowIndex, int CellStartColumn, int NestedTableIndex)> ancestors,
+        HashSet<Table> activeTables)
+    {
+        var cell = entry.Cell;
+        if (ancestors.Count > 64) return false;
+        if (cell.Paragraphs.Count == 0 || cell.NestedTableParagraphOffsets.Count > cell.NestedTables.Count) return false;
+        var previousOffset = -1;
+        for (var index = 0; index < cell.NestedTables.Count; index++)
+        {
+            var offset = index < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[index] : 0;
+            if (offset < previousOffset || offset < 0 || offset >= cell.Paragraphs.Count) return false;
+            previousOffset = offset;
+        }
+        var nestedIndex = 0;
+        for (var paragraphIndex = 0; paragraphIndex < cell.Paragraphs.Count; paragraphIndex++)
+        {
+            // These offsets are the model's authored p/table/p order. Never flatten nested tables
+            // to their enclosing cell's direct paragraph list or publish a partial rectangle.
+            while (nestedIndex < cell.NestedTables.Count
+                && (nestedIndex < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[nestedIndex] : 0) == paragraphIndex)
+            {
+                var nested = cell.NestedTables[nestedIndex];
+                if (!activeTables.Add(nested)) return false;
+                var path = ancestors.Append((entry.Row, entry.Col, nestedIndex)).ToArray();
+                foreach (var nestedCell in EnumerateLogicalCells(nested, tableBlock))
+                    if (!AddRectangleCellParagraphTargets(targets, tableBlock, nestedCell, path, activeTables)) return false;
+                activeTables.Remove(nested);
+                nestedIndex++;
+            }
+            var paragraph = cell.Paragraphs[paragraphIndex];
+            targets.Add(ancestors.Count == 0
+                ? ParagraphFormattingTarget.ForCell(_doc, tableBlock, entry.Row, entry.Col, paragraphIndex, paragraph)
+                : ParagraphFormattingTarget.ForCellPath(_doc, tableBlock, ancestors, entry.Row, entry.Col, paragraphIndex, paragraph));
+        }
+        return true;
+    }
+
 }
