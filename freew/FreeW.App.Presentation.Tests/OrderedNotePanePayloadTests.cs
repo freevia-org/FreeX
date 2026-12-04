@@ -96,7 +96,7 @@ public sealed class OrderedNotePanePayloadTests
         wrapper.Preserved.OriginalNumbering.Should().NotBeSameAs(source.Preserved.OriginalNumbering);
         wrapper.Preserved.OriginalCustomProperties.Should().NotBeSameAs(source.Preserved.OriginalCustomProperties);
         wrapper.Preserved.OriginalNumbering!.RemoveNodes(); wrapper.Preserved.OriginalCustomProperties!.RemoveNodes();
-        wrapper.Properties.Title = "draft only"; wrapper.Page.ColumnWidthsPt![0] = 9;
+        wrapper.Properties.Title = "draft only"; ((IList<double>)wrapper.Page.ColumnWidthsPt!)[0] = 9;
         source.Properties.Title.Should().Be("Note field title"); source.Page.ColumnWidthsPt![0].Should().Be(180);
         source.Preserved.OriginalNumbering!.HasElements.Should().BeTrue(); source.Preserved.OriginalCustomProperties!.HasElements.Should().BeTrue();
         f.Session.Commands.CanUndo.Should().BeFalse();
