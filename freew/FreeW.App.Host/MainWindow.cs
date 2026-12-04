@@ -492,6 +492,12 @@ public sealed partial class MainWindow : Window
                     else
                         editor.DeleteEndnote(id);
                     return true;
+                },
+                ReplaceBlocks: (id, footnote, blocks) =>
+                {
+                    var exists = footnote ? editor.Model.Footnotes.ContainsKey(id) : editor.Model.Endnotes.ContainsKey(id);
+                    if (!exists) return false;
+                    editor.ReplaceNoteBlocks(id, footnote, blocks); return true;
                 }));
         var stateStore = new RibbonStateStore();
         _stateStore = stateStore;

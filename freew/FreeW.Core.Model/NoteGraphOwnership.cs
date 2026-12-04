@@ -4,11 +4,13 @@ namespace FreeW.Core.Model;
 // and never treats the compatibility aliases as additional canonical parents.
 internal static class NoteGraphOwnership
 {
-    internal static void Validate(NoteStoryOwner owner, HeaderFooterStoryStructure proposed)
+    internal static void Validate(NoteStoryOwner owner, HeaderFooterStoryStructure proposed) => Validate(owner, proposed.Roots, proposed);
+    internal static void ValidateCurrent(NoteStoryOwner owner) => Validate(owner, owner.Roots, owner.Story?.Storage.NoteStructure());
+    private static void Validate(NoteStoryOwner owner, IReadOnlyList<Block> roots, HeaderFooterStoryStructure? proposed)
     {
         var nodes = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var wrappers = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-        Walk(proposed.Roots, owner.Note, proposed, true);
+        Walk(roots, owner.Note, proposed, true);
         Walk(owner.Document.Blocks, owner.Document, null, false);
         foreach (var note in owner.Document.Footnotes.Values)
             if (!ReferenceEquals(note, owner.Note)) { note.EnsureValidStructure(); Walk(note.OrderedBlocks ?? note.Content.Cast<Block>().ToArray(), note, null, false); }
@@ -47,25 +49,23 @@ internal static class NoteGraphOwnership
             void Wrapper(object? wrapper, object parent)
             {
                 if (wrapper is null) return;
+                if (wrapper is BlockContentControl control)
+                {
+                    var chain = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
+                    for (BlockContentControl? current = control; current is not null && chain.Add(current); current = current.Parent)
+                        CheckWrapper(current, parent);
+                }
+                else CheckWrapper(wrapper, parent);
+            }
+            void CheckWrapper(object wrapper, object parent)
+            {
                 if (candidate)
                 {
                     if (wrappers.TryGetValue(wrapper, out var previous) && !ReferenceEquals(previous, parent))
                         throw owner.Error("A note wrapper spans different containers.");
                     wrappers[wrapper] = parent;
                 }
-                else
-                {
-                    // Foreign body/text-box stories permit nested block wrappers. The candidate
-                    // note's direct envelope may be an ancestor rather than that block's leaf.
-                    // Inspect the complete identity chain without rejecting unrelated nesting.
-                    if (wrapper is BlockContentControl control)
-                    {
-                        var chain = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
-                        for (BlockContentControl? current = control; current is not null && chain.Add(current); current = current.Parent)
-                            if (wrappers.ContainsKey(current)) throw owner.Error("A note wrapper is shared with another owner.");
-                    }
-                    else if (wrappers.ContainsKey(wrapper)) throw owner.Error("A note wrapper is shared with another owner.");
-                }
+                else if (wrappers.ContainsKey(wrapper)) throw owner.Error("A note wrapper is shared with another owner.");
             }
             void BlockNode(Block block, object parent)
             {

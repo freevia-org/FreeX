@@ -61,6 +61,8 @@ public sealed partial class DocumentView
                 _liveNoteIsFootnote = footnote;
             }, owner);
         SetNoteDisplayContext(document, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote, displayNumber, fresh);
+        if (fresh && _doc.Blocks.FirstOrDefault() is Table table && table.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { NestedTables.Count: 0 } cell
+            && cell.Paragraphs.FirstOrDefault() is { } firstCellParagraph) PlaceNoteCaret(firstCellParagraph, 0);
     }
 
     internal void DetachLiveNoteDocument()
@@ -72,6 +74,20 @@ public sealed partial class DocumentView
 
     private void ClampLiveNoteCaret()
     {
+        if (_cellCaret is { } cell && GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is { } paragraph)
+        {
+            var text = KeyboardParagraphText(new(paragraph, cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx));
+            var offset = Math.Clamp(cell.Offset, 0, text.Length);
+            if (SplitsDisplaySelectionSurrogate(text, offset)) offset--;
+            _cellCaret = cell with { Offset = offset };
+            if (_cellAnchor is { } cellAnchor && cellAnchor.TableBlock == cell.TableBlock && cellAnchor.Row == cell.Row && cellAnchor.Col == cell.Col && cellAnchor.ParaIdx == cell.ParaIdx)
+            {
+                var anchorOffset = Math.Clamp(cellAnchor.Offset, 0, text.Length);
+                if (SplitsDisplaySelectionSurrogate(text, anchorOffset)) anchorOffset--;
+                _cellAnchor = cellAnchor with { Offset = anchorOffset };
+            }
+            return;
+        }
         DocPosition Clamp(DocPosition position)
         {
             var block = Math.Clamp(position.Block, 0, Math.Max(0, _doc.Blocks.Count - 1));
@@ -128,6 +144,8 @@ public sealed partial class DocumentView
     private bool TryPasteNoteLiteralParagraph(TextDocument payload, out bool pasted)
     {
         pasted = false;
+        if (HasLiveNoteBinding && CurrentNoteOwner() is { IsOrdered: true })
+            return TryPasteOrderedNoteLiteral(payload, out pasted);
         if (_noteDraftDisplayContext is not { } note || !ReferenceEquals(note.Document, _doc)) return false;
         if (payload is null || IsEditingLocked || TrackChangesEnabled || _cellCaret is not null || _hfCaret is not null
             || _shapeCaret is not null || _selectedFloating is not null || _selectedInlineObject is not null
