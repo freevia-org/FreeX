@@ -128,6 +128,32 @@ public sealed class NativeDocumentActivationPreservationTests
     });
 
     [Fact]
+    public Task NativeActivationLoadFailure_ReleasesPristineWindowForTheNextValidDocument() => Run(async context =>
+    {
+        var original = GetSession(context.Window);
+        var invalid = context.WriteInvalidWorkbook();
+        var b = context.WriteWorkbook("B");
+
+        (await context.ActivateAsync(invalid)).Should().Be(0);
+
+        Windows().Should().ContainSingle().Which.Should().BeSameAs(context.Window);
+        GetSession(context.Window).Should().BeSameAs(original, "the real adapter rejected the invalid workbook before apply");
+        original.CurrentFilePath.Should().BeNull();
+        original.IsDirty.Should().BeFalse();
+        Field<bool>(context.Window, "_isOpening").Should().BeFalse();
+        context.AssertRecentFiles();
+        File.ReadAllText(invalid).Should().Be("synthetic invalid JSON workbook");
+
+        (await context.ActivateAsync(b)).Should().Be(0);
+
+        Windows().Should().ContainSingle().Which.Should().BeSameAs(context.Window,
+            "a failed native load must release its pristine startup-window reservation");
+        AssertDocument(context.Window, b, "B");
+        Field<bool>(context.Window, "_isOpening").Should().BeFalse();
+        context.AssertRecentFiles(b);
+    });
+
+    [Fact]
     public Task OccupiedWindowAndBatchActivation_KeepThreeIndependentDocuments() => Run(async context =>
     {
         var a = context.WriteWorkbook("A");
@@ -462,6 +488,13 @@ public sealed class NativeDocumentActivationPreservationTests
             var path = Path.Combine(directory, "Template.xltx");
             using var stream = File.Create(path);
             new XlsxFileAdapter().Save(workbook, stream);
+            return path;
+        }
+
+        public string WriteInvalidWorkbook()
+        {
+            var path = Path.Combine(directory, "Invalid.fxl");
+            File.WriteAllText(path, "synthetic invalid JSON workbook");
             return path;
         }
 
