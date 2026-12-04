@@ -109,7 +109,8 @@ public sealed class AvaloniaShellSourceTests
         appSource.Should().Contain("await target.OpenActivatedFilesAsync(files);");
         activationSource.Should().Contain("window.IsActive");
         activationSource.Should().Contain("WindowRegistry.HiddenWindows.FirstOrDefault()");
-        activationSource.Should().Contain("target.ActivateWorkbookWindow();");
+        activationSource.Should().Contain("target?.ActivateForNativeWorkbookOpen();");
+        activationSource.Should().Contain("internal void ActivateForNativeWorkbookOpen()");
         activationSource.Should().Contain("files.Where(file => TryResolveOpenableLocalWorkbookPath([file], out _, out _, out _)).ToArray()");
         windowManagementSource.Should().Contain("internal void ActivateWorkbookWindow()");
         windowManagementSource.Should().Contain("Show();");
