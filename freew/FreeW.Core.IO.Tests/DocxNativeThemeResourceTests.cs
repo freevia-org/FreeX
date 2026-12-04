@@ -98,7 +98,7 @@ public sealed class DocxNativeThemeResourceTests
         Verify(Write(Read(first)), "word/theme/theme2.xml");
         source.Theme.Should().BeSameAs(currentTheme);
         foreach (var part in occupied)
-            source.Preserved.Parts.Should().ContainSame(part);
+            source.Preserved.Parts.Any(candidate => ReferenceEquals(candidate, part)).Should().BeTrue();
         bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
         bus.Undo().Should().BeTrue(); source.Theme.Should().BeSameAs(originalTheme);
         bus.CanUndo.Should().BeFalse();
