@@ -178,9 +178,8 @@ public sealed partial class DocumentView
             || !NoteContentInputAllowed(display.Model, from) || !NoteSelectionIsLiteral(display, start, end, from, to)
             || !DocumentNoteClipboardPastePlanner.TryGetLiteralParagraph(payload, _doc, display.Model, out var incoming)
             || incoming!.Runs.Count == 0) return true;
-        var format = incoming.Runs[0].Formatting;
-        if (incoming.Runs.Any(run => run.Formatting != format)) return true; // rich/resource paste needs its own declared payload adapter
-        pasted = ApplyNotePlan(NoteEditorPlanner.Literal(address, from, to, incoming.PlainText, format), "Paste note text");
+        var fragments = incoming.Runs.Select(run => new NoteLiteralFragment(run.Text, run.Formatting)).ToArray();
+        pasted = ApplyNotePlan(NoteEditorPlanner.LiteralRuns(address, from, to, fragments), "Paste note text");
         return true;
     }
 

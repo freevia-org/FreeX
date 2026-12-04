@@ -50,6 +50,19 @@ public static class NoteEditorPlanner
         if (command is null || !NoteLiteralEditPlanner.TryOffset(address.Paragraph, start, out var from)) return null;
         return new(address.Owner, [command], address.Paragraph, from + text.Length);
     }
+    public static NoteEditorPlan? LiteralRuns(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
+        IReadOnlyList<NoteLiteralFragment> fragments)
+    {
+        if (address.Owner.Document.TrackRevisions) return null;
+        var command = NoteLiteralEditPlanner.PrepareRichLiteralRuns(address, start, end, fragments);
+        if (command is null || !NoteLiteralEditPlanner.TryOffset(address.Paragraph, start, out var from)) return null;
+        return new(address.Owner, [command], address.Paragraph, from + fragments.Sum(fragment => fragment.Text.Length));
+    }
+    public static NoteEditorPlan? FormatLiteral(NoteParagraphAddress address, int from, int to, Func<RunFormatting, RunFormatting> transform)
+    {
+        var command = NoteLiteralEditPlanner.PrepareFormatting(address, from, to, transform);
+        return command is null ? null : new(address.Owner, [command], address.Paragraph, to);
+    }
     public static NoteEditorPlan? Split(NoteParagraphAddress address, NoteTextPoint point, string? nextStyle = null)
     {
         address.Validate(); var source = address.Paragraph;
