@@ -494,12 +494,22 @@ public sealed class BackstageRecentFileListPlannerTests
             source,
             "private Control BuildLiveBackstageHomePane()");
 
-        method.Should().Contain(
-            "_recentFilePathExistenceCache.Exists",
-            "the Home pane's Recent list must filter out moved/deleted entries the same way " +
-            "the WPF backstage (UpdateSsRecentList) and this app's own native Open-Recent menu " +
-            "(OpenRecentWorkbookMenuPlanner.Create with File.Exists) already do, instead of " +
-            "silently listing entries that will fail to open");
+        method.Should().Contain("CreateRecentFileAvailabilityProbe(recentEntries)",
+            "Home must retain bookmark-unknown entries while filtering ordinary missing paths");
+        SourceMethodExtractor.ExtractMethodSource(source, "private Control BuildLiveBackstageOpenPane()")
+            .Should().Contain("CreateRecentFileAvailabilityProbe(recentEntries)");
+
+        var windowSource = File.ReadAllText(WorkspaceFileLocator.Find(
+            "src", "FreeX.App.Avalonia", "MainWindow.cs"));
+        SourceMethodExtractor.ExtractMethodSource(windowSource, "private NativeMenu CreateNativeOpenRecentMenu(bool isIdle)")
+            .Should().Contain("CreateRecentFileAvailabilityProbe(recentEntries)");
+        var probe = SourceMethodExtractor.ExtractMethodSource(windowSource,
+            "private Func<string, bool> CreateRecentFileAvailabilityProbe(IEnumerable<RecentFileEntry> entries)");
+        probe.Should().Contain("entry.FileAccessIdentity?.HasBookmark == true")
+            .And.Contain("bookmarkedPaths.Contains(")
+            .And.Contain("_recentFilePathExistenceCache.Exists(path)",
+                "path-only checks must retain the non-blocking cache instead of raw filesystem I/O")
+            .And.NotContain("File.Exists(");
     }
 
     [Fact]

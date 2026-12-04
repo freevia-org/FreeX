@@ -1166,9 +1166,41 @@ function Test-SourceWiring {
                 "await OpenNativeActivatedFilesAsync(fileArgs.Files);",
                 "args.Kind == ActivationKind.Reopen",
                 "MainWindow.ActivateRegisteredWorkbookWindow() ?? OpenIndependentWindow()",
-                "var window = index == 0 ? target : OpenIndependentWindow();",
+                "MainWindow.FindRegisteredWorkbookWindow() ?? CreateIndependentWindow(show: false)",
+                "var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;",
+                "var window = reusePlaceholder ? target : CreateIndependentWindow(show: false);",
+                "window.BeginNativeFileActivation();",
+                "window.ActivateForNativeWorkbookOpen();",
+                "window.EndNativeFileActivation();",
+                "private static MainWindow CreateIndependentWindow(bool show)",
                 "await window.OpenActivatedFilesAsync([openableFiles[index]]);",
                 "ExternalStartupCoordinator?.Invoke(mainWindow, Diagnostics);"
+            )
+            OrderedPairs = @(
+                @{
+                    First = "window.BeginNativeFileActivation();"
+                    Second = "window.ActivateForNativeWorkbookOpen();"
+                },
+                @{
+                    First = "window.BeginNativeFileActivation();"
+                    Second = "await window.OpenActivatedFilesAsync([openableFiles[index]]);"
+                },
+                @{
+                    First = "await window.OpenActivatedFilesAsync([openableFiles[index]]);"
+                    Second = "window.EndNativeFileActivation();"
+                }
+            )
+        },
+        @{
+            Path = "src/FreeX.App.Avalonia/MainWindow.NativeActivation.cs"
+            Markers = @(
+                "ConditionalWeakTable<Workbook, object> NativeStartupPlaceholders",
+                "source is { SourcePath: null, OpenedAsTemplate: false, IsFallback: false }",
+                "CanReuseStartupPlaceholderForNativeActivation =>",
+                "_session.DirtyGeneration == 0",
+                "_session.FormulaEditAddress is null",
+                "!_nativeFileActivationPending",
+                "!WindowRegistry.HasOtherWindowForDocument(this)"
             )
             OrderedPairs = @()
         },
