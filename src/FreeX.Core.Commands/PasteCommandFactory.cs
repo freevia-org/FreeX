@@ -379,15 +379,24 @@ public static class PasteCommandFactory
                 // otherwise the exact same user action (Paste Special > Formats on a copied merged
                 // cell) merges or doesn't merge the destination purely depending on whether the
                 // destination happens to be a whole-number tile of the source (R103-paste-formats-merge-1).
+                var specialFormatsCompanions = new List<IWorkbookCommand>();
                 if (options.Operation == PasteSpecialOperation.None &&
                     sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
                 {
-                    return new CompositeWorkbookCommand(
-                        "Paste Special",
-                        [specialFormatsCommand, new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose)]);
+                    specialFormatsCompanions.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose));
                 }
 
-                return specialFormatsCommand;
+                // Paste Special > Formats copies the conditional formatting along with the cell formats
+                // (it does not copy data validation).
+                if (sourceSheet is not null && sourceSheet.ConditionalFormats.Any(rule => rule.Overlaps(sourceRange)))
+                {
+                    specialFormatsCompanions.Add(new PasteConditionalFormatsCommand(
+                        targetSheetId, sourceRange, destination, options.Transpose, sourceAreas: sourceAreas));
+                }
+
+                return specialFormatsCompanions.Count == 0
+                    ? specialFormatsCommand
+                    : new CompositeWorkbookCommand("Paste Special", [specialFormatsCommand, .. specialFormatsCompanions]);
             }
 
             var specialCells = new List<(CellAddress Source, Cell Cell)>(sourceCells.Count);
@@ -675,15 +684,23 @@ public static class PasteCommandFactory
             // Formats onto a same-size destination), so it is the primary fix for the reported
             // inconsistency: copying a merged cell and pasting Formats-only onto another single cell
             // must merge the destination exactly as the tiled/mode==All paths already do.
+            var plainFormatsCompanions = new List<IWorkbookCommand>();
             if (options.Operation == PasteSpecialOperation.None &&
                 sourceSheet is not null && sourceSheet.MergedRegions.Any(region => region.Overlaps(sourceRange)))
             {
-                return new CompositeWorkbookCommand(
-                    "Paste",
-                    [plainFormatsCommand, new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose)]);
+                plainFormatsCompanions.Add(new PasteMergedRegionsCommand(targetSheetId, sourceRange, destination, options.Transpose));
             }
 
-            return plainFormatsCommand;
+            // Paste Special > Formats copies the conditional formatting along with the cell formats.
+            if (sourceSheet is not null && sourceSheet.ConditionalFormats.Any(rule => rule.Overlaps(sourceRange)))
+            {
+                plainFormatsCompanions.Add(new PasteConditionalFormatsCommand(
+                    targetSheetId, sourceRange, destination, options.Transpose, sourceAreas: sourceAreas));
+            }
+
+            return plainFormatsCompanions.Count == 0
+                ? plainFormatsCommand
+                : new CompositeWorkbookCommand("Paste", [plainFormatsCommand, .. plainFormatsCompanions]);
         }
 
         var edits = new List<(CellAddress Address, Cell Cell)>(sourceCells.Count);
@@ -990,9 +1007,18 @@ public static class PasteCommandFactory
             }
 
             var formatsCommand = new PasteFormatsCommand(targetSheetId, formats);
-            return mergedRegionCommands is null
+            var tiledFormatsCompanions = new List<IWorkbookCommand>();
+            if (mergedRegionCommands is not null)
+                tiledFormatsCompanions.AddRange(mergedRegionCommands);
+            if (sourceSheet is not null && sourceSheet.ConditionalFormats.Any(rule => rule.Overlaps(sourceRange)))
+            {
+                tiledFormatsCompanions.Add(new PasteConditionalFormatsCommand(
+                    targetSheetId, sourceRange, destination, options.Transpose, sourceAreas: sourceAreas));
+            }
+
+            return tiledFormatsCompanions.Count == 0
                 ? formatsCommand
-                : new CompositeWorkbookCommand("Paste", [formatsCommand, .. mergedRegionCommands]);
+                : new CompositeWorkbookCommand("Paste", [formatsCommand, .. tiledFormatsCompanions]);
         }
 
         if (options.Operation != PasteSpecialOperation.None)

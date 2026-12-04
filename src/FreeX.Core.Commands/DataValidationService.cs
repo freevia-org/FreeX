@@ -326,40 +326,21 @@ public static partial class DataValidationService
     private static string FormatAbsoluteCell(CellAddress address) =>
         $"${CellAddress.NumberToColumnName(address.Col)}${address.Row}";
 
-    // Excel treats a formula result as a "whole number" for WholeNumber data validation
-    // even when ordinary floating-point noise means it isn't bit-exact (e.g. 5 + 0.1 - 0.1
-    // can evaluate to 5.000000000000001). Use a small absolute/relative tolerance instead
-    // of double.Epsilon, which only tolerates a difference of a few ULPs near zero and
-    // rejects any noise that accumulates from real arithmetic.
-    private const double WholeNumberTolerance = 1e-9;
+    // Excel's Whole number rule is an exact integer test on the stored value, while every comparison against
+    // a bound (Equal/NotEqual/Between/...) sees numbers at 15 significant digits (so =0.1+0.2 equals 0.3 but
+    // 0.30000000000001 does not). Both measured with Range.Validation.Value; the previous 1e-9 tolerance
+    // accepted values Excel rejects.
+    private static bool IsEffectivelyWholeNumber(double value) =>
+        double.IsFinite(value) && value == Math.Floor(value);
 
-    private static bool IsEffectivelyWholeNumber(double value)
-    {
-        double rounded = Math.Round(value);
-        double diff = Math.Abs(value - rounded);
-        double scale = Math.Max(1.0, Math.Abs(value));
-        return diff <= WholeNumberTolerance * scale;
-    }
+    internal static double Round15(double value) =>
+        double.IsFinite(value) && value != 0
+            ? double.Parse(value.ToString("E14", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)
+            : value;
 
-    // Same tolerance as IsEffectivelyWholeNumber, generalized to two arbitrary values. A
-    // formula result that has already been accepted as "effectively" a whole/decimal number
-    // by the checks above must not then be bit-exact-compared against its Equal/NotEqual
-    // bound — Between/NotBetween/GreaterThan/etc. are inherently insensitive to the same
-    // ordinary FP noise via >=/<=, so Equal/NotEqual need an equivalent tolerance to match.
-    private static bool IsEffectivelyEqual(double a, double b)
-    {
-        double diff = Math.Abs(a - b);
-        double scale = Math.Max(1.0, Math.Max(Math.Abs(a), Math.Abs(b)));
-        return diff <= WholeNumberTolerance * scale;
-    }
+    private static bool IsEffectivelyEqual(double a, double b) => Round15(a) == Round15(b);
 
-    // Three-way compare that treats values within IsEffectivelyEqual's tolerance as equal.
-    // Between/NotBetween/GreaterThan/LessThan/GreaterOrEqual/LessOrEqual bound checks must use
-    // this instead of raw double comparisons, otherwise a value already accepted as
-    // "effectively" a whole/decimal number (e.g. 10.000000000000002 ~ 10) can still be rejected
-    // at the bound itself (10.000000000000002 <= 10 is false with a raw comparison).
-    private static int CompareTolerant(double a, double b) =>
-        IsEffectivelyEqual(a, b) ? 0 : a.CompareTo(b);
+    private static int CompareTolerant(double a, double b) => Round15(a).CompareTo(Round15(b));
 
     private static string? ValidateNumeric(
         DataValidation dv,
@@ -498,8 +479,9 @@ public static partial class DataValidationService
     private static string? RenderValueForLengthCheck(ScalarValue value) => value switch
     {
         TextValue tv      => tv.Value,
-        NumberValue nv    => nv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeValue dtv => dtv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        // LEN() of a number sees Excel's General text (15 significant digits), not the double's round-trip text.
+        NumberValue nv    => BuiltInFunctions.ToText(nv),
+        DateTimeValue dtv => BuiltInFunctions.ToText(dtv),
         BoolValue b       => b.Value ? "TRUE" : "FALSE",
         _                 => null
     };

@@ -149,7 +149,7 @@ public static partial class DataValidationService
 
             if (ch == ',' && !inQuotes)
             {
-                items.Add(current.ToString().Trim());
+                items.Add(current.ToString().TrimStart());
                 current.Clear();
                 continue;
             }
@@ -157,7 +157,9 @@ public static partial class DataValidationService
             current.Append(ch);
         }
 
-        items.Add(current.ToString().Trim());
+        // Excel drops only the LEADING spaces of a comma-delimited item; trailing spaces stay part of the item
+        // (so "b " never matches an entry of "b"), measured with Range.Validation.Value.
+        items.Add(current.ToString().TrimStart());
         return items;
     }
 
@@ -399,6 +401,7 @@ public static partial class DataValidationService
         var startCol = Math.Min(firstCol, lastCol);
         var endCol = Math.Max(firstCol, lastCol);
         var textValue = ToValidationText(value);
+        var typedKey = TypedListKey(value);
         var occupiedCells = sheet.GetOccupiedCellMap();
         var rowCount = (ulong)(endRow - startRow) + 1;
         var colCount = (ulong)(endCol - startCol) + 1;
@@ -421,7 +424,7 @@ public static partial class DataValidationService
                 if (address.Row < startRow || address.Row > endRow || address.Col < startCol || address.Col > endCol)
                     continue;
 
-                if (string.Equals(ToValidationText(sheet.GetValue(address)), textValue, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(TypedListKey(sheet.GetValue(address)), typedKey, StringComparison.OrdinalIgnoreCase))
                     return true;
             }
 
@@ -433,13 +436,25 @@ public static partial class DataValidationService
             for (var col = startCol; col <= endCol; col++)
             {
                 var cellValue = sheet.GetValue(row, col);
-                if (string.Equals(ToValidationText(cellValue), textValue, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(TypedListKey(cellValue), typedKey, StringComparison.OrdinalIgnoreCase))
                     return true;
             }
         }
 
         return false;
     }
+
+    // A range-sourced list matches by value AND type: the number 1 and the text "1" are different entries
+    // (measured with Range.Validation.Value). Numbers compare at Excel's 15 significant digits.
+    private static string TypedListKey(ScalarValue value) => value switch
+    {
+        NumberValue n => "N:" + Round15(n.Value).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        DateTimeValue d => "N:" + Round15(d.Value).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        BoolValue b => b.Value ? "B:TRUE" : "B:FALSE",
+        BlankValue => "T:",
+        TextValue t => "T:" + t.Value,
+        _ => "?:" + ToValidationText(value)
+    };
 
     private static bool CouldMatchMissingBlankCell(string textValue) =>
         string.Equals(textValue, MissingBlankCellText, StringComparison.OrdinalIgnoreCase);

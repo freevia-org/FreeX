@@ -346,7 +346,7 @@ public partial class ConditionalFormatTests
             source.IndexOf("public static CfEvaluationContext BuildContext", StringComparison.Ordinal)..
             source.IndexOf("public static CfStyleResult? Evaluate", StringComparison.Ordinal)];
 
-        buildContext.Should().Contain("CopyRulesByPriority(sheet.ConditionalFormats)");
+        buildContext.Should().Contain("CopyRulesByPriority(EffectiveRules(sheet))");
         buildContext.Should().Contain("CopyIconRulesByPriority(rulesByPriority)");
         buildContext.Should().NotContain(".OrderBy(");
         buildContext.Should().NotContain(".Where(");

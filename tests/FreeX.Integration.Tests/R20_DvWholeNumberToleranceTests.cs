@@ -15,8 +15,9 @@ namespace FreeX.Integration.Tests;
 /// since double.Epsilon is the smallest positive double (~4.9E-324) and only tolerates a
 /// handful of ULPs near zero — nowhere near enough to absorb real accumulated FP noise.
 ///
-/// DataValidationService.ValidateNumeric now uses a small absolute/relative tolerance
-/// (1e-9, scaled by magnitude) instead, via the new IsEffectivelyWholeNumber helper.
+/// Superseded by an Excel measurement (Range.Validation.Value, round probes-cf-dv): Excel's Whole number
+/// rule is an EXACT integer test on the stored double -- =0.1+0.1+...+0.1 (0.9999999999999999) and =100*1.1
+/// (110.00000000000001) are both rejected -- so the tolerance this class originally pinned was removed.
 ///
 /// Round 77 (precision-1-arithmetic-15sig) added Excel-matching 15-significant-digit rounding
 /// to FreeX's own +,-,*,/,^ evaluator operators (FormulaEvaluator.Operators.cs's
@@ -36,7 +37,7 @@ public class R20_dv_wholenumber_epsilon_Tests
     private readonly FormulaEvaluator _eval = new();
 
     [Fact]
-    public void WholeNumberDv_FormulaResultWithOrdinaryFpNoise_IsAccepted()
+    public void WholeNumberDv_FormulaResultWithOrdinaryFpNoise_IsRejectedLikeExcel()
     {
         // Raw C# double arithmetic (NOT run through FreeX's evaluator, which now rounds to 15
         // significant digits) reproduces the classic accumulated FP-noise artifact: summing
@@ -55,11 +56,11 @@ public class R20_dv_wholenumber_epsilon_Tests
         var dv = new DataValidation { Type = DvType.WholeNumber };
 
         DataValidationService.Validate(dv, new NumberValue(noisyOne))
-            .Should().BeNull("a formula result that is mathematically whole, modulo ordinary FP noise, must pass WholeNumber DV");
+            .Should().NotBeNull("Excel's Whole number rule is an exact integer test: 0.9999999999999999 is not a whole number");
     }
 
     [Fact]
-    public void WholeNumberDv_FreeXEvaluatedNoiseProneFormula_KeepsRawDoubleAndDvStillAccepts()
+    public void WholeNumberDv_FreeXEvaluatedNoiseProneFormula_KeepsRawDoubleAndDvRejectsIt()
     {
         // Round 77: the exact formula the test above used to rely on for its FP-noise
         // premise now evaluates bit-exact through FreeX's own operators, matching Excel's
@@ -70,11 +71,11 @@ public class R20_dv_wholenumber_epsilon_Tests
         var result = _eval.Evaluate("=0.1+0.1+0.1+0.1+0.1+0.1+0.1+0.1+0.1+0.1", sheet);
 
         result.Should().BeOfType<NumberValue>();
-        // Excel keeps the raw double (0.9999999999999999; verified via COM); the DV tolerance accepts it.
+        // Excel keeps the raw double (0.9999999999999999; verified via COM) and its Whole number rule rejects it.
         double raw = 0.1;
         for (var i = 0; i < 9; i++) raw += 0.1;
         ((NumberValue)result).Value.Should().Be(raw);
-        DataValidationService.Validate(new DataValidation { Type = DvType.WholeNumber }, result).Should().BeNull();
+        DataValidationService.Validate(new DataValidation { Type = DvType.WholeNumber }, result).Should().NotBeNull();
     }
 
     [Fact]

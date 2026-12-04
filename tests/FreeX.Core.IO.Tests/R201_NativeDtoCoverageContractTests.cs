@@ -44,6 +44,9 @@ public sealed class R201_NativeDtoCoverageContractTests
             "a fresh per-load identity; nothing durable stores it, so regenerating cannot dangle "
             + "the way a structured-table id can (see finding 60)",
         ["ConditionalFormat.Id"] = "a fresh per-load identity, as DataValidation.Id",
+        ["ConditionalFormat.X14EvaluationRule"] =
+            "derived: an evaluable view of an x14-only passthrough rule, rebuilt by the .xlsx reader from the "
+            + "raw x14 cfRule XML, which this DTO does carry in NativeChildXmls",
         ["Workbook.NextStructuredTableIdWatermark"] =
             "deliberately NOT persisted: R109 folds every slicer's and pivot cache's SourceTableId "
             + "into CreateStructuredTableCommand.NextTableId, and "

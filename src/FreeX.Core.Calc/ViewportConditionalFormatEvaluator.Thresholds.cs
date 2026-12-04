@@ -8,7 +8,7 @@ internal static partial class ViewportConditionalFormatEvaluator
     private static Dictionary<CfThresholdFormulaKey, FormulaNode> PrecomputeThresholdFormulaCaches(Sheet sheet)
     {
         Dictionary<CfThresholdFormulaKey, FormulaNode>? result = null;
-        foreach (var cf in sheet.ConditionalFormats)
+        foreach (var cf in EffectiveRules(sheet))
         {
             if (cf.RuleType == CfRuleType.CellValue)
             {
@@ -123,7 +123,7 @@ internal static partial class ViewportConditionalFormatEvaluator
         Dictionary<CfThresholdFormulaKey, double> staticThresholdFormulaValues)
     {
         Dictionary<ConditionalFormat, CfIconSetThresholdCache>? result = null;
-        foreach (var cf in sheet.ConditionalFormats)
+        foreach (var cf in EffectiveRules(sheet))
         {
             if (cf.RuleType != CfRuleType.IconSet ||
                 !TryGetIconSetAggregateCache(cf, aggregates, out var cache))
@@ -178,7 +178,7 @@ internal static partial class ViewportConditionalFormatEvaluator
         Dictionary<CfThresholdFormulaKey, double> staticThresholdFormulaValues)
     {
         Dictionary<ConditionalFormat, CfColorScaleThresholdCache>? result = null;
-        foreach (var cf in sheet.ConditionalFormats)
+        foreach (var cf in EffectiveRules(sheet))
         {
             if (cf.RuleType != CfRuleType.ColorScale ||
                 !aggregates.TryGetValue(cf, out var cache))
@@ -205,6 +205,12 @@ internal static partial class ViewportConditionalFormatEvaluator
             {
                 continue;
             }
+
+            // Hand-authored/foreign files can carry inverted Number/Formula endpoints (min > max).
+            // Excel then orders the stops by value while keeping the colors in min/mid/max order
+            // (measured with Range.DisplayFormat), and Math.Clamp below would otherwise throw.
+            if (min > max)
+                (min, max) = (max, min);
 
             double? mid = null;
             if (cf.UseThreeColorScale &&
@@ -406,12 +412,12 @@ internal static partial class ViewportConditionalFormatEvaluator
         var interpolated = mid.HasValue
             ? cellVal <= mid.Value
                 ? mid.Value > min
-                    ? Lerp(cf.MinColor, cf.MidColor, Math.Clamp((cellVal - min) / (mid.Value - min), 0d, 1d))
+                    ? Lerp(cf.MinColor, cf.MidColor, Position(cellVal, min, mid.Value))
                     : cf.MidColor.ToCellColor()
                 : mid.Value < max
-                    ? Lerp(cf.MidColor, cf.MaxColor, Math.Clamp((cellVal - mid.Value) / (max - mid.Value), 0d, 1d))
+                    ? Lerp(cf.MidColor, cf.MaxColor, UpperHalfPosition(cellVal, mid.Value, max))
                     : cf.MidColor.ToCellColor()
-            : Lerp(cf.MinColor, cf.MaxColor, Math.Clamp((cellVal - min) / (max - min), 0d, 1d));
+            : Lerp(cf.MinColor, cf.MaxColor, Position(cellVal, min, max));
 
         return GetColorScaleStyle(cfContext, interpolated);
     }
@@ -708,7 +714,7 @@ internal static partial class ViewportConditionalFormatEvaluator
         try
         {
             var shiftedAst = GetShiftedConditionalFormatFormula(ast, anchorCell, currentCell);
-            var result = ThresholdFormulaEvaluator.Evaluate(shiftedAst, sheet, workbook, currentCell);
+            var result = UnwrapSingleCell(ThresholdFormulaEvaluator.Evaluate(shiftedAst, sheet, workbook, currentCell));
             return TryGetDouble(result, out value);
         }
         catch
@@ -731,7 +737,7 @@ internal static partial class ViewportConditionalFormatEvaluator
 
         try
         {
-            var result = ThresholdFormulaEvaluator.Evaluate(ast, sheet, workbook, currentCell);
+            var result = UnwrapSingleCell(ThresholdFormulaEvaluator.Evaluate(ast, sheet, workbook, currentCell));
             return TryGetDouble(result, out value);
         }
         catch
@@ -741,12 +747,23 @@ internal static partial class ViewportConditionalFormatEvaluator
         }
     }
 
+    // Excel works the blend position out in single precision and adds the per-channel delta TRUNCATED to whole
+    // steps to the start color (measured with Range.DisplayFormat: a falling channel rounds up, a rising channel
+    // rounds down). The 2-color scale and the min->mid half use (v - min) / (mid - min); the mid->max half
+    // measures from the max end, 1 - (max - v) / (max - mid), which is what makes an exact-integer channel
+    // product such as 255 * 1/3 land one step lower (84) while 80 * 0.625 stays 50.
+    private static double Position(double value, double from, double to) =>
+        (float)Math.Clamp((value - from) / (to - from), 0d, 1d);
+
+    private static double UpperHalfPosition(double value, double mid, double max) =>
+        1f - (float)Math.Clamp((max - value) / (max - mid), 0d, 1d);
+
+    private static byte Channel(byte start, byte end, double t) =>
+        (byte)(start + (int)Math.Truncate((end - start) * t));
+
     private static CellColor Lerp(RgbColor a, RgbColor b, double t)
     {
-        byte r = (byte)Math.Round(a.R + (b.R - a.R) * t);
-        byte g = (byte)Math.Round(a.G + (b.G - a.G) * t);
-        byte bl = (byte)Math.Round(a.B + (b.B - a.B) * t);
-        return new CellColor(r, g, bl);
+        return new CellColor(Channel(a.R, b.R, t), Channel(a.G, b.G, t), Channel(a.B, b.B, t));
     }
 
 }

@@ -32,8 +32,8 @@ public sealed class R42_X14PassthroughStopIfTrueTests
     /// Builds a package whose Sheet1 has an x14-only "expression" cfRule (a cross-sheet-formula rule
     /// with no classic cfRule fallback, exactly how real Excel stores this shape of rule) applied to
     /// A1:A5, carrying the given <c>stopIfTrue</c> attribute value (or none, when null). A1 and A2 both
-    /// hold the value 1 (a duplicate pair); A3:A5 hold distinct values, so the passthrough rule's
-    /// generic (DuplicateValues-modeled) condition is true only for A1/A2.
+    /// hold the value 1 (a duplicate pair); A3:A5 hold larger values, so the rule's formula (evaluated through
+    /// its x14 evaluable view) is true only for A1/A2.
     /// </summary>
     private static MemoryStream BuildPackageWithX14OnlyRule(string? stopIfTrue)
     {
@@ -61,7 +61,7 @@ public sealed class R42_X14PassthroughStopIfTrueTests
                 new XAttribute("type", "expression"),
                 new XAttribute("id", RuleId),
                 new XAttribute("priority", "1"),
-                new XElement(XmNs + "f", "Sheet2!A1>0"));
+                new XElement(XmNs + "f", "AND(A1<=1,Sheet2!$A$1>0)"));
             if (stopIfTrue is not null)
                 cfRule.Add(new XAttribute("stopIfTrue", stopIfTrue));
 
@@ -154,19 +154,18 @@ public sealed class R42_X14PassthroughStopIfTrueTests
         var vp = GetViewport(workbook, sheet1);
         var red = new CellColor(255, 0, 0);
 
-        // A1/A2 share the duplicate value 1, so the passthrough rule's (DuplicateValues-modeled)
-        // condition is met there -- with StopIfTrue set, Excel suppresses the lower-priority fill rule.
+        // A1/A2 hold 1, so the passthrough rule's formula condition is met there -- with StopIfTrue set, Excel suppresses the lower-priority fill rule.
         GetCell(vp, 1, 1).Style?.FillColor.Should().NotBe(red,
             "row 1: the higher-priority x14 passthrough rule's StopIfTrue must suppress the fill rule");
         GetCell(vp, 2, 1).Style?.FillColor.Should().NotBe(red,
             "row 2: the higher-priority x14 passthrough rule's StopIfTrue must suppress the fill rule");
 
-        // A3:A5 hold distinct values, so the passthrough rule's condition is NOT met there -- the
+        // A3:A5 hold larger values, so the passthrough rule's condition is NOT met there -- the
         // lower-priority fill rule must still apply normally.
         for (uint row = 3; row <= 5; row++)
         {
             GetCell(vp, row, 1).Style?.FillColor.Should().Be(red,
-                $"row {row}: the passthrough rule's condition does not match a unique value, so it " +
+                $"row {row}: the passthrough rule's condition does not match a larger value, so it " +
                 "must not suppress the lower-priority fill rule");
         }
     }

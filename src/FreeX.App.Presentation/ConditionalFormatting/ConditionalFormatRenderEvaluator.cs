@@ -36,6 +36,8 @@ public sealed class ConditionalFormatRenderEvaluator
     private readonly Sheet _sheet;
     private readonly Workbook _workbook;
     private readonly IReadOnlyList<ConditionalFormat> _rulesByPriority;
+    // Stop If True only hides lower-priority rules over exactly the same range set (ConditionalFormatStopScope).
+    private readonly int[] _stopScopeIds;
     private readonly Dictionary<ConditionalFormat, ConditionalFormatStatistics> _statisticsCache =
         new(ReferenceEqualityComparer.Instance);
 
@@ -53,7 +55,8 @@ public sealed class ConditionalFormatRenderEvaluator
 
         _sheet = sheet;
         _workbook = workbook;
-        _rulesByPriority = OrderRulesByPriority(sheet.ConditionalFormats);
+        _rulesByPriority = OrderRulesByPriority(ViewportConditionalFormatEvaluator.EffectiveRules(sheet));
+        _stopScopeIds = ConditionalFormatStopScope.ComputeScopeIds(_rulesByPriority);
         _cfContext = ViewportConditionalFormatEvaluator.BuildContext(sheet, workbook);
     }
 
@@ -83,10 +86,13 @@ public sealed class ConditionalFormatRenderEvaluator
         bool? decidedItalic = null;
         bool? decidedUnderline = null;
 
+        List<int>? stoppedScopes = null;
         for (var i = 0; i < _rulesByPriority.Count; i++)
         {
             var rule = _rulesByPriority[i];
             if (!rule.Contains(address))
+                continue;
+            if (stoppedScopes is not null && stoppedScopes.Contains(_stopScopeIds[i]))
                 continue;
 
             var conditionMet = EvaluateRule(
@@ -104,7 +110,7 @@ public sealed class ConditionalFormatRenderEvaluator
                 iconSet = matchedIconSet;
 
             if (conditionMet && rule.StopIfTrue)
-                break;
+                (stoppedScopes ??= []).Add(_stopScopeIds[i]);
         }
 
         // Materialize the tri-state Bold/Italic/Underline decision onto the style plan once, here --

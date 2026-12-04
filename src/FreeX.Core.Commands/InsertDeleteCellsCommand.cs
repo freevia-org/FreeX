@@ -164,7 +164,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             sheet.ReplaceMergedRegions(AdjustMergesShiftRight(sheet.MergedRegions, _range.Start.Row, _range.End.Row, _range.Start.Col, width));
 
             // Snapshot and adjust CF/DV rule ranges that are fully inside the band
-            RowColumnShiftHelpers.AdjustRulesInsertShiftRight(sheet, _range.Start.Row, _range.End.Row, _range.Start.Col, width);
+            RowColumnShiftHelpers.RelocateRulesForInsertShiftRight(sheet, _range.Start.Row, _range.End.Row, _range.Start.Col, width);
 
             // R21-defined-name-management-1: plain (GridRange-backed) named ranges fully inside the
             // band's row span are shifted right in lockstep with the cells, the same way whole-row/
@@ -267,7 +267,7 @@ public sealed class InsertCellsCommand : IWorkbookCommand, IAffectedCellsCommand
             sheet.ReplaceMergedRegions(AdjustMergesShiftDown(sheet.MergedRegions, _range.Start.Col, _range.End.Col, _range.Start.Row, height));
 
             // Snapshot and adjust CF/DV rule ranges that are fully inside the band
-            RowColumnShiftHelpers.AdjustRulesInsertShiftDown(sheet, _range.Start.Col, _range.End.Col, _range.Start.Row, height);
+            RowColumnShiftHelpers.RelocateRulesForInsertShiftDown(sheet, _range.Start.Col, _range.End.Col, _range.Start.Row, height);
 
             // R21-defined-name-management-1: see the Shift-Right branch above.
             ShiftNamedRangesInBandDown(ctx.Workbook, _sheetId, _range.Start.Col, _range.End.Col, _range.Start.Row, height);

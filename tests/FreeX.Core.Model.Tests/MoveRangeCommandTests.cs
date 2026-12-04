@@ -320,31 +320,23 @@ public sealed class MoveRangeCommandTests
     }
 
     [Fact]
-    public void Apply_PartiallyOverlappingDvAndCfRules_AreNotTranslated()
+    public void Apply_PartiallyOverlappingDvAndCfRules_AreSplitLikeExcel()
     {
-        // Documented limitation: rules that only partially overlap the moved range are left unchanged.
-        // DV/CF covers B2:C10; move B2:B10 — partial overlap — rule stays at B2:C10.
+        // Excel (measured with Range.FormatConditions / Range.Validation after Range.Cut): cutting part of a
+        // rule's range leaves the rule on the uncut remainder and gives the moved cells the same rule at the
+        // destination. Rule B2:C10, cut B2:B10 -> D2: the rule now covers C2:D10 and no longer B2:B10.
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
         var context = new TestCommandContext(workbook);
 
-        var sourceStart = new CellAddress(sheet.Id, 2, 2); // B2
-        var sourceEnd   = new CellAddress(sheet.Id, 10, 2); // B10
+        var sourceRange = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 10, 2)); // B2:B10
         var destination = new CellAddress(sheet.Id, 2, 4);  // D2
-        var sourceRange = new GridRange(sourceStart, sourceEnd);
 
-        // Rule spans B2:C10 — wider than the moved range.
-        var ruleStart = new CellAddress(sheet.Id, 2, 2);
-        var ruleEnd   = new CellAddress(sheet.Id, 10, 3);
-        var dvRule = new DataValidation
-        {
-            AppliesTo = new GridRange(ruleStart, ruleEnd),
-            Type = DvType.List,
-            Formula1 = "A,B"
-        };
+        var ruleRange = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 10, 3)); // B2:C10
+        var dvRule = new DataValidation { AppliesTo = ruleRange, Type = DvType.List, Formula1 = "A,B" };
         var cfRule = new ConditionalFormat
         {
-            AppliesTo = new GridRange(ruleStart, ruleEnd),
+            AppliesTo = ruleRange,
             RuleType = CfRuleType.CellValue,
             Operator = CfOperator.GreaterThan,
             Value1 = "0"
@@ -355,11 +347,22 @@ public sealed class MoveRangeCommandTests
         var command = new MoveRangeCommand(sheet.Id, sourceRange, destination);
         command.Apply(context).Success.Should().BeTrue();
 
-        // Rule must be unchanged because it's only partially contained.
-        dvRule.AppliesTo.Start.Col.Should().Be(2, "partially-overlapping DV rule must not move");
-        dvRule.AppliesTo.End.Col.Should().Be(3);
-        cfRule.AppliesTo.Start.Col.Should().Be(2, "partially-overlapping CF rule must not move");
-        cfRule.AppliesTo.End.Col.Should().Be(3);
+        CellAddress At(uint row, uint col) => new(sheet.Id, row, col);
+        foreach (var row in new uint[] { 2, 6, 10 })
+        {
+            DataValidationService.GetApplicable(sheet, At(row, 2)).Should().BeEmpty("B was cut out of the rule");
+            DataValidationService.GetApplicable(sheet, At(row, 3)).Should().ContainSingle("C keeps the rule");
+            DataValidationService.GetApplicable(sheet, At(row, 4)).Should().ContainSingle("the moved cells carry the rule to D");
+            cfRule.Contains(At(row, 2)).Should().BeFalse();
+            cfRule.Contains(At(row, 3)).Should().BeTrue();
+            cfRule.Contains(At(row, 4)).Should().BeTrue();
+        }
+
+        command.Revert(context);
+        dvRule.AppliesTo.Should().Be(ruleRange, "undo restores the rule's original range");
+        cfRule.AppliesTo.Should().Be(ruleRange);
+        (cfRule.AdditionalRanges?.Count ?? 0).Should().Be(0);
+        dvRule.AdditionalRanges.Should().BeEmpty();
     }
 
     // ── X2 regression: CF/DV FormulaText rewrite on MoveRange ────────────────

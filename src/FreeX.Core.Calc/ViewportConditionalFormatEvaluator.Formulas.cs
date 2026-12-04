@@ -8,7 +8,7 @@ internal static partial class ViewportConditionalFormatEvaluator
     private static Dictionary<ConditionalFormat, CfFormulaCache> PrecomputeFormulaCaches(Sheet sheet)
     {
         Dictionary<ConditionalFormat, CfFormulaCache>? result = null;
-        foreach (var cf in sheet.ConditionalFormats)
+        foreach (var cf in EffectiveRules(sheet))
         {
             if (cf.RuleType != CfRuleType.Formula || string.IsNullOrWhiteSpace(cf.FormulaText))
                 continue;

@@ -74,6 +74,12 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
     // snapshot below (mirrors _appliedTableEffects's ordering; independent of it since neither
     // touches the other's state).
     private PasteDataValidationCommand? _dataValidationCommand;
+    // A fill whose length is not a multiple of the source (A9:A10 filled to A11:A13) ends in a partial tile that the
+    // tiled validation paste above skips; these carry the validation onto those leftover cells as well.
+    private readonly List<PasteDataValidationCommand> _partialTileValidationCommands = [];
+    // Conditional formatting extends along a fill like it does for Excel's fill handle: a rule covering the
+    // whole source grows to cover the filled cells. Snapshot of every rule's ranges for undo.
+    private List<(ConditionalFormat Rule, GridRange AppliesTo, List<GridRange> AdditionalRanges)>? _conditionalFormatRangeSnapshot;
 
     public string Label => "Autofill";
 
@@ -388,6 +394,117 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         var command = new PasteDataValidationCommand(_sheetId, _sourceRange, _fillRange, transpose: false);
         if (command.Apply(ctx).Success)
             _dataValidationCommand = command;
+
+        ApplyPartialTileValidationCarry(ctx);
+        ApplyConditionalFormatCarry(ctx);
+    }
+
+    /// <summary>Source and fill sharing the same columns (vertical fill) or the same rows (horizontal fill).</summary>
+    private bool TryGetFillAxis(out bool vertical, out bool fillAfterSource)
+    {
+        vertical = false;
+        fillAfterSource = true;
+        if (_fillRange.Start.Col == _sourceRange.Start.Col && _fillRange.End.Col == _sourceRange.End.Col)
+        {
+            vertical = true;
+            fillAfterSource = _fillRange.Start.Row > _sourceRange.End.Row;
+            return fillAfterSource ? _fillRange.Start.Row == _sourceRange.End.Row + 1 : _fillRange.End.Row + 1 == _sourceRange.Start.Row;
+        }
+
+        if (_fillRange.Start.Row == _sourceRange.Start.Row && _fillRange.End.Row == _sourceRange.End.Row)
+        {
+            fillAfterSource = _fillRange.Start.Col > _sourceRange.End.Col;
+            return fillAfterSource ? _fillRange.Start.Col == _sourceRange.End.Col + 1 : _fillRange.End.Col + 1 == _sourceRange.Start.Col;
+        }
+
+        return false;
+    }
+
+    private void ApplyPartialTileValidationCarry(ICommandContext ctx)
+    {
+        if (!TryGetFillAxis(out var vertical, out var fillAfterSource))
+            return;
+
+        var sourceLength = vertical ? _sourceRange.RowCount : _sourceRange.ColCount;
+        var fillLength = vertical ? _fillRange.RowCount : _fillRange.ColCount;
+        var remainder = fillLength % sourceLength;
+        if (remainder == 0)
+            return;
+
+        var whole = fillLength - remainder;
+        // Fill after the source continues the pattern from its first cells; fill before it, from its last cells.
+        GridRange partialSource;
+        CellAddress anchor;
+        if (vertical)
+        {
+            var firstRow = fillAfterSource ? _sourceRange.Start.Row : _sourceRange.End.Row - remainder + 1;
+            partialSource = new GridRange(
+                new CellAddress(_sheetId, firstRow, _sourceRange.Start.Col),
+                new CellAddress(_sheetId, firstRow + remainder - 1, _sourceRange.End.Col));
+            anchor = new CellAddress(_sheetId, fillAfterSource ? _fillRange.Start.Row + whole : _fillRange.Start.Row, _fillRange.Start.Col);
+        }
+        else
+        {
+            var firstCol = fillAfterSource ? _sourceRange.Start.Col : _sourceRange.End.Col - remainder + 1;
+            partialSource = new GridRange(
+                new CellAddress(_sheetId, _sourceRange.Start.Row, firstCol),
+                new CellAddress(_sheetId, _sourceRange.End.Row, firstCol + remainder - 1));
+            anchor = new CellAddress(_sheetId, _fillRange.Start.Row, fillAfterSource ? _fillRange.Start.Col + whole : _fillRange.Start.Col);
+        }
+
+        var command = new PasteDataValidationCommand(_sheetId, partialSource, anchor, transpose: false);
+        if (command.Apply(ctx).Success)
+            _partialTileValidationCommands.Add(command);
+    }
+
+    private void ApplyConditionalFormatCarry(ICommandContext ctx)
+    {
+        var sheet = ctx.GetSheet(_sheetId);
+        if (sheet.ConditionalFormats.Count == 0 || !TryGetFillAxis(out var vertical, out _))
+            return;
+
+        var snapshot = RowColumnShiftHelpers.CaptureRuleRanges(sheet).ConditionalFormats;
+        var changed = false;
+        foreach (var rule in sheet.ConditionalFormats)
+        {
+            var ranges = rule.AllRanges.ToList();
+            var grown = new List<GridRange>(ranges);
+            foreach (var range in ranges)
+            {
+                if (!GridRange.TryIntersect(range, _sourceRange, out var inside))
+                    continue;
+
+                // Only a rule that spans the whole source along the fill direction extends; its coverage across
+                // the perpendicular axis carries over unchanged.
+                var coversFillAxis = vertical
+                    ? inside.Start.Row == _sourceRange.Start.Row && inside.End.Row == _sourceRange.End.Row
+                    : inside.Start.Col == _sourceRange.Start.Col && inside.End.Col == _sourceRange.End.Col;
+                if (!coversFillAxis)
+                    continue;
+
+                grown.Add(vertical
+                    ? new GridRange(
+                        new CellAddress(_sheetId, _fillRange.Start.Row, inside.Start.Col),
+                        new CellAddress(_sheetId, _fillRange.End.Row, inside.End.Col))
+                    : new GridRange(
+                        new CellAddress(_sheetId, inside.Start.Row, _fillRange.Start.Col),
+                        new CellAddress(_sheetId, inside.End.Row, _fillRange.End.Col)));
+            }
+
+            if (grown.Count == ranges.Count)
+                continue;
+
+            var merged = RowColumnShiftHelpers.CoalesceRuleRanges(grown);
+            rule.AppliesTo = merged[0];
+            rule.AdditionalRanges = merged.Count > 1 ? merged.Skip(1).ToList() : null;
+            changed = true;
+        }
+
+        if (!changed)
+            return;
+
+        _conditionalFormatRangeSnapshot = snapshot;
+        sheet.ConditionalFormats.NotifyRulesChanged();
     }
 
     /// <summary>
@@ -629,7 +746,15 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         // data-validation-F1: undo the validation carry (restores the sheet's DataValidations
         // list to exactly what it held before Apply). Independent of the cell-content snapshot
         // below, so ordering relative to it does not matter.
+        for (var i = _partialTileValidationCommands.Count - 1; i >= 0; i--)
+            _partialTileValidationCommands[i].Revert(ctx);
+        _partialTileValidationCommands.Clear();
         _dataValidationCommand?.Revert(ctx);
+        if (_conditionalFormatRangeSnapshot is not null)
+        {
+            RowColumnShiftHelpers.RestoreRuleRangesInPlace(ctx.GetSheet(_sheetId), null, _conditionalFormatRangeSnapshot);
+            _conditionalFormatRangeSnapshot = null;
+        }
 
         var sheet = ctx.GetSheet(_sheetId);
 

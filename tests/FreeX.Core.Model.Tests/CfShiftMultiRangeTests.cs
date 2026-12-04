@@ -58,27 +58,31 @@ public sealed class CfShiftMultiRangeTests
     [Fact]
     public void InsertRows_ShiftsBothCfRanges_Down_MultipleRows()
     {
-        // Insert 3 rows before row 2 → A1:A5 becomes A4:A8, C1:C5 becomes C4:C8.
-        // Wait — row 1 is above insert point so it stays; rows 2+ shift.
-        // A1:A5 starts at row 1 which is above insertBeforeRow=2? No — InsertRows shifts
-        // ENTIRE ranges below the insert point using ShiftRuleRowsDown. Let's check:
-        // ShiftRangeRowsDown: if Start.Row < insertBeforeRow, the range is null (removed).
-        // That is only for band-scoped. The regular InsertRows uses ShiftRuleRowsDown which
-        // calls ShiftRangeRowsDown on the full range. Looking at ShiftRangeRowsDown:
-        //   if (range.End.Row < start) return range; (unchanged)
-        //   if (range.Start.Row >= start) translate down
-        //   else return null (partial overlap — range deleted)
-        // Actually InsertRows uses InsertRowsCommand which internally calls ShiftRuleRowsDown.
-        // Let's keep a simpler case: insert before row 6 (after the range) → no change.
+        // Insert 2 rows before row 7 (one row past the ranges' end) -> not adjacent, both ranges unchanged.
+        var (_, sheet, ctx) = Setup();
+        var cf = TwoRangeCf(sheet.Id);
+        sheet.ConditionalFormats.Add(cf);
+
+        new InsertRowsCommand(sheet.Id, beforeRow: 7, count: 2).Apply(ctx);
+
+        cf.AppliesTo.Should().Be(Range(sheet.Id, 1, 1, 5, 1), because: "insert beyond the row after the range end -> AppliesTo unchanged");
+        cf.AdditionalRanges.Should().ContainSingle().Which.Should().Be(
+            Range(sheet.Id, 1, 3, 5, 3), because: "insert beyond the row after the range end -> AdditionalRanges unchanged");
+    }
+
+    [Fact]
+    public void InsertRows_DirectlyBelowBothCfRanges_ExtendsThem()
+    {
+        // Excel gives a row inserted directly below a range the formatting of the row above (Format Same As
+        // Above), conditional formatting included (measured with Range.FormatConditions.AppliesTo).
         var (_, sheet, ctx) = Setup();
         var cf = TwoRangeCf(sheet.Id);
         sheet.ConditionalFormats.Add(cf);
 
         new InsertRowsCommand(sheet.Id, beforeRow: 6, count: 2).Apply(ctx);
 
-        cf.AppliesTo.Should().Be(Range(sheet.Id, 1, 1, 5, 1), because: "insert after range end → AppliesTo unchanged");
-        cf.AdditionalRanges.Should().ContainSingle().Which.Should().Be(
-            Range(sheet.Id, 1, 3, 5, 3), because: "insert after range end → AdditionalRanges unchanged");
+        cf.AppliesTo.Should().Be(Range(sheet.Id, 1, 1, 7, 1));
+        cf.AdditionalRanges.Should().ContainSingle().Which.Should().Be(Range(sheet.Id, 1, 3, 7, 3));
     }
 
     [Fact]

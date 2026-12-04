@@ -87,6 +87,15 @@ internal static class XlsxDataValidationNativeMetadataMapper
             if (metadata is null)
                 continue;
 
+            // ClosedXML reports allowBlank/showInputMessage/showErrorMessage as ON when the attribute is absent,
+            // but the OOXML default for each is OFF (an absent allowBlank means "Ignore blank" is unchecked,
+            // an absent showErrorMessage means invalid entries raise no alert); showDropDown is inverted
+            // (present = hide the arrow). Take them from the source XML.
+            validation.AllowBlank = IsFlagOn(metadata.ModeledAttributes, "allowBlank");
+            validation.ShowInputMessage = IsFlagOn(metadata.ModeledAttributes, "showInputMessage");
+            validation.ShowErrorMessage = IsFlagOn(metadata.ModeledAttributes, "showErrorMessage");
+            validation.ShowDropdown = !IsFlagOn(metadata.ModeledAttributes, "showDropDown");
+
             validation.AdditionalRanges.Clear();
             for (var rangeIndex = 1; rangeIndex < metadata.AppliesToRanges.Count; rangeIndex++)
             {
@@ -108,6 +117,10 @@ internal static class XlsxDataValidationNativeMetadataMapper
 
         RemoveDuplicateMultiAreaValidations(sheet, nativeMetadata);
     }
+
+    private static bool IsFlagOn(IReadOnlyDictionary<string, string> attributes, string name) =>
+        attributes.TryGetValue(name, out var value) &&
+        (value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase));
 
     public static bool HasNativeMetadata(DataValidation validation) =>
         (validation.NativeAttributes?.Count ?? 0) > 0 ||

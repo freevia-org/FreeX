@@ -10,7 +10,7 @@ internal static partial class ViewportConditionalFormatEvaluator
         IReadOnlyDictionary<(uint Row, uint Col), Cell>? occupiedCells)
     {
         Dictionary<ConditionalFormat, CfAggregateCache>? result = null;
-        foreach (var cf in sheet.ConditionalFormats)
+        foreach (var cf in EffectiveRules(sheet))
         {
             if (!RequiresAggregateCache(cf))
                 continue;
@@ -383,6 +383,10 @@ internal static partial class ViewportConditionalFormatEvaluator
         return text;
     }
 
+    // A defined name or cross-sheet reference to one cell evaluates to a 1x1 range; the operand is that cell's value.
+    private static ScalarValue UnwrapSingleCell(ScalarValue value) =>
+        value is RangeValue { RowCount: 1, ColCount: 1 } range ? range.Cells[0, 0] : value;
+
     private static bool TryResolveCellValueScalarThreshold(
         ConditionalFormat cf,
         CfThresholdFormulaSlot slot,
@@ -408,7 +412,7 @@ internal static partial class ViewportConditionalFormatEvaluator
         try
         {
             var shiftedAst = GetShiftedConditionalFormatFormula(formulaAst, cf.AppliesTo.Start, currentCell);
-            value = ThresholdFormulaEvaluator.Evaluate(shiftedAst, sheet, workbook, currentCell);
+            value = UnwrapSingleCell(ThresholdFormulaEvaluator.Evaluate(shiftedAst, sheet, workbook, currentCell));
             return value is not ErrorValue;
         }
         catch
@@ -610,8 +614,10 @@ internal static partial class ViewportConditionalFormatEvaluator
         _ => ""
     };
 
+    // Excel's Blanks rule is LEN(TRIM(cell))=0, so a text cell holding only spaces counts as blank
+    // (measured with Range.DisplayFormat); TRIM only strips the ASCII space character.
     private static bool IsBlankValue(ScalarValue value) =>
-        value is BlankValue || value is TextValue { Value.Length: 0 };
+        value is BlankValue || (value is TextValue text && text.Value.AsSpan().Trim(' ').IsEmpty);
 
     private static string NormalizeDisplayValue(ScalarValue value) =>
         GetString(value).Trim();
@@ -626,6 +632,16 @@ internal static partial class ViewportConditionalFormatEvaluator
     /// type-erased display string can never collide across kinds.
     /// </summary>
     private static double NormalizeZero(double value) => value == 0 ? 0.0 : value;
+
+    // Excel compares numbers at 15 significant digits, so =0.1+0.2 and 0.3 are duplicates of each other
+    // (measured with Range.DisplayFormat); round the key the same way.
+    private static string DuplicateNumberKey(double value)
+    {
+        value = NormalizeZero(value);
+        if (double.IsFinite(value))
+            value = double.Parse(value.ToString("E14", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture);
+        return NormalizeZero(value).ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     private static bool IsPlainNumberText(string text) =>
         text.Length > 0 &&
@@ -642,13 +658,13 @@ internal static partial class ViewportConditionalFormatEvaluator
         // Negative zero is normalized to positive zero first: ToString("R") renders -0.0 as
         // "-0", which would otherwise key it separately from 0 even though Excel treats them
         // as the same duplicate-detection value.
-        NumberValue n => "N:" + NormalizeZero(n.Value).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-        DateTimeValue d => "N:" + NormalizeZero(d.Value).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        NumberValue n => "N:" + DuplicateNumberKey(n.Value),
+        DateTimeValue d => "N:" + DuplicateNumberKey(d.Value),
         BoolValue => "B:" + NormalizeDisplayValue(value),
         // Excel-parity round 6 (measured with Range.DisplayFormat): duplicate detection compares what the
         // cells display, so the text "1" and the number 1 are the same value, while surrounding spaces
         // are significant ("a " is not "a").
-        TextValue t when IsPlainNumberText(t.Value) => "N:" + NormalizeZero(double.Parse(t.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture)).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        TextValue t when IsPlainNumberText(t.Value) => "N:" + DuplicateNumberKey(double.Parse(t.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture)),
         TextValue t => "T:" + t.Value,
         ErrorValue => "E:" + NormalizeDisplayValue(value),
         _ => "?:" + NormalizeDisplayValue(value)

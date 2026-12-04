@@ -33,7 +33,7 @@ public class R27_DvEqualOperatorToleranceTests
     private readonly FormulaEvaluator _eval = new();
 
     [Fact]
-    public void WholeNumberDv_Equal_FormulaResultWithOrdinaryFpNoise_IsAccepted()
+    public void WholeNumberDv_Equal_FormulaResultWithOrdinaryFpNoise_IsRejectedLikeExcel()
     {
         // Raw C# double arithmetic (NOT run through FreeX's now-rounding evaluator)
         // reproduces the classic accumulated FP-noise artifact documented by
@@ -45,8 +45,10 @@ public class R27_DvEqualOperatorToleranceTests
 
         var dv = new DataValidation { Type = DvType.WholeNumber, Operator = DvOperator.Equal, Formula1 = "1" };
 
+        // Measured with Range.Validation.Value: the Whole number rule is an exact integer test, so the noisy
+        // 0.9999999999999999 is rejected before the Equal bound is even consulted.
         DataValidationService.Validate(dv, new NumberValue(noisyOne))
-            .Should().BeNull("a value already accepted as effectively whole must not then be rejected as unequal to its own bound");
+            .Should().NotBeNull("0.9999999999999999 is not a whole number to Excel");
     }
 
     [Fact]

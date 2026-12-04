@@ -17,6 +17,17 @@ namespace FreeX.Integration.Tests;
 /// </summary>
 public sealed class R32_DataValidationBoundToleranceTests
 {
+    // Excel compares a bound at 15 significant digits for every numeric rule, but its Whole number rule first
+    // requires an exactly-integral value (measured with Range.Validation.Value), so the "effectively at the
+    // bound" cases are expressed with Decimal rules.
+    private static DataValidation MakeDecimalBetweenRule(string formula1, string formula2) => new()
+    {
+        Type = DvType.Decimal,
+        Operator = DvOperator.Between,
+        Formula1 = formula1,
+        Formula2 = formula2,
+    };
+
     private static DataValidation MakeWholeNumberBetweenRule(string formula1, string formula2) => new()
     {
         Type = DvType.WholeNumber,
@@ -26,9 +37,9 @@ public sealed class R32_DataValidationBoundToleranceTests
     };
 
     [Fact]
-    public void Validate_WholeNumberBetween_AcceptsValueEffectivelyAtUpperBound()
+    public void Validate_DecimalBetween_AcceptsValueEffectivelyAtUpperBound()
     {
-        var dv = MakeWholeNumberBetweenRule("1", "10");
+        var dv = MakeDecimalBetweenRule("1", "10");
 
         // 10.000000000000002 is "effectively" 10 (within IsEffectivelyWholeNumber's tolerance), so
         // it must not be rejected by a raw <= 10 comparison at the bound itself.
@@ -48,12 +59,17 @@ public sealed class R32_DataValidationBoundToleranceTests
     }
 
     [Fact]
-    public void Validate_WholeNumberBetween_AcceptsValueEffectivelyAtLowerBound()
+    public void Validate_DecimalBetween_AcceptsValueEffectivelyAtLowerBound()
     {
-        var dv = MakeWholeNumberBetweenRule("1", "10");
+        var dv = MakeDecimalBetweenRule("1", "10");
 
+        // 0.9999999999999999 has 16 significant digits, so at Excel's 15 digits it is the bound 1 itself.
+        DataValidationService.Validate(dv, new NumberValue(0.9999999999999999))
+            .Should().BeNull("0.9999999999999999 is the lower bound 1 at 15 significant digits");
+
+        // One digit fewer (0.999999999999999) is a genuinely different value to Excel.
         DataValidationService.Validate(dv, new NumberValue(0.999999999999999))
-            .Should().BeNull("0.999999999999999 is effectively the lower bound 1");
+            .Should().NotBeNull("0.999999999999999 differs from 1 at the 15th digit");
     }
 
     [Fact]
@@ -66,11 +82,11 @@ public sealed class R32_DataValidationBoundToleranceTests
     }
 
     [Fact]
-    public void Validate_WholeNumberGreaterThanOrEqual_AcceptsValueEffectivelyAtBound()
+    public void Validate_DecimalGreaterThanOrEqual_AcceptsValueEffectivelyAtBound()
     {
         var dv = new DataValidation
         {
-            Type = DvType.WholeNumber,
+            Type = DvType.Decimal,
             Operator = DvOperator.GreaterThanOrEqual,
             Formula1 = "10",
         };

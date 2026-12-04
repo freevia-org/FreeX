@@ -28,7 +28,15 @@ internal sealed record CfEvaluationContext(
     IReadOnlyList<GridRange> StyleRuleRanges,
     CfColorScaleStyleCache? ColorScaleStyles,
     CfStackedStyleCache? StackedStyles,
-    CfFormulaResultCache FormulaResults);
+    CfFormulaResultCache FormulaResults)
+{
+    // Excel limits Stop If True to rules over exactly the same range set (see ConditionalFormatStopScope);
+    // parallel to RulesByPriority. Init-only so existing positional construction stays source/binary compatible.
+    public int[] RuleScopeIds { get; init; } = [];
+
+    // True when every rule shares one scope, which lets Evaluate keep its early exit on a Stop If True match.
+    public bool SingleStopScope { get; init; } = true;
+}
 
 internal sealed record CfColorScaleThresholdCache(double Min, double Max, double? Mid);
 internal sealed record CfIconSetThresholdCache(double[] Values, bool[] GreaterThanOrEqual);
@@ -210,6 +218,30 @@ internal static partial class ViewportConditionalFormatEvaluator
         null,
         new CfFormulaResultCache());
 
+    /// <summary>
+    /// The rules to evaluate for <paramref name="sheet"/>: its own collection, except that an x14-only passthrough
+    /// rule contributes its evaluable view (see <see cref="ConditionalFormat.X14EvaluationRule"/>). Returns the
+    /// sheet's collection itself when no rule carries a view.
+    /// </summary>
+    internal static IReadOnlyList<ConditionalFormat> EffectiveRules(Sheet sheet)
+    {
+        var rules = sheet.ConditionalFormats;
+        List<ConditionalFormat>? effective = null;
+        for (var i = 0; i < rules.Count; i++)
+        {
+            if (rules[i].X14EvaluationRule is null)
+            {
+                effective?.Add(rules[i]);
+                continue;
+            }
+
+            effective ??= [.. rules.Take(i)];
+            effective.Add(rules[i].ResolveEvaluationRule());
+        }
+
+        return effective ?? (IReadOnlyList<ConditionalFormat>)rules;
+    }
+
     public static CfEvaluationContext BuildContext(Sheet sheet, Workbook workbook) =>
         BuildContext(sheet, workbook, occupiedCells: null);
 
@@ -221,7 +253,8 @@ internal static partial class ViewportConditionalFormatEvaluator
         if (sheet.ConditionalFormats.Count == 0)
             return EmptyContext;
 
-        var rulesByPriority = CopyRulesByPriority(sheet.ConditionalFormats);
+        var rulesByPriority = CopyRulesByPriority(EffectiveRules(sheet));
+        var scopeIds = ConditionalFormatStopScope.ComputeScopeIds(rulesByPriority);
         var iconRulesByPriority = CopyIconRulesByPriority(rulesByPriority);
         var aggregates = PrecomputeAggregates(sheet, occupiedCells);
         var thresholdFormulas = PrecomputeThresholdFormulaCaches(sheet);
@@ -240,7 +273,11 @@ internal static partial class ViewportConditionalFormatEvaluator
             PrecomputeStyleRuleRanges(rulesByPriority),
             CreateColorScaleStyleCache(rulesByPriority),
             CreateStackedStyleCache(rulesByPriority),
-            new CfFormulaResultCache());
+            new CfFormulaResultCache())
+        {
+            RuleScopeIds = scopeIds,
+            SingleStopScope = scopeIds.Length == 0 || scopeIds.All(id => id == scopeIds[0]),
+        };
     }
 
     // Flattened ranges of every rule that can produce a conditional style. Blank viewport slots
@@ -357,10 +394,14 @@ internal static partial class ViewportConditionalFormatEvaluator
             return null;
 
         CfStyleResult? result = null;
+        List<int>? stoppedScopes = null;
         for (var i = 0; i < cfContext.RulesByPriority.Count; i++)
         {
             var cf = cfContext.RulesByPriority[i];
             if (!cf.Contains(addr))
+                continue;
+
+            if (stoppedScopes is not null && stoppedScopes.Contains(cfContext.RuleScopeIds[i]))
                 continue;
 
             CfStyleResult? matchedStyle = null;
@@ -390,7 +431,12 @@ internal static partial class ViewportConditionalFormatEvaluator
             }
 
             if (cf.StopIfTrue)
-                break;
+            {
+                if (cfContext.SingleStopScope)
+                    break;
+
+                (stoppedScopes ??= []).Add(cfContext.RuleScopeIds[i]);
+            }
         }
 
         return result;
@@ -476,6 +522,19 @@ internal static partial class ViewportConditionalFormatEvaluator
         CfEvaluationContext cfContext,
         Func<ConditionalFormat, Sheet, CellAddress, Workbook, CfEvaluationContext, bool> matchesFormula)
     {
+        var belowScope = -1;
+        if (!cfContext.SingleStopScope)
+        {
+            for (var j = 0; j < cfContext.RulesByPriority.Count; j++)
+            {
+                if (ReferenceEquals(cfContext.RulesByPriority[j], belowPriorityRule))
+                {
+                    belowScope = cfContext.RuleScopeIds[j];
+                    break;
+                }
+            }
+        }
+
         for (var i = 0; i < cfContext.RulesByPriority.Count; i++)
         {
             var cf = cfContext.RulesByPriority[i];
@@ -485,6 +544,8 @@ internal static partial class ViewportConditionalFormatEvaluator
             if (!cf.StopIfTrue)
                 continue;
             if (!cf.Contains(addr))
+                continue;
+            if (!cfContext.SingleStopScope && cfContext.RuleScopeIds[i] != belowScope)
                 continue;
 
             if (MatchesRuleCondition(cf, sheet, addr, value, workbook, cfContext, matchesFormula, out _))

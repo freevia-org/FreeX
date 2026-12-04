@@ -197,7 +197,7 @@ public sealed partial class XlsxFileAdapter
 
         ApplyX14DataBarProperties(dataBarGuids, worksheetXml);
         ReadX14IconSetConditionalFormats(result, iconSetGuids, worksheetXml, tempSheet);
-        ReadX14UnhandledConditionalFormatRules(result, claimedX14Ids, worksheetXml, tempSheet);
+        ReadX14UnhandledConditionalFormatRules(result, claimedX14Ids, worksheetXml, tempSheet, workbookTheme, indexedColors);
         classicRulePriorities = classicPriorities;
         classicContainerAttributes = classicContainerAttrs;
         return result;
@@ -223,7 +223,9 @@ public sealed partial class XlsxFileAdapter
         List<ConditionalFormat> result,
         HashSet<string> claimedX14Ids,
         XDocument worksheetXml,
-        SheetId tempSheet)
+        SheetId tempSheet,
+        WorkbookTheme workbookTheme,
+        WorkbookIndexedColorPalette indexedColors)
     {
         XNamespace x14Ns = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
         XNamespace xmNs  = "http://schemas.microsoft.com/office/excel/2006/main";
@@ -283,6 +285,7 @@ public sealed partial class XlsxFileAdapter
                                 StopIfTrue = IsTruthy(x14CfRule.Attribute("stopIfTrue")?.Value),
                                 NativeChildXmls = [x14CfRule.ToString(SaveOptions.DisableFormatting)]
                             };
+                            ApplyEvaluableX14RuleProperties(format, x14CfRule, x14Ns, xmNs, workbookTheme, indexedColors);
                             result.Add(format);
 
                             if (id is not null)
@@ -292,6 +295,79 @@ public sealed partial class XlsxFileAdapter
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Excel writes cross-sheet and cell-reference based rules (expression, cellIs and the four text rules)
+    /// only in the x14 extension. The raw XML stays the byte-for-byte save payload (see
+    /// <see cref="XlsxAdvancedConditionalFormatWriter"/>); this additionally attaches an
+    /// evaluable <see cref="ConditionalFormat"/> view so it formats cells on screen like in Excel instead of
+    /// being an inert placeholder.
+    /// </summary>
+    private static void ApplyEvaluableX14RuleProperties(
+        ConditionalFormat format,
+        XElement x14CfRule,
+        XNamespace x14Ns,
+        XNamespace xmNs,
+        WorkbookTheme workbookTheme,
+        WorkbookIndexedColorPalette indexedColors)
+    {
+        XNamespace mainNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var type = x14CfRule.Attribute("type")?.Value;
+        var formulas = x14CfRule.Elements(xmNs + "f").Select(f => f.Value).ToList();
+        if (formulas.Count == 0 || string.IsNullOrWhiteSpace(formulas[0]))
+            return;
+
+        var view = new ConditionalFormat { AppliesTo = format.AppliesTo };
+        switch (type)
+        {
+            case "expression":
+            case "containsText":
+            case "notContainsText":
+            case "beginsWith":
+            case "endsWith":
+                // For the four text rules the first <xm:f> is the complete match expression Excel evaluates.
+                view.RuleType = CfRuleType.Formula;
+                view.FormulaText = formulas[0];
+                break;
+            case "cellIs":
+                CfOperator? op = x14CfRule.Attribute("operator")?.Value switch
+                {
+                    "equal" => CfOperator.Equal,
+                    "notEqual" => CfOperator.NotEqual,
+                    "greaterThan" => CfOperator.GreaterThan,
+                    "greaterThanOrEqual" => CfOperator.GreaterThanOrEqual,
+                    "lessThan" => CfOperator.LessThan,
+                    "lessThanOrEqual" => CfOperator.LessThanOrEqual,
+                    "between" => CfOperator.Between,
+                    "notBetween" => CfOperator.NotBetween,
+                    _ => null
+                };
+                if (op is null)
+                    return;
+                view.RuleType = CfRuleType.CellValue;
+                view.Operator = op.Value;
+                view.Value1 = formulas[0];
+                view.Value2 = formulas.Count > 1 ? formulas[1] : null;
+                break;
+            default:
+                return;
+        }
+
+        if (x14CfRule.Element(x14Ns + "dxf") is { } dxf)
+        {
+            try
+            {
+                view.FormatIfTrue = XlsxDifferentialStyleReader.ReadDifferentialStyle(dxf, mainNs, workbookTheme, indexedColors);
+            }
+            catch
+            {
+                // An unreadable dxf leaves the rule inert; the raw XML still round-trips.
+                return;
+            }
+        }
+
+        format.X14EvaluationRule = view;
     }
 
     private static string? ExtractX14IdFromCfRule(XElement cfRule)

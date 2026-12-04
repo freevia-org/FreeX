@@ -867,9 +867,10 @@ public sealed class InsertDeleteCellsCommandTests
     }
 
     [Fact]
-    public void InsertCellsShiftDown_DvRulePartiallyOverlappingBand_Unchanged()
+    public void InsertCellsShiftDown_DvRulePartiallyOverlappingBand_MovesOnlyBandCells()
     {
-        // Band = column A only. DV rule A5:B8 spans both A and B — partial col overlap with band.
+        // Band = column A only. DV rule A5:B8 spans A and B. Excel (measured with Range.Validation) moves the
+        // band's part of the rule down with its cells and leaves column B alone: the rule becomes B5:B8 + A6:A9.
         var wb = new Workbook("test");
         var sheet = wb.AddSheet("Sheet1");
         var ctx = new TestCommandContext(wb);
@@ -885,10 +886,14 @@ public sealed class InsertDeleteCellsCommandTests
         var insertRange = new GridRange(new CellAddress(sheet.Id, 5, 1), new CellAddress(sheet.Id, 5, 1));
         new InsertCellsCommand(sheet.Id, insertRange, InsertCellsShiftDirection.Down).Apply(ctx).Success.Should().BeTrue();
 
-        dvRule.AppliesTo.Start.Row.Should().Be(5, "partial-overlap rule is left unchanged");
-        dvRule.AppliesTo.End.Row.Should().Be(8);
-        dvRule.AppliesTo.Start.Col.Should().Be(1);
-        dvRule.AppliesTo.End.Col.Should().Be(2);
+        bool Covers(uint row, uint col) => DataValidationService.GetApplicable(sheet, new CellAddress(sheet.Id, row, col)).Any();
+        Covers(5, 1).Should().BeFalse("the vacated cell has no rule above it to inherit");
+        for (uint row = 6; row <= 9; row++)
+            Covers(row, 1).Should().BeTrue($"A{row} carries the shifted rule");
+        Covers(10, 1).Should().BeFalse();
+        for (uint row = 5; row <= 8; row++)
+            Covers(row, 2).Should().BeTrue($"B{row} is outside the band and keeps the rule");
+        Covers(9, 2).Should().BeFalse();
     }
 
     [Fact]

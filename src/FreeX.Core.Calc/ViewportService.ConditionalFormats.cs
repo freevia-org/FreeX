@@ -104,11 +104,15 @@ public sealed partial class ViewportService
     // Sheet on one sheet to leave another sheet's volatile conditional formatting frozen.
     private static bool SheetHasConditionalFormatReachingAnotherSheet(Sheet sheet)
     {
-        var rules = sheet.ConditionalFormats;
+        var rules = ViewportConditionalFormatEvaluator.EffectiveRules(sheet);
         for (var i = 0; i < rules.Count; i++)
         {
             var cf = rules[i];
             if (cf.RuleType == CfRuleType.Formula && FormulaTextReachesAnotherSheet(cf.FormulaText))
+                return true;
+
+            if (cf.RuleType == CfRuleType.CellValue &&
+                (FormulaTextReachesAnotherSheet(cf.Value1) || FormulaTextReachesAnotherSheet(cf.Value2)))
                 return true;
 
             if ((cf.MinThresholdType == CfThresholdType.Formula && FormulaTextReachesAnotherSheet(cf.MinThresholdValue)) ||

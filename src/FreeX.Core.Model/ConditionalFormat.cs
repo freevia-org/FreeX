@@ -314,6 +314,28 @@ public sealed class ConditionalFormat
     /// <summary>When true, no lower-priority rules are evaluated for a cell that matches this rule.</summary>
     public bool StopIfTrue { get; set; }
 
+    /// <summary>
+    /// For an x14-only passthrough rule (cross-sheet / cell-reference expression, cellIs and text rules that
+    /// Excel writes only in the x14 extension): an evaluable view of the rule. The passthrough rule itself stays
+    /// the save payload; evaluators render with this view (ranges, priority and Stop If True are re-synced from
+    /// the passthrough rule by <see cref="ResolveEvaluationRule"/>).
+    /// </summary>
+    public ConditionalFormat? X14EvaluationRule { get; set; }
+
+    /// <summary>Returns the rule evaluators should apply: the x14 evaluable view when present, otherwise this rule.</summary>
+    public ConditionalFormat ResolveEvaluationRule()
+    {
+        var view = X14EvaluationRule;
+        if (view is null)
+            return this;
+
+        view.AppliesTo = AppliesTo;
+        view.AdditionalRanges = AdditionalRanges;
+        view.Priority = Priority;
+        view.StopIfTrue = StopIfTrue;
+        return view;
+    }
+
     /// <summary>Native cfRule attributes not modeled by FreeX, retained for XLSX round-trip fidelity.</summary>
     public IReadOnlyDictionary<string, string>? NativeAttributes { get; set; }
 
@@ -350,6 +372,7 @@ public sealed class ConditionalFormat
             AppliesTo = AppliesTo,
             AdditionalRanges = AdditionalRanges,
             Priority = Priority,
+            X14EvaluationRule = X14EvaluationRule,
             RuleType = RuleType,
             Operator = Operator,
             Value1 = Value1,
@@ -490,6 +513,7 @@ public sealed class ConditionalFormat
             && Equals(TextRuleText, other.TextRuleText)
             && Equals(DateOccurringPeriod, other.DateOccurringPeriod)
             && Equals(StopIfTrue, other.StopIfTrue)
+            && ReferenceEquals(X14EvaluationRule, other.X14EvaluationRule)
             && Equals(NativeAttributes, other.NativeAttributes)
             && Equals(NativeChildXmls, other.NativeChildXmls)
             && Equals(NativePayloadAttributes, other.NativePayloadAttributes)

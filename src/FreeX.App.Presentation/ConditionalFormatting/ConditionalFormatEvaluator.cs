@@ -174,12 +174,12 @@ public static class ConditionalFormatEvaluator
         var color = mid.HasValue
             ? cellValue <= mid.Value
                 ? mid.Value > min
-                    ? Lerp(rule.MinColor, rule.MidColor, Math.Clamp((cellValue - min) / (mid.Value - min), 0d, 1d))
+                    ? Lerp(rule.MinColor, rule.MidColor, (float)Math.Clamp((cellValue - min) / (mid.Value - min), 0d, 1d))
                     : PresentationRgb.FromRgbColor(rule.MidColor)
                 : mid.Value < max
-                    ? Lerp(rule.MidColor, rule.MaxColor, Math.Clamp((cellValue - mid.Value) / (max - mid.Value), 0d, 1d))
+                    ? Lerp(rule.MidColor, rule.MaxColor, 1f - (float)Math.Clamp((max - cellValue) / (max - mid.Value), 0d, 1d))
                     : PresentationRgb.FromRgbColor(rule.MidColor)
-            : Lerp(rule.MinColor, rule.MaxColor, Math.Clamp((cellValue - min) / (max - min), 0d, 1d));
+            : Lerp(rule.MinColor, rule.MaxColor, (float)Math.Clamp((cellValue - min) / (max - min), 0d, 1d));
 
         return new ColorScaleResult(color);
     }
@@ -369,9 +369,9 @@ public static class ConditionalFormatEvaluator
 
     private static PresentationRgb Lerp(RgbColor a, RgbColor b, double t)
     {
-        var r = (byte)Math.Round(a.R + (b.R - a.R) * t);
-        var g = (byte)Math.Round(a.G + (b.G - a.G) * t);
-        var bl = (byte)Math.Round(a.B + (b.B - a.B) * t);
-        return new PresentationRgb(r, g, bl);
+        // Mirrors ViewportConditionalFormatEvaluator.Channel: Excel truncates the per-channel delta, with the blend
+        // position worked out in single precision (see the comment there).
+        static byte Channel(byte start, byte end, double t) => (byte)(start + (int)Math.Truncate((end - start) * t));
+        return new PresentationRgb(Channel(a.R, b.R, t), Channel(a.G, b.G, t), Channel(a.B, b.B, t));
     }
 }
