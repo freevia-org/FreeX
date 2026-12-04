@@ -76,6 +76,9 @@ public sealed class R126_MultiAreaRowColumnSizingTests
         // (RowColumnSizingPlanner.GetMeasurementBounds), so seed one long cell per target row.
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("line one\nline two\nline three"));
         sheet.SetCell(new CellAddress(sheet.Id, 5, 1), new TextValue("line one\nline two\nline three"));
+        var wrapStyle = workbook.RegisterStyle(new CellStyle { WrapText = true });
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 1))!.StyleId = wrapStyle;
+        sheet.GetCell(new CellAddress(sheet.Id, 5, 1))!.StyleId = wrapStyle;
         var session = CreateSession(workbook);
 
         var row2 = WholeRow(sheet.Id, 2);

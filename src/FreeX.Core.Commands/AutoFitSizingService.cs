@@ -1,3 +1,5 @@
+using FreeX.Core.Model;
+
 namespace FreeX.Core.Commands;
 
 /// <summary>
@@ -13,109 +15,131 @@ namespace FreeX.Core.Commands;
 /// or stacked text, and scales each cell's own line height by its FontSize so a single large-font
 /// cell (e.g. a heading) grows the row even when unwrapped and unrotated, matching Excel.
 /// </summary>
-public readonly record struct AutoFitCellText(string Text, bool WrapText = false, double ColumnWidth = 0, int TextRotation = 0, double FontSize = 0);
+public readonly record struct AutoFitCellText(string Text, bool WrapText = false, double ColumnWidth = 0, int TextRotation = 0, double FontSize = 0)
+{
+    /// <summary>Font family of the cell (null/empty measures as Calibri).</summary>
+    public string? FontName { get; init; }
+
+    public bool Bold { get; init; }
+
+    /// <summary>Indent level (Format Cells > Alignment > Indent); adds about 1.7 width units per level.</summary>
+    public int IndentLevel { get; init; }
+
+    /// <summary>
+    /// True for numbers, dates, times and booleans: Excel never wraps these onto extra lines, so a
+    /// numeric cell with Wrap Text on still sizes to a single line.
+    /// </summary>
+    public bool IsNumeric { get; init; }
+}
 
 public static class AutoFitSizingService
 {
-    public const double MinimumColumnWidth = 3.0;
+    /// <summary>Lowest width AutoFit returns (Excel shrinks a column to its content, down to a single narrow glyph).</summary>
+    public const double MinimumColumnWidth = 1.0;
     public const double MaximumColumnWidth = 255.0;
     public const double MinimumRowHeight = 16.0;
 
     /// <summary>Excel's own row-height ceiling is 409.5 points; <see cref="Sheet.RowHeights"/> stores pixels at 96 DPI, so the pixel-unit clamp used here is that same cap converted (409.5 * 96/72).</summary>
     public const double MaximumRowHeight = 409.5 * (96.0 / 72.0);
 
-    /// <summary>
-    /// Pixels of line height per point of font size, derived from the sheet's own default
-    /// mapping: an untouched row defaults to <see cref="Sheet.DefaultRowHeight"/> = 20px for
-    /// Calibri 11 (Excel's real 15pt default line height at 96 DPI), i.e. ~1.818 px/pt. Used to
-    /// scale a cell's own <see cref="AutoFitCellText.FontSize"/> into a line height when it
-    /// differs from the row's default font, so a large-font cell grows the row even when
-    /// unwrapped and unrotated.
-    /// </summary>
-    private const double DefaultFontSizePoints = 11.0;
-    private const double DefaultLineHeightPixels = 20.0;
-    private const double LineHeightPixelsPerFontPoint = DefaultLineHeightPixels / DefaultFontSizePoints;
+    private const double PixelsPerPoint = 96.0 / 72.0;
 
-    /// <summary>Characters of usable width per column-width unit, mirroring the "+2.0" padding used by <see cref="EstimateColumnWidth"/>.</summary>
-    private const double ColumnWidthPadding = 2.0;
+    /// <summary>Builds the AutoFit input for a cell from its display text, style and value.</summary>
+    public static AutoFitCellText CreateCellText(string text, CellStyle style, ScalarValue? value) =>
+        new(text, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize)
+        {
+            FontName = style.FontName,
+            Bold = style.Bold,
+            IndentLevel = style.IndentLevel,
+            IsNumeric = value is NumberValue or DateTimeValue or BoolValue or ErrorValue,
+        };
 
-    /// <summary>
-    /// Approximate glyph width as a fraction of line height, used only to project a rotated
-    /// text run's on-screen bounding-box height in the absence of real font metrics (this
-    /// service is character-count based throughout, never measuring actual glyphs).
-    /// </summary>
-    private const double CharacterWidthToLineHeightRatio = 0.6;
+    /// <summary>Extra points Excel adds around rotated text (probed).</summary>
+    private const double RotatedTextPaddingPoints = 1.5;
 
     /// <summary>
-    /// Estimates AutoFit column width from each cell's display text, narrowing the estimate for
-    /// cells with a non-zero <see cref="AutoFitCellText.TextRotation"/> (255 for stacked/vertical
-    /// text, or an angled -90..90 orientation) instead of measuring the unrotated string length --
-    /// stacked text only needs one glyph's width per column, and an angled run's horizontal
-    /// footprint is shorter than its full character count, matching Excel narrowing columns for
-    /// rotated/stacked content rather than over-widening them.
+    /// Sizes a column to its content the way Excel's AutoFit does: each cell's display text is
+    /// measured per line with per-font glyph widths (scaled by point size and bold), plus a small
+    /// constant, and the widest wins. Unlike the old behaviour there is no floor at the default
+    /// width -- Excel shrinks a column of short text below the default. A wrapped cell contributes its
+    /// longest word (it will wrap), an indented cell adds its indent, and rotated or stacked text
+    /// contributes the width of its rotated bounding box.
     /// </summary>
     public static double EstimateColumnWidth(IEnumerable<AutoFitCellText> displayTexts, double defaultWidth)
     {
         var longestUnits = 0.0;
         foreach (var cellText in displayTexts)
         {
-            var longestLine = 0;
-            foreach (var line in EnumerateLines(cellText.Text))
-                longestLine = Math.Max(longestLine, line.Length);
-
-            var widthUnits = cellText.TextRotation == 0
-                ? longestLine
-                : EstimateRotatedWidthUnits(longestLine, cellText.TextRotation);
+            var widthUnits = MeasureColumnContribution(cellText);
             longestUnits = Math.Max(longestUnits, widthUnits);
         }
 
-        var estimate = longestUnits <= 0
-            ? defaultWidth
-            : Math.Max(defaultWidth, longestUnits + ColumnWidthPadding);
-
+        var estimate = longestUnits <= 0 ? defaultWidth : longestUnits;
         return Math.Clamp(estimate, MinimumColumnWidth, MaximumColumnWidth);
     }
 
-    /// <summary>Back-compat overload for callers without rotation information (no rotation applied).</summary>
+    private static double MeasureColumnContribution(AutoFitCellText cellText)
+    {
+        var rotation = cellText.TextRotation;
+        var longestLineUnits = 0.0;
+        var longestWordUnits = 0.0;
+        var longestLineLength = 0;
+        foreach (var line in EnumerateLines(cellText.Text))
+        {
+            longestLineLength = Math.Max(longestLineLength, line.Length);
+            longestLineUnits = Math.Max(longestLineUnits, AutoFitTextMetrics.MeasureLine(line, cellText.FontName, cellText.FontSize, cellText.Bold));
+            foreach (var word in line.Split(' '))
+                longestWordUnits = Math.Max(longestWordUnits, AutoFitTextMetrics.MeasureLine(word, cellText.FontName, cellText.FontSize, cellText.Bold));
+        }
+
+        if (longestLineLength == 0)
+            return 0;
+
+        if (rotation != 0 && !cellText.IsNumeric)
+            return EstimateRotatedWidthUnits(cellText, longestLineUnits, longestLineLength, rotation);
+
+        var units = cellText.WrapText && !cellText.IsNumeric ? longestWordUnits : longestLineUnits;
+        units += AutoFitTextMetrics.ColumnFitPadding + cellText.IndentLevel * AutoFitTextMetrics.IndentWidthUnits;
+        return units;
+    }
+
+    /// <summary>Back-compat overload for callers without font information (measured as Calibri 11).</summary>
     public static double EstimateColumnWidth(IEnumerable<string> displayTexts, double defaultWidth) =>
         EstimateColumnWidth(displayTexts.Select(text => new AutoFitCellText(text)), defaultWidth);
 
     /// <summary>
-    /// Estimates AutoFit row height from each cell's display text and line count. When a cell has
-    /// Wrap Text enabled, its text is additionally wrapped at its own <see cref="AutoFitCellText.ColumnWidth"/>
-    /// (the same character-based metric used by <see cref="EstimateColumnWidth"/>) so long single-line
-    /// content that visually wraps in a narrow column is sized to its wrapped line count, matching
-    /// Excel's "AutoFit Row Height" behavior for wrapped cells. When a cell has a non-zero
-    /// <see cref="AutoFitCellText.TextRotation"/> (an angled orientation, or 255 for
-    /// stacked/vertical text), the row height instead grows from the rotated text's projected
-    /// bounding-box height (an angled long string projects a taller box; stacked text needs one
-    /// line-height per character) rather than the plain line count, matching Excel's AutoFit for
-    /// rotated cells. A cell with no rotation is unaffected -- its height is computed exactly as
-    /// before.
+    /// Sizes a row to its tallest cell. Each cell contributes its line count times the line height of
+    /// its own font and size (a probed per-font table). A cell with Wrap Text breaks its text into
+    /// the visual lines that fit its column (greedy word wrap with per-glyph widths); without Wrap
+    /// Text a cell is always one line, even if it contains line breaks, and a numeric cell never wraps.
+    /// Rotated cells grow the row from the rotated bounding box.
     /// </summary>
     public static double EstimateRowHeight(IEnumerable<AutoFitCellText> displayTexts, double defaultHeight)
     {
-        var defaultLineHeight = Math.Max(defaultHeight, MinimumRowHeight);
         var estimate = defaultHeight;
+        var defaultLineHeight = Math.Max(defaultHeight, MinimumRowHeight);
 
         foreach (var cellText in displayTexts)
         {
-            var heightUnits = cellText.TextRotation == 0
-                ? EstimateLineCount(cellText.Text, cellText.WrapText, cellText.ColumnWidth)
-                : EstimateRotatedHeightUnits(cellText.Text, cellText.TextRotation);
+            var lineHeightPoints = cellText.FontSize > 0
+                ? AutoFitTextMetrics.LineHeightPoints(cellText.FontName, cellText.FontSize)
+                : defaultLineHeight / PixelsPerPoint;
+            var lineHeight = lineHeightPoints * PixelsPerPoint;
 
-            if (heightUnits <= 0)
-                continue;
+            double heightPixels;
+            if (cellText.TextRotation != 0 && !cellText.IsNumeric)
+            {
+                var units = EstimateRotatedHeightUnits(cellText);
+                if (units <= 0)
+                    continue;
+                heightPixels = cellText.TextRotation == 255 ? units * lineHeight : units * PixelsPerPoint;
+            }
+            else
+            {
+                heightPixels = EstimateLineCount(cellText) * lineHeight;
+            }
 
-            // A cell's own font size (when larger/smaller than the row's default font) scales its
-            // contribution's line height instead of always using the row's default -- otherwise a
-            // large-font, unwrapped/unrotated cell (heightUnits == 1) would never grow the row past
-            // defaultHeight, clipping the glyph.
-            var lineHeight = cellText.FontSize > 0
-                ? cellText.FontSize * LineHeightPixelsPerFontPoint
-                : defaultLineHeight;
-
-            estimate = Math.Max(estimate, heightUnits * lineHeight);
+            estimate = Math.Max(estimate, heightPixels);
         }
 
         return Math.Clamp(estimate, MinimumRowHeight, MaximumRowHeight);
@@ -125,101 +149,73 @@ public static class AutoFitSizingService
     public static double EstimateRowHeight(IEnumerable<string> displayTexts, double defaultHeight) =>
         EstimateRowHeight(displayTexts.Select(text => new AutoFitCellText(text)), defaultHeight);
 
-    private static int EstimateLineCount(string text, bool wrapText, double columnWidth)
+    private static int EstimateLineCount(AutoFitCellText cellText)
     {
-        if (string.IsNullOrEmpty(text))
+        if (string.IsNullOrEmpty(cellText.Text) || !cellText.WrapText || cellText.IsNumeric)
             return 1;
 
+        // Text fits a line while it is no wider than the column (plus Excel's small slack) less its indent.
+        var available = cellText.ColumnWidth + 0.15 - cellText.IndentLevel * AutoFitTextMetrics.IndentWidthUnits;
+        if (cellText.ColumnWidth <= 0 || available <= 0)
+            return EnumerateLines(cellText.Text).Count();
+
         var lineCount = 0;
-        foreach (var line in EnumerateLines(text))
-            lineCount += wrapText ? EstimateWrappedLineCount(line, columnWidth) : 1;
+        foreach (var line in EnumerateLines(cellText.Text))
+            lineCount += AutoFitTextMetrics.CountWrappedLines(line, available, cellText.FontName, cellText.FontSize, cellText.Bold);
 
         return lineCount;
     }
 
     /// <summary>
-    /// Estimates how many visual lines a single logical line wraps onto at the given column width,
-    /// using the same character-count metric as <see cref="EstimateColumnWidth"/> (usable width is
-    /// the column width less the same padding subtracted there).
+    /// Row-height contribution of a rotated or stacked cell: for stacked text (255) the number of
+    /// glyph lines; for an angled run the height in points of its rotated bounding box (probed
+    /// against Excel: a 90 degree run is its text width plus a little padding).
     /// </summary>
-    private static int EstimateWrappedLineCount(string line, double columnWidth)
+    private static double EstimateRotatedHeightUnits(AutoFitCellText cellText)
     {
-        if (line.Length == 0)
-            return 1;
-
-        var usableChars = (int)Math.Floor(columnWidth - ColumnWidthPadding);
-        if (usableChars < 1)
-            return 1;
-
-        return Math.Max(1, (int)Math.Ceiling(line.Length / (double)usableChars));
-    }
-
-    /// <summary>
-    /// Estimates the row-height contribution (in multiples of one line-height) of a rotated or
-    /// stacked cell's longest logical line, ignoring Wrap Text (Excel's rotated/vertical
-    /// orientations are sized from the unwrapped run).
-    /// </summary>
-    private static double EstimateRotatedHeightUnits(string text, int textRotation)
-    {
-        if (string.IsNullOrEmpty(text))
-            return 1;
-
         var longestLine = 0;
-        foreach (var line in EnumerateLines(text))
+        var longestUnits = 0.0;
+        foreach (var line in EnumerateLines(cellText.Text))
+        {
             longestLine = Math.Max(longestLine, line.Length);
+            longestUnits = Math.Max(longestUnits, AutoFitTextMetrics.MeasureLine(line, cellText.FontName, cellText.FontSize, cellText.Bold));
+        }
 
         if (longestLine == 0)
             return 1;
 
-        // Stacked/vertical text (raw rotation 255): Excel stacks one glyph per line (see
-        // CellTextOrientationLayoutPlanner.PrepareDisplayText, which splits the run onto one line
-        // per character for rendering), so the row needs one line-height per character.
-        if (textRotation == 255)
+        if (cellText.TextRotation == 255)
             return longestLine;
 
-        // Any other out-of-range value (shouldn't occur for normalized model data) renders
-        // unrotated, matching CellTextOrientationLayoutPlanner.NormalizeRotationForDisplay.
-        if (textRotation is < -90 or > 90)
+        var rotation = cellText.TextRotation;
+        if (rotation is < -90 or > 90)
             return 1;
 
-        // Angled text (Format Cells > Alignment > Angle, -90..90 degrees): project the run's
-        // rotated bounding box, the same trig used by CellTextOrientationLayoutPlanner.CalculateLayout
-        // for rendering. Character width is approximated as a fraction of line height
-        // (CharacterWidthToLineHeightRatio) since this service has no real font metrics.
-        var radians = Math.Abs(textRotation) * Math.PI / 180.0;
-        var runWidthUnits = longestLine * CharacterWidthToLineHeightRatio;
-        var projectedHeightUnits = runWidthUnits * Math.Sin(radians) + Math.Cos(radians);
-        return Math.Max(1, projectedHeightUnits);
+        var lineHeightPoints = AutoFitTextMetrics.LineHeightPoints(cellText.FontName, cellText.FontSize > 0 ? cellText.FontSize : 11);
+        var textPoints = longestUnits * AutoFitTextMetrics.PointsPerWidthUnit;
+        var radians = Math.Abs(rotation) * Math.PI / 180.0;
+        return textPoints * Math.Sin(radians) + lineHeightPoints * Math.Cos(radians) + RotatedTextPaddingPoints;
     }
 
-    /// <summary>
-    /// Estimates the column-width contribution (in the same character-count unit as
-    /// <see cref="EstimateColumnWidth"/>) of a rotated or stacked cell's longest logical line --
-    /// the horizontal counterpart of <see cref="EstimateRotatedHeightUnits"/>.
-    /// </summary>
-    private static double EstimateRotatedWidthUnits(int longestLine, int textRotation)
+    private static double EstimateRotatedWidthUnits(AutoFitCellText cellText, double longestLineUnits, int longestLine, int rotation)
     {
-        if (longestLine <= 0)
-            return 0;
+        var lineHeightPoints = AutoFitTextMetrics.LineHeightPoints(cellText.FontName, cellText.FontSize > 0 ? cellText.FontSize : 11);
+        if (rotation == 255)
+        {
+            // Stacked text: one glyph wide.
+            return AutoFitTextMetrics.GlyphWidth(cellText.Text.Trim().FirstOrDefault('0'), cellText.FontName) + AutoFitTextMetrics.ColumnFitPadding;
+        }
 
-        // Stacked/vertical text (raw rotation 255): Excel stacks one glyph per line (see
-        // CellTextOrientationLayoutPlanner.PrepareDisplayText), so the column only needs to be as
-        // wide as a single character, regardless of the string's length.
-        if (textRotation == 255)
-            return 1;
+        if (rotation is < -90 or > 90)
+            return longestLineUnits + AutoFitTextMetrics.ColumnFitPadding;
 
-        // Any other out-of-range value (shouldn't occur for normalized model data) renders
-        // unrotated, matching CellTextOrientationLayoutPlanner.NormalizeRotationForDisplay.
-        if (textRotation is < -90 or > 90)
-            return longestLine;
+        var textPoints = longestLineUnits * AutoFitTextMetrics.PointsPerWidthUnit;
+        var radians = Math.Abs(rotation) * Math.PI / 180.0;
+        var widthPoints = textPoints * Math.Cos(radians) + lineHeightPoints * Math.Sin(radians);
+        if (Math.Abs(rotation) == 90)
+            widthPoints += 7;
 
-        // Angled text (Format Cells > Alignment > Angle, -90..90 degrees): project the run's
-        // rotated bounding box onto the horizontal axis -- the inverse of
-        // EstimateRotatedHeightUnits's vertical projection, using the same trig and
-        // character/line-height ratio.
-        var radians = Math.Abs(textRotation) * Math.PI / 180.0;
-        var projectedWidthUnits = longestLine * Math.Cos(radians) + Math.Sin(radians) / CharacterWidthToLineHeightRatio;
-        return Math.Max(1, projectedWidthUnits);
+        return Math.Max(1, widthPoints / AutoFitTextMetrics.PointsPerWidthUnit);
     }
 
     private static IEnumerable<string> EnumerateLines(string? text)

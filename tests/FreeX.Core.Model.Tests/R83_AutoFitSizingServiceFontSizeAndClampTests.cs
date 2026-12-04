@@ -21,7 +21,7 @@ public class R83_AutoFitSizingServiceFontSizeAndClampTests
 
         var height = AutoFitSizingService.EstimateRowHeight([heading], defaultHeight: 20);
 
-        height.Should().BeApproximately(87.27, 0.01); // 48pt * (20px / 11pt) default-font line-height ratio
+        height.Should().BeApproximately(82.0, 0.01); // Excel: a 48pt Calibri line autofits to 61.5pt (82px)
         height.Should().BeGreaterThan(20 * 3);
     }
 
@@ -66,6 +66,6 @@ public class R83_AutoFitSizingServiceFontSizeAndClampTests
         var height = AutoFitSizingService.EstimateRowHeight([wrapped], defaultHeight: 20);
 
         height.Should().BeLessThan(AutoFitSizingService.MaximumRowHeight);
-        height.Should().Be(200); // 10 wrapped lines * 20px line height, unclamped
+        height.Should().Be(160); // 8 wrapped lines * 20px line height, unclamped
     }
 }

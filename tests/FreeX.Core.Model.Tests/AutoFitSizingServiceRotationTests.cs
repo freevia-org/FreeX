@@ -72,11 +72,11 @@ public class AutoFitSizingServiceRotationTests
         // Sibling no-regression case: explicitly passing TextRotation: 0 (the default) must
         // behave identically to the pre-existing non-rotation-aware overloads/behavior.
         var viaExplicitZero = AutoFitSizingService.EstimateRowHeight(
-            [new AutoFitCellText("first line\nsecond line\nthird line", TextRotation: 0)],
+            [new AutoFitCellText("first line\nsecond line\nthird line", WrapText: true, ColumnWidth: 30, TextRotation: 0)],
             defaultHeight: 20);
 
         var viaStringOverload = AutoFitSizingService.EstimateRowHeight(
-            ["first line\nsecond line\nthird line"],
+            [new AutoFitCellText("first line\nsecond line\nthird line", WrapText: true, ColumnWidth: 30)],
             defaultHeight: 20);
 
         viaExplicitZero.Should().Be(viaStringOverload);

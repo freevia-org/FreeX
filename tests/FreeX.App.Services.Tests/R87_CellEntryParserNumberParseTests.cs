@@ -56,7 +56,7 @@ public sealed class R87_CellEntryParserNumberParseTests
 
         var cell = CellEntryParser.CreateCell("15:30", address, useR1C1ReferenceStyle: false, workbook);
 
-        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("h:mm AM/PM");
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("h:mm", "Excel attaches h:mm to a typed 24-hour time");
     }
 
     // Sibling/no-regression: a full date literal must still parse via the ordinary date path
@@ -74,7 +74,7 @@ public sealed class R87_CellEntryParserNumberParseTests
 
         cell.Value.Should().BeOfType<DateTimeValue>()
             .Which.ToDateTime().Should().Be(new DateTime(2024, 1, 2));
-        cell.StyleId.Should().Be(StyleId.Default);
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("m/d/yyyy");
     }
 
     // --- Finding 2: target cell's Text ("@") format must be honored ----------------------------
@@ -144,7 +144,7 @@ public sealed class R87_CellEntryParserNumberParseTests
         var cell = CellEntryParser.CreateCell("$5", address, useR1C1ReferenceStyle: false, workbook);
 
         cell.Value.Should().BeOfType<NumberValue>().Which.Value.Should().Be(5);
-        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("$#,##0", "Excel shows a typed $5 as $5, not $5.00");
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("$#,##0_);[Red]($#,##0)", "Excel shows a typed $5 as $5, not $5.00");
     }
 
     [Fact]

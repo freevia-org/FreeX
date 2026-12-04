@@ -43,8 +43,8 @@ public sealed class CellEntryExcelEntryCorrectionsTests
     [InlineData("1,234.5", 1234.5d, "#,##0.00")]
     [InlineData("10%", 0.1d, "0%")]
     [InlineData("10.5%", 0.105d, "0.00%")]
-    [InlineData("$5", 5d, "$#,##0")]
-    [InlineData("$5.50", 5.5d, "$#,##0.00")]
+    [InlineData("$5", 5d, "$#,##0_);[Red]($#,##0)")]
+    [InlineData("$5.50", 5.5d, "$#,##0.00_);[Red]($#,##0.00)")]
     [InlineData("1E3", 1000d, "0.00E+00")]
     public void CreateCell_InfersTheNumberFormatExcelUsesForTheTypedShape(string typed, double value, string format)
     {

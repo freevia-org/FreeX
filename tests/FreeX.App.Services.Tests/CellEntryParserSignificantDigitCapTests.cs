@@ -21,10 +21,10 @@ public sealed class CellEntryParserSignificantDigitCapTests
 
         var value = cell.Value.Should().BeOfType<NumberValue>().Which.Value;
 
-        // The raw IEEE-754 nearest double for this literal (1.2345678901234567) differs from
-        // Excel's 15-significant-digit-capped storage value (1.23456789012346) at the 15th/16th
-        // digit; the cell must store the capped value, not the uncapped raw double.
-        value.Should().Be(1.23456789012346);
+        // Real Excel keeps the first 15 significant digits of a typed number and drops the rest
+        // (it truncates: a typed 1.234567890123456 reads back as 1.23456789012345), so the cell
+        // must store the truncated value, not the uncapped raw double.
+        value.Should().Be(1.23456789012345);
         value.Should().NotBe(double.Parse("1.234567890123456789"));
     }
 

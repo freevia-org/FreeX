@@ -104,7 +104,7 @@ public sealed class R69_AutoFitRotationTests
                 R49MainWindowTestHarness.Invoke(window, "FormatAutoColMenuItem_Click", null, null);
 
                 sheet.ColumnWidths.Should().ContainKey(1u);
-                sheet.ColumnWidths[1].Should().BeApproximately(3.0, 0.01,
+                sheet.ColumnWidths[1].Should().BeApproximately(1.24, 0.1,
                     "stacked text only needs ~1 glyph's width per column, not the 16-character string length");
             }
             finally
@@ -135,7 +135,7 @@ public sealed class R69_AutoFitRotationTests
                 R49MainWindowTestHarness.Invoke(window, "FormatAutoColMenuItem_Click", null, null);
 
                 sheet.ColumnWidths.Should().ContainKey(1u);
-                sheet.ColumnWidths[1].Should().BeApproximately(18.0, 0.01); // 16 chars + 2.0 padding
+                sheet.ColumnWidths[1].Should().BeApproximately(18.34, 0.05); // 16 chars + 2.0 padding
             }
             finally
             {

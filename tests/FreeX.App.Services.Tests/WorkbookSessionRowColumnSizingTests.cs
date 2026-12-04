@@ -71,6 +71,7 @@ public sealed class WorkbookSessionRowColumnSizingTests
         var sheet = workbook.Sheets.Single();
         sheet.DefaultRowHeight = 20;
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("line one\nline two\nline three"));
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 1))!.StyleId = workbook.RegisterStyle(new CellStyle { WrapText = true });
         var session = CreateSession(workbook);
 
         session.SelectRange(Range(sheet.Id, 1, 1, 1, 1));
@@ -179,7 +180,7 @@ public sealed class WorkbookSessionRowColumnSizingTests
         session.AutoFitSelectedColumnWidth().Success.Should().BeTrue();
 
         sheet.ColumnWidths.Should().ContainKey(2u);
-        sheet.ColumnWidths[2].Should().BeApproximately(3.0, 0.01);
+        sheet.ColumnWidths[2].Should().BeApproximately(1.24, 0.1);
     }
 
     [Fact]
@@ -197,7 +198,7 @@ public sealed class WorkbookSessionRowColumnSizingTests
         session.AutoFitSelectedColumnWidth().Success.Should().BeTrue();
 
         sheet.ColumnWidths.Should().ContainKey(2u);
-        sheet.ColumnWidths[2].Should().BeApproximately(18.0, 0.01); // 16 chars + 2.0 padding
+        sheet.ColumnWidths[2].Should().BeApproximately(18.34, 0.05); // measured glyph widths + 0.1
     }
 
     [Fact]

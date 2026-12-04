@@ -106,6 +106,16 @@ public static class CellEntryParser
             style.NumberFormat = inferredNumberFormat;
             cell.StyleId = workbook.RegisterStyle(style);
         }
+        else if (workbook is not null && cell.Value is TextValue && text.Contains((char)10))
+        {
+            // Excel turns Wrap Text on when a line break (Alt+Enter) is typed into a cell.
+            var wrapStyle = workbook.GetStyle(GetTargetStyleId(workbook, address)).Clone();
+            if (!wrapStyle.WrapText)
+            {
+                wrapStyle.WrapText = true;
+                cell.StyleId = workbook.RegisterStyle(wrapStyle);
+            }
+        }
 
         return cell;
     }
@@ -163,8 +173,21 @@ public static class CellEntryParser
             return new TextValue(TruncateToExcelCellTextLimit(text[1..]));
         }
 
+        if (CellEntryShapes.TryParseErrorLiteral(text, out var errorLiteral))
+        {
+            return errorLiteral;
+        }
+
+        // Excel keeps ISO "T" date-times as text.
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\dT\d"))
+        {
+            return new TextValue(TruncateToExcelCellTextLimit(text));
+        }
+
         if (TryParseFiniteNumber(text, out var number))
         {
+            if (number == 0)
+                number = 0; // typed "-0" is stored as plain zero
             inferredNumberFormat = InferPlainNumberFormat(text);
             return new NumberValue(number);
         }
@@ -188,7 +211,7 @@ public static class CellEntryParser
 
         if (TryParseCurrency(text, out var currencyValue))
         {
-            inferredNumberFormat = HasDecimalDigits(text) ? "$#,##0.00" : "$#,##0";
+            inferredNumberFormat = HasDecimalDigits(text) ? CellEntryShapes.CurrencyFormatWithDecimals : CellEntryShapes.CurrencyFormat;
             return new NumberValue(currencyValue);
         }
 
@@ -198,6 +221,21 @@ public static class CellEntryParser
             return new NumberValue(fractionValue);
         }
 
+        // Time-of-day shapes (h:mm, h:mm:ss, AM/PM, 24+ hours, fractional seconds) carry their own
+        // Excel format: h:mm, h:mm:ss, h:mm AM/PM, [h]:mm:ss, mm:ss.0.
+        if (CellEntryShapes.TryParseTime(text, out var timeValue, out var timeFormat))
+        {
+            inferredNumberFormat = timeFormat;
+            return timeValue < 1 ? new DateTimeValue(timeValue) : new NumberValue(timeValue);
+        }
+
+        // Month-name entries ("Jan 5", "5-Jan", "Mar 2020") and a month/yy slash pair ("1/32").
+        if (CellEntryShapes.TryParseMonthShape(text, out var monthShapeSerial, out var monthShapeFormat))
+        {
+            inferredNumberFormat = CellEntryShapes.UsesMonthFirstDates() ? monthShapeFormat : null;
+            return new DateTimeValue(monthShapeSerial);
+        }
+
         // Excel's fictitious 1900 leap day ("2/29/1900" / "1900-02-29") cannot be represented as
         // a real .NET DateTime (1900 is not a leap year), so it must be special-cased directly
         // to serial 60 before the general DateTime-based parse below - which would otherwise
@@ -205,6 +243,7 @@ public static class CellEntryParser
         // already applied to DATEVALUE()/TIMEVALUE() in BuiltInFunctions.
         if (BuiltInFunctions.TryParseExcelFakeLeapDayText(text, out var fakeLeapDaySerial))
         {
+            inferredNumberFormat = CellEntryShapes.InferDateFormat(text);
             return new DateTimeValue(fakeLeapDaySerial);
         }
 
@@ -223,6 +262,7 @@ public static class CellEntryParser
                 return new DateTimeValue(dateTime.TimeOfDay.TotalDays);
             }
 
+            inferredNumberFormat = CellEntryShapes.InferDateFormat(text);
             return DateTimeValue.FromDateTime(dateTime);
         }
 
@@ -266,10 +306,16 @@ public static class CellEntryParser
         text = ExcelTextNumberParser.NormalizeGroupSeparatorSpaceVariants(
             text, CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator);
 
+        if (!CellEntryShapes.HasValidGrouping(text, CultureInfo.CurrentCulture.NumberFormat.NumberGroupSeparator))
+        {
+            number = 0;
+            return false;
+        }
+
         if (double.TryParse(text, NumberEntryStyles, CultureInfo.CurrentCulture, out number) &&
             double.IsFinite(number))
         {
-            number = ExcelNumericPrecision.CapSignificantDigits(number);
+            number = CellEntryShapes.TruncateTypedDigits(text, number);
             return true;
         }
 

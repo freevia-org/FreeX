@@ -22,12 +22,13 @@ public class SheetLayoutCommandTests
     }
 
     [Fact]
-    public void AutoFitSizingService_ColumnWidthKeepsShortTextNearDefaultWidth()
+    public void AutoFitSizingService_ColumnWidthShrinksShortTextBelowDefaultWidthLikeExcel()
     {
+        // Real Excel autofits a column holding one narrow glyph far below the default width.
         var width = AutoFitSizingService.EstimateColumnWidth(["x"], defaultWidth: 8.43);
 
-        width.Should().BeApproximately(8.43, 0.01);
-        width.Should().BeLessThan(24);
+        width.Should().BeApproximately(1.1, 0.3);
+        width.Should().BeLessThan(8.43);
     }
 
     [Fact]
@@ -43,9 +44,15 @@ public class SheetLayoutCommandTests
     [Fact]
     public void AutoFitSizingService_RowHeightGrowsForMultilineDisplayText()
     {
-        var height = AutoFitSizingService.EstimateRowHeight(["first line\nsecond line\nthird line"], defaultHeight: 20);
+        var height = AutoFitSizingService.EstimateRowHeight(
+            [new AutoFitCellText("first line\nsecond line\nthird line", WrapText: true, ColumnWidth: 30)],
+            defaultHeight: 20);
 
         height.Should().BeGreaterThan(20);
+
+        // Without Wrap Text Excel keeps a multi-line cell at one line.
+        AutoFitSizingService.EstimateRowHeight(["first line\nsecond line\nthird line"], defaultHeight: 20)
+            .Should().Be(20);
     }
 
     [Fact]
@@ -59,7 +66,7 @@ public class SheetLayoutCommandTests
     [Fact]
     public void AutoFitSizingService_ClampsColumnWidthToBounds()
     {
-        AutoFitSizingService.EstimateColumnWidth(["x"], defaultWidth: 8)
+        AutoFitSizingService.EstimateColumnWidth([""], defaultWidth: 8)
             .Should().Be(8);
 
         AutoFitSizingService.EstimateColumnWidth([new string('x', 1_000)], defaultWidth: 8)
@@ -75,7 +82,9 @@ public class SheetLayoutCommandTests
         // R83-commands-rowcol-size-5-3: the max-height clamp is Excel's real 409.5pt row-height
         // ceiling converted to the pixel unit RowHeights stores (409.5 * 96/72 = 546), not the old,
         // far-too-low 220 (~165pt) cap.
-        AutoFitSizingService.EstimateRowHeight([string.Join('\n', Enumerable.Repeat("line", 50))], defaultHeight: 20)
+        AutoFitSizingService.EstimateRowHeight(
+                [new AutoFitCellText(string.Join('\n', Enumerable.Repeat("line", 50)), WrapText: true, ColumnWidth: 30)],
+                defaultHeight: 20)
             .Should().Be(AutoFitSizingService.MaximumRowHeight);
         AutoFitSizingService.MaximumRowHeight.Should().BeApproximately(546.0, 0.01);
     }
@@ -176,7 +185,7 @@ public class SheetLayoutCommandTests
         // pixel height above the old (wrong) 409.5-points-as-pixels ceiling but at or below the
         // true 546px maximum; the command must still apply it instead of no-op'ing.
         var (_, sheet, ctx) = Setup();
-        var texts = new[] { string.Join('\n', Enumerable.Repeat("line", 50)) };
+        var texts = new[] { new AutoFitCellText(string.Join('\n', Enumerable.Repeat("line", 50)), WrapText: true, ColumnWidth: 30) };
         var estimatedHeight = AutoFitSizingService.EstimateRowHeight(texts, defaultHeight: 20);
         estimatedHeight.Should().Be(AutoFitSizingService.MaximumRowHeight);
         estimatedHeight.Should().BeGreaterThan(409.5);
