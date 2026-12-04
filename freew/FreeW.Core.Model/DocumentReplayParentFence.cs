@@ -34,14 +34,14 @@ internal static class DocumentReplayParentFence
             }
             else if ((owner is TextDocument && member == "blocks") || (owner is Table && member == "rows")
                 || (owner is TableRow && member == "cells") || (owner is TableCell && (member is "paragraphs" or "tables"))
-                || ((owner is Footnote or Endnote) && member == "content"))
+                || ((owner is Footnote or Endnote) && member == "roots"))
                 for (var index = 0; index < pair.Value.Values.Length; index++)
                     if (pair.Value.Values[index] is { } memberChild) ParentOf(expected, memberChild, owner, member, index);
         }
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
         Collection(document, "blocks", document.Blocks);
-        foreach (var note in document.Footnotes.Values) Collection(note, "content", note.Content);
-        foreach (var note in document.Endnotes.Values) Collection(note, "content", note.Content);
+        foreach (var note in document.Footnotes.Values) Collection(note, "roots", note.OrderedBlocks ?? note.Content.Cast<Block>().ToArray());
+        foreach (var note in document.Endnotes.Values) Collection(note, "roots", note.OrderedBlocks ?? note.Content.Cast<Block>().ToArray());
         foreach (var comment in document.Comments.Values) ScanComment(comment);
         var stories = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
         foreach (var section in document.Sections) Store(section.HeadersFooters);

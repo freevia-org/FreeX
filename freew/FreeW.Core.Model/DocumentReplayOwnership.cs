@@ -84,7 +84,7 @@ internal sealed class DocumentOwnershipCapture
         }
     }
     // A note projection block list is a derived cache, not the canonical note owner. Keep its
-    // observed stage for pure membership checks; fence the canonical Content edges instead.
+    // observed stage for pure membership checks; fence the canonical note root edges instead.
     internal void DerivedBlocks(TextDocument document)
     {
         foreach (var key in _entries.Keys.Where(key => ReferenceEquals(key.Owner, document)

@@ -12,7 +12,7 @@ public sealed class NoteStoryIntegrityException(string message, object owner, Ex
 /// objects; structural mutation must be published through a typed story operation, not a flat list.
 /// Editing/binding/layout adapters are migrated separately from this model/IO foundation.
 /// </summary>
-public sealed class NoteOrderedStory
+public sealed partial class NoteOrderedStory
 {
     // Reuse the proven ordered graph mechanics only. This private storage is never assigned to
     // a header/footer slot and never participates in header links, source XML, or page policy.
@@ -26,6 +26,7 @@ public sealed class NoteOrderedStory
         _owner = owner; _aliases = aliases;
         try { _structure = HeaderFooter.FromOrderedBlocks(roots); }
         catch (HeaderFooterIntegrityException error) { throw new NoteStoryIntegrityException(error.Message, owner, error); }
+        aliases.EnsureCapacity(_structure.Paragraphs.Count);
         aliases.Clear(); aliases.AddRange(_structure.Paragraphs);
     }
 
@@ -76,6 +77,7 @@ public sealed class NoteOrderedStory
 public sealed partial class Footnote
 {
     public NoteOrderedStory? OrderedStory { get; private set; }
+    internal void PublishOrderedStory(NoteOrderedStory? story) => OrderedStory = story;
     public bool HasOrderedBlocks => OrderedStory is not null;
     public IReadOnlyList<Block>? OrderedBlocks => OrderedStory?.OrderedBlocks;
     public void EnsureValidStructure() => OrderedStory?.EnsureValidStructure();
@@ -92,6 +94,7 @@ public sealed partial class Footnote
 public sealed partial class Endnote
 {
     public NoteOrderedStory? OrderedStory { get; private set; }
+    internal void PublishOrderedStory(NoteOrderedStory? story) => OrderedStory = story;
     public bool HasOrderedBlocks => OrderedStory is not null;
     public IReadOnlyList<Block>? OrderedBlocks => OrderedStory?.OrderedBlocks;
     public void EnsureValidStructure() => OrderedStory?.EnsureValidStructure();
