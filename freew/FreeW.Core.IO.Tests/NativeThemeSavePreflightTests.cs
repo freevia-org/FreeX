@@ -29,7 +29,7 @@ public sealed class NativeThemeSavePreflightTests
         var control = new ContentControl(ContentControlKind.PlainText)
         {
             WordMetadata = new ContentControlWordMetadata(ShowingPlaceholder: true,
-                DataBinding: new ContentControlDataBinding(id, "/root/value")),
+                DataBinding: new ContentControlDataBinding(id, "/root/value", null)),
         };
         var paragraph = new Paragraph(); var run = new Run("edited") { Control = control };
         paragraph.Runs.Add(run); document.Blocks.Add(paragraph);
