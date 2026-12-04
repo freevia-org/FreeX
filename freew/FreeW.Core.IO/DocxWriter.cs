@@ -119,6 +119,7 @@ public static partial class DocxWriter
         ValidateOrderedHeaderFooterStories(document, options);
         ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
+        var themeDocument = BuildTheme(document.Theme);
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
         // w:commentRangeStart/End or w:commentReference for a comment id that isn't (or is no longer)
         // present in document.Comments, regardless of which paragraph store (body, any section's
@@ -141,6 +142,7 @@ public static partial class DocxWriter
         // keep round-tripping tagged as placeholder text via a stale w:showingPlcHdr. Mutates `document`'s
         // runs in place to clear that stale flag, mirroring how the reader already mutates on load.
         preservedParts = CustomXmlDataBindingResolver.WriteBoundTextEdits(document, preservedParts);
+        preservedParts = PlanNativeThemeParts(document.Theme, themeDocument, preservedParts);
         var usedPartNames = CreateUsedPartNameSet(preservedParts);
 
         // Assign a relationship + media id to every inline image up front so document.xml, the
@@ -374,7 +376,7 @@ public static partial class DocxWriter
         WritePart(archive, "word/_rels/document.xml.rels", BuildDocumentRels(images, hyperlinks, subDocuments, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasSettings, hasBibliography, charts, embeddedObjects, smartArts, hasEmbeddedFonts, preservedParts));
         WritePersonalInformationPart("word/document.xml", BuildDocument(document, images, charts, embeddedObjects, smartArts, hyperlinks, subDocuments, headerFooterParts, preservedNumbering, restartOverrides, preservedParts));
         WritePart(archive, "word/styles.xml", stylesDocument);
-        WritePart(archive, ThemePartName.TrimStart('/'), BuildTheme(document.Theme));
+        WritePart(archive, ThemePartName.TrimStart('/'), themeDocument);
         if (hasSettings)
             WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags));
         if (hasBibliography)

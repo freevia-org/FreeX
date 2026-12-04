@@ -337,6 +337,37 @@ public static partial class DocxReader
             SourcePartName = sourcePartName,
         };
 
+        var captured = new TextDocument();
+        var overrides = ReadContentTypeOverrides(archive);
+        var defaults = ReadContentTypeDefaults(archive);
+        if (sourcePartName is not null)
+        {
+            CaptureReferencedParts(archive, captured, sourcePartName, overrides, defaults);
+            // Resolve actual OPC URI references too (escaped targets/fragments), then ensure closure.
+            var owners = new Queue<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            owners.Enqueue(sourcePartName);
+            while (owners.TryDequeue(out var owner))
+            {
+                if (!seen.Add(owner)) continue;
+                var relsName = OpcPathHelper.GetRelationshipPartName(owner);
+                var relationships = OpcRelationships.Load(archive, relsName.TrimStart('/'));
+                if (relationships.Count == 0) continue;
+                CapturePreservedPart(archive, captured, relsName, overrides, defaults, relationshipType: null);
+                foreach (var relationship in relationships.Where(relationship => !relationship.IsExternal))
+                {
+                    var target = "/" + OpcPathHelper.ResolveRelationshipTargetZipPath(archive,
+                        OpcPathHelper.GetDirectoryName(owner), relationship.Target);
+                    if (!CapturePreservedPart(archive, captured, target, overrides, defaults, relationshipType: null))
+                        throw new InvalidDataException("A native theme relationship targets a missing package part.");
+                    owners.Enqueue(target);
+                }
+            }
+        }
+        var resources = captured.Preserved.Parts.Where(part => !string.Equals(part.PartName, sourcePartName, StringComparison.OrdinalIgnoreCase))
+            .Select(part => new NativeThemeResource(part with
+            {
+                ContentTypeOverride = part.ContentTypeOverride ?? defaults.GetValueOrDefault(Path.GetExtension(part.PartName).TrimStart('.')),
+            })).ToArray();
         document.Theme = DocumentTheme.InferPreset(
             scheme,
             sharedTheme.FontScheme.MajorLatinTypeface ?? string.Empty,
@@ -345,6 +376,7 @@ public static partial class DocxReader
         {
             NativeThemeXml = nativeTheme?.ToString(SaveOptions.DisableFormatting),
             NativeThemePartName = sourcePartName,
+            NativeResources = resources,
         };
 
         // Render-only: the non-Latin theme slots run theme-font tokens resolve against.

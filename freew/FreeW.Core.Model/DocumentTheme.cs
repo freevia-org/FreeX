@@ -87,6 +87,16 @@ public sealed record DocumentTheme(
     /// <summary>Normalized package part name of the native theme source; never a machine path.</summary>
     public string? NativeThemePartName { get; init; }
 
+    private IReadOnlyList<NativeThemeResource> _nativeResources = Array.Empty<NativeThemeResource>();
+
+    /// <summary>Detached theme-owned relationship/resource graph, retained by full theme application.</summary>
+    public IReadOnlyList<NativeThemeResource> NativeResources
+    {
+        get => _nativeResources;
+        init => _nativeResources = Array.AsReadOnly((value ?? throw new ArgumentNullException(nameof(value)))
+            .Select(resource => new NativeThemeResource(resource.CopyPart())).ToArray());
+    }
+
     public bool Equals(DocumentTheme? other) => other is not null
         && Name == other.Name && HeadingFont == other.HeadingFont && BodyFont == other.BodyFont
         && EffectSetName == other.EffectSetName && ColorScheme == other.ColorScheme;
@@ -150,7 +160,7 @@ public sealed record DocumentTheme(
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(theme);
 
-        doc.Theme = theme;
+        doc.Theme = theme.NativeResources.Count == 0 ? theme : theme with { NativeResources = theme.NativeResources };
 
         // Body font: document default run + the Normal style's run face.
         doc.DefaultRun = doc.DefaultRun with { FontFamily = theme.BodyFont };
@@ -259,4 +269,20 @@ public sealed record ThemeColorScheme(
 
     private IEnumerable<string> Slots() =>
         [Dark1, Light1, Dark2, Light2, Accent1, Accent2, Accent3, Accent4, Accent5, Accent6, Hyperlink, FollowedHyperlink];
+}
+
+/// <summary>Immutable binary ownership for one native theme satellite part; every byte exposure is a copy.</summary>
+public sealed class NativeThemeResource
+{
+    private readonly PreservedPart _part;
+
+    public NativeThemeResource(PreservedPart part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        ArgumentNullException.ThrowIfNull(part.Bytes);
+        _part = part with { Bytes = (byte[])part.Bytes.Clone() };
+    }
+
+    public string PartName => _part.PartName;
+    public PreservedPart CopyPart() => _part with { Bytes = (byte[])_part.Bytes.Clone() };
 }
