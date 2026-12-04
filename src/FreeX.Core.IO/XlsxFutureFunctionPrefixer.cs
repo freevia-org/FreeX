@@ -29,6 +29,12 @@ internal static class XlsxFutureFunctionPrefixer
         "GROUPBY", "PIVOTBY", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY",
     };
 
+    // GROUPBY(A1:A3,B1:B3,HSTACK(SUM,AVERAGE)) passes several functions at once.
+    private static readonly HashSet<string> FunctionVectorBuilders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "HSTACK", "VSTACK",
+    };
+
     public static string AddPrefixes(string formula)
     {
         if (string.IsNullOrEmpty(formula)) return formula;
@@ -90,8 +96,12 @@ internal static class XlsxFutureFunctionPrefixer
                 output.Append(!hadFuturePrefix && FutureFunctions.Contains(bareName) ? FuturePrefix + name : name);
                 output.Append(formula, i, next - i);
                 output.Append('(');
+                // Only the call's own arguments, and function vectors built with HSTACK/VSTACK in
+                // them, can be eta-reduced functions. Inside LAMBDA, LET or any other call a bare
+                // name such as row, value or n is a parameter or a name, not a function.
                 bool insideLambdaCall = lambdaContext.Count > 0 && lambdaContext.Peek();
-                lambdaContext.Push(insideLambdaCall || LambdaTakingFunctions.Contains(bareName));
+                lambdaContext.Push(LambdaTakingFunctions.Contains(bareName) ||
+                    (insideLambdaCall && FunctionVectorBuilders.Contains(bareName)));
                 i = next + 1;
                 continue;
             }

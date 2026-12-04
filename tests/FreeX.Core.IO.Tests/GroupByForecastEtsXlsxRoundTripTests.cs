@@ -19,6 +19,10 @@ public class GroupByForecastEtsXlsxRoundTripTests
     [InlineData("GROUPBY(A1:A3,B1:B3,HSTACK(SUM,AVERAGE))", "_xlfn.GROUPBY(A1:A3,B1:B3,_xlfn.HSTACK(_xleta.SUM,_xleta.AVERAGE))")]
     [InlineData("BYROW(A1:B3,SUM)", "_xlfn.BYROW(A1:B3,_xleta.SUM)")]
     [InlineData("GROUPBY(A1:A3,B1:B3,LAMBDA(x,SUM(x)&\"SUM\"))", "_xlfn.GROUPBY(A1:A3,B1:B3,_xlfn.LAMBDA(x,SUM(x)&\"SUM\"))")]
+    // Lambda parameters named like built-in functions (row, value, n) are not eta-reduced functions.
+    [InlineData("BYROW(A1:B3,LAMBDA(row,SUM(row)))", "_xlfn.BYROW(A1:B3,_xlfn.LAMBDA(row,SUM(row)))")]
+    [InlineData("MAP(A1:A3,LAMBDA(value,value*2))", "_xlfn.MAP(A1:A3,_xlfn.LAMBDA(value,value*2))")]
+    [InlineData("REDUCE(0,A1:A3,LAMBDA(n,x,n+x))", "_xlfn.REDUCE(0,A1:A3,_xlfn.LAMBDA(n,x,n+x))")]
     [InlineData("FORECAST.ETS(4,B1:B3,A1:A3)", "_xlfn.FORECAST.ETS(4,B1:B3,A1:A3)")]
     [InlineData("FORECAST.ETS.CONFINT(4,B1:B3,A1:A3)", "_xlfn.FORECAST.ETS.CONFINT(4,B1:B3,A1:A3)")]
     [InlineData("FORECAST.ETS.SEASONALITY(B1:B3,A1:A3)", "_xlfn.FORECAST.ETS.SEASONALITY(B1:B3,A1:A3)")]
