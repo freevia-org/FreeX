@@ -886,6 +886,7 @@ public sealed partial class DocumentView : Control
         else
         {
             var cell = CurrentFindReplaceTableCellPosition();
+            if (_cellCaret is not null && cell is null) return false;
             hit = Stage(FindReplaceWalkStage.Body, _caret.Block, bodyResumeOffset, cell, null, resumeAfterMarkRun);
             nested = hit is null ? FindReplaceBodyPlanner.FindNextNested(_doc, request) : null;
             hit ??= nested is null
@@ -999,7 +1000,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private (int Row, int Col, int ParagraphIndex, int Offset)? CurrentFindReplaceTableCellPosition() =>
         _cellCaret is { } cc && cc.TableBlock == _caret.Block
-            ? (cc.Row, cc.Col, cc.ParaIdx, cc.Offset)
+            && TryMapCellFindBoundary(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, cc.Offset,
+                sourceToDisplay: false, out var sourceOffset)
+            ? (cc.Row, cc.Col, cc.ParaIdx, sourceOffset)
             : null;
 
     /// <summary>
@@ -1119,6 +1122,14 @@ public sealed partial class DocumentView : Control
     {
         var bodyStart = hit.Start;
         var bodyEnd = hit.Start + hit.Length;
+        var cellStart = hit.Start;
+        var cellEnd = hit.IsSpanning ? hit.EndOffset!.Value : hit.Start + hit.Length;
+        if (hit.IsInTableCell
+            && (!TryMapCellFindBoundary(hit.Block, hit.TableRow!.Value, hit.TableCol!.Value,
+                    hit.TableParagraphIndex!.Value, cellStart, sourceToDisplay: true, out cellStart)
+                || !TryMapCellFindBoundary(hit.Block, hit.TableRow.Value, hit.TableCol.Value,
+                    hit.IsSpanning ? hit.EndParagraphIndex!.Value : hit.TableParagraphIndex.Value,
+                    cellEnd, sourceToDisplay: true, out cellEnd))) return false;
         if (!hit.IsInHeaderFooter && !hit.IsInTableCell
             && HasNoteDraftDisplayOffsets(hit.Block, hit.IsSpanning ? hit.EndBlock : null))
         {
@@ -1146,10 +1157,10 @@ public sealed partial class DocumentView : Control
         if (hit.IsInTableCell)
         {
             var anchor = (TableBlock: hit.Block, Row: hit.TableRow!.Value, Col: hit.TableCol!.Value,
-                ParaIdx: hit.TableParagraphIndex!.Value, Offset: hit.Start);
+                ParaIdx: hit.TableParagraphIndex!.Value, Offset: cellStart);
             var caret = hit.IsSpanning
-                ? anchor with { ParaIdx = hit.EndParagraphIndex!.Value, Offset = hit.EndOffset!.Value }
-                : anchor with { Offset = hit.Start + hit.Length };
+                ? anchor with { ParaIdx = hit.EndParagraphIndex!.Value, Offset = cellEnd }
+                : anchor with { Offset = cellEnd };
             _cellAnchor = anchor;
             _cellCaret = caret;
             _selectionAnchor = new DocPosition(hit.Block, FindCellGlyphOffset(
@@ -1626,12 +1637,16 @@ public sealed partial class DocumentView : Control
                 return null;
             }
 
+            if (!TryMapCellFindBoundary(a.TableBlock, a.Row, a.Col, a.ParaIdx, a.Offset,
+                    sourceToDisplay: false, out var anchorSource)
+                || !TryMapCellFindBoundary(c.TableBlock, c.Row, c.Col, c.ParaIdx, c.Offset,
+                    sourceToDisplay: false, out var caretSource)) return null;
             if (a.ParaIdx == c.ParaIdx)
             {
                 return new FindReplaceMatch(
                     a.TableBlock,
-                    Math.Min(a.Offset, c.Offset),
-                    Math.Abs(a.Offset - c.Offset),
+                    Math.Min(anchorSource, caretSource),
+                    Math.Abs(anchorSource - caretSource),
                     a.Row,
                     a.Col,
                     a.ParaIdx);
@@ -1641,13 +1656,13 @@ public sealed partial class DocumentView : Control
             var (from, to) = CompareCellEndpoints(a, c) <= 0 ? (a, c) : (c, a);
             return new FindReplaceMatch(
                 from.TableBlock,
-                from.Offset,
+                from == a ? anchorSource : caretSource,
                 Math.Max(1, SelectedText.Length),
                 from.Row,
                 from.Col,
                 from.ParaIdx,
                 EndParagraphIndex: to.ParaIdx,
-                EndOffset: to.Offset);
+                EndOffset: to == c ? caretSource : anchorSource);
         }
 
         if (_hfCaret is null
@@ -23851,85 +23866,13 @@ public sealed partial class DocumentView : Control
     /// — when it starts with <c>'#'</c> — the name of a document bookmark (an internal link, wrapped as
     /// <c>w:hyperlink w:anchor</c>). When there is a (single-paragraph) selection it is re-marked as the
     /// hyperlink span (its text is preserved); otherwise <paramref name="displayText"/> (falling back to the
-    /// target) is inserted as a new hyperlinked run at the caret. Undoable as one step; re-renders so the link
-    /// styling shows immediately. Mirrors the WPF host's Insert &gt; Hyperlink.
+    /// target) is inserted as a new hyperlinked run at the caret. Unsupported cross-story ranges are refused.
+    /// Undoable as one step; re-renders so the link styling shows immediately. Mirrors the WPF host's Insert &gt; Hyperlink.
     /// </summary>
     public void InsertHyperlink(string displayText, string target)
     {
-        if (string.IsNullOrWhiteSpace(target))
-            return;
-
-        if (!HyperlinkTarget.TryParse(target, out var parsedTarget))
-            return;
-
-        var link = new LinkInfo(parsedTarget.Url, parsedTarget.Anchor, null);
-
-        var sel = NormalizedSelection();
-        // Only a same-paragraph selection can be wrapped in place; a cross-paragraph (or no) selection
-        // inserts fresh hyperlinked text at the caret instead.
-        if (sel is { } s && s.Start.Block == s.End.Block
-            && _doc.Blocks[s.Start.Block] is Paragraph selPara && IsEditable(selPara)
-            && s.End.Offset > s.Start.Offset)
-        {
-            var block = s.Start.Block;
-            var from = s.Start.Offset;
-            var to = s.End.Offset;
-            var newEnd = to;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
-            {
-                var cells = ParaCells(p);
-                var lo = Math.Clamp(from, 0, cells.Count);
-                var hi = Math.Clamp(to, 0, cells.Count);
-                var selectedText = string.Concat(cells.Skip(lo).Take(hi - lo).Select(c => c.Ch));
-                // Word replaces the selected text with the dialog's Display field when the user changed it;
-                // when it is empty or unchanged, only the Link is (re)tagged and the characters are untouched.
-                if (!string.IsNullOrEmpty(displayText) && !string.Equals(displayText, selectedText, StringComparison.Ordinal))
-                {
-                    var fmt = lo < cells.Count ? cells[lo].Fmt : ActiveFormatting(p, lo);
-                    var replacement = displayText.Select(ch => new Cell(ch, fmt, Link: link)).ToList();
-                    cells.RemoveRange(lo, hi - lo);
-                    cells.InsertRange(lo, replacement);
-                    newEnd = lo + replacement.Count;
-                }
-                else
-                {
-                    for (var i = lo; i < hi; i++)
-                        cells[i] = cells[i] with { Link = link };
-                }
-                SetRuns(p, cells);
-            }));
-            _caret = new DocPosition(block, newEnd);
-            _selectionAnchor = _caret;
-            Focus();
-            return;
-        }
-
-        // No usable selection → insert the display text (or the target itself) as a new hyperlinked run.
-        var text = string.IsNullOrEmpty(displayText) ? parsedTarget.DisplayFallback : displayText;
-        if (_hfCaret is not null || _cellCaret is not null)
-        {
-            // Header/footer and table-cell carets do not carry the body-paragraph hyperlink round-trip;
-            // fall back to inserting plain display text there (still better than dropping the call).
-            InsertText(text);
-            return;
-        }
-        if (CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return;
-
-        var atBlock = _caret.Block;
-        var atOffset = _caret.Offset;
-        var fmt = ActiveFormatting(paragraph, atOffset);
-        _bus.Execute(new ReplaceParagraphRunsCommand(atBlock, p =>
-        {
-            var cells = ParaCells(p);
-            var at = Math.Clamp(atOffset, 0, cells.Count);
-            foreach (var ch in text)
-                cells.Insert(at++, new Cell(ch, fmt, null, RevisionKind.None, null, null, link));
-            SetRuns(p, cells);
-        }));
-        _caret = new DocPosition(atBlock, atOffset + text.Length);
-        _selectionAnchor = _caret;
-        Focus();
+        if (HyperlinkTarget.TryParse(target, out var parsedTarget))
+            InsertStoryHyperlink(displayText, parsedTarget);
     }
 
     /// <summary>
@@ -24054,10 +23997,8 @@ public sealed partial class DocumentView : Control
 
     /// <summary>The complete visible text of the hyperlink span under the caret.</summary>
     public string? HyperlinkDisplayTextAtCaret() =>
-        TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _)
-        && _doc.Blocks[block] is Paragraph paragraph
-            ? SpanText(paragraph, start, end)
-            : null;
+        TryFindStoryHyperlink(out var target, out var start, out var end, out _)
+            ? HyperlinkRangeText(target, start, end) : null;
 
     /// <summary>The current ScreenTip under the caret, or null when no linked ScreenTip exists.</summary>
     public string? HyperlinkTooltipAtCaret()
@@ -24068,7 +24009,9 @@ public sealed partial class DocumentView : Control
 
     /// <summary>The bookmark names defined in the document, in document order.</summary>
     public IReadOnlyList<string> BookmarkNames() =>
-        Bookmarks.List(_doc).Select(b => b.Name).Distinct(StringComparer.Ordinal).ToList();
+        HasBoundHistory && !IsBoundHistoryCurrent ? []
+            : Bookmarks.List(HasLiveNoteBinding ? _liveNoteOwnerEditor!.Document : _doc)
+                .Select(b => b.Name).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>
     /// AV-LINK: Retarget the hyperlink span under the caret, preserving visible text and ScreenTip.
@@ -24084,46 +24027,11 @@ public sealed partial class DocumentView : Control
     public void EditHyperlink(string newTarget, string? newDisplayText)
     {
         if (!HyperlinkTarget.TryParse(newTarget, out var parsedTarget)
-            || !TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
-        {
-            return;
-        }
-
-        var next = new LinkInfo(parsedTarget.Url, parsedTarget.Anchor, current.Tooltip);
-
-        if (!string.IsNullOrEmpty(newDisplayText)
-            && _doc.Blocks[block] is Paragraph paragraph
-            && !string.Equals(newDisplayText, SpanText(paragraph, start, end), StringComparison.Ordinal))
-        {
-            var newEnd = end;
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
-            {
-                var cells = ParaCells(p);
-                var lo = Math.Clamp(start, 0, cells.Count);
-                var hi = Math.Clamp(end, lo, cells.Count);
-                var fmt = lo < cells.Count ? cells[lo].Fmt : ActiveFormatting(p, lo);
-                var replacement = newDisplayText.Select(ch => new Cell(ch, fmt, Link: next)).ToList();
-                cells.RemoveRange(lo, hi - lo);
-                cells.InsertRange(lo, replacement);
-                newEnd = lo + replacement.Count;
-                SetRuns(p, cells);
-            }));
-            _caret = new DocPosition(block, newEnd);
-            _selectionAnchor = _caret;
-            Focus();
-            return;
-        }
-
-        ApplyLinkSpan(block, start, end, _ => next);
-    }
-
-    /// <summary>The visible text of paragraph cells [start, end) — used to detect a Display-text edit.</summary>
-    private static string SpanText(Paragraph paragraph, int start, int end)
-    {
-        var cells = ParaCells(paragraph);
-        var lo = Math.Clamp(start, 0, cells.Count);
-        var hi = Math.Clamp(end, lo, cells.Count);
-        return string.Concat(cells.Skip(lo).Take(hi - lo).Select(c => c.Ch));
+            || !TryFindStoryHyperlink(out var target, out var start, out var end, out var current)) return;
+        var replacement = !string.IsNullOrEmpty(newDisplayText)
+            && newDisplayText != HyperlinkRangeText(target, start, end) ? newDisplayText : null;
+        ApplyStoryHyperlink(target, start, end, new(parsedTarget.Url, parsedTarget.Anchor, current.Tooltip),
+            replacement, replacement is null ? Math.Clamp(target.Active, start, end) : start + replacement.Length);
     }
 
     /// <summary>
@@ -24131,8 +24039,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void RemoveHyperlink()
     {
-        if (TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out _))
-            ApplyLinkSpan(block, start, end, _ => null);
+        if (TryFindStoryHyperlink(out var target, out var start, out var end, out _))
+            ApplyStoryHyperlink(target, start, end, null, null, Math.Clamp(target.Active, start, end));
     }
 
     /// <summary>
@@ -24140,11 +24048,10 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SetHyperlinkTooltip(string? tip)
     {
-        if (!TryFindHyperlinkSpanAtCaret(out var block, out var start, out var end, out var current))
-            return;
-
+        if (!TryFindStoryHyperlink(out var target, out var start, out var end, out var current)) return;
         var tooltip = string.IsNullOrWhiteSpace(tip) ? null : tip.Trim();
-        ApplyLinkSpan(block, start, end, _ => new LinkInfo(current.Url, current.Anchor, tooltip));
+        ApplyStoryHyperlink(target, start, end, new(current.Url, current.Anchor, tooltip), null,
+            Math.Clamp(target.Active, start, end));
     }
 
     /// <summary>
@@ -24162,8 +24069,8 @@ public sealed partial class DocumentView : Control
         // A non-empty selection keeps its own text (Word links the selection as-is); only fall back to the
         // bookmark name as display text when there is nothing selected to wrap (mirrors InsertHyperlink's
         // own no-selection path).
-        var sel = NormalizedSelection();
-        var hasWrappableSelection = sel is { } s && s.Start.Block == s.End.Block && s.End.Offset > s.Start.Offset;
+        var story = ResolveHyperlinkParagraphTarget();
+        var hasWrappableSelection = story is not null && story.Anchor != story.Active;
         var displayText = hasWrappableSelection ? string.Empty : parsedTarget.DisplayFallback;
         InsertHyperlink(displayText, "#" + parsedTarget.Anchor);
     }
@@ -24173,91 +24080,7 @@ public sealed partial class DocumentView : Control
     /// tests. Each entry is <c>(Url, Anchor, Tooltip)</c> with exactly one of Url/Anchor set. Empty when the
     /// caret is not on a hyperlink. Reads the live model so it reflects the latest edit.
     /// </summary>
-    public IReadOnlyList<(string? Url, string? Anchor, string? Tooltip)> HyperlinksAtCaret()
-    {
-        if (CurrentParagraph() is not { } paragraph)
-            return [];
-
-        var cells = ParaCells(paragraph);
-        if (cells.Count == 0)
-            return [];
-
-        var sel = NormalizedSelection();
-        int lo, hi;
-        if (sel is { } s && s.Start.Block == _caret.Block && s.End.Block == _caret.Block)
-        {
-            lo = Math.Clamp(s.Start.Offset, 0, cells.Count - 1);
-            hi = Math.Clamp(s.End.Offset - 1, 0, cells.Count - 1);
-        }
-        else
-        {
-            // Collapsed caret: read the character just left of the caret (Word's "on the link" rule).
-            lo = hi = Math.Clamp(_caret.Offset - 1, 0, cells.Count - 1);
-        }
-
-        var found = new List<(string?, string?, string?)>();
-        var seen = new HashSet<LinkInfo>();
-        for (var i = lo; i <= hi; i++)
-            if (cells[i].Link is { HasTarget: true } link && seen.Add(link))
-                found.Add((link.Url, link.Anchor, link.Tooltip));
-        return found;
-    }
-
-    private bool TryFindHyperlinkSpanAtCaret(out int block, out int start, out int end, out LinkInfo link)
-    {
-        block = _caret.Block;
-        start = 0;
-        end = 0;
-        link = default;
-
-        if (_cellCaret is not null || _hfCaret is not null || CurrentParagraph() is not { } paragraph || !IsEditable(paragraph))
-            return false;
-
-        var cells = ParaCells(paragraph);
-        if (cells.Count == 0)
-            return false;
-
-        var sel = NormalizedSelection();
-        var index = sel is { } s && s.Start.Block == block && s.End.Block == block
-            ? Math.Clamp(s.Start.Offset, 0, cells.Count - 1)
-            : Math.Clamp(_caret.Offset - 1, 0, cells.Count - 1);
-
-        if (cells[index].Link is not { HasTarget: true } current)
-            return false;
-
-        var lo = index;
-        while (lo > 0 && cells[lo - 1].Link == current)
-            lo--;
-
-        var hi = index + 1;
-        while (hi < cells.Count && cells[hi].Link == current)
-            hi++;
-
-        start = lo;
-        end = hi;
-        link = current;
-        return true;
-    }
-
-    private void ApplyLinkSpan(int block, int start, int end, Func<LinkInfo, LinkInfo?> transform)
-    {
-        _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
-        {
-            var cells = ParaCells(p);
-            var lo = Math.Clamp(start, 0, cells.Count);
-            var hi = Math.Clamp(end, lo, cells.Count);
-            for (var i = lo; i < hi; i++)
-            {
-                if (cells[i].Link is { HasTarget: true } link)
-                    cells[i] = cells[i] with { Link = transform(link) };
-            }
-            SetRuns(p, cells);
-        }));
-
-        _caret = new DocPosition(block, Math.Clamp(_caret.Offset, start, end));
-        _selectionAnchor = _caret;
-        Focus();
-    }
+    public IReadOnlyList<(string? Url, string? Anchor, string? Tooltip)> HyperlinksAtCaret() => StoryHyperlinksAtCaret();
 
     /// <summary>
     /// AV-LINK: Follow the hyperlink at the caret, if any — opening an external URL via
@@ -24279,13 +24102,14 @@ public sealed partial class DocumentView : Control
     // internal anchor. Returns true when something was followed.
     private bool FollowHyperlink(LinkInfo link)
     {
+        if (HasBoundHistory && !IsBoundHistoryCurrent) return false;
         if (link.IsExternal)
         {
             HyperlinkActivated?.Invoke(link.Url!);
             return true;
         }
         if (link.IsInternal)
-            return GoToBookmark(link.Anchor!);
+            return (HasLiveNoteBinding ? _liveNoteOwnerEditor! : this).GoToBookmark(link.Anchor!);
         return false;
     }
 
@@ -26323,13 +26147,17 @@ public sealed partial class DocumentView : Control
                 || cellAnchor.ParaIdx == cellCaret.ParaIdx && cellAnchor.Offset <= cellCaret.Offset;
             var start = anchorFirst ? cellAnchor : cellCaret;
             var end = anchorFirst ? cellCaret : cellAnchor;
+            if (!TryMapCellFindBoundary(start.TableBlock, start.Row, start.Col, start.ParaIdx, start.Offset,
+                    sourceToDisplay: false, out var sourceStart)
+                || !TryMapCellFindBoundary(end.TableBlock, end.Row, end.Col, end.ParaIdx, end.Offset,
+                    sourceToDisplay: false, out var sourceEnd)) return ranges;
             AddFormattingRanges(
                 ranges,
                 textCell.Paragraphs,
                 start.ParaIdx,
-                start.Offset,
+                sourceStart,
                 end.ParaIdx,
-                end.Offset);
+                sourceEnd);
             return ranges;
         }
 
