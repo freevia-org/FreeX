@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.Model;
 
@@ -92,6 +93,57 @@ public sealed class OrderedNoteEditorRoutingTests
         AssertRaw(f); window.Editor.Undo(); Pump(); f.Paragraph.PlainText.Should().Be("cached-sourceEDIT_TOKEN");
         f.Document.Endnotes[47].OrderedBlocks!.Should().HaveCount(2);
         window.Editor.Redo(); Pump(); ((Paragraph)f.Document.Endnotes[47].OrderedBlocks![1]).PlainText.Should().Be("second"); AssertRaw(f);
+    });
+
+    [Theory]
+    [InlineData(true, "literal")]
+    [InlineData(false, "literal")]
+    [InlineData(true, "empty-control")]
+    [InlineData(false, "empty-control")]
+    [InlineData(true, "atomic-field")]
+    [InlineData(false, "atomic-field")]
+    public Task FreshTableNoteStartsTextEntryAfterItsLeadingReferenceWithoutSearchOrNavigation(bool footnote, string following) => InWindow(window =>
+    {
+        var f = Create(footnote, true); var leading = f.Paragraph.Runs[0];
+        f.Paragraph.Runs.RemoveRange(1, f.Paragraph.Runs.Count - 1);
+        var control = following == "empty-control"
+            ? new FreeW.Core.Model.ContentControl(ContentControlKind.RichText, LockMode: ContentControlLockMode.ControlLocked) : null;
+        if (following == "atomic-field")
+            f.Paragraph.Runs.Add(new Run("cached-source") { FieldKind = RunFieldKind.PageNumber });
+        f.Paragraph.Runs.Add(new Run(following == "empty-control" ? "" : "literal", DocumentEmbeddedFontTests.Formatting()) { Control = control });
+        var body = f.Document.Blocks[0]; var bodyText = ((Paragraph)body).PlainText;
+        var beforeText = f.Paragraph.PlainText; var markFormatting = leading.Formatting;
+        var kind = footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote;
+        var options = footnote ? f.Document.FootnoteNumbering : f.Document.EndnoteNumbering;
+        var sequence = DocumentNoteRegionPlanner.ComputeSequenceById(f.Document, footnote);
+        var displayMark = DocumentNoteRegionPlanner.ComputeDisplayNumber(sequence[47], options);
+        displayMark.Should().NotBeNullOrEmpty();
+        var editor = Open(window, f); Focus(window, editor);
+        // Observe the actual freshly opened collapsed cell caret. Do not select by FindNext,
+        // place a synthetic caret, or navigate to manufacture the desired boundary.
+        editor.SelectedText.Should().BeEmpty();
+        editor.CellCaretInfo.Should().Be((0, 0, 0, 0, displayMark.Length));
+        window.Editor.CanUndo.Should().BeFalse();
+        editor.InsertText("X"); Pump();
+        AssertSource("X" + beforeText);
+        if (control is not null)
+            f.Paragraph.Runs.Single(run => run.Text == "X").Control.Should().BeSameAs(control);
+        window.Editor.Undo(); Pump(); AssertSource(beforeText);
+        window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
+        window.Editor.Redo(); Pump(); AssertSource("X" + beforeText);
+
+        void AssertSource(string expected)
+        {
+            f.Cell!.Paragraphs.Should().ContainSingle().Which.Should().BeSameAs(f.Paragraph);
+            f.Paragraph.PlainText.Should().Be(expected);
+            f.Paragraph.Runs[0].NoteReferenceMark.Should().Be(kind);
+            f.Paragraph.Runs[0].Text.Should().BeEmpty(); f.Paragraph.Runs[0].Formatting.Should().Be(markFormatting);
+            f.Paragraph.Runs.Count(run => run.NoteReferenceMark is not null).Should().Be(1);
+            if (following == "atomic-field")
+                f.Paragraph.Runs.Single(run => run.FieldKind == RunFieldKind.PageNumber).Text.Should().Be("cached-source");
+            f.Document.Blocks[0].Should().BeSameAs(body); ((Paragraph)body).PlainText.Should().Be(bodyText);
+            (footnote ? f.Document.Footnotes[47].OrderedBlocks! : f.Document.Endnotes[47].OrderedBlocks!)[0].Should().BeSameAs(f.Table);
+        }
     });
 
     private sealed record Fixture(TextDocument Document, Paragraph Paragraph, Table Table, TableCell? Cell, bool Footnote);
