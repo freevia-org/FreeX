@@ -1546,7 +1546,7 @@ public sealed record ContentControl(
 /// A single footnote: an id (matching a body <see cref="Run.FootnoteId"/>) and its block content,
 /// a list of paragraphs. Maps onto a w:footnote element inside word/footnotes.xml.
 /// </summary>
-public sealed class Footnote(int id)
+public sealed partial class Footnote(int id)
 {
     public int Id { get; } = id;
     /// <summary>
@@ -1555,7 +1555,9 @@ public sealed class Footnote(int id)
     /// removing them while this flag remains true restores the legacy initial marker on save.
     /// </summary>
     public bool HasAutomaticReferenceMark { get; set; } = true;
-    public List<Paragraph> Content { get; } = [];
+    private readonly List<Paragraph> _content = [];
+    // In ordered mode this is a compatibility alias list, never a second authored graph.
+    public List<Paragraph> Content { get { EnsureValidStructure(); return _content; } }
 
     public Footnote(int id, string text) : this(id) => Content.Add(new Paragraph(text));
 
@@ -1567,7 +1569,7 @@ public sealed class Footnote(int id)
 /// a list of paragraphs. Maps onto a w:endnote element inside word/endnotes.xml. Mirrors
 /// <see cref="Footnote"/> but collected at the document end.
 /// </summary>
-public sealed class Endnote(int id)
+public sealed partial class Endnote(int id)
 {
     public int Id { get; } = id;
     /// <summary>
@@ -1576,7 +1578,9 @@ public sealed class Endnote(int id)
     /// removing them while this flag remains true restores the legacy initial marker on save.
     /// </summary>
     public bool HasAutomaticReferenceMark { get; set; } = true;
-    public List<Paragraph> Content { get; } = [];
+    private readonly List<Paragraph> _content = [];
+    // In ordered mode this is a compatibility alias list, never a second authored graph.
+    public List<Paragraph> Content { get { EnsureValidStructure(); return _content; } }
 
     public Endnote(int id, string text) : this(id) => Content.Add(new Paragraph(text));
 

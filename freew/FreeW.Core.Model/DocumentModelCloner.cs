@@ -193,9 +193,13 @@ public static class DocumentModelCloner
     {
         ArgumentNullException.ThrowIfNull(source);
         var context = new CloneContext(revisionPolicy);
-        var clone = new Footnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
-        foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, context));
+        source.EnsureValidStructure();
+        var clone = source.HasOrderedBlocks
+            ? Footnote.FromOrderedBlocks(source.Id, CloneNoteRoots(source.OrderedBlocks!, context))
+            : new Footnote(source.Id);
+        clone.HasAutomaticReferenceMark = source.HasAutomaticReferenceMark;
+        if (!source.HasOrderedBlocks)
+            foreach (var paragraph in source.Content) clone.Content.Add(CloneParagraphCore(paragraph, context));
         return clone;
     }
 
@@ -204,10 +208,49 @@ public static class DocumentModelCloner
     {
         ArgumentNullException.ThrowIfNull(source);
         var context = new CloneContext(revisionPolicy);
-        var clone = new Endnote(source.Id) { HasAutomaticReferenceMark = source.HasAutomaticReferenceMark };
-        foreach (var paragraph in source.Content)
-            clone.Content.Add(CloneParagraphCore(paragraph, context));
+        source.EnsureValidStructure();
+        var clone = source.HasOrderedBlocks
+            ? Endnote.FromOrderedBlocks(source.Id, CloneNoteRoots(source.OrderedBlocks!, context))
+            : new Endnote(source.Id);
+        clone.HasAutomaticReferenceMark = source.HasAutomaticReferenceMark;
+        if (!source.HasOrderedBlocks)
+            foreach (var paragraph in source.Content) clone.Content.Add(CloneParagraphCore(paragraph, context));
         return clone;
+    }
+
+    private static IReadOnlyList<Block> CloneNoteRoots(IReadOnlyList<Block> source, CloneContext context)
+    {
+        var roots = source.Select(block => CloneBlockCore(block, context)).ToArray();
+        var controls = new Dictionary<BlockContentControl, BlockContentControl>(ReferenceEqualityComparer.Instance);
+        var custom = new Dictionary<BlockCustomXml, BlockCustomXml>(ReferenceEqualityComparer.Instance);
+        foreach (var block in Walk(roots))
+        {
+            if (block.BlockContentControl is { } control)
+            {
+                if (!controls.TryGetValue(control, out var clone)) controls.Add(control, clone = control with { });
+                block.BlockContentControl = clone;
+            }
+            if (block.BlockCustomXml is { } xml)
+            {
+                if (!custom.TryGetValue(xml, out var clone)) custom.Add(xml, clone = xml with { });
+                block.BlockCustomXml = clone;
+            }
+        }
+        return roots;
+
+        static IEnumerable<Block> Walk(IEnumerable<Block> blocks)
+        {
+            foreach (var block in blocks)
+            {
+                yield return block;
+                if (block is not Table table) continue;
+                foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+                {
+                    foreach (var paragraph in cell.Paragraphs) yield return paragraph;
+                    foreach (var nested in Walk(cell.NestedTables)) yield return nested;
+                }
+            }
+        }
     }
 
     /// <summary>Deep-clones a header/footer's canonical or legacy graph and paragraph aliases, or returns null when <paramref name="source"/> is null.</summary>
