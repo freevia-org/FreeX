@@ -15,6 +15,16 @@ public sealed partial class FormulaEvaluator
         var left = EvaluateArrayOperand(node.Left, context);
         var right = EvaluateArrayOperand(node.Right, context);
 
+        return ApplyBinaryOpValues(node, left, right);
+    }
+
+    /// <summary>
+    /// Applies a binary operator to already-evaluated operands. The recursive-LAMBDA frame
+    /// machine uses this to keep operator application off the CLR call stack; the ordinary AST
+    /// evaluator also shares it so both paths retain the same scalar, error, and array semantics.
+    /// </summary>
+    private static ScalarValue ApplyBinaryOpValues(BinaryOpNode node, ScalarValue left, ScalarValue right)
+    {
         // Propagate errors. An error scalar combined with an array keeps the array's shape (Excel spills
         // {1;2;3}+(1/0) as three #DIV/0! rather than collapsing to one scalar error).
         if (left is ErrorValue errL) return right is RangeValue rightShape ? FillWithError(rightShape, errL) : errL;
