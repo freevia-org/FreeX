@@ -48,6 +48,7 @@ public sealed class NoteReferenceMarkDraftTypingTests
             else source.Footnotes.Add(id, new Footnote(id) { Content = { note } });
             source.Footnotes[900] = new Footnote(900, "OTHER_FOOTNOTE");
             source.Endnotes[901] = new Endnote(901, "OTHER_ENDNOTE");
+            var bodyPlainTextBefore = body.PlainText;
             var unrelatedBefore = JsonSerializer.Serialize(new { body, footnote = source.Footnotes[900], endnote = source.Endnotes[901] });
             var font = source.EmbeddedFonts.Single();
             var regularHash = DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(source, false));
@@ -150,7 +151,7 @@ public sealed class NoteReferenceMarkDraftTypingTests
                         options => options.WithStrictOrdering(), "the live owner accepts every note edit immediately");
                     Content().Should().OnlyContain(current => current.MarkFormatting == rawMark);
                     foreach (var current in Content()) AssertDraftMarker(current);
-                    body.PlainText.Should().Be("BODY_OWNER");
+                    body.PlainText.Should().Be(bodyPlainTextBefore);
                     JsonSerializer.Serialize(new { body, footnote = source.Footnotes[900], endnote = source.Endnotes[901] })
                         .Should().Be(unrelatedBefore);
                     source.Footnotes[900].PlainText.Should().Be("OTHER_FOOTNOTE");

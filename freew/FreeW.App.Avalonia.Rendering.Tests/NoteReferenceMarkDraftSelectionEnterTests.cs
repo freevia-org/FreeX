@@ -41,6 +41,7 @@ public sealed class NoteReferenceMarkDraftSelectionEnterTests
         else document.Footnotes.Add(id, new Footnote(id) { Content = { note } });
         document.Footnotes[900] = new Footnote(900, "OTHER_FOOTNOTE");
         document.Endnotes[901] = new Endnote(901, "OTHER_ENDNOTE");
+        var bodyPlainTextBefore = body.PlainText;
         var unrelatedBefore = JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] });
         using var owner = new DocumentView { Height = 350 }; owner.LoadDocument(document);
         var pane = new NotesPane(owner);
@@ -100,7 +101,7 @@ public sealed class NoteReferenceMarkDraftSelectionEnterTests
                     options => options.WithStrictOrdering(), "the live owner accepts every note edit immediately");
                 Content().Should().OnlyContain(current => current.MarkFormatting == rawMark);
                 AssertMarker(Content());
-                body.PlainText.Should().Be("BODY_OWNER");
+                body.PlainText.Should().Be(bodyPlainTextBefore);
                 JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] })
                     .Should().Be(unrelatedBefore);
                 document.Footnotes[900].PlainText.Should().Be("OTHER_FOOTNOTE");

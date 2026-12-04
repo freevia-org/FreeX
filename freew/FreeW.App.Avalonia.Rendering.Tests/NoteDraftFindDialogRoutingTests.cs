@@ -134,7 +134,7 @@ public sealed class NoteDraftFindDialogRoutingTests
     });
 
     private sealed record NoteFixture(TextDocument Document, NoteReferenceMarkKind Kind,
-        RunFormatting Typing, RunFormatting Marker);
+        RunFormatting Typing, RunFormatting Marker, string BodyPlainText);
 
     private static NoteFixture CreateNotes(bool endnote)
     {
@@ -158,7 +158,7 @@ public sealed class NoteDraftFindDialogRoutingTests
             if (endnote) document.Endnotes.Add(id, new Endnote(id) { Content = { note } });
             else document.Footnotes.Add(id, new Footnote(id) { Content = { note } });
         }
-        return new NoteFixture(document, kind, typing, marker);
+        return new NoteFixture(document, kind, typing, marker, body.PlainText);
     }
 
     private static Paragraph Content(TextDocument document, bool endnote, int id) =>
@@ -170,7 +170,7 @@ public sealed class NoteDraftFindDialogRoutingTests
         paragraph.PlainText.Should().Be(text); paragraph.MarkFormatting.Should().Be(fixture.Typing);
         Content(fixture.Document, fixture.Kind == NoteReferenceMarkKind.Endnote, id).Should().BeEquivalentTo(paragraph,
             "Find/Replace edits must be live in the accepted owner note");
-        fixture.Document.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be("BODY target");
+        fixture.Document.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be(fixture.BodyPlainText);
         paragraph.Runs[0].NoteReferenceMark.Should().Be(fixture.Kind);
         paragraph.Runs[0].Text.Should().BeEmpty(); paragraph.Runs[0].Formatting.Should().Be(fixture.Marker);
         paragraph.Runs[0].StyleId.Should().Be("MarkerCharacter");
