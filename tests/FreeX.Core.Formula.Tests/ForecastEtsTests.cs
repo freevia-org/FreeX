@@ -287,6 +287,17 @@ public class ForecastEtsTests
         Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,{type})"));
     }
 
+    [Theory]
+    [InlineData("0.5")]
+    [InlineData("1.1")]
+    [InlineData("7.9")]
+    [InlineData("8.5")]
+    public void Stat_FractionalStatisticIsNumError(string type)
+    {
+        FillSeasonal();
+        Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,{type})"));
+    }
+
     [Fact]
     public void XlfnPrefixedNamesAreRecognised()
     {

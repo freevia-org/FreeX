@@ -77,6 +77,7 @@ public static partial class BuiltInFunctions
         EtsGuard(() =>
         {
             double rawType = EtsScalarNumber(args[2]);
+            if (rawType != Math.Truncate(rawType)) return ErrorValue.Num;
             int statistic = (int)Math.Truncate(rawType);
             if (statistic is < 1 or > 8) return ErrorValue.Num;
             var series = EtsReadSeries(args[0], args[1], EtsOptional(args, 4), EtsOptional(args, 5));
