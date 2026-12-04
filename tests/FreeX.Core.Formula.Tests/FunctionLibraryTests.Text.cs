@@ -502,7 +502,7 @@ public partial class FunctionLibraryTests
 
         _eval.Evaluate("=SUBSTITUTE(A1:A2,B1:B3,\"x\")", sheet).ShouldPadMismatchedAxesWithNa();
         _eval.Evaluate("=SUBSTITUTE(A1:A2,\"a\",B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
-        _eval.Evaluate("=SUBSTITUTE(A1:A2,\"a\",\"x\",B1:B3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=SUBSTITUTE(A1:A2,\"a\",\"x\",B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]

@@ -15,9 +15,10 @@ public sealed partial class FormulaEvaluator
         var left = EvaluateArrayOperand(node.Left, context);
         var right = EvaluateArrayOperand(node.Right, context);
 
-        // Propagate errors
-        if (left is ErrorValue errL) return errL;
-        if (right is ErrorValue errR) return errR;
+        // Propagate errors. An error scalar combined with an array keeps the array's shape (Excel spills
+        // {1;2;3}+(1/0) as three #DIV/0! rather than collapsing to one scalar error).
+        if (left is ErrorValue errL) return right is RangeValue rightShape ? FillWithError(rightShape, errL) : errL;
+        if (right is ErrorValue errR) return left is RangeValue leftShape ? FillWithError(leftShape, errR) : errR;
 
         // A parenthesized-union (multi-area) reference used directly as a scalar/concat/compare
         // operand is not something Excel can reduce -- Excel returns #VALUE! for e.g.
@@ -54,6 +55,15 @@ public sealed partial class FormulaEvaluator
             BinaryOperator.GreaterOrEqual => CompareOpGreaterOrEqual(left, right),
             _ => throw new FormulaEvalException("#VALUE!", $"Unknown operator: {node.Operator}")
         };
+    }
+
+    private static RangeValue FillWithError(RangeValue shape, ErrorValue error)
+    {
+        var cells = new ScalarValue[shape.RowCount, shape.ColCount];
+        for (var row = 0; row < shape.RowCount; row++)
+            for (var col = 0; col < shape.ColCount; col++)
+                cells[row, col] = error;
+        return new RangeValue(cells, shape.StartRow, shape.StartCol) { SheetName = shape.SheetName };
     }
 
     private static bool IsArithmeticOperator(BinaryOperator op) =>

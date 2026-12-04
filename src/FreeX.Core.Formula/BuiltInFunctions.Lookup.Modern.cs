@@ -46,13 +46,52 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(rawMatchMode) || !double.IsFinite(rawSearchMode)) return ErrorValue.Value;
         int matchMode  = (int)rawMatchMode;
         int searchMode = (int)rawSearchMode;
-        if (matchMode is not (-1 or 0 or 1 or 2)) return ErrorValue.Value;
+        if (matchMode is not (-1 or 0 or 1 or 2 or 3)) return ErrorValue.Value;
         if (searchMode is not (-2 or -1 or 1 or 2)) return ErrorValue.Value;
         return XmatchScalar(lookupValue, lookupVector, matchMode, searchMode);
     }
 
+    /// <summary>
+    /// match_mode 3 (regular expression, measured in Excel 16.0.20625): lookup_value is a pattern searched for inside each
+    /// element's text (numbers match on their text, error cells are skipped, matching is case sensitive unless the
+    /// pattern says otherwise); search_mode -1 returns the last hit. An invalid pattern is #VALUE!, no hit is #N/A.
+    /// </summary>
+    private static ScalarValue? TryFindRegexLookupIndex(ScalarValue lookupValue, LookupRangeVector lookupVector, int searchMode, out int index)
+    {
+        index = -1;
+        if (!TryCreateRegex(lookupValue, BlankValue.Instance, out var regex, out var error)) return error;
+        bool reverse = searchMode is -1 or -2;
+        for (int n = 0; n < lookupVector.Count; n++)
+        {
+            int i = reverse ? lookupVector.Count - 1 - n : n;
+            var candidate = lookupVector[i];
+            if (candidate is ErrorValue) continue;
+            try
+            {
+                if (regex.IsMatch(ToText(candidate)))
+                {
+                    index = i;
+                    return null;
+                }
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                return ErrorValue.Value;
+            }
+        }
+
+        return null;
+    }
+
     private static ScalarValue XmatchScalar(ScalarValue lookupValue, LookupRangeVector lookupVector, int matchMode, int searchMode)
     {
+        if (matchMode == 3)
+        {
+            var regexError = TryFindRegexLookupIndex(lookupValue, lookupVector, searchMode, out int regexIndex);
+            if (regexError is not null) return regexError;
+            return regexIndex >= 0 ? new NumberValue(regexIndex + 1) : ErrorValue.NA;
+        }
+
         if (searchMode is 1 or -1)
             return XmatchScalarLinear(lookupValue, lookupVector, matchMode, searchMode);
 
@@ -188,94 +227,16 @@ public static partial class BuiltInFunctions
                 if (result is RangeValue) hasRangeResult = true;
             }
 
-        // The return array's width/height for the non-lookup axis is fixed by returnArr's shape
-        // regardless of whether any individual lookup hit or missed -- a miss just yields the
-        // scalar ifNotFound (via XlookupScalar) rather than a RangeValue, so hasRangeResult alone
-        // can't be trusted to decide whether reshaping is needed (e.g. when EVERY lookup misses,
-        // hasRangeResult is false even though returnArr has multiple columns/rows and the spilled
-        // result must still be that full width/height, filled with ifNotFound).
-        bool needsReshape = lookupIsVertical ? returnArr.ColCount > 1 : returnArr.RowCount > 1;
-        if (!hasRangeResult && !needsReshape) return new RangeValue(results);
+        // A multi-cell return array cannot nest inside a lifted result: each lookup contributes only the first value of
+        // its hit (measured: XLOOKUP(B1:B3,B1:B6,A1:C6) spills three values -- column A -- not a 3x3 block, and
+        // XLOOKUP({"apple","date"},B1:B6,A1:C6) is a 1x2 row).
+        if (hasRangeResult)
+            for (int r = 0; r < lookupValues.RowCount; r++)
+                for (int c = 0; c < lookupValues.ColCount; c++)
+                    if (results[r, c] is RangeValue hit)
+                        results[r, c] = hit.Cells[0, 0];
 
-        // The SHAPE each per-hit result comes back in (a row vs. a column) is decided by
-        // lookupIsVertical/XlookupReturnAt -- the lookup_ARRAY's own orientation -- not by the
-        // lookup_VALUE's orientation. A horizontal lookup_value queried against a vertical
-        // lookup_array (or vice versa) still yields row-shaped (lookupIsVertical) or
-        // column-shaped (!lookupIsVertical) hits; only the number/arrangement of query "slots"
-        // comes from lookupValues' shape. Reshape using lookupIsVertical to decide the expected
-        // hit orientation, independent of whether lookupValues itself is a row or a column.
-        if (lookupValues.ColCount == 1 || lookupValues.RowCount == 1)
-        {
-            int queryCount = lookupValues.ColCount == 1 ? lookupValues.RowCount : lookupValues.ColCount;
-            ScalarValue ResultAt(int i) => lookupValues.ColCount == 1 ? results[i, 0] : results[0, i];
-
-            if (lookupIsVertical)
-            {
-                // Each hit is a ROW (or a scalar when returnArr has a single column); stack one
-                // row per query.
-                int outputCols = -1;
-                for (int i = 0; i < queryCount; i++)
-                {
-                    if (ResultAt(i) is not RangeValue rv) continue;
-                    if (rv.RowCount != 1) return ErrorValue.Value;
-                    if (outputCols < 0) outputCols = rv.ColCount;
-                    else if (rv.ColCount != outputCols) return ErrorValue.Value;
-                }
-                if (outputCols < 0) outputCols = returnArr.ColCount;
-
-                var cells = new ScalarValue[queryCount, outputCols];
-                for (int i = 0; i < queryCount; i++)
-                {
-                    var cellResult = ResultAt(i);
-                    if (cellResult is RangeValue rv)
-                    {
-                        for (int c = 0; c < outputCols; c++)
-                            cells[i, c] = rv.Cells[0, c];
-                    }
-                    else
-                    {
-                        for (int c = 0; c < outputCols; c++)
-                            cells[i, c] = cellResult;
-                    }
-                }
-
-                return new RangeValue(cells);
-            }
-            else
-            {
-                // Each hit is a COLUMN (or a scalar when returnArr has a single row); stack one
-                // column per query.
-                int outputRows = -1;
-                for (int i = 0; i < queryCount; i++)
-                {
-                    if (ResultAt(i) is not RangeValue rv) continue;
-                    if (rv.ColCount != 1) return ErrorValue.Value;
-                    if (outputRows < 0) outputRows = rv.RowCount;
-                    else if (rv.RowCount != outputRows) return ErrorValue.Value;
-                }
-                if (outputRows < 0) outputRows = returnArr.RowCount;
-
-                var cells = new ScalarValue[outputRows, queryCount];
-                for (int i = 0; i < queryCount; i++)
-                {
-                    var cellResult = ResultAt(i);
-                    if (cellResult is RangeValue rv)
-                    {
-                        for (int r = 0; r < outputRows; r++)
-                            cells[r, i] = rv.Cells[r, 0];
-                    }
-                    else
-                    {
-                        for (int r = 0; r < outputRows; r++)
-                            cells[r, i] = cellResult;
-                    }
-                }
-
-                return new RangeValue(cells);
-            }
-        }
-
-        return ErrorValue.Value;
+        return new RangeValue(results);
     }
 
     private static ScalarValue XlookupScalar(
@@ -297,13 +258,20 @@ public static partial class BuiltInFunctions
         if (!double.IsFinite(rawXMatchMode) || !double.IsFinite(rawXSearchMode)) return ErrorValue.Value;
         int matchMode  = (int)rawXMatchMode;
         int searchMode = (int)rawXSearchMode;
-        if (matchMode is not (-1 or 0 or 1 or 2)) return ErrorValue.Value;
+        if (matchMode is not (-1 or 0 or 1 or 2 or 3)) return ErrorValue.Value;
         if (searchMode is not (-2 or -1 or 1 or 2)) return ErrorValue.Value;
         return XlookupScalar(lookupValue, lookupVector, returnArr, lookupIsVertical, ifNotFound, matchMode, searchMode);
     }
 
     private static ScalarValue XlookupScalar(ScalarValue lookupValue, LookupRangeVector lookupVector, RangeValue returnArr, bool lookupIsVertical, ScalarValue ifNotFound, int matchMode, int searchMode)
     {
+        if (matchMode == 3)
+        {
+            var regexError = TryFindRegexLookupIndex(lookupValue, lookupVector, searchMode, out int regexIndex);
+            if (regexError is not null) return regexError;
+            return regexIndex >= 0 ? XlookupReturnAt(returnArr, regexIndex, lookupIsVertical) : ifNotFound;
+        }
+
         if (searchMode is 1 or -1)
             return XlookupScalarLinear(lookupValue, lookupVector, returnArr, lookupIsVertical, ifNotFound, matchMode, searchMode);
 

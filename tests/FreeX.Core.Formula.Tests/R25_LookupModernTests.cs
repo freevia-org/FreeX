@@ -124,14 +124,13 @@ public class R25_LookupModernTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
+        // Measured against Excel 16.0.20625: an array lookup_value is lifted, so each lookup contributes only the first
+        // value of its hit (column E) and the result has the shape of the lookup values -- not a 3x2 block.
         result.RowCount.Should().Be(3);
-        result.ColCount.Should().Be(2);
+        result.ColCount.Should().Be(1);
         result.At(1, 1).Should().Be(new TextValue("a"));
-        result.At(1, 2).Should().Be(new TextValue("x"));
         result.At(2, 1).Should().Be(new TextValue("b"));
-        result.At(2, 2).Should().Be(new TextValue("y"));
         result.At(3, 1).Should().Be(new TextValue("NF"));
-        result.At(3, 2).Should().Be(new TextValue("NF"));
     }
 
     [Fact]
@@ -151,14 +150,12 @@ public class R25_LookupModernTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
-        result.RowCount.Should().Be(2);
+        // Lifted lookup: one first-value per lookup, laid out like the lookup values (1x3).
+        result.RowCount.Should().Be(1);
         result.ColCount.Should().Be(3);
         result.At(1, 1).Should().Be(new TextValue("a"));
-        result.At(2, 1).Should().Be(new TextValue("x"));
         result.At(1, 2).Should().Be(new TextValue("b"));
-        result.At(2, 2).Should().Be(new TextValue("y"));
         result.At(1, 3).Should().Be(new TextValue("NF"));
-        result.At(2, 3).Should().Be(new TextValue("NF"));
     }
 
     [Fact]
@@ -177,12 +174,11 @@ public class R25_LookupModernTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
+        // Lifted lookup: the first column of each hit only.
         result.RowCount.Should().Be(2);
-        result.ColCount.Should().Be(2);
+        result.ColCount.Should().Be(1);
         result.At(1, 1).Should().Be(new TextValue("B1"));
-        result.At(1, 2).Should().Be(new TextValue("B2"));
         result.At(2, 1).Should().Be(new TextValue("C1"));
-        result.At(2, 2).Should().Be(new TextValue("C2"));
     }
 
     // ── R25-lookup-functions-deep-3 ─────────────────────────────────────────────────────────

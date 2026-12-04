@@ -1579,10 +1579,10 @@ public sealed partial class FormulaEvaluator
             }
             else
             {
-                // Genuine 2-D range with column_num omitted: modern Excel spills the whole
-                // selected row as a 1xN array rather than collapsing to column 1 (mirrors
-                // BuiltInFunctions.IndexScalar's singleIndexArgument handling for the same case).
-                columnIndex = 0;
+                // Genuine 2-D worksheet reference with column_num omitted: Excel answers #REF!
+                // (measured: INDEX(A1:C6,2) and INDEX(A1:C6,0)); only a computed array spills the row.
+                result = ErrorValue.Ref;
+                return true;
             }
         }
 

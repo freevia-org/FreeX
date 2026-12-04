@@ -50,6 +50,8 @@ public static partial class BuiltInFunctions
     private static ScalarValue TFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
+        // A worksheet reference reads as its first cell (T(B1:B3) is T(B1)); a computed/literal array maps elementwise.
+        if (args[0] is RangeValue { IsSheetReference: true } reference) return TScalar(reference.Cells[0, 0]);
         if (args[0] is RangeValue range) return MapUnaryTextRange(range, TScalar);
         return TScalar(args[0]);
     }

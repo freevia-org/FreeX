@@ -19,6 +19,9 @@ public static partial class BuiltInFunctions
     {
         if (value is ErrorValue valueError) return valueError;
         if (formatValue is ErrorValue formatError) return formatError;
+        // A blank value (an empty cell or an empty argument slot) formats as the number 0 (measured: TEXT(D2,"0.0") is
+        // "0.0" and TEXT(,"0") is "0" in Excel 16.0.20625).
+        if (value is BlankValue) value = new NumberValue(0);
         return TextFormatValue(value, ToText(formatValue), uses1904DateSystem);
     }
 

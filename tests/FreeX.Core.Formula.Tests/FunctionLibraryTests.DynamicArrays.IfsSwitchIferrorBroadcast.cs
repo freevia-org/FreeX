@@ -69,10 +69,10 @@ public partial class FunctionLibraryTests
         result.Cells[2, 0].Should().Be(new NumberValue(3));
     }
 
-    // No-regression: a fallback range shape that is neither an exact match nor broadcastable on
-    // either axis must still produce #VALUE!, matching Excel's incompatible-array-shape behavior.
+    // Measured against Excel 16.0.20625: a fallback range that neither matches nor broadcasts against the value range
+    // grows the result to the longer length per axis and pads with #N/A, like every other elementwise combination.
     [Fact]
-    public void Iferror_IncompatibleFallbackRangeShape_ReturnsValueError()
+    public void Iferror_IncompatibleFallbackRangeShape_GrowsAndPadsWithNa()
     {
         var sheet = MakeSheet(
             (1, 1, new NumberValue(1)),
@@ -83,7 +83,13 @@ public partial class FunctionLibraryTests
 
         // Fallback is 2x2 (B1:C2) against a 3x1 primary range: neither axis is 1 nor equal, so
         // this cannot broadcast on either dimension.
-        _eval.Evaluate("=IFERROR(A1:A3,B1:C2)", sheet).Should().Be(ErrorValue.Value);
+        var grown = _eval.Evaluate("=IFERROR(A1:A3,B1:C2)", sheet).Should().BeOfType<RangeValue>().Subject;
+        (grown.RowCount, grown.ColCount).Should().Be((3, 2));
+        grown.Cells[0, 0].Should().Be(new NumberValue(1));
+        grown.Cells[0, 1].Should().Be(new NumberValue(1));      // a one-column primary broadcasts across the columns
+        grown.Cells[1, 0].Should().Be(new NumberValue(3));      // the primary's #DIV/0! is replaced by the fallback
+        grown.Cells[1, 1].Should().Be(new NumberValue(4));
+        grown.Cells[2, 0].Should().Be(new NumberValue(3));
     }
 
     // R45-formula-lookup-choose-switch-3-2: IFS's condition/result ranges must broadcast per-axis

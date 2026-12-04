@@ -36,24 +36,28 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void TakeAndDrop_AcceptSpilledScalarSliceCounts()
+    public void TakeAndDrop_ArraySliceCounts_AreValueErrorsButScalarResultsWork()
     {
         var sheet = MakeSheet(
             (1,1,new NumberValue(1)), (1,2,new NumberValue(2)), (1,3,new NumberValue(3)),
             (2,1,new NumberValue(4)), (2,2,new NumberValue(5)), (2,3,new NumberValue(6)),
             (3,1,new NumberValue(7)), (3,2,new NumberValue(8)), (3,3,new NumberValue(9)));
 
-        var taken = _eval.Evaluate("=TAKE(A1:C3,SEQUENCE(1,,2),SEQUENCE(1,,2))", sheet)
+        // Measured against Excel 16.0.20625: the count is a plain scalar. An array there -- even a one-element array
+        // from SEQUENCE or {2} -- is not lifted: TAKE/DROP answer #VALUE! shaped like that array.
+        _eval.Evaluate("=TAKE(A1:C3,SEQUENCE(1,,2),SEQUENCE(1,,2))", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=DROP(A1:C3,SEQUENCE(1,,1),SEQUENCE(1,,1))", sheet).Should().Be(ErrorValue.Value);
+        var arrayCount = _eval.Evaluate("=TAKE(A1:C3,{1,2})", sheet).Should().BeOfType<RangeValue>().Subject;
+        (arrayCount.RowCount, arrayCount.ColCount).Should().Be((1, 2));
+        arrayCount.Cells[0, 0].Should().Be(ErrorValue.Value);
+        arrayCount.Cells[0, 1].Should().Be(ErrorValue.Value);
+
+        // A scalar that merely came out of a function (MAX) is fine.
+        var taken = _eval.Evaluate("=TAKE(A1:C3,MAX(1,2),MAX(1,2))", sheet)
             .Should().BeOfType<RangeValue>().Subject;
         taken.RowCount.Should().Be(2);
         taken.ColCount.Should().Be(2);
         taken.Cells[1, 1].Should().Be(new NumberValue(5));
-
-        var dropped = _eval.Evaluate("=DROP(A1:C3,SEQUENCE(1,,1),SEQUENCE(1,,1))", sheet)
-            .Should().BeOfType<RangeValue>().Subject;
-        dropped.RowCount.Should().Be(2);
-        dropped.ColCount.Should().Be(2);
-        dropped.Cells[0, 0].Should().Be(new NumberValue(5));
     }
 
     [Fact]

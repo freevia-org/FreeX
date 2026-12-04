@@ -14,6 +14,25 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue textError) return textError;
 
+        // Array text / instance_num / match_mode / match_end / if_not_found arguments lift element by element and
+        // broadcast like any scalar function (the delimiter argument is the exception: an array there means several
+        // alternative delimiters).
+        bool lifts = false;
+        for (int i = 0; i < args.Count; i++)
+            lifts |= i != 1 && args[i] is RangeValue;
+        if (lifts)
+        {
+            var positions = new List<int> { 0 };
+            for (int i = 2; i < args.Count; i++) positions.Add(i);
+            return MapScalarArgsKeepingErrors(positions.Select(i => args[i]).ToList(), scalars =>
+            {
+                var call = new ScalarValue[args.Count];
+                for (int i = 0; i < args.Count; i++) call[i] = args[i];
+                for (int k = 0; k < positions.Count; k++) call[positions[k]] = scalars[k];
+                return TextBeforeAfter(call, before);
+            });
+        }
+
         if (!TryTextBeforeAfterOptions(args, out var options, out var optionsError))
             return optionsError;
 
@@ -152,6 +171,26 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue Textsplit(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        // An array text / ignore_empty / match_mode argument is lifted element by element and each element's split
+        // contributes only its first value (measured: TEXTSPLIT(B1:B2,"a") is one value per cell of B1:B2).
+        if (args[0] is RangeValue || (args.Count > 3 && args[3] is RangeValue) || (args.Count > 4 && args[4] is RangeValue))
+        {
+            var liftArgs = new List<ScalarValue> { args[0], args[3 < args.Count ? 3 : 0], args[4 < args.Count ? 4 : 0] };
+            if (args.Count <= 3) liftArgs[1] = new BoolValue(false);
+            if (args.Count <= 4) liftArgs[2] = new NumberValue(0);
+            return MapScalarArgs(liftArgs, scalars =>
+            {
+                var call = new List<ScalarValue>(args);
+                if (call.Count < 3) call.Add(TextSplitOmittedDelimiterArgumentValue.Instance);
+                while (call.Count < 5) call.Add(BlankValue.Instance);
+                call[0] = scalars[0];
+                call[3] = scalars[1];
+                call[4] = scalars[2];
+                var one = Textsplit(call, ctx);
+                return one is RangeValue split ? split.Cells[0, 0] : one;
+            });
+        }
+
         var textValue = SingleValueOrErrorAsValue(args[0], out var textError);
         if (textValue is null) return textError;
         if (textValue is ErrorValue textValueError) return textValueError;
@@ -160,6 +199,8 @@ public static partial class BuiltInFunctions
             return error;
         if (!TryCollectTextDelimiters(args.Count > 2 ? args[2] : TextSplitOmittedDelimiterArgumentValue.Instance, allowBlankArgument: true, out var rowDelimiters, out error))
             return error;
+        // A delimiter named on both axes splits columns (measured: TEXTSPLIT("a,b",",",",") is one row of two).
+        rowDelimiters = rowDelimiters.Where(row => !colDelimiters.Contains(row, StringComparer.Ordinal)).ToList();
         if (colDelimiters.Count == 0 && rowDelimiters.Count == 0)
             return ErrorValue.Value;
         if (colDelimiters.Any(d => d.Length == 0) || rowDelimiters.Any(d => d.Length == 0))
@@ -184,6 +225,8 @@ public static partial class BuiltInFunctions
 
         var comparison = matchMode == 1 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var text = ToText(textValue);
+        // Nothing to split: Excel answers #VALUE! for empty text (with or without ignore_empty).
+        if (text.Length == 0) return ErrorValue.Value;
         var rowTexts = rowDelimiters.Count == 0
             ? [text]
             : SplitByAnyDelimiter(text, rowDelimiters, comparison, ignoreEmpty);

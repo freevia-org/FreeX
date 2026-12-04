@@ -630,7 +630,7 @@ public sealed partial class FormulaEvaluator
             if (args.Count != lambda.Parameters.Count) return ErrorValue.Value;
             var bindings = new Dictionary<string, ScalarValue>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < lambda.Parameters.Count; i++)
-                bindings[lambda.Parameters[i]] = args[i];
+                BindLambdaParameter(bindings, lambda.Parameters[i], args[i]);
             // Lexical scoping: evaluate the body against the environment captured when the
             // LAMBDA was defined (lambda.Closure), not the call-site context (this).
             // Array-aware: a bare range body (e.g. LAMBDA(x, B1:B3)) must materialize into a
@@ -732,7 +732,7 @@ public sealed partial class FormulaEvaluator
         {
             if (args.Count != lambda.Parameters.Count) return ErrorValue.Value;
             var nb = new Dictionary<string, ScalarValue>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < lambda.Parameters.Count; i++) nb[lambda.Parameters[i]] = args[i];
+            for (int i = 0; i < lambda.Parameters.Count; i++) BindLambdaParameter(nb, lambda.Parameters[i], args[i]);
             // Lexical scoping: evaluate the body against the environment captured when the
             // LAMBDA was defined (lambda.Closure), not the call-site context (this).
             // Array-aware: see the matching comment in SheetEvalContext.InvokeLambda above.

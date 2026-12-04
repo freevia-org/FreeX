@@ -178,7 +178,7 @@ public partial class PhaseCFinancialTests
         // must still be a genuine #VALUE! shape mismatch -- a row-vector (B1:C1) crossed with a
         // column-vector (A1:A2) is now a valid cross-broadcast (R118-formula-arity3plus-cross-broadcast),
         // so this uses B1:B3 (a same-axis, differently-sized column) instead.
-        EvalWithData("ODDFPRICE(A1:A2,B1:B3,43831,44197,0.05,0.05,100,2,0)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("ODDFPRICE(A1:A2,B1:B3,43831,44197,0.05,0.05,100,2,0)", cells).ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public partial class PhaseCFinancialTests
             Calc("ACCRINT(43831,43831,44197,0.05,1000,2,0)"),
             Calc("ACCRINT(43862,43862,44228,0.06,1200,4,1)"));
 
-        EvalWithData("ACCRINT(A1:A2,B1:B3,44197,0.05,1000,2,0)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("ACCRINT(A1:A2,B1:B3,44197,0.05,1000,2,0)", cells).ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]
@@ -220,6 +220,6 @@ public partial class PhaseCFinancialTests
             Calc("ACCRINTM(43831,44197,0.05,1000,0)"),
             Calc("ACCRINTM(43862,44228,0.06,1200,3)"));
 
-        EvalWithData("ACCRINTM(A1:A2,B1:B3,0.05,1000)", cells).Should().Be(ErrorValue.Value);
+        EvalWithData("ACCRINTM(A1:A2,B1:B3,0.05,1000)", cells).ShouldPadMismatchedAxesWithNa();
     }
 }

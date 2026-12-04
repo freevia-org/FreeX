@@ -307,6 +307,9 @@ public static partial class BuiltInFunctions
         {
             if (table.RowCount == 1) { colNum = rowNum; rowNum = 1; }
             else if (table.ColCount == 1) { colNum = 1; /* rowNum already correct */ }
+            // A genuine worksheet reference needs both indexes when it is two-dimensional (measured: INDEX(A1:C6,2) and
+            // INDEX(A1:C6,0) are #REF!); only a computed/literal array spills the row.
+            else if (table.IsSheetReference) return ErrorValue.Ref;
             else { colNum = 0; }
         }
 
@@ -410,6 +413,18 @@ public static partial class BuiltInFunctions
     private static ScalarValue Lookup(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
+        // An array lookup_value is looked up element by element (LOOKUP({3,5},{1,3,5},{10,30,50}) is {30,50}).
+        if (args[0] is RangeValue { RowCount: var lookupRows, ColCount: var lookupCols } && lookupRows * lookupCols > 1)
+        {
+            return MapScalarArgsKeepingErrors([args[0]], scalars =>
+            {
+                var call = new ScalarValue[args.Count];
+                for (int i = 0; i < args.Count; i++) call[i] = args[i];
+                call[0] = scalars[0];
+                return Lookup(call, ctx);
+            });
+        }
+
         if (args[1] is ErrorValue e1) return e1;
         var lookupVec = args[1] is RangeValue lookupRange
             ? lookupRange

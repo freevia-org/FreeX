@@ -28,8 +28,11 @@ public sealed class Round28LambdaOmittedTrailingArgTests
         // Bug case: f(5) with no trailing comma used to return #VALUE! instead of binding y
         // to the omitted sentinel.
         var result = _eval.Evaluate(
-            "=LET(f, LAMBDA(x,y, IF(ISOMITTED(y), x, x+y)), f(5))", Sheet());
+            "=LET(f, LAMBDA(x,[y], IF(ISOMITTED(y), x, x+y)), f(5))", Sheet());
         Assert.Equal(new NumberValue(5.0), result);
+        // A required (non-bracketed) parameter left out of the call is #VALUE! (measured against Excel 16.0.20625).
+        Assert.Equal(ErrorValue.Value, _eval.Evaluate(
+            "=LET(f, LAMBDA(x,y, IF(ISOMITTED(y), x, x+y)), f(5))", Sheet()));
     }
 
     [Fact]

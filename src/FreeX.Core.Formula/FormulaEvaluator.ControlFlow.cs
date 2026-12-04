@@ -132,7 +132,6 @@ public sealed partial class FormulaEvaluator
         var value = EvaluateArrayOperand(node.Arguments[0], context);
         if (value is RangeValue range)
         {
-            if (!RangeHasMatchingError(range, _ => true)) return value;
             var fallback = EvaluateArrayOperand(node.Arguments[1], context);
             return ReplaceRangeErrors(range, fallback, _ => true);
         }
@@ -146,7 +145,6 @@ public sealed partial class FormulaEvaluator
         var value = EvaluateArrayOperand(node.Arguments[0], context);
         if (value is RangeValue range)
         {
-            if (!RangeHasMatchingError(range, IsNAError)) return value;
             var fallback = EvaluateArrayOperand(node.Arguments[1], context);
             return ReplaceRangeErrors(range, fallback, IsNAError);
         }
@@ -166,21 +164,22 @@ public sealed partial class FormulaEvaluator
 
     private static ScalarValue ReplaceRangeErrors(RangeValue range, ScalarValue fallback, Func<ErrorValue, bool> catches)
     {
-        // A fallback array need not match the error range's shape exactly — Excel broadcasts a
-        // fallback whose row and/or column extent is 1 across every position (e.g. a 1x1 range like
-        // B1:B1, or a 1xN / Nx1 vector), the same broadcasting convention IF/CHOOSE already apply via
-        // CanBroadcast/BroadcastElementAt. Only a genuinely incompatible shape is #VALUE!.
+        // The result is shaped like a binary elementwise operation over (value, fallback): a fallback array of a
+        // different extent grows the result to the longer length, the shorter side contributing #N/A (measured:
+        // IFERROR(1/{0;1;0},{7;8}) is {7;1;#N/A}, IFERROR(1/{0;1;0},{7;8;9;10}) is {7;1;9;10}, and
+        // IFERROR({1;2;3},{1,2}) spills 3x2).
         RangeValue? fallbackRange = fallback as RangeValue;
-        if (fallbackRange is not null && (!CanBroadcast(range.RowCount, fallbackRange.RowCount) || !CanBroadcast(range.ColCount, fallbackRange.ColCount)))
-            return ErrorValue.Value;
+        int rows = fallbackRange is null ? range.RowCount : Math.Max(range.RowCount, fallbackRange.RowCount);
+        int cols = fallbackRange is null ? range.ColCount : Math.Max(range.ColCount, fallbackRange.ColCount);
+        if (fallbackRange is null && !RangeHasMatchingError(range, catches)) return range;
 
-        var cells = new ScalarValue[range.RowCount, range.ColCount];
-        for (int r = 0; r < range.RowCount; r++)
-            for (int c = 0; c < range.ColCount; c++)
+        var cells = new ScalarValue[rows, cols];
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
             {
-                var value = range.Cells[r, c];
+                var value = BroadcastElementAt(range, r, c, rows, cols);
                 cells[r, c] = value is ErrorValue error && catches(error)
-                    ? fallbackRange is not null ? BroadcastElementAt(fallbackRange, r, c, range.RowCount, range.ColCount) : fallback
+                    ? fallbackRange is not null ? BroadcastElementAt(fallbackRange, r, c, rows, cols) : fallback
                     : value;
             }
 

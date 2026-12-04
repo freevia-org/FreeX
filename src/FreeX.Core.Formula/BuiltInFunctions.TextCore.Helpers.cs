@@ -69,7 +69,7 @@ public static partial class BuiltInFunctions
             for (int c = 0; c < range.ColCount; c++)
             {
                 var value = range.Cells[r, c];
-                cells[r, c] = value is ErrorValue e ? e : map(value);
+                cells[r, c] = value is ErrorValue e ? e : MapElementSafe(() => map(value));
             }
 
         // Preserve the source range's absolute origin so a legacy (Implicit) formula that broadcasts a scalar
@@ -108,7 +108,7 @@ public static partial class BuiltInFunctions
                 var firstValue = firstRange is null ? first : ValueAtBroadcastCell(firstRange, r, c);
                 var secondValue = secondRange is null ? second : ValueAtBroadcastCell(secondRange, r, c);
                 var thirdValue = thirdRange is null ? third : ValueAtBroadcastCell(thirdRange, r, c);
-                cells[r, c] = map(firstValue, secondValue, thirdValue);
+                cells[r, c] = BroadcastPadOrNull(r, c, firstRange, secondRange, thirdRange) ?? FirstErrorOrNull(firstValue, secondValue, thirdValue) ?? MapElementSafe(() => map(firstValue, secondValue, thirdValue));
             }
 
         return new RangeValue(cells);
@@ -123,6 +123,58 @@ public static partial class BuiltInFunctions
     // TryGrowBroadcastShape's row-vector x column-vector 2-D grow below, where a range can be 1 on
     // only ONE axis while still needing its other axis indexed by the running row/col.
     // An index past the end of a longer-than-one axis is #N/A (Excel pads mismatched arrays with #N/A).
+
+    /// <summary>
+    /// Runs one element of an array-lifted scalar function. A coercion failure inside a single element (for example
+    /// ABS over a text cell) is that element's error, not the error of the whole spilled result (Excel).
+    /// </summary>
+    internal static ScalarValue MapElementSafe(Func<ScalarValue> map)
+    {
+        try
+        {
+            return map();
+        }
+        catch (FormulaEvalException ex)
+        {
+            return ErrorValueForCode(ex.ErrorCode);
+        }
+    }
+
+    internal static ErrorValue ErrorValueForCode(string code) => code.ToUpperInvariant() switch
+    {
+        "#DIV/0!" => ErrorValue.DivByZero,
+        "#VALUE!" => ErrorValue.Value,
+        "#REF!" => ErrorValue.Ref,
+        "#NAME?" => ErrorValue.Name,
+        "#NULL!" => ErrorValue.Null,
+        "#N/A" => ErrorValue.NA,
+        "#NUM!" => ErrorValue.Num,
+        "#SPILL!" => ErrorValue.Spill,
+        "#CALC!" => ErrorValue.Calc,
+        _ => ErrorValue.Value
+    };
+
+    /// <summary>True when broadcast position (row, col) lies past the end of a longer-than-one axis of <paramref name="range"/>.</summary>
+    private static bool IsBroadcastPadding(RangeValue range, int row, int col) =>
+        (range.RowCount != 1 && row >= range.RowCount) || (range.ColCount != 1 && col >= range.ColCount);
+
+    private static ScalarValue? FirstErrorOrNull(params IReadOnlyList<ScalarValue> values)
+    {
+        foreach (var value in values)
+            if (value is ErrorValue error)
+                return error;
+        return null;
+    }
+
+    /// <summary>#N/A when any array argument has no element at (row, col) (a shorter mismatched axis), otherwise null.</summary>
+    private static ScalarValue? BroadcastPadOrNull(int row, int col, params RangeValue?[] ranges)
+    {
+        foreach (var range in ranges)
+            if (range is not null && IsBroadcastPadding(range, row, col))
+                return ErrorValue.NA;
+        return null;
+    }
+
     private static ScalarValue ValueAtBroadcastCell(RangeValue range, int row, int col)
     {
         int r = range.RowCount == 1 ? 0 : row;
@@ -205,7 +257,7 @@ public static partial class BuiltInFunctions
                 var secondValue = secondRange is null ? second : ValueAtBroadcastCell(secondRange, r, c);
                 var thirdValue = thirdRange is null ? third : ValueAtBroadcastCell(thirdRange, r, c);
                 var fourthValue = fourthRange is null ? fourth : ValueAtBroadcastCell(fourthRange, r, c);
-                cells[r, c] = map(firstValue, secondValue, thirdValue, fourthValue);
+                cells[r, c] = BroadcastPadOrNull(r, c, firstRange, secondRange, thirdRange, fourthRange) ?? FirstErrorOrNull(firstValue, secondValue, thirdValue, fourthValue) ?? MapElementSafe(() => map(firstValue, secondValue, thirdValue, fourthValue));
             }
 
         return new RangeValue(cells);
@@ -243,7 +295,7 @@ public static partial class BuiltInFunctions
             {
                 for (int i = 0; i < args.Count; i++)
                     scalarArgs[i] = args[i] is RangeValue range ? ValueAtBroadcastCell(range, r, c) : args[i];
-                cells[r, c] = map(scalarArgs);
+                cells[r, c] = BroadcastPadOrNull(r, c, ranges) ?? FirstErrorOrNull(scalarArgs) ?? MapElementSafe(() => map(scalarArgs));
             }
 
         return new RangeValue(cells);
@@ -257,6 +309,37 @@ public static partial class BuiltInFunctions
     /// (R118-formula-arity3plus-cross-broadcast folded the two-tier "exact-match-only" vs
     /// "grow-broadcast" split back into one, since MapScalarArgs itself now grow-broadcasts).
     /// </summary>
+    /// <summary>
+    /// <see cref="MapScalarArgs"/> without the per-element "first error argument wins" rule, for functions whose
+    /// scalar arguments may legitimately be errors (for example TEXTBEFORE's if_not_found).
+    /// </summary>
+    private static ScalarValue MapScalarArgsKeepingErrors(
+        IReadOnlyList<ScalarValue> args,
+        Func<IReadOnlyList<ScalarValue>, ScalarValue> map)
+    {
+        var ranges = new RangeValue?[args.Count];
+        bool anyRange = false;
+        for (int i = 0; i < args.Count; i++)
+        {
+            ranges[i] = args[i] as RangeValue;
+            anyRange |= ranges[i] is not null;
+        }
+
+        if (!anyRange) return map(args);
+        TryGrowBroadcastShape(ranges, out int rows, out int cols);
+        var cells = new ScalarValue[rows, cols];
+        var scalarArgs = new ScalarValue[args.Count];
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
+            {
+                for (int i = 0; i < args.Count; i++)
+                    scalarArgs[i] = args[i] is RangeValue range ? ValueAtBroadcastCell(range, r, c) : args[i];
+                cells[r, c] = BroadcastPadOrNull(r, c, ranges) ?? MapElementSafe(() => map(scalarArgs));
+            }
+
+        return new RangeValue(cells);
+    }
+
     private static ScalarValue MapScalarArgsGrowBroadcast(
         IReadOnlyList<ScalarValue> args,
         Func<IReadOnlyList<ScalarValue>, ScalarValue> map) => MapScalarArgs(args, map);

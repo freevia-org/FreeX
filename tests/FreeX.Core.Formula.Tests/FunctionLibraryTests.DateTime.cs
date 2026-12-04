@@ -221,8 +221,12 @@ public partial class FunctionLibraryTests
             (1, 2, new NumberValue(1)),    (1, 3, new NumberValue(2)),
             (1, 4, new NumberValue(15)),   (2, 4, new NumberValue(20)));
 
-        _eval.Evaluate("=DATE(A1:A2,B1:C1,D1:D2)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=TIME(A1:A2,B1:C1,D1:D2)", sheet).Should().Be(ErrorValue.Value);
+        // 2x1, 1x2 and 2x1 all broadcast against each other (a size-1 axis stretches), so this is a plain 2x2 spill ...
+        var dateGrid = _eval.Evaluate("=DATE(A1:A2,B1:C1,D1:D2)", sheet).Should().BeOfType<RangeValue>().Subject;
+        (dateGrid.RowCount, dateGrid.ColCount).Should().Be((2, 2));
+        // ... while genuinely conflicting extents (2 vs 3 rows) grow to the longer length and pad with #N/A.
+        _eval.Evaluate("=DATE(A1:A2,B1:C1,D1:D3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=TIME(A1:A2,B1:C1,D1:D3)", sheet).ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]
@@ -301,11 +305,11 @@ public partial class FunctionLibraryTests
             (1, 4, new NumberValue(0)),
             (1, 5, new NumberValue(3)));
 
-        _eval.Evaluate("=DAYS(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=NETWORKDAYS(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=DAYS360(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=DAYS360(A1:A2,B1,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=YEARFRAC(A1:A2,B1:B3,0)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=DAYS(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=NETWORKDAYS(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=DAYS360(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=DAYS360(A1:A2,B1,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=YEARFRAC(A1:A2,B1:B3,0)", sheet).ShouldPadMismatchedAxesWithNa();
         _eval.Evaluate("=YEARFRAC(A1:A2,B1,B1:B3)", sheet).Should().BeOfType<RangeValue>(); // 3x1: the axes grow to the longer length
     }
 
@@ -416,9 +420,9 @@ public partial class FunctionLibraryTests
             (2, 2, new NumberValue(2)),
             (3, 2, new NumberValue(3)));
 
-        _eval.Evaluate("=EDATE(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=EOMONTH(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=WORKDAY(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=EDATE(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=EOMONTH(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=WORKDAY(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
         _eval.Evaluate("=WEEKDAY(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
     }
 
@@ -1129,7 +1133,7 @@ public partial class FunctionLibraryTests
             new NumberValue(new DateTime(2026, 5, 18).ToOADate()));
 
         _eval.Evaluate("=WORKDAY.INTL(A1:A2,B1:B3,\"0000011\")", sheet)
-            .Should().Be(ErrorValue.Value);
+            .ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]
@@ -1160,7 +1164,7 @@ public partial class FunctionLibraryTests
             new NumberValue(-5));
 
         _eval.Evaluate("=NETWORKDAYS.INTL(A1:A2,B1:B3,\"0000011\")", sheet)
-            .Should().Be(ErrorValue.Value);
+            .ShouldPadMismatchedAxesWithNa();
     }
 
     // DATE WEEKEND MASKS

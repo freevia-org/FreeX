@@ -33,9 +33,10 @@ public static partial class BuiltInFunctions
             {
                 var v = arrays[k][i];
                 if (v is ErrorValue ev) return ev;
-                // SUMPRODUCT multiplies booleans as 1/0 (unlike SUM, which ignores booleans
-                // encountered inside a range); non-numeric text still coerces to 0.
-                double term = v is BoolValue bv ? (bv.Value ? 1.0 : 0.0)
+                // SUMPRODUCT treats every non-numeric array entry as 0, logicals included (measured against Excel
+                // 16.0.20625: SUMPRODUCT(A1:A6=1) is 0 and SUMPRODUCT({1,TRUE,3},{1,1,1}) is 4). Coercing them with a
+                // unary minus or multiplication (--(A1:A6=1), (A1:A6=1)*B1:B6) makes them numbers first.
+                double term = v is BoolValue ? 0.0
                     : TryCellNumber(v, out double value) ? value : 0;
                 product *= term;
                 if (!double.IsFinite(product)) return ErrorValue.Num;

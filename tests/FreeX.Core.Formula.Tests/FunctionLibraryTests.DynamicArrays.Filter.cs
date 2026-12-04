@@ -59,18 +59,18 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void Filter_TrailingCommaIfEmptyArgument_SuppliedButBlank_NotCalcError()
+    public void Filter_TrailingCommaIfEmptyArgument_IsNotSupplied_SoCalcError()
     {
-        // The if_empty argument SLOT is supplied here (a trailing comma before the closing paren,
-        // not the argument being left off entirely) -- it just evaluates to BlankValue, the same
-        // way a reference to an empty cell does. Only a genuinely-absent slot (no third argument at
-        // all -- see Filter_NoMatchesWithoutIfEmpty_ReturnsCalcError below) keeps the #CALC! default;
-        // R55-formula-dynamic-array-spill-5-1.
+        // Measured against Excel 16.0.20625: an empty if_empty slot (a bare trailing comma) is "not supplied", so an
+        // empty result is #CALC! exactly as when the argument is left off. A reference to an empty cell is different:
+        // it IS supplied and reads as a blank value (see the next test).
         var sheet = MakeSheet(
             (1, 1, new NumberValue(10)),
             (1, 2, new BoolValue(false)));
 
-        var rv = _eval.Evaluate("=FILTER(A1:A1,B1:B1,)", sheet)
+        _eval.Evaluate("=FILTER(A1:A1,B1:B1,)", sheet).Should().Be(ErrorValue.Calc);
+
+        var rv = _eval.Evaluate("=FILTER(A1:A1,B1:B1,D4)", sheet)
             .Should().BeOfType<RangeValue>().Subject;
         rv.Cells[0, 0].Should().Be(BlankValue.Instance);
     }

@@ -100,30 +100,9 @@ public static partial class BuiltInFunctions
         IReadOnlyList<ScalarValue> args,
         Func<ScalarValue, ScalarValue, ScalarValue, ScalarValue> map)
     {
-        RangeValue? range = null;
-        foreach (var arg in args)
-        {
-            if (arg is not RangeValue argRange)
-                continue;
-
-            range = argRange;
-            break;
-        }
-
-        if (range is null) return map(args[0], args[1], args[2]);
-
-        for (int i = 0; i < 3; i++)
-        {
-            if (args[i] is RangeValue argRange &&
-                (argRange.RowCount != range.RowCount || argRange.ColCount != range.ColCount))
-                return ErrorValue.Value;
-        }
-
-        var cells = new ScalarValue[range.RowCount, range.ColCount];
-        for (int r = 0; r < range.RowCount; r++)
-            for (int c = 0; c < range.ColCount; c++)
-                cells[r, c] = map(DateTimeArgAt(args[0], r, c), DateTimeArgAt(args[1], r, c), DateTimeArgAt(args[2], r, c));
-        return new RangeValue(cells);
+        // Arrays that disagree on an axis grow to the longer length and are padded with #N/A (Excel), like every
+        // other scalar function; a single-element axis broadcasts.
+        return MapScalarArgs(args, scalars => map(scalars[0], scalars[1], scalars[2]));
     }
 
     private static ScalarValue DateTimeArgAt(ScalarValue value, int row, int col) =>

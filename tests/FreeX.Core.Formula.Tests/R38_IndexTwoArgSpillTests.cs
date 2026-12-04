@@ -31,7 +31,12 @@ public sealed class R38_IndexTwoArgSpillTests
     {
         var sheet = MakeDataSheet();
 
-        var result = _eval.Evaluate("=INDEX(A1:C3,2)", sheet)
+        // Measured against Excel 16.0.20625: only a computed/literal array spills the row; a 2-D worksheet reference
+        // with one index is #REF! (INDEX(A1:C3,2) and INDEX(A1:C3,0)).
+        _eval.Evaluate("=INDEX(A1:C3,2)", sheet).Should().Be(ErrorValue.Ref);
+        _eval.Evaluate("=INDEX(A1:C3,0)", sheet).Should().Be(ErrorValue.Ref);
+
+        var result = _eval.Evaluate("=INDEX({1,2,3;4,5,6;7,8,9},2)", sheet)
             .Should().BeOfType<RangeValue>()
             .Subject;
 

@@ -544,6 +544,8 @@ public static partial class BuiltInFunctions
 
     private static ScalarValue NFunc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
+        // A worksheet reference reads as its first cell (N(A1:A3) is N(A1)); a computed/literal array maps elementwise.
+        if (args[0] is RangeValue { IsSheetReference: true } reference) return NScalar(reference.Cells[0, 0]);
         if (args[0] is RangeValue range) return MapUnaryTextRange(range, NScalar);
         return NScalar(args[0]);
     }
@@ -622,6 +624,27 @@ public static partial class BuiltInFunctions
     {
         if (args[0] is ErrorValue e0) return e0;
         if (args[1] is ErrorValue e1) return e1;
+
+        // function_num, options and (for LARGE/SMALL/PERCENTILE/QUARTILE) k lift over arrays: each element is its own
+        // AGGREGATE call and the results spill (measured: AGGREGATE(15,6,A1:A6/(A1:A6>2),{1;2}) is {3;4}).
+        bool IsMultiCellArray(ScalarValue value) => value is RangeValue { RowCount: var rows, ColCount: var cols } && rows * cols > 1;
+        double leadingFunc = args[0] is RangeValue leadRange && leadRange.RowCount * leadRange.ColCount > 0
+            ? TryCellNumber(leadRange.Cells[0, 0], out var leadValue) ? leadValue : double.NaN
+            : args[0] is RangeValue ? double.NaN : TryCellNumber(args[0], out var scalarLead) ? scalarLead : double.NaN;
+        int liftedK = args.Count >= 4 && IsMultiCellArray(args[^1]) && leadingFunc is >= 14 and <= 19 ? args.Count - 1 : -1;
+        if (IsMultiCellArray(args[0]) || IsMultiCellArray(args[1]) || liftedK >= 0)
+        {
+            var liftPositions = new List<int> { 0, 1 };
+            if (liftedK >= 0) liftPositions.Add(liftedK);
+            return MapScalarArgsKeepingErrors(liftPositions.Select(i => args[i]).ToList(), scalars =>
+            {
+                var call = new ScalarValue[args.Count];
+                for (int i = 0; i < args.Count; i++) call[i] = args[i];
+                for (int n = 0; n < liftPositions.Count; n++) call[liftPositions[n]] = scalars[n];
+                return Aggregate(call, ctx);
+            });
+        }
+
         var funcNumD = ToNumber(args[0]);
         var optionsD = ToNumber(args[1]);
         if (!double.IsFinite(funcNumD) || !double.IsFinite(optionsD)) return ErrorValue.Value;
@@ -636,6 +659,13 @@ public static partial class BuiltInFunctions
 
         bool needsK = funcNum is >= 14 and <= 19;
         if (needsK && args.Count < 4) return ErrorValue.Value;
+
+        // The array form is only defined for functions 14-19: functions 1-13 want references, and a computed or literal
+        // array in their place is #VALUE! (measured: AGGREGATE(9,6,{1,#N/A,3}) and AGGREGATE(9,6,A1:A6/(A1:A6>2))).
+        if (!needsK)
+            for (int i = 2; i < args.Count; i++)
+                if (args[i] is RangeValue { IsSheetReference: false } computedArray && computedArray.RowCount * computedArray.ColCount > 1)
+                    return ErrorValue.Value;
 
         int kIndex = needsK ? args.Count - 1 : -1;
 

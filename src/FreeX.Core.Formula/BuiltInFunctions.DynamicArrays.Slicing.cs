@@ -4,9 +4,34 @@ namespace FreeX.Core.Formula;
 
 public static partial class BuiltInFunctions
 {
+    /// <summary>
+    /// TAKE/DROP's rows/columns count is a plain scalar: an array there (more than one element, or a literal one-element
+    /// array such as {1}) is not lifted but answers an array of #VALUE! errors shaped like the argument (measured).
+    /// </summary>
+    private static ScalarValue? ArrayCountArgumentError(IReadOnlyList<ScalarValue> args)
+    {
+        for (int i = 1; i < args.Count && i <= 2; i++)
+            if (args[i] is RangeValue { IsSheetReference: false } countRange)
+                return FillWithValueError(countRange);
+            else if (args[i] is RangeValue { IsSheetReference: true } referenceRange && referenceRange.RowCount * referenceRange.ColCount > 1)
+                return FillWithValueError(referenceRange);
+        return null;
+    }
+
+    private static ScalarValue FillWithValueError(RangeValue shape)
+    {
+        if (shape.RowCount * shape.ColCount == 1) return ErrorValue.Value;
+        var cells = new ScalarValue[shape.RowCount, shape.ColCount];
+        for (int r = 0; r < shape.RowCount; r++)
+            for (int c = 0; c < shape.ColCount; c++)
+                cells[r, c] = ErrorValue.Value;
+        return new RangeValue(cells);
+    }
+
     private static ScalarValue Take(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue arrayError) return arrayError;
+        if (ArrayCountArgumentError(args) is { } arrayCountError) return arrayCountError;
         var arr = args[0] is RangeValue arrayRange
             ? arrayRange
             : new RangeValue(new ScalarValue[1, 1] { { args[0] } });
@@ -30,6 +55,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue Drop(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue arrayError) return arrayError;
+        if (ArrayCountArgumentError(args) is { } arrayCountError) return arrayCountError;
         var arr = args[0] is RangeValue arrayRange
             ? arrayRange
             : new RangeValue(new ScalarValue[1, 1] { { args[0] } });

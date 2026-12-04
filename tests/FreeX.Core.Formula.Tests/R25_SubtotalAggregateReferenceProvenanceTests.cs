@@ -104,7 +104,10 @@ public sealed class R25_SubtotalAggregateReferenceProvenanceTests
         var sheet = MakeSheet();
         sheet.GroupHiddenRows.Add(2);
 
-        // {1;2;3;4} summed in full regardless of the hidden sheet row => 10.
-        _eval.Evaluate("=AGGREGATE(9,1,SEQUENCE(4))", sheet).Should().Be(new NumberValue(10));
+        // Measured against Excel 16.0.20625: functions 1-13 do not take a computed array (AGGREGATE(9,1,SEQUENCE(4)) is
+        // #VALUE!), so the array form is exercised through SMALL (15). {1;2;3;4}: the 2nd smallest is 2 -- it would be 3
+        // if element 2 were dropped as "hidden sheet row 2".
+        _eval.Evaluate("=AGGREGATE(9,1,SEQUENCE(4))", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=AGGREGATE(15,1,SEQUENCE(4),2)", sheet).Should().Be(new NumberValue(2));
     }
 }

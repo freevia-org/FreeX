@@ -181,13 +181,13 @@ public partial class FunctionLibraryTests
             (1, 1, new NumberValue(4)), (2, 1, new NumberValue(9)),
             (1, 2, new NumberValue(2)), (2, 2, new NumberValue(3)), (3, 2, new NumberValue(4)));
 
-        _eval.Evaluate("=POWER(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=MOD(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=LOG(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=QUOTIENT(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=CEILING(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=FLOOR(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=MROUND(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=POWER(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=MOD(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=LOG(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=QUOTIENT(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=CEILING(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=FLOOR(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=MROUND(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
     }
 
     private static void AssertGrid(ScalarValue value, double[,] expected, double tolerance = 1e-9)
@@ -920,9 +920,9 @@ public partial class FunctionLibraryTests
             (1, 1, new NumberValue(2)), (2, 1, new NumberValue(3)),
             (1, 2, new NumberValue(4)), (2, 2, new NumberValue(5)), (3, 2, new NumberValue(6)));
 
-        _eval.Evaluate("=ATAN2(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=COMBIN(B1:B3,A1:A2)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=PERMUT(B1:B3,A1:A2)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=ATAN2(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=COMBIN(B1:B3,A1:A2)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=PERMUT(B1:B3,A1:A2)", sheet).ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]
@@ -1273,11 +1273,11 @@ public partial class FunctionLibraryTests
             (1, 1, new NumberValue(5)), (2, 1, new NumberValue(6)),
             (1, 2, new NumberValue(3)), (2, 2, new NumberValue(1)), (3, 2, new NumberValue(2)));
 
-        _eval.Evaluate("=BITAND(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=BITOR(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=BITXOR(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=BITLSHIFT(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=BITRSHIFT(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=BITAND(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=BITOR(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=BITXOR(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=BITLSHIFT(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=BITRSHIFT(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]
@@ -1325,8 +1325,8 @@ public partial class FunctionLibraryTests
             (1, 1, new NumberValue(5)), (2, 1, new NumberValue(6)),
             (1, 2, new NumberValue(4)), (2, 2, new NumberValue(5)), (3, 2, new NumberValue(3)));
 
-        _eval.Evaluate("=DEC2BIN(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
-        _eval.Evaluate("=BIN2HEX(A1:A2,B1:B3)", sheet).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=DEC2BIN(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
+        _eval.Evaluate("=BIN2HEX(A1:A2,B1:B3)", sheet).ShouldPadMismatchedAxesWithNa();
     }
 
     private static void AssertTextGrid(ScalarValue value, string[,] expected)

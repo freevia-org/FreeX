@@ -45,9 +45,12 @@ public sealed class R25_AggregateComputedArrayTests
         // hidden, and dropped it -> 20+30+40+50 = 140. Real Excel / post-fix: a virtual array has
         // no sheet position, so hidden-row exclusion must not apply -> 150.
         // function_num 9 = SUM, options 5 = ignore hidden rows (and nested SUBTOTAL/AGGREGATE).
-        var result = _eval.Evaluate("=AGGREGATE(9,5,FILTER(A1:A5,B1:B5>0))", sheet);
+        // Functions 1-13 reject a computed array (Excel 16.0.20625), so use LARGE (14) with k=5: the smallest element
+        // (10, which sits at hidden sheet row 1) must still be present.
+        _eval.Evaluate("=AGGREGATE(9,5,FILTER(A1:A5,B1:B5>0))", sheet).Should().Be(ErrorValue.Value);
+        var result = _eval.Evaluate("=AGGREGATE(14,5,FILTER(A1:A5,B1:B5>0),5)", sheet);
 
-        result.Should().Be(new NumberValue(150));
+        result.Should().Be(new NumberValue(10));
     }
 
     [Fact]
@@ -65,9 +68,11 @@ public sealed class R25_AggregateComputedArrayTests
         // SEQUENCE(3) => {1;2;3}; AGGREGATE(9,0,...) should sum all three => 6, not skip element 1
         // because it happens to land on default coordinate (1,1) which holds a nested AGGREGATE
         // formula. options 0 = ignore nothing but nested SUBTOTAL/AGGREGATE cells.
-        var result = _eval.Evaluate("=AGGREGATE(9,0,SEQUENCE(3))", sheet);
+        // (Functions 1-13 reject a computed array in Excel, so SMALL (15) with k=1 checks element 1 is still there.)
+        _eval.Evaluate("=AGGREGATE(9,0,SEQUENCE(3))", sheet).Should().Be(ErrorValue.Value);
+        var result = _eval.Evaluate("=AGGREGATE(15,0,SEQUENCE(3),1)", sheet);
 
-        result.Should().Be(new NumberValue(6));
+        result.Should().Be(new NumberValue(1));
     }
 
     [Fact]

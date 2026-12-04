@@ -778,12 +778,11 @@ public partial class FunctionLibraryTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
+        // Measured against Excel 16.0.20625: each lookup contributes only the first value of its hit.
         result.RowCount.Should().Be(2);
-        result.ColCount.Should().Be(2);
+        result.ColCount.Should().Be(1);
         result.At(1, 1).Should().Be(new TextValue("B1"));
-        result.At(1, 2).Should().Be(new TextValue("B2"));
         result.At(2, 1).Should().Be(new TextValue("C1"));
-        result.At(2, 2).Should().Be(new TextValue("C2"));
     }
 
     [Fact]
@@ -800,12 +799,10 @@ public partial class FunctionLibraryTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
-        result.RowCount.Should().Be(2);
+        result.RowCount.Should().Be(1);
         result.ColCount.Should().Be(2);
         result.At(1, 1).Should().Be(new TextValue("B1"));
-        result.At(2, 1).Should().Be(new TextValue("B2"));
         result.At(1, 2).Should().Be(new TextValue("C1"));
-        result.At(2, 2).Should().Be(new TextValue("C2"));
     }
 
     [Fact]
@@ -926,8 +923,10 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
-    public void Xlookup_ExplicitlyEmptyIfNotFoundViaDoubleComma_ReturnsBlankNotNA()
+    public void Xlookup_ExplicitlyEmptyIfNotFoundViaDoubleComma_IsNotSuppliedSoNA()
     {
+        // Measured against Excel 16.0.20625: an empty slot (",,") is "not supplied", so a miss is #N/A -- unlike a
+        // reference to an empty cell, which is returned as a blank (0).
         // Renamed/corrected for round-26 finding R26-meta-2 (FormulaEvaluator.LookupFastPaths.cs's
         // TryEvaluateXlookupDirectRanges): the double-comma ",," is NOT an omitted argument -- the
         // parser records it as an OmittedArgumentNode occupying argument position 3, which
@@ -941,7 +940,7 @@ public partial class FunctionLibraryTests
             (1, 1, new TextValue("A")), (2, 1, new TextValue("B")),
             (1, 2, new NumberValue(1)), (2, 2, new NumberValue(2)));
 
-        _eval.Evaluate("=XLOOKUP(\"Z\",A1:A2,B1:B2,,0)", sheet).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=XLOOKUP(\"Z\",A1:A2,B1:B2,,0)", sheet).Should().Be(ErrorValue.NA);
     }
 
     [Fact]

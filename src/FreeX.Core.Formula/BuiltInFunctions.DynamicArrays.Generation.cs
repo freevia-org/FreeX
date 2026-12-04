@@ -34,6 +34,9 @@ public static partial class BuiltInFunctions
         int cols = (int)rawCols;
         if (rows == 0 || cols == 0) return ErrorValue.Calc;
         if (rows < 0 || cols < 0) return ErrorValue.Value;
+        // More rows than the grid has is #VALUE! (measured: SEQUENCE(1048577) and SUM(SEQUENCE(1048577)));
+        // too many columns only fails to spill (#SPILL!), which is the spill step's concern.
+        if (rows > 1_048_576) return ErrorValue.Value;
         if ((long)rows * cols > FormulaSafetyLimits.MaxMaterializedRangeCells) return ErrorValue.Value;
         var cells = new ScalarValue[rows, cols];
         double val = start;
@@ -71,6 +74,8 @@ public static partial class BuiltInFunctions
 
         if (wholeNumber)
         {
+            // Whole-number mode needs whole-number bounds (measured: RANDARRAY(1,1,1,5.5,TRUE) and (...,1.5,5,TRUE) are #VALUE!).
+            if (min != Math.Floor(min) || max != Math.Floor(max)) return ErrorValue.Value;
             if (!TryTruncateToLong(Math.Ceiling(min), out long bottom) ||
                 !TryTruncateToLong(Math.Floor(max), out long top))
                 return ErrorValue.Value;

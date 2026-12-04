@@ -45,14 +45,12 @@ public class R42_XlookupAllMissMultiColumnSpillTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
+        // Measured against Excel 16.0.20625: the result has the shape of the lookup values (3x1), one if_not_found per miss.
         result.RowCount.Should().Be(3);
-        result.ColCount.Should().Be(2);
+        result.ColCount.Should().Be(1);
         result.At(1, 1).Should().Be(new TextValue("NF"));
-        result.At(1, 2).Should().Be(new TextValue("NF"));
         result.At(2, 1).Should().Be(new TextValue("NF"));
-        result.At(2, 2).Should().Be(new TextValue("NF"));
         result.At(3, 1).Should().Be(new TextValue("NF"));
-        result.At(3, 2).Should().Be(new TextValue("NF"));
     }
 
     [Fact]
@@ -72,14 +70,11 @@ public class R42_XlookupAllMissMultiColumnSpillTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
-        result.RowCount.Should().Be(2);
+        result.RowCount.Should().Be(1);
         result.ColCount.Should().Be(3);
         result.At(1, 1).Should().Be(new TextValue("NF"));
-        result.At(2, 1).Should().Be(new TextValue("NF"));
         result.At(1, 2).Should().Be(new TextValue("NF"));
-        result.At(2, 2).Should().Be(new TextValue("NF"));
         result.At(1, 3).Should().Be(new TextValue("NF"));
-        result.At(2, 3).Should().Be(new TextValue("NF"));
     }
 
     [Fact]

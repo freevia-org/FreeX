@@ -217,14 +217,12 @@ public sealed class R64_FormulaFinancialAndLookupTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
-        result.RowCount.Should().Be(3);
-        result.ColCount.Should().Be(2);
+        // Measured against Excel 16.0.20625: lifted lookup, first column of each hit, shaped like the lookup values (1x3).
+        result.RowCount.Should().Be(1);
+        result.ColCount.Should().Be(3);
         result.At(1, 1).Should().Be(new TextValue("b2"));
-        result.At(1, 2).Should().Be(new TextValue("c2"));
-        result.At(2, 1).Should().Be(new TextValue("b3"));
-        result.At(2, 2).Should().Be(new TextValue("c3"));
-        result.At(3, 1).Should().Be(new TextValue("b1"));
-        result.At(3, 2).Should().Be(new TextValue("c1"));
+        result.At(1, 2).Should().Be(new TextValue("b3"));
+        result.At(1, 3).Should().Be(new TextValue("b1"));
     }
 
     [Fact]
@@ -242,14 +240,12 @@ public sealed class R64_FormulaFinancialAndLookupTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
-        result.RowCount.Should().Be(2);
-        result.ColCount.Should().Be(3);
+        // Lifted lookup: first row of each hit, shaped like the lookup values (3x1).
+        result.RowCount.Should().Be(3);
+        result.ColCount.Should().Be(1);
         result.At(1, 1).Should().Be(new TextValue("r2c2"));
-        result.At(2, 1).Should().Be(new TextValue("r3c2"));
-        result.At(1, 2).Should().Be(new TextValue("r2c3"));
-        result.At(2, 2).Should().Be(new TextValue("r3c3"));
-        result.At(1, 3).Should().Be(new TextValue("r2c1"));
-        result.At(2, 3).Should().Be(new TextValue("r3c1"));
+        result.At(2, 1).Should().Be(new TextValue("r2c3"));
+        result.At(3, 1).Should().Be(new TextValue("r2c1"));
     }
 
     [Fact]
@@ -267,11 +263,9 @@ public sealed class R64_FormulaFinancialAndLookupTests
             .Subject;
 
         result.RowCount.Should().Be(2);
-        result.ColCount.Should().Be(2);
+        result.ColCount.Should().Be(1);
         result.At(1, 1).Should().Be(new TextValue("b2"));
-        result.At(1, 2).Should().Be(new TextValue("c2"));
         result.At(2, 1).Should().Be(new TextValue("b3"));
-        result.At(2, 2).Should().Be(new TextValue("c3"));
     }
 
     [Fact]
@@ -288,11 +282,9 @@ public sealed class R64_FormulaFinancialAndLookupTests
             .Should().BeOfType<RangeValue>()
             .Subject;
 
-        result.RowCount.Should().Be(2);
+        result.RowCount.Should().Be(1);
         result.ColCount.Should().Be(2);
         result.At(1, 1).Should().Be(new TextValue("r2c2"));
-        result.At(2, 1).Should().Be(new TextValue("r3c2"));
         result.At(1, 2).Should().Be(new TextValue("r2c3"));
-        result.At(2, 2).Should().Be(new TextValue("r3c3"));
     }
 }

@@ -20,7 +20,12 @@ public static partial class BuiltInFunctions
             var cells = new ScalarValue[rows, cols];
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++)
-                    cells[r, c] = map(ValueAtBroadcastCell(leftRange, r, c), ValueAtBroadcastCell(rightRange, r, c));
+                    {
+                    if (BroadcastPadOrNull(r, c, leftRange, rightRange) is { } pad) { cells[r, c] = pad; continue; }
+                    var leftValue = ValueAtBroadcastCell(leftRange, r, c);
+                    var rightValue = ValueAtBroadcastCell(rightRange, r, c);
+                    cells[r, c] = leftValue is ErrorValue ? leftValue : rightValue is ErrorValue ? rightValue : MapElementSafe(() => map(leftValue, rightValue));
+                }
             return new RangeValue(cells);
         }
 

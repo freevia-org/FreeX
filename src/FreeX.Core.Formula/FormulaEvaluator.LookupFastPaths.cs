@@ -126,6 +126,10 @@ public sealed partial class FormulaEvaluator
         if (!TryCoerceDirectLookupMode(searchModeValue, defaultMode: 1, nonFiniteError: ErrorValue.Value, out var searchMode, out result))
             return true;
 
+        // match_mode 3 (regular expression) is handled by the general implementation.
+        if (matchMode == 3)
+            return false;
+
         if (matchMode is not (-1 or 0 or 1 or 2) ||
             searchMode is not (-2 or -1 or 1 or 2))
         {
@@ -218,6 +222,10 @@ public sealed partial class FormulaEvaluator
         if (!TryCoerceDirectLookupMode(searchModeValue, defaultMode: 1, nonFiniteError: ErrorValue.Value, out var searchMode, out result))
             return true;
 
+        // match_mode 3 (regular expression) is handled by the general implementation.
+        if (matchMode == 3)
+            return false;
+
         if (matchMode is not (-1 or 0 or 1 or 2) ||
             searchMode is not (-2 or -1 or 1 or 2))
         {
@@ -249,6 +257,13 @@ public sealed partial class FormulaEvaluator
         // XLOOKUP(key, table, result, NA())). This mirrors IFNA's lazy value_if_na handling
         // and the slow path in BuiltInFunctions.Lookup.Modern.cs.
         if (node.Arguments.Count <= 3)
+        {
+            result = ErrorValue.NA;
+            return true;
+        }
+
+        // An empty slot (XLOOKUP(x,a,b,)) is "not supplied": #N/A, unlike a reference to an empty cell (0).
+        if (node.Arguments[3] is OmittedArgumentNode)
         {
             result = ErrorValue.NA;
             return true;

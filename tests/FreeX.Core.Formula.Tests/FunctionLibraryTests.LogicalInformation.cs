@@ -598,7 +598,7 @@ public partial class FunctionLibraryTests
 
 
     [Fact]
-    public void N_RangeArgument_SpillsElementwise()
+    public void N_RangeArgument_ReadsFirstCellOfReference_ArraysSpillElementwise()
     {
         var date = DateTimeValue.FromDateTime(new DateTime(2026, 5, 16));
         var sheet = MakeSheet(
@@ -608,8 +608,14 @@ public partial class FunctionLibraryTests
             (4, 1, date),
             (5, 1, ErrorValue.NA));
 
+        // Measured against Excel 16.0.20625: a worksheet reference reads as its first cell (N(A1:A5) is N(A1)) ...
+        _eval.Evaluate("=N(A1:A5)", sheet).Should().Be(new NumberValue(42));
+        _eval.Evaluate("=N(A2:A5)", sheet).Should().Be(new NumberValue(0));
+        _eval.Evaluate("=N(A5:A5)", sheet).Should().Be(ErrorValue.NA);
+
+        // ... while a computed array maps element by element.
         AssertColumn(
-            _eval.Evaluate("=N(A1:A5)", sheet),
+            _eval.Evaluate("=N(TRANSPOSE(TRANSPOSE(A1:A5)))", sheet),
             new NumberValue(42),
             new NumberValue(0),
             new NumberValue(1),

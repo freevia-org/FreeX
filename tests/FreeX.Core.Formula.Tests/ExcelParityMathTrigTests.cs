@@ -537,7 +537,7 @@ public sealed class ExcelParityMathTrigTests
         result.At(2, 1).Should().Be(new NumberValue(84));
 
         _eval.Evaluate("=SERIESSUM(A1:A2,B1:B3,C1:C2,D1:D2)", sheet)
-            .Should().Be(ErrorValue.Value);
+            .ShouldPadMismatchedAxesWithNa();
     }
 
     [Fact]

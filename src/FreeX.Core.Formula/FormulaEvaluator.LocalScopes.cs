@@ -53,6 +53,7 @@ public sealed partial class FormulaEvaluator
         if (node.Arguments.Count < 1) return ErrorValue.Value;
 
         var paramNames = new List<string>(node.Arguments.Count - 1);
+        HashSet<string>? optionalNames = null;
         var seenParamNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < node.Arguments.Count - 1; i++)
         {
@@ -68,6 +69,8 @@ public sealed partial class FormulaEvaluator
                 if (!IsValidLambdaParameterName(declared)) return ErrorValue.Value;
                 if (!seenParamNames.Add(declared)) return ErrorValue.Value;
                 paramNames.Add(declared);
+                if (node.Arguments[i] is StructuredReferenceNode)
+                    (optionalNames ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(declared);
             }
             else
                 return ErrorValue.Value;
@@ -76,7 +79,7 @@ public sealed partial class FormulaEvaluator
         // Capture the definition-site environment (e.g. an enclosing LET's bindings) so free
         // variables in the body resolve lexically, not against whatever context happens to be
         // active when the lambda is later invoked (Excel LAMBDA is a lexical closure).
-        return new LambdaValue(paramNames, node.Arguments[^1], context);
+        return new LambdaValue(paramNames, node.Arguments[^1], context) { OptionalParameters = optionalNames };
     }
 
     private static bool IsValidLocalFunctionName(string? name)
@@ -134,6 +137,33 @@ public sealed partial class FormulaEvaluator
         return true;
     }
 
+    // A parameter the caller left out reads as a blank value (LAMBDA([x],x)() is 0, x&"a" is "a"); ISOMITTED still
+    // tells the two apart through this marker binding.
+    private const string OmittedParameterMarkerPrefix = "omitted:";
+
+    private static void BindLambdaParameter(Dictionary<string, ScalarValue> bindings, string name, ScalarValue value)
+    {
+        if (value is OmittedLambdaArgumentValue)
+        {
+            bindings[name] = BlankValue.Instance;
+            bindings[OmittedParameterMarkerPrefix + name] = BlankValue.Instance;
+        }
+        else
+        {
+            bindings[name] = value;
+        }
+    }
+
+    private static ScalarValue EvaluateIsOmitted(FunctionCallNode node, IEvalContext context)
+    {
+        if (node.Arguments.Count != 1) return ErrorValue.Value;
+        return node.Arguments[0] is NamedRangeNode named &&
+               context.TryResolveLambdaBinding(OmittedParameterMarkerPrefix + named.Name) is not null &&
+               context.TryResolveLambdaBinding(named.Name) is BlankValue
+            ? TrueValue
+            : FalseValue;
+    }
+
     private ScalarValue InvokeLambdaWithArgs(LambdaValue lambda, IReadOnlyList<FormulaNode> argNodes, IEvalContext context)
     {
         // Excel allows trailing optional parameters to be omitted either by simply supplying
@@ -144,11 +174,24 @@ public sealed partial class FormulaEvaluator
         if (argNodes.Count > lambda.Parameters.Count) return ErrorValue.Value;
         if (lambda.Parameters.Any(ConflictsWithR1C1Reference)) return ErrorValue.Value;
 
+        // A required (non-bracketed) parameter must be supplied; leaving it out is #VALUE! (Excel). An empty slot
+        // (f(1,)) still counts as supplied and reads as a blank value.
+        int requiredCount = 0;
+        for (int i = 0; i < lambda.Parameters.Count; i++)
+            if (lambda.OptionalParameters is null || !lambda.OptionalParameters.Contains(lambda.Parameters[i]))
+                requiredCount = i + 1;
+        if (argNodes.Count < requiredCount) return ErrorValue.Value;
+
         var args = new ScalarValue[lambda.Parameters.Count];
         for (int i = 0; i < lambda.Parameters.Count; i++)
-            args[i] = i >= argNodes.Count || argNodes[i] is OmittedArgumentNode
-                ? OmittedLambdaArgumentValue.Instance
-                : EvaluateArrayOperand(argNodes[i], context);
+        {
+            // A supplied-but-empty slot (f(1,)) is "omitted" for ISOMITTED whether or not the parameter is bracketed
+            // (measured: LAMBDA(x,y,ISOMITTED(y))(1,) is TRUE); the value then reads as blank.
+            if (i >= argNodes.Count || argNodes[i] is OmittedArgumentNode)
+                args[i] = OmittedLambdaArgumentValue.Instance;
+            else
+                args[i] = EvaluateArrayOperand(argNodes[i], context);
+        }
         return context.InvokeLambda(lambda, args);
     }
 }

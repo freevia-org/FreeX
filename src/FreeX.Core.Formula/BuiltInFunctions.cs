@@ -276,6 +276,8 @@ public static partial class BuiltInFunctions
         ["PERCENTRANK.INC"]  = (PercentrankInc, 2, 3),
         ["PERCENTRANK.EXC"]  = (PercentrankExc, 2, 3),
         ["PERCENTOF"]        = (PercentOf, 2, 2),
+        ["GROUPBY"]          = (GroupBy, 3, 8),
+        ["PIVOTBY"]          = (PivotBy, 4, 11),
         ["MODE"]             = (ModeSngl, 1, 255),
         ["MODE.SNGL"]        = (ModeSngl, 1, 255),
         ["MODE.MULT"]        = (ModeMult, 1, 255),
@@ -685,16 +687,13 @@ public static partial class BuiltInFunctions
         return true;
     }
 
-    // Excel pads array arguments whose lengths disagree on an axis with #N/A (measured: LEFT, MID, REPT, TEXT,
-    // ROUND, PMT, FIND, DATEDIF, ... all do), which the shared broadcast helpers now implement. A few
-    // Analysis-ToolPak style functions behave differently in Excel (CONVERT answers a plain #VALUE!, the
-    // DEC2BIN family a #VALUE! array, EDATE/EOMONTH reject the array outright); until each is measured they keep
-    // the conservative whole-result #VALUE! for conflicting shapes.
+    // Excel pads array arguments whose lengths disagree on an axis with #N/A (measured, build 16.0.20625: LEFT, MID,
+    // REPT, TEXT, ROUND, PMT, FIND, DATEDIF, CONVERT, EDATE, EOMONTH, BITAND, DEC2BIN, COMPLEX, ... all do), which the
+    // shared broadcast helpers implement. Only the two functions below take no per-element array arguments, so they
+    // keep the conservative whole-result #VALUE! for conflicting shapes.
     private static readonly HashSet<string> ConflictingShapesAreValueError = new(StringComparer.OrdinalIgnoreCase)
     {
-        "CONVERT", "COMPLEX", "EDATE", "EOMONTH", "HYPERLINK", "FILTERXML",
-        "DEC2BIN", "DEC2HEX", "DEC2OCT", "BIN2HEX", "BIN2OCT", "HEX2BIN", "HEX2OCT", "OCT2BIN", "OCT2HEX",
-        "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
+        "HYPERLINK", "FILTERXML",
     };
 
     private static readonly Dictionary<string, FormulaFunction> ShapeCheckedFunctions = new(StringComparer.OrdinalIgnoreCase);

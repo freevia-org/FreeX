@@ -278,7 +278,11 @@ public sealed partial class FormulaEvaluator
 /// evaluated against <c>Closure</c> (falling back to the call-site context only for a LambdaValue that
 /// captured no enclosing scope, i.e. a bare top-level LAMBDA).
 /// </summary>
-public sealed record LambdaValue(IReadOnlyList<string> Parameters, FormulaNode Body, IEvalContext? Closure) : ScalarValue;
+public sealed record LambdaValue(IReadOnlyList<string> Parameters, FormulaNode Body, IEvalContext? Closure) : ScalarValue
+{
+    /// <summary>Parameters declared in square brackets ([y]); a call may leave these out. Init-only so the positional shape stays binary compatible.</summary>
+    public IReadOnlySet<string>? OptionalParameters { get; init; }
+}
 
 internal sealed record DirectTextLiteralValue(string Value) : ScalarValue;
 internal sealed record ReferencedScalarValue(ScalarValue Value) : ScalarValue;

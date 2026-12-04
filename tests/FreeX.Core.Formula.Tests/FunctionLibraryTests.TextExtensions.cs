@@ -304,15 +304,19 @@ public partial class FunctionLibraryTests
         _eval.Evaluate("=T(42)", MakeSheet()).Should().Be(new TextValue(""));
 
     [Fact]
-    public void T_RangeArgument_PropagatesElementErrors()
+    public void T_RangeArgument_ReadsFirstCell_ArraysPropagateElementErrors()
     {
         var sheet = MakeSheet(
             (1, 1, new TextValue("hello")),
             (2, 1, ErrorValue.NA),
             (3, 1, new NumberValue(42)));
 
+        // Measured against Excel 16.0.20625: a worksheet reference reads as its first cell.
+        _eval.Evaluate("=T(A1:A3)", sheet).Should().Be(new TextValue("hello"));
+        _eval.Evaluate("=T(A2:A3)", sheet).Should().Be(ErrorValue.NA);
+
         AssertColumn(
-            _eval.Evaluate("=T(A1:A3)", sheet),
+            _eval.Evaluate("=T(TRANSPOSE(TRANSPOSE(A1:A3)))", sheet),
             new TextValue("hello"),
             ErrorValue.NA,
             new TextValue(""));
@@ -483,7 +487,7 @@ public partial class FunctionLibraryTests
         var mixed = MakeSheet(
             (1, 1, new TextValue("a b")),
             (2, 1, new NumberValue(42)));
-        AssertTextColumn(_eval.Evaluate("=T(A1:A2)", mixed), "a b", "");
+        AssertTextColumn(_eval.Evaluate("=T(TRANSPOSE(TRANSPOSE(A1:A2)))", mixed), "a b", "");
         AssertTextColumn(_eval.Evaluate("=ENCODEURL(A1:A2)", mixed), "a%20b", "42");
     }
 

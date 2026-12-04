@@ -101,6 +101,7 @@ public sealed partial class FormulaEvaluator
         "PERCENTRANK", "PERCENTRANK.INC", "PERCENTRANK.EXC",
         "PROB",
         "PERCENTOF",
+        "GROUPBY", "PIVOTBY",
         "LOOKUP",
         "IRR",
         "RANDARRAY", "SEQUENCE",

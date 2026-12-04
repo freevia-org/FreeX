@@ -19,7 +19,7 @@ public sealed partial class FormulaEvaluator
             return ErrorValue.Value;
 
         // LET, LAMBDA, SINGLE, and ANCHORARRAY are AST-aware special forms not in the built-in registry.
-        if (functionName is "LET" or "LAMBDA" or "SINGLE" or "ANCHORARRAY")
+        if (functionName is "LET" or "LAMBDA" or "SINGLE" or "ANCHORARRAY" or "ISOMITTED")
             return EvaluateAstAware(node, context);
 
         if (!BuiltInFunctions.TryGet(functionName, out var entry))
@@ -70,6 +70,28 @@ public sealed partial class FormulaEvaluator
             var rewrittenArgs = node.Arguments.ToList();
             rewrittenArgs[^1] = new FunctionCallNode("LAMBDA", lambdaArgs);
             return EvaluateFunction(new FunctionCallNode(functionName, rewrittenArgs), context);
+        }
+
+        // GROUPBY(rows,values,SUM) / PIVOTBY(rows,cols,values,AVERAGE): the function argument is a bare function name, eta-reduced
+        // to a LAMBDA. PERCENTOF takes (subset, total), so it becomes a two-parameter lambda and receives the reference total.
+        if (functionName is "GROUPBY" or "PIVOTBY")
+        {
+            int functionIndex = functionName == "GROUPBY" ? 2 : 3;
+            if (node.Arguments.Count > functionIndex &&
+                node.Arguments[functionIndex] is NamedRangeNode { SheetQualifier: null } groupEta &&
+                BuiltInFunctions.TryGet(groupEta.Name.ToUpperInvariant(), out _) &&
+                context.TryResolveLambdaBinding(groupEta.Name) is null)
+            {
+                string etaFunction = groupEta.Name.ToUpperInvariant();
+                var etaParameters = etaFunction == "PERCENTOF"
+                    ? new List<FormulaNode> { new NamedRangeNode("_p1"), new NamedRangeNode("_p2") }
+                    : new List<FormulaNode> { new NamedRangeNode("_p1") };
+                var lambdaArgs = etaParameters.ToList();
+                lambdaArgs.Add(new FunctionCallNode(etaFunction, etaParameters.ToList()));
+                var rewrittenArgs = node.Arguments.ToList();
+                rewrittenArgs[functionIndex] = new FunctionCallNode("LAMBDA", lambdaArgs);
+                return EvaluateFunction(new FunctionCallNode(functionName, rewrittenArgs), context);
+            }
         }
 
         var (func, minArgs, maxArgs) = entry;
@@ -317,6 +339,15 @@ public sealed partial class FormulaEvaluator
                 // produces, so the two cases must be told apart here, before evaluation -- mirroring
                 // the TEXTSPLIT pad_with special case above.
                 expandedArgs.Add(TextSplitOmittedDelimiterArgumentValue.Instance);
+            }
+            else if (arg is OmittedArgumentNode && functionName is "VSTACK" or "HSTACK")
+            {
+                // VSTACK(A1:A2,) / HSTACK(,A1): an empty argument slot is not an empty value -- the whole call is #VALUE!.
+                return ErrorValue.Value;
+            }
+            else if (arg is OmittedArgumentNode && TryGetEmptySlotSubstitute(functionName, argIndex, out var emptySlotValue))
+            {
+                expandedArgs.Add(emptySlotValue);
             }
             // R102: this branch used to ALSO cover FIND/SEARCH's start_num, LEFT/RIGHT's num_chars,
             // and SUBSTITUTE's instance_num (plus the FINDB/SEARCHB/LEFTB/RIGHTB byte-count
@@ -732,6 +763,31 @@ public sealed partial class FormulaEvaluator
     };
 
 
+    /// <summary>
+    /// An empty argument slot (a bare comma) that Excel treats as "not supplied" rather than as a blank value:
+    /// XLOOKUP/TEXTBEFORE/TEXTAFTER fall back to #N/A, FILTER to #CALC!, MAKEARRAY dimensions to 1. A reference to an
+    /// empty cell in the same position still reads as a blank value (0 / empty text).
+    /// </summary>
+    private static bool TryGetEmptySlotSubstitute(string functionName, int argIndex, out ScalarValue value)
+    {
+        value = BlankValue.Instance;
+        switch (functionName)
+        {
+            case "XLOOKUP" when argIndex == 3:
+            case "TEXTBEFORE" or "TEXTAFTER" when argIndex == 5:
+                value = ErrorValue.NA;
+                return true;
+            case "FILTER" when argIndex == 2:
+                value = ErrorValue.Calc;
+                return true;
+            case "MAKEARRAY" when argIndex is 0 or 1:
+                value = new NumberValue(1);
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private ScalarValue EvaluateAstAware(FunctionCallNode node, IEvalContext context)
     {
         return node.FunctionName switch
@@ -743,6 +799,7 @@ public sealed partial class FormulaEvaluator
             "OFFSET"       => EvaluateOffset(node, context),
             "LET"          => EvaluateLet(node, context),
             "LAMBDA"       => EvaluateLambda(node, context),
+            "ISOMITTED"    => EvaluateIsOmitted(node, context),
             "SINGLE"       => EvaluateSingle(node, context),
             "ANCHORARRAY"  => EvaluateAnchorArray(node, context),
             _              => ErrorValue.Value
@@ -794,7 +851,15 @@ public sealed partial class FormulaEvaluator
         // Look up the spill extent at the anchor address.
         var anchorAddr = new FreeX.Core.Model.CellAddress(sheet.Id, anchorRow, anchorCol);
         if (!sheet.TryGetSpillExtent(anchorAddr, out uint spillRows, out uint spillCols))
-            return ErrorValue.Ref;  // not a spill anchor
+        {
+            // A formula cell that did not spill (scalar result, an error, or a zero-size #CALC!) is its own
+            // one-cell spill range (Excel: W1# is the value of W1). A constant or empty cell has no spill: #REF!.
+            var anchorCell = sheet.GetCell(anchorAddr);
+            if (anchorCell is null || !anchorCell.HasFormula || anchorCell.Value is ErrorValue { Code: "#SPILL!" })
+                return ErrorValue.Ref;
+            spillRows = 1;
+            spillCols = 1;
+        }
 
         var startRow = anchorRow;
         var startCol = anchorCol;
