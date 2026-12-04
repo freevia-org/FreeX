@@ -7,6 +7,15 @@ namespace FreeW.Core.IO;
 
 public static partial class DocxWriter
 {
+    private static void WriteNativeThemePart(System.IO.Compression.ZipArchive archive, string entryPath, XDocument document)
+    {
+        // XML Base/MC provenance can include xml:space="preserve". Do not invent indentation text.
+        Free.Shared.IO.XmlTextSanitizer.SanitizeInPlace(document);
+        using var output = new MemoryStream();
+        document.Save(output, SaveOptions.DisableFormatting);
+        WriteBinaryPart(archive, entryPath, output.ToArray());
+    }
+
     // Theme-owned graphs follow the same capture/name-map/own-rels protocol as preserved drawings.
     // They stay on the immutable theme value so applying a theme to another document carries its graph.
     private static IReadOnlyList<PreservedPart> PlanNativeThemeParts(

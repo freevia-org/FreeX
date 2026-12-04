@@ -376,7 +376,7 @@ public static partial class DocxWriter
         WritePart(archive, "word/_rels/document.xml.rels", BuildDocumentRels(images, hyperlinks, subDocuments, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasSettings, hasBibliography, charts, embeddedObjects, smartArts, hasEmbeddedFonts, preservedParts));
         WritePersonalInformationPart("word/document.xml", BuildDocument(document, images, charts, embeddedObjects, smartArts, hyperlinks, subDocuments, headerFooterParts, preservedNumbering, restartOverrides, preservedParts));
         WritePart(archive, "word/styles.xml", stylesDocument);
-        WritePart(archive, ThemePartName.TrimStart('/'), themeDocument);
+        WriteNativeThemePart(archive, ThemePartName.TrimStart('/'), themeDocument);
         if (hasSettings)
             WritePart(archive, SettingsPartName.TrimStart('/'), BuildSettings(document.Protection, document.DoNotDisplayPageBoundaries, document.RemovePersonalInformation, document.HideSpellingErrors, document.HideGrammaticalErrors, document.AutomaticallyUpdateStylesFromTemplate, document.UpdateFieldsOnOpen, document.TrackRevisions, document.DoNotTrackMoves, document.DoNotTrackFormatting, document.DoNotAutoCompressPictures, document.EmbedSystemFonts, document.SaveSubsetFonts, document.PageBordersDoNotSurroundHeader, document.PageBordersDoNotSurroundFooter, document.Page, hasBackground, hasEmbeddedFonts, document.FootnoteNumbering, document.EndnoteNumbering, document.Preserved.OriginalSettings, anyDifferentOddEvenPages, document.CompatibilityMode, document.CompatibilityFlags));
         if (hasBibliography)
@@ -10359,8 +10359,9 @@ public static partial class DocxWriter
                 && element.Name.LocalName is "srgbClr" or "sysClr" or "scrgbClr" or "hslClr" or "prstClr" or "schemeClr");
             var literal = color is null ? new XElement(A + "srgbClr") : new XElement(color);
             literal.Name = A + "srgbClr";
+            // Set an existing val in place below; moving it would reorder unrelated native attributes.
             foreach (var attribute in literal.Attributes().Where(attribute => attribute.Name.Namespace == XNamespace.None
-                && attribute.Name.LocalName is "val" or "lastClr" or "r" or "g" or "b" or "hue" or "sat" or "lum").ToArray())
+                && attribute.Name.LocalName is "lastClr" or "r" or "g" or "b" or "hue" or "sat" or "lum").ToArray())
                 attribute.Remove();
             foreach (var transform in literal.Elements().Where(element => element.Name.Namespace == A
                 && element.Name.LocalName is "tint" or "shade" or "comp" or "inv" or "gray" or "alpha" or "alphaOff" or "alphaMod"
