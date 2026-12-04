@@ -83,6 +83,7 @@ public sealed partial class NativeJsonAdapter
         chart.DataLabelNumberFormatCode = string.IsNullOrWhiteSpace(chart.DataLabelNumberFormatCode) ? null : chart.DataLabelNumberFormatCode;
         chart.DrawingAnchorKind = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.DrawingAnchorKind, ChartDrawingAnchorKind.Absolute);
         chart.StockSubtype = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.StockSubtype, StockChartSubtype.HighLowClose);
+        chart.LineGrouping = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.LineGrouping, ChartLineGrouping.Standard);
         if (chart.Type != ChartType.Stock)
             chart.StockSubtype = StockChartSubtype.HighLowClose;
         chart.PivotSourceFormatId = ClampNullableInt(chart.PivotSourceFormatId, 0, int.MaxValue);

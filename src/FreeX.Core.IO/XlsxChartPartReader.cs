@@ -90,6 +90,10 @@ public static partial class XlsxChartPartReader
 
         if (read)
         {
+            // A line group's <c:grouping> (Line / Stacked Line / 100% Stacked Line) applies to
+            // plain and 3-D line charts and to the line part of a combo chart alike.
+            if (lineChart is not null || threeDLineChart is not null)
+                chart.LineGrouping = ReadLineGrouping(lineChart ?? threeDLineChart);
             XlsxChartMetadataReader.ApplyPackageMetadata(chartXml, chart);
             ApplyChartBehaviorMetadata(chartXml, chart);
             ApplyPivotSourceMetadata(chartXml, chart);

@@ -217,13 +217,11 @@ public sealed class FileDialogFilterBuilderTests
         var filter = BuildSaveFilter(
             [new XlsxFileAdapter(), new LegacyXlsFileAdapter(), new CsvFileAdapter(), new SpreadsheetXmlFileAdapter(), new NativeJsonAdapter()]);
 
-        filter.Should().Be("XLSX Workbook (*.xlsx)|*.xlsx|CSV (Comma-separated values) (*.csv)|*.csv|XML Spreadsheet 2003 (*.xml)|*.xml|FreeX Workbook (*.fxl)|*.fxl");
+        filter.Should().Be("XLSX Workbook (*.xlsx)|*.xlsx|XLS 97-2003 Workbook (*.xls)|*.xls|XLT 97-2003 Template (*.xlt)|*.xlt|CSV (Comma-separated values) (*.csv)|*.csv|XML Spreadsheet 2003 (*.xml)|*.xml|FreeX Workbook (*.fxl)|*.fxl");
         filter.Should().NotContain("XLSM Macro-Enabled Workbook (*.xlsm)|*.xlsm");
         filter.Should().NotContain("XLTX Template (*.xltx)|*.xltx");
         filter.Should().NotContain("XLTM Macro-Enabled Template (*.xltm)|*.xltm");
-        filter.Should().NotContain("XLS 97-2003 Workbook (*.xls)|*.xls");
         filter.Should().NotContain("XLSB Binary Workbook (*.xlsb)|*.xlsb");
-        filter.Should().NotContain("XLT 97-2003 Template (*.xlt)|*.xlt");
     }
 
     [Theory]
@@ -256,7 +254,7 @@ public sealed class FileDialogFilterBuilderTests
             [new XlsxFileAdapter(), new LegacyXlsFileAdapter(), new CsvFileAdapter(), new SpreadsheetXmlFileAdapter(), new NativeJsonAdapter()],
             ".fxl");
 
-        index.Should().Be(4);
+        index.Should().Be(6);
     }
 
     [Fact]
@@ -330,6 +328,8 @@ public sealed class FileDialogFilterBuilderTests
     [InlineData("*.CSV", typeof(CsvFileAdapter), ".csv")]
     [InlineData(".xml", typeof(SpreadsheetXmlFileAdapter), ".xml")]
     [InlineData(".fxl", typeof(NativeJsonAdapter), ".fxl")]
+    [InlineData(".xls", typeof(LegacyXlsFileAdapter), ".xls")]
+    [InlineData(".xlt", typeof(LegacyXlsFileAdapter), ".xlt")]
     public void FindSaveAdapter_RealAdaptersResolveOnlySaveCapableFormats(
         string extension,
         Type expectedAdapterType,
@@ -349,9 +349,7 @@ public sealed class FileDialogFilterBuilderTests
     [InlineData(".xlsm")]
     [InlineData(".xltx")]
     [InlineData(".xltm")]
-    [InlineData(".xls")]
     [InlineData(".xlsb")]
-    [InlineData(".xlt")]
     public void FindSaveAdapter_RealAdaptersRejectOpenOnlyExcelFormats(string extension)
     {
         var adapters = new IFileAdapter[] { new XlsxFileAdapter(), new LegacyXlsFileAdapter(), new CsvFileAdapter(), new NativeJsonAdapter() };

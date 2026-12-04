@@ -44,7 +44,7 @@ Common warning messages and what they mean:
 
 ### "This file format is not supported"
 
-FreeX opens `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, legacy `.xls`, `.xlsb`, `.xlt`, delimited text (`.csv`, `.tsv`, `.tab`, `.txt`), XML Spreadsheet 2003 (`.xml`), OpenDocument Spreadsheet (`.ods`), web page (`.html`/`.htm`, `.mht`/`.mhtml`), SYLK (`.slk`), DIF (`.dif`), dBASE (`.dbf`), PDF (`.pdf`), and FreeX workbook (`.fxl`) files. Save support is narrower: legacy binary workbooks and templates (`.xls`, `.xlsb`, `.xlt`), dBASE (`.dbf`), and PDF (`.pdf`) are open-only imports, so use Save As to write an editable `.xlsx` or `.fxl` copy after opening them. Macro-enabled workbooks and templates (`.xlsm`, `.xltm`) and `.xltx` templates open **and** save.
+FreeX opens `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, legacy `.xls`, `.xlsb`, `.xlt`, delimited text (`.csv`, `.tsv`, `.tab`, `.txt`), XML Spreadsheet 2003 (`.xml`), OpenDocument Spreadsheet (`.ods`), web page (`.html`/`.htm`, `.mht`/`.mhtml`), SYLK (`.slk`), DIF (`.dif`), dBASE (`.dbf`), PDF (`.pdf`), and FreeX workbook (`.fxl`) files. Save support is narrower: binary workbooks (`.xlsb`), dBASE (`.dbf`), and PDF (`.pdf`) are open-only imports, so use Save As to write an editable `.xlsx` or `.fxl` copy after opening them. Legacy Excel 97-2003 workbooks and templates (`.xls`, `.xlt`) open **and** save, and keep their VBA macros when saved back to `.xls` or `.xlt`; changes to comments, hyperlinks, conditional formatting, data validation, pictures, shapes and charts are not written to those formats yet, and FreeX warns when a save leaves such a change out. Macro-enabled workbooks and templates (`.xlsm`, `.xltm`) and `.xltx` templates open **and** save.
 
 ### The file opens but data looks wrong or is missing
 
