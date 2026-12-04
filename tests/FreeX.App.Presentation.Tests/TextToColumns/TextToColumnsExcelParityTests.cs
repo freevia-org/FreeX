@@ -58,6 +58,7 @@ public class TextToColumnsExcelParityTests
     [Fact]
     public void General_format_recognises_times_and_error_values()
     {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
         Split("12:30,#N/A", ",")[0].Should().BeOfType<DateTimeValue>().Which.Value.Should().BeApproximately(0.5208333333, 1e-9);
         Split("12:30,#N/A", ",")[1].Should().Be(new ErrorValue("#N/A"));
     }
@@ -78,6 +79,7 @@ public class TextToColumnsExcelParityTests
     [Fact]
     public void A_date_order_that_does_not_fit_falls_back_to_general_recognition()
     {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
         var values = TextToColumnsApplyPlanner.BuildEdits(
             Seed("1/2/2024"), new GridRange(new CellAddress(SeedSheet.Id, 1, 1), new CellAddress(SeedSheet.Id, 1, 1)),
             new CellAddress(SeedSheet.Id, 1, 1), ",", '"', false, [TextToColumnsColumnFormat.DateYMD]);
