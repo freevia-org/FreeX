@@ -75,6 +75,36 @@ public sealed class DocumentNoteClipboardPastePlannerTests
         paragraph.PlainText.Should().Be("literal");
     }
 
+    [Theory]
+    [InlineData("literal", false, true)]
+    [InlineData("éΩ", false, true)]
+    [InlineData("e\u0301Ω", false, true)]
+    [InlineData("عربي", false, false)]
+    [InlineData("漢字", false, false)]
+    [InlineData("\U0002000B", false, false)]
+    [InlineData("literal", true, false)]
+    public void ScriptFontDefaultsMatterOnlyWhenTheTextUsesTheirScript(string text, bool rtl, bool accepted)
+    {
+        var (source, paragraph, destination, target) = LiteralParagraph();
+        source.DefaultRun = source.DefaultRun with
+        {
+            ComplexScriptFontFamily = "Source complex font",
+            EastAsiaFontFamily = "Source East Asian font",
+        };
+        paragraph.Runs[0].Text = text;
+        paragraph.Runs[0].Formatting = paragraph.Runs[0].Formatting with { Rtl = rtl };
+        var raw = paragraph.Runs[0].Formatting;
+
+        DocumentNoteClipboardPastePlanner.TryGetLiteralParagraph(
+            source, destination, target, out _).Should().Be(accepted);
+
+        paragraph.Runs[0].Formatting.Should().BeSameAs(raw);
+        source.DefaultRun.ComplexScriptFontFamily.Should().Be("Source complex font");
+        source.DefaultRun.EastAsiaFontFamily.Should().Be("Source East Asian font");
+        destination.DefaultRun.ComplexScriptFontFamily.Should().BeNull();
+        destination.DefaultRun.EastAsiaFontFamily.Should().BeNull();
+    }
+
     private static (TextDocument Source, Paragraph Paragraph, TextDocument Destination, Paragraph Target) LiteralParagraph()
     {
         var source = TextDocument.CreateEmpty(); source.Blocks.Clear();
