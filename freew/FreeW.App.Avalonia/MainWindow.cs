@@ -4749,9 +4749,10 @@ public sealed partial class MainWindow : Window
                 ? !ReferenceEquals(documentEditor, _editor) && !ReferenceEquals(documentEditor, _splitEditor)
                 : focused.GetVisualAncestors().OfType<DocumentView>().Any()))
         {
-            // Only a live note gets the local history route; stale/nested owners cannot retry the body.
+            // Bypass outer split interception for nested controls and notes. Only a locked note
+            // needs consumption here because its staged editor does not carry the owner's lock.
             var liveNote = ReferenceEquals(focused, _notesPane.CurrentEditor);
-            if ((!liveNote || _editor.IsEditingLocked) && (e.Key is Key.Z or Key.Y)
+            if (liveNote && _editor.IsEditingLocked && (e.Key is Key.Z or Key.Y)
                 && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
                 e.Handled = true;
             return;
