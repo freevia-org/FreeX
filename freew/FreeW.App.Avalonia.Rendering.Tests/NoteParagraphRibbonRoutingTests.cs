@@ -43,66 +43,71 @@ public sealed class NoteParagraphRibbonRoutingTests
         var editor = window.Editor;
         var originalWord = "BODY_TARGET";
         var typedWord = "BODY_TYPED";
-        var target = Body(fixture.Document, 0);
+        Paragraph CurrentTarget() => surface switch
+        {
+            "body" => Body(fixture.Document, 0),
+            "split" => Body(fixture.Document, 1),
+            _ => Content(fixture.Document, fixture.Endnote, 47),
+        };
         if (surface == "split")
         {
-            editor = OpenSplit(window); target = Body(fixture.Document, 1);
+            editor = OpenSplit(window);
             originalWord = "SPLIT_TARGET"; typedWord = "SPLIT_TYPED";
         }
         else if (surface is "footnote" or "endnote")
         {
-            editor = OpenNote(window, fixture.Endnote); target = Content(fixture.Document, fixture.Endnote, 47);
+            editor = OpenNote(window, fixture.Endnote);
             originalWord = "NOTE_TARGET"; typedWord = "NOTE_TYPED";
-            target.Runs[0].NoteReferenceMark.Should().Be(fixture.Kind);
-            target.Runs[0].Text.Should().BeEmpty();
+            CurrentTarget().Runs[0].NoteReferenceMark.Should().Be(fixture.Kind);
+            CurrentTarget().Runs[0].Text.Should().BeEmpty();
         }
         editor.FindNext(originalWord).Should().BeTrue(); editor.SelectedText.Should().Be(originalWord);
         Focus(window, editor);
         var originalDocument = Snapshot(fixture.Document);
         editor.InsertText(typedWord); Pump();
-        target.PlainText.Should().Be(typedWord + " tail");
+        CurrentTarget().PlainText.Should().Be(typedWord + " tail");
         editor.FindNext(typedWord).Should().BeTrue(); Focus(window, editor);
         editor.SelectedText.Should().Be(typedWord);
         window.Editor.CanUndo.Should().BeTrue("the typed text is already accepted in the owner history");
         if (surface != "body") window.Editor.SelectedText.Should().Be("BODY_TARGET");
 
-        var before = target.Formatting;
+        var before = CurrentTarget().Formatting;
         var expected = commandId == "freew.align-center"
             ? before with { Alignment = TextAlignment.Center }
             : before with { IndentLeftPt = before.IndentLeftPt + 36 };
         expected.Should().NotBe(before);
         var beforeCommand = Snapshot(fixture.Document);
-        var unrelatedAndRaw = Snapshot(fixture.Document, omitFormattingFor: target);
-        var typedText = target.PlainText;
+        var unrelatedAndRaw = Snapshot(fixture.Document, omitFormattingFor: CurrentTarget());
+        var typedText = CurrentTarget().PlainText;
         SelectTab(window, "home");
         var button = window.GetVisualDescendants().OfType<Button>()
             .Single(control => Equals(control.Tag, commandId) && control.IsVisible);
-        Observe(surface, commandId, "before-activation", window, editor, target, button);
+        Observe(surface, commandId, "before-activation", window, editor, CurrentTarget(), button);
         button.IsEnabled.Should().BeTrue("the selected ordinary paragraph supports this operation");
         button.Focus().Should().BeTrue();
         window.FocusManager!.GetFocusedElement().Should().BeSameAs(button);
         // Actual visible ribbon button dispatch in the normal headless app; no registry/test hook.
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-        Observe(surface, commandId, "after-activation-before-target-assertions", window, editor, target, button);
+        Observe(surface, commandId, "after-activation-before-target-assertions", window, editor, CurrentTarget(), button);
 
-        target.Formatting.Should().Be(expected, "the visible command must address the selected text story");
-        AssertAuthorship(window, fixture, target, typedText, unrelatedAndRaw);
+        CurrentTarget().Formatting.Should().Be(expected, "the visible command must address the selected text story");
+        AssertAuthorship(window, fixture, CurrentTarget(), typedText, unrelatedAndRaw);
         var afterCommand = Snapshot(fixture.Document);
         window.Editor.Undo(); Pump();
-        target.Formatting.Should().Be(before);
-        AssertAuthorship(window, fixture, target, typedText, unrelatedAndRaw);
+        CurrentTarget().Formatting.Should().Be(before);
+        AssertAuthorship(window, fixture, CurrentTarget(), typedText, unrelatedAndRaw);
         (Snapshot(fixture.Document) == beforeCommand).Should().BeTrue("one owner Undo restores only paragraph formatting");
         window.Editor.CanUndo.Should().BeTrue("the earlier typing edit must remain in the same chronology");
         window.Editor.Redo(); Pump();
-        target.Formatting.Should().Be(expected);
-        AssertAuthorship(window, fixture, target, typedText, unrelatedAndRaw);
+        CurrentTarget().Formatting.Should().Be(expected);
+        AssertAuthorship(window, fixture, CurrentTarget(), typedText, unrelatedAndRaw);
         (Snapshot(fixture.Document) == afterCommand).Should().BeTrue();
 
         window.Editor.Undo(); Pump(); window.Editor.Undo(); Pump();
         (Snapshot(fixture.Document) == originalDocument).Should().BeTrue("the next Undo restores the earlier typed text, including raw marker metadata");
         window.Editor.Redo(); Pump(); window.Editor.Redo(); Pump();
         (Snapshot(fixture.Document) == afterCommand).Should().BeTrue();
-        AssertAuthorship(window, fixture, target, typedText, unrelatedAndRaw);
+        AssertAuthorship(window, fixture, CurrentTarget(), typedText, unrelatedAndRaw);
         window.Editor.CanRedo.Should().BeFalse();
     });
 
