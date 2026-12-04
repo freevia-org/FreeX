@@ -134,7 +134,10 @@ public static partial class BuiltInFunctions
         int completion = 1;
         if (completionArg is not null)
         {
-            completion = (int)Math.Truncate(EtsScalarNumber(completionArg));
+            double rawCompletion = EtsScalarNumber(completionArg);
+            if (rawCompletion != Math.Truncate(rawCompletion))
+                throw new FormulaEvalException("#NUM!", "data_completion");
+            completion = (int)rawCompletion;
             if (completion is not (0 or 1)) throw new FormulaEvalException("#NUM!", "data_completion");
         }
         // Excel 16.0's worksheet formula behavior defaults to AVERAGE and rejects an
@@ -142,7 +145,10 @@ public static partial class BuiltInFunctions
         int aggregation = 1;
         if (aggregationArg is not null)
         {
-            aggregation = (int)Math.Truncate(EtsScalarNumber(aggregationArg));
+            double rawAggregation = EtsScalarNumber(aggregationArg);
+            if (rawAggregation != Math.Truncate(rawAggregation))
+                throw new FormulaEvalException("#NUM!", "aggregation");
+            aggregation = (int)rawAggregation;
             if (aggregation is < 1 or > 7) throw new FormulaEvalException("#NUM!", "aggregation");
         }
 
@@ -179,7 +185,11 @@ public static partial class BuiltInFunctions
         // Place each time on a constant-step grid: a numeric step first, then calendar months.
         var positions = EtsGridPositions(times, out double step, out bool monthly, out int startMonthIndex);
         int length = positions[^1] + 1;
-        int missing = length - times.Length;
+        // A timestamp whose values are all blank is missing data too. COUNT/COUNTA
+        // aggregations return zero for an empty bucket, which is an observed value;
+        // the other aggregations return NaN and are completed below.
+        int observed = aggregated.Count(value => !double.IsNaN(value));
+        int missing = length - observed;
         if (missing > EtsMaxMissingShare * length) throw new FormulaEvalException("#NUM!", "too much missing data");
 
         var series = new double[length];
@@ -323,7 +333,8 @@ public static partial class BuiltInFunctions
     {
         if (seasonalityArg is null) return EtsDetectPeriod(values);
         double raw = EtsScalarNumber(seasonalityArg);
-        if (raw < 0 || raw > EtsMaxSeasonality) throw new FormulaEvalException("#NUM!", "seasonality");
+        if (raw < 0 || raw > EtsMaxSeasonality || raw != Math.Truncate(raw))
+            throw new FormulaEvalException("#NUM!", "seasonality");
         int period = (int)Math.Truncate(raw);
         if (period == 1) return EtsDetectPeriod(values);
         if (period == 0) return 1;
