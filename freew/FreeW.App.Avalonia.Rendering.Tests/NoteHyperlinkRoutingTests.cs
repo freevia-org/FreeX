@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Styling;
@@ -156,6 +157,68 @@ public sealed class NoteHyperlinkRoutingTests
             AssertTarget(fixture, Current(), "NOTE_TEXT", url, tip, raw, unrelated);
             AssertOneHistoryStep(window, fixture, Current, "NOTE_TEXT", url, tip, raw, unrelated, before);
             AssertRoundTrip(fixture, url, tip);
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CollapsedNoteLinkInsertionAfterTheDisplayedMarkerKeepsAdjacentLiteralAuthorship(bool endnote) => InWindow(window =>
+    {
+        var fixture = CreateDocument(endnote, linkedNote: false); Load(window, fixture);
+        var editor = OpenNote(window, endnote, 47); Select(window, editor, "NOTE_TEXT");
+        Paragraph Current() => Note(fixture.Document, endnote, 47);
+        var before = Snapshot(fixture.Document); var unrelated = Snapshot(fixture.Document, Current());
+        var originalRuns = JsonSerializer.Serialize(Current().Runs.ToArray());
+        var paragraphFormatting = Current().Formatting; var markFormatting = Current().MarkFormatting; var paragraphStyle = Current().StyleId;
+        AssertMarker(Current(), fixture);
+        editor.TryGetDisplaySelectionProjection(out var selectedParagraph, out var selected).Should().BeTrue();
+        selectedParagraph.Should().BeSameAs(Current()); selected.DisplayText.Should().Be("23NOTE_TEXT tail");
+        selected.DisplayStart.Should().Be(2); selected.SelectedText.Should().Be("NOTE_TEXT");
+        var selectedLiteral = selected.LiteralRanges.Should().ContainSingle().Which;
+        selectedLiteral.ModelStart.Should().Be(0); selectedLiteral.ModelLength.Should().Be("NOTE_TEXT".Length);
+        selectedLiteral.Span.SourceRun.StyleId.Should().Be("NoteTextCharacter");
+
+        Send(Key.Left); editor.SelectedText.Should().BeEmpty();
+        // There is no public collapsed-caret offset property. Probe the immediately following
+        // character through the public selection projection, then collapse that selection again.
+        Send(Key.Right, KeyModifiers.Shift); editor.SelectedText.Should().Be("N");
+        editor.TryGetDisplaySelectionProjection(out var probeParagraph, out var probe).Should().BeTrue();
+        probeParagraph.Should().BeSameAs(Current()); probe.DisplayStart.Should().Be(2); probe.DisplayEnd.Should().Be(3);
+        probe.WholeAtomicRuns.Should().BeEmpty();
+        var literal = probe.LiteralRanges.Should().ContainSingle().Which;
+        literal.ModelStart.Should().Be(0); literal.ModelLength.Should().Be(1);
+        literal.Span.SourceRun.StyleId.Should().Be("NoteTextCharacter");
+        Send(Key.Left); editor.SelectedText.Should().BeEmpty();
+        (Snapshot(fixture.Document) == before).Should().BeTrue("the public key probe only moves the caret");
+        window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeFalse();
+        Observe(Name(endnote, "collapsed-primitive"), "proven-after-marker-before-insert", window, editor);
+        editor.InsertHyperlink("inserted", NewUrl); Pump();
+        Observe(Name(endnote, "collapsed-primitive"), "after-insert-before-target", window, editor);
+
+        Current().PlainText.Should().Be("insertedNOTE_TEXT tail");
+        Current().Runs.Should().HaveCount(4, "the marker, inserted link, original literal and tail retain their boundaries");
+        AssertMarker(Current(), fixture);
+        var inserted = Current().Runs[1]; inserted.Text.Should().Be("inserted");
+        inserted.NoteReferenceMark.Should().BeNull(); inserted.HyperlinkUrl.Should().Be(NewUrl);
+        inserted.HyperlinkAnchor.Should().BeNull(); inserted.HyperlinkTooltip.Should().BeNull();
+        inserted.Formatting.Should().Be(fixture.Text, "typing after the marker uses the adjacent literal's 20pt raw formatting");
+        inserted.StyleId.Should().Be("NoteTextCharacter");
+        (JsonSerializer.Serialize(Current().Runs.Where(run => !ReferenceEquals(run, inserted)).ToArray()) == originalRuns)
+            .Should().BeTrue("all pre-existing runs, including the 7pt marker and literal character styles, remain byte-for-byte metadata-equivalent");
+        Current().Formatting.Should().Be(paragraphFormatting); Current().MarkFormatting.Should().Be(markFormatting); Current().StyleId.Should().Be(paragraphStyle);
+        (Snapshot(fixture.Document, Current()) == unrelated).Should().BeTrue();
+        Owner(fixture.Document, endnote, 47).Should().BeSameAs(fixture.NoteOwner);
+        Owner(fixture.Document, endnote, 48).Should().BeSameAs(fixture.OtherOwner);
+        var after = Snapshot(fixture.Document);
+        window.Editor.Undo(); Pump(); (Snapshot(fixture.Document) == before).Should().BeTrue();
+        window.Editor.Redo(); Pump(); (Snapshot(fixture.Document) == after).Should().BeTrue();
+        AssertMarker(Current(), fixture); window.Editor.CanRedo.Should().BeFalse();
+
+        void Send(Key key, KeyModifiers modifiers = KeyModifiers.None)
+        {
+            var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers };
+            editor.RaiseEvent(args); args.Handled.Should().BeTrue(); Pump();
         }
     });
 
