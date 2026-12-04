@@ -17861,8 +17861,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetAutomationId(textRotationBox, "FormatCellsTextRotationBox");
         ApplyDialogTextBoxChrome(textRotationBox);
 
-        // WPF FormatCellsDialog.xaml (82c59df057): a -90..90 Slider under the rotation box and a
-        // "Text direction" ComboBox (CellReadingOrder names) below it, kept in sync both ways.
+        var textRotationDial = new FormatCellsOrientationDial
+        {
+            Width = 120,
+            Height = 96,
+            Angle = currentTextRotation,
+        };
+        AutomationProperties.SetName(textRotationDial, UiText.Get("FormatCells_TextOrientation"));
+        AutomationProperties.SetAutomationId(textRotationDial, "FormatCellsTextRotationDial");
+
+        // Keep the exact-degree field, interactive dial, and slider as one rotation value. 255 is
+        // the OOXML stacked-text sentinel: it is displayed by the dial but mapped to zero in the
+        // ordinary -90..90 slider until the user moves one of the rotation controls.
         var textRotationSlider = new Slider
         {
             Minimum = -90,
@@ -17881,18 +17891,62 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (e.Property != RangeBase.ValueProperty || syncingTextRotation)
                 return;
             syncingTextRotation = true;
-            textRotationBox.Text = ((int)Math.Round(textRotationSlider.Value)).ToString(CultureInfo.InvariantCulture);
+            var rotation = (int)Math.Round(textRotationSlider.Value);
+            textRotationBox.Text = rotation.ToString(CultureInfo.InvariantCulture);
+            textRotationDial.Angle = rotation;
             syncingTextRotation = false;
         };
-        textRotationBox.TextChanged += (_, _) =>
+        textRotationDial.AngleChanged += (_, rotation) =>
         {
-            if (syncingTextRotation
-                || !int.TryParse(textRotationBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotation)
-                || rotation is < -90 or > 90)
+            if (syncingTextRotation)
                 return;
             syncingTextRotation = true;
-            textRotationSlider.Value = rotation;
+            textRotationBox.Text = rotation.ToString(CultureInfo.InvariantCulture);
+            textRotationSlider.Value = rotation == 255 ? 0 : rotation;
             syncingTextRotation = false;
+        };
+        textRotationBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != TextBox.TextProperty
+                || syncingTextRotation
+                || !int.TryParse(textRotationBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotation)
+                || !(rotation == 255 || rotation >= -90 && rotation <= 90))
+                return;
+            syncingTextRotation = true;
+            textRotationDial.Angle = rotation;
+            textRotationSlider.Value = rotation == 255 ? 0 : rotation;
+            syncingTextRotation = false;
+        };
+
+        var textRotationRow = new AvaloniaGrid
+        {
+            ColumnDefinitions = new ColumnDefinitions("132,*"),
+            Height = 100,
+            Children =
+            {
+                textRotationDial,
+                new StackPanel
+                {
+                    Spacing = 4,
+                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = UiText.Get("ObjectSizing_Degrees"),
+                            Foreground = PrimaryInk,
+                            FontSize = 12,
+                        },
+                        textRotationBox,
+                    },
+                },
+            },
+        };
+        AvaloniaGrid.SetColumn(textRotationRow.Children[1], 1);
+        var textRotationControls = new StackPanel
+        {
+            Spacing = 4,
+            Children = { textRotationRow, textRotationSlider },
         };
         var currentReadingOrder = currentFillStyle.ReadingOrder;
         var readingOrderBox = new ComboBox
@@ -18967,13 +19021,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                         FormatCellsDialogAlignmentLayout.LabelBottomMargin)),
                 CreateFormatCellsField(
                     UiText.Get("FormatCells_TextRotation90To90Or255"),
-                    textRotationBox,
+                    textRotationControls,
                     new Thickness(
                         0,
                         FormatCellsDialogAlignmentLayout.FollowupLabelTopMargin,
                         0,
                         FormatCellsDialogAlignmentLayout.LabelBottomMargin)),
-                textRotationSlider,
                 CreateFormatCellsField(
                     UiText.Get("FormatCells_TextDirection"),
                     readingOrderBox,
