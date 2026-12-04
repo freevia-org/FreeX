@@ -110,6 +110,96 @@ public sealed class TableInsertionHistoryIdentityTests
         table.ColumnWidthsPt.Should().Equal(80, 100, 100, 120);
     }
 
+    [Theory]
+    [InlineData(true, "row")]
+    [InlineData(false, "row")]
+    [InlineData(true, "cell")]
+    [InlineData(false, "cell")]
+    public void ForeignRowOrCellPreflightsBeforeAnyGroupedSiblingReplay(bool rowInsertion, string owner)
+    {
+        var document = new TextDocument(); var body = new Paragraph("body");
+        var table = Table.Create(2, 2); document.Blocks.Add(body); document.Blocks.Add(table);
+        var before = body.Formatting; var after = before with { KeepWithNext = true };
+        var bus = new DocumentCommandBus(new Context(document));
+        var sibling = new CountedFormattingCommand(0, after);
+        bus.BeginUndoGroup(); bus.Execute(sibling);
+        bus.Execute(rowInsertion ? new InsertTableRowCommand(1, 1) : new InsertTableColumnCommand(1, 1));
+        bus.CommitUndoGroup("Insert with sibling");
+        var authoredRow = table.Rows[rowInsertion ? 1 : 0];
+        var authoredCell = authoredRow.Cells[rowInsertion ? 0 : 1];
+        var undoReplacement = ReplaceOwner(applied: true);
+        Action undo = () => bus.Undo(); undo.Should().Throw<InvalidOperationException>();
+        body.Formatting.Should().Be(after); sibling.ApplyCount.Should().Be(1); sibling.RevertCount.Should().Be(0);
+        bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
+        undoReplacement(); bus.Undo().Should().BeTrue();
+        body.Formatting.Should().Be(before); sibling.RevertCount.Should().Be(1);
+        var redoReplacement = ReplaceOwner(applied: false);
+        Action redo = () => bus.Redo(); redo.Should().Throw<InvalidOperationException>();
+        body.Formatting.Should().Be(before); sibling.ApplyCount.Should().Be(1); sibling.RevertCount.Should().Be(1);
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeTrue();
+        redoReplacement(); bus.Redo().Should().BeTrue();
+        body.Formatting.Should().Be(after); sibling.ApplyCount.Should().Be(2); sibling.RevertCount.Should().Be(1);
+        table.Rows[rowInsertion ? 1 : 0].Should().BeSameAs(authoredRow);
+        authoredRow.Cells[rowInsertion ? 0 : 1].Should().BeSameAs(authoredCell);
+
+        Action ReplaceOwner(bool applied)
+        {
+            if (owner == "row")
+            {
+                var index = rowInsertion && applied ? 1 : 0; var original = table.Rows[index];
+                // Preserve the cell objects: row identity, rather than equal data, must authorize replay.
+                var replacement = new TableRow(); replacement.Cells.AddRange(original.Cells);
+                table.Rows[index] = replacement;
+                return () => table.Rows[index] = original;
+            }
+            // After Undo the authored inserted row is detached, but its captured cell is still the
+            // source of future formatting. Replacing it must not become authorized on reattachment.
+            var cellIndex = rowInsertion ? 0 : 1;
+            var originalCell = authoredRow.Cells[cellIndex]; var foreignCell = new TableCell();
+            foreignCell.Paragraphs.AddRange(originalCell.Paragraphs);
+            authoredRow.Cells[cellIndex] = foreignCell;
+            return () => authoredRow.Cells[cellIndex] = originalCell;
+        }
+    }
+
+    [Fact]
+    public void EditedInsertedOrOriginalWidthRefusesBeforeAnyGroupedSiblingReplay()
+    {
+        var document = new TextDocument(); var body = new Paragraph("body"); var table = Table.Create(2, 2);
+        document.Blocks.Add(body); document.Blocks.Add(table); table.ColumnWidthsPt.AddRange([80, 120]);
+        var before = body.Formatting; var after = before with { KeepWithNext = true };
+        var sibling = new CountedFormattingCommand(0, after); var bus = new DocumentCommandBus(new Context(document));
+        bus.BeginUndoGroup(); bus.Execute(sibling); bus.Execute(new InsertTableColumnCommand(1, 1));
+        bus.CommitUndoGroup("Insert with sibling"); table.ColumnWidthsPt.Should().Equal(80, 100, 120);
+        table.ColumnWidthsPt[1] = 101;
+        Action undo = () => bus.Undo(); undo.Should().Throw<InvalidOperationException>();
+        table.ColumnWidthsPt.Should().Equal(80, 101, 120); body.Formatting.Should().Be(after);
+        sibling.ApplyCount.Should().Be(1); sibling.RevertCount.Should().Be(0);
+        bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
+        table.ColumnWidthsPt[1] = 100; bus.Undo().Should().BeTrue();
+        table.ColumnWidthsPt.Should().Equal(80, 120); body.Formatting.Should().Be(before);
+        table.ColumnWidthsPt[1] = 121;
+        Action redo = () => bus.Redo(); redo.Should().Throw<InvalidOperationException>();
+        table.ColumnWidthsPt.Should().Equal(80, 121); body.Formatting.Should().Be(before);
+        sibling.ApplyCount.Should().Be(1); sibling.RevertCount.Should().Be(1);
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeTrue();
+        table.ColumnWidthsPt[1] = 120; bus.Redo().Should().BeTrue();
+        table.ColumnWidthsPt.Should().Equal(80, 100, 120); body.Formatting.Should().Be(after);
+        sibling.ApplyCount.Should().Be(2); sibling.RevertCount.Should().Be(1);
+    }
+
+    // Count calls around the ordinary production command so rollback cannot hide an early sibling
+    // mutation by restoring the same final formatting after a later insertion failure.
+    private sealed class CountedFormattingCommand(int index, ParagraphFormatting formatting) : IDocumentCommand
+    {
+        private readonly SetParagraphFormattingCommand _inner = new(index, formatting);
+        public string Label => _inner.Label;
+        public int ApplyCount { get; private set; }
+        public int RevertCount { get; private set; }
+        public void Apply(IDocumentCommandContext context) { ApplyCount++; _inner.Apply(context); }
+        public void Revert(IDocumentCommandContext context) { RevertCount++; _inner.Revert(context); }
+    }
+
     private sealed class Context(TextDocument document) : IDocumentCommandContext
     {
         public TextDocument Document => document;

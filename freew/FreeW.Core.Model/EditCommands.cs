@@ -467,6 +467,9 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
     private TextDocument? _document;
     private Table? _table;
     private TableRow? _insertedRow;
+    private TableRow[]? _rowsBefore;
+    private TableRow[]? _rowsAfter;
+    private TableCell[]? _insertedCells;
     private bool _isApplied;
 
     public string Label => "Insert Row";
@@ -477,8 +480,7 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
         if (!TryGetTable(context, blockIndex, out var table)) return;
         if (_insertedRow is not null)
         {
-            if (_isApplied || _appliedAt > table.Rows.Count || table.Rows.Contains(_insertedRow))
-                throw new InvalidOperationException("The inserted row is not in its expected history state.");
+            ValidateHistoryState(applied: false);
             table.Rows.Insert(_appliedAt, _insertedRow);
             _isApplied = true;
             return;
@@ -521,7 +523,10 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
             row.RowRevisionDateXml = TrackedFormattingRevisionFactory.CurrentDateXml();
         }
 
+        _rowsBefore = table.Rows.ToArray();
+        _insertedCells = row.Cells.ToArray();
         table.Rows.Insert(at, row);
+        _rowsAfter = table.Rows.ToArray();
         _document = context.Document;
         _table = table;
         _insertedRow = row;
@@ -533,22 +538,36 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
     {
         ValidateOwner(context);
         if (!_isApplied) return;
-        var table = _table!;
-        if (_appliedAt >= table.Rows.Count || !ReferenceEquals(table.Rows[_appliedAt], _insertedRow))
-            throw new InvalidOperationException("The inserted row is not in its expected history state.");
-        table.Rows.RemoveAt(_appliedAt);
+        ValidateHistoryState(applied: true);
+        _table!.Rows.RemoveAt(_appliedAt);
         // Retain the authored row, cells and paragraphs for commands later in this history.
         _isApplied = false;
     }
 
-    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => ValidateOwner(context);
-    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) => ValidateOwner(context);
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_insertedRow is not null) ValidateHistoryState(applied: false);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_isApplied) ValidateHistoryState(applied: true);
+    }
 
     private void ValidateOwner(IDocumentCommandContext context)
     {
         if (_table is not null && (!ReferenceEquals(context.Document, _document)
             || !TryGetTable(context, blockIndex, out var table) || !ReferenceEquals(table, _table)))
             throw new InvalidOperationException("The row insertion no longer belongs to its original table.");
+    }
+
+    private void ValidateHistoryState(bool applied)
+    {
+        if (_isApplied != applied || !_table!.Rows.SequenceEqual(applied ? _rowsAfter! : _rowsBefore!)
+            || !_insertedRow!.Cells.SequenceEqual(_insertedCells!))
+            throw new InvalidOperationException("The inserted row is not in its expected history state.");
     }
 
     /// <summary>
@@ -724,6 +743,10 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
     private List<(TableRow Row, TableCell Cell, int CellIndex, int Span)>? _actions;
     private int _widthIndex = -1;
     private double _insertedWidth;
+    private TableCell[][]? _cellsBefore;
+    private TableCell[][]? _cellsAfter;
+    private double[]? _widthsBefore;
+    private double[]? _widthsAfter;
     private bool _isApplied;
 
     public string Label => "Insert Column";
@@ -735,7 +758,7 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
         if (_actions is null)
         {
             _appliedAt = Math.Max(columnIndex, 0);
-            var actions = new List<(TableRow, TableCell, int, int)>(table.Rows.Count);
+            var actions = new List<(TableRow Row, TableCell Cell, int CellIndex, int Span)>(table.Rows.Count);
             foreach (var row in table.Rows)
             {
                 var gridPos = 0;
@@ -759,11 +782,22 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
             _document = context.Document;
             _table = table;
             _actions = actions;
+            _cellsBefore = table.Rows.Select(row => row.Cells.ToArray()).ToArray();
+            _cellsAfter = actions.Select(action =>
+            {
+                var cells = action.Row.Cells.ToList();
+                if (action.Span == 0) cells.Insert(action.CellIndex, action.Cell);
+                return cells.ToArray();
+            }).ToArray();
+            _widthsBefore = table.ColumnWidthsPt.ToArray();
             if (table.ColumnWidthsPt.Count > 0)
             {
                 _widthIndex = Math.Clamp(_appliedAt, 0, table.ColumnWidthsPt.Count);
                 _insertedWidth = table.ColumnWidthsPt.Average();
             }
+            var widthsAfter = table.ColumnWidthsPt.ToList();
+            if (_widthIndex >= 0) widthsAfter.Insert(_widthIndex, _insertedWidth);
+            _widthsAfter = widthsAfter.ToArray();
         }
         ValidateActions(applied: false);
         foreach (var (row, cell, index, span) in _actions!)
@@ -786,8 +820,17 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
         _isApplied = false;
     }
 
-    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => ValidateOwner(context);
-    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) => ValidateOwner(context);
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_actions is not null) ValidateActions(applied: false);
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        ValidateOwner(context);
+        if (_isApplied) ValidateActions(applied: true);
+    }
 
     private void ValidateOwner(IDocumentCommandContext context)
     {
@@ -805,14 +848,14 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
         {
             var (row, cell, index, span) = actions[r];
             if (!ReferenceEquals(table.Rows[r], row)
+                || !row.Cells.SequenceEqual(applied ? _cellsAfter![r] : _cellsBefore![r])
                 || (span > 0 || applied
                     ? index >= row.Cells.Count || !ReferenceEquals(row.Cells[index], cell)
-                        || (span > 0 && cell.GridSpan != span + (applied ? 1 : 0))
+                        || (span > 0 && Math.Max(1, cell.GridSpan) != span + (applied ? 1 : 0))
                     : index > row.Cells.Count || row.Cells.Contains(cell)))
                 throw new InvalidOperationException("The inserted column no longer has its original row/cell owners.");
         }
-        if (_widthIndex >= 0 && (applied ? _widthIndex >= table.ColumnWidthsPt.Count
-            : _widthIndex > table.ColumnWidthsPt.Count))
+        if (!table.ColumnWidthsPt.SequenceEqual(applied ? _widthsAfter! : _widthsBefore!))
             throw new InvalidOperationException("The inserted column width is no longer in its expected history state.");
     }
 }
