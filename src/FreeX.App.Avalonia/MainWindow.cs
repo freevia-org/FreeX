@@ -29822,6 +29822,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             RefreshShell(_session.StartupStatus);
             _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
             _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
+            HideBackstageOverlay();
             // A workbook saved with "Read-Only Recommended" or a write-reservation password used
             // to open fully editable on this shell with no prompt at all until this fix
             // (R75-services-protection-security-4-2); mirrors the WPF host's
