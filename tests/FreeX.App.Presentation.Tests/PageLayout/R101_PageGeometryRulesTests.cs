@@ -26,12 +26,12 @@ public sealed class R101_PageGeometryRulesTests
     }
 
     [Fact]
-    public void ResolveBodyEdge_HeaderMarginLargerThanTopMargin_BodyEdgeMovesToHeaderMargin()
+    public void ResolveBodyEdge_HeaderMarginLargerThanTopMargin_BodyEdgeStaysAtPlainTopMargin()
     {
-        // Top half, oversized case: once the header margin exceeds the top margin, Excel pushes the
-        // body's top edge out to the header margin itself (not their sum).
+        // Top half, oversized case: measured in real Excel, a header margin larger than the top margin
+        // lets the header overlap the body; the body edge (and the pagination) stays at the top margin.
         PageGeometryRules.ResolveBodyEdge(margin: 0.75, headerOrFooterMargin: 1.5)
-            .Should().Be(1.5, "the body edge must move out to the larger header margin, never past it, and never the sum of the two");
+            .Should().Be(0.75, "Excel never pushes the body below the plain top margin");
     }
 
     [Fact]
@@ -44,11 +44,11 @@ public sealed class R101_PageGeometryRulesTests
     }
 
     [Fact]
-    public void ResolveBodyEdge_FooterMarginLargerThanBottomMargin_BodyEdgeMovesToFooterMargin()
+    public void ResolveBodyEdge_FooterMarginLargerThanBottomMargin_BodyEdgeStaysAtPlainBottomMargin()
     {
         // Bottom half, oversized case -- symmetric with the top-half oversized case above.
         PageGeometryRules.ResolveBodyEdge(margin: 0.2, headerOrFooterMargin: 1.5)
-            .Should().Be(1.5, "the body's bottom edge must move out to the larger footer margin, never past it");
+            .Should().Be(0.2, "Excel never pushes the body above the plain bottom margin");
     }
 
     // ---- ResolveUniformScale (uniform fit-to-page scale rule) ----------------------------------

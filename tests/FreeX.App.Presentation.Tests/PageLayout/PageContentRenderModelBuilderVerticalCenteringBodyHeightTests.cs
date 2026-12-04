@@ -21,7 +21,7 @@ public sealed class PageContentRenderModelBuilderVerticalCenteringBodyHeightTest
     private static readonly FakeTextMeasurer Measurer = new();
 
     [Fact]
-    public void R104_CenteredContentTopIsUnaffectedByTopMarginOnceHeaderMarginDominates()
+    public void R104_CenteredContentTopIgnoresTheHeaderMargin()
     {
         // Both configurations keep HeaderMargin fixed at the sheet default (0.3in) -- the only
         // difference is Top Margin, which starts equal to the Header Margin (config A) and is then
@@ -42,10 +42,17 @@ public sealed class PageContentRenderModelBuilderVerticalCenteringBodyHeightTest
         sheetB.SetCell(new CellAddress(sheetB.Id, 1, 1), new TextValue("a"));
         var layoutB = BuildFirstPage(workbookB, sheetB)!;
 
-        layoutB.GridBounds.Top.Should().BeApproximately(layoutA.GridBounds.Top, 0.01,
-            "Header Margin (0.3in) already exceeds both Top Margins (0.3in and 0.2in), so the sheet's " +
-            "real printable body -- and the centered content's position within it -- is identical " +
-            "regardless of how much further Top Margin is reduced below it");
+        // Excel's body is bounded by the plain margins only (the header margin never moves it), so the
+        // centered position follows the Top Margin exactly: 0.2in margin -> top = 0.2in + half the free
+        // space of the plain-margin body.
+        const double dpi = PageContentRenderModelBuilder.Dpi;
+        var pageHeight = WorksheetPageLayout.GetPageSizeInches(sheetB.PaperSize, sheetB.PageOrientation).Height * dpi;
+        var bodyHeight = pageHeight - (0.2 * dpi) - (0.75 * dpi);
+        layoutB.GridBounds.Top.Should().BeApproximately(
+            (0.2 * dpi) + ((bodyHeight - layoutB.GridBounds.Height) / 2),
+            0.01,
+            "the header margin must not shrink the centering body");
+        layoutA.GridBounds.Top.Should().BeGreaterThan(layoutB.GridBounds.Top);
     }
 
     [Fact]

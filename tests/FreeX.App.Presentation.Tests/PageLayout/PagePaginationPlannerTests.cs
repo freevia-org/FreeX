@@ -17,10 +17,11 @@ public sealed class PagePaginationPlannerTests
     [Fact]
     public void CalculatePageCapacity_DerivesRowsAndColumnsFromPrintableArea()
     {
-        // A4 portrait, narrow (Excel: 0.25" left/right, 0.75" top/bottom) margins:
-        // printable 7.77" x 10.19" at 96 dpi.
-        // columns: floor((8.27-0.25-0.25)*96 / 40) = floor(745.92/40) = 18.
-        // rows:    floor((11.69-0.75-0.75)*96 / 20) = floor(978.24/20) = 48.
+        // A4 portrait, narrow (Excel: 0.25" left/right, 0.75" top/bottom) margins with 20 px rows and
+        // 40 px columns. Measured in real Excel (HPageBreaks / VPageBreaks of a 100 x 100 range with
+        // 15 pt rows and 30 pt columns): the first row break is at row 47 and the first column break
+        // at column 19, i.e. 46 rows and 18 columns per page -- Excel lays rows out about 5% taller
+        // than their nominal height, so an exact fit (48 rows) would over-fill the page.
         var capacity = PagePaginationPlanner.CalculatePageCapacity(
             Range(1, 1, 100, 100),
             WorksheetScaleToFit.Default,
@@ -30,7 +31,7 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageOrientation.Portrait,
             WorksheetPageMargins.Narrow);
 
-        capacity.RowsPerPage.Should().Be(48);
+        capacity.RowsPerPage.Should().Be(46);
         capacity.ColumnsPerPage.Should().Be(18);
     }
 
@@ -71,9 +72,11 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageOrientation.Portrait,
             WorksheetPageMargins.Narrow);
 
-        // 100% capacity is 18 columns / 48 rows; 50% scale fits twice as much per page.
+        // Excel at 50%: 100 x 100 range breaks at row 93 and column 37, i.e. 92 rows / 36 columns per
+        // page (each item is rounded to whole layout units after scaling, so rows are not an exact
+        // doubling of the 46 at 100%).
         capacity.ColumnsPerPage.Should().Be(36);
-        capacity.RowsPerPage.Should().Be(96);
+        capacity.RowsPerPage.Should().Be(92);
     }
 
     [Fact]
@@ -88,12 +91,12 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageOrientation.Portrait,
             WorksheetPageMargins.Narrow);
 
-        // 70 rows / 48 per page = 2 row pages; 20 columns / 18 per page = 2 column pages.
+        // Excel (70 x 20, A4 narrow, 15 pt rows / 30 pt columns): row break at 47, column break at 19.
         result.RowPageCount.Should().Be(2);
         result.ColumnPageCount.Should().Be(2);
         result.PageCount.Should().Be(4);
-        result.RowSegments[0].Should().Be(new PageAxisSegment(1, 48));
-        result.RowSegments[1].Should().Be(new PageAxisSegment(49, 70));
+        result.RowSegments[0].Should().Be(new PageAxisSegment(1, 46));
+        result.RowSegments[1].Should().Be(new PageAxisSegment(47, 70));
         result.ColumnSegments[0].Should().Be(new PageAxisSegment(1, 18));
         result.ColumnSegments[1].Should().Be(new PageAxisSegment(19, 20));
         result.EffectiveScalePercent.Should().Be(100.0);
@@ -113,7 +116,8 @@ public sealed class PagePaginationPlannerTests
             rowPageBreaks: [5],
             columnPageBreaks: [5]);
 
-        plan.Capacity.Should().Be(new PageCapacity(RowsPerPage: 48, ColumnsPerPage: 18));
+        // Capacity reports the fullest page (title + 4 body items on page 2).
+        plan.Capacity.Should().Be(new PageCapacity(RowsPerPage: 5, ColumnsPerPage: 5));
         plan.RowPageCount.Should().Be(2);
         plan.ColumnPageCount.Should().Be(2);
         plan.PageCount.Should().Be(4);
@@ -164,19 +168,14 @@ public sealed class PagePaginationPlannerTests
     }
 
     [Fact]
-    public void Paginate_RepeatRowsAreExcludedFromBodyAndShrinkRowCapacity()
+    public void Paginate_RepeatRowsAreExcludedFromBodyAndCountAgainstEveryLaterPage()
     {
-        // Print range A1:C46 with row 1 as a repeated title and fit-to-2-tall.
-        // A4/Narrow gives a 48-rows/page baseline; excluding the title row leaves 45 body rows
-        // (2..46), and fit-to-2-tall resolves to 23 body rows/page (+1 title = 24 rows/page target),
-        // a 48/24 = 200% enlargement -- safely inside Excel's [10%, 400%] scale range (R103-print-
-        // pagination-scale-bound-1), so this is a genuine, in-range regression guard for the title-
-        // exclusion/capacity-shrink behavior rather than accidentally depending on an out-of-range
-        // scale the bounded capacity resolution would now clip. Body rows split 23/22 across 2 pages;
-        // the title row is reprinted but tracked separately, so it is excluded from each page's body
-        // segment.
+        // Measured in Excel: A4 narrow, 120 rows, row 1 as the print title, fit to 2 pages tall ->
+        // a single row break at row 62 (page 1 holds rows 1..61 with the title row as its first row;
+        // page 2 repeats row 1 and holds 62..120). Fit-to-pages never enlarges, so the zoom stays at
+        // the largest whole percentage that still fits two pages.
         var withTitles = PagePaginationPlanner.Paginate(
-            Range(1, 1, 46, 3),
+            Range(1, 1, 120, 3),
             new WorksheetScaleToFit(ScalePercent: null, FitToPagesWide: null, FitToPagesTall: 2),
             printTitleRows: new WorksheetRepeatRange(1, 1),
             printTitleColumns: null,
@@ -185,15 +184,18 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageMargins.Narrow);
 
         withTitles.RowPageCount.Should().Be(2);
-        withTitles.RowSegments[0].Should().Be(new PageAxisSegment(2, 24));
-        withTitles.RowSegments[1].Should().Be(new PageAxisSegment(25, 46));
+        withTitles.RowSegments[0].Should().Be(new PageAxisSegment(2, 61));
+        withTitles.RowSegments[1].Should().Be(new PageAxisSegment(62, 120));
+        withTitles.EffectiveScalePercent.Should().BeLessThan(100.0);
     }
 
     [Fact]
-    public void Paginate_RepeatColumnsAreExcludedFromBodyAndShrinkColumnCapacity()
+    public void Paginate_RepeatColumnsAreExcludedFromBodyAndCountAgainstEveryLaterPage()
     {
+        // Measured in Excel: A4 narrow, 40 columns of 30 pt, column A as the print title, fit to 2 pages
+        // wide -> one column break at column 22.
         var withTitles = PagePaginationPlanner.Paginate(
-            Range(1, 1, 3, 6),
+            Range(1, 1, 3, 40),
             new WorksheetScaleToFit(ScalePercent: null, FitToPagesWide: 2, FitToPagesTall: null),
             printTitleRows: null,
             printTitleColumns: new WorksheetRepeatRange(1, 1),
@@ -202,8 +204,8 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageMargins.Narrow);
 
         withTitles.ColumnPageCount.Should().Be(2);
-        withTitles.ColumnSegments[0].Should().Be(new PageAxisSegment(2, 4));
-        withTitles.ColumnSegments[1].Should().Be(new PageAxisSegment(5, 6));
+        withTitles.ColumnSegments[0].Should().Be(new PageAxisSegment(2, 21));
+        withTitles.ColumnSegments[1].Should().Be(new PageAxisSegment(22, 40));
     }
 
     [Fact]
@@ -275,19 +277,13 @@ public sealed class PagePaginationPlannerTests
     }
 
     [Fact]
-    public void R102_FitToPagesWide_PrintTitleColumnsCoverEntireRange_LeavesBothAxesAtNaturalCapacity()
+    public void R102_FitToPagesWide_PrintTitleColumnsCoverEntireRange_LeavesBothAxesAtNaturalPagination()
     {
-        // Print range A1:E100 (columns 1..5) with print title columns 1..5 -- the repeat range
-        // fully covers the print range's column extent, so there is no "body" column left to shrink
-        // (CountBodyItems == 0). Fit-to-1-page-wide has nothing left to apply on this axis, so both
-        // the column axis AND the free row axis must stay at their natural, unscaled capacity
-        // (18 cols / 48 rows for A4 portrait narrow margins -- see
-        // CalculatePageCapacity_DerivesRowsAndColumnsFromPrintableArea). Before the R102 fix, the
-        // column axis resolved to Math.Max(1, titleCount) = 5, which was then diffed against the
-        // natural 18-column capacity to derive a bogus uniform scale (18/5 = 3.6x) that shrank the
-        // unrelated free row axis from 48 down to 13 -- an arithmetic coincidence between titleCount
-        // and baseColumnsPerPage, not a real fit-to-page requirement.
-        var capacity = PagePaginationPlanner.CalculatePageCapacity(
+        // Print range A1:E100 with print title columns A:E covering the whole column extent: there is
+        // no body column left for fit-to-1-wide to shrink, so the free row axis keeps its natural
+        // pagination too. Measured in Excel (A4 narrow, 15 pt rows / 30 pt columns): row breaks at 47
+        // and 93 (46 rows/page), no column break, and no shrink.
+        var plan = PagePaginationPlanner.BuildPlan(
             Range(1, 1, 100, 5),
             new WorksheetScaleToFit(ScalePercent: null, FitToPagesWide: 1, FitToPagesTall: null),
             printTitleRows: null,
@@ -296,18 +292,18 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageOrientation.Portrait,
             WorksheetPageMargins.Narrow);
 
-        capacity.ColumnsPerPage.Should().Be(18);
-        capacity.RowsPerPage.Should().Be(48);
+        plan.ColumnPageCount.Should().Be(1);
+        plan.RowPlans.Select(p => p.BodyRows[0]).Should().Equal(1u, 47u, 93u);
+        plan.EffectiveScalePercent.Should().Be(100.0);
     }
 
     [Fact]
-    public void R102_FitToPagesTall_PrintTitleRowsCoverEntireRange_LeavesBothAxesAtNaturalCapacity()
+    public void R102_FitToPagesTall_PrintTitleRowsCoverEntireRange_LeavesBothAxesAtNaturalPagination()
     {
-        // Symmetric row-axis case: print range A1:J5 (rows 1..5) with print title rows 1..5 fully
-        // covering the row extent (CountBodyItems == 0 on the row axis). Fit-to-1-page-tall has
-        // nothing left to shrink on the row axis, so both the row axis and the free column axis must
-        // stay at natural capacity (48 rows / 18 cols).
-        var capacity = PagePaginationPlanner.CalculatePageCapacity(
+        // Symmetric row-axis case, measured in Excel: print range A1:CV5 with title rows 1:5 and
+        // fit-to-1-tall keeps 100% and paginates the free column axis naturally (breaks at 19, 37,
+        // 55, 73).
+        var plan = PagePaginationPlanner.BuildPlan(
             Range(1, 1, 5, 100),
             new WorksheetScaleToFit(ScalePercent: null, FitToPagesWide: null, FitToPagesTall: 1),
             printTitleRows: new WorksheetRepeatRange(1, 5),
@@ -316,20 +312,17 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageOrientation.Portrait,
             WorksheetPageMargins.Narrow);
 
-        capacity.RowsPerPage.Should().Be(48);
-        capacity.ColumnsPerPage.Should().Be(18);
+        plan.RowPageCount.Should().Be(1);
+        plan.ColumnPlans.Select(p => p.BodyColumns[0]).Should().Equal(1u, 19u, 37u, 55u, 73u, 91u);
+        plan.EffectiveScalePercent.Should().Be(100.0);
     }
 
     [Fact]
-    public void R102_FitToPagesWide_PartialPrintTitleColumnsStillDeriveUniformScaleForFreeAxis()
+    public void R102_FitToPagesWide_PartialPrintTitleColumnsOnContentThatAlreadyFitsStaysAtOneHundredPercent()
     {
-        // No-regression sibling: when the print title range only PARTIALLY covers the print range
-        // (CountBodyItems > 0), the R102 fix must not disturb the pre-existing, intentional
-        // uniform-scale-to-free-axis behavior (R18-print-pagination-exact-1). Print range A1:J20,
-        // title columns 1..2 (partial) out of 10, fit-to-2-pages-wide: body columns = 10 - 2 = 8,
-        // bodyColumnsPerPage = ceil(8/2) = 4, columnsPerPage = 4 + 2 (titles) = 6. Uniform scale =
-        // 18/6 = 3.0x, applied to the free row axis: 48 * (100/300) = 16.
-        var capacity = PagePaginationPlanner.CalculatePageCapacity(
+        // Print range A1:J20, title columns A:B (partial), fit to 2 pages wide: the content already
+        // fits one page at 100% in Excel (no breaks), and fit-to-pages never enlarges.
+        var plan = PagePaginationPlanner.BuildPlan(
             Range(1, 1, 20, 10),
             new WorksheetScaleToFit(ScalePercent: null, FitToPagesWide: 2, FitToPagesTall: null),
             printTitleRows: null,
@@ -338,7 +331,8 @@ public sealed class PagePaginationPlannerTests
             WorksheetPageOrientation.Portrait,
             WorksheetPageMargins.Narrow);
 
-        capacity.ColumnsPerPage.Should().Be(6);
-        capacity.RowsPerPage.Should().Be(16);
+        plan.ColumnPageCount.Should().Be(1);
+        plan.RowPageCount.Should().Be(1);
+        plan.EffectiveScalePercent.Should().Be(100.0);
     }
 }

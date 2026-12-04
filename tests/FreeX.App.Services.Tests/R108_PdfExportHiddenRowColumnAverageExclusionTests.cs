@@ -70,10 +70,9 @@ public sealed class R108_PdfExportHiddenRowColumnAverageExclusionTests
         var range = GridRange.Parse("A1:A300", sheet.Id);
         var capacity = SheetPdfPageSetupResolver.ResolveCapacity(sheet, range);
 
-        capacity.RowsPerPage.Should().Be(30,
-            "the 270 hidden rows' 1000px recorded height must not be folded into the average -- only " +
-            "the 30 visible rows (20px default height) should count, giving 600px / 20px = 30 rows/page, " +
-            "matching Excel and the WPF print-preview path (R107)");
+        capacity.RowsPerPage.Should().Be(28,
+            "the 270 hidden rows' 1000px recorded height take no space -- only the 30 visible 20px " +
+            "rows count; Excel fits 28 of them on a 6.25in body (measured), matching the print-preview path");
     }
 
     /// <summary>Column-axis counterpart: 300-column range, only columns 1-27 visible (28-300 hidden with a huge recorded width).</summary>
@@ -126,9 +125,9 @@ public sealed class R108_PdfExportHiddenRowColumnAverageExclusionTests
         var range = GridRange.Parse("A1:A300", sheet.Id);
         var capacity = SheetPdfPageSetupResolver.ResolveCapacity(sheet, range);
 
-        capacity.RowsPerPage.Should().Be(1,
-            "with none of the tall rows hidden, all 300 rows are real visible body rows: the average " +
-            "(~902px) legitimately collapses the capacity to the 1-row minimum -- this must not regress " +
-            "once hidden-row exclusion is introduced (only actually-hidden rows should be excluded)");
+        capacity.RowsPerPage.Should().Be(28,
+            "with none of the tall rows hidden, the first page still holds the 28 default rows that fit " +
+            "and every 1000px row (taller than the body) gets a page of its own -- only actually-hidden " +
+            "rows are excluded from the layout");
     }
 }

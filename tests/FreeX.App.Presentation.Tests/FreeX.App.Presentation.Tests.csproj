@@ -28,6 +28,10 @@
     <Compile Include="../SharedTestInfrastructure/FreeX/RibbonRuntimeCatalogPlanner.cs" Link="TestSupport/RibbonRuntimeCatalogPlanner.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Fixtures/excel-print-pagination.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>

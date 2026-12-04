@@ -26,7 +26,7 @@ public sealed class R99_PageContentRenderModelHeaderMarginOverlapTests
     private const double Dpi = PageContentRenderModelBuilder.Dpi;
 
     [Fact]
-    public void Build_HeaderMarginExceedsTopMargin_GridTopStartsAtHeaderMargin_NotPlainTopMargin()
+    public void Build_HeaderMarginExceedsTopMargin_GridTopStaysAtPlainTopMargin_HeaderOverlapsLikeExcel()
     {
         var (workbook, sheet) = CreateWorkbook();
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("DATA"));
@@ -41,16 +41,12 @@ public sealed class R99_PageContentRenderModelHeaderMarginOverlapTests
 
         var layout = BuildFirstPage(workbook, sheet)!;
 
-        var expectedGridTopPx = Math.Max(0.2, 0.6) * Dpi;
+        // Measured in real Excel: the body (and its pagination) always starts at the plain top margin;
+        // a larger header margin lets the header text overlap the first printed row.
+        var expectedGridTopPx = 0.2 * Dpi;
         layout.GridBounds.Top.Should().BeApproximately(expectedGridTopPx, 1.0,
-            "the grid's top edge must land at max(topMargin, headerMargin), not the smaller plain top margin");
-
-        // Real-geometry no-overlap assertion: the header band's own bottom edge (the actual draw
-        // rect PrintPreviewInstructionBuilder paints from) must never sit below (a larger Y than,
-        // in this top-left/y-down space) the grid's top edge.
-        var headerRun = layout.HeaderRuns.Should().Contain(r => r.Text.Contains("HDR")).Subject;
-        headerRun.Bounds.Bottom.Should().BeLessThanOrEqualTo(layout.GridBounds.Top + 0.5,
-            "the header band must sit at or above the grid's top edge, never inside/overlapping the first printed row");
+            "the grid's top edge stays at the plain top margin even when the header margin is larger");
+        layout.HeaderRuns.Should().Contain(r => r.Text.Contains("HDR"));
     }
 
     [Fact]

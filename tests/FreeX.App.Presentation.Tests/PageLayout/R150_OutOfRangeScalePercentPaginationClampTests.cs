@@ -140,9 +140,8 @@ public sealed class R150_OutOfRangeScalePercentPaginationClampTests
         // than an unbounded shrink onto 1 -- unrelated to (and unaffected by) this fix, which only
         // touches the explicit-ScalePercent branch, not this null-ScalePercent fit-to-pages branch.
         plan.ColumnPageCount.Should().BeGreaterThan(1);
-        plan.EffectiveScalePercent.Should().Be(50,
-            "unaffected by this fix: with the column capacity floored at 10% (160 cols/page), 300 " +
-            "columns split across ceil(300/160)=2 pages, and CalculateEffectiveScalePercent reports " +
-            "the ratio actually needed to fit that page count (1 requested / 2 actual = 50%)");
+        plan.EffectiveScalePercent.Should().Be(10,
+            "unaffected by this fix: 300 columns cannot fit one page even at Excel's 10% floor, so the " +
+            "zoom bottoms out at 10% and the sheet spills onto extra pages");
     }
 }

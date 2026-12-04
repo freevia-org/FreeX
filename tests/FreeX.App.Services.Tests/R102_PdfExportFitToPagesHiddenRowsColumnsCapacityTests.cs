@@ -94,8 +94,8 @@ public sealed class R102_PdfExportFitToPagesHiddenRowsColumnsCapacityTests
 
     /// <summary>
     /// No-regression sibling: the identical "Fit to 3 pages tall" request over the SAME 300-row range
-    /// with NO hidden rows must still resolve against the full 300-row body (100 rows/page, 3 pages of
-    /// 100 rows) -- proving the hidden-row exclusion only kicks in when rows are actually hidden.
+    /// with NO hidden rows must still resolve against the full 300-row body -- Excel breaks at rows 102
+    /// and 203 (pages of 101, 101 and 98 rows) -- proving the hidden-row exclusion only kicks in when rows are actually hidden.
     /// </summary>
     [Fact]
     public void ResolveCapacity_FitToPagesTall_NoHiddenRows_StillResolvesAgainstFullRange()
@@ -112,9 +112,9 @@ public sealed class R102_PdfExportFitToPagesHiddenRowsColumnsCapacityTests
         var range = GridRange.Parse("A1:A300", sheet.Id);
         var capacity = SheetPdfPageSetupResolver.ResolveCapacity(sheet, range);
 
-        capacity.RowsPerPage.Should().Be(100,
-            "with no hidden rows, all 300 rows are body rows: fit-to-3-pages-tall resolves to 100 " +
-            "rows/page (300/3) -- must not regress once hidden-row exclusion is introduced");
+        capacity.RowsPerPage.Should().Be(101,
+            "with no hidden rows, all 300 rows are body rows: fit-to-3-pages-tall lands on Excel's " +
+            "measured 101-row pages -- must not regress once hidden-row exclusion is introduced");
     }
 
     /// <summary>

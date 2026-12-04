@@ -430,13 +430,12 @@ public sealed class SheetPdfPageSetupResolverTests
     }
 
     [Fact]
-    public void ResolveCapacity_HeaderMarginLargerThanTopMargin_BodyShrinksToHeaderMarginNotTheSum()
+    public void ResolveCapacity_HeaderMarginLargerThanTopMargin_DoesNotChangeCapacity()
     {
-        // top margin 0.3in, header margin 1.0in: Excel's model puts the body top at
-        // max(0.3, 1.0) = 1.0in, NOT 0.3 + 1.0 = 1.3in. Pin the exact expected rows/page by comparing
-        // against a sheet whose top margin is set directly to that same 1.0in with no separate header
-        // band (headerMargin=0, so bodyTop = max(1.0, 0) = 1.0in too) -- the two must produce identical
-        // capacity since Excel's own body-top formula collapses them to the same effective margin.
+        // top margin 0.3in, header margin 1.0in: measured in real Excel (page counts of an
+        // ExportAsFixedFormat PDF and HPageBreaks), the header margin never changes the pagination --
+        // the body stays at the plain 0.3in top margin and the header overlaps it. Compare against the
+        // same sheet with the header margin at 0.
         var workbookA = new Workbook("A");
         var sheetA    = workbookA.AddSheet("S");
         sheetA.PaperSize       = WorksheetPaperSize.A4;
@@ -451,7 +450,7 @@ public sealed class SheetPdfPageSetupResolverTests
         var sheetB    = workbookB.AddSheet("S");
         sheetB.PaperSize       = WorksheetPaperSize.A4;
         sheetB.PageOrientation = WorksheetPageOrientation.Portrait;
-        sheetB.PageMargins     = new WorksheetPageMargins(Left: 0.5, Right: 0.5, Top: 1.0, Bottom: 0.75);
+        sheetB.PageMargins     = new WorksheetPageMargins(Left: 0.5, Right: 0.5, Top: 0.3, Bottom: 0.75);
         sheetB.HeaderMargin    = 0.0;
         sheetB.FooterMargin    = 0.0;
         var rangeB = GridRange.Parse("A1:J50", sheetB.Id);
@@ -461,8 +460,7 @@ public sealed class SheetPdfPageSetupResolverTests
         var capacityB = SheetPdfPageSetupResolver.ResolveCapacity(sheetB, rangeB);
 
         capacityA.RowsPerPage.Should().Be(capacityB.RowsPerPage,
-            "a 1.0in header margin over a 0.3in top margin must shrink the body exactly as much as a plain 1.0in top margin -- " +
-            "not 0.3in (margin) + 1.0in (header) = 1.3in of reservation");
+            "a 1.0in header margin over a 0.3in top margin must not change the page capacity");
     }
 
     // -----------------------------------------------------------------------

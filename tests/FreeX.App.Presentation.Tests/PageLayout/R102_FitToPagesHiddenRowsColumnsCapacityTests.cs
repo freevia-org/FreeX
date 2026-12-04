@@ -68,8 +68,11 @@ public sealed class R102_FitToPagesHiddenRowsColumnsCapacityTests
             "Excel's fit-to-3-pages-tall result -- counting the 210 hidden rows (91-300) in the capacity " +
             "target inflates the per-page budget so all 90 visible rows wrongly collapse onto one page");
         plan.RowPlans[0].BodyRows.Should().HaveCount(30, "each of the 3 pages should hold 30 of the 90 visible rows");
-        plan.EffectiveScalePercent.Should().BeApproximately(100.0, 0.01,
-            "no shrink is needed once hidden rows are correctly excluded from the fit-to-3-pages target");
+        plan.RowPlans.Select(p => p.BodyRows[0]).Should().Equal(new[] { 1u, 31u, 61u },
+            "measured in Excel (rows 91:300 hidden, print area A1:A300, fit to 3 tall): breaks at rows 31 and 61");
+        plan.EffectiveScalePercent.Should().BeInRange(60.0, 99.0,
+            "Excel fits only 28 of these rows per page at 100%, so 90 visible rows need a small shrink " +
+            "to land on exactly 3 pages");
     }
 
     /// <summary>
@@ -105,8 +108,8 @@ public sealed class R102_FitToPagesHiddenRowsColumnsCapacityTests
 
     /// <summary>
     /// No-regression sibling: the identical "Fit to 3 pages tall" request over the SAME 300-row range
-    /// with NO hidden rows must still resolve against the full 300-row body (100 rows/page, 30% scale,
-    /// 3 pages of 100 rows) -- proving the hidden-row exclusion only kicks in when a hidden predicate
+    /// with NO hidden rows must still resolve against the full 300-row body -- measured in Excel: breaks
+    /// at rows 102 and 203 (pages of 101, 101 and 98 rows) -- proving the hidden-row exclusion only kicks in when a hidden predicate
     /// actually reports hidden rows, and does not change behavior for a fully-visible range.
     /// </summary>
     [Fact]
@@ -129,10 +132,8 @@ public sealed class R102_FitToPagesHiddenRowsColumnsCapacityTests
             isRowHidden: null);
 
         plan.RowPageCount.Should().Be(3,
-            "with no hidden rows, all 300 rows are body rows: fit-to-3-pages-tall resolves to 100 " +
-            "rows/page (300/3) and 3 pages of 100 rows each -- the actual page count exactly matches the " +
-            "requested 3, which is the same real-world case R18's fit-to-pages tests already cover, and " +
-            "must not regress once hidden-row exclusion is introduced");
-        plan.RowPlans[0].BodyRows.Should().HaveCount(100);
+            "with no hidden rows, all 300 rows are body rows and fit-to-3-pages-tall lands on exactly 3 pages");
+        plan.RowPlans.Select(p => p.BodyRows[0]).Should().Equal(new[] { 1u, 102u, 203u },
+            "Excel's measured breaks for 300 rows fit to 3 pages tall");
     }
 }

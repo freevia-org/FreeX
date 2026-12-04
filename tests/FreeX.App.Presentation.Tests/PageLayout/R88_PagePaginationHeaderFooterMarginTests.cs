@@ -6,12 +6,11 @@ using FreeX.Core.Model;
 namespace FreeX.App.Presentation.Tests.PageLayout;
 
 /// <summary>
-/// R88-services-page-setup-margins-5-1: the header/footer margin is the distance from the page edge
-/// to the header/footer band, which sits WITHIN the top/bottom margin band (Excel's guide-line model)
-/// as long as it doesn't exceed it. The body height must only shrink further when a header/footer
-/// margin exceeds its corresponding top/bottom margin -- treating it as an unconditional additional
-/// reservation (the old formula) silently lost real body height even for Excel's own defaults (0.3in
-/// header/footer margin under a 0.75in top/bottom margin), where nothing extra should be reserved.
+/// R88-services-page-setup-margins-5-1 (revised against real Excel): the header/footer margin is the
+/// distance from the page edge to the header/footer band. Excel's pagination (HPageBreaks and the
+/// ExportAsFixedFormat page count) never reacts to it: not with Excel's defaults (0.3in under a 0.75in
+/// top/bottom margin), and not when it exceeds the top/bottom margin (the header then overlaps the
+/// body instead of pushing it down).
 /// </summary>
 public sealed class R88_PagePaginationHeaderFooterMarginTests
 {
@@ -26,11 +25,9 @@ public sealed class R88_PagePaginationHeaderFooterMarginTests
     }
 
     /// <summary>
-    /// Primary regression test (fails before the fix, passes after): Letter/Portrait with Excel's own
-    /// Normal margins (Top=Bottom=0.75in) and the default header/footer margins (0.3in each, smaller
-    /// than the top/bottom margins) must yield the same printable-body row capacity as if there were no
-    /// header/footer at all -- floor(9.5in * 96dpi / 20px) = floor(912 / 20) = 45 rows per page. The old
-    /// formula subtracted the header+footer margins (57.6px) on top of the margins, giving only 42.
+    /// Letter/Portrait with Excel's Normal margins (Top=Bottom=0.75in), 20 px (15 pt) rows and the
+    /// default header/footer margins (0.3in each): Excel breaks at row 44, i.e. 43 rows per page
+    /// (rows are laid out ~5% taller than their nominal height, so the geometric 45 does not fit).
     /// </summary>
     [Fact]
     public void CalculatePageCapacity_LetterNormalMarginsWithDefaultHeaderFooter_MatchesExcelRowsPerPage()
@@ -54,19 +51,16 @@ public sealed class R88_PagePaginationHeaderFooterMarginTests
             headerMarginInches: 0.3,
             footerMarginInches: 0.3);
 
-        capacity.RowsPerPage.Should().Be(45,
-            because: "Letter portrait is 11in tall; minus Normal 0.75in top/bottom margins that's a 9.5in " +
-                      "(912px) printable body -- the 0.3in default header/footer margins fit entirely within " +
-                      "that margin band and must not shrink it further, matching real Excel's row count");
+        capacity.RowsPerPage.Should().Be(43,
+            because: "measured in Excel: 15 pt rows on Letter with Normal margins break at row 44");
     }
 
     /// <summary>
-    /// No-regression sibling: when the header/footer margin genuinely exceeds the corresponding
-    /// top/bottom margin, the body must still shrink (Excel's guide-line model reacts in that case too),
-    /// so the PR5 shrink behavior the original fix intended to add is preserved by the corrected formula.
+    /// Measured in Excel: even a header/footer margin far larger than the top/bottom margin (3in against
+    /// 0.5in, with header and footer text) leaves the page capacity untouched.
     /// </summary>
     [Fact]
-    public void CalculatePageCapacity_OversizedHeaderFooterMargin_StillReducesRowsPerPage()
+    public void CalculatePageCapacity_OversizedHeaderFooterMargin_DoesNotChangeRowsPerPage()
     {
         var range = Range(1, 1, 500, 5);
         var margins = WorksheetPageMargins.Normal; // Top = Bottom = 0.75in
@@ -102,8 +96,7 @@ public sealed class R88_PagePaginationHeaderFooterMarginTests
             headerMarginInches: 1.0,
             footerMarginInches: 1.0);
 
-        withOversizedHeaderFooter.RowsPerPage.Should().BeLessThan(baseline.RowsPerPage,
-            because: "a 1in header/footer margin exceeds the 0.75in top/bottom margin, so the body must " +
-                      "shrink to accommodate it, unlike the default 0.3in margins which fit within the band");
+        withOversizedHeaderFooter.RowsPerPage.Should().Be(baseline.RowsPerPage,
+            because: "Excel lets an oversized header overlap the body; it never changes the pagination");
     }
 }

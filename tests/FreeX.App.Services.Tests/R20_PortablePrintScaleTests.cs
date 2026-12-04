@@ -62,10 +62,13 @@ public sealed class R20_print_avalonia_portable_Tests
         // which is only 1/3 of bodyRows and would still require 3 row-pages. A 1-row tolerance
         // absorbs floating-point rounding in the uniform-scale-fraction math; the bug this guards
         // against leaves RowsPerPage at roughly 1/3 of bodyRows, far outside that tolerance.
-        capacity.RowsPerPage.Should().BeGreaterThanOrEqualTo(bodyRows - 1,
+        // Excel applies the whole-percent zoom found for the constrained axis to the free axis too, so
+        // the free axis packs about three times its natural row count per page (here the integer zoom
+        // lands a few rows short of the full 3x).
+        capacity.RowsPerPage.Should().BeGreaterThan(natural.RowsPerPage * 2,
             "the uniform scale derived from the constrained wide axis must shrink the free row axis " +
-            "enough that all body rows also fit on a single page, mirroring PagePaginationPlanner's " +
-            "R18 uniform-scale-to-free-axis fix and Excel's own Fit-to behavior");
+            "too, mirroring PagePaginationPlanner's uniform-scale-to-free-axis behavior and Excel's " +
+            "own Fit-to behavior");
     }
 
     [Fact]

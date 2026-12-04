@@ -32,19 +32,19 @@ namespace FreeX.App.Presentation.PageLayout;
 public static class PageGeometryRules
 {
     /// <summary>
-    /// Resolves where the printed body's edge (top or bottom) sits once the header/footer band is
-    /// accounted for: the header/footer margin only pushes the body edge further out than the plain
-    /// page margin when it is larger than that margin -- it never stacks on top of it. Apply this once
-    /// per edge (top with header, bottom with footer); the two calls are symmetric and both must be
-    /// present together, since fixing only one side (as happened in a past round) leaves the other
-    /// silently wrong.
+    /// Resolves where the printed body's edge (top or bottom) sits. Measured against real Excel
+    /// (HPageBreaks and PDF page counts, with and without header/footer text and with a header margin
+    /// far larger than the top margin): the body edge is always the plain page margin. A larger
+    /// header/footer margin lets the header overlap the body; it never pushes the body or changes how
+    /// many rows fit on a page. The header/footer parameter is kept so every call site documents which
+    /// band it is resolving.
     /// </summary>
     /// <param name="margin">The plain page margin for this edge (top or bottom), in any consistent unit.</param>
     /// <param name="headerOrFooterMargin">The header (with <paramref name="margin"/> = top margin) or
     /// footer (with <paramref name="margin"/> = bottom margin) margin, in the same unit.</param>
     /// <returns>The distance from the page edge to the printed body's edge, in the same unit.</returns>
     public static double ResolveBodyEdge(double margin, double headerOrFooterMargin) =>
-        Math.Max(margin, headerOrFooterMargin);
+        margin;
 
     /// <summary>
     /// Combines two independently-computed axis shrink scales (width and height, expressed as

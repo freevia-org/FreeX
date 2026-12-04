@@ -116,6 +116,12 @@ public sealed record WorkbookSheetExportPrintPlanSummary(
 {
     public uint RowCount => PrintRange.RowCount;
     public uint ColumnCount => PrintRange.ColCount;
+
+    /// <summary>
+    /// The zoom percentage the page breaks were resolved at (Scale% or the fit-to-pages result), when
+    /// the plan was built from the sheet's page setup; null for fixed-capacity plans.
+    /// </summary>
+    public double? ZoomPercent { get; init; }
 }
 
 public sealed record WorkbookExportPrintPlan(
@@ -564,8 +570,8 @@ public static class WorkbookExportPrintPlanner
         var sheetPlans = new List<WorkbookSheetExportPrintPlanSummary>(requestedRanges.Count);
         foreach (var request in requestedRanges)
         {
-            var (pageCapacity, rowBreaks, columnBreaks) =
-                SheetPdfPageSetupResolver.ResolvePagination(request.Sheet, request.PrintRange);
+            var (pageCapacity, rowBreaks, columnBreaks, zoomPercent) =
+                SheetPdfPageSetupResolver.ResolvePaginationWithZoom(request.Sheet, request.PrintRange);
 
             var rowPlans = PrintLayoutPlanner.BuildRowPlans(
                 request.PrintRange,
@@ -593,7 +599,10 @@ public static class WorkbookExportPrintPlanner
                 rowPlans.Count * columnPlans.Count,
                 rowPlans,
                 columnPlans,
-                request.Sheet.PageOrder));
+                request.Sheet.PageOrder)
+            {
+                ZoomPercent = zoomPercent,
+            });
         }
 
         return sheetPlans;

@@ -133,15 +133,11 @@ public static class PagePaginationPlanner
     private const int MaxScalePercent = 400;
 
     /// <summary>
-    /// Computes the baseline rows/columns that fit on one page, using the actual per-row heights and
-    /// per-column widths from the sheet model. The average row height across the print range and the
-    /// average column width (in pixels) across the print range are used to estimate how many items fit
-    /// on one page. The printable body height is the paper height minus the top/bottom margins, where
-    /// each margin further expands to the header/footer margin only when that margin is larger than the
-    /// corresponding top/bottom margin (R88-services-page-setup-margins-5-1: the header/footer band sits
-    /// within the top/bottom margin, not in addition to it); the printable body width is the paper width
-    /// minus page margins. Falls back to <see cref="NominalRowHeight"/> or <see cref="MinimumPrintColumnWidth"/>
-    /// when a row/column has no recorded size.
+    /// The rows/columns that fit on a page (the fullest page of the plan, repeated titles included),
+    /// using the actual per-row heights and per-column widths from the sheet model. Pagination follows
+    /// <see cref="ExcelPrintPaginator"/>, so header/footer margins never reduce the body (Excel lets a
+    /// header overlap the body instead of pushing it); the header/footer parameters are accepted for
+    /// source compatibility only.
     /// </summary>
     /// <param name="printRange">The range of rows and columns being printed.</param>
     /// <param name="scaleToFit">Explicit scale percent or fit-to-pages request (or neither).</param>
@@ -154,8 +150,8 @@ public static class PagePaginationPlanner
     /// <param name="defaultRowHeight">Default row height in pixels, used for rows absent from <paramref name="rowHeights"/>.</param>
     /// <param name="columnWidths">Per-column width overrides in characters (1-based col → characters). May be empty.</param>
     /// <param name="defaultColumnWidth">Default column width in characters, used for columns absent from <paramref name="columnWidths"/>.</param>
-    /// <param name="headerMarginInches">Distance from page top to header, in inches (shrinks the body height only when it exceeds the top margin).</param>
-    /// <param name="footerMarginInches">Distance from page bottom to footer, in inches (shrinks the body height only when it exceeds the bottom margin).</param>
+    /// <param name="headerMarginInches">Ignored: Excel pagination does not depend on the header margin.</param>
+    /// <param name="footerMarginInches">Ignored: Excel pagination does not depend on the footer margin.</param>
     public static PageCapacity CalculatePageCapacity(
         GridRange printRange,
         WorksheetScaleToFit scaleToFit,
@@ -171,7 +167,7 @@ public static class PagePaginationPlanner
         double headerMarginInches,
         double footerMarginInches)
     {
-        return CalculatePageCapacityDetail(
+        return BuildPlan(
             printRange,
             scaleToFit,
             printTitleRows,
@@ -188,193 +184,10 @@ public static class PagePaginationPlanner
     }
 
     /// <summary>
-    /// Internal detail behind <see cref="CalculatePageCapacity"/>: also exposes the printable body
-    /// size and the pre-scale-to-fit ("base") per-page item counts, so <see cref="BuildPlan"/> can
-    /// derive the real uniform shrink factor implied by the resolved capacity and accumulate real
-    /// row/column sizes against it (R18-print-pagination-exact-3) instead of re-deriving the scale
-    /// from scratch.
-    /// </summary>
-    private readonly record struct PageCapacityDetail(
-        PageCapacity Capacity,
-        double PrintableWidth,
-        double PrintableHeight,
-        uint BaseRowsPerPage,
-        uint BaseColumnsPerPage);
-
-    private static PageCapacityDetail CalculatePageCapacityDetail(
-        GridRange printRange,
-        WorksheetScaleToFit scaleToFit,
-        WorksheetRepeatRange? printTitleRows,
-        WorksheetRepeatRange? printTitleColumns,
-        WorksheetPaperSize paperSize,
-        WorksheetPageOrientation orientation,
-        WorksheetPageMargins margins,
-        IReadOnlyDictionary<uint, double> rowHeights,
-        double defaultRowHeight,
-        IReadOnlyDictionary<uint, double> columnWidths,
-        double defaultColumnWidth,
-        double headerMarginInches,
-        double footerMarginInches,
-        Func<uint, bool>? isRowHidden = null,
-        Func<uint, bool>? isColumnHidden = null)
-    {
-        var pageSize = WorksheetPageLayout.GetPageSizeInches(paperSize, orientation);
-
-        // R88-services-page-setup-margins-5-1: the header/footer margin is the distance from the
-        // page edge to the header/footer band, which sits WITHIN the top/bottom margin band as long
-        // as it doesn't exceed it -- Excel's own guide-line model -- so the body only shrinks further
-        // when a header/footer margin is larger than its corresponding top/bottom margin. Treating the
-        // header/footer margins as an ADDITIONAL reservation on top of the top/bottom margins (the old
-        // PR5 formula) silently lost real body height even with the universal defaults (0.3in
-        // header/footer margin under a 0.75in top/bottom margin), where Excel reserves nothing extra.
-        var bodyTopInches = PageGeometryRules.ResolveBodyEdge(margins.Top, headerMarginInches);
-        var bodyBottomInches = PageGeometryRules.ResolveBodyEdge(margins.Bottom, footerMarginInches);
-        var printableWidth = Math.Max(1.0, (pageSize.Width - margins.Left - margins.Right) * Dpi);
-        var printableHeight = Math.Max(1.0, (pageSize.Height - bodyTopInches - bodyBottomInches) * Dpi);
-
-        // PR1: compute average row height from actual per-row sizes across the print range.
-        // R107: exclude hidden rows the same way CountBodyItems/CountRepeatItems already do below,
-        // so the "base" per-page count and the hidden-aware "target" per-page count are derived from
-        // the same (visible-only) population -- see AverageRowHeightPixels's doc comment.
-        var effectiveRowHeight = AverageRowHeightPixels(
-            printRange.Start.Row, printRange.End.Row,
-            rowHeights, defaultRowHeight, isRowHidden);
-
-        // PR1: compute average column width in pixels from actual per-column character widths.
-        // R107: exclude hidden columns for the same reason as the row average above.
-        var effectiveColWidth = AverageColumnWidthPixels(
-            printRange.Start.Col, printRange.End.Col,
-            columnWidths, defaultColumnWidth, isColumnHidden);
-
-        var baseRowsPerPage = Math.Max(1u, (uint)Math.Floor(printableHeight / effectiveRowHeight));
-        var baseColumnsPerPage = Math.Max(1u, (uint)Math.Floor(printableWidth / effectiveColWidth));
-
-        var rowsPerPage = baseRowsPerPage;
-        var columnsPerPage = baseColumnsPerPage;
-
-        // R18-print-pagination-exact-1: Excel derives ONE uniform scale from whichever axis carries
-        // an explicit fit-to-pages request and applies that SAME scale to the other (free) axis. When
-        // only the column axis is constrained (e.g. "Fit to 1 page wide by [auto] tall"), the row
-        // axis must shrink by the same ratio too, instead of staying at 100% capacity -- which used to
-        // over-paginate the free axis (e.g. 1x2 pages instead of Excel's uniformly-shrunk 1x1).
-        var explicitPercentSet = scaleToFit.ScalePercent is not null;
-        var wideConstrained = !explicitPercentSet && scaleToFit.FitToPagesWide is >= 1;
-        var tallConstrained = !explicitPercentSet && scaleToFit.FitToPagesTall is >= 1;
-
-        if (wideConstrained && !tallConstrained)
-        {
-            // R103-print-pagination-scale-bound-1: resolve the constrained axis's own capacity
-            // first (possibly implying an unbounded shrink far outside Excel's 10%-400% scale
-            // range), but then re-derive BOTH axes -- including this constrained one -- through
-            // ApplyUniformScaleToFreeAxis, which clamps to [MinScalePercent, MaxScalePercent].
-            // Applying the raw, unclamped ApplyScaleToFitCapacity result directly to the
-            // constrained axis while the free axis gets the clamped percent would bake two
-            // different real scales into what is supposed to be one uniform scale -- exactly the
-            // divergence the "both axes constrained" branch below avoids by re-deriving both axes
-            // from the same uniformScale.
-            var unboundedColumnsPerPage = ApplyScaleToFitCapacity(
-                columnsPerPage,
-                printRange.Start.Col,
-                printRange.End.Col,
-                printTitleColumns,
-                CellAddress.MaxCol,
-                scalePercent: null,
-                scaleToFit.FitToPagesWide,
-                isColumnHidden);
-            var uniformScale = ComputeScaleFraction(baseColumnsPerPage, unboundedColumnsPerPage);
-            columnsPerPage = ApplyUniformScaleToFreeAxis(baseColumnsPerPage, uniformScale);
-            rowsPerPage = ApplyUniformScaleToFreeAxis(rowsPerPage, uniformScale);
-        }
-        else if (tallConstrained && !wideConstrained)
-        {
-            // R103-print-pagination-scale-bound-1: see the mirror-image comment above.
-            var unboundedRowsPerPage = ApplyScaleToFitCapacity(
-                rowsPerPage,
-                printRange.Start.Row,
-                printRange.End.Row,
-                printTitleRows,
-                CellAddress.MaxRow,
-                scalePercent: null,
-                scaleToFit.FitToPagesTall,
-                isRowHidden);
-            var uniformScale = ComputeScaleFraction(baseRowsPerPage, unboundedRowsPerPage);
-            rowsPerPage = ApplyUniformScaleToFreeAxis(baseRowsPerPage, uniformScale);
-            columnsPerPage = ApplyUniformScaleToFreeAxis(columnsPerPage, uniformScale);
-        }
-        else if (wideConstrained && tallConstrained)
-        {
-            // R20-print-area-page-setup-3: when BOTH FitToPagesWide and FitToPagesTall are
-            // explicitly set, Excel derives ONE uniform scale -- the smaller (more aggressive
-            // shrink) of the two per-axis scales that would be needed to hit each axis's own
-            // requested page count independently -- and applies that SAME scale to both axes.
-            // Resolving each axis to its own exact page count independently (the old behavior)
-            // produces a non-uniform scale Excel's rendering model can never actually apply,
-            // over-paginating the axis that needed less shrink.
-            var columnsPerPageIfWideOnly = ApplyScaleToFitCapacity(
-                baseColumnsPerPage,
-                printRange.Start.Col,
-                printRange.End.Col,
-                printTitleColumns,
-                CellAddress.MaxCol,
-                scalePercent: null,
-                scaleToFit.FitToPagesWide,
-                isColumnHidden);
-            var rowsPerPageIfTallOnly = ApplyScaleToFitCapacity(
-                baseRowsPerPage,
-                printRange.Start.Row,
-                printRange.End.Row,
-                printTitleRows,
-                CellAddress.MaxRow,
-                scalePercent: null,
-                scaleToFit.FitToPagesTall,
-                isRowHidden);
-
-            var widthScale = ComputeScaleFraction(baseColumnsPerPage, columnsPerPageIfWideOnly);
-            var heightScale = ComputeScaleFraction(baseRowsPerPage, rowsPerPageIfTallOnly);
-            var uniformScale = PageGeometryRules.ResolveUniformScale(widthScale, heightScale);
-
-            columnsPerPage = ApplyUniformScaleToFreeAxis(baseColumnsPerPage, uniformScale);
-            rowsPerPage = ApplyUniformScaleToFreeAxis(baseRowsPerPage, uniformScale);
-        }
-        else
-        {
-            // Neither axis constrained, or an explicit scale percent is set: resolve each axis
-            // independently, as before.
-            rowsPerPage = ApplyScaleToFitCapacity(
-                rowsPerPage,
-                printRange.Start.Row,
-                printRange.End.Row,
-                printTitleRows,
-                CellAddress.MaxRow,
-                scaleToFit.ScalePercent,
-                scaleToFit.FitToPagesTall,
-                isRowHidden);
-            columnsPerPage = ApplyScaleToFitCapacity(
-                columnsPerPage,
-                printRange.Start.Col,
-                printRange.End.Col,
-                printTitleColumns,
-                CellAddress.MaxCol,
-                scaleToFit.ScalePercent,
-                scaleToFit.FitToPagesWide,
-                isColumnHidden);
-        }
-
-        return new PageCapacityDetail(
-            new PageCapacity(rowsPerPage, columnsPerPage),
-            printableWidth,
-            printableHeight,
-            baseRowsPerPage,
-            baseColumnsPerPage);
-    }
-
-    /// <summary>
     /// The "s" shrink fraction implied by going from <paramref name="baseItemsPerPage"/> (the natural,
     /// unscaled per-page item count) to <paramref name="resolvedItemsPerPage"/>: <c>s = base / resolved</c>,
     /// i.e. <c>resolved = base / s</c> -- the same relationship <see cref="ApplyScaleToFitCapacity"/>'s
-    /// explicit-percent branch uses (<c>s = percent / 100</c>). Public so other page-setup-driven
-    /// capacity resolvers (e.g. the PDF export tier's page-setup resolver) share this single
-    /// implementation instead of re-deriving an identical copy.
+    /// explicit-percent branch uses (<c>s = percent / 100</c>).
     /// </summary>
     public static double ComputeScaleFraction(uint baseItemsPerPage, uint resolvedItemsPerPage) =>
         resolvedItemsPerPage == 0 ? 1.0 : baseItemsPerPage / (double)resolvedItemsPerPage;
@@ -382,8 +195,7 @@ public static class PagePaginationPlanner
     /// <summary>
     /// Applies the uniform shrink fraction derived from the constrained axis to the free axis's
     /// baseline capacity, clamped to the same [<see cref="MinScalePercent"/>, <see cref="MaxScalePercent"/>]
-    /// range as an explicit scale percent. Public for the same sharing reason as
-    /// <see cref="ComputeScaleFraction"/>.
+    /// range as an explicit scale percent.
     /// </summary>
     public static uint ApplyUniformScaleToFreeAxis(uint baseItemsPerPage, double scaleFraction)
     {
@@ -395,11 +207,9 @@ public static class PagePaginationPlanner
     }
 
     /// <summary>
-    /// Computes the baseline rows/columns that fit on one page from paper size, margins, and
-    /// orientation, then applies the scale-to-fit setting (explicit percent or fit-to-pages) per axis.
-    /// Uses fixed fallback constants (<see cref="NominalRowHeight"/>, <see cref="MinimumPrintColumnWidth"/>)
-    /// for row height and column width. Prefer the overload that accepts sheet row/column sizing for
-    /// accurate pagination of sheets with custom row heights or column widths.
+    /// Computes the page capacity from paper size, margins, and orientation using the fixed fallback
+    /// row height (<see cref="NominalRowHeight"/>) and column width (<see cref="MinimumPrintColumnWidth"/>).
+    /// Prefer the overload that accepts sheet row/column sizing.
     /// </summary>
     public static PageCapacity CalculatePageCapacity(
         GridRange printRange,
@@ -428,9 +238,11 @@ public static class PagePaginationPlanner
 
     /// <summary>
     /// Slices a print range into page segments along both axes using actual sheet row heights and
-    /// column widths, and reports the effective scale. Title rows/columns are reprinted on every page;
-    /// manual breaks force a new page; the explicit scale percent (when set) wins, otherwise a
-    /// fit-to-pages request resolves to the shrink ratio that makes the body fit the requested page count.
+    /// column widths, and reports the effective scale (the zoom the pagination was resolved at).
+    /// Title rows/columns are reprinted on every page; manual breaks force a new page and restart
+    /// the accumulation; an explicit scale percent wins, otherwise a fit-to-pages request resolves to
+    /// the largest whole zoom (at most 100) that fits the requested page count. The page math lives in
+    /// <see cref="ExcelPrintPaginator"/> and is calibrated against real Excel page breaks.
     /// </summary>
     public static PagePaginationPlan BuildPlan(
         GridRange printRange,
@@ -451,75 +263,50 @@ public static class PagePaginationPlanner
         Func<uint, bool>? isRowHidden = null,
         Func<uint, bool>? isColumnHidden = null)
     {
-        var detail = CalculatePageCapacityDetail(
+        _ = headerMarginInches;
+        _ = footerMarginInches;
+
+        var pageSize = WorksheetPageLayout.GetPageSizeInches(paperSize, orientation);
+        var printableWidth = Math.Max(0.01, pageSize.Width - margins.Left - margins.Right);
+        var printableHeight = Math.Max(0.01, pageSize.Height - margins.Top - margins.Bottom);
+
+        var pagination = ExcelPrintPaginator.Paginate(
             printRange,
             scaleToFit,
             printTitleRows,
             printTitleColumns,
-            paperSize,
-            orientation,
-            margins,
-            rowHeights,
-            defaultRowHeight,
-            columnWidths,
-            defaultColumnWidth,
-            headerMarginInches,
-            footerMarginInches,
+            printableWidth,
+            printableHeight,
+            row => ResolveRowHeightPixels(row, rowHeights, defaultRowHeight),
+            col => ResolveColumnWidthPixels(col, columnWidths, defaultColumnWidth),
+            rowPageBreaks,
+            columnPageBreaks,
             isRowHidden,
             isColumnHidden);
-        var capacity = detail.Capacity;
-
-        // R18-print-pagination-exact-3: slice pages by the real ACCUMULATED row height / column
-        // width -- breaking a page once its running total would exceed the printable body size --
-        // instead of the fixed count implied by the AVERAGE row height / column width used for
-        // `capacity` above. A fixed average*count slice over/under-shoots the real printable area
-        // whenever the range has non-uniform row heights or column widths. The accumulated break
-        // points are fed into PrintLayoutPlanner as extra manual breaks (merged with any real manual
-        // breaks), using a capacity large enough that PrintLayoutPlanner's own count-based slicing
-        // never forces an additional break of its own -- the accumulated/manual breaks alone decide
-        // where pages split.
-        double RowSize(uint row) => ResolveRowHeightPixels(row, rowHeights, defaultRowHeight);
-        double ColumnSize(uint col) => ResolveColumnWidthPixels(col, columnWidths, defaultColumnWidth);
-
-        var rowScale = ComputeScaleFraction(detail.BaseRowsPerPage, capacity.RowsPerPage);
-        var columnScale = ComputeScaleFraction(detail.BaseColumnsPerPage, capacity.ColumnsPerPage);
-
-        var rowTitleSize = PageAxisPaginationRules.ComputeRepeatRangeSize(
-            printTitleRows, CellAddress.MaxRow, isRowHidden, RowSize);
-        var columnTitleSize = PageAxisPaginationRules.ComputeRepeatRangeSize(
-            printTitleColumns, CellAddress.MaxCol, isColumnHidden, ColumnSize);
-
-        var rowBodyBudget = detail.PrintableHeight / rowScale - rowTitleSize;
-        var columnBodyBudget = detail.PrintableWidth / columnScale - columnTitleSize;
-
-        var accumulatedRowBreaks = PageAxisPaginationRules.ComputeAccumulationBreakPoints(
-            printRange.Start.Row, printRange.End.Row, printTitleRows, isRowHidden, RowSize, rowBodyBudget);
-        var accumulatedColumnBreaks = PageAxisPaginationRules.ComputeAccumulationBreakPoints(
-            printRange.Start.Col, printRange.End.Col, printTitleColumns, isColumnHidden, ColumnSize, columnBodyBudget);
 
         var rowPlans = PrintLayoutPlanner.BuildRowPlans(
             printRange,
             printTitleRows,
             PageAxisPaginationRules.UnboundedAxisCapacity(printRange.Start.Row, printRange.End.Row),
-            PageAxisPaginationRules.MergeBreaks(rowPageBreaks, accumulatedRowBreaks),
+            pagination.RowBreaks,
             isRowHidden);
         var columnPlans = PrintLayoutPlanner.BuildColumnPlans(
             printRange,
             printTitleColumns,
             PageAxisPaginationRules.UnboundedAxisCapacity(printRange.Start.Col, printRange.End.Col),
-            PageAxisPaginationRules.MergeBreaks(columnPageBreaks, accumulatedColumnBreaks),
+            pagination.ColumnBreaks,
             isColumnHidden);
 
-        var effectiveScale = CalculateEffectiveScalePercent(scaleToFit, rowPlans.Count, columnPlans.Count);
-        return new PagePaginationPlan(rowPlans, columnPlans, capacity, effectiveScale);
+        var capacity = new PageCapacity(
+            (uint)Math.Max(1, rowPlans.Select(plan => plan.TitleRows.Count + plan.BodyRows.Count).DefaultIfEmpty(1).Max()),
+            (uint)Math.Max(1, columnPlans.Select(plan => plan.TitleColumns.Count + plan.BodyColumns.Count).DefaultIfEmpty(1).Max()));
+        return new PagePaginationPlan(rowPlans, columnPlans, capacity, pagination.ZoomPercent);
     }
 
     /// <summary>
-    /// Slices a print range into page segments along both axes and reports the effective scale.
-    /// Title rows/columns are reprinted on every page; manual breaks force a new page; the explicit
-    /// scale percent (when set) wins, otherwise a fit-to-pages request resolves to the shrink ratio
-    /// that makes the body fit the requested page count. Uses fixed fallback constants for row height
-    /// and column width. Prefer the overload that accepts sheet row/column sizing.
+    /// Slices a print range into page segments along both axes and reports the effective scale, using
+    /// the fixed fallback row height and column width. Prefer the overload that accepts sheet
+    /// row/column sizing.
     /// </summary>
     public static PagePaginationPlan BuildPlan(
         GridRange printRange,
@@ -532,28 +319,22 @@ public static class PagePaginationPlanner
         IReadOnlyCollection<uint>? rowPageBreaks = null,
         IReadOnlyCollection<uint>? columnPageBreaks = null)
     {
-        var capacity = CalculatePageCapacity(
+        return BuildPlan(
             printRange,
             scaleToFit,
             printTitleRows,
             printTitleColumns,
             paperSize,
             orientation,
-            margins);
-
-        var rowPlans = PrintLayoutPlanner.BuildRowPlans(
-            printRange,
-            printTitleRows,
-            capacity.RowsPerPage,
-            rowPageBreaks);
-        var columnPlans = PrintLayoutPlanner.BuildColumnPlans(
-            printRange,
-            printTitleColumns,
-            capacity.ColumnsPerPage,
+            margins,
+            rowHeights: new Dictionary<uint, double>(),
+            defaultRowHeight: NominalRowHeight,
+            columnWidths: new Dictionary<uint, double>(),
+            defaultColumnWidth: ColumnWidthPixelMapper.PixelsToColumnWidth(MinimumPrintColumnWidth),
+            headerMarginInches: 0.0,
+            footerMarginInches: 0.0,
+            rowPageBreaks,
             columnPageBreaks);
-
-        var effectiveScale = CalculateEffectiveScalePercent(scaleToFit, rowPlans.Count, columnPlans.Count);
-        return new PagePaginationPlan(rowPlans, columnPlans, capacity, effectiveScale);
     }
 
     /// <summary>
@@ -860,7 +641,7 @@ public static class PagePaginationPlanner
     {
         var fallbackChars = defaultColumnWidth > 0 ? defaultColumnWidth : ColumnWidthPixelMapper.PixelsToColumnWidth(MinimumPrintColumnWidth);
         var chars = columnWidths.TryGetValue(col, out var w) && w > 0 ? w : fallbackChars;
-        return Math.Max(MinimumPrintColumnWidth, ColumnWidthPixelMapper.ColumnWidthToPixels(chars));
+        return ColumnWidthPixelMapper.ColumnWidthToPixels(chars);
     }
 
 }

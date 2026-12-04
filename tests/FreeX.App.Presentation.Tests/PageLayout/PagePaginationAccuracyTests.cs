@@ -307,10 +307,11 @@ public sealed class PagePaginationAccuracyTests
     // ── PR5: header+footer margins reduce per-page body capacity ──────────────────────────────────
 
     [Fact]
-    public void CalculatePageCapacity_LargeHeaderFooterMarginsReduceRowsPerPage()
+    public void CalculatePageCapacity_LargeHeaderFooterMarginsDoNotReduceRowsPerPage()
     {
-        // A4 portrait, narrow margins.
-        // With header+footer = 1" each (192px total), body height shrinks -> fewer rows per page.
+        // A4 portrait, narrow margins. Measured in Excel (HPageBreaks and ExportAsFixedFormat page
+        // counts): a header/footer margin of 1" (or even 3") with header text never changes how many
+        // rows fit on a page -- the header overlaps the body instead of pushing it.
         var range = Range(1, 1, 200, 5);
         var margins = WorksheetPageMargins.Narrow;
         var noScale = WorksheetScaleToFit.Default;
@@ -345,18 +346,16 @@ public sealed class PagePaginationAccuracyTests
             headerMarginInches: 1.0,
             footerMarginInches: 1.0);
 
-        withHeaderFooter.RowsPerPage.Should().BeLessThan(noHeaderFooter.RowsPerPage,
-            because: "header+footer margin of 1 inch each reserves 192px of vertical space, leaving less room for rows");
+        withHeaderFooter.RowsPerPage.Should().Be(noHeaderFooter.RowsPerPage,
+            because: "Excel's pagination ignores the header/footer margins");
     }
 
     [Fact]
-    public void Paginate_LargeHeaderFooterMarginsProduceMoreRowPages()
+    public void Paginate_LargeHeaderFooterMarginsDoNotAddRowPages()
     {
-        // 48 rows at 20px each. A4 portrait narrow margins (0.75"+0.75" top/bottom) give a printable
-        // body of 978.24px, so with zero header/footer margin all 48 rows fit on 1 page
-        // (floor(978.24/20) = 48 rows/page). With 1"+1" header/footer margin, body height drops to
-        // 786.24px -> only 39 rows/page fit, so the same 48 rows need 2 pages.
-        const uint rowCount = 48;
+        // 46 rows at 20px each fill one A4 portrait narrow page in Excel (46 rows/page). Header/footer
+        // margins of 1" do not change that: still one page.
+        const uint rowCount = 46;
         var range = Range(1, 1, rowCount, 5);
         var margins = WorksheetPageMargins.Narrow;
         var noScale = new WorksheetScaleToFit(ScalePercent: null, FitToPagesWide: null, FitToPagesTall: null);
@@ -391,36 +390,16 @@ public sealed class PagePaginationAccuracyTests
             headerMarginInches: 1.0,
             footerMarginInches: 1.0);
 
-        largeMarginResult.RowPageCount.Should().BeGreaterThan(noMarginResult.RowPageCount,
-            because: "large header+footer margins eat into body height so fewer rows fit per page and more pages are needed");
+        noMarginResult.RowPageCount.Should().Be(1);
+        largeMarginResult.RowPageCount.Should().Be(noMarginResult.RowPageCount,
+            because: "Excel's pagination ignores the header/footer margins");
     }
 
     [Fact]
-    public void CalculatePageCapacity_HeaderFooterMarginsSubtractedCorrectly()
+    public void CalculatePageCapacity_DefaultHeaderFooterMargins_MatchExcelRowsPerPage()
     {
-        // R88-services-page-setup-margins-5-1: corrected to Excel's actual margin-guide model. The
-        // header/footer margin is the distance from the page edge to the header/footer band, which
-        // sits WITHIN the top/bottom margin band as long as it doesn't exceed it -- Excel does not
-        // reserve additional space on top of the top/bottom margins for it.
-        //
-        // A4 portrait, narrow (Excel: 0.25" left/right, 0.75" top/bottom) margins.
-        // Header = 0.3", Footer = 0.3" -- both SMALLER than the 0.75" top/bottom margins, so they fit
-        // entirely within the margin band and reserve nothing extra.
-        // Body height = paper height - top margin - bottom margin = 11.69 - 0.75 - 0.75 = 10.19" = 978.24px.
-        // Rows per page (at 20px) = floor(978.24 / 20) = 48.
-        const double pageH = 11.69;
-        const double topMarginIn = 0.75;
-        const double bottomMarginIn = 0.75;
-        const double headerIn = 0.3;
-        const double footerIn = 0.3;
-        const double dpi = 96.0;
-        const double rowH = 20.0;
-
-        var bodyTopIn = Math.Max(topMarginIn, headerIn);
-        var bodyBottomIn = Math.Max(bottomMarginIn, footerIn);
-        var bodyH = (pageH - bodyTopIn - bodyBottomIn) * dpi;
-        var expectedRows = (uint)Math.Floor(bodyH / rowH);
-
+        // A4 portrait, narrow margins, 20 px (15 pt) rows, header/footer margins of 0.3". Measured in
+        // Excel: 46 rows per page (row break at 47).
         var capacity = PagePaginationPlanner.CalculatePageCapacity(
             Range(1, 1, 200, 5),
             WorksheetScaleToFit.Default,
@@ -430,14 +409,13 @@ public sealed class PagePaginationAccuracyTests
             WorksheetPageOrientation.Portrait,
             WorksheetPageMargins.Narrow,
             rowHeights: EmptyDict,
-            defaultRowHeight: rowH,
+            defaultRowHeight: 20.0,
             columnWidths: EmptyDict,
             defaultColumnWidth: 8.43,
-            headerMarginInches: headerIn,
-            footerMarginInches: footerIn);
+            headerMarginInches: 0.3,
+            footerMarginInches: 0.3);
 
-        capacity.RowsPerPage.Should().Be(expectedRows,
-            because: $"body height = {bodyH:F2}px; at {rowH}px/row -> {expectedRows} rows fit");
+        capacity.RowsPerPage.Should().Be(46);
     }
 
     // ── Regression: default-sized sheet page count is unchanged ───────────────────────────────────

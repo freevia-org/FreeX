@@ -961,7 +961,7 @@ public static class WorkbookPdfContentBuilder
         PortablePdfExportPageRequest request)
     {
         var sheetPlan = exportPlan.ExportPrintPlan.SheetPlans[request.SheetIndex];
-        var effectiveScalePercent = PagePaginationPlanner.CalculateEffectiveScalePercent(
+        var effectiveScalePercent = sheetPlan.ZoomPercent ?? PagePaginationPlanner.CalculateEffectiveScalePercent(
             sheet.ScaleToFit,
             sheetPlan.RowPageCount,
             sheetPlan.ColumnPageCount);
@@ -2039,7 +2039,7 @@ public static class WorkbookPdfContentBuilder
         var pagePlan = new PagePaginationResult(
             PagePaginationPlanner.BuildSegments(sheetPlan.RowPagePlans),
             PagePaginationPlanner.BuildSegments(sheetPlan.ColumnPagePlans),
-            PagePaginationPlanner.CalculateEffectiveScalePercent(
+            sheetPlan.ZoomPercent ?? PagePaginationPlanner.CalculateEffectiveScalePercent(
                 sheet.ScaleToFit,
                 sheetPlan.RowPageCount,
                 sheetPlan.ColumnPageCount));

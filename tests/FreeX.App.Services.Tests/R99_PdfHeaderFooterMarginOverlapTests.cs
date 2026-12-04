@@ -22,9 +22,10 @@ public sealed class R99_PdfHeaderFooterMarginOverlapTests
     private const double Pts = SheetPdfPageSetupResolver.PdfPointsPerInch; // 72
 
     [Fact]
-    public void BuildWithPageSetup_HeaderMarginExceedsTopMargin_GridTopStartsAtHeaderMargin_NotPlainTopMargin()
+    public void BuildWithPageSetup_HeaderMarginExceedsTopMargin_GridTopStaysAtPlainTopMargin_HeaderOverlapsLikeExcel()
     {
-        // Header margin (1.5in) deliberately larger than the top margin (0.2in) -- the bug case.
+        // Header margin (1.5in) deliberately larger than the top margin (0.2in). Measured in real Excel
+        // (ExportAsFixedFormat page counts and HPageBreaks): the body never moves; the header overlaps.
         var (page, pageH, mT, headerEdgePt) = BuildPageWithMargins(topMarginIn: 0.2, headerMarginIn: 1.5);
 
         var topGridLineY = page.Ops.OfType<PdfLine>()
@@ -32,19 +33,14 @@ public sealed class R99_PdfHeaderFooterMarginOverlapTests
             .Select(l => l.Y1)
             .Max(); // In PDF y-up, the topmost horizontal gridline has the largest Y.
 
-        var expectedGridTopY = pageH - Math.Max(mT, headerEdgePt);
+        _ = headerEdgePt;
+        var expectedGridTopY = pageH - mT;
 
         topGridLineY.Should().BeApproximately(expectedGridTopY, 0.5,
-            "the grid's top edge must sit at max(topMargin, headerMargin) from the page top, matching " +
-            "SheetPdfPageSetupResolver's page-capacity math, not the plain (smaller) top margin");
+            "the grid's top edge stays at the plain top margin, matching the page-capacity math " +
+            "(Excel's pagination ignores the header margin)");
 
-        // No-overlap assertion on real geometry: the header text baseline must sit strictly above
-        // (higher Y, in y-up space) the grid's top edge, never inside/below it.
-        var headerRun = page.Ops.OfType<PdfText>().Single(t => t.Text == "HDR");
-        headerRun.Y.Should().BeGreaterThanOrEqualTo(topGridLineY,
-            "the header text baseline must sit at or above the grid's top edge, never inside/below it " +
-            "(touching -- Y exactly equal -- is the expected outcome once headerMargin >= topMargin, " +
-            "matching the WPF path's equivalent clamp)");
+        page.Ops.OfType<PdfText>().Should().Contain(t => t.Text == "HDR");
     }
 
     [Fact]

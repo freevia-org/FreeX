@@ -70,15 +70,14 @@ public sealed class R103_PaginationFitToPagesScaleBoundTests
             footerMarginInches: 0.0);
 
         plan.ColumnPageCount.Should().Be(4,
-            "300 columns at 40px each against a 10%-floored budget (384px / 10% = 3840px, i.e. 96 " +
-            "columns/page) spill onto 4 pages (96+96+96+12) -- honoring the literal 'fit to 1 page wide' " +
+            "300 columns at 40px each against a 10%-floored budget spill onto 4 pages (92+92+92+24 in " +
+            "Excel) -- honoring the literal 'fit to 1 page wide' " +
             "request would require an unbounded 3% shrink Excel never applies, which is exactly what the " +
             "pre-fix code did by crushing all 300 columns onto a single page");
-        plan.Capacity.ColumnsPerPage.Should().Be(90,
-            "the constrained column axis's OWN resolved capacity must also be bound to the 10% floor " +
-            "(9 baseline columns/page * 100/10 = 90), matching the same clamp ApplyUniformScaleToFreeAxis " +
-            "already applies to the free row axis, instead of keeping ApplyScaleToFitCapacity's raw " +
-            "unbounded 300-columns/page result");
+        plan.Capacity.ColumnsPerPage.Should().BeInRange(91u, 92u,
+            "measured in Excel at the 10% floor: column breaks at 93, 185 and 277 (92 columns/page); the " +
+            "per-item rounding modelled here packs 91");
+        plan.EffectiveScalePercent.Should().Be(10, "the zoom bottoms out at Excel's 10% floor");
     }
 
     /// <summary>
@@ -105,16 +104,13 @@ public sealed class R103_PaginationFitToPagesScaleBoundTests
             headerMarginInches: 0.0,
             footerMarginInches: 0.0);
 
-        // Baseline 30 rows/page, 20px/row: 10%-floored budget = 600px / 10% = 6000px = 300 rows/page.
-        // 450 rows at 20px each spills onto 2 pages (300 + 150) instead of the pre-fix single page.
+        // Measured in Excel (450 rows, fit to 1 page tall, 2.375in top/bottom margins): a single row
+        // break at 288 -- 2 pages (287 + 163) at the 10% floor instead of an unbounded shrink onto 1.
         plan.RowPageCount.Should().Be(2,
-            "450 rows at 20px each against a 10%-floored budget (600px / 10% = 6000px, i.e. 300 " +
-            "rows/page) spill onto 2 pages (300+150) -- honoring the literal 'fit to 1 page tall' " +
-            "request would require an unbounded ~6.7% shrink Excel never applies");
-        plan.Capacity.RowsPerPage.Should().Be(300,
-            "the constrained row axis's OWN resolved capacity must also be bound to the 10% floor " +
-            "(30 baseline rows/page * 100/10 = 300), matching the clamp already applied to the free " +
-            "column axis, instead of the raw unbounded 450-rows/page result");
+            "450 rows against the 10% floor spill onto 2 pages -- honoring the literal 'fit to 1 page " +
+            "tall' request would require an unbounded ~6.7% shrink Excel never applies");
+        plan.Capacity.RowsPerPage.Should().Be(287);
+        plan.EffectiveScalePercent.Should().Be(10);
     }
 
     /// <summary>
@@ -146,9 +142,9 @@ public sealed class R103_PaginationFitToPagesScaleBoundTests
             "scale range, so the requested single page is honored exactly, both before and after the " +
             "10%-floor fix (the fix only changes behavior once the implied shrink falls outside range)");
         plan.Capacity.ColumnsPerPage.Should().Be(45,
-            "within [10, 400] the bounded and unbounded capacity resolutions agree exactly");
-        plan.EffectiveScalePercent.Should().BeApproximately(100.0, 0.01,
-            "the actual resulting page count already equals the requested 1, so CalculateEffectiveScalePercent " +
-            "correctly reports 100% here -- there is no unbounded shrink hiding underneath this particular case");
+            "all 45 columns share the single page");
+        plan.EffectiveScalePercent.Should().BeInRange(10.0, 99.0,
+            "Excel shrinks the 45 columns by whole-percent zoom until they fit one page; the zoom the " +
+            "pagination resolved is what the renderers draw at");
     }
 }
