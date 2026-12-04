@@ -156,6 +156,31 @@ public sealed class DocxNativeThemeResourceTests
         AssertTexture(bytes, "source");
     }
 
+    [Fact]
+    public void AnUnmodelledAliasToModelledStylesDoesNotCreateDuplicatePackageEntries()
+    {
+        var document = TextDocument.CreateEmpty();
+        document.Blocks.Add(new Paragraph("source text"));
+        using var input = new ZipArchive(new MemoryStream(Write(document)), ZipArchiveMode.Read);
+        var parts = input.Entries.ToDictionary(entry => entry.FullName, entry => Bytes(input, entry.FullName));
+        var rels = Parse(parts["word/_rels/document.xml.rels"]);
+        rels.Root!.Add(OpcRelationships.CreateRelationship("alias", "urn:freew:test:style-alias", "styles.xml"));
+        parts["word/_rels/document.xml.rels"] = Serialize(rels);
+        using var fixture = new MemoryStream();
+        using (var zip = new ZipArchive(fixture, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var part in parts)
+            {
+                using var output = zip.CreateEntry(part.Key).Open(); output.Write(part.Value);
+            }
+        var read = Read(fixture.ToArray());
+        var written = Write(read);
+        using var result = new ZipArchive(new MemoryStream(written), ZipArchiveMode.Read);
+        result.Entries.Select(entry => entry.FullName).Should().OnlyHaveUniqueItems();
+        Xml(result, "[Content_Types].xml").Root!.Elements(Ct + "Override")
+            .Select(item => (string?)item.Attribute("PartName")).Should().OnlyHaveUniqueItems();
+        Read(written).Blocks.OfType<Paragraph>().Should().Contain(paragraph => paragraph.PlainText == "source text");
+    }
+
     private static IReadOnlyList<PreservedPart> Occupy(TextDocument document, string path)
     {
         var isRelationships = path.EndsWith(".rels", StringComparison.OrdinalIgnoreCase);
