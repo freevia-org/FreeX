@@ -689,6 +689,7 @@ public sealed partial class DocumentView : Control
         _trackChangesEnabled = _doc.TrackRevisions || RestrictEditingPolicy.ShouldForceTrackChanges;
         RaiseFloatingSelectionChangedIfIdentityChanged();
         InvalidateLayoutAndVisual();
+        InitializeBodyTableCaret();
         DocumentLoaded?.Invoke();
         DocumentChanged?.Invoke();
     }
