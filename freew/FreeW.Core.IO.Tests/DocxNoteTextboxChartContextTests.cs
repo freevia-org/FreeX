@@ -106,7 +106,12 @@ public sealed class DocxNoteTextboxChartContextTests
     private static void AssertParagraphContext(TextDocument document, bool endnote)
     {
         document.DefaultParagraph.SpaceAfterPt.Should().Be(9, "the package explicitly declares this document default");
+        var roots = endnote ? document.Endnotes[47].Content : document.Footnotes[47].Content;
+        roots.Should().HaveCount(2, "only the two outer textbox paragraphs belong to the note root");
+        foreach (var root in roots) root.Runs.Should().ContainSingle().Which.Shape.Should().NotBeNull();
         var shapes = Textboxes(document, endnote); shapes.Should().HaveCount(2);
+        roots.Should().NotContain(root => shapes.Any(shape => shape.TextParagraphs.Any(inner => ReferenceEquals(inner, root))),
+            "a textbox's inner paragraph must not also be a note root");
         for (var index = 0; index < shapes.Length; index++)
         {
             shapes[index].WidthPt.Should().Be(150); shapes[index].HeightPt.Should().Be(90);

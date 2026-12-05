@@ -1460,7 +1460,9 @@ public static partial class DocxReader
             footnote.HasAutomaticReferenceMark = element.Descendants(W + "footnoteRef").Any();
             if (!ordered)
             {
-                foreach (var p in ReadStoryParagraphs(element))
+                // Textbox paragraphs are owned by their modeled shape, including legacy VML.
+                // They must not also become top-level paragraphs in this note.
+                foreach (var p in ReadStoryParagraphs(element).Where(p => !p.Ancestors(W + "txbxContent").Any()))
                     footnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
                         capturePreservedNumbering: true, preservedDrawingTarget: document,
                         preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true));
@@ -1508,7 +1510,9 @@ public static partial class DocxReader
             endnote.HasAutomaticReferenceMark = element.Descendants(W + "endnoteRef").Any();
             if (!ordered)
             {
-                foreach (var p in ReadStoryParagraphs(element))
+                // Textbox paragraphs are owned by their modeled shape, including legacy VML.
+                // They must not also become top-level paragraphs in this note.
+                foreach (var p in ReadStoryParagraphs(element).Where(p => !p.Ancestors(W + "txbxContent").Any()))
                     endnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
                         capturePreservedNumbering: true, preservedDrawingTarget: document,
                         preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true));
