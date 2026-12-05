@@ -1460,12 +1460,17 @@ public static partial class DocxReader
             footnote.HasAutomaticReferenceMark = element.Descendants(W + "footnoteRef").Any();
             if (!ordered)
             {
-                // Textbox paragraphs are owned by their modeled shape, including legacy VML.
-                // They must not also become top-level paragraphs in this note.
-                foreach (var p in ReadStoryParagraphs(element).Where(p => !p.Ancestors(W + "txbxContent").Any()))
+                // A successfully modeled textbox owns its source paragraphs. Refused VML containers
+                // keep their prior literal fallback; admission is recorded by the actual decoder.
+                var admittedTextboxes = new HashSet<XElement>();
+                foreach (var p in ReadStoryParagraphs(element))
+                {
+                    if (p.Ancestors(W + "txbxContent").Any(admittedTextboxes.Contains)) continue;
                     footnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
                         capturePreservedNumbering: true, preservedDrawingTarget: document,
-                        preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true));
+                        preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true,
+                        admittedNoteTextboxes: admittedTextboxes));
+                }
                 if (footnote.Content.Count == 0) footnote.Content.Add(new Paragraph());
             }
             document.Footnotes[id] = footnote;
@@ -1510,12 +1515,17 @@ public static partial class DocxReader
             endnote.HasAutomaticReferenceMark = element.Descendants(W + "endnoteRef").Any();
             if (!ordered)
             {
-                // Textbox paragraphs are owned by their modeled shape, including legacy VML.
-                // They must not also become top-level paragraphs in this note.
-                foreach (var p in ReadStoryParagraphs(element).Where(p => !p.Ancestors(W + "txbxContent").Any()))
+                // A successfully modeled textbox owns its source paragraphs. Refused VML containers
+                // keep their prior literal fallback; admission is recorded by the actual decoder.
+                var admittedTextboxes = new HashSet<XElement>();
+                foreach (var p in ReadStoryParagraphs(element))
+                {
+                    if (p.Ancestors(W + "txbxContent").Any(admittedTextboxes.Contains)) continue;
                     endnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
                         capturePreservedNumbering: true, preservedDrawingTarget: document,
-                        preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true));
+                        preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true,
+                        admittedNoteTextboxes: admittedTextboxes));
+                }
                 if (endnote.Content.Count == 0) endnote.Content.Add(new Paragraph());
             }
             document.Endnotes[id] = endnote;
@@ -2349,7 +2359,8 @@ public static partial class DocxReader
         ContentControl? inheritedControl = null,
         NumberingRestartState? startOverrides = null,
         IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
-        bool modelPartLocalCharts = false)
+        bool modelPartLocalCharts = false,
+        ISet<XElement>? admittedNoteTextboxes = null)
     {
         var paragraph = new Paragraph();
         var pPr = p.Element(W + "pPr");
@@ -2437,7 +2448,7 @@ public static partial class DocxReader
                     hyperlinkTooltip: null,
                     preservedDrawingTarget,
                     preservedDrawingRelationshipTargets,
-                    subDocumentRelationships, modelPartLocalCharts);
+                    subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
             }
             else if (child.Name == W + "r"
                      && fieldAccumulator.TryConsumeRun(child, out var completedField))
@@ -2545,7 +2556,7 @@ public static partial class DocxReader
                             hyperlinkTooltip: null,
                             preservedDrawingTarget,
                             preservedDrawingRelationshipTargets,
-                            subDocumentRelationships, modelPartLocalCharts);
+                            subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
                     }
                 }
             }
@@ -2566,7 +2577,7 @@ public static partial class DocxReader
                     hyperlinkTooltip: null,
                     preservedDrawingTarget,
                     preservedDrawingRelationshipTargets,
-                    subDocumentRelationships, modelPartLocalCharts);
+                    subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
             }
         }
 
@@ -3470,7 +3481,8 @@ public static partial class DocxReader
         TextDocument? preservedDrawingTarget,
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets,
         IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
-        bool modelPartLocalCharts = false)
+        bool modelPartLocalCharts = false,
+        ISet<XElement>? admittedNoteTextboxes = null)
     {
         var fieldAccumulator = new ComplexFieldReadAccumulator();
 
@@ -3500,7 +3512,7 @@ public static partial class DocxReader
                 continue;
             }
 
-            AddParagraphContentElement(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
+            AddParagraphContentElement(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
         }
     }
 
@@ -3583,7 +3595,8 @@ public static partial class DocxReader
         TextDocument? preservedDrawingTarget,
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets,
         IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
-        bool modelPartLocalCharts = false)
+        bool modelPartLocalCharts = false,
+        ISet<XElement>? admittedNoteTextboxes = null)
     {
         if (child.Name == W + "r")
         {
@@ -3603,7 +3616,7 @@ public static partial class DocxReader
                 paragraph.Runs.Add(referenceRun);
             }
             else
-                AddRun(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, hyperlinkUrl, hyperlinkAnchor, commentId, revision, control, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts);
+                AddRun(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, hyperlinkUrl, hyperlinkAnchor, commentId, revision, control, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts, admittedNoteTextboxes);
         }
         else if (child.Name == W + "subDoc")
         {
@@ -3641,7 +3654,7 @@ public static partial class DocxReader
             var combinedUrl = url is not null && anchor is not null
                 ? (url.IndexOf('#') is var fragmentIndex && fragmentIndex >= 0 ? url[..fragmentIndex] : url) + "#" + anchor
                 : url;
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, combinedUrl, combinedUrl is null ? anchor : null, tooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, combinedUrl, combinedUrl is null ? anchor : null, tooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
         }
         else if (child.Name == W + "ins" || child.Name == W + "del" || child.Name == W + "moveTo" || child.Name == W + "moveFrom")
         {
@@ -3667,17 +3680,17 @@ public static partial class DocxReader
                 child.Attribute(W + "date")?.Value,
                 isMove && int.TryParse(child.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var moveId) ? moveId : null,
                 childNested);
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, childRevision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, childRevision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
         }
         else if (child.Name == W + "sdt")
         {
-            AddContentControlRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, preservedDrawingTarget, preservedDrawingRelationshipTargets, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, subDocumentRelationships, modelPartLocalCharts);
+            AddContentControlRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, preservedDrawingTarget, preservedDrawingRelationshipTargets, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
         }
         else if (child.Name == W + "smartTag" || child.Name == W + "customXml")
         {
             // Legacy Word smart tags and custom-XML ranges annotate inline content. The model preserves the
             // package custom-XML parts but not inline wrapper metadata, so retain the visible child runs.
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
         }
         else if (child.Name == W + "dir" || child.Name == W + "bdo")
         {
@@ -3685,7 +3698,7 @@ public static partial class DocxReader
             // is the closest editable equivalent, so retain every child run and apply it to an RTL scope.
             // LTR is already the model default and needs no synthetic run property.
             var firstRun = paragraph.Runs.Count;
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
             if (string.Equals(child.Attribute(W + "val")?.Value, "rtl", StringComparison.OrdinalIgnoreCase))
             {
                 for (var index = firstRun; index < paragraph.Runs.Count; index++)
@@ -4630,7 +4643,8 @@ public static partial class DocxReader
         string? hyperlinkAnchor = null,
         string? hyperlinkTooltip = null,
         IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
-        bool modelPartLocalCharts = false)
+        bool modelPartLocalCharts = false,
+        ISet<XElement>? admittedNoteTextboxes = null)
     {
         var sdtPr = sdt.Element(W + "sdtPr");
         var sdtContent = sdt.Element(W + "sdtContent");
@@ -4654,7 +4668,7 @@ public static partial class DocxReader
             hyperlinkTooltip,
             preservedDrawingTarget,
             preservedDrawingRelationshipTargets,
-            subDocumentRelationships, modelPartLocalCharts);
+            subDocumentRelationships, modelPartLocalCharts, admittedNoteTextboxes);
     }
 
     private static BlockContentControl ReadBlockContentControl(XElement? sdtPr)
@@ -4927,7 +4941,8 @@ public static partial class DocxReader
         string? hyperlinkTooltip = null,
         TextDocument? preservedDrawingTarget = null,
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null,
-        bool modelPartLocalCharts = false)
+        bool modelPartLocalCharts = false,
+        ISet<XElement>? admittedNoteTextboxes = null)
     {
         ResolveAlternateContent(r);
 
@@ -5012,7 +5027,8 @@ public static partial class DocxReader
         // A w:drawing wrapping a wps:wsp (not a pic:pic) is an inline shape / text box.
         var shape = modelPartLocalCharts
             ? ReadShape(r, archive, imageRelationships, hyperlinkRelationships, numbering,
-                preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts: true)
+                preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts: true,
+                admittedNoteTextboxes: admittedNoteTextboxes)
             : ReadShape(r, archive, imageRelationships, hyperlinkRelationships, numbering);
         if (shape is not null)
         {
@@ -5084,7 +5100,8 @@ public static partial class DocxReader
         {
             var legacyRuns = modelPartLocalCharts
                 ? ReadLegacyVmlArt(legacyPict, paragraph, archive, imageRelationships, hyperlinkRelationships, numbering,
-                    preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts: true)
+                    preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts: true,
+                    admittedNoteTextboxes: admittedNoteTextboxes)
                 : ReadLegacyVmlArt(legacyPict, paragraph, archive, imageRelationships, hyperlinkRelationships, numbering);
             if (legacyRuns.Count > 0)
             {
@@ -6718,7 +6735,8 @@ public static partial class DocxReader
         IReadOnlyDictionary<int, ListKind> numbering,
         TextDocument? preservedDrawingTarget = null,
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null,
-        bool modelPartLocalCharts = false)
+        bool modelPartLocalCharts = false,
+        ISet<XElement>? admittedNoteTextboxes = null)
     {
         var drawing = run.Element(W + "drawing");
         var inline = drawing?.Element(Wp + "inline");
@@ -6970,7 +6988,8 @@ public static partial class DocxReader
                     numbering,
                     capturePreservedNumbering: true, preservedDrawingTarget: preservedDrawingTarget,
                     preservedDrawingRelationshipTargets: preservedDrawingRelationshipTargets,
-                    modelPartLocalCharts: modelPartLocalCharts));
+                    modelPartLocalCharts: modelPartLocalCharts, admittedNoteTextboxes: admittedNoteTextboxes));
+            admittedNoteTextboxes?.Add(txbxContent);
         }
 
         // Text direction: wps:bodyPr/@vert + @rot.
@@ -7112,7 +7131,8 @@ public static partial class DocxReader
         IReadOnlyDictionary<int, ListKind> numbering,
         TextDocument? preservedDrawingTarget = null,
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null,
-        bool modelPartLocalCharts = false)
+        bool modelPartLocalCharts = false,
+        ISet<XElement>? admittedNoteTextboxes = null)
     {
         var runs = new List<Run>();
         if (pict.Descendants(V + "imagedata").Any())
@@ -7204,8 +7224,9 @@ public static partial class DocxReader
                         boxParagraph, archive, imageRelationships, hyperlinkRelationships, numbering,
                         preservedDrawingTarget: preservedDrawingTarget,
                         preservedDrawingRelationshipTargets: preservedDrawingRelationshipTargets,
-                        modelPartLocalCharts: modelPartLocalCharts));
+                        modelPartLocalCharts: modelPartLocalCharts, admittedNoteTextboxes: admittedNoteTextboxes));
                 }
+                admittedNoteTextboxes?.Add(textBoxContent);
                 runs.Add(Run.FromShape(textBox));
             }
         }
