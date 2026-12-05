@@ -13,10 +13,8 @@ namespace FreeX.Core.Formula.Tests;
 ///         day-count fraction over the whole span instead of Excel's documented
 ///         Sum(Ai/NLi) over the bond's own quasi-coupon periods, so a leap day inside the
 ///         span threw off an accrual that should land on an exact whole number of coupon
-///         periods. The fix only applies the coupon-period fraction for the regular
-///         (non-odd) first-coupon case -- an odd first coupon (first_interest not exactly
-///         one period after issue, e.g. the existing R20 cross-year-boundary regression)
-///         keeps the pre-existing whole-span fraction unchanged.
+///         periods. Regular first coupons use issue-anchored coupon periods; odd first coupons use
+///         quasi-coupon periods while settlement remains in that initial odd period.
 /// </summary>
 public sealed class R28_AccrintFrequencyAndActualActualTests
 {
@@ -82,17 +80,23 @@ public sealed class R28_AccrintFrequencyAndActualActualTests
     }
 
     [Fact]
-    public void Accrint_Basis1_OddFirstCoupon_CrossYearBoundary_UnaffectedByFix()
+    public void Accrint_Basis1_OddLongFirstCoupon_UsesQuasiCouponPeriods()
     {
-        // Sibling no-regression case: same scenario as R20_FinancialDayCountTests'
-        // Accrint_Basis1_AcrossYearBoundary_UsesTrueActualActualFraction. first_interest
-        // (2024-07-15) is NOT exactly one 6-month period after issue (2023-12-15), so this is an
-        // odd first coupon; the coupon-period fraction is deliberately not applied here and the
-        // existing whole-span Actual/Actual fraction must still hold.
-        double accrued = Calc("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,1,15),0.05,1000,2,1)");
-        double expectedDcf = 17.0 / 365.0 + 14.0 / 366.0;
+        // The odd one-year first coupon is divided into two semiannual quasi-periods. Settlement is
+        // exactly at the first quasi-coupon boundary, so one full period has accrued: par*rate/2 = 25.
+        // Excel 16.0 (en-US) returns 25; the old calendar-year fraction returned 24.8633879781.
+        double accrued = Calc("ACCRINT(DATE(2024,1,1),DATE(2025,1,1),DATE(2024,7,1),0.05,1000,2,1,TRUE)");
 
-        accrued.Should().BeApproximately(1000 * 0.05 * expectedDcf, 1e-6);
+        accrued.Should().BeApproximately(25.0, 1e-9);
+    }
+
+    [Fact]
+    public void Accrint_Basis1_OddShortFirstCoupon_AfterFirstInterest_UsesWholeSpanActualActual()
+    {
+        // Excel returns the whole-span Actual/Actual fraction after first_interest.
+        double accrued = Calc("ACCRINT(DATE(2024,1,1),DATE(2024,4,1),DATE(2024,7,1),0.05,1000,2,1,TRUE)");
+
+        accrued.Should().BeApproximately(1000 * 0.05 * (182.0 / 366.0), 1e-9);
     }
 
     [Fact]

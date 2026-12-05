@@ -65,13 +65,14 @@ public sealed class R20_financial_daycount_Tests
     }
 
     [Fact]
-    public void Accrint_Basis1_AcrossYearBoundary_UsesTrueActualActualFraction()
+    public void Accrint_Basis1_OddFirstPeriod_UsesActualQuasiCouponLength()
     {
-        // ACCRINT = par * rate * DayCountFraction(issue, settlement, basis).
-        // issue=2023-12-15, settlement=2024-01-15 (same cross-year span as above).
+        // The odd first coupon is divided into quasi-coupon periods anchored backward from
+        // first_interest. Issue 2023-12-15 to settlement 2024-01-15 lies in the quasi-period
+        // 2023-07-15..2024-01-15 (184 days), so accrued interest is
+        // par*rate/frequency * 31/184. Measured against Excel 16.0 (en-US).
         double accrued = Calc("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,1,15),0.05,1000,2,1)");
-        double expectedDcf = 17.0 / 365.0 + 14.0 / 366.0;
-        double expected = 1000 * 0.05 * expectedDcf;
+        double expected = 1000 * 0.05 / 2 * (31.0 / 184.0);
 
         accrued.Should().BeApproximately(expected, 1e-6);
     }
