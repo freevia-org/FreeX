@@ -1303,10 +1303,6 @@ public static class DocumentViewLayoutPlanner
     {
         ArgumentNullException.ThrowIfNull(table);
         if (table.Rows.Count == 0) return [];
-        // Repeating headers need a separate source-vs-repeated transport. Preserve their current
-        // atomic behavior until that stage is implemented rather than silently dropping repeats.
-        if (table.Formatting.RepeatHeaderRow || table.Rows.Any(row => row.IsRepeatingHeader))
-            return [(0, table.Rows.Count)];
         var result = new List<(int, int)>();
         for (var first = 0; first < table.Rows.Count;)
         {

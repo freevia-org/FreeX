@@ -3,8 +3,16 @@ using FreeW.Core.Model;
 namespace FreeW.App.Presentation.DocumentView;
 
 /// <summary>A legal source prefix unit. Table rows retain canonical source intervals, including empty cells.</summary>
+public sealed record DocumentNoteCellLineRange(TableCell SourceCell, Paragraph SourceParagraph,
+    int DisplayStartUtf16, int DisplayLengthUtf16, bool EndsWithDiscretionaryHyphen = false);
+
 public sealed record DocumentNoteBlockUnit(Block Source, int DisplayStartUtf16, int DisplayLengthUtf16,
-    int FirstTableRow = -1, int TableRowCount = 0);
+    int FirstTableRow = -1, int TableRowCount = 0)
+{
+    /// <summary>Parallel captured cell cursors; null retains the whole-row path.</summary>
+    public IReadOnlyList<DocumentNoteCellLineRange>? CellLines { get; init; }
+    public int CellLineOrdinal { get; init; } = -1;
+}
 
 /// <summary>
 /// Structural source intervals alongside the existing run/field projection. No model nodes or
@@ -19,6 +27,32 @@ public sealed class DocumentNoteBlockProjection
     public NoteStoryOwner Owner { get; }
     public DocumentNoteTextProjection TextProjection { get; }
     public IReadOnlyList<DocumentNoteBlockUnit> Units { get; }
+
+    /// <summary>Refines source units with actual renderer line boundaries, keeping the captured owner.</summary>
+    public DocumentNoteBlockProjection WithMeasuredUnits(IReadOnlyList<DocumentNoteBlockUnit> units)
+    {
+        ArgumentNullException.ThrowIfNull(units);
+        _ = Owner.Roots;
+        foreach (var unit in units)
+        {
+            if (!Owner.Roots.Any(root => ReferenceEquals(root, unit.Source)))
+                throw new InvalidOperationException("A measured note unit must retain a captured root.");
+            if (unit.CellLines is null) continue;
+            if (unit.Source is not Table table || unit.FirstTableRow < 0 || unit.TableRowCount != 1)
+                throw new InvalidOperationException("A cell cursor must identify its captured table row.");
+            foreach (var line in unit.CellLines)
+            {
+                if (!table.Rows[unit.FirstTableRow].Cells.Any(cell => ReferenceEquals(cell, line.SourceCell))
+                    || !Owner.ContainerBlocks(Owner.CellContainer(line.SourceCell)).Any(block => ReferenceEquals(block, line.SourceParagraph)))
+                    throw new InvalidOperationException("A cell cursor must retain its captured cell and paragraph.");
+                var paragraph = TextProjection.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, line.SourceParagraph));
+                if (line.DisplayStartUtf16 < paragraph.DisplayStartUtf16 || line.DisplayLengthUtf16 < 0
+                    || line.DisplayStartUtf16 + line.DisplayLengthUtf16 > paragraph.DisplayStartUtf16 + paragraph.DisplayLengthUtf16)
+                    throw new InvalidOperationException("A cell cursor must retain an exact captured display interval.");
+            }
+        }
+        return new(Owner, TextProjection, units.Select(unit => unit with { CellLines = unit.CellLines?.ToArray() }).ToArray());
+    }
 
     public static DocumentNoteBlockProjection? Create(TextDocument document, DocumentNoteTextProjection text)
     {
@@ -103,7 +137,17 @@ public sealed class DocumentNoteBlockProjection
 public sealed record DocumentNoteBlockRange(DocumentNoteBlockProjection Projection,
     IReadOnlyList<DocumentNoteBlockUnit> Units)
 {
+    // TextRange is a bounding transport only for parallel cell cursors. Rendering uses each
+    // captured cell-line interval; its discontiguous payload must never be treated as one body slice.
     public DocumentNoteTextRange TextRange => Units.Count == 0 ? Projection.TextProjection.Slice(0, 0)
-        : Projection.TextProjection.Slice(Units[0].DisplayStartUtf16,
-            Units[^1].DisplayStartUtf16 + Units[^1].DisplayLengthUtf16 - Units[0].DisplayStartUtf16);
+        : Projection.TextProjection.Slice(Units.Min(unit => unit.DisplayStartUtf16),
+            Units.Max(unit => unit.DisplayStartUtf16 + unit.DisplayLengthUtf16) - Units.Min(unit => unit.DisplayStartUtf16));
+
+    public string Text => Units.Any(unit => unit.CellLines is not null)
+        ? string.Concat(Units.SelectMany(unit => unit.CellLines is { } lines
+            ? lines.Select(line => (line.DisplayStartUtf16, line.DisplayLengthUtf16))
+            : new[] { (unit.DisplayStartUtf16, unit.DisplayLengthUtf16) })
+            .OrderBy(piece => piece.DisplayStartUtf16)
+            .Select(piece => Projection.TextProjection.Text.Substring(piece.DisplayStartUtf16, piece.DisplayLengthUtf16)))
+        : TextRange.Text;
 }

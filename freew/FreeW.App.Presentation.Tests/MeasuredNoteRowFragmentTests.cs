@@ -73,12 +73,48 @@ public sealed class MeasuredNoteRowFragmentTests
         mark.Text.Should().BeEmpty(); mark.NoteReferenceMark.Should().Be(NoteReferenceMarkKind.Endnote);
     }
     [Fact]
-    public void RepeatingHeadersStayAnExplicitUnsplitGroupInThisStage()
+    public void RepeatingHeadersHaveOneSourceUnitAndDoNotBecomeConsumedBodyRows()
     {
         var table = Table.Create(3, 1); table.Rows[0].IsRepeatingHeader = true;
-        DocumentViewLayoutPlanner.BuildTableRowFragmentIntervals(table).Should().Equal((0, 3));
-        Action partial = () => DocumentViewLayoutPlanner.BuildMeasuredTableRowFragment(table, [80, 80, 80], 1, 2, 200);
-        partial.Should().Throw<InvalidOperationException>();
+        DocumentViewLayoutPlanner.BuildTableRowFragmentIntervals(table).Should().Equal((0, 1), (1, 1), (2, 1));
+        var body = DocumentViewLayoutPlanner.BuildMeasuredTableRowFragment(table, [24, 80, 80], 1, 2, 200);
+        body.SourceRowIndexes.Should().Equal(1, 2);
+        body.RepeatedHeaderRowIndexes.Should().BeEmpty("repeat painting must not consume source headers twice");
+        var document = TextDocument.CreateEmpty(); document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [table]);
+        var text = DocumentNoteTextProjection.Create(document, 47, DocumentNoteRegionKind.Footnotes);
+        var projection = DocumentNoteBlockProjection.Create(document, text)!;
+        projection.Units.Should().HaveCount(3);
+        projection.Units.Count(unit => unit.FirstTableRow == 0).Should().Be(1);
+        projection.Slice(1, 2).Units.Should().OnlyContain(unit => unit.FirstTableRow > 0);
+        table.Rows[0].IsRepeatingHeader.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ParallelCellCursorsRetainDiscontiguousDisplayRangesAndTheirCapturedOwners()
+    {
+        var document = TextDocument.CreateEmpty(); var table = Table.Create(1, 2);
+        table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(new Run("LEFT0LEFT1"));
+        table.Rows[0].Cells[1].Paragraphs[0].Runs.Add(new Run("RIGHT0RIGHT1"));
+        document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [table]);
+        var text = DocumentNoteTextProjection.Create(document, 47, DocumentNoteRegionKind.Footnotes);
+        var original = DocumentNoteBlockProjection.Create(document, text)!;
+        var left = text.Paragraphs[0]; var right = text.Paragraphs[1];
+        var lines = new[] { new DocumentNoteCellLineRange(table.Rows[0].Cells[0], left.SourceParagraph, left.DisplayStartUtf16, 5),
+            new DocumentNoteCellLineRange(table.Rows[0].Cells[1], right.SourceParagraph, right.DisplayStartUtf16, 6) };
+        var unit = original.Units[0] with { CellLines = lines, CellLineOrdinal = 0 };
+        var refined = original.WithMeasuredUnits([unit]);
+        refined.Owner.Should().BeSameAs(original.Owner); refined.TextProjection.Should().BeSameAs(text);
+        refined.Slice(0, 1).Text.Should().Be("LEFT0RIGHT0");
+        refined.Units[0].CellLines![0].SourceCell.Should().BeSameAs(table.Rows[0].Cells[0]);
+        refined.Units[0].CellLines![1].SourceParagraph.Should().BeSameAs(right.SourceParagraph);
+        lines[0] = lines[0] with { DisplayLengthUtf16 = 0 };
+        refined.Units[0].CellLines![0].DisplayLengthUtf16.Should().Be(5, "caller arrays cannot mutate captured cursors");
+        Action foreign = () => original.WithMeasuredUnits([unit with { CellLines =
+            [new(new TableCell("foreign"), left.SourceParagraph, left.DisplayStartUtf16, 1)] }]);
+        foreign.Should().Throw<InvalidOperationException>();
+        Action outside = () => original.WithMeasuredUnits([unit with { CellLines =
+            [new(table.Rows[0].Cells[0], left.SourceParagraph, right.DisplayStartUtf16, 1)] }]);
+        outside.Should().Throw<InvalidOperationException>();
     }
 
 }

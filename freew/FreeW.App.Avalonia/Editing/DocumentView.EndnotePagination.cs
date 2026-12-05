@@ -115,7 +115,7 @@ public sealed partial class DocumentView
                     var metrics = MeasureFootnotePage(request.Fragments,
                         Math.Max(0, request.Capacity.AvailableHeightDip - heading), footnote: false);
                     return new(metrics.AdvanceHeightDip + heading, metrics.InkTopDip + heading, metrics.InkBottomDip + heading);
-                });
+                }, PrepareNoteCellContinuations);
             _endnotePhysicalPages.Clear();
             _endnoteLayoutFailure = plan.Failure;
             if (invalidHeader)
@@ -140,7 +140,9 @@ public sealed partial class DocumentView
                 $"{page.PhysicalPageIndex}:{page.TopDip:R}:{page.Content.AvailableHeightDip:R}:" +
                 string.Join(",", page.Content.Fragments.Select(fragment =>
                     $"{fragment.NoteId}/{fragment.TextRange?.DisplayStartUtf16}/{fragment.TextRange?.DisplayLengthUtf16}/" +
-                    string.Join("+", fragment.BlockRange?.Units.Select(unit => $"{unit.FirstTableRow}:{unit.TableRowCount}")
+                    string.Join("+", fragment.BlockRange?.Units.Select(unit => $"{unit.FirstTableRow}:{unit.TableRowCount}:{unit.CellLineOrdinal}:" +
+                            string.Join("/", unit.CellLines?.Select(line => $"{line.DisplayStartUtf16}+{line.DisplayLengthUtf16}")
+                                ?? Enumerable.Empty<string>()))
                         ?? Enumerable.Empty<string>())))));
             var fullyMeasured = _endnotePhysicalPages.All(page => measured.ContainsKey(page.PhysicalPageIndex));
             var sameCount = total == _pageCount;

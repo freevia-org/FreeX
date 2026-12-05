@@ -36,7 +36,10 @@ public sealed partial class DocumentView
 
     private sealed record NoteTextStyle(int Start, int End, RunFormatting Formatting);
     private sealed record NoteParagraphText(string Text, IReadOnlyList<NoteTextStyle> Styles,
-        RunFormatting Mark, ParagraphFormatting Paragraph);
+        RunFormatting Mark, ParagraphFormatting Paragraph)
+    {
+        public VisualCaseProjection<NoteTextStyle>? SourceCase { get; init; }
+    }
 
     private sealed class NoteLineSource(ITextSource source, int length) : ITextSource
     {
@@ -142,7 +145,7 @@ public sealed partial class DocumentView
         return null;
     }
 
-    private NoteParagraphText NoteParagraph(DocumentNoteTextRange range, DocumentNoteTextParagraph paragraph)
+    private NoteParagraphText NoteParagraph(DocumentNoteTextRange range, DocumentNoteTextParagraph paragraph, bool suppressReferenceMarks = false)
     {
         var start = Math.Max(range.DisplayStartUtf16, paragraph.DisplayStartUtf16);
         var end = Math.Min(range.DisplayStartUtf16 + range.DisplayLengthUtf16,
@@ -167,6 +170,23 @@ public sealed partial class DocumentView
             formatting = BodyDisplayFormatting(formatting, BodyHyperlink(span.SourceRun));
             styles.Add(new(from - start, to - start, formatting));
         }
+        if (suppressReferenceMarks)
+            foreach (var mark in range.Spans.Where(span => span.ParagraphIndex == paragraph.ParagraphIndex
+                && span.Kind == DocumentNoteTextSpanKind.NoteReferenceMark && span.DisplayLengthUtf16 > 0)
+                .OrderByDescending(span => span.DisplayStartUtf16))
+            {
+                var from = Math.Max(start, mark.DisplayStartUtf16) - start;
+                var to = Math.Min(end, mark.DisplayStartUtf16 + mark.DisplayLengthUtf16) - start;
+                if (to <= from) continue;
+                text = text.Remove(from, to - from);
+                var kept = new List<NoteTextStyle>();
+                foreach (var style in styles)
+                {
+                    if (style.Start < from) kept.Add(style with { End = Math.Min(style.End, from) });
+                    if (style.End > to) kept.Add(style with { Start = Math.Max(style.Start, to) - (to - from), End = style.End - (to - from) });
+                }
+                styles = kept;
+            }
         return ProjectNoteCase(new(text, styles, paragraph.EffectiveMarkFormatting, paragraph.EffectiveFormatting));
     }
 
@@ -183,7 +203,7 @@ public sealed partial class DocumentView
             NoteTextDiagnostic("A note uses a case transformation outside the supported display projection; its source text is retained.");
         return source with
         {
-            Text = projection.VisualText,
+            Text = projection.VisualText, SourceCase = projection,
             Styles = projection.Spans.Select(span => new NoteTextStyle(span.VisualStart,
                 span.VisualStart + span.VisualLength,
                 tokens[span.SourceTokenIndex].SourceToken.Formatting with { FontSizePt = span.VisualFontSizePoints })).ToArray(),
@@ -247,7 +267,7 @@ public sealed partial class DocumentView
             _ => global::Avalonia.Media.TextAlignment.Left,
         }, true, false, defaults, wrapping, 0, 0, 0);
 
-    private NoteTextPlan FormatNoteParagraph(NoteParagraphText paragraph, double width, double firstInset, bool wrap = true)
+    private NoteTextPlan FormatNoteParagraph(NoteParagraphText paragraph, double width, double firstInset, bool wrap = true, bool includeTrailingEmpty = true)
     {
         var source = NoteTextSource(paragraph, out var spans);
         var defaults = spans.Count > 0 ? spans[0].Properties : NoteTextProperties(paragraph.Mark);
@@ -258,7 +278,7 @@ public sealed partial class DocumentView
         var plan = new NoteTextPlan(formatted.Lines, formatted.ShapeCache);
         try
         {
-            if (paragraph.Text.Length == 0 || IsBodySoftLineBreak(paragraph.Text[^1]))
+            if (paragraph.Text.Length == 0 || includeTrailingEmpty && IsBodySoftLineBreak(paragraph.Text[^1]))
                 plan.Append(FormatEmptyNoteLine(paragraph, width, paragraph.Text.Length == 0 ? firstInset : 0,
                     paragraph.Text.Length));
             return plan;
@@ -347,8 +367,8 @@ public sealed partial class DocumentView
 
     // The existing automatic-hyphenation planner still owns opportunities, zone and consecutive
     // limits. Candidate widths now come from the same rich shaper, not a uniform note font.
-    private IEnumerable<(NoteTextPlan Plan, NoteParagraphText Paragraph, double Inset, bool Wrapped)> FormatHyphenatedNote(
-        NoteParagraphText paragraph, double width, double firstInset)
+    private IEnumerable<(NoteTextPlan Plan, NoteParagraphText Paragraph, double Inset, bool Wrapped, int SourceStart, int SourceLength)> FormatHyphenatedNote(
+        NoteParagraphText paragraph, double width, double firstInset, bool includeTrailingEmpty = true)
     {
         var offsets = AutomaticHyphenationDisplayPlanner.BuildBreakOffsets(paragraph.Text, _doc.Page, paragraph.Paragraph);
         var start = 0;
@@ -384,21 +404,22 @@ public sealed partial class DocumentView
             }
             var piece = SliceNoteParagraph(paragraph, start, end - start, hyphen);
             yield return (FormatNoteLine(piece, available), piece, inset,
-                end < paragraph.Text.Length && !IsBodySoftLineBreak(paragraph.Text[end - 1]));
+                end < paragraph.Text.Length && !IsBodySoftLineBreak(paragraph.Text[end - 1]), start, end - start);
             start = end;
             consecutive = hyphen ? consecutive + 1 : 0;
         }
-        if (paragraph.Text.Length > 0 && IsBodySoftLineBreak(paragraph.Text[^1]))
+        if (includeTrailingEmpty && paragraph.Text.Length > 0 && IsBodySoftLineBreak(paragraph.Text[^1]))
         {
             // Both automatic and ordinary wrapping use the same source-mark EOF strut.
             yield return (FormatEmptyNoteLine(paragraph, width, 0),
-                paragraph with { Text = string.Empty, Styles = [] }, 0, false);
+                paragraph with { Text = string.Empty, Styles = [] }, 0, false, paragraph.Text.Length, 0);
         }
     }
 
     private double LayoutRichNoteContent(string number, DocumentNoteTextRange range,
         double x, double y, double width, bool emitItems, NoteRowLayout layout, Action<NoteRenderItem>? observeItem,
-        Paragraph? onlySourceParagraph = null, bool tableBold = false, bool wrap = true)
+        Paragraph? onlySourceParagraph = null, bool tableBold = false, bool wrap = true,
+        bool terminalHyphen = false, bool suppressReferenceMarks = false)
     {
         var owned = new List<NoteTextPlan>();
         var itemStart = _noteItems.Count;
@@ -429,7 +450,9 @@ public sealed partial class DocumentView
                 var from = Math.Max(range.DisplayStartUtf16, snapshot.DisplayStartUtf16);
                 var to = Math.Min(rangeEnd, paragraphEnd);
                 if (to < from || to == from && snapshot.DisplayLengthUtf16 > 0) continue;
-                var paragraph = NoteParagraph(range, snapshot);
+                var paragraph = NoteParagraph(range, snapshot, suppressReferenceMarks);
+                if (terminalHyphen && to < paragraphEnd)
+                    paragraph = SliceNoteParagraph(paragraph, 0, paragraph.Text.Length, true);
                 if (tableBold)
                 {
                     RunFormatting Bold(RunFormatting f) => (f.ExplicitlyOff & RunToggleOverrides.Bold) == 0 ? f with { Bold = true } : f;
@@ -474,10 +497,10 @@ public sealed partial class DocumentView
                 if (paragraph.Text.Length == 0)
                     Place(FormatEmptyNoteLine(paragraph, available, firstInset), paragraph, 0);
                 else if (wrap && _doc.Page.AutoHyphenation && !pf.SuppressAutoHyphens)
-                    foreach (var piece in FormatHyphenatedNote(paragraph, available, firstInset))
+                    foreach (var piece in FormatHyphenatedNote(paragraph, available, firstInset, endsParagraph))
                         Place(piece.Plan, piece.Paragraph, piece.Inset, piece.Wrapped);
                 else
-                    Place(FormatNoteParagraph(paragraph, available, firstInset, wrap), paragraph, 0);
+                    Place(FormatNoteParagraph(paragraph, available, firstInset, wrap, endsParagraph), paragraph, 0);
                 // Inter-paragraph spacing belongs to the source paragraph, not a flattened note
                 // row. The enclosing note region still owns its existing final-note trailing gap.
                 if (endsParagraph)

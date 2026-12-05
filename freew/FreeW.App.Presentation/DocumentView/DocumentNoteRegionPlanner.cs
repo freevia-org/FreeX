@@ -526,28 +526,31 @@ public static class DocumentNoteRegionPlanner
         IReadOnlyList<int> footnoteIds,
         double contentWidthDip,
         Func<int, DocumentFootnotePageCapacity> capacityForFragment,
-        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure)
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure,
+        Func<DocumentNoteBlockProjection, NoteRowLayout, string, DocumentNoteBlockProjection>? prepareBlocks = null)
     {
         ArgumentNullException.ThrowIfNull(measure);
-        return BuildFootnoteContinuationCore(document, footnoteIds, contentWidthDip, capacityForFragment, measure);
+        return BuildFootnoteContinuationCore(document, footnoteIds, contentWidthDip, capacityForFragment, measure, prepareBlocks);
     }
 
     /// <summary>Endnote numbering/source policy with the shared measured physical-fragment allocator.</summary>
     public static DocumentFootnoteContinuationPlan BuildEndnoteContinuation(TextDocument document,
         IReadOnlyList<int> endnoteIds, double contentWidthDip,
         Func<int, DocumentFootnotePageCapacity> capacityForFragment,
-        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure)
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure,
+        Func<DocumentNoteBlockProjection, NoteRowLayout, string, DocumentNoteBlockProjection>? prepareBlocks = null)
     {
         ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(endnoteIds);
         ArgumentNullException.ThrowIfNull(capacityForFragment); ArgumentNullException.ThrowIfNull(measure);
         return BuildMeasuredFootnoteContinuation(BuildRows(document, endnoteIds, false, contentWidthDip),
-            capacityForFragment, measure);
+            capacityForFragment, measure, prepareBlocks);
     }
 
     private static DocumentFootnoteContinuationPlan BuildFootnoteContinuationCore(
         TextDocument document, IReadOnlyList<int> footnoteIds, double contentWidthDip,
         Func<int, DocumentFootnotePageCapacity> capacityForFragment,
-        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement>? measure)
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement>? measure,
+        Func<DocumentNoteBlockProjection, NoteRowLayout, string, DocumentNoteBlockProjection>? prepareBlocks = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(footnoteIds);
@@ -565,7 +568,7 @@ public static class DocumentNoteRegionPlanner
                 var metrics = ResolveSingleFootnoteMetrics(document, row.NoteId, out var authored);
                 return authored && metrics is { } known ? row with { Layout = LayoutOf(known) } : row;
             }).ToArray();
-            return BuildMeasuredFootnoteContinuation(measuredRows, capacityForFragment, measure);
+            return BuildMeasuredFootnoteContinuation(measuredRows, capacityForFragment, measure, prepareBlocks);
         }
 
         var lineHeight = NoteTextFontSizePt * PxPerPoint * 1.25;
@@ -641,9 +644,21 @@ public static class DocumentNoteRegionPlanner
     private static DocumentFootnoteContinuationPlan BuildMeasuredFootnoteContinuation(
         IReadOnlyList<DocumentNoteRegionRow> rows,
         Func<int, DocumentFootnotePageCapacity> capacityForFragment,
-        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure)
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure,
+        Func<DocumentNoteBlockProjection, NoteRowLayout, string, DocumentNoteBlockProjection>? prepareBlocks = null)
     {
-        var states = rows.Select(row => new FootnoteFragmentState(row)).ToArray();
+        var states = rows.Select(row =>
+        {
+            if (prepareBlocks is not null && row.BlockRange is { } source)
+            {
+                var prepared = prepareBlocks(source.Projection, row.Layout, row.Label);
+                if (!ReferenceEquals(prepared.Owner, source.Projection.Owner)
+                    || !ReferenceEquals(prepared.TextProjection, source.Projection.TextProjection))
+                    throw new InvalidOperationException("Measured note cursors must retain their captured owner and text projection.");
+                row = row with { BlockRange = prepared.Slice(0, prepared.Units.Count) };
+            }
+            return new FootnoteFragmentState(row);
+        }).ToArray();
         var pages = new List<DocumentFootnoteContinuationPagePlan>();
         var stateIndex = 0;
         var continues = false;
@@ -1293,7 +1308,7 @@ public static class DocumentNoteRegionPlanner
         public int RemainingUnitCount => (_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit;
         public int PrefixLength(int count) => _blocks is not null ? PrefixBlocks(count)!.TextRange.DisplayLengthUtf16
             : count == 0 ? 0 : _unitEnds[_nextUnit + count - 1] - _displayStart;
-        public string PrefixText(int count) => _blocks is not null ? PrefixBlocks(count)!.TextRange.Text : Row.Text.Substring(_displayStart, PrefixLength(count));
+        public string PrefixText(int count) => _blocks is not null ? PrefixBlocks(count)!.Text : Row.Text.Substring(_displayStart, PrefixLength(count));
         public DocumentNoteTextRange? PrefixRange(int count) => _blocks is not null ? PrefixBlocks(count)!.TextRange : Row.TextProjection?.Slice(_displayStart, PrefixLength(count));
         public DocumentNoteBlockRange? PrefixBlocks(int count) => _blocks is null ? null
             : new(_blocks.Projection, _blocks.Units.Skip(_nextUnit).Take(count).ToArray());
