@@ -108,23 +108,87 @@ public sealed class DocDefaultsParagraphEditTests
     [Theory]
     [InlineData("shading-theme")]
     [InlineData("border-theme")]
-    public void EditingALiteralIsRefusedWhenAnUnprojectedAttributeStillControlsItsMeaning(string kind)
+    public void EditingAModeledThemeChannelWritesALiteralAndRetainsOtherSources(string kind)
     {
         var source = Native(kind switch
         {
-            "shading-theme" => "<w:shd w:val=\"clear\" w:fill=\"112233\" w:themeFill=\"accent1\"/>",
-            "border-theme" => "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"112233\" w:themeColor=\"accent1\"/></w:pBdr>",
+            "shading-theme" => """
+                <w:shd w:val="pct20" w:fill="112233" w:themeFill="accent1" w:themeFillTint="99" w:themeFillShade="BF"
+                  w:color="445566" w:themeColor="accent2" w:themeTint="66" w:themeShade="80" x:hint="edited"/>
+                """,
+            "border-theme" => """
+                <w:pBdr x:hint="border-envelope">
+                  <w:top w:val="double" w:sz="16" w:color="445566" w:themeColor="accent2" w:themeTint="66" w:themeShade="80" x:hint="other"/>
+                  <w:bottom w:val="single" w:sz="8" w:color="112233" w:themeColor="accent1" w:themeTint="99" w:themeShade="BF" x:hint="edited"/>
+                </w:pBdr>
+                """,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         });
-        source.DefaultParagraph = kind switch
+        var beforeEdit = source.DefaultParagraph;
+        var oldColor = ThemeChannel(beforeEdit, kind, edited: true);
+        oldColor.Theme.Should().Be(new WordThemeColor("accent1", "112233", "99", "BF"));
+        if (kind == "shading-theme") source.DefaultParagraph = beforeEdit with { ShadingColorHex = "#AABBCC" };
+        else
         {
-            "shading-theme" => source.DefaultParagraph with { ShadingColorHex = "#AABBCC" },
-            "border-theme" => source.DefaultParagraph with { Border = source.DefaultParagraph.Border! with { ColorHex = "#AABBCC" } },
-            _ => source.DefaultParagraph with { IndentLeftPt = 42, IndentLeftIsSet = true }
-        };
-        var before = Snapshot(source); Action write = () => Write(source);
-        write.Should().Throw<InvalidDataException>().WithMessage("*document-default property*");
-        Snapshot(source).Should().Be(before);
+            var border = beforeEdit.BorderDefinition!;
+            source.DefaultParagraph = beforeEdit with
+            {
+                BorderDefinition = border with
+                { Edges = border.Edges with { Bottom = border.Edges.Bottom! with { Color = WordParagraphColor.Literal("AABBCC") } } }
+            };
+        }
+        oldColor.Theme.Should().NotBeNull();
+        ThemeChannel(source.DefaultParagraph, kind, edited: false).Should().BeSameAs(ThemeChannel(beforeEdit, kind, edited: false));
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var palette = pass == 0 ? "DDEEFF" : "224466";
+            source.Theme = source.Theme with
+            { ColorScheme = source.Theme.ColorScheme with { Accent1 = palette, Accent2 = pass == 0 ? "778899" : "334455" } };
+            var theme = source.Theme; var before = Snapshot(source);
+            var bytes = Write(source); var defaults = Defaults(bytes);
+            AssertLiteralChannelXml(defaults, kind);
+            Snapshot(source).Should().Be(before); source.Theme.Should().BeSameAs(theme);
+            var read = Read(bytes);
+            read.Theme.ColorScheme.Accent1.Should().Be(palette, "the literal must survive a real palette change and readback");
+            var literal = ThemeChannel(read.DefaultParagraph, kind, edited: true);
+            literal.LiteralToken.Should().Be("AABBCC"); literal.Theme.Should().BeNull();
+            ThemeChannel(read.DefaultParagraph, kind, edited: false).Theme.Should().Be(new WordThemeColor("accent2", "445566", "66", "80"));
+            var readBefore = Snapshot(read);
+            var effective = ParagraphStyleCascade.Resolve(read, read.Blocks.OfType<Paragraph>().Single());
+            ThemeChannel(effective, kind, edited: true).ColorHex.Should().Be("#AABBCC");
+            Snapshot(read).Should().Be(readBefore);
+            source = read;
+        }
+    }
+
+    private static WordParagraphColor ThemeChannel(ParagraphFormatting formatting, string kind, bool edited) => kind == "shading-theme"
+        ? (edited ? formatting.Shading!.Background : formatting.Shading!.Foreground)!
+        : (edited ? formatting.BorderDefinition!.Edges.Bottom : formatting.BorderDefinition!.Edges.Top)!.Color!;
+
+    private static void AssertLiteralChannelXml(XElement defaults, string kind)
+    {
+        var shading = kind == "shading-theme";
+        var edited = shading ? defaults.Element(W + "shd")! : defaults.Element(W + "pBdr")!.Element(W + "bottom")!;
+        ((string?)edited.Attribute(W + (shading ? "fill" : "color"))).Should().Be("AABBCC");
+        foreach (var name in shading ? new[] { "themeFill", "themeFillTint", "themeFillShade" } : new[] { "themeColor", "themeTint", "themeShade" })
+            edited.Attribute(W + name).Should().BeNull();
+        ((string?)edited.Attribute(Extension + "hint")).Should().Be("edited");
+        var other = shading ? edited : defaults.Element(W + "pBdr")!.Element(W + "top")!;
+        ((string?)other.Attribute(W + "color")).Should().Be("445566");
+        ((string?)other.Attribute(W + "themeColor")).Should().Be("accent2");
+        ((string?)other.Attribute(W + "themeTint")).Should().Be("66");
+        ((string?)other.Attribute(W + "themeShade")).Should().Be("80");
+        if (shading) ((string?)edited.Attribute(W + "val")).Should().Be("pct20");
+        else
+        {
+            ((string?)defaults.Element(W + "pBdr")!.Attribute(Extension + "hint")).Should().Be("border-envelope");
+            ((string?)other.Attribute(Extension + "hint")).Should().Be("other");
+            ((string?)other.Attribute(W + "val")).Should().Be("double");
+            ((string?)other.Attribute(W + "sz")).Should().Be("16");
+            ((string?)edited.Attribute(W + "val")).Should().Be("single");
+            ((string?)edited.Attribute(W + "sz")).Should().Be("8");
+        }
     }
 
     [Fact]

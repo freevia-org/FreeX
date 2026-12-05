@@ -22,7 +22,7 @@ public sealed class DocDefaultsParagraphPropertiesTests
     {
         var bytes = NativePackage(axis); var original = bytes.ToArray();
         var read = Read(bytes);
-        AssertModelAxis(read.DefaultParagraph, axis);
+        AssertModelAxis(read.DefaultParagraph, axis, nativeBorder: true);
         bytes.Should().Equal(original);
         var paragraph = Find(read, "INHERITS");
         paragraph.StyleId.Should().BeNull();
@@ -35,7 +35,7 @@ public sealed class DocDefaultsParagraphPropertiesTests
     {
         var source = ModelDocument(axis); var before = Snapshot(source);
         var bytes = Write(source);
-        AssertXmlAxis(DefaultProperties(bytes), axis);
+        AssertXmlAxis(DefaultProperties(bytes), axis, nativeBorder: false);
         AssertNoBodyPromotion(bytes);
         Snapshot(source).Should().Be(before);
     }
@@ -58,12 +58,12 @@ public sealed class DocDefaultsParagraphPropertiesTests
         var document = native ? Read(NativePackage()) : ModelDocument();
         for (var pass = 0; pass < 2; pass++)
         {
-            foreach (var axis in DefaultAxes()) AssertModelAxis(document.DefaultParagraph, axis);
+            foreach (var axis in DefaultAxes()) AssertModelAxis(document.DefaultParagraph, axis, nativeBorder: native);
             var before = Snapshot(document); var bytes = Write(document);
-            foreach (var axis in DefaultAxes()) AssertXmlAxis(DefaultProperties(bytes), axis);
+            foreach (var axis in DefaultAxes()) AssertXmlAxis(DefaultProperties(bytes), axis, nativeBorder: native);
             AssertNoBodyPromotion(bytes); Snapshot(document).Should().Be(before);
             document = Read(bytes);
-            foreach (var axis in DefaultAxes()) AssertModelAxis(document.DefaultParagraph, axis);
+            foreach (var axis in DefaultAxes()) AssertModelAxis(document.DefaultParagraph, axis, nativeBorder: native);
             var paragraph = Find(document, "INHERITS");
             AssertNoDirectNonflow(paragraph.Formatting);
             var effective = ParagraphStyleCascade.Resolve(document, paragraph);
@@ -186,7 +186,7 @@ public sealed class DocDefaultsParagraphPropertiesTests
         { Top = false, Left = false, Right = false, Bottom = true, LineStyle = BorderLineStyle.Double };
     private static IEnumerable<string> DefaultAxes() => Axes.Select(row => (string)row[0])
         .Where(axis => axis is not ("widow-on" or "hyphens-off" or "lineNumbers-off"));
-    private static void AssertModelAxis(ParagraphFormatting f, string axis)
+    private static void AssertModelAxis(ParagraphFormatting f, string axis, bool nativeBorder)
     {
         switch (axis)
         {
@@ -195,7 +195,7 @@ public sealed class DocDefaultsParagraphPropertiesTests
             case "right": f.IndentRightPt.Should().Be(24); f.IndentRightIsSet.Should().BeTrue(); break;
             case "first": f.FirstLineIndentPt.Should().Be(-6); f.FirstLineIndentIsSet.Should().BeTrue(); break;
             case "tabs": f.TabStops.Should().Equal(new TabStop(12), new TabStop(24, IsClear: true), new TabStop(36, TabStopAlignment.Right, TabLeader.Dots)); break;
-            case "border": f.Border.Should().Be(Border()); break;
+            case "border": AssertBorderModel(f, nativeBorder); break;
             case "shading": f.ShadingColorHex.Should().Be("#DDEEFF"); f.ShadingPattern.Should().Be(ShadingPattern.Pct25); break;
             case "widow-on": case "widow-off": f.WidowControl.Should().Be(axis == "widow-on"); f.WidowControlIsSet.Should().BeTrue(); break;
             case "hyphens-on": case "hyphens-off": f.SuppressAutoHyphens.Should().Be(axis == "hyphens-on"); f.SuppressAutoHyphensIsSet.Should().BeTrue(); break;
@@ -204,7 +204,7 @@ public sealed class DocDefaultsParagraphPropertiesTests
             default: throw new ArgumentOutOfRangeException(nameof(axis));
         }
     }
-    private static void AssertXmlAxis(XElement pPr, string axis)
+    private static void AssertXmlAxis(XElement pPr, string axis, bool nativeBorder)
     {
         string? Value(string child, string attribute) => (string?)pPr.Element(W + child)?.Attribute(W + attribute);
         switch (axis)
@@ -216,17 +216,59 @@ public sealed class DocDefaultsParagraphPropertiesTests
             case "tabs":
                 (pPr.Element(W + "tabs")?.Elements(W + "tab") ?? []).Select(e => ((string?)e.Attribute(W + "pos"), (string?)e.Attribute(W + "val"), (string?)e.Attribute(W + "leader")))
                     .Should().Equal(("240", "left", null), ("480", "clear", null), ("720", "right", "dot")); break;
-            case "border":
-                var edge = pPr.Element(W + "pBdr")?.Element(W + "bottom"); edge.Should().NotBeNull();
-                ((string?)edge!.Attribute(W + "color")).Should().Be("123456"); ((string?)edge.Attribute(W + "sz")).Should().Be("10");
-                ((string?)edge.Attribute(W + "val")).Should().Be("double");
-                pPr.Element(W + "pBdr")!.Elements().Select(e => e.Name.LocalName).Should().Equal("bottom"); break;
+            case "border": AssertBorderXml(pPr.Element(W + "pBdr")!, nativeBorder); break;
             case "shading": Value("shd", "fill").Should().Be("DDEEFF"); Value("shd", "val").Should().Be("pct25"); break;
             case "widow-on": case "widow-off": AssertToggle(pPr, "widowControl", axis == "widow-on"); break;
             case "hyphens-on": case "hyphens-off": AssertToggle(pPr, "suppressAutoHyphens", axis == "hyphens-on"); break;
             case "lineNumbers-on": case "lineNumbers-off": AssertToggle(pPr, "suppressLineNumbers", axis == "lineNumbers-on"); break;
             case "rtl": AssertToggle(pPr, "bidi", true); break;
             default: throw new ArgumentOutOfRangeException(nameof(axis));
+        }
+    }
+    private static void AssertBorderModel(ParagraphFormatting formatting, bool native)
+    {
+        var border = formatting.Border; border.Should().NotBeNull();
+        border!.Bottom.Should().BeTrue(); border.BottomOnly.Should().BeTrue();
+        border.Top.Should().BeFalse(); border.Left.Should().BeFalse(); border.Right.Should().BeFalse();
+        border.ColorHex.Should().Be("#123456"); border.WidthPt.Should().Be(1.25); border.LineStyle.Should().Be(BorderLineStyle.Double);
+        var bottom = border.Edges.Bottom; bottom.Should().NotBeNull();
+        bottom!.StyleToken.Should().Be("double"); bottom.WidthPt.Should().Be(1.25);
+        bottom.SpacePt.Should().Be(native ? null : (double?)0); bottom.Shadow.Should().BeNull(); bottom.Frame.Should().BeNull();
+        bottom.Color.Should().NotBeNull(); bottom.Color!.LiteralToken.Should().Be("123456"); bottom.Color.Theme.Should().BeNull();
+        // Native absence and an authored cancellation have different inheritance semantics. Raw
+        // SourceXml/provenance may differ after readback, but neither origin may change its edges.
+        var other = new[] { border.Edges.Top, border.Edges.Left, border.Edges.Right, border.Edges.Between, border.Edges.Bar };
+        border.Edges.Values.Should().HaveCount(native ? 1 : 6);
+        foreach (var edge in other)
+        {
+            if (native) edge.Should().BeNull();
+            else
+            {
+                edge.Should().NotBeNull(); edge!.StyleToken.Should().Be("nil");
+                edge.Color.Should().BeNull(); edge.WidthPt.Should().BeNull(); edge.SpacePt.Should().BeNull();
+                edge.Shadow.Should().BeNull(); edge.Frame.Should().BeNull();
+            }
+        }
+    }
+    private static void AssertBorderXml(XElement border, bool native)
+    {
+        border.Should().NotBeNull();
+        border.Elements().Select(edge => edge.Name.LocalName).Should().Equal(native
+            ? new[] { "bottom" } : new[] { "top", "left", "bottom", "right", "between", "bar" });
+        var bottom = border.Element(W + "bottom")!;
+        ((string?)bottom.Attribute(W + "val")).Should().Be("double");
+        ((string?)bottom.Attribute(W + "color")).Should().Be("123456");
+        ((string?)bottom.Attribute(W + "sz")).Should().Be("10");
+        ((string?)bottom.Attribute(W + "space")).Should().Be(native ? null : "0");
+        bottom.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration).Select(attribute => attribute.Name)
+            .OrderBy(name => name.LocalName, StringComparer.Ordinal).Should().Equal((native
+                ? new[] { W + "val", W + "color", W + "sz" }
+                : new[] { W + "val", W + "color", W + "sz", W + "space" }).OrderBy(name => name.LocalName, StringComparer.Ordinal));
+        foreach (var edge in border.Elements().Where(edge => edge.Name != W + "bottom"))
+        {
+            ((string?)edge.Attribute(W + "val")).Should().Be("nil");
+            edge.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration).Select(attribute => attribute.Name)
+                .Should().Equal(W + "val");
         }
     }
     private static void AssertToggle(XElement pPr, string name, bool enabled)
