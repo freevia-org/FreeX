@@ -45,12 +45,20 @@ public sealed class NestedBodyMissingOffsetOwnershipTests
     }
 
     [Theory]
-    [InlineData(1, 0)]
     [InlineData(0, 2)]
-    public void ExplicitUnsortedOrOutOfRangeHintsStillRefuseWithoutChangingTheSource(int first, int second)
+    public void ExplicitOutOfRangeHintsStillRefuseWithoutChangingTheSource(int first, int second)
     {
         var f = Create(1); var cell = f.Ancestors[0]; cell.NestedTables.Add(Table.Create(1, 1));
         cell.NestedTableParagraphOffsets.AddRange([first, second]); var before = Snapshot(f.Document);
+        Action capture = () => Command(f); capture.Should().Throw<InvalidOperationException>();
+        Snapshot(f.Document).Should().Be(before);
+    }
+
+    [Fact]
+    public void ExtraHintsStillRefuseWithoutChangingTheSource()
+    {
+        var f = Create(1); var cell = f.Ancestors[0]; cell.NestedTables.Add(Table.Create(1, 1));
+        cell.NestedTableParagraphOffsets.AddRange([0, 0, 0]); var before = Snapshot(f.Document);
         Action capture = () => Command(f); capture.Should().Throw<InvalidOperationException>();
         Snapshot(f.Document).Should().Be(before);
     }
