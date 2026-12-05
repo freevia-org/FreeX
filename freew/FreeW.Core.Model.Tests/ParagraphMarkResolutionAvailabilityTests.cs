@@ -9,7 +9,7 @@ public sealed class ParagraphMarkResolutionAvailabilityTests
     [InlineData(false)]
     public void FullyRefusedChildBoundaryLeavesTheRevisionPendingAndPreservesExistingRedo(bool accept)
     {
-        var f = Create(accept); f.Bus.Execute(new InsertTextCommand(0, 0, "seed ")); f.Bus.Undo().Should().BeTrue();
+        var f = Create(accept); f.Bus.Execute(new ReplaceParagraphRunsCommand(0, paragraph => paragraph.Runs.Insert(0, new Run("seed ")))); f.Bus.Undo().Should().BeTrue();
         var before = Snapshot(f.Document); f.Bus.CanRedo.Should().BeTrue();
         var entry = RevisionList.Enumerate(f.Document).Should().ContainSingle().Which;
         entry.Paragraph.Should().BeSameAs(f.Blocked); entry.Run.Should().BeNull();
