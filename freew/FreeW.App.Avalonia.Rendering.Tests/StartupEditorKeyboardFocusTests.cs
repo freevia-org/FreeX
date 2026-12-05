@@ -78,6 +78,45 @@ public sealed class StartupEditorKeyboardFocusTests : IDisposable
     }, CancellationToken.None);
 
     [Fact]
+    public Task OpenedTableDocumentTargetsItsFirstCellWithoutAPointerClick() => Session.Dispatch(() =>
+    {
+        var document = DocumentEmbeddedFontTests.Document();
+        document.Blocks.Clear();
+        var table = FreeW.Core.Model.Table.Create(1, 1);
+        table.Rows[0].Cells[0].Paragraphs.Clear();
+        table.Rows[0].Cells[0].Paragraphs.Add(new FreeW.Core.Model.Paragraph("FIRST_CELL"));
+        document.Blocks.Add(table);
+        var path = Path.Combine(_temporary.Path, "table-first.docx");
+        DocxWriter.Write(document, path);
+        var originalBytes = File.ReadAllBytes(path);
+        WithWindow(window =>
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.IsActive.Should().BeTrue();
+            window.FocusManager!.GetFocusedElement().Should().BeSameAs(window.Editor);
+            var accepted = window.Editor.Document.Blocks[0].Should().BeOfType<FreeW.Core.Model.Table>().Subject;
+            var cell = accepted.Rows[0].Cells[0];
+            var caret = window.Editor.CaretTableCell();
+            caret.Should().NotBeNull("opening a document starts at its first editable content, including a table cell");
+            caret!.Value.Table.Should().BeSameAs(accepted);
+            caret.Value.RowIndex.Should().Be(0);
+            caret.Value.ColumnIndex.Should().Be(0);
+            window.KeyTextInput("STARTUPMARK");
+            Dispatcher.UIThread.RunJobs();
+            cell.Paragraphs[0].PlainText.Should().Be("STARTUPMARKFIRST_CELL");
+            window.Editor.Document.Blocks.OfType<FreeW.Core.Model.Paragraph>()
+                .Should().OnlyContain(paragraph => paragraph.PlainText.Length == 0);
+            window.Editor.Undo();
+            cell.Paragraphs[0].PlainText.Should().Be("FIRST_CELL");
+            window.Editor.Redo();
+            cell.Paragraphs[0].PlainText.Should().Be("STARTUPMARKFIRST_CELL");
+            File.ReadAllBytes(path).Should().Equal(originalBytes);
+        }, path);
+    }, CancellationToken.None);
+
+    [Fact]
     public Task ActivationDoesNotReplaceTheUsersToolbarFocus() => Session.Dispatch(() =>
         WithWindow(window =>
         {
@@ -122,7 +161,7 @@ public sealed class StartupEditorKeyboardFocusTests : IDisposable
             finally { dialog.Close(); }
         }), CancellationToken.None);
 
-    private static void WithWindow(Action<MainWindow> action)
+    private static void WithWindow(Action<MainWindow> action, string? sourcePath = null)
     {
         var application = global::Avalonia.Application.Current!;
         var fluent = new FluentTheme();
@@ -130,7 +169,7 @@ public sealed class StartupEditorKeyboardFocusTests : IDisposable
         MainWindow? window = null;
         try
         {
-            window = new MainWindow([], new FreeWOptions(),
+            window = new MainWindow(sourcePath is null ? [] : [sourcePath], new FreeWOptions(),
                 new InMemoryApplicationOptionsStore<FreeWOptions>(),
                 printService: new NoPrinterService(),
                 promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
