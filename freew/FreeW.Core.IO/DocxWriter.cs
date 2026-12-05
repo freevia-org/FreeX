@@ -82,9 +82,39 @@ public static partial class DocxWriter
     internal const int MultiLevelNumId = 3;
     private const int ListLevelCount = 9;
 
+    private static void ValidateOrdinaryTableCellReadingOrder(TextDocument document)
+    {
+        var pending = new Stack<(Table Table, bool Exit)>();
+        foreach (var table in document.Blocks.OfType<Table>()) pending.Push((table, false));
+        AddLegacyTables(document.FinalSectionHeadersFooters);
+        foreach (var paragraph in document.Blocks.OfType<Paragraph>())
+            if (paragraph.SectionBreak is { } section) AddLegacyTables(section.HeadersFooters);
+        void AddLegacyTables(SectionHeadersFooters slots)
+        {
+            HeaderFooter?[] stories = [slots.Header, slots.Footer, slots.EvenHeader, slots.EvenFooter, slots.FirstHeader, slots.FirstFooter];
+            foreach (var story in stories)
+                if (story is not null && !story.HasOrderedBlocks && story.Table is { } table) pending.Push((table, false));
+        }
+        var active = new HashSet<Table>(ReferenceEqualityComparer.Instance);
+        var complete = new HashSet<Table>(ReferenceEqualityComparer.Instance);
+        while (pending.TryPop(out var entry))
+        {
+            if (entry.Exit) { active.Remove(entry.Table); complete.Add(entry.Table); continue; }
+            if (complete.Contains(entry.Table)) continue;
+            if (!active.Add(entry.Table)) throw new InvalidOperationException("Ordinary nested tables must be acyclic.");
+            pending.Push((entry.Table, true));
+            foreach (var cell in entry.Table.Rows.SelectMany(row => row.Cells))
+            {
+                BodyTableCellOrder.ValidateHints(cell);
+                foreach (var nested in cell.NestedTables) pending.Push((nested, false));
+            }
+        }
+    }
+
     public static void Write(TextDocument document, string path)
     {
         DocxSnapshotCodec.RefuseSnapshotMetadata(document);
+        ValidateOrdinaryTableCellReadingOrder(document);
         ValidateOrderedHeaderFooterStories(document);
         ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
@@ -117,6 +147,7 @@ public static partial class DocxWriter
         Action<string, HeaderFooter>? captureStory)
     {
         DocxSnapshotCodec.RefuseSnapshotMetadata(document);
+        ValidateOrdinaryTableCellReadingOrder(document);
         ValidateOrderedHeaderFooterStories(document, options);
         ValidateOrderedNoteStories(document);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
@@ -2803,17 +2834,14 @@ public static partial class DocxWriter
                     AppendOrderedHeaderFooterBlocks(tc, OrderedHeaderFooterCellBlocks(cell), drawings, hyperlinks, preservedNumbering, restartOverrides);
                 else
                 {
-                    // Nested tables are written before the cell's own paragraphs: a table cell must always end
-                    // with a paragraph (Word itself always inserts a trailing empty one after a nested table),
-                    // and cell.Paragraphs already guarantees at least one entry below, so this ordering keeps
-                    // every cell's content schema-valid regardless of whether it also has real text paragraphs.
-                    foreach (var nestedTable in cell.NestedTables)
-                        tc.Add(BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides));
+                    foreach (var block in BodyTableCellOrder.Blocks(cell))
+                        tc.Add(block is Table nestedTable
+                            ? BuildTable(nestedTable, drawings, hyperlinks, preservedNumbering, restartOverrides)
+                            : BuildParagraph(isHeaderRow ? BoldHeaderParagraph((Paragraph)block) : (Paragraph)block,
+                                drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
+                    // Preserve the legacy writer-only final paragraph without authoring source nodes or hints.
                     if (cell.Paragraphs.Count == 0)
                         tc.Add(new XElement(W + "p"));
-                    else
-                        foreach (var paragraph in cell.Paragraphs)
-                            tc.Add(BuildParagraph(isHeaderRow ? BoldHeaderParagraph(paragraph) : paragraph, drawings, hyperlinks, preservedNumbering: preservedNumbering, restartOverrides: restartOverrides));
                 }
                 var cellParent = orderedHeaderFooter
                     ? StructuralTableMemberParent(tr, cell.CellContentControl, ref activeCellControl, ref cellControlContent)

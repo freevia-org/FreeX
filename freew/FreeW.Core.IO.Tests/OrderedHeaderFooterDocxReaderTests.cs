@@ -112,19 +112,45 @@ public sealed partial class OrderedHeaderFooterDocxTests
         ReadOrdered(input).Header!.OrderedBlocks![0].BlockContentControl!.Kind.Should().Be(BlockContentControlKind.PlainText);
     }
 
-    [Fact]
-    public void OptedDocument_DoesNotUpgradeOrRewriteBodyTableSemantics()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HeaderFooterReadMode_PreservesAuthoredBodyTableInterleaving(bool orderedHeaderFooter)
     {
         var body = T(P("body first") + T(P("body nested")) + P("body tail"));
         using var input = SourcePackage(P("header"), bodyContent: body);
-        var document = ReadOrdered(input);
+        var document = DocxReader.Read(input, new DocxReadOptions(orderedHeaderFooter));
         var cell = document.Blocks.OfType<Table>().Single().Rows[0].Cells[0];
         cell.NestedTableParagraphOffsets.Should().Equal(1);
-        using var output = new MemoryStream(); DocxWriter.Write(document, output); output.Position = 0;
-        using var zip = new ZipArchive(output, ZipArchiveMode.Read); using var main = zip.GetEntry("word/document.xml")!.Open();
-        XDocument.Load(main).Descendants(W + "tc").First().Elements().Where(element => element.Name != W + "tcPr")
-            .Select(element => element.Name.LocalName).Should().Equal("tbl", "p", "p");
-        document.Header!.HasOrderedBlocks.Should().BeTrue();
+        document.Header!.HasOrderedBlocks.Should().Be(orderedHeaderFooter);
+        var paragraphs = cell.Paragraphs.ToArray(); var children = cell.NestedTables.ToArray();
+        var payload = paragraphs.Concat(children.Single().Rows[0].Cells[0].Paragraphs)
+            .Select(paragraph => (Source: paragraph, paragraph.Formatting, Runs: paragraph.Runs.ToArray(),
+                Texts: paragraph.Runs.Select(run => run.Text).ToArray(), Formats: paragraph.Runs.Select(run => run.Formatting).ToArray())).ToArray();
+        try
+        {
+            using var output = new MemoryStream(); DocxWriter.Write(document, output); output.Position = 0;
+            using var zip = new ZipArchive(output, ZipArchiveMode.Read); using var main = zip.GetEntry("word/document.xml")!.Open();
+            var blocks = XDocument.Load(main).Descendants(W + "tc").First().Elements()
+                .Where(element => element.Name != W + "tcPr").ToArray();
+            blocks.Select(element => element.Name.LocalName).Should().Equal("p", "tbl", "p");
+            blocks.Select(element => string.Concat(element.Descendants(W + "t").Select(text => text.Value)))
+                .Should().Equal("body first", "body nested", "body tail");
+        }
+        finally
+        {
+            cell.Paragraphs.Should().Equal(paragraphs); cell.NestedTables.Should().Equal(children);
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            document.Header!.HasOrderedBlocks.Should().Be(orderedHeaderFooter);
+            foreach (var paragraph in payload)
+            {
+                paragraph.Source.Formatting.Should().BeSameAs(paragraph.Formatting);
+                paragraph.Source.Runs.Should().Equal(paragraph.Runs);
+                paragraph.Source.Runs.Select(run => run.Text).Should().Equal(paragraph.Texts);
+                for (var index = 0; index < paragraph.Runs.Length; index++)
+                    paragraph.Runs[index].Formatting.Should().BeSameAs(paragraph.Formats[index]);
+            }
+        }
     }
 
     [Fact]
