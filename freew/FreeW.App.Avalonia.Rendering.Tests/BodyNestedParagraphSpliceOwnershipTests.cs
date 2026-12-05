@@ -119,7 +119,7 @@ public sealed class BodyNestedParagraphSpliceOwnershipTests
     private static void SendKey(DocumentView view, Key key)
     { var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key }; view.RaiseEvent(e); e.Handled.Should().BeTrue(); Dispatcher.UIThread.RunJobs(); }
     private static Paragraph P(string text)
-    { var paragraph = new Paragraph { Formatting = new() { SpaceBeforePt = 0, SpaceBeforeIsSet = true, SpaceAfterPt = 0, SpaceAfterIsSet = true } }; if (text.Length > 0) paragraph.Runs.Add(new Run(text, DocumentEmbeddedFontTests.Formatting())); return paragraph; }
+    { var paragraph = new Paragraph { Formatting = new() { SpaceBeforePt = 0, SpaceBeforeIsSet = true, SpaceAfterPt = 0, SpaceAfterIsSet = true } }; if (text.Length > 0) paragraph.Runs.Add(new Run(text, DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" })); return paragraph; }
     private static Table TableOf(params Paragraph[] paragraphs)
     { var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.ColumnWidthsPt.Clear(); table.ColumnWidthsPt.Add(360); var cell = table.Rows[0].Cells[0]; cell.Paragraphs.Clear(); cell.Paragraphs.AddRange(paragraphs); return table; }
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(document.Blocks.Cast<object>().ToArray());
