@@ -111,12 +111,18 @@ public static partial class BuiltInFunctions
             !TryGetFinancialDate(firstInterest, out DateTime fi) ||
             !TryGetFinancialDate(settlement, out DateTime sett)) return ErrorValue.Num;
         if (sd >= sett || fi < sd) return ErrorValue.Num;
-        // calc_method (default TRUE) accrues from the issue date. Measured against Excel, FALSE does NOT
-        // start at first_interest as documented: it accrues from the coupon date one period BEFORE
-        // first_interest (first_interest minus 12/frequency months), whether settlement is before or after it
-        // (a settlement ahead of that date gives a negative amount); it never starts before issue.
+        // On an issue-aligned first-coupon schedule, Excel's FALSE method starts at the coupon period
+        // immediately before first_interest, even when settlement precedes that quasi-coupon date (which
+        // can produce a negative accrual). For an odd first-interest date, Excel continues to accrue from
+        // issue. TRUE always uses issue as the accrual start.
         bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
-        DateTime accrualStart = calcMethod ? sd : Max(sd, fi.AddMonths(-12 / freq));
+        int monthsPerPeriod = 12 / freq;
+        int monthsFromIssueToFirstInterest = (fi.Year - sd.Year) * 12 + fi.Month - sd.Month;
+        bool firstInterestOnIssueCouponSchedule = monthsFromIssueToFirstInterest >= monthsPerPeriod &&
+            monthsFromIssueToFirstInterest % monthsPerPeriod == 0 && sd.AddMonths(monthsFromIssueToFirstInterest) == fi;
+        DateTime accrualStart = calcMethod || !firstInterestOnIssueCouponSchedule
+            ? sd
+            : Max(sd, fi.AddMonths(-monthsPerPeriod));
         // Basis 1 (Actual/Actual) accrues on the coupon's quasi-period schedule. For a regular first
         // coupon that schedule is anchored at issue; for an odd first coupon, Excel uses the quasi-period
         // subdivision only while settlement is still inside that first period. Once settlement passes
@@ -135,7 +141,9 @@ public static partial class BuiltInFunctions
     // AddMonths(k * monthsPerPeriod), avoiding end-of-month drift from iterative date addition.
     private static double AccrintActualActualCouponFraction(DateTime couponAnchor, DateTime accrualStart, DateTime settlement, int frequency)
     {
-        if (settlement <= accrualStart) return 0.0;
+        if (settlement == accrualStart) return 0.0;
+        if (settlement < accrualStart)
+            return -AccrintActualActualCouponFraction(couponAnchor, settlement, accrualStart, frequency);
         int months = 12 / frequency;
         int k = 0;
 
