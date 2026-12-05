@@ -48,11 +48,11 @@ public sealed partial class DocumentView
             // A plain arrow collapses a selection to its directional edge without taking
             // an extra step. All other motion uses text elements, preserving emoji and
             // combining sequences; Shift keeps the original selection anchor.
-            if (!plan.ExtendSelection && _bodyNestedCaret is { } nested && _bodyNestedAnchor is { } nestedAnchor
-                && ReferenceEquals(nested.Target.Source, nestedAnchor.Target.Source) && nested.Offset != nestedAnchor.Offset)
+            if (!plan.ExtendSelection && _bodyNestedCaret is not null && TryGetBodySelection(out var bodySelection))
             {
-                PlaceBodyNestedCaret(nested.Target, plan.Intent == DocumentTextNavigationIntent.PreviousCharacter
-                    ? Math.Min(nested.Offset, nestedAnchor.Offset) : Math.Max(nested.Offset, nestedAnchor.Offset));
+                var previous = plan.Intent == DocumentTextNavigationIntent.PreviousCharacter;
+                PlaceBodyNestedCaret(previous ? bodySelection.Paragraphs[0].Target : bodySelection.Paragraphs[^1].Target,
+                    previous ? bodySelection.Start : bodySelection.End);
                 return true;
             }
             if (!plan.ExtendSelection && _nativeNoteCaret is { } note && _nativeNoteAnchor is { } anchor
@@ -181,7 +181,8 @@ public sealed partial class DocumentView
     private bool HandleBodyTextNavigation(DocumentTextNavigationPlan plan)
     {
         _pendingRunFmt = null;
-        if (_bodyNestedCaret is { } staleTarget && !BodyNestedCurrent(staleTarget.Target)) return true;
+        if (_bodyNestedCaret is { } staleTarget && !BodyNestedCurrent(staleTarget.Target)
+            || _bodySelectionWitness is { } staleRange && !BodySelectionWitnessCurrent(staleRange)) return true;
         // Common character/word/line movement examines only the current paragraph.
         // Build a document-wide address list only for an actual paragraph/table boundary
         // crossing or document-edge gesture.

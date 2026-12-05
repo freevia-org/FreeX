@@ -12,9 +12,11 @@ public sealed partial class DocumentView
     // Falling through would reinterpret its cell coordinates as an unrelated containing paragraph.
     private bool TryBodyNestedEnter()
     {
+        if (TryEditNativeBodyRange("\n", "Insert paragraph break", out _)) return true;
         if (_bodyNestedCaret is not { } caret) return false;
         var target = caret.Target;
         if (!BodyNestedCurrent(target) || !target.Owner.CanFormat || IsEditingLocked
+            || _bodySelectionWitness is { } observed && !BodySelectionWitnessCurrent(observed)
             || _bodyNestedAnchor is not { } anchor || !BodyNestedCurrent(anchor.Target)
             || !ReferenceEquals(target.Source, anchor.Target.Source)) return true;
         var start = Math.Min(caret.Offset, anchor.Offset); var end = Math.Max(caret.Offset, anchor.Offset);

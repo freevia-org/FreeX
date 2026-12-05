@@ -248,6 +248,17 @@ public sealed partial class DocumentView
     private bool TryGetDisplaySelectionText(out string text)
     {
         text = string.Empty;
+        if (_bodyNestedCaret is not null && TryGetBodySelection(out var bodySelection))
+        {
+            text = string.Join('\n', bodySelection.Paragraphs.Select((item, index) =>
+            {
+                var address = BodyNestedKeyboardParagraph(item.Target);
+                var from = index == 0 ? bodySelection.Start : 0;
+                var to = index == bodySelection.Paragraphs.Count - 1 ? bodySelection.End : KeyboardParagraphText(address).Length;
+                return DocumentDisplaySelectionPlanner.Plan(BuildDisplaySelectionSpans(address), from, to).SelectedText;
+            }));
+            return true;
+        }
         if ((_bodyNestedCaret is not null || HasNativeNoteCaret) && !TryResolveDisplaySelection(out _)) return true;
         if (TryResolveDisplaySelection(out var target))
         {

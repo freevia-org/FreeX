@@ -26050,14 +26050,8 @@ public sealed partial class DocumentView : Control
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
         var ranges = new List<DocumentFormattingTextRange>();
-        if (_bodyNestedCaret is { } nested)
-        {
-            if (TryResolveDisplaySelection(out var selection)
-                && TryMapCellFindBoundary(selection.Address, Math.Min(selection.Anchor, selection.Active), false, out var start)
-                && TryMapCellFindBoundary(selection.Address, Math.Max(selection.Anchor, selection.Active), false, out var end))
-                ranges.Add(new(nested.Target.Source, start, end));
-            return ranges;
-        }
+        if (_bodyNestedCaret is not null)
+            return TryBodySelectionFormattingRanges(out var bodyRanges) ? bodyRanges : ranges;
 
         if (CurrentShapeTextSelection is { } shapeSelection
             && _shapeCaret is { } shapeCaret
