@@ -69,6 +69,23 @@ public sealed class Round37TruncRoundDownUpExtremeNegativeDigitsTests
     }
 
     [Fact]
+    public void RoundupAndRounddown_ExcessivePositiveDigits_ReturnOriginalLikeExcel()
+    {
+        var sheet = MakeSheet();
+        _eval.Evaluate("=ROUNDUP(1.2345,3000000000)", sheet).Should().Be(new NumberValue(1.2345));
+        _eval.Evaluate("=ROUNDDOWN(1.2345,3000000000)", sheet).Should().Be(new NumberValue(1.2345));
+    }
+
+    [Fact]
+    public void Round_ExcessivePositiveDigits_ReturnsZeroLikeExcel()
+    {
+        // Excel's ROUND has a distinct extreme-positive overflow result; do not infer
+        // it from ROUNDUP/ROUNDDOWN, which return the original value for this input.
+        var sheet = MakeSheet();
+        _eval.Evaluate("=ROUND(123,3000000000)", sheet).Should().Be(new NumberValue(0));
+    }
+
+    [Fact]
     public void Trunc_NormalPositiveDigits_StillTruncatesCorrectly()
     {
         var sheet = MakeSheet();

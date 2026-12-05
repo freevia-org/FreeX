@@ -17,6 +17,12 @@ public static partial class BuiltInFunctions
         if (digitsValue is ErrorValue digitsError) return digitsError;
         var rawDigits = ToNumber(digitsValue);
         if (!double.IsFinite(rawDigits)) return ErrorValue.Num;
+        // Excel's ROUND overflows a finite num_digits above Int32.MaxValue into the
+        // extreme-negative digit path (which zeros the magnitude). A direct C# double
+        // to int cast saturates positive overflow instead, incorrectly hitting the
+        // ordinary digits > 15 return-original path.
+        if (rawDigits > int.MaxValue)
+            return RoundScalar(value, int.MinValue);
         return RoundScalar(value, (int)Math.Truncate(rawDigits));
     }
 
