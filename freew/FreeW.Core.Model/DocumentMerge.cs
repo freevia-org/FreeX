@@ -267,6 +267,7 @@ public static class DocumentMerge
                 Id = styleNames[sourceId],
                 Name = sourceStyle.Name,
                 Type = sourceStyle.Type,
+                HiddenFromUi = sourceStyle.HiddenFromUi,
                 BasedOnStyleId = RemapStyleReference(sourceStyle.BasedOnStyleId, styleNames),
                 NextStyleId = RemapStyleReference(sourceStyle.NextStyleId, styleNames),
                 LinkedStyleId = RemapStyleReference(sourceStyle.LinkedStyleId, styleNames),

@@ -20,6 +20,7 @@ public sealed class ParagraphOutlineMetadataRoundTripTests
         d.Blocks.Add(p);
         var view = new DocumentView(); view.LoadModel(d); view.CommitToModel();
         var before = Current().Formatting;
+        before.OutlineLevel.Should().Be(directBodyOverride ? 9 : null);
         var mark = Current().MarkFormatting;
         view.Commands.CanUndo.Should().BeFalse();
 

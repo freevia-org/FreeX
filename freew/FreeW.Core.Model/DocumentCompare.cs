@@ -209,6 +209,7 @@ public static class DocumentCompare
                 Name = name,
                 Type = style.Type,
                 IsDefault = style.IsDefault,
+                HiddenFromUi = style.HiddenFromUi,
                 BasedOnStyleId = style.BasedOnStyleId,
                 NextStyleId = style.NextStyleId,
                 LinkedStyleId = style.LinkedStyleId,

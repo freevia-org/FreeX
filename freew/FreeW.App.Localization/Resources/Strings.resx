@@ -1203,6 +1203,8 @@
   <data name="StyleDefinition_PreviewSample" xml:space="preserve"><value>Sample Text Sample Text Sample Text Sample Text</value></data>
   <data name="StyleDefinition_NoBasedOn" xml:space="preserve"><value>(no style)</value></data>
   <data name="StyleDefinition_SameStyle" xml:space="preserve"><value>(same style)</value></data>
+  <data name="StyleDefinition_KeepExistingBasedOn" xml:space="preserve"><value>(keep existing parent)</value></data>
+  <data name="StyleDefinition_KeepExistingNext" xml:space="preserve"><value>(keep existing following style)</value></data>
   <data name="StyleDefinition_Error_EmptyName" xml:space="preserve"><value>Please enter a style name.</value></data>
   <data name="StyleDefinition_Error_DuplicateNameFormat" xml:space="preserve"><value>A style named “{0}” already exists. Choose a different name.</value></data>
   <data name="StyleDefinition_Error_FontSize" xml:space="preserve"><value>Enter a font size between 1 and 1638.</value></data>

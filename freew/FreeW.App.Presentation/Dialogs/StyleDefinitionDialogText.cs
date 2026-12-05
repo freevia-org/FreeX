@@ -41,6 +41,8 @@ public static class StyleDefinitionDialogText
         "StyleDefinition_PreviewSample",
         "StyleDefinition_NoBasedOn",
         "StyleDefinition_SameStyle",
+        "StyleDefinition_KeepExistingBasedOn",
+        "StyleDefinition_KeepExistingNext",
         "StyleDefinition_Error_EmptyName",
         "StyleDefinition_Error_DuplicateNameFormat",
         "StyleDefinition_Error_FontSize",
@@ -99,6 +101,8 @@ public static class StyleDefinitionDialogText
     public static string PreviewSample => Text("StyleDefinition_PreviewSample");
     public static string NoBasedOn => Text("StyleDefinition_NoBasedOn");
     public static string SameStyle => Text("StyleDefinition_SameStyle");
+    public static string KeepExistingBasedOn => Text("StyleDefinition_KeepExistingBasedOn");
+    public static string KeepExistingNext => Text("StyleDefinition_KeepExistingNext");
     public static string EmptyNameError => Text("StyleDefinition_Error_EmptyName");
     public static string FontSizeError => Text("StyleDefinition_Error_FontSize");
     public static string DuplicateNameError(string name) =>

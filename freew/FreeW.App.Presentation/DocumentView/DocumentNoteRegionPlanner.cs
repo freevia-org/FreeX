@@ -26,7 +26,7 @@ public sealed record DocumentNoteRegionRow(
     public DocumentNoteTextProjection? TextProjection { get; init; }
     /// <summary>The exact interval painted/measured by this row/fragment, excluding its reference label.</summary>
     public DocumentNoteTextRange? TextRange { get; init; }
-    /// <summary>Measured canonical blocks; tables are indivisible in the initial structural lane.</summary>
+    /// <summary>Measured canonical blocks with complete legal table-row intervals.</summary>
     public DocumentNoteBlockRange? BlockRange { get; init; }
 }
 
@@ -118,7 +118,7 @@ public sealed record DocumentFootnoteContinuationFragment(
     public DocumentNoteTextProjection? TextProjection { get; init; }
     /// <summary>The exact interval painted/measured by this row/fragment, excluding its reference label.</summary>
     public DocumentNoteTextRange? TextRange { get; init; }
-    /// <summary>Measured canonical blocks; tables are indivisible in the initial structural lane.</summary>
+    /// <summary>Measured canonical blocks with complete legal table-row intervals.</summary>
     public DocumentNoteBlockRange? BlockRange { get; init; }
 }
 
@@ -530,6 +530,18 @@ public static class DocumentNoteRegionPlanner
     {
         ArgumentNullException.ThrowIfNull(measure);
         return BuildFootnoteContinuationCore(document, footnoteIds, contentWidthDip, capacityForFragment, measure);
+    }
+
+    /// <summary>Endnote numbering/source policy with the shared measured physical-fragment allocator.</summary>
+    public static DocumentFootnoteContinuationPlan BuildEndnoteContinuation(TextDocument document,
+        IReadOnlyList<int> endnoteIds, double contentWidthDip,
+        Func<int, DocumentFootnotePageCapacity> capacityForFragment,
+        Func<DocumentFootnoteMeasureRequest, DocumentFootnoteMeasurement> measure)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(endnoteIds);
+        ArgumentNullException.ThrowIfNull(capacityForFragment); ArgumentNullException.ThrowIfNull(measure);
+        return BuildMeasuredFootnoteContinuation(BuildRows(document, endnoteIds, false, contentWidthDip),
+            capacityForFragment, measure);
     }
 
     private static DocumentFootnoteContinuationPlan BuildFootnoteContinuationCore(

@@ -237,7 +237,9 @@ public sealed class StyleDialogSession
         string? defaultBasedOnId,
         RunFormatting seedRun,
         ParagraphFormatting seedParagraph,
-        string? defaultNextStyleId)
+        string? defaultNextStyleId,
+        string? retainedBasedOnId = null,
+        string? retainedNextStyleId = null)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(styleNamesById);
@@ -246,8 +248,8 @@ public sealed class StyleDialogSession
 
         _seedRun = seedRun;
         _seedParagraph = seedParagraph;
-        var basedOnOptions = StyleDialogPlanner.BuildStyleOptions(styleNamesById, "(none)");
-        var nextStyleOptions = StyleDialogPlanner.BuildStyleOptions(styleNamesById, "(same style)");
+        var basedOnOptions = StyleDialogPlanner.BuildStyleOptions(styleNamesById, "(none)", retainedBasedOnId, StyleDefinitionDialogText.KeepExistingBasedOn);
+        var nextStyleOptions = StyleDialogPlanner.BuildStyleOptions(styleNamesById, "(same style)", retainedNextStyleId, StyleDefinitionDialogText.KeepExistingNext);
         InitialState = new StyleDialogInitialState(
             title,
             fixedName ?? string.Empty,
@@ -598,8 +600,18 @@ public static class StyleDialogPlanner
 
     public static StyleDialogSession CreateModifySession(
         TextDocument document,
-        DocumentStyle existing) =>
-        CreateModifySession(BuildStyleNamesById(document), existing);
+        DocumentStyle existing)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        return new StyleDialogSession(
+            $"{Text.ModifyTitlePrefix} {existing.Name}", BuildStyleNamesById(document), existing.Name,
+            existing.BasedOnStyleId, existing.Run, existing.Paragraph, existing.NextStyleId,
+            RetainedHiddenReference(document, existing.BasedOnStyleId),
+            RetainedHiddenReference(document, existing.NextStyleId));
+    }
+
+    private static string? RetainedHiddenReference(TextDocument document, string? id) =>
+        id is not null && document.Styles.TryGetValue(id, out var style) && style.HiddenFromUi ? id : null;
 
     public static StyleDialogControlState CaptureControlState(
         string? name,
@@ -626,7 +638,8 @@ public static class StyleDialogPlanner
     public static IReadOnlyDictionary<string, string> BuildStyleNamesById(TextDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return document.Styles.ToDictionary(kv => kv.Key, kv => kv.Value.Name, StringComparer.Ordinal);
+        return document.Styles.Where(kv => !kv.Value.HiddenFromUi)
+            .ToDictionary(kv => kv.Key, kv => kv.Value.Name, StringComparer.Ordinal);
     }
 
     public static ManageStylesDialogSession CreateManageStylesSession(
@@ -650,7 +663,9 @@ public static class StyleDialogPlanner
 
     public static IReadOnlyList<StyleDialogStyleChoice> BuildStyleOptions(
         IReadOnlyDictionary<string, string> styleNamesById,
-        string emptyLabel)
+        string emptyLabel,
+        string? retainedId = null,
+        string? retainedLabel = null)
     {
         ArgumentNullException.ThrowIfNull(styleNamesById);
 
@@ -658,6 +673,10 @@ public static class StyleDialogPlanner
         result.AddRange(styleNamesById
             .OrderBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase)
             .Select(kv => new StyleDialogStyleChoice(kv.Value, kv.Key)));
+        // A retained option represents this style's existing relationship, not another style the
+        // user may newly choose. Its implementation name remains outside the user catalog.
+        if (retainedId is not null && !styleNamesById.ContainsKey(retainedId))
+            result.Add(new StyleDialogStyleChoice(retainedLabel ?? emptyLabel, retainedId));
         return result;
     }
 
@@ -671,6 +690,7 @@ public static class StyleDialogPlanner
                 .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal)
             : new Dictionary<string, int>(StringComparer.Ordinal);
         var rows = model.Styles.Values
+            .Where(style => !style.HiddenFromUi)
             .Select(style =>
             {
                 var builtIn = StyleManager.IsBuiltIn(style.Id);

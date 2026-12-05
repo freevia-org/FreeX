@@ -237,6 +237,7 @@ public sealed class DocumentStyleCatalogCoordinator
                 || !string.Equals(style.NextStyleId, other.NextStyleId, StringComparison.Ordinal)
                 || !string.Equals(style.LinkedStyleId, other.LinkedStyleId, StringComparison.Ordinal)
                 || style.QuickFormat != other.QuickFormat
+                || style.HiddenFromUi != other.HiddenFromUi
                 || style.Type != other.Type
                 || style.Run != other.Run
                 || style.Paragraph != other.Paragraph)
