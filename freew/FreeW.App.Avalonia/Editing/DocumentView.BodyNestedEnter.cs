@@ -33,7 +33,7 @@ public sealed partial class DocumentView
             remaining = DocumentModelCloner.CloneParagraph(target.Source, RevisionClonePolicy.Preserve);
             remaining.Runs.Clear();
             remaining.Runs.AddRange(target.Source.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
-            var deletion = TrackChangesEnabled
+            RevisionEditPlanner.DeleteResult? deletion = TrackChangesEnabled
                 ? RevisionEditPlanner.DeleteRangeAsRevision(remaining, rawStart, rawEnd,
                     RevisionAuthor, _editingSession.RevisionDateXmlForEdit()) : null;
             var splitOffset = deletion?.CaretOffset ?? rawStart;
