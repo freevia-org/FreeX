@@ -7,12 +7,35 @@ using FreeX.App.Presentation;
 using FreeX.App.Presentation.Ribbon;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    private void ConfigureSessionFormulaReferenceStyle() =>
+        _session.SetUseR1C1ReferenceStyleProvider(
+            () => _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle);
+
+    private FormulaEvaluationOptions CreateFormulaEvaluationOptions(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        Sheet? activeSheet = null;
+        if (workbook.SheetCount > 0)
+        {
+            var activeIndex = workbook.ActiveSheetIndex.GetValueOrDefault();
+            if ((uint)activeIndex >= workbook.SheetCount)
+                activeIndex = 0;
+            activeSheet = workbook.GetSheetAt(activeIndex);
+        }
+
+        return new FormulaEvaluationOptions(
+            activeSheet?.ViewTopRow ?? 1,
+            activeSheet?.ViewLeftCol ?? 1,
+            _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle);
+    }
+
     private void ApplyOptionsToView()
     {
         SheetGrid.UseR1C1ReferenceStyle = _options.UseR1C1ReferenceStyle;

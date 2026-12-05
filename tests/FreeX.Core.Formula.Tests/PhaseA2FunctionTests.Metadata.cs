@@ -378,6 +378,36 @@ public partial class PhaseA2FunctionTests
     }
 
     [Fact]
+    public void Info_Origin_UsesPerCallViewportAndR1C1ReferenceStyle()
+    {
+        var (wb, sheet) = MakeWb();
+        sheet.ViewTopRow = 2;
+        sheet.ViewLeftCol = 3;
+
+        _eval.Evaluate(
+                "=INFO(\"origin\")",
+                sheet,
+                wb,
+                evaluationOptions: new FormulaEvaluationOptions(9, 4, UseR1C1ReferenceStyle: true))
+            .Should().Be(new TextValue("$A:R9C4"));
+    }
+
+    [Fact]
+    public void Info_Origin_UsesSavedViewportWhenOnlyStyleIsOverridden()
+    {
+        var (wb, sheet) = MakeWb();
+        sheet.ViewTopRow = 9;
+        sheet.ViewLeftCol = 4;
+
+        _eval.Evaluate(
+                "=LET(viewText,INFO(\"origin\"),viewText)",
+                sheet,
+                wb,
+                evaluationOptions: new FormulaEvaluationOptions(null, null, UseR1C1ReferenceStyle: true))
+            .Should().Be(new TextValue("$A:R9C4"));
+    }
+
+    [Fact]
     public void Info_Directory_ReturnsCurrentFolderPath()
     {
         var (wb, sheet) = MakeWb();

@@ -460,11 +460,20 @@ public static partial class BuiltInFunctions
                 return new NumberValue(ctx.CurrentWorkbook?.SheetCount ?? 1);
             case "origin":
             {
-                // Excel's legacy-compatible origin result follows the worksheet window's
-                // current top-left visible cell. The sheet view stores that origin for the
-                // active worksheet; an unsaved/default view starts at A1.
-                var topRow = ctx.CurrentSheet?.ViewTopRow ?? 1;
-                var leftColumn = ctx.CurrentSheet?.ViewLeftCol ?? 1;
+                // Excel's legacy-compatible origin result follows the active worksheet window's
+                // current top-left visible cell. UI callers supply view-local coordinates because
+                // sibling windows over one workbook may scroll independently; model-only callers
+                // fall back to the sheet's saved view, then A1.
+                var options = ctx.EvaluationOptions;
+                var topRow = options?.OriginTopRow ?? ctx.CurrentSheet?.ViewTopRow ?? 1;
+                var leftColumn = options?.OriginLeftColumn ?? ctx.CurrentSheet?.ViewLeftCol ?? 1;
+                if (options?.UseR1C1ReferenceStyle == true)
+                {
+                    return new TextValue(
+                        "$A:R" + topRow.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                        "C" + leftColumn.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+
                 return new TextValue(
                     "$A:$" + CellAddress.NumberToColumnName(leftColumn) + "$" +
                     topRow.ToString(System.Globalization.CultureInfo.InvariantCulture));

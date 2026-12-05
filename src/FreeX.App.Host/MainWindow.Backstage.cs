@@ -20,7 +20,9 @@ public partial class MainWindow
     private WorkbookFileWorkflow CreateWorkbookFileWorkflow() =>
         new(
             _fileAdapters,
-            new WorkbookOpenService(openedWorkbook => _recalcEngine.RecalculateAllFormulas(openedWorkbook)),
+            new WorkbookOpenService(openedWorkbook => _recalcEngine.RecalculateAllFormulas(
+                openedWorkbook,
+                evaluationOptions: CreateFormulaEvaluationOptions(openedWorkbook))),
             request => RecentFileRegistrationService.RegisterIfNeeded(ReloadRecentFilesStore, request));
 
     private static readonly FreeXBackstageHomePanePlan BackstageHomePanePlan = FreeXBackstageHomePanePlanner.Build();
