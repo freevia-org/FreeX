@@ -164,7 +164,7 @@ public sealed class BodyNestedRichStructuralEditingTests
         var source = P(""); source.StyleId = "NestedEditing"; source.BookmarkNames.Add("source_marker");
         source.BlockContentControl = new(BlockContentControlKind.Group, Tag: "source-region");
         source.Runs.Clear(); source.Runs.Add(new Run("before ", Format));
-        source.Runs.Add(field ? new Run("cached-source", Format) { FieldKind = RunFieldKind.PageNumber, FieldLocked = true, StyleId = "SourceCharacter" }
+        source.Runs.Add(field ? new Run("cached-source", Format) { FieldKind = RunFieldKind.PageNumber, StyleId = "SourceCharacter" }
             : new Run("TARGET", Format) { StyleId = "SourceCharacter" });
         source.Runs.Add(new Run(field ? "after" : " after", Format));
         var leaf = CellTable(source); var cell = leaf.Rows[0].Cells[0]; var root = Around(leaf, "PARENTBEFORE", "PARENTAFTER");
