@@ -2078,14 +2078,26 @@ public sealed class MacOsAppReadinessPreflightTests
 
                 internal static async Task OpenNativeActivatedFilesAsync(IReadOnlyList<IStorageItem> files)
                 {
-                    var target = ActivateNativeWorkbookWindow();
+                    var target = MainWindow.FindRegisteredWorkbookWindow() ?? CreateIndependentWindow(show: false);
                     var openableFiles = target.ResolveNativeActivatedFiles(files);
                     for (var index = 0; index < openableFiles.Count; index++)
                     {
-                        var window = index == 0 ? target : OpenIndependentWindow();
-                        await window.OpenActivatedFilesAsync([openableFiles[index]]);
+                        var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;
+                        var window = reusePlaceholder ? target : CreateIndependentWindow(show: false);
+                        window.BeginNativeFileActivation();
+                        try
+                        {
+                            window.ActivateForNativeWorkbookOpen();
+                            await window.OpenActivatedFilesAsync([openableFiles[index]]);
+                        }
+                        finally
+                        {
+                            window.EndNativeFileActivation();
+                        }
                     }
                 }
+
+                private static MainWindow CreateIndependentWindow(bool show) => new();
             }
             """);
 
@@ -5133,6 +5145,31 @@ public sealed class MacOsAppReadinessPreflightTests
         {
             WriteFile(root, extraAvaloniaSourcePath, extraAvaloniaSource);
         }
+
+        WriteFile(
+            root,
+            "src/FreeX.App.Avalonia/MainWindow.NativeActivation.cs",
+            """
+            using System.Runtime.CompilerServices;
+            using FreeX.Core.Model;
+
+            namespace FreeX.App.Avalonia;
+
+            internal sealed class MainWindow
+            {
+                private static readonly ConditionalWeakTable<Workbook, object> NativeStartupPlaceholders = new();
+                private readonly NativeFileSource _source;
+                private readonly WorkbookSession _session;
+                private bool _nativeFileActivationPending;
+
+                private bool CanReuseStartupPlaceholderForNativeActivation =>
+                    _source is { SourcePath: null, OpenedAsTemplate: false, IsFallback: false } &&
+                    _session.DirtyGeneration == 0 &&
+                    _session.FormulaEditAddress is null &&
+                    !_nativeFileActivationPending &&
+                    !WindowRegistry.HasOtherWindowForDocument(this);
+            }
+            """);
     }
 
     private static void CreatePortableSourceRoots(string root)
