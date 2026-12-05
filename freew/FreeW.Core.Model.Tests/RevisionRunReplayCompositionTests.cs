@@ -71,12 +71,14 @@ public sealed class RevisionRunReplayCompositionTests
     {
         var document = new TextDocument(); var paragraph = new Paragraph("ORIGINAL"); document.Blocks.Add(paragraph);
         var bus = new DocumentCommandBus(new Context(document));
+        var source = Snapshot(document);
         bus.BeginUndoGroup();
         bus.Execute(SourceBoundParagraphRunEditCommand.ForBody(document, 0, paragraph,
             new([Marked("insert")], [], 0, paragraph.PlainText.Length, 0)));
         RevisionResolutionCoordinator.Accept(bus, document, RevisionList.Enumerate(document).Single()).Should().BeTrue();
         bus.Execute(new InsertParagraphCommand(0, new Paragraph("SIBLING")));
         bus.CommitUndoGroup("Create, review and insert");
+        var applied = Snapshot(document);
         if (redo) bus.Undo().Should().BeTrue();
         var original = paragraph.Runs[0]; var foreign = RevisionEditPlanner.CloneRunWithText(original, original.Text);
         paragraph.Runs[0] = foreign; var before = Snapshot(document); var notifications = 0;
@@ -85,6 +87,70 @@ public sealed class RevisionRunReplayCompositionTests
         replay.Should().Throw<InvalidOperationException>(); Snapshot(document).Should().Be(before);
         paragraph.Runs[0].Should().BeSameAs(foreign); notifications.Should().Be(0);
         bus.CanUndo.Should().Be(!redo); bus.CanRedo.Should().Be(redo);
+        paragraph.Runs[0] = original;
+        if (redo) bus.Redo().Should().BeTrue(); else bus.Undo().Should().BeTrue();
+        Snapshot(document).Should().Be(redo ? applied : source);
+    }
+
+    [Fact]
+    public void ForeignRunInADetachedCreatedParagraphRefusesRedoBeforeSpliceRestoration()
+    {
+        var document = new TextDocument(); var table = Table.Create(1, 1); document.Blocks.Add(table);
+        var cell = table.Rows[0].Cells[0]; var original = cell.Paragraphs.Single();
+        var payload = new Paragraph(); payload.Runs.Add(Marked("insert"));
+        var splice = SourceBoundCellParagraphSpliceCommand.TryCreate(document, 0, [], 0, 0, 0, [original], [payload]);
+        splice.Should().NotBeNull(); var bus = new DocumentCommandBus(new Context(document));
+        bus.BeginUndoGroup(); bus.Execute(splice!); var created = cell.Paragraphs.Single(); var accepted = created.Runs.Single();
+        RevisionResolutionCoordinator.Accept(bus, document, RevisionList.Enumerate(document).Single()).Should().BeTrue();
+        bus.CommitUndoGroup("Create and accept"); var after = Snapshot(document);
+        bus.Undo().Should().BeTrue(); cell.Paragraphs.Should().Equal(original);
+        created.Runs[0] = RevisionEditPlanner.CloneRunWithText(accepted, accepted.Text);
+        var before = Snapshot(document); var detached = JsonSerializer.Serialize(created);
+        Action redo = () => bus.Redo(); redo.Should().Throw<InvalidOperationException>();
+        Snapshot(document).Should().Be(before); JsonSerializer.Serialize(created).Should().Be(detached);
+        bus.CanRedo.Should().BeTrue(); bus.CanUndo.Should().BeFalse();
+        created.Runs[0] = accepted; bus.Redo().Should().BeTrue(); Snapshot(document).Should().Be(after);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearedPendingRevisionRefusesRedoBeforeItsFormattingSibling(bool paragraphMark)
+    {
+        var document = new TextDocument(); var first = new Paragraph("SOURCE"); document.Blocks.Add(first);
+        if (paragraphMark) { first.MarkRevision = RevisionKind.Deleted; document.Blocks.Add(new Paragraph("LAST")); }
+        else first.Runs[0].Revision = RevisionKind.Inserted;
+        var bus = new DocumentCommandBus(new Context(document)); bus.BeginUndoGroup();
+        bus.Execute(new FormatParagraphRunsCommand(0, format => format with { Bold = true }));
+        RevisionResolutionCoordinator.Accept(bus, document, RevisionList.Enumerate(document).Single()).Should().BeTrue();
+        bus.CommitUndoGroup("Format and accept"); var after = Snapshot(document); bus.Undo().Should().BeTrue();
+        if (paragraphMark) first.MarkRevision = RevisionKind.None; else first.Runs[0].Revision = RevisionKind.None;
+        var before = Snapshot(document); Action redo = () => bus.Redo(); redo.Should().Throw<InvalidOperationException>();
+        Snapshot(document).Should().Be(before); first.Runs[0].Formatting.Bold.Should().BeFalse();
+        if (paragraphMark) first.MarkRevision = RevisionKind.Deleted; else first.Runs[0].Revision = RevisionKind.Inserted;
+        bus.Redo().Should().BeTrue(); Snapshot(document).Should().Be(after);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrackedFormattingThenReviewReplaysTheRecordedAuthorDespiteLaterAuthorChanges(bool accept)
+    {
+        var document = new TextDocument { TrackRevisions = true }; document.Blocks.Add(new Paragraph("SOURCE"));
+        var context = new Context(document) { RevisionAuthor = "Initial fixture" }; var bus = new DocumentCommandBus(context);
+        var before = Snapshot(document); bus.BeginUndoGroup();
+        bus.Execute(new FormatParagraphRunsCommand(0, format => format with { Bold = true }));
+        var entry = RevisionList.Enumerate(document).Should().ContainSingle().Which;
+        entry.Run!.FormatRevision!.Author.Should().Be("Initial fixture");
+        (accept ? RevisionResolutionCoordinator.Accept(bus, document, entry)
+            : RevisionResolutionCoordinator.Reject(bus, document, entry)).Should().BeTrue();
+        bus.CommitUndoGroup("Tracked format and review"); var after = Snapshot(document);
+        for (var cycle = 0; cycle < 2; cycle++)
+        {
+            bus.Undo().Should().BeTrue(); Snapshot(document).Should().Be(before);
+            context.RevisionAuthor = "Later fixture";
+            bus.Redo().Should().BeTrue(); Snapshot(document).Should().Be(after);
+        }
     }
 
     private static Run Marked(string kind) => kind switch
@@ -97,5 +163,6 @@ public sealed class RevisionRunReplayCompositionTests
     };
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
     { body = document.Blocks.Cast<object>().ToArray(), notes = document.Footnotes.OrderBy(pair => pair.Key).ToArray() });
-    private sealed record Context(TextDocument Document) : IDocumentCommandContext;
+    private sealed record Context(TextDocument Document) : IDocumentCommandContext
+    { public string? RevisionAuthor { get; set; } }
 }
