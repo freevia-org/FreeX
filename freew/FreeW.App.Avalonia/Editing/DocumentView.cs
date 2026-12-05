@@ -8991,7 +8991,7 @@ public sealed partial class DocumentView : Control
                         && !capacityReference.Continuations.ContainsKey(pg + 1))
                         physical = PhysicalBodyPage(pg + 1);
                     return FootnoteCapacityForPhysicalPage(index, physical);
-                }, request => MeasureFootnotePage(request.Fragments, request.Capacity.AvailableHeightDip));
+                }, request => MeasureFootnotePage(request.Fragments, request.Capacity.AvailableHeightDip), PrepareNoteCellContinuations);
 
             if (plan.Failure is { } failure)
             {

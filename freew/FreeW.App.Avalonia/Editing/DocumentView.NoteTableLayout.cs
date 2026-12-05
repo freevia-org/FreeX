@@ -24,6 +24,7 @@ public sealed partial class DocumentView
         var originY = y;
         var markerPending = true;
         var observing = true;
+        var suppressRepeatedMarks = false;
 
         double LayoutParagraph(Paragraph paragraph, DocumentNoteTextRange selected, double left,
             double top, double available, bool emit, bool tableBold, Rect? clip, bool wrap = true)
@@ -36,7 +37,7 @@ public sealed partial class DocumentView
                 if (observing) observeItem?.Invoke(item);
             }
             return LayoutRichNoteContent(label, selected, left, top, available, emit, layout,
-                Publish, paragraph, tableBold, wrap);
+                Publish, paragraph, tableBold, wrap, suppressReferenceMarks: suppressRepeatedMarks);
         }
 
         DocumentNoteTextRange ParagraphRange(Paragraph paragraph)
@@ -118,26 +119,110 @@ public sealed partial class DocumentView
             return top + fragment.UsedHeightDip + bottomOutset;
         }
 
+        double LayoutCellFragment(Table table, int rowIndex, IReadOnlyList<DocumentNoteBlockUnit> units, double top)
+        {
+            var grid = HeaderFooterTableLayoutPlanner.Build(table, width, _doc.UsesLegacyCompatibilityLayout);
+            var cells = grid.Cells.Where(cell => cell.RowIndex == rowIndex).ToArray();
+            var selected = units.SelectMany(unit => unit.CellLines!).ToArray();
+            var markerBefore = markerPending;
+            double CellContent(HeaderFooterTableCellLayout cell, double cellTop, bool emit, Rect? clip, bool publish)
+            {
+                var lines = selected.Where(line => ReferenceEquals(line.SourceCell, cell.SourceCell)).ToArray();
+                var at = cellTop;
+                for (var index = 0; index < lines.Length;)
+                {
+                    var first = lines[index]; var end = index + 1;
+                    while (end < lines.Length && ReferenceEquals(lines[end].SourceParagraph, first.SourceParagraph)
+                        && lines[end - 1].DisplayStartUtf16 + lines[end - 1].DisplayLengthUtf16 == lines[end].DisplayStartUtf16) end++;
+                    var last = lines[end - 1];
+                    var piece = text.Slice(first.DisplayStartUtf16,
+                        last.DisplayStartUtf16 + last.DisplayLengthUtf16 - first.DisplayStartUtf16);
+                    var label = markerPending ? number : string.Empty; markerPending = false;
+                    void Publish(NoteRenderItem item)
+                    {
+                        item.Clip = clip;
+                        if (publish && observing) observeItem?.Invoke(item);
+                    }
+                    at = LayoutRichNoteContent(label, piece, x + cell.ContentBounds.XDip, at,
+                        Math.Max(1, cell.ContentBounds.WidthDip), emit, layout, Publish,
+                        first.SourceParagraph, cell.Fill.EffectiveBold, cell.SourceCell.WrapText,
+                        last.EndsWithDiscretionaryHyphen);
+                    index = end;
+                }
+                return at;
+            }
+            var height = 0d;
+            foreach (var cell in cells)
+            {
+                var content = CellContent(cell, 0, false, null, false);
+                var topMargin = cell.ContentBounds.YDip - cell.Bounds.YDip;
+                var bottomMargin = cell.Bounds.YDip + cell.Bounds.HeightDip - cell.ContentBounds.YDip - cell.ContentBounds.HeightDip;
+                height = Math.Max(height, topMargin + content + bottomMargin);
+            }
+            markerPending = markerBefore;
+            if (units[0].CellLineOrdinal == 0 && table.Rows[rowIndex].HeightPt is { } authoredMinimum)
+                height = Math.Max(height, authoredMinimum * PxPerPoint);
+            var topOutset = 0d; var bottomOutset = 0d;
+            foreach (var cell in cells)
+            {
+                var ink = NoteTableInkBounds(new Rect(cell.Bounds.XDip, 0, cell.Bounds.WidthDip, height), cell.Borders);
+                topOutset = Math.Max(topOutset, -ink.Top); bottomOutset = Math.Max(bottomOutset, ink.Bottom - height);
+            }
+            if (emitItems && availableHeightDip is { } capacity && top - originY + topOutset + height + bottomOutset > capacity)
+                throw new InvalidOperationException("Captured note cell lines no longer fit their allocated physical page.");
+            top += topOutset;
+            foreach (var cell in cells)
+            {
+                var bounds = new Rect(x + cell.Bounds.XDip, top, cell.Bounds.WidthDip, height);
+                var surface = new HfTableSurface(bounds, cell.Fill, cell.Borders, PageIndexFromPageSpaceY(top + .01), null);
+                if (emitItems) _noteTableSurfaces.Add(surface);
+                if (observing) observeSurface?.Invoke(surface);
+                var topMargin = cell.ContentBounds.YDip - cell.Bounds.YDip;
+                CellContent(cell, top + topMargin, emitItems, bounds, true);
+            }
+            return top + height + bottomOutset;
+        }
+
         try
         {
             var units = range.Units;
+            Table? activeTable = null;
             for (var index = 0; index < units.Count;)
             {
                 var unit = units[index];
                 if (unit.Source is Table table)
                 {
+                    if (!ReferenceEquals(activeTable, table) && unit.FirstTableRow >= NoteRepeatedHeaderCount(table)
+                        && NoteRepeatedHeaderCount(table) > 0)
+                    {
+                        // Repeated rows remain paint instances of the captured source header. They
+                        // are not consumed again and never acquire a second note/model owner.
+                        var markerBeforeHeader = markerPending; markerPending = false;
+                        suppressRepeatedMarks = true;
+                        try { y = LayoutTable(table, x, y, width, emitItems, null, 0, NoteRepeatedHeaderCount(table)); }
+                        finally { suppressRepeatedMarks = false; markerPending = markerBeforeHeader; }
+                    }
+                    activeTable = table;
                     var tableEnd = index + 1;
+                    if (unit.CellLines is not null)
+                    {
+                        while (tableEnd < units.Count && ReferenceEquals(units[tableEnd].Source, table)
+                            && units[tableEnd].FirstTableRow == unit.FirstTableRow && units[tableEnd].CellLines is not null) tableEnd++;
+                        y = LayoutCellFragment(table, unit.FirstTableRow, units.Skip(index).Take(tableEnd - index).ToArray(), y);
+                        index = tableEnd; continue;
+                    }
                     var first = unit.FirstTableRow;
                     var count = unit.TableRowCount;
                     if (first >= 0)
                         while (tableEnd < units.Count && ReferenceEquals(units[tableEnd].Source, table)
-                            && units[tableEnd].FirstTableRow == first + count)
+                            && units[tableEnd].CellLines is null && units[tableEnd].FirstTableRow == first + count)
                         { count += units[tableEnd].TableRowCount; tableEnd++; }
                     y = LayoutTable(table, x, y, width, emitItems, null,
                         first >= 0 ? first : 0, first >= 0 ? count : null);
                     index = tableEnd;
                     continue;
                 }
+                activeTable = null;
                 var end = index + 1;
                 while (end < units.Count && ReferenceEquals(units[end].Source, unit.Source)) end++;
                 var last = units[end - 1];
