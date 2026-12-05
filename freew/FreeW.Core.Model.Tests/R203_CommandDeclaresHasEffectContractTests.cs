@@ -161,7 +161,6 @@ public sealed class R203_CommandDeclaresHasEffectContractTests
         "ApplyTableStyleCommand",
         "ArrangeFloatingObjectsCommand",
         "DesignCatalogCommand",
-        "FormatParagraphRunsCommand",
         "MoveShapeEditPointCommand",
         "MutateSmartArtStructureCommand",
         "ResetImageSizeCommand",
