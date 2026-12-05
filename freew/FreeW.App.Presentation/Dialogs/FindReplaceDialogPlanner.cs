@@ -29,6 +29,7 @@ public enum FindReplaceDialogActionKind
     Replace,
     ReplaceAll,
     Close,
+    FindPrevious,
 }
 
 public enum FindReplaceValidationError
@@ -422,6 +423,7 @@ public static class FindReplaceDialogPlanner
         OptionChoiceValues,
         [
             new(FindReplaceDialogActionKind.FindNext, "Find Next", "FindReplaceFindNextButton"),
+            new(FindReplaceDialogActionKind.FindPrevious, "Find Previous", "FindReplaceFindPreviousButton"),
             new(FindReplaceDialogActionKind.Replace, "Replace", "FindReplaceReplaceButton"),
             new(FindReplaceDialogActionKind.ReplaceAll, "Replace All", "FindReplaceReplaceAllButton"),
             new(FindReplaceDialogActionKind.Close, "Close", "FindReplaceCloseButton"),
@@ -944,6 +946,69 @@ public static class FindReplaceDialogPlanner
             resumeHeaderFooterFrom,
             resumeAfterMarkRun,
             stage);
+    }
+
+    /// <summary>Backward counterpart of FindNextMatch. The body is searched in authored flow order;
+    /// default slots run footer before header. Every match must end before the selection's start.</summary>
+    public static FindReplaceMatch? FindPreviousMatch(TextDocument document, FindReplaceSearchRequest request,
+        int fromBlock, int fromOffset,
+        (int Row, int Col, int ParagraphIndex, int Offset)? fromTableCell = null,
+        (bool IsFooter, int ParagraphIndex, int Offset)? resumeHeaderFooterFrom = null,
+        int resumeBeforeMarkRun = int.MaxValue, FindReplaceWalkStage stage = FindReplaceWalkStage.Full)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(request);
+        var criteria = request.ToCriteria(); if (criteria.IsEmpty) return null;
+        var block = document.Blocks.Count == 0 ? 0 : Math.Clamp(fromBlock, 0, document.Blocks.Count - 1);
+        Paragraph? source = null;
+        if (document.Blocks.Count > 0 && resumeHeaderFooterFrom is null)
+        {
+            source = fromTableCell is { } cell
+                ? ResolveParagraph(document, new FindReplaceMatch(block, cell.Offset, 0, cell.Row, cell.Col, cell.ParagraphIndex))
+                : document.Blocks[block] as Paragraph;
+            if (fromTableCell is not null && source is null) return null;
+        }
+        FindReplaceMatch? Body(bool wrap = false, bool all = false) => document.Blocks.Count == 0 ? null
+            : FindReplaceBodyPlanner.FindPreviousOrdinary(document, request, all ? int.MaxValue : block,
+                all ? null : source, all ? int.MaxValue : fromTableCell?.Offset ?? fromOffset,
+                all ? int.MaxValue : resumeBeforeMarkRun, wrap);
+        FindReplaceMatch? Slots((bool IsFooter, int ParagraphIndex, int Offset)? endpoint, int beforeMark)
+        {
+            if (endpoint is null || endpoint.Value.IsFooter)
+                if (InSlot(document.Footer, true, endpoint?.ParagraphIndex ?? int.MaxValue, endpoint?.Offset ?? int.MaxValue, beforeMark) is { } footer) return footer;
+            return InSlot(document.Header, false, endpoint is { IsFooter: false } header ? header.ParagraphIndex : int.MaxValue,
+                endpoint is { IsFooter: false } headerOffset ? headerOffset.Offset : int.MaxValue,
+                endpoint is { IsFooter: false } ? beforeMark : int.MaxValue);
+        }
+        FindReplaceMatch? InSlot(HeaderFooter? slot, bool footer, int paragraphIndex, int offset, int beforeMark)
+        {
+            if (slot is null || paragraphIndex < 0 || paragraphIndex != int.MaxValue && paragraphIndex >= slot.Paragraphs.Count) return null;
+            var first = paragraphIndex == int.MaxValue ? slot.Paragraphs.Count - 1 : paragraphIndex;
+            for (var index = first; index >= 0; index--)
+            {
+                var end = index == first ? offset : int.MaxValue; var mark = index == first ? beforeMark : int.MaxValue;
+                var matches = FindReplaceBodyPlanner.MatchParagraphBackward(document, slot.Paragraphs[index], criteria, out _, rawEnd: end, beforeMarkRun: mark);
+                foreach (var candidate in matches)
+                {
+                    var markOnly = candidate.PlainLength == 0 && candidate.FirstMarkRunIndex >= 0;
+                    if (candidate.PlainLength <= 0 && !markOnly) continue;
+                    var candidateEnd = candidate.PlainStart + candidate.PlainLength;
+                    if (candidateEnd > end || markOnly && candidateEnd == end && candidate.LastMarkRunIndex >= mark) continue;
+                    return new(-1, candidate.PlainStart, candidate.PlainLength, HeaderFooterIsFooter: footer,
+                        HeaderFooterParagraphIndex: index, MarkRunIndex: markOnly ? candidate.FirstMarkRunIndex : null,
+                        MarkEndRunIndex: markOnly ? candidate.LastMarkRunIndex : null);
+                }
+            }
+            return null;
+        }
+        return stage switch
+        {
+            FindReplaceWalkStage.Body => Body(),
+            FindReplaceWalkStage.HeaderFooter => Slots(resumeHeaderFooterFrom, resumeBeforeMarkRun),
+            FindReplaceWalkStage.WrappedBody => Body(wrap: true),
+            _ => resumeHeaderFooterFrom is not null
+                ? Slots(resumeHeaderFooterFrom, resumeBeforeMarkRun) ?? Body(all: true) ?? Slots(null, int.MaxValue)
+                : Body() ?? Slots(null, int.MaxValue) ?? Body(wrap: true),
+        };
     }
 
     /// <summary>
