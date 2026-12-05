@@ -45,8 +45,12 @@ public static class StoryParagraphRangeEditPlanner
         if (sourceParagraphs.Any(paragraph => !ReferenceEquals(paragraph.BlockContentControl, first.BlockContentControl)
             || !ReferenceEquals(paragraph.BlockCustomXml, first.BlockCustomXml)))
             return Refuse("The source paragraphs do not share the same wrapper owners.");
+        var seenWrappers = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
         for (var wrapper = first.BlockContentControl; wrapper is not null; wrapper = wrapper.Parent)
+        {
+            if (!seenWrappers.Add(wrapper)) return Refuse("The block wrapper ownership chain is cyclic.");
             if (Locked(wrapper.LockMode)) return Refuse("A block wrapper has locked content.");
+        }
         if (sourceParagraphs.Any(paragraph => paragraph.BookmarkBoundaries.Any(boundary => boundary.RunIndex < 0
             || boundary.RunIndex > paragraph.Runs.Count || boundary.Kind is not (BookmarkBoundaryKind.Start or BookmarkBoundaryKind.End))))
             return Refuse("A bookmark has no valid source-run boundary.");
