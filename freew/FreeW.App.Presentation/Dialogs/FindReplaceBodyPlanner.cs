@@ -1478,7 +1478,6 @@ public static class FindReplaceBodyPlanner
         return cursor;
     }
 
-    /// <summary>The paragraph that now holds <paramref name="paragraph"/>'s text (see <see cref="JoinInto"/>).</summary>
     private static Run ReplacementRun(string text, RunFormatting formatting,
         FindReplaceRevisionContext? tracked, Run? inherited) => new(text, formatting)
     {
@@ -1491,6 +1490,7 @@ public static class FindReplaceBodyPlanner
         RevisionDateXml = tracked?.DateXml,
     };
 
+    /// <summary>The paragraph that now holds <paramref name="paragraph"/>'s text (see <see cref="JoinInto"/>).</summary>
     private static Paragraph Current(Paragraph paragraph, Dictionary<Paragraph, Paragraph> joined)
     {
         while (joined.TryGetValue(paragraph, out var survivor))
