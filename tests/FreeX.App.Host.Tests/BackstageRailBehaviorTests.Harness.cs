@@ -246,6 +246,19 @@ internal sealed class BackstageRailHarness : IDisposable
             .OfType<FrameworkElement>()
             .Any(element => AutomationProperties.GetAutomationId(element) == automationId);
 
+    public Button? BackstageContentButton(string automationId)
+    {
+        var contentHost = ContentHost();
+        if (contentHost is null)
+            return null;
+
+        return Descendants(_frame as DependencyObject)
+            .OfType<Button>()
+            .FirstOrDefault(button =>
+                AutomationProperties.GetAutomationId(button) == automationId &&
+                IsDescendantOf(button, contentHost));
+    }
+
     public bool IsRailButtonFocused(string automationId) =>
         RailButton(automationId) is { } button &&
         (button.IsFocused ||

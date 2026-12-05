@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
@@ -90,7 +91,18 @@ public sealed class BackstageWpfParityPaneTests
                 .GetValue(window)!;
             overlay.CurrentEntryId.Should().Be("freex.backstage.pane.open");
             FindById<Button>(content, "BackstageOpenBrowseButton");
-            FindById<TextBlock>(content, "BackstageOpenRecentLocation");
+            FindById<Control>(content, "BackstageOpenRecentLocation");
+            FindById<Button>(content, "BackstageOpenWorkbooksTab").FontWeight.Should().Be(FontWeight.SemiBold);
+
+            var foldersTab = FindById<Button>(content, "BackstageOpenFoldersTab");
+            foldersTab.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            var foldersContent = overlay.CurrentPaneContent!;
+            FindById<Button>(foldersContent, "BackstageOpenFoldersTab").FontWeight.Should().Be(FontWeight.SemiBold);
+            FindById<Button>(foldersContent, "BackstageOpenWorkbooksTab").FontWeight.Should().Be(FontWeight.Normal);
+            AutomationProperties.GetName(FindById<TextBox>(foldersContent, "BackstageOpenSearchBox"))
+                .Should().NotBeNullOrWhiteSpace();
 
             var routing = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ApplicationCommandRouting.cs"));
             var keyboardRouteStart = routing.IndexOf(
