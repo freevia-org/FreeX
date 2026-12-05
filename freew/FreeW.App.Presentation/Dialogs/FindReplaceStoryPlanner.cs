@@ -47,6 +47,7 @@ public sealed record FindReplaceStoryMatch(
     public DocumentStoryKind Kind => Address.Kind;
 
     public FindReplaceStoryPosition End => new(Address, Start + Length);
+    [System.Text.Json.Serialization.JsonIgnore]
     public FindReplaceStoryPosition Beginning => new(Address, Start) { SourceOwner = SourceOwner, SourceCurrent = SourceCurrent, SourceParagraph = SourceParagraph, RawOffset = RawStart, BeforeMarkRun = BeforeMarkRun };
 }
 
@@ -216,9 +217,13 @@ public static class FindReplaceStoryPlanner
 
     private static StoryParagraph? ResolveMatchSource(TextDocument document, FindReplaceStoryMatch match)
     {
-        if (match.SourceCurrent is { } current && !current(document)) return null;
+        // Planning retains the strict original owner failure. IsCurrent translates that failure
+        // to false at its boundary; it must not make a stored planning descriptor silently unbound.
         var story = match.SourceOwner is { } owner ? owner.Resolve(document) : DocumentStories.Resolve(document, match.Address);
-        return match.SourceParagraph is null || ReferenceEquals(story?.Paragraph, match.SourceParagraph) ? story : null;
+        if (match.SourceCurrent is { } current && !current(document)
+            || match.SourceParagraph is { } paragraph && !ReferenceEquals(story?.Paragraph, paragraph))
+            throw new HeaderFooterIntegrityException("StaleStoryCommandOwner", "The match's original story attachment changed.");
+        return story;
     }
 
     // Reuse the existing exact paragraph/note owners. A reference to the paragraph alone cannot

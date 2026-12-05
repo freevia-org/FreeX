@@ -65,6 +65,7 @@ public sealed record FindReplaceNestedMatch(
     Paragraph? SourceFirstParagraph = null, Paragraph? SourceLastParagraph = null, int Segment = 0)
 {
     /// <summary>The exact leading zero-width source run, independent of later search criteria.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public int FirstMarkRunIndex { get; init; } = -1;
 
     public bool Equals(FindReplaceNestedMatch? other) => ReferenceEquals(this, other) || other is not null
@@ -84,6 +85,7 @@ public sealed record FindReplaceNestedMatch(
 
     /// <summary>The position just past the match, where the walk resumes when it is not replaced.</summary>
     public FindReplaceNestedPosition End => new(Block, Flow, HayStart + HayLength, Segment);
+    [System.Text.Json.Serialization.JsonIgnore]
     public FindReplaceNestedPosition Beginning => new(Block, Flow, HayStart, Segment) { SourceParagraph = SourceFirstParagraph };
 }
 
@@ -106,6 +108,7 @@ public static class FindReplaceBodyPlanner
     public sealed record OrderedMatch(FindReplaceMatch? Ordinary, FindReplaceNestedMatch? Nested,
         Paragraph First, Paragraph Last, int Start, int End, int FirstMarkRun, int LastMarkRun)
     {
+        [System.Text.Json.Serialization.JsonIgnore]
         public int BeginningMarkRunIndex { get; init; } = int.MaxValue;
         public bool Equals(OrderedMatch? other) => ReferenceEquals(this, other) || other is not null
             && EqualityComparer<FindReplaceMatch?>.Default.Equals(Ordinary, other.Ordinary)
@@ -762,7 +765,7 @@ public static class FindReplaceBodyPlanner
         ArgumentNullException.ThrowIfNull(paragraph);
         var fieldMarks = FindSpecialCodes.RequiresFieldMarks(criteria.Term, criteria.Options);
         return paragraph.Runs.Any(run =>
-            FormattedTextSearch.StructuralMarkFor(run) is not null
+            run.IsPageBreak || run.IsColumnBreak || FormattedTextSearch.StructuralMarkFor(run) is not null
             || (fieldMarks && FormattedTextSearch.IsField(run)));
     }
 
