@@ -78,7 +78,7 @@ public sealed class ParagraphDecorationNativePdfTests
         CaptureNativeDiagnostic(view,bitmap);
         try
         {
-            Count(bitmap,"#11AABB").Should().BeGreaterThan(20);
+            AssertNativeSeparator(view,bitmap,document);
             using var output=new MemoryStream();FreeWAvaloniaPdfExport.Save(view,output).Backend.Should().Be(PdfExportBackend.Skia);
             using var pdf=PdfDocument.Open(output.ToArray());pdf.NumberOfPages.Should().Be(1);
             var paths=pdf.GetPage(1).ExperimentalAccess.Paths.Where(path=>path.IsStroked).ToArray();
@@ -89,6 +89,63 @@ public sealed class ParagraphDecorationNativePdfTests
         }
         finally { CapturePdfDiagnostic(view); }
     },CancellationToken.None);
+
+    private static void AssertNativeSeparator(DocumentView view,SKBitmap bitmap,TextDocument document)
+    {
+        const double scale=4d/3;var color=Color.Parse("#11AABB");
+        var drawing=new DrawingGroup();using(var context=drawing.Open())view.Render(context);
+        var strokes=new List<(Rect Bounds,double Width)>();var papers=new List<Rect>();
+        Visit(drawing,Matrix.Identity);
+        var paper=papers.Should().ContainSingle("the controlled fixture has one actual page").Which;
+        var stroke=strokes.Should().ContainSingle("wrapped lines must not add extra between primitives").Which;
+        stroke.Width.Should().BeApproximately(scale,.0001,"the authored separator is one point");
+        stroke.Bounds.Height.Should().Be(0);
+        stroke.Bounds.X.Should().BeApproximately(paper.Left+document.Page.MarginLeftPt*scale-2,.001);
+        stroke.Bounds.Width.Should().BeApproximately((document.Page.WidthPt-document.Page.MarginLeftPt-document.Page.MarginRightPt)*scale+4,.001);
+        var boundary=view.GetBlockTop(1);boundary.Should().BeGreaterThan(view.GetBlockTop(0)+18*scale,
+            "the first paragraph genuinely wraps before the second paragraph begins");
+        stroke.Bounds.Y.Should().BeApproximately(boundary,.001,
+            "the zero-spacing fixture's separator belongs at the actual next paragraph boundary");
+        var firstX=(int)Math.Ceiling(stroke.Bounds.Left+4);var lastX=(int)Math.Floor(stroke.Bounds.Right-4);
+        var firstY=(int)Math.Ceiling(stroke.Bounds.Y-stroke.Width/2-.5);
+        var lastY=(int)Math.Floor(stroke.Bounds.Y+stroke.Width/2-.5);
+        var visible=0;var columns=0;var coverage=0d;
+        for(var x=firstX;x<lastX;x++)
+        {
+            var column=false;
+            for(var y=firstY;y<=lastY;y++)
+            {
+                var pixel=bitmap.GetPixel(x,y);var alpha=(255-pixel.Red)/(255d-color.R);
+                if(pixel.Alpha!=255 || alpha<.1 || alpha>1
+                    || Math.Abs(pixel.Green-(255-alpha*(255-color.G)))>2
+                    || Math.Abs(pixel.Blue-(255-alpha*(255-color.B)))>2)continue;
+                visible++;coverage+=alpha;column=true;
+            }
+            if(column)columns++;
+        }
+        visible.Should().BeGreaterThan(20,"actual pixels inside the stroke must match source cyan composited over white");
+        columns.Should().BeGreaterThan((int)((lastX-firstX)*.8),"visible source-compatible coverage must span the separator");
+        coverage.Should().BeGreaterThan((lastX-firstX)*stroke.Width*.5);
+
+        void Visit(DrawingGroup group,Matrix parent)
+        {
+            var transform=(group.Transform?.Value??Matrix.Identity)*parent;
+            foreach(var child in group.Children)
+                if(child is DrawingGroup nested)Visit(nested,transform);
+                else if(child is GeometryDrawing { Geometry: { } geometry } item)
+                {
+                    var bounds=geometry.Bounds.TransformToAABB(transform);
+                    if(item.Brush is ISolidColorBrush fill && fill.Color==Colors.White
+                        && Math.Abs(bounds.Width-document.Page.WidthPt*scale)<.001
+                        && Math.Abs(bounds.Height-document.Page.HeightPt*scale)<.001)papers.Add(bounds);
+                    if(item.Brush is not null || item.Pen is not {Brush:ISolidColorBrush brush} pen || brush.Color!=color)continue;
+                    brush.Opacity.Should().Be(1);brush.Color.A.Should().Be(255);
+                    transform.M11.Should().Be(1);transform.M22.Should().Be(1);
+                    transform.M12.Should().Be(0);transform.M21.Should().Be(0);
+                    strokes.Add((bounds,pen.Thickness));
+                }
+        }
+    }
 
     private static string? DiagnosticDirectory => Environment.GetEnvironmentVariable("FREEX_PARAGRAPH_DECORATION_DIAGNOSTIC");
 
