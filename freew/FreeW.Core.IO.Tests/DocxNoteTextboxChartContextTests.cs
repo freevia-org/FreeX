@@ -132,7 +132,11 @@ public sealed class DocxNoteTextboxChartContextTests
         var chartRun = new XElement(note.Descendants(W + "r").Single(item => item.Element(W + "drawing") != null));
         if (opaque)
         {
-            var reference = chartRun.Descendants(DocxNoteChartTestPackage.C + "chart").Single(); reference.Name = Cx + "chart";
+            var reference = chartRun.Descendants(DocxNoteChartTestPackage.C + "chart").Single();
+            // The independently parsed leaf carries its old default xmlns. Retaining that
+            // declaration after changing XName makes the fixture itself impossible to serialize.
+            reference.Attributes().Where(attribute => attribute.IsNamespaceDeclaration).Remove();
+            reference.Name = Cx + "chart";
             chartRun.Descendants(A + "graphicData").Single().SetAttributeValue("uri", Cx.NamespaceName);
         }
         XElement Inner(bool vml) => new(W + "txbxContent",
