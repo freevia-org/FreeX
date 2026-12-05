@@ -437,6 +437,7 @@ function Test-AvaloniaProject {
         "Free.Shared.Drawing",
         "Free.Shared.Drawing.Avalonia",
         "Free.Shared.Localization",
+        "Free.Shared.AppServices.Windows",
         "Free.Shared.Pdf",
         "Free.Shared.Pdf.Skia",
         "Free.Shared.Ribbon",
@@ -466,6 +467,13 @@ function Test-AvaloniaProject {
             "../../tools/FreeX.ParityCapture.Support/FreeX.ParityCapture.Support.csproj",
             [System.StringComparison]::Ordinal)
         Assert-True -Condition ($allowedProjectReferences -contains $name) -Message "Avalonia app ProjectReference '$include' is not in the portable allowlist."
+        if ($name -eq "Free.Shared.AppServices.Windows") {
+            $windowsPrintServiceProjectPath = Resolve-RepoPath "shared/Free.Shared.AppServices.Windows/Free.Shared.AppServices.Windows.csproj"
+            Assert-FileExists -Path $windowsPrintServiceProjectPath -Label "Portable Windows print adapter project"
+            [xml]$windowsPrintServiceProject = Get-Content -LiteralPath $windowsPrintServiceProjectPath -Raw
+            $windowsPrintServiceFrameworks = Get-ProjectProperty -Project $windowsPrintServiceProject -Name "TargetFrameworks"
+            Assert-True -Condition (@($windowsPrintServiceFrameworks -split ";") -contains "net10.0") -Message "Avalonia app may reference the Windows print adapter only through its portable net10.0 target."
+        }
         Assert-True -Condition ($include.IndexOf("FreeX.App.Host", [System.StringComparison]::OrdinalIgnoreCase) -lt 0) -Message "Avalonia app must not reference FreeX.App.Host."
         Assert-True -Condition ($include.IndexOf("FreeX.App.UI", [System.StringComparison]::OrdinalIgnoreCase) -lt 0) -Message "Avalonia app must not reference FreeX.App.UI."
         Assert-True -Condition ($include.IndexOf("tests", [System.StringComparison]::OrdinalIgnoreCase) -lt 0) -Message "Avalonia app must not reference test projects."

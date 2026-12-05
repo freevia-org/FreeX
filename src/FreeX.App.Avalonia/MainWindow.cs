@@ -1114,7 +1114,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private static IPlatformPrintService CreatePlatformPrintService() =>
         PlatformPrintServiceSelector.Select(
-            windowsFactory: null,
+            windowsFactory: static () => new Free.Shared.AppServices.Windows.WindowsPrintService(),
             cupsFactory: static () => new CupsPrintService(
                 discoveryMode: CupsPrinterDiscoveryMode.DestinationNames));
 

@@ -48,7 +48,9 @@ public sealed class PlatformPrintServiceSelectionOwnershipSourceTests
             "private static IPlatformPrintService CreatePlatformPrintService()",
             "private Control BuildContent()");
         freeXSelection.Should().NotContain("OperatingSystem.IsWindows()");
-        freeXSelection.Should().Contain("windowsFactory: null")
+        freeXSelection.Should().Contain(
+                "windowsFactory: static () => new Free.Shared.AppServices.Windows.WindowsPrintService()")
+            .And.Contain("cupsFactory: static () => new CupsPrintService(")
             .And.Contain("CupsPrinterDiscoveryMode.DestinationNames");
     }
 
