@@ -1223,6 +1223,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 <ProjectReference Include="..\FreeX.Core.Commands\FreeX.Core.Commands.csproj" />
                 <ProjectReference Include="..\FreeX.Core.IO\FreeX.Core.IO.csproj" />
                 <ProjectReference Include="..\FreeX.Core.Model\FreeX.Core.Model.csproj" />
+                <ProjectReference Include="..\..\shared\Free.Shared.AppServices.Windows\Free.Shared.AppServices.Windows.csproj" />
                 <ProjectReference Include="..\..\shared\Free.Shared.Ribbon\Free.Shared.Ribbon.csproj" />
                 <ProjectReference Include="..\..\shared\Free.Shared.Ribbon.Avalonia\Free.Shared.Ribbon.Avalonia.csproj" />
               </ItemGroup>
@@ -5193,6 +5194,11 @@ public sealed class MacOsAppReadinessPreflightTests
         {
             Directory.CreateDirectory(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         }
+
+        WriteFile(
+            root,
+            "shared/Free.Shared.AppServices.Windows/Free.Shared.AppServices.Windows.csproj",
+            "<Project><PropertyGroup><TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks></PropertyGroup></Project>");
     }
 
     private static string FormatWorkflowRuntimeEntry(string runtime)

@@ -454,6 +454,7 @@ public sealed class AvaloniaShellSourceTests
         printSource.Should().Contain("IPlatformPrintService");
         printSource.Should().NotContain("IPlatformPrinter");
         mainSource.Should().Contain("PlatformPrintServiceSelector.Select(");
+        mainSource.Should().Contain("windowsFactory: static () => new Free.Shared.AppServices.Windows.WindowsPrintService()");
         mainSource.Should().Contain("cupsFactory: static () => new CupsPrintService(");
         mainSource.Should().Contain("discoveryMode: CupsPrinterDiscoveryMode.DestinationNames");
     }
