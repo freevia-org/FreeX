@@ -32,9 +32,20 @@ public sealed class EndnoteParagraphDecorationReservationTests
             using var pdf=PdfDocument.Open(output.ToArray());pdf.NumberOfPages.Should().Be(1);
             var page=pdf.GetPage(1);
             var red=page.ExperimentalAccess.Paths.Where(path=>path.IsStroked&&Hex(path.StrokeColor)=="#CC2233").ToArray();
-            red.Should().HaveCount(style==BorderLineStyle.Double?2:1);
-            var paintedBottom=red.Min(path=>path.SelectMany(subpath=>subpath.Commands.OfType<PdfSubpath.Line>())
-                .Min(line=>Math.Min(line.From.Y,line.To.Y))-(double)path.LineWidth/2);
+            var strokes=red.SelectMany(path=>path.SelectMany(subpath=>subpath.Commands.OfType<PdfSubpath.Line>())
+                .Select(line=>(Line:line,Width:(double)path.LineWidth))).ToArray();
+            strokes.Should().HaveCount(style==BorderLineStyle.Double?2:1);
+            foreach(var stroke in strokes)
+            {
+                stroke.Line.From.Y.Should().BeApproximately(stroke.Line.To.Y,.001);
+                stroke.Line.From.X.Should().BeApproximately(document.Page.MarginLeftPt-1.5,.001);
+                stroke.Line.To.X.Should().BeApproximately(document.Page.WidthPt-document.Page.MarginRightPt+1.5,.001);
+                stroke.Width.Should().Be(6);
+            }
+            if(style==BorderLineStyle.Double)
+                Math.Abs(strokes[0].Line.From.Y-strokes[1].Line.From.Y).Should().BeGreaterThan(6,
+                    "a double border has two distinct full-span strokes, rather than one duplicated segment");
+            var paintedBottom=strokes.Min(stroke=>Math.Min(stroke.Line.From.Y,stroke.Line.To.Y)-stroke.Width/2);
             var endnote=page.GetWords().Single(word=>word.Text=="ENDNOTETAG");
             endnote.Letters.Max(letter=>letter.GlyphRectangle.Top).Should().BeLessThan(paintedBottom-.5,
                 "the endnote must follow visible border ink, not only the body's text-line rectangle");
