@@ -7,6 +7,7 @@ using FreeW.Core.Model;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Core;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
