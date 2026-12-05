@@ -195,6 +195,7 @@ public sealed partial class DocumentView
         _headerFooterTableParagraphs.Clear();
         _headerFooterTableClips.Clear();
         _headerFooterTableSurfaces.Clear();
+        _headerFooterParagraphDecorations.Clear();
     }
 
     private double EmitHeaderFooterTableLayout(HeaderFooter story, Table table, double startY, double totalWidth,
@@ -217,8 +218,10 @@ public sealed partial class DocumentView
                 var blocks = story.HasOrderedBlocks
                     ? story.GetContainerBlocks(story.ResolveCellContainer(cell.SourceCell))
                     : cell.SourceCell.Paragraphs.Cast<Block>().ToArray();
+                var blockOrdinal = -1;
                 foreach (var block in blocks)
                 {
+                    blockOrdinal++;
                     if (block is Table nested)
                     {
                         y = EmitHfTable(story, nested, y, cell.ContentBounds.WidthDip, pageNumberText,
@@ -229,6 +232,8 @@ public sealed partial class DocumentView
                     var paragraphIndex = cell.SourceCell.Paragraphs.IndexOf(paragraph);
                     var pf = ResolveParagraphFmt(paragraph);
                     y += Math.Max(0, pf.SpaceBeforePt) * PxPerPoint;
+                    var paragraphTop = y;
+                    var paragraphFirst = _headerFooterItems.Count;
                     var flatIndex = story.HasOrderedBlocks ? story.Paragraphs.IndexOf(paragraph)
                         : HeaderFooterTableParagraphMap.ResolveParagraphIndex(story,
                             new HeaderFooterTableParagraphAddress(cell.RowIndex, cell.CellIndex, paragraphIndex));
@@ -279,7 +284,7 @@ public sealed partial class DocumentView
                         var before = _headerFooterItems.Count;
                         var end = EmitHfParagraphs(adapter, y, cell.ContentBounds.WidthDip, pageNumberText,
                             pageCount, _ => target, slot, pageNumber, sectionOrdinal,
-                            sectionRelativePageNumber, sectionPageCount, cell.Fill.EffectiveBold);
+                            sectionRelativePageNumber, sectionPageCount, cell.Fill.EffectiveBold, captureDecorations: false);
                         var natural = 0d;
                         for (var index = before; index < _headerFooterItems.Count; index++)
                         {
@@ -300,6 +305,8 @@ public sealed partial class DocumentView
                             _headerFooterItems[index].LineHeight = advance;
                         y += advance;
                     }
+                    CaptureHeaderFooterParagraphDecoration(cell.SourceCell, paragraph, blockOrdinal, pf, paragraphFirst,
+                        _contentLeft, paragraphTop, cell.ContentBounds.WidthDip, y - paragraphTop, pageNumber - 1);
                     y += Math.Max(0, pf.SpaceAfterPt) * PxPerPoint;
                 }
                 ranges.Add((cell.RowIndex, cell.CellIndex), (first, _headerFooterItems.Count, firstSurface, _headerFooterTableSurfaces.Count));
