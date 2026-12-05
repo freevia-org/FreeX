@@ -1,3 +1,7 @@
+using System.Text.Json;
+using Avalonia.Media;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
+using UglyToad.PdfPig.Graphics.Core;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
@@ -70,15 +74,86 @@ public sealed class ParagraphDecorationNativePdfTests
         var first=Paragraph(string.Join(" ",Enumerable.Repeat("wrapped",25)),formatting);
         var second=Paragraph("next paragraph",formatting);document.Blocks.AddRange([first,second]);
         using var view=BodyTableGlyphPdfSaveTests.Layout(document);using var bitmap=Pixels(view);
-        Count(bitmap,"#11AABB").Should().BeGreaterThan(20);
-        using var output=new MemoryStream();FreeWAvaloniaPdfExport.Save(view,output).Backend.Should().Be(PdfExportBackend.Skia);
-        using var pdf=PdfDocument.Open(output.ToArray());pdf.NumberOfPages.Should().Be(1);
-        var paths=pdf.GetPage(1).ExperimentalAccess.Paths.Where(path=>path.IsStroked).ToArray();
-        paths.Where(path=>Hex(path.StrokeColor)=="#11AABB").Should().ContainSingle("one boundary between actual paragraphs, never between wrapped lines");
-        paths.Where(path=>Hex(path.StrokeColor)=="#CC2233").Should().ContainSingle("the joined group has one top edge");
-        paths.Where(path=>Hex(path.StrokeColor)=="#2255CC").Should().ContainSingle("the joined group has one bottom edge");
-        first.Formatting.Should().BeSameAs(formatting);second.Formatting.Should().BeSameAs(formatting);
+        CaptureNativeDiagnostic(view,bitmap);
+        try
+        {
+            Count(bitmap,"#11AABB").Should().BeGreaterThan(20);
+            using var output=new MemoryStream();FreeWAvaloniaPdfExport.Save(view,output).Backend.Should().Be(PdfExportBackend.Skia);
+            using var pdf=PdfDocument.Open(output.ToArray());pdf.NumberOfPages.Should().Be(1);
+            var paths=pdf.GetPage(1).ExperimentalAccess.Paths.Where(path=>path.IsStroked).ToArray();
+            paths.Where(path=>Hex(path.StrokeColor)=="#11AABB").Should().ContainSingle("one boundary between actual paragraphs, never between wrapped lines");
+            paths.Where(path=>Hex(path.StrokeColor)=="#CC2233").Should().ContainSingle("the joined group has one top edge");
+            paths.Where(path=>Hex(path.StrokeColor)=="#2255CC").Should().ContainSingle("the joined group has one bottom edge");
+            first.Formatting.Should().BeSameAs(formatting);second.Formatting.Should().BeSameAs(formatting);
+        }
+        finally { CapturePdfDiagnostic(view); }
     },CancellationToken.None);
+
+    private static string? DiagnosticDirectory => Environment.GetEnvironmentVariable("FREEX_PARAGRAPH_DECORATION_DIAGNOSTIC");
+
+    private static void CaptureNativeDiagnostic(DocumentView view,SKBitmap bitmap)
+    {
+        if(DiagnosticDirectory is not { Length: >0 } directory)return;
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using(var png=bitmap.Encode(SKEncodedImageFormat.Png,100))
+                File.WriteAllBytes(Path.Combine(directory,"native.png"),png.ToArray());
+            var drawing=new DrawingGroup();using(var context=drawing.Open())view.Render(context);
+            var strokes=new List<object>();var samples=new List<object>();Visit(drawing,Matrix.Identity);
+            File.WriteAllText(Path.Combine(directory,"native-strokes.json"),JsonSerializer.Serialize(new {strokes,samples},new JsonSerializerOptions {WriteIndented=true}));
+            void Visit(DrawingGroup group,Matrix parent)
+            {
+                var transform=(group.Transform?.Value??Matrix.Identity)*parent;
+                foreach(var child in group.Children)
+                    if(child is DrawingGroup nested)Visit(nested,transform);
+                    else if(child is GeometryDrawing { Geometry: { } geometry,Brush:null,Pen:{Brush:ISolidColorBrush brush} pen })
+                    {
+                        var bounds=geometry.Bounds.TransformToAABB(transform);
+                        strokes.Add(new {color=brush.Color.ToString(),brushOpacity=brush.Opacity,width=pen.Thickness,
+                            type=geometry.GetType().Name,bounds=new {bounds.X,bounds.Y,bounds.Width,bounds.Height},
+                            transform=new {transform.M11,transform.M12,transform.M21,transform.M22,transform.M31,transform.M32}});
+                        if(brush.Color.R!=17 || brush.Color.G!=170 || brush.Color.B!=187)continue;
+                        var x=Math.Clamp((int)Math.Floor((bounds.Left+bounds.Right)/2),0,bitmap.Width-1);
+                        var rows=new List<object>();var histogram=new Dictionary<string,int>();
+                        var from=Math.Max(0,(int)Math.Floor(bounds.Top-pen.Thickness-3));
+                        var to=Math.Min(bitmap.Height-1,(int)Math.Ceiling(bounds.Bottom+pen.Thickness+3));
+                        for(var y=from;y<=to;y++)
+                        {
+                            var pixel=bitmap.GetPixel(x,y);
+                            rows.Add(new {x,y,pixel.Red,pixel.Green,pixel.Blue,pixel.Alpha});
+                            for(var column=Math.Max(0,(int)Math.Ceiling(bounds.Left));column<Math.Min(bitmap.Width,(int)Math.Floor(bounds.Right));column++)
+                            {
+                                var value=bitmap.GetPixel(column,y).ToString();histogram[value]=histogram.GetValueOrDefault(value)+1;
+                            }
+                        }
+                        samples.Add(new {centerX=x,rows,histogram=histogram.OrderByDescending(pair=>pair.Value).Take(20).ToArray()});
+                    }
+            }
+        }
+        catch(Exception error) { File.WriteAllText(Path.Combine(directory,"native-diagnostic-error.txt"),error.ToString()); }
+    }
+
+    private static void CapturePdfDiagnostic(DocumentView view)
+    {
+        if(DiagnosticDirectory is not { Length: >0 } directory)return;
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var output=new MemoryStream();var backend=FreeWAvaloniaPdfExport.Save(view,output).Backend;
+            File.WriteAllBytes(Path.Combine(directory,"public-save.pdf"),output.ToArray());
+            using var pdf=PdfDocument.Open(output.ToArray());var strokes=new List<object>();
+            for(var page=1;page<=pdf.NumberOfPages;page++)
+                foreach(var path in pdf.GetPage(page).ExperimentalAccess.Paths.Where(path=>path.IsStroked))
+                {
+                    var lines=path.SelectMany(subpath=>subpath.Commands.OfType<PdfSubpath.Line>()).Select(line=>new
+                        {x1=line.From.X,y1=line.From.Y,x2=line.To.X,y2=line.To.Y}).ToArray();
+                    strokes.Add(new {page,color=Hex(path.StrokeColor),width=(double)path.LineWidth,lines});
+                }
+            File.WriteAllText(Path.Combine(directory,"pdf-strokes.json"),JsonSerializer.Serialize(new {backend=backend.ToString(),pages=pdf.NumberOfPages,strokes},new JsonSerializerOptions {WriteIndented=true}));
+        }
+        catch(Exception error) { File.WriteAllText(Path.Combine(directory,"pdf-diagnostic-error.txt"),error.ToString()); }
+    }
 
     private static TextDocument Document() { var document=DocumentEmbeddedFontTests.Document();document.Blocks.Clear();return document; }
     private static Paragraph Paragraph(string text,ParagraphFormatting formatting)
