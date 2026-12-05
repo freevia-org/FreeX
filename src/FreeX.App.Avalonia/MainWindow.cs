@@ -1095,6 +1095,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (source is not null)
             RecordStartupRecentWorkbook(source);
         ConfigureWorkbookDropTarget();
+        AddHandler(InputElement.KeyDownEvent, WorkbookWindowSwitch_KeyDown, RoutingStrategies.Tunnel);
         KeyDown += MainWindow_KeyDown;
         TextInput += MainWindow_TextInput;
         Closing += MainWindow_Closing;
@@ -1884,8 +1885,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             SheetScrollViewer_PointerWheelChanged,
             RoutingStrategies.Tunnel,
             handledEventsToo: true);
-        // Page navigation belongs to the worksheet before ScrollViewer consumes the keys for
-        // its own disabled scrollbars. Editor and other control targets retain their own input.
+        // Worksheet paging and Tab navigation run before ScrollViewer or TopLevel consumes the
+        // keys for scrolling or control traversal. Editors and other controls retain their input.
         _sheetScrollViewer.AddHandler(
             InputElement.KeyDownEvent,
             SheetScrollViewer_KeyDown,
@@ -29396,8 +29397,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void SheetScrollViewer_KeyDown(object? sender, KeyEventArgs e)
     {
+        var isWorksheetTab = e.Key == Key.Tab &&
+            e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift;
         if (e.Handled ||
-            e.Key is not (Key.PageUp or Key.PageDown) ||
+            (e.Key is not (Key.PageUp or Key.PageDown) && !isWorksheetTab) ||
             (e.Source is not WorksheetCellBorder && !ReferenceEquals(e.Source, _sheetGridHost)) ||
             IsTextEditingEventSource(e) ||
             _isOpening || _isSaving ||
