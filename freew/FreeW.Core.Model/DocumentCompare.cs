@@ -1276,7 +1276,7 @@ public static class DocumentCompare
         var clone = new TableCell
         {
             ShadingColorHex = revised.ShadingColorHex,
-            WidthPt = revised.WidthPt,
+            PreferredWidth = revised.PreferredWidth,
             GridSpan = revised.GridSpan,
             VerticalMerge = revised.VerticalMerge,
             VerticalAlignment = revised.VerticalAlignment,

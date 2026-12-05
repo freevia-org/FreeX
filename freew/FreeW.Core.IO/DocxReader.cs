@@ -5348,6 +5348,46 @@ public static partial class DocxReader
         }
     }
 
+    private static TableCellPreferredWidth? ReadCellPreferredWidth(XElement width)
+    {
+        var kind = (string?)width.Attribute(W + "type") ?? "dxa";
+        var raw = ((string?)width.Attribute(W + "w"))?.Trim();
+        var explicitPercent = raw?.EndsWith('%') == true;
+        // Word gives a percentage suffix precedence over the declared type, including auto/nil.
+        if (explicitPercent || kind == "pct")
+        {
+            if (raw is null) return null;
+            var number = explicitPercent ? raw[..^1] : raw;
+            if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                || !double.IsFinite(value) || value < 0) return null;
+            // Without a suffix, Word interprets pct as fiftieths of a percent. Keep percentages
+            // relative to the table; import must never resolve them against a guessed point base.
+            return new(TableCellWidthKind.Percent, explicitPercent ? value : value / 50);
+        }
+        if (kind == "auto") return new(TableCellWidthKind.Auto);
+        if (kind == "nil") return new(TableCellWidthKind.Nil);
+        if (raw is null || kind != "dxa") return null;
+        if (raw.Length >= 2)
+        {
+            // ST_UniversalMeasure applies here as well as integer twips. These are physical units,
+            // distinct from VML/CSS lengths (where an unqualified number means pixels).
+            var factor = raw[^2..] switch
+            {
+                "mm" => 72.0 / 25.4, "cm" => 72.0 / 2.54, "in" => 72.0,
+                "pt" => 1.0, "pc" or "pi" => 12.0, _ => 0,
+            };
+            if (factor != 0)
+            {
+                if (!double.TryParse(raw[..^2], NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number) || number < 0)
+                    return null;
+                var points = number * factor;
+                return double.IsFinite(points) ? new(TableCellWidthKind.Points, points) : null;
+            }
+        }
+        return new(TableCellWidthKind.Points, DxaToPoints(raw));
+    }
+
     private static Table ReadTable(
         XElement tbl,
         ZipArchive archive,
@@ -5621,9 +5661,8 @@ public static partial class DocxReader
                 var tcPr = tc.Element(W + "tcPr");
                 if (tcPr is not null)
                 {
-                    var width = tcPr.Element(W + "tcW")?.Attribute(W + "w")?.Value;
-                    if (width is not null)
-                        cell.WidthPt = DxaToPoints(width);
+                    if (tcPr.Element(W + "tcW") is { } width)
+                        cell.PreferredWidth = ReadCellPreferredWidth(width);
                     var shading = tcPr.Element(W + "shd")?.Attribute(W + "fill")?.Value;
                     var normalized = shading is null or "auto" ? null : shading.TrimStart('#');
                     // A named style does not make an explicit w:shd style-derived; Word applies explicit

@@ -67,7 +67,7 @@ public sealed class ApplyTablePropertiesCommand(
 
     private sealed record CellSnapshot(
         TableCell Cell,
-        double? WidthPt,
+        TableCellPreferredWidth? PreferredWidth,
         TableCellVerticalAlignment VerticalAlignment,
         TableCellMargins? Margins,
         bool WrapText,
@@ -103,7 +103,7 @@ public sealed class ApplyTablePropertiesCommand(
                 row.AllowBreakAcrossPages))],
             [.. table.Rows.SelectMany(row => row.Cells).Select(cell => new CellSnapshot(
                 cell,
-                cell.WidthPt,
+                cell.PreferredWidth,
                 cell.VerticalAlignment,
                 cell.Margins,
                 cell.WrapText,
@@ -131,7 +131,7 @@ public sealed class ApplyTablePropertiesCommand(
 
             foreach (var cell in Cells)
             {
-                cell.Cell.WidthPt = cell.WidthPt;
+                cell.Cell.PreferredWidth = cell.PreferredWidth;
                 cell.Cell.VerticalAlignment = cell.VerticalAlignment;
                 cell.Cell.Margins = cell.Margins;
                 cell.Cell.WrapText = cell.WrapText;

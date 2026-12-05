@@ -111,12 +111,61 @@ public static partial class DocxWriter
         }
     }
 
+    private static void ValidateCellPreferredWidths(TextDocument document)
+    {
+        // Validate modelled cells in every owned story before opening a file or publishing ZIP bytes.
+        // Opaque source parts retain their existing ownership/package checks; this does not parse them.
+        var pending = new Stack<Table>(document.Blocks.OfType<Table>());
+        AddSlots(document.FinalSectionHeadersFooters);
+        foreach (var paragraph in document.Blocks.OfType<Paragraph>())
+            if (paragraph.SectionBreak is { } section) AddSlots(section.HeadersFooters);
+        foreach (var note in document.Footnotes.Values)
+            if (note.OrderedBlocks is { } roots) AddRoots(roots);
+        foreach (var note in document.Endnotes.Values)
+            if (note.OrderedBlocks is { } roots) AddRoots(roots);
+
+        var visited = new HashSet<Table>(ReferenceEqualityComparer.Instance);
+        while (pending.TryPop(out var table))
+        {
+            if (!visited.Add(table)) continue;
+            foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+            {
+                if (cell.PreferredWidth is { } width) ValidateCellPreferredWidth(width);
+                foreach (var nested in cell.NestedTables) pending.Push(nested);
+            }
+        }
+
+        void AddRoots(IEnumerable<Block> roots)
+        {
+            foreach (var table in roots.OfType<Table>()) pending.Push(table);
+        }
+        void AddSlots(SectionHeadersFooters slots)
+        {
+            HeaderFooter?[] stories = [slots.Header, slots.Footer, slots.EvenHeader, slots.EvenFooter, slots.FirstHeader, slots.FirstFooter];
+            foreach (var story in stories)
+            {
+                if (story is { HasOrderedBlocks: true }) AddRoots(story.OrderedBlocks!);
+                else if (story?.Table is { } table) pending.Push(table);
+            }
+        }
+    }
+
+    private static void ValidateCellPreferredWidth(TableCellPreferredWidth width)
+    {
+        if (width.Kind is not (TableCellWidthKind.Points or TableCellWidthKind.Percent
+            or TableCellWidthKind.Auto or TableCellWidthKind.Nil))
+            throw new InvalidDataException("The cell width has an unsupported unit.");
+        if (width.Kind == TableCellWidthKind.Percent && (!double.IsFinite(width.Value) || width.Value < 0))
+            throw new InvalidDataException("A cell percentage width must be finite and nonnegative.");
+    }
+
     public static void Write(TextDocument document, string path)
     {
         DocxSnapshotCodec.RefuseSnapshotMetadata(document);
         ValidateOrdinaryTableCellReadingOrder(document);
         ValidateOrderedHeaderFooterStories(document);
         ValidateOrderedNoteStories(document);
+        ValidateCellPreferredWidths(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
         _ = PrepareNativeThemeWrite(document, DocxWriteOptions.Docx);
         if (PreservedHeaderFooterSources(document).Any())
@@ -150,6 +199,7 @@ public static partial class DocxWriter
         ValidateOrdinaryTableCellReadingOrder(document);
         ValidateOrderedHeaderFooterStories(document, options);
         ValidateOrderedNoteStories(document);
+        ValidateCellPreferredWidths(document);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
         var (themePartName, themeDocument, preservedParts, nativeThemeParts) = PrepareNativeThemeWrite(document, options);
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
@@ -3089,8 +3139,25 @@ public static partial class DocxWriter
         return tblPr;
     }
 
+    private static string FormatCellPercentage(double value)
+    {
+        // Preserve the round-trip digits while expanding any exponent: ST_Percentage permits a
+        // decimal plus %, not scientific notation. No fixed precision or magnitude clamp is needed.
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        var exponentAt = text.IndexOf('E');
+        if (exponentAt < 0) return text + "%";
+        var mantissa = text[..exponentAt];
+        var exponent = int.Parse(text[(exponentAt + 1)..], CultureInfo.InvariantCulture);
+        var pointAt = mantissa.IndexOf('.');
+        var position = (pointAt < 0 ? mantissa.Length : pointAt) + exponent;
+        var digits = mantissa.Replace(".", "", StringComparison.Ordinal);
+        if (position <= 0) return "0." + new string('0', -position) + digits + "%";
+        if (position >= digits.Length) return digits + new string('0', position - digits.Length) + "%";
+        return digits.Insert(position, ".") + "%";
+    }
+
     // Cell properties (w:tcPr): emitted only when the cell has an explicit width, span, vertical-merge
-    // state and/or shading, so plain cells stay unchanged. Width is w:tcW (dxa); horizontal merge is
+    // state and/or shading, so plain cells stay unchanged. Width retains w:tcW's authored unit; horizontal merge is
     // w:gridSpan; vertical merge is w:vMerge ("restart" on the top cell, "continue" below); shading
     // mirrors paragraph w:shd (fill colour). Child order follows the CT_TcPr schema sequence.
     // <paramref name="overrideShade"/> is a header/banded fill (RRGGBB, no '#') applied when the cell has
@@ -3098,10 +3165,23 @@ public static partial class DocxWriter
     private static XElement? BuildCellProperties(TableCell cell, string? overrideShade = null)
     {
         var tcPr = new XElement(W + "tcPr");
-        if (cell.WidthPt is { } widthPt)
-            tcPr.Add(new XElement(W + "tcW",
-                new XAttribute(W + "w", PointsToDxa(widthPt)),
-                new XAttribute(W + "type", "dxa")));
+        if (cell.PreferredWidth is { } width)
+        {
+            ValidateCellPreferredWidth(width);
+            var kind = width.Kind switch
+            {
+                TableCellWidthKind.Points => "dxa", TableCellWidthKind.Percent => "pct",
+                TableCellWidthKind.Auto => "auto", TableCellWidthKind.Nil => "nil",
+                _ => throw new InvalidDataException("The cell width has an unsupported unit."),
+            };
+            var value = width.Kind switch
+            {
+                TableCellWidthKind.Points => PointsToDxa(width.Value).ToString(CultureInfo.InvariantCulture),
+                TableCellWidthKind.Percent => FormatCellPercentage(width.Value),
+                _ => "0",
+            };
+            tcPr.Add(new XElement(W + "tcW", new XAttribute(W + "w", value), new XAttribute(W + "type", kind)));
+        }
         if (cell.GridSpan > 1)
             tcPr.Add(new XElement(W + "gridSpan", new XAttribute(W + "val", cell.GridSpan)));
         if (cell.VerticalMerge == VerticalMergeState.Restart)
