@@ -615,6 +615,7 @@ public sealed partial class MainWindow : Window
             titleBarVisuals);
 
         Content = windowFrame.Root;
+        InstallInitialEditorFocus();
         InstallMacOsMenu();
         UpdateStatus();
     }

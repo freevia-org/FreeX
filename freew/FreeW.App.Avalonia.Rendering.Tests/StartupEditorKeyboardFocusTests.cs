@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.AppServices.Printing;
 using FreeW.App.Presentation.Options;
@@ -75,6 +76,70 @@ public sealed class StartupEditorKeyboardFocusTests : IDisposable
             application.Styles.Remove(fluent).Should().BeTrue();
         }
     }, CancellationToken.None);
+
+    [Fact]
+    public Task ActivationDoesNotReplaceTheUsersToolbarFocus() => Session.Dispatch(() =>
+        WithWindow(window =>
+        {
+            var before = window.Editor.PlainText;
+            var size = window.GetVisualDescendants().OfType<ComboBox>()
+                .Single(control => Equals(control.Tag, "freew.font-size") && control.IsVisible);
+            var text = size.GetVisualDescendants().OfType<TextBox>().Single();
+            text.Focus().Should().BeTrue();
+            window.Activate();
+            Dispatcher.UIThread.RunJobs();
+            window.FocusManager!.GetFocusedElement().Should().BeSameAs(text);
+            window.Editor.PlainText.Should().Be(before);
+        }), CancellationToken.None);
+
+    [Fact]
+    public Task StartupCallbackDoesNotReplaceAnOwnedDialogsFocus() => Session.Dispatch(() =>
+        WithWindow(window =>
+        {
+            var before = window.Editor.PlainText;
+            var text = new TextBox();
+            var dialog = new Window { Content = text, Width = 200, Height = 100 };
+            try
+            {
+                dialog.Show(window);
+                dialog.Activate();
+                text.Focus().Should().BeTrue();
+                Dispatcher.UIThread.RunJobs();
+                dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(text);
+                window.Editor.PlainText.Should().Be(before);
+            }
+            finally { dialog.Close(); }
+        }), CancellationToken.None);
+
+    private static void WithWindow(Action<MainWindow> action)
+    {
+        var application = global::Avalonia.Application.Current!;
+        var fluent = new FluentTheme();
+        application.Styles.Add(fluent);
+        MainWindow? window = null;
+        try
+        {
+            window = new MainWindow([], new FreeWOptions(),
+                new InMemoryApplicationOptionsStore<FreeWOptions>(),
+                printService: new NoPrinterService(),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
+            window.Show();
+            window.Activate();
+            window.UpdateLayout();
+            action(window);
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+            application.Styles.Remove(fluent).Should().BeTrue();
+        }
+    }
 
     public void Dispose() => _temporary.Dispose();
 
