@@ -838,14 +838,10 @@ public sealed partial class DocumentView : Control
         ArgumentNullException.ThrowIfNull(request);
 
         var bodyResumeOffset = _caret.Offset;
-        if (HasNoteDraftDisplayOffsets(_caret.Block) && _hfCaret is null && _cellCaret is null)
-        {
-            if (_caret.Block < 0 || _caret.Block >= _doc.Blocks.Count
-                || _doc.Blocks[_caret.Block] is not Paragraph paragraph
-                || NoteDraftSourceOffset(paragraph, _caret.Block, _caret.Offset) is not { } sourceOffset)
-                return false;
-            bodyResumeOffset = sourceOffset;
-        }
+        if (_hfCaret is null && _cellCaret is null && _bodyNestedCaret is null && _nativeNoteCaret is null
+            && _caret.Block >= 0 && _caret.Block < _doc.Blocks.Count && _doc.Blocks[_caret.Block] is Paragraph
+            && !TryMapBodyFindBoundary(_caret.Block, _caret.Offset, sourceToDisplay: false, out bodyResumeOffset))
+            return false;
 
         // The caret may be parked on a graphic or comment mark a previous Find Next selected: it has no
         // text extent, so the search resumes after that object, not after the offset it sits at.
@@ -1140,14 +1136,10 @@ public sealed partial class DocumentView : Control
                     hit.IsSpanning ? hit.EndParagraphIndex!.Value : hit.TableParagraphIndex.Value,
                     cellEnd, sourceToDisplay: true, out cellEnd))) return false;
         if (!hit.IsInHeaderFooter && !hit.IsInTableCell
-            && HasNoteDraftDisplayOffsets(hit.Block, hit.IsSpanning ? hit.EndBlock : null))
-        {
-            // Only exact literal selections are supported in the projected draft. Refuse an
-            // unmappable hit before changing any caret; raw source offsets are not display offsets.
-            if (hit.IsSpanning || hit.IsMarkOnly
-                || !TryMapNoteDraftFindRange(hit.Block, hit.Start, hit.Length, out bodyStart, out bodyEnd))
-                return false;
-        }
+            && (!TryMapBodyFindBoundary(hit.Block, hit.Start, sourceToDisplay: true, out bodyStart)
+                || !TryMapBodyFindBoundary(hit.EndBlock ?? hit.Block,
+                    hit.IsSpanning ? hit.EndOffset!.Value : hit.Start + hit.Length,
+                    sourceToDisplay: true, out bodyEnd))) return false;
         if (hit.IsInHeaderFooter)
         {
             var target = new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true,
@@ -1183,7 +1175,7 @@ public sealed partial class DocumentView : Control
         _cellAnchor = null;
         _selectionAnchor = new DocPosition(hit.Block, bodyStart);
         _caret = hit.IsSpanning
-            ? new DocPosition(hit.EndBlock!.Value, hit.EndOffset!.Value)
+            ? new DocPosition(hit.EndBlock!.Value, bodyEnd)
             : new DocPosition(hit.Block, bodyEnd);
         return true;
     }
@@ -1712,13 +1704,13 @@ public sealed partial class DocumentView : Control
             && Enumerable.Range(span.Start.Block, span.End.Block - span.Start.Block + 1)
                 .All(block => _doc.Blocks[block] is Paragraph))
         {
-            if (HasNoteDraftDisplayOffsets(span.Start.Block, span.End.Block)) return null;
+            if (!TryGetFindBodySourceRange(span.Start, span.End, out var sourceRange)) return null;
             return new FindReplaceMatch(
-                span.Start.Block,
-                span.Start.Offset,
+                sourceRange.Start.BlockIndex,
+                sourceRange.Start.Offset,
                 Math.Max(1, SelectedText.Length),
-                EndBlock: span.End.Block,
-                EndOffset: span.End.Offset);
+                EndBlock: sourceRange.End.BlockIndex,
+                EndOffset: sourceRange.End.Offset);
         }
 
         return CurrentBodySelectionAsFindMatch();
@@ -26171,10 +26163,14 @@ public sealed partial class DocumentView : Control
             // where editing happens.
             if (_doc.Blocks[blockIndex] is not Paragraph paragraph)
                 continue;
-            ranges.Add(new DocumentFormattingTextRange(
-                paragraph,
-                blockIndex == bodySelection.Start.Block ? bodySelection.Start.Offset : 0,
-                blockIndex == bodySelection.End.Block ? bodySelection.End.Offset : paragraph.PlainText.Length,
+            var sourceStart = 0;
+            var sourceEnd = paragraph.PlainText.Length;
+            if (blockIndex == bodySelection.Start.Block
+                    && !TryMapBodyFindBoundary(blockIndex, bodySelection.Start.Offset, sourceToDisplay: false, out sourceStart)
+                || blockIndex == bodySelection.End.Block
+                    && !TryMapBodyFindBoundary(blockIndex, bodySelection.End.Offset, sourceToDisplay: false, out sourceEnd))
+                return Array.Empty<DocumentFormattingTextRange>();
+            ranges.Add(new DocumentFormattingTextRange(paragraph, sourceStart, sourceEnd,
                 IncludesParagraphMark: blockIndex < bodySelection.End.Block));
         }
         return ranges;

@@ -142,8 +142,7 @@ public sealed partial class DocumentView
             block = position.Block; offset = position.Offset;
             if (block < 0 || block >= _doc.Blocks.Count || _doc.Blocks[block] is not Paragraph paragraph) return false;
             source = paragraph;
-            if (HasNoteDraftDisplayOffsets(block) && NoteDraftSourceOffset(paragraph, block, offset) is not { } raw) return false;
-            else if (HasNoteDraftDisplayOffsets(block)) offset = NoteDraftSourceOffset(paragraph, block, offset)!.Value;
+            if (!TryMapBodyFindBoundary(block, offset, sourceToDisplay: false, out offset)) return false;
         }
 
         FindReplaceMatch? Header((bool IsFooter, int ParagraphIndex, int Offset)? before = null) =>
@@ -180,6 +179,16 @@ public sealed partial class DocumentView
         if (!SelectFindReplaceMatch(found)) return false;
         if (bodyHit is not null) SetFindNavigationBeginningMark(bodyHit.BeginningMarkRunIndex);
         Focus(); InvalidateVisual(); ScrollToCaretRequested?.Invoke(); return true;
+    }
+
+    // The native body caret uses displayed glyph offsets, just like a cell caret. A field's
+    // cached source text can have a different length from its displayed result; only exact
+    // boundaries may cross between those coordinate spaces.
+    private bool TryMapBodyFindBoundary(int block, int offset, bool sourceToDisplay, out int mapped)
+    {
+        mapped = 0;
+        return block >= 0 && block < _doc.Blocks.Count && _doc.Blocks[block] is Paragraph paragraph
+            && TryMapCellFindBoundary(new(paragraph, block), offset, sourceToDisplay, out mapped);
     }
 
     private bool TrySelectPreviousBodyRange(FindReplaceSearchRequest request, FindReplaceNestedMatch match)
