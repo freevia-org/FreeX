@@ -75,7 +75,7 @@ public sealed class BodyNestedMissingOffsetContractTests
     }
     private static Paragraph P(string text) => new()
     {
-        Runs = { new Run(text, DocumentEmbeddedFontTests.Formatting()) },
+        Runs = { new Run(text, DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" }) },
         Formatting = new() { LineRule = LineSpacingRule.Exact, LineHeightPt = 18, LineSpacingIsSet = true,
             SpaceBeforePt = 0, SpaceBeforeIsSet = true, SpaceAfterPt = 0, SpaceAfterIsSet = true }
     };
