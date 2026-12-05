@@ -2776,11 +2776,42 @@ public sealed class TableCell
     /// </summary>
     public string? ShadingColorHex { get; set; }
 
+    private TableCellPreferredWidth? _preferredWidth;
+    private bool _hasExplicitTypedWidth;
+
+    /// <summary>The authored cell-width unit/value; null means w:tcW was omitted.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TableCellPreferredWidth? PreferredWidth
+    {
+        get => _preferredWidth;
+        set { _preferredWidth = value; _hasExplicitTypedWidth = true; }
+    }
+
     /// <summary>
-    /// Preferred cell width in points (<c>tc/tcPr/w:tcW</c>), or null for automatic width. Optional so
-    /// existing cells are unaffected.
+    /// Point-only compatibility facade. Percent/Auto/Nil are never interpreted as points.
+    /// Setting a point value replaces any prior unit; setting null intentionally clears it.
     /// </summary>
-    public double? WidthPt { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? WidthPt
+    {
+        get => _preferredWidth is { Kind: TableCellWidthKind.Points } width ? width.Value : null;
+        set
+        {
+            _preferredWidth = value is { } points ? new(TableCellWidthKind.Points, points) : null;
+            _hasExplicitTypedWidth = false;
+        }
+    }
+
+    // Preserve the legacy JSON name without letting a later WidthPt:null/number erase a typed
+    // payload. Typed PreferredWidth is authoritative regardless of JSON property order.
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    [System.Text.Json.Serialization.JsonPropertyName(nameof(WidthPt))]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double? LegacyWidthPtJson
+    {
+        get => WidthPt;
+        set { if (!_hasExplicitTypedWidth) WidthPt = value; }
+    }
 
     /// <summary>
     /// Horizontal merge: how many grid columns this cell spans (<c>tc/tcPr/w:gridSpan w:val</c>). The

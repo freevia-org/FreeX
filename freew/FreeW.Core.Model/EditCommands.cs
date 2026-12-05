@@ -1260,7 +1260,7 @@ public sealed class SplitCellCommand(
     private (TableCell Cell, int GridSpan)[]? _expandedCells;
     private (TableCell Cell, VerticalMergeState State)[]? _subdivisionMergePrevious;
     private double[]? _previousColumnWidths;
-    private double? _previousTargetWidth;
+    private TableCellPreferredWidth? _previousTargetWidth;
     private double? _previousRowHeight;
 
     public string Label => "Split Cell";
@@ -1385,16 +1385,15 @@ public sealed class SplitCellCommand(
         }
 
         _previousColumnWidths = [.. table.ColumnWidthsPt];
-        _previousTargetWidth = cell.WidthPt;
+        _previousTargetWidth = cell.PreferredWidth;
         _previousRowHeight = sourceRow.HeightPt;
         _expandedCells = [.. expanded];
 
         foreach (var (owner, previousSpan) in expanded)
             owner.GridSpan = Math.Max(1, previousSpan) + requestedColumns - 1;
 
-        var splitWidth = cell.WidthPt / requestedColumns;
-        if (splitWidth is not null)
-            cell.WidthPt = splitWidth;
+        if (cell.PreferredWidth is { Kind: TableCellWidthKind.Points or TableCellWidthKind.Percent } width)
+            cell.PreferredWidth = width with { Value = width.Value / requestedColumns };
 
         var insertedTopCells = new List<TableCell>(requestedColumns - 1);
         for (var i = 1; i < requestedColumns; i++)
@@ -1473,7 +1472,7 @@ public sealed class SplitCellCommand(
                     sourceRow.Cells.Remove(insertedCell);
             }
             if (columnIndex >= 0 && columnIndex < sourceRow.Cells.Count)
-                sourceRow.Cells[columnIndex].WidthPt = _previousTargetWidth;
+                sourceRow.Cells[columnIndex].PreferredWidth = _previousTargetWidth;
             sourceRow.HeightPt = _previousRowHeight;
         }
 
@@ -1505,7 +1504,7 @@ public sealed class SplitCellCommand(
         new(string.Empty)
         {
             ShadingColorHex = source.ShadingColorHex,
-            WidthPt = source.WidthPt,
+            PreferredWidth = source.PreferredWidth,
             GridSpan = source.GridSpan,
             VerticalMerge = verticalMerge,
             VerticalAlignment = source.VerticalAlignment,
@@ -5288,7 +5287,7 @@ public sealed class DistributeTableRowsCommand(int blockIndex) : IDocumentComman
 public sealed class DistributeTableColumnsCommand(int blockIndex) : IDocumentCommand
 {
     private double[]? _previousGridWidths;
-    private double?[][]? _previousCellWidths;
+    private TableCellPreferredWidth?[][]? _previousCellWidths;
     private bool _applied;
     /// <summary>r227: the column twin of the Distribute Rows mirror above.</summary>
     public bool HasEffect(IDocumentCommandContext context) =>
@@ -5321,7 +5320,7 @@ public sealed class DistributeTableColumnsCommand(int blockIndex) : IDocumentCom
     {
         _previousGridWidths = [.. table.ColumnWidthsPt];
         _previousCellWidths = table.Rows
-            .Select(row => row.Cells.Select(cell => cell.WidthPt).ToArray())
+            .Select(row => row.Cells.Select(cell => cell.PreferredWidth).ToArray())
             .ToArray();
     }
 
@@ -5338,7 +5337,7 @@ public sealed class DistributeTableColumnsCommand(int blockIndex) : IDocumentCom
             var row = table.Rows[rowIndex];
             var widths = _previousCellWidths[rowIndex];
             for (var cellIndex = 0; cellIndex < Math.Min(row.Cells.Count, widths.Length); cellIndex++)
-                row.Cells[cellIndex].WidthPt = widths[cellIndex];
+                row.Cells[cellIndex].PreferredWidth = widths[cellIndex];
         }
     }
 
@@ -5360,8 +5359,9 @@ public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : I
 {
     private AutoFitMode _previousMode;
     private double? _previousPreferredWidthPt;
+    private double? _previousPreferredWidthPercent;
     private double[]? _previousGridWidths;
-    private double?[][]? _previousCellWidths;
+    private TableCellPreferredWidth?[][]? _previousCellWidths;
     private bool _applied;
 
     public string Label => "AutoFit Table";
@@ -5373,9 +5373,10 @@ public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : I
 
         _previousMode = table.AutoFit;
         _previousPreferredWidthPt = table.PreferredWidthPt;
+        _previousPreferredWidthPercent = table.PreferredWidthPercent;
         _previousGridWidths = [.. table.ColumnWidthsPt];
         _previousCellWidths = table.Rows
-            .Select(row => row.Cells.Select(cell => cell.WidthPt).ToArray())
+            .Select(row => row.Cells.Select(cell => cell.PreferredWidth).ToArray())
             .ToArray();
         _applied = TableLayoutOperations.SetAutoFit(table, mode);
     }
@@ -5387,6 +5388,7 @@ public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : I
 
         table.AutoFit = _previousMode;
         table.PreferredWidthPt = _previousPreferredWidthPt;
+        table.PreferredWidthPercent = _previousPreferredWidthPercent;
         table.ColumnWidthsPt.Clear();
         if (_previousGridWidths is not null)
             table.ColumnWidthsPt.AddRange(_previousGridWidths);
@@ -5397,7 +5399,7 @@ public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : I
                 var row = table.Rows[rowIndex];
                 var widths = _previousCellWidths[rowIndex];
                 for (var cellIndex = 0; cellIndex < Math.Min(row.Cells.Count, widths.Length); cellIndex++)
-                    row.Cells[cellIndex].WidthPt = widths[cellIndex];
+                    row.Cells[cellIndex].PreferredWidth = widths[cellIndex];
             }
         }
         _applied = false;

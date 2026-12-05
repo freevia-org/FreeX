@@ -548,7 +548,7 @@ public static class DocumentModelCloner
         {
             CellContentControl = CloneTableControl(source.CellContentControl, sourceOwner, cloneOwner, context),
             ShadingColorHex = source.ShadingColorHex,
-            WidthPt = source.WidthPt,
+            PreferredWidth = source.PreferredWidth,
             GridSpan = source.GridSpan,
             VerticalMerge = source.VerticalMerge,
             VerticalAlignment = source.VerticalAlignment,
