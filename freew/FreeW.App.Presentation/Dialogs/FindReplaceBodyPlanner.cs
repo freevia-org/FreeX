@@ -1503,7 +1503,7 @@ public static class FindReplaceBodyPlanner
         var cursor = atRunIndex is { } explicitRun
             ? target.Runs.Take(explicitRun).Sum(run => run.Text.Length) : offset;
         var planned = atRunIndex is { } runIndex
-            ? StoryParagraphRunEditPlanner.PlanReplaceRuns(target, runIndex, 0, block)
+            ? StoryParagraphRunEditPlanner.PlanReplaceRuns(target, runIndex, 0, block, preserveRunBoundaries: true)
             : StoryParagraphRunEditPlanner.PlanReplace(target, offset, offset, block);
         if (planned is null) throw new InvalidOperationException("The replacement insertion lost its exact source run boundary.");
         planned.ApplyTo(target);

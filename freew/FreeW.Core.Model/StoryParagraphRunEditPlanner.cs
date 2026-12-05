@@ -244,9 +244,10 @@ public static class StoryParagraphRunEditPlanner
     }
 
     /// <summary>Replaces whole source runs, or inserts at an exact source-run boundary (removeCount zero).</summary>
+    /// <param name="preserveRunBoundaries">Keeps authored insertion boundaries when consuming explicit object marks.</param>
     public static StoryParagraphRunEditPlan? PlanReplaceRuns(
         Paragraph source, int firstRun, int removeCount, IReadOnlyList<Run> insertedRuns,
-        ContentControl? previousControl = null, ContentControl? replacementControl = null)
+        ContentControl? previousControl = null, ContentControl? replacementControl = null, bool preserveRunBoundaries = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(insertedRuns);
@@ -266,7 +267,7 @@ public static class StoryParagraphRunEditPlanner
                 runs.Add(RevisionEditPlanner.CloneRunWithText(source.Runs[index], source.Runs[index].Text));
         }
         return Finish(source, runs, boundaries, start, end,
-            start + insertedRuns.Sum(run => run.Text.Length), previousControl, replacementControl);
+            start + insertedRuns.Sum(run => run.Text.Length), previousControl, replacementControl, preserveRunBoundaries);
     }
 
     /// <summary>Only metadata appropriate to newly typed text is inherited from the adjacent literal.</summary>
@@ -338,7 +339,7 @@ public static class StoryParagraphRunEditPlanner
 
     private static StoryParagraphRunEditPlan Finish(
         Paragraph source, List<Run> runs, int[] boundaryIndexes, int start, int end, int caret,
-        ContentControl? previousControl, ContentControl? replacementControl)
+        ContentControl? previousControl, ContentControl? replacementControl, bool preserveRunBoundaries = false)
     {
         var offsets = new int[runs.Count + 1];
         for (var index = 0; index < runs.Count; index++)
@@ -356,7 +357,7 @@ public static class StoryParagraphRunEditPlanner
         }).ToArray();
         for (var index = 0; index + 1 < runs.Count; index++)
         {
-            if (!CanCoalesce(runs[index], runs[index + 1]))
+            if (preserveRunBoundaries || !CanCoalesce(runs[index], runs[index + 1]))
                 continue;
             runs[index] = RevisionEditPlanner.CloneRunWithText(runs[index], runs[index].Text + runs[index + 1].Text);
             runs.RemoveAt(index + 1);
