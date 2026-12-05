@@ -853,6 +853,8 @@ public sealed partial class DocumentView : Control
             ? onMark.MarkEndRunIndex ?? -1
             : -1;
 
+        if (!HasLiveNoteBinding) return FindNextOrderedBody(request, bodyResumeOffset, resumeAfterMarkRun);
+
         // The shared walk visits body, nested-table source witnesses, and header/footer stories.
         // A captured body/note leaf becomes a real selection; other story shapes retain the cue path.
         FindReplaceMatch? Stage(
@@ -1335,10 +1337,13 @@ public sealed partial class DocumentView : Control
     {
         var search = request.ToSearchRequest();
         var match = reported.Match;
-        var start = new FindReplaceNestedPosition(match.Block, match.Flow, match.HayStart);
-        if (FindReplaceBodyPlanner.FindNextNested(_doc, search, start) is not { } current
+        var start = new FindReplaceNestedPosition(match.Block, match.Flow, match.HayStart, match.Segment);
+        var verified = _bodyNestedCaret is not null
+            ? FindReplaceBodyPlanner.FindNextOrdered(_doc, search, match.Block, match.SourceFirstParagraph, match.Start)?.Nested
+            : FindReplaceBodyPlanner.FindNextNested(_doc, search, start);
+        if (verified is not { } current
             || current.Block != match.Block
-            || current.Flow != match.Flow
+            || current.Flow != match.Flow || current.Segment != match.Segment
             || current.HayStart != match.HayStart
             || current.HayLength != match.HayLength)
         {
@@ -1359,7 +1364,7 @@ public sealed partial class DocumentView : Control
                 return;
             RunTextGesture("Replace", () => TryEditBodyNestedText(plan.Text));
             _findNested = new(search, current, new(current.Block, current.Flow,
-                current.HayStart + plan.Text.Length + (tracked is null ? 0 : current.HayLength)), CaptureFindMarkCaret());
+                current.HayStart + plan.Text.Length + (tracked is null ? 0 : current.HayLength), current.Segment), CaptureFindMarkCaret());
             return;
         }
         var command = FindReplaceBodyPlanner.PlanReplaceNested(_doc, request, current, tracked);
@@ -1376,7 +1381,7 @@ public sealed partial class DocumentView : Control
 
         // The edit ended the cue; the walk carries on from past what was written.
         _findNested = new FindNestedState(
-            search, current, new FindReplaceNestedPosition(current.Block, current.Flow, resume), CaptureFindMarkCaret());
+            search, current, new FindReplaceNestedPosition(current.Block, current.Flow, resume, current.Segment), CaptureFindMarkCaret());
     }
 
     private bool SelectionIsFindMatch(FindReplaceSearchRequest search) =>
@@ -25920,6 +25925,15 @@ public sealed partial class DocumentView : Control
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
     {
+        if (_bodyNestedCaret is { } nested)
+        {
+            if (!BodyNestedCurrent(nested.Target)) return null;
+            var offset = _bodyNestedAnchor is { } anchor && BodyNestedCurrent(anchor.Target)
+                && ReferenceEquals(anchor.Target.Source, nested.Target.Source)
+                ? Math.Min(anchor.Offset, nested.Offset) : nested.Offset;
+            return TryMapCellFindBoundary(BodyNestedKeyboardParagraph(nested.Target), offset, false, out var source)
+                ? (nested.Target.Source, source) : null;
+        }
         if (_shapeCaret is { } shapeCaret
             && TryGetShapeTextTarget(
                 shapeCaret.BlockIndex,
@@ -26024,6 +26038,14 @@ public sealed partial class DocumentView : Control
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
         var ranges = new List<DocumentFormattingTextRange>();
+        if (_bodyNestedCaret is { } nested)
+        {
+            if (TryResolveDisplaySelection(out var selection)
+                && TryMapCellFindBoundary(selection.Address, Math.Min(selection.Anchor, selection.Active), false, out var start)
+                && TryMapCellFindBoundary(selection.Address, Math.Max(selection.Anchor, selection.Active), false, out var end))
+                ranges.Add(new(nested.Target.Source, start, end));
+            return ranges;
+        }
 
         if (CurrentShapeTextSelection is { } shapeSelection
             && _shapeCaret is { } shapeCaret

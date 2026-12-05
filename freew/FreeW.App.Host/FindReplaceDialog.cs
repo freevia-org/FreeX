@@ -689,10 +689,10 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
         {
             editor.CommitToModel();
             var search = request.ToSearchRequest();
-            var start = new FindReplaceNestedPosition(reported.Block, reported.Flow, reported.HayStart);
+            var start = new FindReplaceNestedPosition(reported.Block, reported.Flow, reported.HayStart, reported.Segment);
             if (FindReplaceBodyPlanner.FindNextNested(editor.Model, search, start) is not { } current
                 || current.Block != reported.Block
-                || current.Flow != reported.Flow
+                || current.Flow != reported.Flow || current.Segment != reported.Segment
                 || current.HayStart != reported.HayStart
                 || current.HayLength != reported.HayLength)
             {
@@ -713,7 +713,7 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
                     resume = current.HayStart + plan.Text.Length + (tracked is null ? 0 : current.HayLength);
             }
 
-            _nestedPosition = new FindReplaceNestedPosition(current.Block, current.Flow, resume);
+            _nestedPosition = new FindReplaceNestedPosition(current.Block, current.Flow, resume, current.Segment);
         }
 
         private bool CaretIsOnMark(int caretOffset, int markStart, int markLength) =>

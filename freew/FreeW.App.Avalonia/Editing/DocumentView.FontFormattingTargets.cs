@@ -96,6 +96,22 @@ public sealed partial class DocumentView
     {
         if (IsEditingLocked || CurrentFindNestedCueIsActive()) return null;
         if (HasNativeNoteCaret) return ResolveNativeNoteFontTarget();
+        if (_bodyNestedCaret is { } nested)
+        {
+            var owner = nested.Target;
+            if (!BodyNestedCurrent(owner) || !owner.Owner.CanFormat) return null;
+            var anchor = _bodyNestedAnchor?.Offset ?? nested.Offset;
+            if (_bodyNestedAnchor is { } bodyAnchor && (!BodyNestedCurrent(bodyAnchor.Target)
+                || !ReferenceEquals(bodyAnchor.Target.Source, owner.Source))) return null;
+            var address = BodyNestedKeyboardParagraph(owner);
+            if (!TryMapCellFindBoundary(address, Math.Min(anchor, nested.Offset), false, out var from)
+                || !TryMapCellFindBoundary(address, Math.Max(anchor, nested.Offset), false, out var to)) return null;
+            FontSpan span = new(owner.Source, from, to,
+                () => BodyNestedCurrent(owner) ? owner.Source : null,
+                edit => CreateDisplayRunEditCommand(address, edit),
+                () => BodyNestedCurrent(owner) && owner.Owner.CanFormat && FontParagraphRangeIsEditable(owner.Source, from, to));
+            return new(FontOwner.Cell, _doc, (owner.Source, nested.Offset), [span], from == to, owner.Source, from);
+        }
         if (_shapeCaret is { } shapeCaret)
         {
             var path = _activeShapeTextChildPath?.ToArray() ?? [];
@@ -213,7 +229,7 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private bool CurrentFindNestedCueIsActive() => !HasNativeNoteCaret && _findNested is { } nested && nested.Caret == CaptureFindMarkCaret();
+    private bool CurrentFindNestedCueIsActive() => !HasNativeNoteCaret && _bodyNestedCaret is null && _findNested is { } nested && nested.Caret == CaptureFindMarkCaret();
 
     private IDocumentCommand HeaderFooterFontCommand(HfTarget address, Paragraph source, Action<Paragraph> edit)
     {

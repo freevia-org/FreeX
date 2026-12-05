@@ -6,9 +6,10 @@ namespace FreeW.App.Presentation.Dialogs;
 
 /// <summary>
 /// Where a walk over the matches in nested tables resumes: the top-level table block, the ordinal of the
-/// flow (cell) inside it, and an offset in that flow's projected haystack.
+/// flow (cell) inside it, an offset in that flow's projected haystack, and the first stored
+/// paragraph of the fragment separated by child tables (zero for an unsplit cell).
 /// </summary>
-public readonly record struct FindReplaceNestedPosition(int Block, int Flow, int Hay);
+public readonly record struct FindReplaceNestedPosition(int Block, int Flow, int Hay, int Segment = 0);
 
 /// <summary>
 /// One hop on the way to the cell a nested-table match lives in: the row and the (raw) cell index in that
@@ -55,10 +56,10 @@ public sealed record FindReplaceNestedMatch(
     string MatchedText,
     string Context,
     IReadOnlyList<FindReplaceNestedStep>? Path = null,
-    Paragraph? SourceFirstParagraph = null, Paragraph? SourceLastParagraph = null)
+    Paragraph? SourceFirstParagraph = null, Paragraph? SourceLastParagraph = null, int Segment = 0)
 {
     /// <summary>The position just past the match, where the walk resumes when it is not replaced.</summary>
-    public FindReplaceNestedPosition End => new(Block, Flow, HayStart + HayLength);
+    public FindReplaceNestedPosition End => new(Block, Flow, HayStart + HayLength, Segment);
 }
 
 /// <summary>
@@ -76,6 +77,91 @@ public sealed record FindReplaceNestedMatch(
 /// </remarks>
 public static class FindReplaceBodyPlanner
 {
+    /// <summary>A body match retains both its source witnesses and the legacy host selection address.</summary>
+    public sealed record OrderedMatch(FindReplaceMatch? Ordinary, FindReplaceNestedMatch? Nested,
+        Paragraph First, Paragraph Last, int Start, int End, int FirstMarkRun, int LastMarkRun);
+
+    /// <summary>
+    /// Visits the body in authored order, including children between their parent paragraphs.
+    /// The resume paragraph is a source identity, never an ordinal in a rendered projection.
+    /// A wrapped walk returns only starts preceding the source endpoint.
+    /// </summary>
+    public static OrderedMatch? FindNextOrdered(TextDocument document, FindReplaceSearchRequest request,
+        int fromBlock = 0, Paragraph? fromParagraph = null, int fromOffset = 0,
+        int resumeAfterMarkRun = -1, bool wrapped = false, FindReplaceNestedPosition? resumeNested = null)
+    {
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty) return null;
+        var atEndpoint = fromParagraph is null;
+        foreach (var unit in Units(document.Blocks))
+        {
+            var ordinal = -1;
+            foreach (var flow in unit.Flows())
+            {
+                ordinal = flow.Ordinal;
+                var projection = FlowProjection.Build(document, flow.Paragraphs, criteria);
+                var sourceIndex = fromParagraph is null ? -1 : flow.Paragraphs.IndexOf(fromParagraph);
+                if (sourceIndex >= 0) atEndpoint = true;
+                foreach (var (start, length) in projection.FindAll(criteria))
+                {
+                    var first = projection.ParagraphAt(start);
+                    var last = projection.ParagraphAt(start + length);
+                    var sourceStart = projection.Maps[first].ToPlain(start);
+                    var sourceEnd = projection.Maps[last].ToPlain(start + length);
+                    var firstMark = projection.Maps[first].FirstMarkRun(start, start + length);
+                    var lastMark = projection.Maps[last].Pieces
+                        .Where(piece => piece.RunIndex >= 0 && piece.Hay >= start && piece.Hay < start + length)
+                        .Select(piece => piece.RunIndex).DefaultIfEmpty(-1).Last();
+                    var markOnly = first == last && sourceStart == sourceEnd && firstMark >= 0;
+                    var candidateBlock = unit.FirstBlockIndex + (unit.IsParagraphRun ? first : 0);
+                    var follows = fromParagraph is null
+                        ? candidateBlock > fromBlock || candidateBlock == fromBlock
+                            && (!unit.IsParagraphRun || sourceStart > fromOffset
+                                || sourceStart == fromOffset && (!markOnly || firstMark > resumeAfterMarkRun))
+                        : sourceIndex >= 0
+                            ? first > sourceIndex || first == sourceIndex && (sourceStart > fromOffset
+                                || sourceStart == fromOffset && (!markOnly || firstMark > resumeAfterMarkRun))
+                            : atEndpoint;
+                    if (resumeNested is { } nestedResume && unit.FirstBlockIndex == nestedResume.Block
+                        && flow.Ordinal == nestedResume.Flow && flow.FirstParagraphIndex == nestedResume.Segment)
+                        follows = start >= nestedResume.Hay;
+                    if (follows == wrapped) continue;
+                    FindReplaceMatch? ordinary = null;
+                    FindReplaceNestedMatch? nested = null;
+                    if (flow.Nested || unit.Blocks[0] is Table root
+                        && root.Rows.Any(row => row.Cells.Any(cell => cell.NestedTables.Count > 0)))
+                        nested = new(unit.FirstBlockIndex, ordinal, start, length,
+                            flow.FirstParagraphIndex + first, sourceStart, flow.FirstParagraphIndex + last, sourceEnd,
+                            projection.Text.Substring(start, length), FindReplaceStoryPlanner.Excerpt(projection.Text, start, length),
+                            flow.Path, flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex);
+                    else if (unit.IsParagraphRun)
+                        ordinary = new(unit.FirstBlockIndex + first, sourceStart,
+                            first == last ? sourceEnd - sourceStart : length,
+                            EndBlock: first == last ? null : unit.FirstBlockIndex + last,
+                            EndOffset: first == last ? null : sourceEnd,
+                            MarkRunIndex: markOnly ? firstMark : null, MarkEndRunIndex: markOnly ? lastMark : null);
+                    else if (flow.Path is { Count: > 0 } path && unit.Blocks[0] is Table table)
+                    {
+                        var step = path[0];
+                        var column = TableGridProjection.ProjectRow(table.Rows[step.Row])
+                            .First(cell => ReferenceEquals(cell.Cell, table.Rows[step.Row].Cells[step.Cell])).StartColumn;
+                        ordinary = new(unit.FirstBlockIndex, sourceStart, first == last ? sourceEnd - sourceStart : length,
+                            step.Row, column, flow.FirstParagraphIndex + first,
+                            EndParagraphIndex: first == last ? null : flow.FirstParagraphIndex + last,
+                            EndOffset: first == last ? null : sourceEnd,
+                            MarkRunIndex: markOnly ? firstMark : null, MarkEndRunIndex: markOnly ? lastMark : null);
+                    }
+                    if (ordinary is not null || nested is not null)
+                        return new(ordinary, nested, flow.Paragraphs[first], flow.Paragraphs[last], sourceStart, sourceEnd,
+                            markOnly ? firstMark : -1, markOnly ? lastMark : -1);
+                }
+                // The following flow is after this endpoint even when its own matches are empty.
+                if (sourceIndex >= 0) atEndpoint = true;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Counts every body match Replace All would visit.</summary>
     public static int CountMatches(TextDocument document, FindReplaceSearchRequest request)
     {
@@ -208,9 +294,11 @@ public static class FindReplaceBodyPlanner
                 return none;
             }
 
-            flow = clone.Flows().FirstOrDefault(candidate => ReferenceEquals(candidate.Container, cell.Paragraphs));
-            firstParagraph = paragraphIndex;
-            lastParagraph = location.EndParagraphIndex ?? paragraphIndex;
+            flow = clone.Flows().FirstOrDefault(candidate => ReferenceEquals(candidate.Container, cell.Paragraphs)
+                && paragraphIndex >= candidate.FirstParagraphIndex
+                && paragraphIndex < candidate.FirstParagraphIndex + candidate.Paragraphs.Count);
+            firstParagraph = paragraphIndex - (flow?.FirstParagraphIndex ?? 0);
+            lastParagraph = (location.EndParagraphIndex ?? paragraphIndex) - (flow?.FirstParagraphIndex ?? 0);
         }
 
         if (flow is null)
@@ -276,22 +364,21 @@ public static class FindReplaceBodyPlanner
             if (unit.IsParagraphRun || (from is { } limit && unit.FirstBlockIndex < limit.Block))
                 continue;
 
-            var ordinal = -1;
-            foreach (var flow in unit.Flows())
+            var flows = unit.Flows().ToList();
+            var resumeFlow = from is { } floor && unit.FirstBlockIndex == floor.Block
+                ? flows.FindIndex(flow => flow.Ordinal == floor.Flow && flow.FirstParagraphIndex == floor.Segment) : 0;
+            if (resumeFlow < 0) return null;
+            foreach (var flow in flows.Skip(resumeFlow))
             {
-                ordinal++;
-                if (!flow.Nested
-                    || (from is { } floor && unit.FirstBlockIndex == floor.Block && ordinal < floor.Flow))
-                {
-                    continue;
-                }
+                var ordinal = flow.Ordinal;
+                if (!flow.Nested) continue;
 
                 var projection = FlowProjection.Build(document, flow.Paragraphs, criteria);
                 foreach (var (start, length) in projection.FindAll(criteria))
                 {
                     if (from is { } resume
                         && unit.FirstBlockIndex == resume.Block
-                        && ordinal == resume.Flow
+                        && ordinal == resume.Flow && flow.FirstParagraphIndex == resume.Segment
                         && start < resume.Hay)
                     {
                         continue;
@@ -305,13 +392,13 @@ public static class FindReplaceBodyPlanner
                         ordinal,
                         start,
                         length,
-                        first,
+                        flow.FirstParagraphIndex + first,
                         projection.Maps[first].ToPlain(start),
-                        last,
+                        flow.FirstParagraphIndex + last,
                         projection.Maps[last].ToPlain(end),
                         projection.Text.Substring(start, length),
                         FindReplaceStoryPlanner.Excerpt(projection.Text, start, length),
-                        flow.Path, flow.Paragraphs[first], flow.Paragraphs[last]);
+                        flow.Path, flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex);
                 }
             }
         }
@@ -356,7 +443,8 @@ public static class FindReplaceBodyPlanner
             return none;
 
         var clone = unit.Clone();
-        if (clone.Flows().Skip(match.Flow).FirstOrDefault() is not { Nested: true } flow)
+        if (clone.Flows().FirstOrDefault(flow => flow.Ordinal == match.Flow
+                && flow.FirstParagraphIndex == match.Segment) is not { } flow)
             return none;
 
         var projection = FlowProjection.Build(document, flow.Paragraphs, criteria);
@@ -462,29 +550,15 @@ public static class FindReplaceBodyPlanner
             }
             else if (unit.Blocks[0] is Table table)
             {
-                for (var row = 0; row < table.Rows.Count; row++)
+                foreach (var flow in unit.Flows().Where(flow => !flow.Nested && flow.Paragraphs.Count > 1))
                 {
-                    foreach (var projected in TableGridProjection.ProjectRow(table.Rows[row]))
-                    {
-                        if (projected.Cell.Paragraphs.Count < 2)
-                            continue;
-
-                        var rowIndex = row;
-                        var column = projected.StartColumn;
-                        AddSpanning(
-                            FlowProjection.Build(document, projected.Cell.Paragraphs.ToList(), criteria),
-                            criteria,
-                            result,
-                            (first, last, start, end) => new FindReplaceMatch(
-                                unit.FirstBlockIndex,
-                                start,
-                                end.Length,
-                                rowIndex,
-                                column,
-                                first,
-                                EndParagraphIndex: last,
-                                EndOffset: end.Offset));
-                    }
+                    var step = flow.Path![0];
+                    var column = TableGridProjection.ProjectRow(table.Rows[step.Row])
+                        .First(cell => ReferenceEquals(cell.Cell, table.Rows[step.Row].Cells[step.Cell])).StartColumn;
+                    AddSpanning(FlowProjection.Build(document, flow.Paragraphs, criteria), criteria, result,
+                        (first, last, start, end) => new FindReplaceMatch(unit.FirstBlockIndex, start, end.Length,
+                            step.Row, column, flow.FirstParagraphIndex + first,
+                            EndParagraphIndex: flow.FirstParagraphIndex + last, EndOffset: end.Offset));
                 }
             }
         }
@@ -692,8 +766,21 @@ public static class FindReplaceBodyPlanner
 
             if (Blocks[0] is Table table)
             {
+                // Cell ordinals retain the old parent-before-child identity. Fragments have an
+                // explicit segment address, so introducing authored order never retargets a resume.
+                var ordinals = new Dictionary<IList, int>(ReferenceEqualityComparer.Instance);
+                IndexCells(table);
                 foreach (var flow in TableFlows(table))
-                    yield return flow;
+                    yield return flow with { Ordinal = ordinals[flow.Container] };
+                void IndexCells(Table current)
+                {
+                    foreach (var row in current.Rows)
+                        foreach (var cell in row.Cells)
+                        {
+                            if (cell.Paragraphs.Count > 0) ordinals.Add(cell.Paragraphs, ordinals.Count);
+                            foreach (var child in cell.NestedTables) IndexCells(child);
+                        }
+                }
             }
         }
 
@@ -705,22 +792,39 @@ public static class FindReplaceBodyPlanner
                 for (var cellIndex = 0; cellIndex < row.Cells.Count; cellIndex++)
                 {
                     var cell = row.Cells[cellIndex];
-                    if (cell.Paragraphs.Count > 0)
+                    var paragraphs = new List<Paragraph>();
+                    var firstParagraph = 0; var paragraphIndex = 0;
+                    var children = new Dictionary<Table, int>(ReferenceEqualityComparer.Instance);
+                    for (var index = 0; index < cell.NestedTables.Count; index++) children.Add(cell.NestedTables[index], index);
+                    foreach (var block in BodyTableCellOrder.Blocks(cell))
                     {
-                        yield return new Flow(
-                            cell.Paragraphs,
-                            cell.Paragraphs.ToList(),
-                            parent is not null,
-                            [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)]);
-                    }
+                        if (block is Paragraph paragraph)
+                        {
+                            if (paragraphs.Count == 0) firstParagraph = paragraphIndex;
+                            paragraphIndex++;
+                            paragraphs.Add(paragraph);
+                            continue;
+                        }
 
-                    for (var nestedIndex = 0; nestedIndex < cell.NestedTables.Count; nestedIndex++)
-                    {
-                        IReadOnlyList<FindReplaceNestedStep> hops =
-                            [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, nestedIndex)];
-                        foreach (var flow in TableFlows(cell.NestedTables[nestedIndex], hops))
-                            yield return flow;
+                        // A child is a real flow boundary. Parent paragraphs on opposite sides must
+                        // neither search nor join across it, even though they share a storage list.
+                        if (paragraphs.Count > 0)
+                        {
+                            yield return new Flow(cell.Paragraphs, paragraphs, parent is not null,
+                                [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)], firstParagraph);
+                            paragraphs = [];
+                        }
+                        if (block is Table child)
+                        {
+                            var nestedIndex = children[child];
+                            IReadOnlyList<FindReplaceNestedStep> hops =
+                                [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, nestedIndex)];
+                            foreach (var flow in TableFlows(child, hops)) yield return flow;
+                        }
                     }
+                    if (paragraphs.Count > 0)
+                        yield return new Flow(cell.Paragraphs, paragraphs, parent is not null,
+                            [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)], firstParagraph);
                 }
             }
         }
@@ -734,7 +838,8 @@ public static class FindReplaceBodyPlanner
         IList Container,
         List<Paragraph> Paragraphs,
         bool Nested = false,
-        IReadOnlyList<FindReplaceNestedStep>? Path = null);
+        IReadOnlyList<FindReplaceNestedStep>? Path = null,
+        int FirstParagraphIndex = 0, int Ordinal = 0);
 
     private static IEnumerable<Unit> Units(IReadOnlyList<Block> blocks)
     {
