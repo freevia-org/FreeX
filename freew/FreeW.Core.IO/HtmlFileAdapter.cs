@@ -902,6 +902,14 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         {
             if (inlineNodes.Count == 0)
                 return;
+            // Pretty-print whitespace between cell block elements is not an anonymous paragraph.
+            // NBSP and inline elements (including <br> and images) remain meaningful content.
+            if (inlineNodes.All(node => node is IText text
+                && text.Data.All(character => character is ' ' or '\t' or '\r' or '\n' or '\f')))
+            {
+                inlineNodes.Clear();
+                return;
+            }
 
             var paragraph = new Paragraph();
             AppendInline(paragraph, inlineNodes, RunFormatting.Default, imageResolver);

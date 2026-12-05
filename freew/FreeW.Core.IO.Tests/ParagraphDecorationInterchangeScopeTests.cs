@@ -6,6 +6,21 @@ namespace FreeW.Core.IO.Tests;
 
 public sealed class ParagraphDecorationInterchangeScopeTests
 {
+    [Fact]
+    public void HtmlCellBlockSeparatorsDoNotBecomeParagraphsButNbspAndInlineSpacesRemain()
+    {
+        const string html = "<html><body><table><tr><td>\n\t<p>OUTER</p>\n"
+            + "<table><tr><td>\n<p>DEEP</p>\n</td></tr></table>\n</td>"
+            + "<td>&nbsp;</td><td>A <b>B</b> C</td></tr></table></body></html>";
+        var document = HtmlFileAdapter.LoadHtml(html, static _ => null);
+        var cells = document.Blocks.OfType<Table>().Single().Rows.Single().Cells;
+        cells[0].Paragraphs.Should().ContainSingle().Which.PlainText.Should().Be("OUTER");
+        cells[0].NestedTables.Should().ContainSingle().Which.Rows.Single().Cells.Single()
+            .Paragraphs.Should().ContainSingle().Which.PlainText.Should().Be("DEEP");
+        cells[1].Paragraphs.Should().ContainSingle().Which.PlainText.Should().Be("\u00A0");
+        cells[2].Paragraphs.Should().ContainSingle().Which.PlainText.Should().Be("A B C");
+    }
+
     [Theory]
     [InlineData("rtf")]
     [InlineData("html")]
