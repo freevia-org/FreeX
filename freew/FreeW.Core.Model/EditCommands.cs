@@ -2744,45 +2744,102 @@ public sealed class ToggleObjectWrappingCommand(
 /// Apply a formatting transform to every run in a paragraph (e.g. toggle bold), snapshotting
 /// each run's prior formatting. The building block the ribbon will call for selection-wide format.
 /// </summary>
-public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunFormatting, RunFormatting> transform) : IDocumentCommand
+public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunFormatting, RunFormatting> transform)
+    : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentReplayRecordable
 {
     private RunFormatting[]? _previous;
     private FormatRevision?[]? _previousRevisions;
+    private TextDocument? _document;
+    private Paragraph? _source;
+    private HeaderFooterWrapperOwnership? _wrapper;
+    private ContentControl?[]? _controls;
 
     public string Label => "Format";
 
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        if (_source is not null) ValidateSource(context);
+        return SetParagraphFormattingCommand.TryGetParagraph(context, paragraphIndex, out var paragraph)
+            && paragraph.Runs.Count > 0;
+    }
+
     public void Apply(IDocumentCommandContext context)
     {
-        if (!SetParagraphFormattingCommand.TryGetParagraph(context, paragraphIndex, out var runsOwner)) return;
-        var runs = runsOwner.Runs;
-        _previous = runs.Select(r => r.Formatting).ToArray();
-        _previousRevisions = runs.Select(r => r.FormatRevision).ToArray();
-        for (var i = 0; i < runs.Count; i++)
+        if (!CaptureSource(context)) return;
+        ValidateSource(context);
+        var runs = _source!.Runs;
+        _previous = runs.Select(run => run.Formatting).ToArray();
+        _previousRevisions = runs.Select(run => run.FormatRevision).ToArray();
+        for (var index = 0; index < runs.Count; index++)
         {
-            var run = runs[i];
+            var run = runs[index];
             var formatting = transform(run.Formatting);
             run.Formatting = formatting;
             if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
-                && formatting != _previous[i]
+                && formatting != _previous[index]
                 && run.FormatRevision is null)
             {
-                run.FormatRevision = TrackedFormattingRevisionFactory.ForRun(_previous[i], context.RevisionAuthor);
+                run.FormatRevision = TrackedFormattingRevisionFactory.ForRun(_previous[index], context.RevisionAuthor);
             }
         }
     }
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (_previous is null)
-            return;
-        if (!SetParagraphFormattingCommand.TryGetParagraph(context, paragraphIndex, out var runsOwner)) return;
-        var runs = runsOwner.Runs;
-        for (var i = 0; i < runs.Count && i < _previous.Length; i++)
+        if (_previous is null) return;
+        ValidateSource(context);
+        var runs = _source!.Runs;
+        for (var index = 0; index < runs.Count; index++)
         {
-            runs[i].Formatting = _previous[i];
-            runs[i].FormatRevision = _previousRevisions?[i];
+            runs[index].Formatting = _previous[index];
+            runs[index].FormatRevision = _previousRevisions?[index];
         }
     }
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    {
+        // The numeric legacy API obtains its first owner only at its actual execution stage.
+        // Public/manual composites are not certified merely by being constructed up front.
+        if (_source is not null) ValidateSource(context);
+    }
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    {
+        if (_previous is not null) ValidateSource(context);
+    }
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        if (!CaptureSource(context)) throw ChangedOwner();
+        ValidateSource(context);
+        capture.BlockAt(_document!, paragraphIndex); capture.Block(_source!);
+    }
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        if (_document is null || _source is null || _wrapper is null || _controls is null
+            || !ReferenceEquals(context.Document, _document)
+            || !ReferenceEquals(view.BlockAt(_document, paragraphIndex), _source)
+            || !_wrapper.SameOwner(view.Wrapper(_source))
+            || !SameControls(view.Read<ContentControl?>(_source, "controls"), _controls)) throw ChangedOwner();
+    }
+
+    private bool CaptureSource(IDocumentCommandContext context)
+    {
+        if (_source is not null) { ValidateSource(context); return true; }
+        if (!SetParagraphFormattingCommand.TryGetParagraph(context, paragraphIndex, out var source)) return false;
+        _document = context.Document; _source = source; _wrapper = new(source);
+        _controls = source.Runs.Select(run => run.Control).ToArray();
+        return true;
+    }
+    private void ValidateSource(IDocumentCommandContext context)
+    {
+        if (_document is null || _source is null || _wrapper is null || _controls is null
+            || !ReferenceEquals(context.Document, _document)
+            || !SetParagraphFormattingCommand.TryGetParagraph(context, paragraphIndex, out var current)
+            || !ReferenceEquals(current, _source) || !_wrapper.SameOwner(new(_source))
+            || !SameControls(_source.Runs.Select(run => run.Control).ToArray(), _controls)) throw ChangedOwner();
+    }
+    private static bool SameControls(IReadOnlyList<ContentControl?> left, IReadOnlyList<ContentControl?> right) =>
+        left.Count == right.Count && Enumerable.Range(0, left.Count).All(index => ReferenceEquals(left[index], right[index]));
+    private static InvalidOperationException ChangedOwner() => new("The run formatting command no longer has its original paragraph owner.");
 }
 
 internal static class TrackedFormattingRevisionFactory
