@@ -41,10 +41,24 @@ public sealed class BodyParentFindPhysicalCaretTests
                 window.Show(); view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200));
                 view.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
                 var paint = BodyTableGlyphPdfSaveTests.Capture(view.Render);
-                var run = paint.Runs.Single(item => item.Text == source.PlainText);
-                // The expected endpoint comes from actual public glyph paint and a native pointer hit,
-                // independently of Find's table-address/glyph-offset helpers.
-                var x = run.Baseline.X + run.Glyphs.Sum(glyph => glyph.GlyphAdvance);
+                var start = paint.Text.IndexOf(source.PlainText, StringComparison.Ordinal);
+                start.Should().BeGreaterThanOrEqualTo(0);
+                paint.Text.IndexOf(source.PlainText, start + source.PlainText.Length, StringComparison.Ordinal).Should().Be(-1);
+                var tokenEnd = start + source.PlainText.Length;
+                BodyTableGlyphPdfSaveTests.PaintedRun? endpointRun = null; var cursor = 0; var localEnd = 0;
+                foreach (var item in paint.Runs)
+                {
+                    if (tokenEnd > cursor && tokenEnd <= cursor + item.Text.Length)
+                    { endpointRun = item; localEnd = tokenEnd - cursor; break; }
+                    cursor += item.Text.Length;
+                }
+                endpointRun.Should().NotBeNull(); var run = endpointRun!;
+                run.Glyphs.Length.Should().Be(run.Text.Length, "the fixture uses unligated ASCII and the pointer oracle uses actual painted glyph advances");
+                // Native draws may split a paragraph into several glyph runs. Locate the final
+                // painted character in the concatenated stream, without assuming draw boundaries.
+                // The expected endpoint then comes from a public pointer hit, independently of
+                // Find's table-address/glyph-offset helpers.
+                var x = run.Baseline.X + run.Glyphs.Take(localEnd).Sum(glyph => glyph.GlyphAdvance);
                 var point = view.TranslatePoint(new Point(x - .1, run.Baseline.Y - run.EmSizeDip * .5), window);
                 point.Should().NotBeNull();
                 window.MouseDown(point!.Value, MouseButton.Left); window.MouseUp(point.Value, MouseButton.Left);
