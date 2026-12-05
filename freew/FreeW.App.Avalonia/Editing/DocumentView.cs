@@ -21274,6 +21274,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreakCore()
     {
+        if (TryBodyNestedEnter()) return;
         if (TryLiveNoteEnter()) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
