@@ -104,7 +104,7 @@ public enum NumberSpacing { Default, Proportional, Tabular, DefaultExplicit }
 /// Borders-and-Shading line styles. Modelled as an enum so the value round-trips losslessly through the
 /// edge's <c>w:val</c> attribute (see <see cref="BorderLineStyles"/> for the token mapping).
 /// </summary>
-public enum BorderLineStyle { Single, Dotted, Dashed, Double, Thick, Wave }
+public enum BorderLineStyle { Single, Dotted, Dashed, Double, Thick, Wave, DoubleWave }
 
 /// <summary>
 /// Maps <see cref="BorderLineStyle"/> values to/from the OOXML <c>w:val</c> tokens used on border edges.
@@ -120,6 +120,7 @@ public static class BorderLineStyles
         BorderLineStyle.Double => "double",
         BorderLineStyle.Thick => "thick",
         BorderLineStyle.Wave => "wave",
+        BorderLineStyle.DoubleWave => "doubleWave",
         _ => "single",
     };
 
@@ -131,6 +132,7 @@ public static class BorderLineStyles
         "double" => BorderLineStyle.Double,
         "thick" => BorderLineStyle.Thick,
         "wave" => BorderLineStyle.Wave,
+        "doubleWave" => BorderLineStyle.DoubleWave,
         _ => BorderLineStyle.Single,
     };
 }
