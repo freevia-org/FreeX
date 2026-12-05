@@ -9,9 +9,12 @@ public static class ParagraphStyleCascade
         ArgumentNullException.ThrowIfNull(paragraph);
 
         var rtl = ResolveDirection(document, paragraph);
-        return ApplyNumberingLevelIndent(ResolveCascade(document, paragraph, rtl), ParagraphLogicalIndents.Project(paragraph.Formatting, rtl)) with
+        var resolved = ApplyNumberingLevelIndent(ResolveCascade(document, paragraph, rtl), ParagraphLogicalIndents.Project(paragraph.Formatting, rtl));
+        return resolved with
         { OutlineLevel = ParagraphOutlineResolver.ResolveValue(paragraph, document), Rtl = rtl,
-            LogicalIndents = LogicalContext(document, paragraph) };
+            LogicalIndents = LogicalContext(document, paragraph),
+            BorderDefinition = resolved.BorderDefinition?.Project(document.Theme.ColorScheme),
+            Shading = resolved.Shading?.Project(document.Theme.ColorScheme) };
     }
 
     /// <summary>Resolves authored paragraph direction before mapping logical indent axes.</summary>
@@ -77,7 +80,7 @@ public static class ParagraphStyleCascade
                 : document.DefaultParagraph.LineSpacingIsSet
                     ? document.DefaultParagraph
                     : direct;
-        var shadingFrom = direct.ShadingColorHex is not null ? direct : style;
+        var shadingFrom = direct.Shading is not null ? direct : style;
 
         return direct with
         {
@@ -137,7 +140,7 @@ public static class ParagraphStyleCascade
             IndentLeftIsSet = direct.IndentLeftIsSet || style.IndentLeftIsSet,
             IndentRightIsSet = direct.IndentRightIsSet || style.IndentRightIsSet,
             FirstLineIndentIsSet = direct.FirstLineIndentIsSet || style.FirstLineIndentIsSet,
-            Border = direct.Border ?? style.Border,
+            BorderDefinition = ParagraphBorder.Overlay(style.BorderDefinition, direct.BorderDefinition),
             // Flow-control toggles (w:keepNext, w:keepLines, w:pageBreakBefore) inherited from the style apply
             // even when the paragraph carries other direct formatting: a heading style's keep-with-next must not
             // vanish just because the heading also states its own spacing, or it strands at a page bottom.
@@ -149,8 +152,7 @@ public static class ParagraphStyleCascade
             KeepLinesTogetherIsSet = direct.KeepLinesTogetherIsSet || direct.KeepLinesTogether || style.KeepLinesTogetherIsSet || style.KeepLinesTogether,
             WidowControl = direct.WidowControlIsSet ? direct.WidowControl : style.WidowControl,
             WidowControlIsSet = direct.WidowControlIsSet || style.WidowControlIsSet,
-            ShadingColorHex = shadingFrom.ShadingColorHex,
-            ShadingPattern = shadingFrom.ShadingPattern,
+            Shading = shadingFrom.Shading,
             TabStops = MergeTabStops(style.TabStops, direct.TabStops),
         };
     }
@@ -172,7 +174,7 @@ public static class ParagraphStyleCascade
             ? direct
             : documentDefaults;
         var defaults = ParagraphFormatting.Default;
-        var shadingFrom = direct.ShadingColorHex is not null ? direct : documentDefaults;
+        var shadingFrom = direct.Shading is not null ? direct : documentDefaults;
         return direct with
         {
             Alignment = direct.AlignmentIsSet || direct.Alignment != defaults.Alignment
@@ -189,9 +191,8 @@ public static class ParagraphStyleCascade
             IndentLeftIsSet = direct.IndentLeftIsSet || documentDefaults.IndentLeftIsSet,
             IndentRightIsSet = direct.IndentRightIsSet || documentDefaults.IndentRightIsSet,
             FirstLineIndentIsSet = direct.FirstLineIndentIsSet || documentDefaults.FirstLineIndentIsSet,
-            Border = direct.Border ?? documentDefaults.Border,
-            ShadingColorHex = shadingFrom.ShadingColorHex,
-            ShadingPattern = shadingFrom.ShadingPattern,
+            BorderDefinition = ParagraphBorder.Overlay(documentDefaults.BorderDefinition, direct.BorderDefinition),
+            Shading = shadingFrom.Shading,
             WidowControl = direct.WidowControlIsSet || !documentDefaults.WidowControlIsSet
                 ? direct.WidowControl : documentDefaults.WidowControl,
             WidowControlIsSet = direct.WidowControlIsSet || documentDefaults.WidowControlIsSet,
@@ -262,7 +263,7 @@ public static class ParagraphStyleCascade
 
         var defaults = ParagraphFormatting.Default;
         var lineFrom = over.LineSpacingIsSet ? over : inherited;
-        var shadingFrom = over.ShadingColorHex is not null ? over : inherited;
+        var shadingFrom = over.Shading is not null ? over : inherited;
         return over with
         {
             Alignment = over.AlignmentIsSet || over.Alignment != defaults.Alignment
@@ -297,7 +298,7 @@ public static class ParagraphStyleCascade
             ListKind = over.ListKind != defaults.ListKind ? over.ListKind : inherited.ListKind,
             ListLevel = over.ListLevel != defaults.ListLevel ? over.ListLevel : inherited.ListLevel,
             ListStartOverride = over.ListStartOverride ?? inherited.ListStartOverride,
-            Border = over.Border ?? inherited.Border,
+            BorderDefinition = ParagraphBorder.Overlay(inherited.BorderDefinition, over.BorderDefinition),
             PageBreakBefore = over.PageBreakBeforeIsSet || over.PageBreakBefore ? over.PageBreakBefore : inherited.PageBreakBefore,
             PageBreakBeforeIsSet = over.PageBreakBeforeIsSet || over.PageBreakBefore || inherited.PageBreakBeforeIsSet || inherited.PageBreakBefore,
             KeepWithNext = over.KeepWithNextIsSet || over.KeepWithNext ? over.KeepWithNext : inherited.KeepWithNext,
@@ -317,8 +318,7 @@ public static class ParagraphStyleCascade
                 ? over.SuppressLineNumbers
                 : inherited.SuppressLineNumbers,
             SuppressLineNumbersIsSet = inherited.SuppressLineNumbersIsSet || over.SuppressLineNumbersIsSet,
-            ShadingColorHex = shadingFrom.ShadingColorHex,
-            ShadingPattern = shadingFrom.ShadingPattern,
+            Shading = shadingFrom.Shading,
             TabStops = MergeTabStops(inherited.TabStops, over.TabStops),
         };
     }

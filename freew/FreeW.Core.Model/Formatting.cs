@@ -168,39 +168,6 @@ public static class ShadingPatterns
 }
 
 /// <summary>
-/// Immutable paragraph box border (pPr/w:pBdr). By default all four edges are drawn with the given
-/// colour, width and <see cref="LineStyle"/>; the per-edge flags (<see cref="Top"/>/<see cref="Left"/>/
-/// <see cref="Bottom"/>/<see cref="Right"/>) select which edges are drawn (all four = a box). When
-/// <paramref name="BottomOnly"/> is set only the bottom edge is drawn, which models a horizontal rule under
-/// the paragraph. Round-trips to docx as the <c>w:pBdr</c> edges, mirroring how table borders map to
-/// <c>w:tblBorders</c>.
-/// </summary>
-/// <param name="ColorHex">Border colour as an RRGGBB hex (e.g. <c>"#000000"</c>).</param>
-/// <param name="WidthPt">Border width in points (docx stores this as eighths of a point in <c>w:sz</c>).</param>
-/// <param name="BottomOnly">
-/// When true, only the bottom edge is drawn (a horizontal rule). Defaults to false so existing callers
-/// keep the full box and their docx round-trip is unchanged. Equivalent to clearing the top/left/right
-/// per-edge flags; kept as a distinct flag so the existing horizontal-rule round-trip stays lossless.
-/// </param>
-public sealed record ParagraphBorder(string ColorHex = "#000000", double WidthPt = 0.5, bool BottomOnly = false)
-{
-    /// <summary>The line style of every drawn edge (w:val). Defaults to <see cref="BorderLineStyle.Single"/>.</summary>
-    public BorderLineStyle LineStyle { get; init; } = BorderLineStyle.Single;
-
-    /// <summary>Whether the top edge is drawn. Defaults to true (a full box) so existing callers are unaffected.</summary>
-    public bool Top { get; init; } = true;
-
-    /// <summary>Whether the left edge is drawn. Defaults to true (a full box).</summary>
-    public bool Left { get; init; } = true;
-
-    /// <summary>Whether the bottom edge is drawn. Defaults to true (a full box).</summary>
-    public bool Bottom { get; init; } = true;
-
-    /// <summary>Whether the right edge is drawn. Defaults to true (a full box).</summary>
-    public bool Right { get; init; } = true;
-}
-
-/// <summary>
 /// Authored Word theme linkage for a run color. <see cref="ValueToken"/> is the cached <c>w:val</c>
 /// fallback Word writes beside <c>w:themeColor</c>; tint and shade retain their hexadecimal byte tokens.
 /// </summary>
@@ -684,7 +651,10 @@ public sealed record ParagraphFormatting
     /// Box border around the paragraph (pPr/w:pBdr), or null for no border. Mirrors how table
     /// borders are modelled; round-trips to docx as the four <c>w:pBdr</c> edges.
     /// </summary>
-    public ParagraphBorder? Border { get; init; }
+    private ParagraphBorder? _border;
+    /// <summary>Visible paragraph borders. Use BorderDefinition to retain explicit off/partial native edges.</summary>
+    public ParagraphBorder? Border { get => _border is { HasVisibleEdges: true } ? _border : null; init => _border = value; }
+    public ParagraphBorder? BorderDefinition { get => _border; init => _border = value; }
 
     /// <summary>
     /// Direct paragraph outline value (w:outlineLvl): 0..8 are heading levels 1..9,
@@ -781,7 +751,14 @@ public sealed record ParagraphFormatting
     /// shading. Round-trips to docx as paragraph shading (<c>pPr/w:shd w:fill</c>), mirroring run
     /// <see cref="RunFormatting.HighlightColorHex"/>.
     /// </summary>
-    public string? ShadingColorHex { get; init; }
+    [System.Text.Json.Serialization.JsonPropertyOrder(100)]
+    public ParagraphShading? Shading { get; init; }
+    public string? ShadingColorHex
+    {
+        get => Shading is { IsNil: false } shading ? shading.Background?.ColorHex : null;
+        init => Shading = value is null ? null : (Shading ?? new ParagraphShading()) with
+        { Background = WordParagraphColor.Literal(value) };
+    }
 
     /// <summary>
     /// The fill pattern of <see cref="ShadingColorHex"/> (pPr/w:shd/@w:val). Defaults to
@@ -789,7 +766,15 @@ public sealed record ParagraphFormatting
     /// writer emitted, so paragraphs round-trip byte-unchanged. Only meaningful when
     /// <see cref="ShadingColorHex"/> is set.
     /// </summary>
-    public ShadingPattern ShadingPattern { get; init; } = ShadingPattern.Clear;
+    public ShadingPattern ShadingPattern
+    {
+        get => ShadingPatterns.FromToken(Shading?.PatternToken);
+        init
+        {
+            if (Shading is not null || value != ShadingPattern.Clear)
+                Shading = (Shading ?? new ParagraphShading()) with { PatternToken = ShadingPatterns.ToToken(value) };
+        }
+    }
 
     /// <summary>
     /// Paragraph tab stops (pPr/w:tabs), in document order. Never null; defaults to an empty list so

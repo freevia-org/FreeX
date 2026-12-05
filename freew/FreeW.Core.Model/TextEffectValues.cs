@@ -171,6 +171,15 @@ public sealed record TextEffectColor
 
     private static byte ToByte(double unit) => (byte)Math.Round(Math.Clamp(unit, 0, 1) * 255.0);
 
+    // WordprocessingML themeTint/themeShade alter HSL luminance, unlike DrawingML tint/shade.
+    internal static string ResolveWordLuminance(string rgb, double multiplier, double offset)
+    {
+        var (r, g, b) = ParseHex(rgb);
+        var (h, s, l) = ToHsl(r / 255.0, g / 255.0, b / 255.0);
+        var (red, green, blue) = FromHsl(h, s, Math.Clamp(l * multiplier + offset, 0, 1));
+        return $"#{ToByte(red):X2}{ToByte(green):X2}{ToByte(blue):X2}";
+    }
+
     private static (double R, double G, double B) ApplyHslTransform(
         double red, double green, double blue, string name, double amount)
     {
