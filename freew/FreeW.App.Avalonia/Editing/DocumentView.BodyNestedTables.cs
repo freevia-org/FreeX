@@ -30,18 +30,25 @@ public sealed partial class DocumentView
 
     private static IEnumerable<Block> BodyCellOrderedBlocks(TableCell cell)
     {
-        if (cell.NestedTables.Count != cell.NestedTableParagraphOffsets.Count
+        if (cell.NestedTableParagraphOffsets.Count > cell.NestedTables.Count
             || cell.NestedTables.Count > 0 && cell.Paragraphs.Count == 0)
-            throw new InvalidOperationException("A nested body cell must retain its authored offsets and final paragraph.");
-        var child = 0;
+            throw new InvalidOperationException("A nested body cell must retain its final paragraph and valid ordering hints.");
+        var previous = 0;
+        foreach (var offset in cell.NestedTableParagraphOffsets)
+        {
+            if (offset < previous || offset < 0 || offset >= cell.Paragraphs.Count)
+                throw new InvalidOperationException("Explicit nested body table offsets must be ordered and precede the final paragraph.");
+            previous = offset;
+        }
+        // Missing hints are a documented model-builder shorthand for zero. Resolve them without
+        // filling the raw list; a missing tail can therefore precede an explicitly later child.
         for (var paragraph = 0; paragraph < cell.Paragraphs.Count; paragraph++)
         {
-            while (child < cell.NestedTables.Count && cell.NestedTableParagraphOffsets[child] == paragraph)
-                yield return cell.NestedTables[child++];
+            for (var child = 0; child < cell.NestedTables.Count; child++)
+                if ((child < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[child] : 0) == paragraph)
+                    yield return cell.NestedTables[child];
             yield return cell.Paragraphs[paragraph];
         }
-        if (child != cell.NestedTables.Count)
-            throw new InvalidOperationException("Nested body table offsets must be ordered and precede the final paragraph.");
     }
 
     private static bool ContainsBodyNestedTable(Table table) => table.Rows.Any(row => row.Cells.Any(cell => cell.NestedTables.Count > 0));
