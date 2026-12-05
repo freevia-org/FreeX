@@ -805,6 +805,12 @@ public sealed class FindReplaceWordParityTests
             return Found;
         }
 
+        public bool FindPrevious(FindReplaceSearchRequest request)
+        {
+            Find = request;
+            return Found;
+        }
+
         public bool ReplaceNext(FindReplaceReplaceRequest request)
         {
             Replace = request;

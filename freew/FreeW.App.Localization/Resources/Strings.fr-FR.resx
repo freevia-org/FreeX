@@ -411,6 +411,8 @@
   <data name="Review_CompareFailed_Message_Format" xml:space="preserve"><value>Impossible de comparer les documents :&#xA;{0}</value></data>
   <data name="Review_CombineFailed_Message_Format" xml:space="preserve"><value>Impossible de combiner les documents :&#xA;{0}</value></data>
   <data name="MailMerge_ErrorReport_WindowTitle" xml:space="preserve"><value>FreeW - Rapport d'erreurs de publipostage</value></data>
+  <data name="Find_Inline_FindPrevious_Label" xml:space="preserve"><value>Rechercher précédent</value></data>
+  <data name="FreeW_FindReplace_FindPrevious_Button" xml:space="preserve"><value>Rechercher précédent</value></data>
   <data name="Find_Inline_FindNext_Label" xml:space="preserve"><value>Rechercher suivant</value></data>
   <data name="Find_Inline_Replace_Label" xml:space="preserve"><value>Remplacer</value></data>
   <data name="Find_Inline_ReplaceAll_Label" xml:space="preserve"><value>Remplacer tout</value></data>

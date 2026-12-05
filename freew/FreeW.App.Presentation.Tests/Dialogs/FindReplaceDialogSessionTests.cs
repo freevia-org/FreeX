@@ -199,6 +199,19 @@ public sealed class FindReplaceDialogSessionTests
         session.State.StatusText.Should().Be(execution.StatusText);
     }
 
+    [Fact]
+    public void PreviousActionCarriesFullFindCriteriaWithoutResolvingReplacementClipboard()
+    {
+        var host = new RecordingCommandHost { FindResult = true }; var reads = 0;
+        var session = new FindReplaceDialogSession(host, clipboardText: () => { reads++; return "clipboard"; });
+        var format = new FindFormat { Bold = true }; session.SetFormat(FindReplaceDialogFieldKind.Find, format);
+        var state = session.Execute(FindReplaceDialogActionKind.FindPrevious,
+            new FindReplaceDialogInput("TOKEN", "^c", false, true, false));
+        host.PreviousRequest.Should().Be(new FindReplaceSearchRequest("TOKEN", new FindReplaceSearchOptions(false, true, false), format));
+        host.FindRequest.Should().BeNull(); host.ReplaceRequest.Should().BeNull(); reads.Should().Be(0);
+        state.StatusText.Should().NotBeNullOrWhiteSpace();
+    }
+
     private sealed class RecordingCommandHost : IFindReplaceDialogCommandHost
     {
         public bool FindResult { get; init; }
@@ -208,6 +221,7 @@ public sealed class FindReplaceDialogSessionTests
         public FindReplaceAllExecutionResult ReplaceAllResult { get; init; }
 
         public FindReplaceSearchRequest? FindRequest { get; private set; }
+        public FindReplaceSearchRequest? PreviousRequest { get; private set; }
 
         public FindReplaceReplaceRequest? ReplaceRequest { get; private set; }
 
@@ -216,6 +230,12 @@ public sealed class FindReplaceDialogSessionTests
         public bool FindNext(FindReplaceSearchRequest request)
         {
             FindRequest = request;
+            return FindResult;
+        }
+
+        public bool FindPrevious(FindReplaceSearchRequest request)
+        {
+            PreviousRequest = request;
             return FindResult;
         }
 

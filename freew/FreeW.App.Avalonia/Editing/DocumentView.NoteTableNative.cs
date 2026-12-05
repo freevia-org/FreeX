@@ -99,6 +99,7 @@ public sealed partial class DocumentView
         _findNested = null; FindNestedMatch = null;
         PlaceNativeNoteCaret(target, start); PlaceNativeNoteCaret(target, end, extend: true);
         _findNested = new(request, match, match.End, CaptureFindMarkCaret());
+        CaptureNoteFindCueWitness(_findNested);
         Focus(); ScrollToCaretRequested?.Invoke(); return true;
     }
     private bool TryNativeNoteCaretRect(out Rect rect)

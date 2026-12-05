@@ -285,6 +285,47 @@ public sealed partial class DocumentView
             : new FindReplaceMatch(startBlock, startOffset, 1, EndBlock: endBlock, EndOffset: endOffset);
     }
 
+    /// <summary>An exact native upper bound for a canonical reverse match, without re-searching the body.</summary>
+    internal TextPointer? FindReplaceCanonicalEnd(FindReplaceBodyPlanner.OrderedMatch match)
+    {
+        var block = match.Nested?.Block ?? match.Ordinary!.Value.Block;
+        WpfParagraph? paragraph = null;
+        if (match.Nested?.Path is { Count: 1 } path && _model.Blocks[block] is FreeW.Core.Model.Table root)
+        {
+            var step = path[0];
+            var drawn = EnumerateRenderedTables(Document.Blocks).FirstOrDefault(table => table.Tag is WpfTableTag { SourceBlockIndex: var sourceIndex } && sourceIndex == block);
+            if (drawn is null || step.Row < 0 || step.Row >= root.Rows.Count
+                || step.Cell < 0 || step.Cell >= root.Rows[step.Row].Cells.Count) return null;
+            var cell = root.Rows[step.Row].Cells[step.Cell]; var index = cell.Paragraphs.IndexOf(match.Last);
+            var paragraphs = RenderedCellOf(drawn, root.Rows[step.Row], step.Row, step.Cell)?.Blocks.OfType<WpfParagraph>().ToArray();
+            if (paragraphs is null || index < 0 || paragraphs.Length != cell.Paragraphs.Count) return null;
+            paragraph = paragraphs[index];
+        }
+        else if (match.Ordinary is { IsInTableCell: true } ordinary && _model.Blocks[block] is FreeW.Core.Model.Table table)
+        {
+            var row = ordinary.TableRow!.Value; var column = ordinary.TableCol!.Value;
+            if (row < 0 || row >= table.Rows.Count || TableGridProjection.StartingAt(table.Rows[row], column) is not { } cell) return null;
+            var drawn = EnumerateRenderedTables(Document.Blocks).FirstOrDefault(item => item.Tag is WpfTableTag { SourceBlockIndex: var sourceIndex } && sourceIndex == block);
+            if (drawn is null) return null;
+            var paragraphs = RenderedCellOf(drawn, table.Rows[row], row, cell.CellIndex)?.Blocks.OfType<WpfParagraph>().ToArray();
+            var index = cell.Cell.Paragraphs.IndexOf(match.Last);
+            if (paragraphs is null || index < 0 || paragraphs.Length != cell.Cell.Paragraphs.Count) return null;
+            paragraph = paragraphs[index];
+        }
+        else if (match.Ordinary is { } body)
+        {
+            var index = body.EndBlock ?? body.Block;
+            if (index < 0 || index >= _model.Blocks.Count || !ReferenceEquals(_model.Blocks[index], match.Last)) return null;
+            paragraph = LeafBlockAtModelIndex(index) as WpfParagraph;
+        }
+        if (paragraph is null) return null;
+        // Textless marks share one raw offset. The match's recorded run ordinal disambiguates
+        // them after projection; a raw-text pointer cannot itself represent that atomic side.
+        if (match.FirstMarkRun >= 0 && match.Start == match.End) return paragraph.ContentEnd;
+        var pointer = TextPointerAtParagraphOffset(paragraph, match.End);
+        return PlainOffsetInParagraph(paragraph, pointer) == match.End ? pointer : null;
+    }
+
     /// <summary>
     /// How many matches of <paramref name="matches"/> that come before <paramref name="match"/> are textless
     /// objects (a comment mark) sitting at the same model offset in the same rendered paragraph as it: the

@@ -947,6 +947,7 @@ public sealed partial class DocumentView : Control
         FindReplaceNestedPosition resume)
     {
         _findNested = new FindNestedState(request, match, resume, CaptureFindMarkCaret());
+        CaptureNoteFindCueWitness(_findNested);
         FindNestedMatch = match;
 
         // This surface does not lay a nested table out (its text is model-only here), so no caret or
@@ -1049,6 +1050,7 @@ public sealed partial class DocumentView : Control
     {
         ClearBodyNestedCaret();
         if (!PlaceFindReplaceSelection(hit)) return false;
+        CaptureFindNavigationWitness(hit);
         if (!hit.IsMarkOnly)
         {
             _findMark = null;
@@ -26052,6 +26054,17 @@ public sealed partial class DocumentView : Control
         var ranges = new List<DocumentFormattingTextRange>();
         if (_bodyNestedCaret is not null)
             return TryBodySelectionFormattingRanges(out var bodyRanges) ? bodyRanges : ranges;
+
+        if (_nativeNoteCaret is { } noteCaret)
+        {
+            if (!NativeNoteSelectionOwnersCurrent() || _nativeNoteAnchor is not { } noteAnchor
+                || !ReferenceEquals(noteAnchor.Target.Address.Paragraph, noteCaret.Target.Address.Paragraph)) return ranges;
+            var address = NoteKeyboardParagraph(noteCaret.Target);
+            if (TryMapCellFindBoundary(address, Math.Min(noteAnchor.Offset, noteCaret.Offset), false, out var from)
+                && TryMapCellFindBoundary(address, Math.Max(noteAnchor.Offset, noteCaret.Offset), false, out var to)
+                && to > from) ranges.Add(new(noteCaret.Target.Address.Paragraph, from, to));
+            return ranges;
+        }
 
         if (CurrentShapeTextSelection is { } shapeSelection
             && _shapeCaret is { } shapeCaret
