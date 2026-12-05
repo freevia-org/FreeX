@@ -32,6 +32,8 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
     private readonly Paragraph[] _inserted;
     private readonly Paragraph[] _beforeTemplates;
     private readonly Paragraph[] _afterTemplates;
+    private readonly RetainedRunSnapshot[] _beforeRuns;
+    private readonly RetainedRunSnapshot[] _afterRuns;
     private readonly Dictionary<Paragraph, ParagraphOwner> _paragraphOwners = new(ReferenceEqualityComparer.Instance);
     private bool _applied;
 
@@ -52,6 +54,8 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
         _beforeOffsets = cell.NestedTableParagraphOffsets.ToArray(); _afterOffsets = afterOffsets.ToArray();
         _removed = expectedSources.ToArray(); _beforeTemplates = _removed.Select(Detach).ToArray();
         _afterTemplates = replacement.Select(Detach).ToArray(); _inserted = _afterTemplates.Select(Detach).ToArray();
+        _beforeRuns = _removed.Select(paragraph => new RetainedRunSnapshot(paragraph.Runs)).ToArray();
+        _afterRuns = _inserted.Select(paragraph => new RetainedRunSnapshot(paragraph.Runs)).ToArray();
         _after = _before.Take(first).Concat(_inserted).Concat(_before.Skip(first + _removed.Length)).ToArray();
         foreach (var paragraph in _before.Concat(_after))
             _paragraphOwners.TryAdd(paragraph, new(new(paragraph), paragraph.Runs.Select(run => run.Control).ToArray()));
@@ -108,7 +112,7 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
     public void Apply(IDocumentCommandContext context)
     {
         ValidateLive(context.Document, apply: true); ValidateAvailability(apply: true);
-        Restore(_inserted, _afterTemplates);
+        Restore(_inserted, _afterTemplates, _afterRuns);
         Publish(_after, _afterOffsets); _applied = true;
     }
 
@@ -117,7 +121,7 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
         if (!ReferenceEquals(context.Document, _document)) throw Stale();
         if (!_applied) return;
         ValidateLive(context.Document, apply: false); ValidateAvailability(apply: false);
-        Restore(_removed, _beforeTemplates);
+        Restore(_removed, _beforeTemplates, _beforeRuns);
         Publish(_before, _beforeOffsets); _applied = false;
     }
 
@@ -231,7 +235,7 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
         return clone;
     }
 
-    private static void Restore(Paragraph[] paragraphs, Paragraph[] templates)
+    private static void Restore(Paragraph[] paragraphs, Paragraph[] templates, RetainedRunSnapshot[] runs)
     {
         for (var index = 0; index < paragraphs.Length; index++)
         {
@@ -245,7 +249,7 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
             target.MarkRevision = copy.MarkRevision; target.MarkRevisionAuthor = copy.MarkRevisionAuthor;
             target.MarkRevisionDateXml = copy.MarkRevisionDateXml; target.MarkFormatting = copy.MarkFormatting;
             target.BlockContentControl = copy.BlockContentControl; target.BlockCustomXml = copy.BlockCustomXml;
-            target.Runs.Clear(); target.Runs.AddRange(copy.Runs);
+            target.Runs.Clear(); target.Runs.AddRange(runs[index].Restore());
             target.BookmarkNames.Clear(); target.BookmarkNames.AddRange(copy.BookmarkNames);
             target.BookmarkBoundaries.Clear(); target.BookmarkBoundaries.AddRange(copy.BookmarkBoundaries);
         }

@@ -17,6 +17,7 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
 
     internal void Capture(DocumentOwnershipCapture capture, IDocumentCommandContext context)
     {
+        var visited = new HashSet<Block>(ReferenceEqualityComparer.Instance);
         if (!ReferenceEquals(context.Document, document)) throw DocumentOwnershipView.Stale();
         capture.Blocks(document);
         capture.Add(document, "revision-final-slots", () => [document.FinalSectionHeadersFooters]);
@@ -79,6 +80,7 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
         }
         void Observe(Block block)
         {
+            if (!visited.Add(block)) return;
             _blocks.Add(block);
             if (block is Paragraph paragraph)
             {

@@ -13,6 +13,8 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
     private readonly ParagraphFormattingTarget? _nestedOwner;
     private readonly StoryParagraphRunEditPlan _after;
     private StoryParagraphRunEditPlan? _before;
+    private RetainedRunSnapshot? _beforeRuns;
+    private readonly RetainedRunSnapshot _afterRuns;
 
     private sealed record CellTarget(int RowIndex, int CellStartColumn, int ParagraphIndex,
         Table Table, TableRow Row, TableCell Cell);
@@ -30,6 +32,7 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
         _cell = cell;
         _nestedOwner = nestedOwner;
         _after = Copy(plan);
+        _afterRuns = new(_after.Runs.Select(Clone).ToArray());
         Label = label;
         ValidateSource();
     }
@@ -103,7 +106,8 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
     {
         Validate(context);
         _before = Snapshot(_source);
-        Copy(_after).ApplyTo(_source);
+        _beforeRuns = new(_source.Runs);
+        (_after with { Runs = _afterRuns.Restore() }).ApplyTo(_source);
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -111,7 +115,7 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
         ValidateDocument(context);
         if (_before is null) return;
         ValidateSource();
-        Copy(_before).ApplyTo(_source);
+        (_before with { Runs = _beforeRuns!.Restore() }).ApplyTo(_source);
     }
 
     void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context);

@@ -2748,6 +2748,7 @@ public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunForma
 {
     private RunFormatting[]? _previous;
     private FormatRevision?[]? _previousRevisions;
+    private FormatRevision?[]? _createdRevisions;
     private TextDocument? _document;
     private Paragraph? _source;
     private HeaderFooterWrapperOwnership? _wrapper;
@@ -2769,6 +2770,7 @@ public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunForma
         var runs = _source!.Runs;
         _previous = runs.Select(run => run.Formatting).ToArray();
         _previousRevisions = runs.Select(run => run.FormatRevision).ToArray();
+        _createdRevisions ??= new FormatRevision?[runs.Count];
         for (var index = 0; index < runs.Count; index++)
         {
             var run = runs[index];
@@ -2778,7 +2780,8 @@ public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunForma
                 && formatting != _previous[index]
                 && run.FormatRevision is null)
             {
-                run.FormatRevision = TrackedFormattingRevisionFactory.ForRun(_previous[index], context.RevisionAuthor);
+                run.FormatRevision = _createdRevisions[index] ??=
+                    TrackedFormattingRevisionFactory.ForRun(_previous[index], context.RevisionAuthor);
             }
         }
     }

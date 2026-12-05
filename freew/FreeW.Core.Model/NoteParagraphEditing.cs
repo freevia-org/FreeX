@@ -16,8 +16,11 @@ internal readonly struct NoteRunState : IEquatable<NoteRunState>
     public bool Equals(NoteRunState other) => Same(_values, other._values);
     public override bool Equals(object? other) => other is NoteRunState state && Equals(state);
     public override int GetHashCode() => _values.Length;
+    internal int EstimatedBytes => 64 + _values.Length * IntPtr.Size;
     private static bool Same(object?[] left, object?[] right) => left.Length == right.Length && left.Zip(right).All(pair =>
         ReferenceEquals(pair.First, pair.Second) || pair.First is string a && pair.Second is string b && a == b
+        || pair.First is RunFormatting leftFormat && pair.Second is RunFormatting rightFormat && leftFormat == rightFormat
+        || pair.First is FormatRevision leftRevision && pair.Second is FormatRevision rightRevision && leftRevision == rightRevision
         || pair.First is not null && pair.Second is not null && pair.First.GetType().IsValueType && pair.First.GetType() == pair.Second.GetType() && pair.First.Equals(pair.Second));
 }
 
@@ -31,6 +34,8 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
     private readonly NoteRunState[] _beforeState;
     private readonly NoteRunState[] _afterState;
     private readonly Run[] _initialRuns;
+    private readonly RetainedRunSnapshot _beforeRuns;
+    private readonly RetainedRunSnapshot _afterRuns;
     private readonly ContentControl?[] _affectedControls;
     private bool _applied;
     private bool _started;
@@ -40,6 +45,8 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
         _initialRuns = address.Paragraph.Runs.ToArray();
         _before = new(_initialRuns.Select(Clone).ToArray(), address.Paragraph.BookmarkBoundaries.ToArray(), 0, 0, 0);
         _after = after with { Runs = after.Runs.Select(Clone).ToArray(), BookmarkBoundaries = after.BookmarkBoundaries.ToArray() };
+        _beforeRuns = new(_initialRuns);
+        _afterRuns = new(_after.Runs.Select(Clone).ToArray());
         _beforeState = _before.Runs.Select(run => new NoteRunState(run)).ToArray();
         _afterState = _after.Runs.Select(run => new NoteRunState(run)).ToArray();
         _affectedControls = targets.Select(run => run.Control).ToArray();
@@ -87,13 +94,11 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
     private void Publish(StoryParagraphRunEditPlan plan)
     {
         var p = _address.Paragraph;
-        var runs = plan.Runs.Select(Clone).ToArray();
+        var runs = (ReferenceEquals(plan, _after) ? _afterRuns : _beforeRuns).Restore();
         p.Runs.EnsureCapacity(runs.Length); p.BookmarkBoundaries.EnsureCapacity(plan.BookmarkBoundaries.Count);
         p.Runs.Clear(); p.Runs.AddRange(runs); p.BookmarkBoundaries.Clear(); p.BookmarkBoundaries.AddRange(plan.BookmarkBoundaries);
     }
-    // Existing run-formatting/history commands rebuild Runs from detached snapshots. Replay keeps
-    // exact paragraph/container/control ownership and raw payload, without inventing a global Run-ID
-    // contract. The initial caller's run boundary still requires its exact source Run before Apply.
+    // Templates remain detached from the admitted runs restored to the canonical paragraph.
     private static Run Clone(Run source) => RevisionEditPlanner.CloneRunWithText(source, source.Text);
     void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context, false);
     void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) => Validate(context, true);
