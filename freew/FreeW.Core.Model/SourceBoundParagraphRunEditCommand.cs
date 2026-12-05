@@ -10,6 +10,7 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
     private readonly Paragraph _source;
     private readonly int _blockIndex;
     private readonly CellTarget? _cell;
+    private readonly ParagraphFormattingTarget? _nestedOwner;
     private readonly StoryParagraphRunEditPlan _after;
     private StoryParagraphRunEditPlan? _before;
 
@@ -17,7 +18,7 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
         Table Table, TableRow Row, TableCell Cell);
 
     private SourceBoundParagraphRunEditCommand(TextDocument document, int blockIndex, Paragraph source,
-        CellTarget? cell, StoryParagraphRunEditPlan plan, string label)
+        CellTarget? cell, StoryParagraphRunEditPlan plan, string label, ParagraphFormattingTarget? nestedOwner = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(source);
@@ -27,6 +28,7 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
         _source = source;
         _blockIndex = blockIndex;
         _cell = cell;
+        _nestedOwner = nestedOwner;
         _after = Copy(plan);
         Label = label;
         ValidateSource();
@@ -51,14 +53,30 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
             new(rowIndex, cellStartColumn, paragraphIndex, table, table.Rows[rowIndex], cell), plan, label);
     }
 
+    /// <summary>Edits one exact nested body cell. Ancestors use logical grid starts and authored nested-table indices.</summary>
+    public static SourceBoundParagraphRunEditCommand ForCellPath(TextDocument document, int blockIndex,
+        IReadOnlyList<(int RowIndex, int CellStartColumn, int NestedTableIndex)> ancestors,
+        int rowIndex, int cellStartColumn, int paragraphIndex, Paragraph source,
+        StoryParagraphRunEditPlan plan, string label = "Edit nested table cell")
+    {
+        ArgumentNullException.ThrowIfNull(ancestors);
+        if (ancestors.Count == 0)
+            return ForCell(document, blockIndex, rowIndex, cellStartColumn, paragraphIndex, source, plan, label);
+        var owner = ParagraphFormattingTarget.ForCellPath(document, blockIndex, ancestors,
+            rowIndex, cellStartColumn, paragraphIndex, source);
+        return new(document, blockIndex, source, null, plan, label, owner);
+    }
+
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
     {
+        if (_nestedOwner is { } nested) { nested.CaptureReplayOwnership(capture); return; }
         capture.BlockAt(_document, _blockIndex); capture.Block(_source);
         if (_cell is { } cell) capture.Cell(cell.Table, cell.Row, cell.Cell);
     }
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {
         ValidateDocument(context);
+        if (_nestedOwner is { } nested) { nested.ValidateReplayStage(_document, view, apply: true); return; }
         if (_cell is not { } target)
         {
             if (!ReferenceEquals(view.BlockAt(_document, _blockIndex), _source)) throw ChangedOwner();
@@ -118,6 +136,12 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
 
     private void ValidateSource()
     {
+        if (_nestedOwner is { } nested)
+        {
+            nested.Validate(_document);
+            nested.ValidateAvailability();
+            return;
+        }
         if (_blockIndex < 0 || _blockIndex >= _document.Blocks.Count)
             throw ChangedOwner();
         if (_cell is not { } target)
