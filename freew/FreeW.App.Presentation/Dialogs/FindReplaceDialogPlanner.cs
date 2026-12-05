@@ -1598,10 +1598,11 @@ public static class FindReplaceDialogPlanner
     {
         ArgumentNullException.ThrowIfNull(document);
         var styles = document.Styles.Values
-            .Where(style => style.Type == StyleType.Paragraph)
+            .Where(style => style.Type == StyleType.Paragraph && !style.HiddenFromUi)
             .Select(style => (style.Id, style.Name))
             .ToList();
-        if (!styles.Any(style => FindFormat.SameStyle(style.Id, FindFormat.DefaultParagraphStyleId)))
+        if (!styles.Any(style => FindFormat.SameStyle(style.Id, FindFormat.DefaultParagraphStyleId))
+            && !document.Styles.Values.Any(style => style.HiddenFromUi && FindFormat.SameStyle(style.Id, FindFormat.DefaultParagraphStyleId)))
             styles.Add((FindFormat.DefaultParagraphStyleId, FindFormat.DefaultParagraphStyleId));
         return styles.OrderBy(style => style.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
