@@ -117,4 +117,37 @@ public sealed class MeasuredNoteRowFragmentTests
         outside.Should().Throw<InvalidOperationException>();
     }
 
+    [Theory]
+    [InlineData(60, 1)]
+    [InlineData(25, 2)]
+    public void CapturedCantSplitDefersBeforeFreshMeasuredWholeRowOrLineContinuation(double freshCapacity, int contentPages)
+    {
+        var document = TextDocument.CreateEmpty(); var table = Table.Create(1, 1);
+        table.Rows[0].AllowBreakAcrossPages = false;
+        var paragraph = table.Rows[0].Cells[0].Paragraphs[0]; paragraph.Runs.Add(new Run("ABCD"));
+        document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [table]);
+        var plan = DocumentNoteRegionPlanner.BuildFootnoteContinuation(document, [47], 240,
+            page => new DocumentFootnotePageCapacity(page, page == 0 ? 25 : freshCapacity), request =>
+            {
+                // Controlled host measurements for four captured real-source line intervals.
+                var measured = request.Fragments.Sum(fragment => fragment.BlockRange!.Units.Count) * 10d;
+                return new DocumentFootnoteMeasurement(measured, 0, measured);
+            }, (original, _, _) =>
+            {
+                var snapshot = original.TextProjection.Paragraphs.Single();
+                return original.WithMeasuredUnits(Enumerable.Range(0, 4).Select(index => original.Units[0] with
+                {
+                    DisplayStartUtf16 = snapshot.DisplayStartUtf16 + index, DisplayLengthUtf16 = 1,
+                    CellLines = new[] { new DocumentNoteCellLineRange(table.Rows[0].Cells[0], paragraph,
+                        snapshot.DisplayStartUtf16 + index, 1) },
+                    CellLineOrdinal = index, KeepRowTogetherWhenPossible = true,
+                }).ToArray());
+            });
+        plan.Failure.Should().BeNull(); plan.Pages[0].HasContent.Should().BeFalse();
+        plan.Pages.Where(page => page.HasContent).Should().HaveCount(contentPages);
+        string.Concat(plan.Pages.SelectMany(page => page.Fragments).Select(fragment => fragment.Text)).Should().Be("ABCD");
+        plan.Pages.Where(page => page.HasContent).Should().OnlyContain(page => page.EstimatedHeightDip <= freshCapacity);
+        table.Rows[0].AllowBreakAcrossPages.Should().BeFalse(); paragraph.Runs.Single().Text.Should().Be("ABCD");
+    }
+
 }
