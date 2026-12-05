@@ -155,12 +155,13 @@ public sealed class DocxNoteOrderedStoryFoundationTests
 
     [Theory]
     [InlineData("aliases")]
-    [InlineData("chart")]
-    public void InvalidOrUnsupportedOrderedNotesRefuseBeforeTouchingAStream(string failure)
+    [InlineData("smartArt")]
+    public void InvalidOwnershipOrSmartArtOrderedNotesRefuseBeforeTouchingAStream(string failure)
     {
         var table = Table.Create(1, 1); var document = WithNote(false, [table], automaticMark: false);
         if (failure == "aliases") document.Footnotes[47].Content.Clear();
-        else table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(Run.FromChart(new Chart()));
+        else table.Rows[0].Cells[0].Paragraphs[0].Runs.Add(
+            Run.FromSmartArt(SmartArt.Create(SmartArtKind.List, ["Note diagram"])));
         using var destination = new MemoryStream(); destination.Write(new byte[] { 4, 3, 2, 1 }); destination.Position = 2;
         Action write = () => DocxWriter.Write(document, destination);
         if (failure == "aliases") write.Should().Throw<NoteStoryIntegrityException>();

@@ -126,9 +126,10 @@ public sealed class DocxNoteOwnershipAndResourceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void UnsupportedChartInsideANoteTextBoxRefusesBeforeDestinationAccess(bool endnote)
+    public void UnsupportedSmartArtInsideAnOrderedNoteTextBoxRefusesBeforeDestinationAccess(bool endnote)
     {
-        var paragraph = new Paragraph(); paragraph.Runs.Add(Run.FromChart(new Chart()));
+        var paragraph = new Paragraph();
+        paragraph.Runs.Add(Run.FromSmartArt(SmartArt.Create(SmartArtKind.List, ["Note diagram"])));
         var shape = new Shape(); shape.TextParagraphs.Add(paragraph);
 
         RefusesWithoutDestinationChanges<NotSupportedException>(WithNote(endnote, WithShape(shape)));
