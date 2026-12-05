@@ -688,9 +688,8 @@ public sealed partial class FormulaEvaluator
         }
     }
 
-    // Wraps an IEvalContext with an extra layer of local name→value bindings (from LET).
-    // Bindings in this layer shadow the inner context and can be mutated by EvaluateLet
-    // before the body is evaluated (enabling forward references within the same LET).
+    // Wraps an IEvalContext with an extra layer of local name→value bindings (from LET or a
+    // LAMBDA invocation). LET adds bindings as it evaluates each name/value pair.
     private sealed class ScopedEvalContext : IEvalContext
     {
         private readonly IEvalContext _inner;
@@ -702,6 +701,18 @@ public sealed partial class FormulaEvaluator
             _inner = inner;
             _bindings = bindings;
             _evaluator = evaluator;
+        }
+
+        // A LAMBDA closes over the lexical environment as it exists at its definition point.
+        // The live scope dictionaries are populated while LET evaluates later name/value pairs,
+        // so copy every scoped layer rather than retaining a path to any still-mutable outer LET.
+        public IEvalContext CaptureLambdaClosure()
+        {
+            var inner = _inner is ScopedEvalContext scopedInner
+                ? scopedInner.CaptureLambdaClosure()
+                : _inner;
+            var bindings = new Dictionary<string, ScalarValue>(_bindings, StringComparer.OrdinalIgnoreCase);
+            return new ScopedEvalContext(inner, bindings, _evaluator);
         }
 
         public ScalarValue GetCellValue(uint row, uint col) => _inner.GetCellValue(row, col);
