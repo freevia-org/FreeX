@@ -190,7 +190,7 @@ public sealed record DocumentFootnotePhysicalPagePlan(
     }
 }
 
-public static class DocumentNoteRegionPlanner
+public static partial class DocumentNoteRegionPlanner
 {
     public const double NoteTextFontSizePt = 9.0;
     public const double LabelScale = 0.75;
@@ -520,7 +520,7 @@ public static class DocumentNoteRegionPlanner
         Func<int, DocumentFootnotePageCapacity> capacityForFragment)
         => BuildFootnoteContinuationCore(document, footnoteIds, contentWidthDip, capacityForFragment, null);
 
-    /// <summary>Fits source prefixes with actual host metrics, before consuming any source words.</summary>
+    /// <summary>Fits captured source ranges with actual host metrics, before consuming any source.</summary>
     public static DocumentFootnoteContinuationPlan BuildFootnoteContinuation(
         TextDocument document,
         IReadOnlyList<int> footnoteIds,
@@ -690,6 +690,44 @@ public static class DocumentNoteRegionPlanner
                         || metrics.InkBottomDip < metrics.InkTopDip || !double.IsFinite(metrics.RequiredHeightDip))
                         throw new ArgumentOutOfRangeException(nameof(measure), "The host returned invalid note geometry.");
                     return (fragment, metrics);
+                }
+
+                if (state.ParallelRows is { } parallel)
+                {
+                    (DocumentFootnoteContinuationFragment Fragment, DocumentFootnoteMeasurement Metrics) Selected(IReadOnlyList<int> requested)
+                    {
+                        var range = parallel.Range(requested);
+                        var fragment = new DocumentFootnoteContinuationFragment(state.Row.NoteId, state.Row.SequenceIndex,
+                            state.StartsNote ? state.Row.Label : null, range.Text, state.StartsNote,
+                            requested.Count == parallel.RemainingCount, 0)
+                        { Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = range.TextRange, BlockRange = range };
+                        var metrics = measure(new(capacity, separator, fragments.Append(fragment).ToArray()));
+                        if (!double.IsFinite(metrics.AdvanceHeightDip) || metrics.AdvanceHeightDip < 0
+                            || !double.IsFinite(metrics.InkTopDip) || !double.IsFinite(metrics.InkBottomDip)
+                            || metrics.InkBottomDip < metrics.InkTopDip || !double.IsFinite(metrics.RequiredHeightDip))
+                            throw new ArgumentOutOfRangeException(nameof(measure), "The host returned invalid note geometry.");
+                        return (fragment, metrics);
+                    }
+                    var indices = parallel.Select(capacity.AvailableHeightDip, pages.Count > 0 && fragments.Count == 0,
+                        proposal => Selected(proposal).Metrics.RequiredHeightDip);
+                    if (indices.Count == 0)
+                    {
+                        if (fragments.Count > 0) break;
+                        if (pages.Count == 0)
+                        {
+                            pages.Add(new(capacity.PhysicalPageIndex + 1, DocumentFootnoteSeparatorKind.None,
+                                capacity.AvailableHeightDip, 0, []));
+                            break;
+                        }
+                        var minimum = Selected([parallel.FirstRemaining]);
+                        return new DocumentFootnoteContinuationPlan([])
+                        { Failure = new(state.Row.NoteId, capacity.PhysicalPageIndex, capacity.AvailableHeightDip, minimum.Metrics.RequiredHeightDip) };
+                    }
+                    var selected = Selected(indices);
+                    fragments.Add(selected.Fragment with { EstimatedHeightDip = Math.Max(0, selected.Metrics.AdvanceHeightDip - occupied.AdvanceHeightDip) });
+                    occupied = selected.Metrics; parallel.Consume(indices); state.StartsNote = false;
+                    if (!selected.Fragment.EndsNote) break;
+                    stateIndex++; continue;
                 }
 
                 // A captured natural cantSplit row first gets a whole-row probe. An initial
@@ -1289,6 +1327,7 @@ public static class DocumentNoteRegionPlanner
         public int Start { get; } = start;
         public int End { get; set; } = end;
         public bool HasStart { get; set; }
+        public HashSet<int> Members { get; } = [];
     }
 
     private sealed class FootnoteFragmentState
@@ -1296,6 +1335,7 @@ public static class DocumentNoteRegionPlanner
         private readonly int[] _unitEnds;
         private readonly DocumentNoteBlockRange? _blocks;
         private readonly IReadOnlyList<CapturedCantSplitRow> _cantSplitRows = [];
+        public ParallelNoteRowState? ParallelRows { get; }
         private int _nextUnit;
         private int _displayStart;
 
@@ -1315,9 +1355,11 @@ public static class DocumentNoteRegionPlanner
                         if (!rows.TryGetValue(key, out var captured))
                             rows.Add(key, captured = new(index, index + 1));
                         captured.End = index + 1;
+                        captured.Members.Add(index);
                         captured.HasStart |= unit.CellLineOrdinal == 0;
                     }
                 _cantSplitRows = rows.Values.Where(captured => captured.HasStart).ToArray();
+                if (ParallelNoteRowState.NeedsCellProgress(_cantSplitRows)) ParallelRows = new(_blocks, _cantSplitRows);
                 return;
             }
             // Keep an ordinary word plus its first horizontal separator together. Additional
@@ -1343,7 +1385,7 @@ public static class DocumentNoteRegionPlanner
 
         public DocumentNoteRegionRow Row { get; }
         public bool StartsNote { get; set; } = true;
-        public int RemainingUnitCount => (_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit;
+        public int RemainingUnitCount => ParallelRows?.RemainingCount ?? ((_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit);
         private static IEnumerable<DocumentNoteBlockUnit> Descendants(DocumentNoteBlockUnit unit)
         {
             yield return unit;
