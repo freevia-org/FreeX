@@ -46,7 +46,6 @@ public sealed class DocxRefusedVmlNoteTextFallbackTests
         JsonSerializer.Serialize(document).Should().Be(before); source.Should().Equal(original);
         saved.Position = 0; var reopened = DocxReader.Read(saved);
         AssertTextFallback(reopened, endnote);
-        reopened.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be("BODY_OWNER");
     }
 
     private static void AssertTextFallback(TextDocument document, bool endnote)
@@ -57,7 +56,13 @@ public sealed class DocxRefusedVmlNoteTextFallbackTests
             "an unmodeled textbox must not make its previously retained literal text disappear");
         text.Should().ContainSingle(value => value == "AFTER_NOTE_TEXT");
         Array.IndexOf(text, "INNER_NOTE_TEXT").Should().BeLessThan(Array.IndexOf(text, "AFTER_NOTE_TEXT"));
-        document.Blocks.OfType<Paragraph>().Single().PlainText.Should().Be("BODY_OWNER");
+        // The real note-reference run contributes its display token to PlainText. Assert
+        // the two authored body runs and ownership instead of treating that token as lost text.
+        var body = document.Blocks.OfType<Paragraph>().Single();
+        body.Runs.Should().HaveCount(2);
+        body.Runs[0].Text.Should().Be("BODY_OWNER");
+        if (endnote) body.Runs[1].EndnoteId.Should().Be(47);
+        else body.Runs[1].FootnoteId.Should().Be(47);
     }
 
     private static byte[] Author(bool endnote, string kind)
