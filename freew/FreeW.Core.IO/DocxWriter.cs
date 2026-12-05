@@ -4475,7 +4475,7 @@ public static partial class DocxWriter
             var rPr = BuildRunProperties(run.Formatting);
             if (rPr is not null)
                 sr.Add(rPr);
-            sr.Add(BuildShapeDrawing(shape, drawings.Ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages, drawings.Document));
+            sr.Add(BuildShapeDrawing(shape, drawings.Ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages, drawings.Document, ownerDrawings: drawings));
             return sr;
         }
 
@@ -5609,7 +5609,8 @@ public static partial class DocxWriter
         RestartNumbering? restartOverrides = null,
         IReadOnlyDictionary<Run, ImagePart>? images = null,
         IReadOnlyDictionary<InlineImage, ImagePart>? groupImages = null,
-        TextDocument? document = null)
+        TextDocument? document = null,
+        RunDrawings? ownerDrawings = null)
     {
         var cx = PointsToEmu(shape.WidthPt);
         var cy = PointsToEmu(shape.HeightPt);
@@ -5748,7 +5749,9 @@ public static partial class DocxWriter
             // lets a picture placed inside this text box actually resolve to the ImagePart CollectImages
             // assigned it (see the widened walk there and in the imagesByRun/imagesByGroupChild builder in
             // BuildDocument) instead of silently falling through to an empty <w:t/> in BuildTextRun.
-            var nested = RunDrawings.Empty(validCommentIds, []) with
+            // Text-box runs resolve resources against the same owning part, including modeled
+            // charts and preserved drawings. Rebuilding an image-only context silently drops them.
+            var nested = (ownerDrawings ?? RunDrawings.Empty(validCommentIds, [])) with
             {
                 Ids = ids, Document = document,
                 Images = images ?? new Dictionary<Run, ImagePart>(),
