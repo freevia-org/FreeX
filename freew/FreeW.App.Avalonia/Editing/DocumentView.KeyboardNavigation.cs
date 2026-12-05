@@ -95,25 +95,28 @@ public sealed partial class DocumentView
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private List<KeyboardParagraph> BuildKeyboardParagraphs()
+    private List<KeyboardParagraph> BuildKeyboardParagraphs() => EnumerateKeyboardParagraphs().ToList();
+
+    private IEnumerable<KeyboardParagraph> EnumerateKeyboardParagraphs()
     {
-        var paragraphs = new List<KeyboardParagraph>();
         for (var blockIndex = 0; blockIndex < _doc.Blocks.Count; blockIndex++)
         {
             if (_doc.Blocks[blockIndex] is Paragraph paragraph)
             {
-                paragraphs.Add(new(paragraph, blockIndex));
+                yield return new(paragraph, blockIndex);
             }
             else if (_doc.Blocks[blockIndex] is Table table)
             {
                 if (IsRecursiveNoteTable(table))
                 {
-                    paragraphs.AddRange(NativeNoteParagraphs().Where(item => item.Block == blockIndex).Select(NoteKeyboardParagraph));
+                    foreach (var item in NativeNoteParagraphs().Where(item => item.Block == blockIndex))
+                        yield return NoteKeyboardParagraph(item);
                     continue;
                 }
                 if (ContainsBodyNestedTable(table))
                 {
-                    paragraphs.AddRange(BodyNestedParagraphs(blockIndex, table).Select(BodyNestedKeyboardParagraph));
+                    foreach (var item in BodyNestedParagraphs(blockIndex, table))
+                        yield return BodyNestedKeyboardParagraph(item);
                     continue;
                 }
                 for (var row = 0; row < table.Rows.Count; row++)
@@ -123,13 +126,12 @@ public sealed partial class DocumentView
                         if (cell.Cell.VerticalMerge == VerticalMergeState.Continue)
                             continue;
                         for (var index = 0; index < cell.Cell.Paragraphs.Count; index++)
-                            paragraphs.Add(new(cell.Cell.Paragraphs[index],
-                                blockIndex, row, cell.StartColumn, index));
+                            yield return new(cell.Cell.Paragraphs[index],
+                                blockIndex, row, cell.StartColumn, index);
                     }
                 }
             }
         }
-        return paragraphs;
     }
 
     private string KeyboardParagraphText(KeyboardParagraph paragraph) =>
