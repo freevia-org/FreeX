@@ -122,6 +122,18 @@ public sealed class FindReplaceBackwardPlannerTests
         FindReplaceBodyPlanner.FindPreviousOrdered(document, request, 0, source, 3, wrapped: true)!.Start.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AmbiguousAliasedSourceParagraphNeverChoosesAnotherCell(bool wrapped)
+    {
+        var table = Table.Create(1, 2); var source = new Paragraph("TOKEN");
+        foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs.Clear(); cell.Paragraphs.Add(source); }
+        var document = new TextDocument(); document.Blocks.Add(table); var before = Snapshot(document);
+        FindReplaceBodyPlanner.FindPreviousOrdered(document, new("TOKEN", new()), 0, source, 5, wrapped: wrapped).Should().BeNull();
+        Snapshot(document).Should().Be(before);
+    }
+
     private static (TextDocument Document, List<Paragraph> Expected) Tree(bool missingHint, bool deep, bool tied)
     {
         var document = new TextDocument(); var top = new Paragraph("top TOKEN"); var tail = new Paragraph("tail TOKEN");

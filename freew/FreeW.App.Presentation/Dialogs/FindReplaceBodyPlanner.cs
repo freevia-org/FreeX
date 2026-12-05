@@ -187,7 +187,8 @@ public static class FindReplaceBodyPlanner
         var criteria = request.ToCriteria(); if (criteria.IsEmpty) return null;
         var flows = Units(document.Blocks).SelectMany(unit => unit.Flows().Select(flow => (Unit: unit, Flow: flow))).ToList();
         var endpoint = fromParagraph is null ? -1 : flows.FindIndex(item => item.Flow.Paragraphs.Any(paragraph => ReferenceEquals(paragraph, fromParagraph)));
-        if (fromParagraph is not null && endpoint < 0) return null;
+        if (fromParagraph is not null && (endpoint < 0
+            || flows.Sum(item => item.Flow.Paragraphs.Count(paragraph => ReferenceEquals(paragraph, fromParagraph))) != 1)) return null;
         if (resumeNested is { SourceParagraph: { } source } bound
             && !flows.Any(item => item.Unit.FirstBlockIndex == bound.Block && item.Flow.Ordinal == bound.Flow
                 && item.Flow.FirstParagraphIndex == bound.Segment && item.Flow.Paragraphs.Any(paragraph => ReferenceEquals(paragraph, source)))) return null;
@@ -212,7 +213,7 @@ public static class FindReplaceBodyPlanner
                 var hit = BuildOrderedMatch(unit, flow, projection, start, length, ordinaryOnly);
                 if (hit is null) continue;
                 var last = projection.ParagraphAt(start + length); var end = projection.Maps[last].ToPlain(start + length);
-                var markOnly = hit.FirstMarkRun >= 0;
+                var markOnly = ReferenceEquals(hit.First, hit.Last) && hit.Start == hit.End && hit.FirstMarkRun >= 0;
                 var beforeOffset = end < fromOffset || end == fromOffset && (!markOnly || hit.LastMarkRun < resumeBeforeMarkRun);
                 bool precedes;
                 if (fromParagraph is not null)
@@ -260,8 +261,10 @@ public static class FindReplaceBodyPlanner
                 step.Row, column, flow.FirstParagraphIndex + first, EndParagraphIndex: first == last ? null : flow.FirstParagraphIndex + last,
                 EndOffset: first == last ? null : sourceEnd, MarkRunIndex: markOnly ? firstMark : null, MarkEndRunIndex: markOnly ? lastMark : null);
         }
+        var beginningMark = projection.Maps[first].Pieces.Where(piece => piece.Hay == start && piece.ZeroWidth && piece.RunIndex >= 0)
+            .Select(piece => piece.RunIndex).DefaultIfEmpty(-1).First();
         return ordinary is null && nested is null ? null : new(ordinary, nested, flow.Paragraphs[first], flow.Paragraphs[last],
-            sourceStart, sourceEnd, markOnly ? firstMark : -1, markOnly ? lastMark : -1);
+            sourceStart, sourceEnd, beginningMark, markOnly ? lastMark : -1);
     }
 
     /// <summary>Last nested-table match ending before the bound endpoint, without wrapping.</summary>

@@ -116,6 +116,20 @@ public sealed class FindReplaceBackwardStoryPlannerTests
         bounded.Start.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChangedCriteriaKeepsTheBeforeSideOfALeadingBreakWithFollowingLiteral(bool backward)
+    {
+        var paragraph = new Paragraph(); paragraph.Runs.Add(Run.PageBreak()); paragraph.Runs.Add(new Run("TOKEN"));
+        var document = new TextDocument { Header = HeaderFooter.FromOrderedBlocks([paragraph]) };
+        var request = new FindReplaceSearchRequest("^mTOKEN", new());
+        var match = backward ? FindReplaceStoryPlanner.FindPrevious(document, request)! : FindReplaceStoryPlanner.FindNext(document, request)!;
+        match.Start.Should().Be(0); match.Length.Should().Be(6);
+        FindReplaceStoryPlanner.FindPrevious(document, new("^m", new()), match.Beginning).Should().BeNull();
+        paragraph.Runs[0].IsPageBreak.Should().BeTrue(); paragraph.PlainText.Should().Be("TOKEN");
+    }
+
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
     { body = document.Blocks.Cast<object>().ToArray(), slots = document.Sections.Select(section => section.HeadersFooters).ToArray(),
         document.Footnotes, document.Endnotes, document.Comments });

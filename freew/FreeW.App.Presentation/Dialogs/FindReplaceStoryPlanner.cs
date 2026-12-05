@@ -116,7 +116,8 @@ public static class FindReplaceStoryPlanner
                 {
                     SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address), SourceParagraph = story.Paragraph,
                     RawStart = projected?.First(match => match.HayStart == start && match.HayLength == length).PlainStart ?? start,
-                    BeforeMarkRun = projected?.FirstOrDefault(match => match.HayStart == start && match.HayLength == length) is { PlainLength: 0, FirstMarkRunIndex: >= 0 } mark
+                    BeforeMarkRun = projected?.FirstOrDefault(match => match.HayStart == start && match.HayLength == length) is { FirstMarkRunIndex: >= 0 } mark
+                        && (FindSpecialCodes.IsStructuralMark(text[start]) || text[start] is FindSpecialCodes.ManualPageBreak or FindSpecialCodes.ColumnBreak)
                         ? mark.FirstMarkRunIndex : int.MaxValue
                 };
             }
@@ -155,7 +156,9 @@ public static class FindReplaceStoryPlanner
                 {
                     SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address), SourceParagraph = story.Paragraph,
                     RawStart = match.PlainStart, Backward = true,
-                    BeforeMarkRun = match.PlainLength == 0 && match.FirstMarkRunIndex >= 0 ? match.FirstMarkRunIndex : int.MaxValue
+                    BeforeMarkRun = match.FirstMarkRunIndex >= 0 && (FindSpecialCodes.IsStructuralMark(text[match.HayStart])
+                        || text[match.HayStart] is FindSpecialCodes.ManualPageBreak or FindSpecialCodes.ColumnBreak)
+                        ? match.FirstMarkRunIndex : int.MaxValue
                 };
         }
         return null;
