@@ -83,7 +83,7 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
             else if (block is Table table)
                 foreach (var cell in table.Rows.SelectMany(row => row.Cells))
                 {
-                    foreach (var paragraph in cell.Paragraphs) Observe(paragraph);
+                    foreach (var cellParagraph in cell.Paragraphs) Observe(cellParagraph);
                     foreach (var child in cell.NestedTables) Observe(child);
                 }
         }
