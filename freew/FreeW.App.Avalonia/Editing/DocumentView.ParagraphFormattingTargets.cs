@@ -90,34 +90,31 @@ public sealed partial class DocumentView
     {
         var cell = entry.Cell;
         if (ancestors.Count > 64) return false;
-        if (cell.Paragraphs.Count == 0 || cell.NestedTableParagraphOffsets.Count > cell.NestedTables.Count) return false;
-        var previousOffset = -1;
+        var paragraphIndexes = new Dictionary<Paragraph, int>(ReferenceEqualityComparer.Instance);
+        var childIndexes = new Dictionary<Table, int>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < cell.Paragraphs.Count; index++)
+            if (!paragraphIndexes.TryAdd(cell.Paragraphs[index], index)) return false;
         for (var index = 0; index < cell.NestedTables.Count; index++)
+            if (!childIndexes.TryAdd(cell.NestedTables[index], index)) return false;
+        foreach (var block in BodyTableCellOrder.Blocks(cell))
         {
-            var offset = index < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[index] : 0;
-            if (offset < previousOffset || offset < 0 || offset >= cell.Paragraphs.Count) return false;
-            previousOffset = offset;
-        }
-        var nestedIndex = 0;
-        for (var paragraphIndex = 0; paragraphIndex < cell.Paragraphs.Count; paragraphIndex++)
-        {
-            // These offsets are the model's authored p/table/p order. Never flatten nested tables
-            // to their enclosing cell's direct paragraph list or publish a partial rectangle.
-            while (nestedIndex < cell.NestedTables.Count
-                && (nestedIndex < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[nestedIndex] : 0) == paragraphIndex)
+            // Public body hints are independent; ordering must agree with native/PDF and the
+            // writer without rewriting the captured raw list or borrowing another child's address.
+            if (block is Table nested)
             {
-                var nested = cell.NestedTables[nestedIndex];
                 if (!activeTables.Add(nested)) return false;
-                var path = ancestors.Append((entry.Row, entry.Col, nestedIndex)).ToArray();
+                var path = ancestors.Append((entry.Row, entry.Col, childIndexes[nested])).ToArray();
                 foreach (var nestedCell in EnumerateLogicalCells(nested, tableBlock))
                     if (!AddRectangleCellParagraphTargets(targets, tableBlock, nestedCell, path, activeTables)) return false;
                 activeTables.Remove(nested);
-                nestedIndex++;
             }
-            var paragraph = cell.Paragraphs[paragraphIndex];
-            targets.Add(ancestors.Count == 0
-                ? ParagraphFormattingTarget.ForCell(_doc, tableBlock, entry.Row, entry.Col, paragraphIndex, paragraph)
-                : ParagraphFormattingTarget.ForCellPath(_doc, tableBlock, ancestors, entry.Row, entry.Col, paragraphIndex, paragraph));
+            else if (block is Paragraph paragraph)
+            {
+                var paragraphIndex = paragraphIndexes[paragraph];
+                targets.Add(ancestors.Count == 0
+                    ? ParagraphFormattingTarget.ForCell(_doc, tableBlock, entry.Row, entry.Col, paragraphIndex, paragraph)
+                    : ParagraphFormattingTarget.ForCellPath(_doc, tableBlock, ancestors, entry.Row, entry.Col, paragraphIndex, paragraph));
+            }
         }
         return true;
     }
