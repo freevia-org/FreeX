@@ -52,6 +52,25 @@ public sealed class BodyNestedReplacementOutcomeTests
         view.Redo(); source.PlainText.Should().Be("changed"); view.CanRedo.Should().BeFalse();
     });
 
+    [Fact]
+    public Task ParagraphStyleOnlyReplacementKeepsAuthoredDirectFormattingAndOneOwnerHistory() => InView((view, document, source) =>
+    {
+        document.Styles["BeforeStyle"] = new DocumentStyle { Id = "BeforeStyle", Name = "Before style" };
+        document.Styles["AfterStyle"] = new DocumentStyle { Id = "AfterStyle", Name = "After style", Run = RunFormatting.Default with { Bold = true } };
+        source.StyleId = "BeforeStyle";
+        source.Formatting = source.Formatting with { SpaceBeforePt = 7, SpaceBeforeIsSet = true, SpaceAfterPt = 17, SpaceAfterIsSet = true };
+        var direct = source.Formatting; var wrapper = source.BlockContentControl;
+        view.LoadDocument(document); view.Measure(new global::Avalonia.Size(816, 1200));
+        view.Arrange(new global::Avalonia.Rect(0, 0, 816, 1200));
+        view.FindNext("TARGET").Should().BeTrue(); var before = Snapshot(document);
+        var result = view.ReplaceNextDetailed(new("TARGET", "", new(), ReplaceFormat: new FindFormat { ParagraphStyleId = "AfterStyle" }));
+        result.Applied.Should().BeTrue(); source.StyleId.Should().Be("AfterStyle"); source.Formatting.Should().Be(direct);
+        source.BlockContentControl.Should().BeSameAs(wrapper); source.PlainText.Should().Be("TARGET"); var after = Snapshot(document);
+        view.CanUndo.Should().BeTrue(); view.Undo(); Snapshot(document).Should().Be(before);
+        source.StyleId.Should().Be("BeforeStyle"); source.Formatting.Should().Be(direct); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeTrue();
+        view.Redo(); Snapshot(document).Should().Be(after); source.Formatting.Should().Be(direct); view.CanRedo.Should().BeFalse();
+    });
+
     private static Task InView(Action<DocumentView, TextDocument, Paragraph> test) => Session.Dispatch(() =>
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); var source = new Paragraph("TARGET");

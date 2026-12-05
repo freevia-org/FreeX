@@ -743,7 +743,8 @@ public static class FindReplaceBodyPlanner
             ? insertedLength + (pieces.Length == 1 ? startOffset + (tracked is null ? 0 : endOffset - startOffset) : 0)
             : endOffset;
         if (caretParagraph >= paragraphs.Count || caret > paragraphs[caretParagraph].PlainText.Length) return null;
-        return new(Array.AsReadOnly(paragraphs.ToArray()), caretParagraph, caret, effect);
+        return new(Array.AsReadOnly(paragraphs.ToArray()), caretParagraph, caret,
+            effect || paragraphs.Count != 1 || paragraphs[0].Formatting != source.Formatting || paragraphs[0].StyleId != source.StyleId);
     }
 
     private static bool ParagraphReplacementHasEffect(Paragraph source, int start, int end,

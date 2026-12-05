@@ -22,8 +22,8 @@ public sealed partial class DocumentView
         RunTextGesture("Replace", () =>
         {
             _bus.Execute(command);
-            if (after.StyleId != target.Source.StyleId)
-                _bus.Execute(new SourceBoundParagraphFormattingCommand(target.Owner, target.Source.Formatting, after.StyleId));
+            if (after.Formatting != target.Source.Formatting || after.StyleId != target.Source.StyleId)
+                _bus.Execute(new SourceBoundParagraphFormattingCommand(target.Owner, after.Formatting, after.StyleId));
             RefreshBodyNestedCaret(target, edit.CaretOffset);
         });
         return FindReplaceEditDisposition.Applied;
