@@ -132,6 +132,7 @@ public sealed partial class DocumentView
     // Consume this story before legacy flat-cell/body routes, including stale targets and boundaries.
     private bool TryEditBodyNestedText(string text)
     {
+        if (TryEditNativeBodyRange(text, "Insert text", out _)) return true;
         if (_bodyNestedCaret is not { } caret) return false;
         if (!BodyNestedCurrent(caret.Target) || !caret.Target.Owner.CanFormat || IsEditingLocked
             || _bodySelectionWitness is { } observed && !BodySelectionWitnessCurrent(observed)

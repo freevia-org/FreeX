@@ -77,7 +77,7 @@ public sealed partial class DocumentView
 
     private FindReplaceEditDisposition ApplyBodyParagraphSplice(BodyNestedParagraph target,
         IReadOnlyList<Paragraph> paragraphs, int caretParagraph, int sourceOffset, string label,
-        IReadOnlyList<Paragraph>? expectedSources = null)
+        IReadOnlyList<Paragraph>? expectedSources = null, StoryParagraphRangePoint? acceptedCaret = null)
     {
         if (!BodyNestedCurrent(target) || !target.Owner.CanFormat || IsEditingLocked
             || caretParagraph < 0 || caretParagraph >= paragraphs.Count) return FindReplaceEditDisposition.Refused;
@@ -91,7 +91,8 @@ public sealed partial class DocumentView
             // the caret and its Undo/Redo state; planned paragraphs are never live source witnesses.
             var accepted = CaptureBodyNestedParagraph(target.Block, target.Table, target.Cell,
                 target.Row, target.Column, target.ParagraphIndex + caretParagraph, target.Ancestors);
-            RefreshBodyNestedCaret(accepted, sourceOffset);
+            if (acceptedCaret is { } exact) RefreshBodyNestedCaretAtRunBoundary(accepted, exact);
+            else RefreshBodyNestedCaret(accepted, sourceOffset);
         });
         return FindReplaceEditDisposition.Applied;
     }

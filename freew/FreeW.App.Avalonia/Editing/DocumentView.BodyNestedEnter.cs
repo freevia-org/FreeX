@@ -12,6 +12,7 @@ public sealed partial class DocumentView
     // Falling through would reinterpret its cell coordinates as an unrelated containing paragraph.
     private bool TryBodyNestedEnter()
     {
+        if (TryEditNativeBodyRange("\n", "Insert paragraph break", out _)) return true;
         if (_bodyNestedCaret is not { } caret) return false;
         var target = caret.Target;
         if (!BodyNestedCurrent(target) || !target.Owner.CanFormat || IsEditingLocked
