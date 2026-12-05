@@ -5,6 +5,28 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private FindReplaceEditDisposition ReplaceCurrentBodySelection(FindReplaceReplaceRequest request)
+    {
+        if (_bodyNestedCaret is not { } caret || _bodyNestedAnchor is not { } anchor
+            || !BodyNestedCurrent(caret.Target) || !BodyNestedCurrent(anchor.Target)
+            || !ReferenceEquals(caret.Target.Source, anchor.Target.Source)) return FindReplaceEditDisposition.Refused;
+        if (caret.Offset == anchor.Offset) return FindReplaceEditDisposition.NotSelected;
+        var address = BodyNestedKeyboardParagraph(caret.Target);
+        if (!TryMapCellFindBoundary(address, Math.Min(caret.Offset, anchor.Offset), false, out var start)
+            || !TryMapCellFindBoundary(address, Math.Max(caret.Offset, anchor.Offset), false, out var end))
+            return FindReplaceEditDisposition.Refused;
+        // Undo restores the actual source selection, not a cached Find request. Revalidate that
+        // current selection against the current query instead of replaying its old search state.
+        var match = FindReplaceBodyPlanner.FindNextOrdered(_doc, request.ToSearchRequest(),
+            caret.Target.Block, caret.Target.Source, start)?.Nested;
+        if (match is null || !ReferenceEquals(match.SourceFirstParagraph, caret.Target.Source)
+            || !ReferenceEquals(match.SourceLastParagraph, caret.Target.Source)
+            || match.Start != start || match.EndOffset != end) return FindReplaceEditDisposition.NotSelected;
+        var tracked = TrackChangesEnabled
+            ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit()) : null;
+        return ApplyBodyFindReplacement(request, match, tracked, caret.Target);
+    }
+
     private FindReplaceEditDisposition ApplyBodyFindReplacement(FindReplaceReplaceRequest request,
         FindReplaceNestedMatch match, FindReplaceRevisionContext? tracked, BodyNestedParagraph target)
     {

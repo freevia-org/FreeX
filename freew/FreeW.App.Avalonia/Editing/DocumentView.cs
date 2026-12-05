@@ -1331,6 +1331,8 @@ public sealed partial class DocumentView : Control
         }
         var disposition = FindReplaceEditDisposition.NotSelected;
         if (IsEditingLocked) disposition = FindReplaceEditDisposition.Refused;
+        else if (_bodyNestedCaret is not null)
+            disposition = ReplaceCurrentBodySelection(request);
         else if (CurrentFindNested(search) is { } nested)
             disposition = ReplaceNestedFindMatch(request, nested);
         else if (SelectionIsFindMatch(search))
