@@ -23,6 +23,8 @@ public sealed record WordParagraphColor
 
     internal WordParagraphColor Project(ThemeColorScheme scheme)
     {
+        // A literal has no palette-derived state. Keep its authored identity and equality unchanged.
+        if (Theme is null) return this;
         var rgb = Theme is { } source ? ThemeHex(scheme, source.ThemeToken) : null;
         var value = Hex(Theme?.ValueToken ?? LiteralToken);
         if (rgb is not null && Theme is { } theme)
