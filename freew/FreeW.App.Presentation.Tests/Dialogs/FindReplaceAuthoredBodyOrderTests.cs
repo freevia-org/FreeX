@@ -46,8 +46,8 @@ public sealed class FindReplaceAuthoredBodyOrderTests
     [Fact]
     public void ChildrenSeparateParentFlowsForParagraphCodesAndReplacement()
     {
-        var root = CellTable(new("before"), new("after"), new("adjacent"));
-        var cell = root.Rows[0].Cells[0]; cell.NestedTables.Add(CellTable(new("child")));
+        var root = CellTable(new Paragraph("before"), new Paragraph("after"), new Paragraph("adjacent"));
+        var cell = root.Rows[0].Cells[0]; cell.NestedTables.Add(CellTable(new Paragraph("child")));
         cell.NestedTableParagraphOffsets.Add(1); var document = Doc(root);
         var crossChild = new FindReplaceSearchRequest("before^pafter", new());
         FindReplaceBodyPlanner.FindNextOrdered(document, crossChild).Should().BeNull();
@@ -63,10 +63,10 @@ public sealed class FindReplaceAuthoredBodyOrderTests
     [Fact]
     public void NestedFragmentKeepsItsStableCellOrdinalAndReplacementContainerIndices()
     {
-        var nested = CellTable(new("before TOKEN"), new("after TOKEN"));
-        nested.Rows[0].Cells[0].NestedTables.Add(CellTable(new("deep TOKEN")));
+        var nested = CellTable(new Paragraph("before TOKEN"), new Paragraph("after TOKEN"));
+        nested.Rows[0].Cells[0].NestedTables.Add(CellTable(new Paragraph("deep TOKEN")));
         nested.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1);
-        var root = CellTable(new("root")); root.Rows[0].Cells[0].NestedTables.Add(nested);
+        var root = CellTable(new Paragraph("root")); root.Rows[0].Cells[0].NestedTables.Add(nested);
         var document = Doc(root);
         var first = FindReplaceBodyPlanner.FindNextNested(document, Token)!;
         var deep = FindReplaceBodyPlanner.FindNextNested(document, Token, first.End)!;
@@ -107,8 +107,8 @@ public sealed class FindReplaceAuthoredBodyOrderTests
         var second = FindReplaceBodyPlanner.FindNextOrdered(document, request, 0, source, 0, first.LastMarkRun)!;
         first.Ordinary!.Value.MarkRunIndex.Should().Be(0); second.Ordinary!.Value.MarkRunIndex.Should().Be(1);
         FindReplaceBodyPlanner.FindNextOrdered(document, request, 0, source, 0, second.LastMarkRun).Should().BeNull();
-        FindReplaceBodyPlanner.FindNextOrdered(document, request, 0, source, 0, second.LastMarkRun, wrapped: true)
-            .Should().NotBeNull().Which.FirstMarkRun.Should().Be(0);
+        var wrapped = FindReplaceBodyPlanner.FindNextOrdered(document, request, 0, source, 0, second.LastMarkRun, wrapped: true);
+        wrapped.Should().NotBeNull(); wrapped!.FirstMarkRun.Should().Be(0);
     }
 
     private static TextDocument Doc(params Block[] blocks)
