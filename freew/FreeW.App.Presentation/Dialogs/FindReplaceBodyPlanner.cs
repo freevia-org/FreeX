@@ -701,6 +701,73 @@ public static class FindReplaceBodyPlanner
                 tracked,
                 new Dictionary<Paragraph, Paragraph>(ReferenceEqualityComparer.Instance));
     }
+    /// <summary>A detached edit plan. Its paragraphs become live only through an owned source command.</summary>
+    public sealed record ParagraphEditPlan(IReadOnlyList<Paragraph> Paragraphs,
+        int CaretParagraph, int CaretOffset, bool HasEffect);
+
+    /// <summary>
+    /// Plans one exact source-paragraph match with the same projection, formatting, special codes,
+    /// atomic-run refusal and revisions as Replace All. The supplied source and its runs stay untouched.
+    /// </summary>
+    public static ParagraphEditPlan? PlanParagraphMatch(TextDocument document, Paragraph source,
+        FindReplaceReplaceRequest request, int startOffset, int endOffset,
+        FindReplaceRevisionContext? tracked = null)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(request);
+        if (startOffset < 0 || endOffset < startOffset || endOffset > source.PlainText.Length) return null;
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty) return null;
+        var witnesses = MatchParagraph(document, source, criteria, out var haystack)
+            .Where(match => match.PlainStart == startOffset && match.PlainStart + match.PlainLength == endOffset).ToArray();
+        if (witnesses.Length != 1) return null; // A source offset does not disambiguate coincident objects.
+        var witness = witnesses[0];
+        var replacement = FindReplaceDialogPlanner.PlanReplacement(request,
+            haystack.Substring(witness.HayStart, witness.HayLength));
+        var effect = tracked is not null && replacement.ReplacesText
+            || ParagraphReplacementHasEffect(source, startOffset, endOffset, replacement);
+        var draft = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        // Metadata belongs to the source owners. Detach mutable Runs without cloning unchanged
+        // semantic controls/fields/drawings into an alternate ownership graph.
+        draft.Runs.Clear();
+        draft.Runs.AddRange(source.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+        var paragraphs = new List<Paragraph> { draft };
+        var projection = FlowProjection.Build(document, [draft], criteria);
+        if (!ApplyMatch(document, paragraphs, projection, (witness.HayStart, witness.HayLength),
+                request, tracked, new(ReferenceEqualityComparer.Instance))) return null;
+        var pieces = replacement.Text.Split(FindSpecialCodes.ParagraphMark);
+        var caretParagraph = replacement.ReplacesText ? pieces.Length - 1 : 0;
+        var insertedLength = pieces[^1].Count(character => character != FindSpecialCodes.ManualPageBreak
+            && character != FindSpecialCodes.ColumnBreak);
+        var caret = replacement.ReplacesText
+            ? insertedLength + (pieces.Length == 1 ? startOffset + (tracked is null ? 0 : endOffset - startOffset) : 0)
+            : endOffset;
+        if (caretParagraph >= paragraphs.Count || caret > paragraphs[caretParagraph].PlainText.Length) return null;
+        return new(Array.AsReadOnly(paragraphs.ToArray()), caretParagraph, caret, effect);
+    }
+
+    private static bool ParagraphReplacementHasEffect(Paragraph source, int start, int end,
+        FindReplaceReplacementPlan plan)
+    {
+        var formatChanged = plan.Format?.ParagraphStyleId is { } style && style != source.StyleId;
+        var touched = new List<Run>(); var offset = 0;
+        foreach (var run in source.Runs)
+        {
+            var next = offset + run.Text.Length;
+            if (Math.Min(end, next) > Math.Max(start, offset))
+            {
+                touched.Add(run);
+                if (plan.Format is { } format && format.ApplyTo(run.Formatting) != run.Formatting) formatChanged = true;
+            }
+            offset = next;
+        }
+        if (!plan.ReplacesText) return formatChanged;
+        // Identical literal text within one run retains all its metadata and needs no undo entry.
+        // Replacing differently formatted runs can still be an authored change even with equal text.
+        return formatChanged || touched.Count != 1 || StoryParagraphRunEditPlanner.IsAtomic(touched[0])
+            || plan.Text != source.PlainText[start..end];
+    }
+
     private static void AddSpanning(
         FlowProjection projection,
         FindCriteria criteria,
