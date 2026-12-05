@@ -51,10 +51,14 @@ public static class RtfReader
         return parser.Parse();
     }
 
+    [Flags]
+    private enum ParagraphBorderTarget { None = 0, Top = 1, Left = 2, Bottom = 4, Right = 8, Between = 16, Bar = 32 }
+
     private sealed class State
     {
         public RunFormatting Run = RunFormatting.Default;
         public ParagraphFormatting Paragraph = ParagraphFormatting.Default;
+        public ParagraphBorderTarget BorderTarget;
         public int Ucskip = 1;
         public Encoding Encoding;
         public bool InTable;
@@ -71,6 +75,7 @@ public static class RtfReader
         {
             Run = Run,
             Paragraph = Paragraph,
+            BorderTarget = BorderTarget,
             Ucskip = Ucskip,
             InTable = InTable,
             Ignore = Ignore,
@@ -315,6 +320,8 @@ public static class RtfReader
         {
             if (_state.Ignore)
                 return;
+            if (HandleParagraphDecoration(word, param))
+                return;
 
             switch (word)
             {
@@ -411,6 +418,7 @@ public static class RtfReader
                 // ---- paragraph formatting ----
                 case "pard":
                     _state.Paragraph = ParagraphFormatting.Default;
+                    _state.BorderTarget = ParagraphBorderTarget.None;
                     // \pard also resets pending list state for this paragraph scope.
                     _state.PendingListId = -1;
                     _state.PendingListLevel = 0;
@@ -489,6 +497,82 @@ public static class RtfReader
                     // Unknown control word — ignored. (Destinations are handled above / via \*.)
                     break;
             }
+        }
+
+        private bool HandleParagraphDecoration(string word, int? parameter)
+        {
+            switch (word)
+            {
+                case "brdrt": _state.BorderTarget = ParagraphBorderTarget.Top; return true;
+                case "brdrl": _state.BorderTarget = ParagraphBorderTarget.Left; return true;
+                case "brdrb": _state.BorderTarget = ParagraphBorderTarget.Bottom; return true;
+                case "brdrr": _state.BorderTarget = ParagraphBorderTarget.Right; return true;
+                case "brdrbtw": _state.BorderTarget = ParagraphBorderTarget.Between; return true;
+                case "brdrbar": _state.BorderTarget = ParagraphBorderTarget.Bar; return true;
+                case "box":
+                    _state.BorderTarget = ParagraphBorderTarget.Top | ParagraphBorderTarget.Left
+                        | ParagraphBorderTarget.Bottom | ParagraphBorderTarget.Right;
+                    return true;
+                case "chbrdr": // character borders are not paragraph-border declarations
+                case "clbrdrt": case "clbrdrl": case "clbrdrb": case "clbrdrr":
+                case "trbrdrt": case "trbrdrl": case "trbrdrb": case "trbrdrr": case "trbrdrh": case "trbrdrv":
+                    _state.BorderTarget = ParagraphBorderTarget.None; return true;
+                case "brdrnone": UpdateBorder(edge => edge with { StyleToken = "none" }); return true;
+                case "brdrs": UpdateBorder(edge => edge with { StyleToken = "single" }); return true;
+                case "brdrdb": UpdateBorder(edge => edge with { StyleToken = "double" }); return true;
+                case "brdrdot": UpdateBorder(edge => edge with { StyleToken = "dotted" }); return true;
+                case "brdrdash": UpdateBorder(edge => edge with { StyleToken = "dashed" }); return true;
+                case "brdrth": UpdateBorder(edge => edge with { StyleToken = "thick" }); return true;
+                case "brdrwavy": UpdateBorder(edge => edge with { StyleToken = "wave" }); return true;
+                case "brdrw":
+                    if (parameter is >= 0) UpdateBorder(edge => edge with { WidthPt = TwipsToPt(parameter.Value) });
+                    return true;
+                case "brsp":
+                    if (parameter is >= 0) UpdateBorder(edge => edge with { SpacePt = TwipsToPt(parameter.Value) });
+                    return true;
+                case "brdrcf":
+                    if (parameter is >= 0) UpdateBorder(edge => edge with { Color = DecorationColor(parameter.Value) });
+                    return true;
+                case "shading":
+                    if (parameter is 0 or 10000)
+                    {
+                        // Other RTF percentages/patterns need an explicit native-pattern mapping; do not
+                        // invent OOXML pct tokens (the native enumeration is not every percentage).
+                        var pattern = parameter.Value == 0 ? "clear" : "solid";
+                        var shading = _state.Paragraph.Shading ?? new ParagraphShading();
+                        _state.Paragraph = _state.Paragraph with { Shading = shading with { PatternToken = pattern } };
+                    }
+                    return true;
+                case "cfpat":
+                case "cbpat":
+                    if (parameter is >= 0)
+                    {
+                        var shading = _state.Paragraph.Shading ?? new ParagraphShading();
+                        var color = DecorationColor(parameter.Value);
+                        _state.Paragraph = _state.Paragraph with
+                        { Shading = word == "cfpat" ? shading with { Foreground = color } : shading with { Background = color } };
+                    }
+                    return true;
+                default: return false;
+            }
+        }
+
+        private WordParagraphColor? DecorationColor(int index) => index == 0 ? WordParagraphColor.Literal("auto")
+            : index < _colorTable.Count && _colorTable[index] is { } hex ? WordParagraphColor.Literal(hex) : null;
+
+        private void UpdateBorder(Func<ParagraphBorderStroke, ParagraphBorderStroke> update)
+        {
+            if (_state.BorderTarget == ParagraphBorderTarget.None) return;
+            var old = _state.Paragraph.BorderDefinition?.Edges ?? new ParagraphBorderEdges();
+            ParagraphBorderStroke? Edge(ParagraphBorderStroke? edge, ParagraphBorderTarget target) =>
+                (_state.BorderTarget & target) != 0 ? update(edge ?? new ParagraphBorderStroke()) : edge;
+            _state.Paragraph = _state.Paragraph with
+            {
+                BorderDefinition = ParagraphBorder.FromNative(new(
+                    Edge(old.Top, ParagraphBorderTarget.Top), Edge(old.Left, ParagraphBorderTarget.Left),
+                    Edge(old.Bottom, ParagraphBorderTarget.Bottom), Edge(old.Right, ParagraphBorderTarget.Right),
+                    Edge(old.Between, ParagraphBorderTarget.Between), Edge(old.Bar, ParagraphBorderTarget.Bar))),
+            };
         }
 
         // ---- header tables ------------------------------------------------------------------------------

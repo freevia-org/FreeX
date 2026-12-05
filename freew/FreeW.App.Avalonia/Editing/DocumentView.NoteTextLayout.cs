@@ -463,6 +463,7 @@ public sealed partial class DocumentView
                 var endsParagraph = to == paragraphEnd;
                 var pf = paragraph.Paragraph;
                 if (startsParagraph) y += Math.Max(0, pf.SpaceBeforePt) * PxPerPoint;
+                var paragraphDecorationTop = y;
                 var indent = pf.IndentLeftPt * PxPerPoint;
                 var firstIndent = startsParagraph ? pf.FirstLineIndentPt * PxPerPoint : 0;
                 var left = x + indent;
@@ -501,6 +502,11 @@ public sealed partial class DocumentView
                         Place(piece.Plan, piece.Paragraph, piece.Inset, piece.Wrapped);
                 else
                     Place(FormatNoteParagraph(paragraph, available, firstInset, wrap, endsParagraph), paragraph, 0);
+                var paragraphDecoration = PlanNoteParagraphDecoration(range.Projection, snapshot.SourceParagraph,
+                    pf, available, y - paragraphDecorationTop, endsParagraph ? Math.Max(0, pf.SpaceAfterPt) * PxPerPoint : 0);
+                if (paragraphDecoration is not null)
+                    Publish(new NoteRenderItem { X = left - 2, Y = paragraphDecorationTop,
+                        ParagraphDecoration = paragraphDecoration });
                 // Inter-paragraph spacing belongs to the source paragraph, not a flattened note
                 // row. The enclosing note region still owns its existing final-note trailing gap.
                 if (endsParagraph)

@@ -9,9 +9,10 @@ namespace FreeW.Core.IO;
 internal static class ParagraphFlowExport
 {
     public static ParagraphFormatting Resolve(TextDocument document, Paragraph paragraph)
-    {
-        var effective = ParagraphStyleCascade.Resolve(document, paragraph);
-        return paragraph.Formatting with
+        => Apply(paragraph.Formatting, ParagraphStyleCascade.Resolve(document, paragraph));
+
+    internal static ParagraphFormatting Apply(ParagraphFormatting source, ParagraphFormatting effective)
+        => source with
         {
             PageBreakBefore = effective.PageBreakBefore,
             PageBreakBeforeIsSet = effective.PageBreakBeforeIsSet,
@@ -20,5 +21,4 @@ internal static class ParagraphFlowExport
             KeepLinesTogether = effective.KeepLinesTogether,
             KeepLinesTogetherIsSet = effective.KeepLinesTogetherIsSet,
         };
-    }
 }

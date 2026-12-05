@@ -816,6 +816,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
     {
         var declarations = HtmlCssFormatting.ParseDeclarations(element.GetAttribute("style"));
         var formatting = HtmlCssFormatting.ApplyParagraphFlow(baseFormatting, declarations);
+        formatting = HtmlParagraphDecorations.Read(formatting, element.GetAttribute("style"));
         if (HtmlCssFormatting.ReadAlignment(declarations) is { } alignment)
             formatting = formatting with { Alignment = alignment };
 
@@ -901,6 +902,14 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         {
             if (inlineNodes.Count == 0)
                 return;
+            // Pretty-print whitespace between cell block elements is not an anonymous paragraph.
+            // NBSP and inline elements (including <br> and images) remain meaningful content.
+            if (inlineNodes.All(node => node is IText text
+                && text.Data.All(character => character is ' ' or '\t' or '\r' or '\n' or '\f')))
+            {
+                inlineNodes.Clear();
+                return;
+            }
 
             var paragraph = new Paragraph();
             AppendInline(paragraph, inlineNodes, RunFormatting.Default, imageResolver);
@@ -1403,7 +1412,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                 while (i < blocks.Count && blocks[i] is Paragraph item && item.Formatting.ListKind == kind
                     && item.Formatting.ListMarkerText == markerText && item.Formatting.ListNumberFormat == numberFormat)
                 {
-                    var flowStyle = HtmlCssFormatting.ParagraphFlowStyle(ParagraphFlowExport.Resolve(document, item));
+                    var flowStyle = HtmlCssFormatting.ParagraphStyle(ParagraphDecorationExport.Resolve(document, item));
                     sb.Append("<li");
                     if (flowStyle.Length > 0) sb.Append(" style=\"").Append(WebUtility.HtmlEncode(flowStyle)).Append('"');
                     sb.Append('>');
@@ -1440,7 +1449,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
         string? semanticClass = null)
     {
         var tag = HeadingTag(paragraph.StyleId) ?? "p";
-        var style = HtmlCssFormatting.ParagraphStyle(ParagraphFlowExport.Resolve(document, paragraph));
+        var style = HtmlCssFormatting.ParagraphStyle(ParagraphDecorationExport.Resolve(document, paragraph));
         sb.Append('<').Append(tag);
 
         var classes = new List<string>();
@@ -1505,7 +1514,7 @@ td, th { border: 1px solid #777; padding: 3pt 5pt; vertical-align: top; }
                 // A single-paragraph cell writes bare runs (no <p> wrapper) only when it has no
                 // nested table; with one, the paragraph and the table must stay distinguishable.
                 if (cell.Paragraphs.Count == 1 && cell.NestedTables.Count == 0
-                    && HtmlCssFormatting.ParagraphFlowStyle(ParagraphFlowExport.Resolve(document, cell.Paragraphs[0])).Length == 0)
+                    && HtmlCssFormatting.ParagraphStyle(ParagraphDecorationExport.Resolve(document, cell.Paragraphs[0])).Length == 0)
                     WriteRuns(sb, cell.Paragraphs[0].Runs, imageMode, images, noteLabels);
                 else
                     foreach (var paragraph in cell.Paragraphs)

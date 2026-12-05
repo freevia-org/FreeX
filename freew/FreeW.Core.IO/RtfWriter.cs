@@ -41,7 +41,7 @@ public static class RtfWriter
         var fonts = new FontTable();
         var colors = new ColorTable();
         foreach (var block in document.Blocks)
-            CollectBlock(block, fonts, colors);
+            CollectBlock(block, document, fonts, colors);
 
         // Collect the distinct list marker identities actually used (round 163, meta U1: keyed on the full
         // identity -- a Bullet's marker glyph, a Number's counter format -- not just the ListKind, so a
@@ -88,24 +88,34 @@ public static class RtfWriter
 
     // ---- table collection -------------------------------------------------------------------------------
 
-    private static void CollectBlock(Block block, FontTable fonts, ColorTable colors)
+    private static void CollectBlock(Block block, TextDocument document, FontTable fonts, ColorTable colors)
     {
         switch (block)
         {
             case Paragraph paragraph:
-                CollectParagraph(paragraph, fonts, colors);
+                CollectParagraph(paragraph, document, fonts, colors);
                 break;
             case Table table:
                 foreach (var row in table.Rows)
                     foreach (var cell in row.Cells)
+                    {
                         foreach (var p in cell.Paragraphs)
-                            CollectParagraph(p, fonts, colors);
+                            CollectParagraph(p, document, fonts, colors);
+                        foreach (var nested in cell.NestedTables)
+                            CollectBlock(nested, document, fonts, colors);
+                    }
                 break;
         }
     }
 
-    private static void CollectParagraph(Paragraph paragraph, FontTable fonts, ColorTable colors)
+    private static void CollectParagraph(Paragraph paragraph, TextDocument document, FontTable fonts, ColorTable colors)
     {
+        var effective = ParagraphDecorationExport.Resolve(document, paragraph);
+        if (effective.Shading?.Foreground?.ColorHex is { } foreground) colors.Intern(foreground);
+        if (effective.Shading?.Background?.ColorHex is { } background) colors.Intern(background);
+        if (effective.BorderDefinition is { } border)
+            foreach (var edge in border.Edges.Values)
+                if (edge.IsVisible && edge.Color?.ColorHex is { } color) colors.Intern(color);
         foreach (var run in paragraph.Runs)
         {
             var f = run.Formatting;
@@ -318,17 +328,18 @@ public static class RtfWriter
     private static void WriteParagraph(StringBuilder sb, Paragraph paragraph, TextDocument document, FontTable fonts, ColorTable colors, ListMarkerTable listTable)
     {
         sb.Append(@"\pard");
-        WriteParagraphProperties(sb, ParagraphFlowExport.Resolve(document, paragraph), listTable);
+        WriteParagraphProperties(sb, ParagraphDecorationExport.Resolve(document, paragraph), listTable, colors);
         WriteRuns(sb, paragraph.Runs, fonts, colors);
         sb.Append(@"\par");
         sb.Append('\n');
     }
 
-    private static void WriteParagraphProperties(StringBuilder sb, ParagraphFormatting f, ListMarkerTable listTable)
+    private static void WriteParagraphProperties(StringBuilder sb, ParagraphFormatting f, ListMarkerTable listTable, ColorTable colors)
     {
         if (f.PageBreakBefore || f.PageBreakBeforeIsSet) sb.Append(@"\pagebb").Append(f.PageBreakBefore ? "" : "0");
         if (f.KeepWithNext || f.KeepWithNextIsSet) sb.Append(@"\keepn").Append(f.KeepWithNext ? "" : "0");
         if (f.KeepLinesTogether || f.KeepLinesTogetherIsSet) sb.Append(@"\keep").Append(f.KeepLinesTogether ? "" : "0");
+        WriteParagraphDecorations(sb, f, colors);
         switch (f.Alignment)
         {
             case TextAlignment.Center: sb.Append(@"\qc"); break;
@@ -361,6 +372,49 @@ public static class RtfWriter
         AppendTwipControl(sb, @"\fi", f.FirstLineIndentPt);
         AppendTwipControl(sb, @"\sb", f.SpaceBeforePt);
         AppendTwipControl(sb, @"\sa", f.SpaceAfterPt);
+    }
+
+    private static void WriteParagraphDecorations(StringBuilder sb, ParagraphFormatting formatting, ColorTable colors)
+    {
+        if (formatting.Shading is { } shading)
+        {
+            // RTF supplies a percentage plus independent pattern foreground/background references.
+            // Arbitrary OOXML hatch patterns have no mapping in this interchange subset yet.
+            int? amount = shading.IsNil || shading.PatternToken is null or "clear" ? 0
+                : shading.PatternToken == "solid" ? 10000 : null;
+            if (shading.PatternToken is { } token && token.StartsWith("pct", StringComparison.Ordinal)
+                && int.TryParse(token.AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out var percent))
+                amount = Math.Clamp(percent, 0, 100) * 100;
+            if (amount is { } mapped)
+            {
+                sb.Append(@"\shading").Append(mapped.ToString(CultureInfo.InvariantCulture));
+                sb.Append(@"\cfpat").Append(ColorIndex(shading.IsNil ? null : shading.Foreground).ToString(CultureInfo.InvariantCulture));
+                sb.Append(@"\cbpat").Append(ColorIndex(shading.IsNil ? null : shading.Background).ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        if (formatting.BorderDefinition is not { } border) return;
+        Edge("brdrt", border.Edges.Top); Edge("brdrl", border.Edges.Left);
+        Edge("brdrb", border.Edges.Bottom); Edge("brdrr", border.Edges.Right);
+        Edge("brdrbtw", border.Edges.Between); Edge("brdrbar", border.Edges.Bar);
+
+        int ColorIndex(WordParagraphColor? color) => color?.ColorHex is { } hex ? colors.IndexOf(hex) : 0;
+        void Edge(string name, ParagraphBorderStroke? edge)
+        {
+            if (edge is null) return;
+            var style = edge.StyleToken switch
+            {
+                "nil" or "none" => "brdrnone", "single" => "brdrs", "double" => "brdrdb",
+                "dotted" => "brdrdot", "dashed" => "brdrdash", "thick" => "brdrth", "wave" => "brdrwavy",
+                _ => null,
+            };
+            if (style is null) return; // richer native edge styles remain a separate fidelity requirement
+            sb.Append('\\').Append(name).Append('\\').Append(style);
+            if (!edge.IsVisible) return;
+            if (edge.WidthPt is { } width && double.IsFinite(width))
+                sb.Append(@"\brdrw").Append(((int)Math.Round(Math.Clamp(width * 20, 0, 75))).ToString(CultureInfo.InvariantCulture));
+            if (edge.SpacePt is { } space && double.IsFinite(space)) AppendTwipControl(sb, @"\brsp", space);
+            if (edge.Color is not null) sb.Append(@"\brdrcf").Append(ColorIndex(edge.Color));
+        }
     }
 
     private static void WriteRuns(StringBuilder sb, IReadOnlyList<Run> runs, FontTable fonts, ColorTable colors)
@@ -491,7 +545,7 @@ public static class RtfWriter
             var paragraph = cell.Paragraphs[i];
 
             sb.Append(@"\pard\intbl");
-            WriteParagraphProperties(sb, ParagraphFlowExport.Resolve(document, paragraph), listTable);
+            WriteParagraphProperties(sb, ParagraphDecorationExport.Resolve(document, paragraph), listTable, colors);
             sb.Append(' ');
             WriteRuns(sb, paragraph.Runs, fonts, colors);
             // Paragraphs inside a cell are separated by \par; the final one is terminated by \cell.
