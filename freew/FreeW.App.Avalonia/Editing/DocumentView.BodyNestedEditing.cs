@@ -55,16 +55,16 @@ public sealed partial class DocumentView
     private FindReplaceEditDisposition ApplyBodyFindRangeReplacement(FindReplaceReplaceRequest request,
         FindReplaceNestedMatch match, FindReplaceRevisionContext? tracked)
     {
-        if (_bodyFindCueEndpoint is not { } endpoint || !ReferenceEquals(endpoint.State, _findNested)
-            || !BodyNestedCurrent(endpoint.First) || !BodyNestedCurrent(endpoint.Last)
+        if (_bodyFindCueEndpoint is not { } endpoint || !BodyFindCueCurrent(endpoint)
             || !ReferenceEquals(endpoint.First.Source, match.SourceFirstParagraph)
             || !ReferenceEquals(endpoint.Last.Source, match.SourceLastParagraph)
-            || !ReferenceEquals(endpoint.First.Cell, endpoint.Last.Cell)
-            || endpoint.First.Source.PlainText != endpoint.FirstText || endpoint.Last.Source.PlainText != endpoint.LastText)
+            || !ReferenceEquals(endpoint.First.Cell, endpoint.Last.Cell))
             return FindReplaceEditDisposition.Refused;
         var first = endpoint.First; var last = endpoint.Last;
         if (last.ParagraphIndex < first.ParagraphIndex) return FindReplaceEditDisposition.Refused;
-        var sources = first.Cell.Paragraphs.Skip(first.ParagraphIndex).Take(last.ParagraphIndex - first.ParagraphIndex + 1).ToArray();
+        // Retain the owners observed by Find; the current cell is never allowed to nominate a
+        // same-text replacement paragraph as a new authority for the old selection.
+        var sources = endpoint.Paragraphs.Select(witness => witness.Target.Source).ToArray();
         if (sources.Length != last.ParagraphIndex - first.ParagraphIndex + 1
             || !ReferenceEquals(sources[0], first.Source) || !ReferenceEquals(sources[^1], last.Source)
             || !BodyTableCellOrder.TryMapParagraphSpliceHints(first.Cell, first.ParagraphIndex, sources.Length, sources.Length, out _))
