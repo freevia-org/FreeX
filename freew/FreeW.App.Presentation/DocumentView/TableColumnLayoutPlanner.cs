@@ -19,6 +19,25 @@ public static class TableColumnLayoutPlanner
     /// </summary>
     public const int MaximumLaidOutColumns = 4096;
 
+    /// <summary>
+    /// Allocates from explicit legal-break minima, unwrapped maxima and resolved cell insets.
+    /// The legacy scalar measurement API below retains its original semantics.
+    /// </summary>
+    public static TableIntrinsicAutoFitPlan? BuildIntrinsicAutoFitWidths(
+        Table table,
+        double availableWidthDip,
+        IReadOnlyList<TableCellIntrinsicWidth> measurements,
+        double? containingWidthDip = null) =>
+        TableIntrinsicAutoFitAllocator.Build(table, availableWidthDip, measurements, containingWidthDip);
+
+    /// <summary>Uncapped child requirements; no containing-region percentage is resolved in this pass.</summary>
+    public static TableIntrinsicWidthRequirements? MeasureIntrinsicWidthRequirements(
+        Table table, IReadOnlyList<TableCellIntrinsicWidth> measurements)
+    {
+        var plan = TableIntrinsicAutoFitAllocator.Build(table, 0, measurements, requirementsOnly: true);
+        return plan is null ? null : new(plan.MinimumRequiredWidthDip, plan.NaturalWidthDip, plan.PreferredWidthDip);
+    }
+
     public static double ResolveTableWidthDip(Table table, double? measuredWidthDip = null)
     {
         ArgumentNullException.ThrowIfNull(table);
