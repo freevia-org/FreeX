@@ -104,7 +104,10 @@ public static partial class DocxWriter
             if (!active.Add(entry.Table)) throw new InvalidOperationException("Ordinary nested tables must be acyclic.");
             pending.Push((entry.Table, true));
             foreach (var cell in entry.Table.Rows.SelectMany(row => row.Cells))
-                foreach (var nested in BodyTableCellOrder.Blocks(cell).OfType<Table>()) pending.Push((nested, false));
+            {
+                BodyTableCellOrder.ValidateHints(cell);
+                foreach (var nested in cell.NestedTables) pending.Push((nested, false));
+            }
         }
     }
 
