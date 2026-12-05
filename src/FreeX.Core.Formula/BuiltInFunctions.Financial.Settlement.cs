@@ -111,11 +111,18 @@ public static partial class BuiltInFunctions
             !TryGetFinancialDate(firstInterest, out DateTime fi) ||
             !TryGetFinancialDate(settlement, out DateTime sett)) return ErrorValue.Num;
         if (sd >= sett || fi < sd) return ErrorValue.Num;
-        // Windows Excel 16.0 returns the same issue-to-settlement amount for calc_method=TRUE and FALSE,
-        // including when settlement is later than first_interest. Keep the optional value conversion for
-        // the same scalar coercion behavior, but do not move the accrual start to a quasi-coupon date.
-        _ = calcMethodValue is BlankValue || ToBool(calcMethodValue);
-        DateTime accrualStart = sd;
+        // The calculation method only changes the amount when settlement is later than first_interest.
+        // For an issue-aligned first coupon schedule, Excel accrues FALSE from the preceding coupon date;
+        // an odd first-interest date keeps accruing from issue. Before first_interest, both methods accrue
+        // from issue even if the preceding quasi-coupon date lies after settlement.
+        bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
+        int monthsPerPeriod = 12 / freq;
+        int monthsFromIssueToFirstInterest = (fi.Year - sd.Year) * 12 + fi.Month - sd.Month;
+        bool firstInterestOnIssueCouponSchedule = monthsFromIssueToFirstInterest >= monthsPerPeriod &&
+            monthsFromIssueToFirstInterest % monthsPerPeriod == 0 && sd.AddMonths(monthsFromIssueToFirstInterest) == fi;
+        DateTime accrualStart = calcMethod || sett <= fi || !firstInterestOnIssueCouponSchedule
+            ? sd
+            : Max(sd, fi.AddMonths(-monthsPerPeriod));
         // Basis 1 (Actual/Actual) accrues on the coupon's quasi-period schedule. For a regular first
         // coupon that schedule is anchored at issue; for an odd first coupon, Excel uses the quasi-period
         // subdivision only while settlement is still inside that first period. Once settlement passes
