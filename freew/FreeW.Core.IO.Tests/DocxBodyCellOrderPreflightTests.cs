@@ -55,4 +55,26 @@ public sealed class DocxBodyCellOrderPreflightTests
         cell.NestedTableParagraphOffsets.Should().Equal(hints); cell.Paragraphs.Should().ContainSingle().Which.PlainText.Should().Be("tail");
         document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(table);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LegacyHeaderFooterTableOrderingIsAlsoValidatedBeforeStreamUse(bool nonfinalFooter)
+    {
+        var document = new TextDocument(); document.Blocks.Add(new Paragraph("body"));
+        var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0];
+        cell.NestedTables.Add(Table.Create(1, 1)); cell.NestedTableParagraphOffsets.Add(1);
+        var story = new HeaderFooter { Table = table }; story.HasOrderedBlocks.Should().BeFalse();
+        if (nonfinalFooter)
+        {
+            var section = new Section(new PageSettings(), SectionBreakKind.NextPage);
+            section.HeadersFooters.Footer = story; document.Blocks.Add(new Paragraph { SectionBreak = section });
+        }
+        else document.Header = story;
+        using var output = new MemoryStream(); output.Write([9, 8, 7, 6]); output.Position = 2;
+        Action save = () => DocxWriter.Write(document, output); save.Should().Throw<InvalidOperationException>();
+        output.ToArray().Should().Equal(9, 8, 7, 6); output.Position.Should().Be(2);
+        cell.NestedTableParagraphOffsets.Should().Equal(1); story.Table.Should().BeSameAs(table);
+    }
+
 }
