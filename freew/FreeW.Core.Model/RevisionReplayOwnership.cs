@@ -12,6 +12,7 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
     private readonly HashSet<Footnote> _footnotes = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Endnote> _endnotes = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Shape> _shapes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Run> _runs = new(ReferenceEqualityComparer.Instance);
     private readonly record struct NoteOwner(int Id, object Note);
 
     internal void Capture(DocumentOwnershipCapture capture, IDocumentCommandContext context)
@@ -24,7 +25,10 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
         capture.Add(document, "revision-endnotes", () => document.Endnotes.OrderBy(pair => pair.Key)
             .Select(pair => (object?)new NoteOwner(pair.Key, pair.Value)).ToArray());
 
-        _sections.UnionWith(document.Sections);
+        // Sections manufactures a convenience trailing Section on every read. Only authored
+        // section-break objects and the stable final slot store are canonical owners.
+        _sections.UnionWith(document.Blocks.OfType<Paragraph>()
+            .Select(paragraph => paragraph.SectionBreak).OfType<Section>());
         _stores.Add(document.FinalSectionHeadersFooters);
         foreach (var section in _sections)
         {
@@ -65,6 +69,8 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
         foreach (var shape in _shapes.ToArray())
             Roots(shape, "text", () => shape.TextParagraphs);
         foreach (var block in _blocks) capture.Block(block);
+        foreach (var run in _runs)
+            capture.Add(run, "revision-shape", () => [run.Shape]);
 
         void Roots(object owner, string member, Func<IEnumerable<Block>> read)
         {
@@ -77,8 +83,11 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
             if (block is Paragraph paragraph)
             {
                 foreach (var run in paragraph.Runs)
+                {
+                    _runs.Add(run);
                     if (run.Shape is { } shape && _shapes.Add(shape))
                         Roots(shape, "text", () => shape.TextParagraphs);
+                }
             }
             else if (block is Table table)
                 foreach (var cell in table.Rows.SelectMany(row => row.Cells))
