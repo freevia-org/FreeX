@@ -30,7 +30,7 @@ public sealed class OrderedNoteCellContinuationPdfSaveTests
         row.AllowBreakAcrossPages.Should().BeTrue();
         row.Cells[0].Paragraphs.Should().HaveCount(92); row.Cells[1].Paragraphs.Should().HaveCount(66);
         // Ninety separate12pt paragraph struts exceed a648pt Letter text area even before line leading.
-        (90 * 12).Should().BeGreaterThan(f.Document.Page.HeightPt - f.Document.Page.MarginTopPt - f.Document.Page.MarginBottomPt);
+        (90d * 12).Should().BeGreaterThan(f.Document.Page.HeightPt - f.Document.Page.MarginTopPt - f.Document.Page.MarginBottomPt);
         var assertSource = CaptureSource(f);
         using var view = BodyTableGlyphPdfSaveTests.Layout(f.Document);
         using var output = new MemoryStream();
