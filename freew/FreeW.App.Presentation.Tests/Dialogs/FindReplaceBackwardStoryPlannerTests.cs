@@ -82,14 +82,14 @@ public sealed class FindReplaceBackwardStoryPlannerTests
     {
         var paragraph = new Paragraph("TOKEN"); var document = new TextDocument { Header = new HeaderFooter("TOKEN"), Footer = new HeaderFooter("TOKEN") };
         document.Blocks.Add(paragraph); var request = new FindReplaceSearchRequest("TOKEN", new());
-        var footer = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0)!;
+        var footer = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0)!.Value;
         footer.HeaderFooterIsFooter.Should().BeTrue();
-        var header = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, resumeHeaderFooterFrom: (true, 0, 0))!;
+        var header = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, resumeHeaderFooterFrom: (true, 0, 0))!.Value;
         header.HeaderFooterIsFooter.Should().BeFalse();
-        var body = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, resumeHeaderFooterFrom: (false, 0, 0))!;
+        var body = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, resumeHeaderFooterFrom: (false, 0, 0))!.Value;
         body.IsInHeaderFooter.Should().BeFalse(); body.Block.Should().Be(0); body.Start.Should().Be(0);
         FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, stage: FindReplaceWalkStage.Body).Should().BeNull();
-        FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, stage: FindReplaceWalkStage.WrappedBody)!.Block.Should().Be(0);
+        FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, stage: FindReplaceWalkStage.WrappedBody)!.Value.Block.Should().Be(0);
     }
 
     [Fact]
@@ -98,9 +98,9 @@ public sealed class FindReplaceBackwardStoryPlannerTests
         var paragraph = new Paragraph("A"); paragraph.Runs.AddRange([Run.PageBreak(), Run.PageBreak()]);
         var document = new TextDocument { Footer = new HeaderFooter() }; document.Footer.Paragraphs.Add(paragraph);
         var request = new FindReplaceSearchRequest("^m", new());
-        var last = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, stage: FindReplaceWalkStage.HeaderFooter)!;
+        var last = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, stage: FindReplaceWalkStage.HeaderFooter)!.Value;
         last.MarkRunIndex.Should().Be(2);
-        var first = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, resumeHeaderFooterFrom: (true, 0, 1), resumeBeforeMarkRun: 2, stage: FindReplaceWalkStage.HeaderFooter)!;
+        var first = FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, resumeHeaderFooterFrom: (true, 0, 1), resumeBeforeMarkRun: 2, stage: FindReplaceWalkStage.HeaderFooter)!.Value;
         first.MarkRunIndex.Should().Be(1);
         FindReplaceDialogPlanner.FindPreviousMatch(document, request, 0, 0, resumeHeaderFooterFrom: (true, 0, 1), resumeBeforeMarkRun: 1, stage: FindReplaceWalkStage.HeaderFooter).Should().BeNull();
     }

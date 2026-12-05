@@ -47,7 +47,7 @@ public sealed class FindReplaceBackwardPlannerTests
     {
         var paragraph = new Paragraph("A"); paragraph.Runs.AddRange([Run.PageBreak(), Run.ColumnBreak(), Run.PageBreak()]);
         var document = new TextDocument(); document.Blocks.Add(paragraph); var request = new FindReplaceSearchRequest("^m", new());
-        var last = FindReplaceBodyPlanner.FindPreviousOrdered(document, request)!.Ordinary!;
+        var last = FindReplaceBodyPlanner.FindPreviousOrdered(document, request)!.Ordinary!.Value;
         last.Start.Should().Be(1); last.MarkRunIndex.Should().Be(3);
         var first = FindReplaceBodyPlanner.FindPreviousOrdered(document, request, 0, paragraph, 1, 3)!;
         first.FirstMarkRun.Should().Be(1); first.LastMarkRun.Should().Be(1);
@@ -142,7 +142,7 @@ public sealed class FindReplaceBackwardPlannerTests
         var paragraph = new Paragraph(); paragraph.Runs.Add(Run.PageBreak()); paragraph.Runs.Add(new Run("TOKEN"));
         var document = new TextDocument(); document.Blocks.Add(paragraph); var request = new FindReplaceSearchRequest("^mTOKEN", new());
         var match = backward ? FindReplaceBodyPlanner.FindPreviousOrdered(document, request)! : FindReplaceBodyPlanner.FindNextOrdered(document, request)!;
-        match.Start.Should().Be(0); match.End.Should().Be(5); match.FirstMarkRun.Should().Be(-1); match.Ordinary!.MarkRunIndex.Should().BeNull();
+        match.Start.Should().Be(0); match.End.Should().Be(5); match.FirstMarkRun.Should().Be(-1); match.Ordinary!.Value.MarkRunIndex.Should().BeNull();
         match.BeginningMarkRunIndex.Should().Be(0);
         FindReplaceBodyPlanner.FindPreviousOrdered(document, new("^m", new()), 0, paragraph, match.Start, match.BeginningMarkRunIndex).Should().BeNull();
     }
