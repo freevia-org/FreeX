@@ -204,14 +204,15 @@ public static class StoryParagraphRunEditPlanner
         Run Copy(Run item, string text) => Clone(item, text, previousControl, replacementControl);
     }
 
-    /// <summary>Replaces explicit whole source runs, including a field whose cached text is empty.</summary>
+    /// <summary>Replaces whole source runs, or inserts at an exact source-run boundary (removeCount zero).</summary>
     public static StoryParagraphRunEditPlan? PlanReplaceRuns(
         Paragraph source, int firstRun, int removeCount, IReadOnlyList<Run> insertedRuns,
         ContentControl? previousControl = null, ContentControl? replacementControl = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(insertedRuns);
-        if (firstRun < 0 || removeCount <= 0 || firstRun > source.Runs.Count - removeCount)
+        if (firstRun < 0 || removeCount < 0 || firstRun > source.Runs.Count - removeCount
+            || removeCount == 0 && insertedRuns.Count == 0)
             return null;
         var runs = new List<Run>();
         var boundaries = new int[source.Runs.Count + 1];

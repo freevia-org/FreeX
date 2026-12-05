@@ -1232,6 +1232,8 @@ public static class FindReplaceBodyPlanner
 
         // New text takes the formatting of the first character it replaces, as in Word.
         var covered = ranges.FirstOrDefault(range => range.To > range.From);
+        var inheritedRun = covered.Paragraph is not null
+            ? RevisionEditPlanner.RunAtOffset(covered.Paragraph, covered.From + 1) : null;
         var inherited = covered.Paragraph is not null
             ? RevisionEditPlanner.FormattingAtOffset(covered.Paragraph, covered.From + 1)
             : RevisionEditPlanner.FormattingAtOffset(target, offset);
@@ -1255,7 +1257,7 @@ public static class FindReplaceBodyPlanner
                     if (text.Length > 0)
                         inserted.Add((range.Paragraph, range.From, offset));
                     if (firstRemainder.Length > 0)
-                        offset = InsertPiece(range.Paragraph, offset, firstRemainder, inherited, null, inserted);
+                        offset = InsertPiece(range.Paragraph, offset, firstRemainder, inherited, null, inserted, inheritedRun: inheritedRun);
                 }
             }
         }
@@ -1309,7 +1311,7 @@ public static class FindReplaceBodyPlanner
                 inherited,
                 tracked,
                 inserted,
-                i == firstPiece && i == 0 ? markRunIndex : null);
+                i == firstPiece && i == 0 ? markRunIndex : null, inheritedRun);
         }
 
         if (plan.Format is { } format)
@@ -1344,16 +1346,17 @@ public static class FindReplaceBodyPlanner
         RunFormatting inherited,
         FindReplaceRevisionContext? tracked,
         List<(Paragraph Paragraph, int From, int To)> inserted,
-        int? atRunIndex = null)
+        int? atRunIndex = null, Run? inheritedRun = null)
     {
         if (atRunIndex is null
             && piece.AsSpan().IndexOfAny(FindSpecialCodes.ManualPageBreak, FindSpecialCodes.ColumnBreak) < 0)
         {
-            var after = tracked is null
-                ? RevisionEditPlanner.InsertText(target, offset, piece, inherited)
-                : RevisionEditPlanner.InsertTrackedText(target, offset, piece, inherited, tracked.Author, tracked.DateXml);
-            inserted.Add((target, after - piece.Length, after));
-            return after;
+            var run = ReplacementRun(piece, inherited, tracked, inheritedRun);
+            var edit = StoryParagraphRunEditPlanner.PlanReplace(target, offset, offset, [run]);
+            if (edit is null) throw new InvalidOperationException("The replacement insertion has no exact source boundary.");
+            edit.ApplyTo(target);
+            inserted.Add((target, edit.CaretOffset - piece.Length, edit.CaretOffset));
+            return edit.CaretOffset;
         }
 
         // The runs are built in order and inserted as one block: inserting them one at a time by offset
@@ -1367,13 +1370,14 @@ public static class FindReplaceBodyPlanner
             Run run;
             if (textLength > 0)
             {
-                run = new Run(piece.Substring(index, textLength), inherited);
+                run = ReplacementRun(piece.Substring(index, textLength), inherited, tracked, inheritedRun);
                 index += textLength;
             }
             else
             {
                 var page = piece[index] == FindSpecialCodes.ManualPageBreak;
-                run = new Run(string.Empty, inherited) { IsPageBreak = page, IsColumnBreak = !page };
+                run = ReplacementRun(string.Empty, inherited, tracked, inheritedRun);
+                run.IsPageBreak = page; run.IsColumnBreak = !page;
                 index++;
             }
 
@@ -1387,24 +1391,13 @@ public static class FindReplaceBodyPlanner
             block.Add(run);
         }
 
-        int cursor;
-        if (atRunIndex is { } runIndex)
-        {
-            // The match consumed objects that sat at this offset: the written runs take the first consumed
-            // object's place among the runs, so the objects that stay keep their order around them. The
-            // PlainText offset is the same wherever among zero-width runs they land.
-            target.Runs.InsertRange(Math.Clamp(runIndex, 0, target.Runs.Count), block);
-            cursor = Math.Clamp(offset, 0, target.PlainText.Length - block.Sum(run => run.Text.Length));
-        }
-        else
-        {
-            cursor = RevisionEditPlanner.InsertRunAtOffset(target, offset, block[0]);
-            var at = 0;
-            while (at < target.Runs.Count && !ReferenceEquals(target.Runs[at], block[0]))
-                at++;
-            for (var i = 1; i < block.Count; i++)
-                target.Runs.Insert(at + i, block[i]);
-        }
+        var cursor = atRunIndex is { } explicitRun
+            ? target.Runs.Take(explicitRun).Sum(run => run.Text.Length) : offset;
+        var planned = atRunIndex is { } runIndex
+            ? StoryParagraphRunEditPlanner.PlanReplaceRuns(target, runIndex, 0, block)
+            : StoryParagraphRunEditPlanner.PlanReplace(target, offset, offset, block);
+        if (planned is null) throw new InvalidOperationException("The replacement insertion lost its exact source run boundary.");
+        planned.ApplyTo(target);
 
         foreach (var run in block)
         {
@@ -1418,6 +1411,18 @@ public static class FindReplaceBodyPlanner
     }
 
     /// <summary>The paragraph that now holds <paramref name="paragraph"/>'s text (see <see cref="JoinInto"/>).</summary>
+    private static Run ReplacementRun(string text, RunFormatting formatting,
+        FindReplaceRevisionContext? tracked, Run? inherited) => new(text, formatting)
+    {
+        StyleId = inherited?.StyleId,
+        HyperlinkUrl = inherited?.HyperlinkUrl,
+        HyperlinkAnchor = inherited?.HyperlinkAnchor,
+        HyperlinkTooltip = inherited?.HyperlinkTooltip,
+        Revision = tracked is null ? RevisionKind.None : RevisionKind.Inserted,
+        RevisionAuthor = tracked?.Author,
+        RevisionDateXml = tracked?.DateXml,
+    };
+
     private static Paragraph Current(Paragraph paragraph, Dictionary<Paragraph, Paragraph> joined)
     {
         while (joined.TryGetValue(paragraph, out var survivor))
