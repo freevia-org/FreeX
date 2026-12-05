@@ -41,11 +41,24 @@ public sealed class DocxRefusedVmlNoteTextFallbackTests
             "these four source forms do not produce a modeled textbox in the existing VML decoder");
         if (kind == "image") roots.SelectMany(paragraph => paragraph.Runs).Should().Contain(run => run.Image != null);
         if (kind == "wordArt") roots.SelectMany(paragraph => paragraph.Runs).Should().Contain(run => run.WordArt != null);
-        var before = JsonSerializer.Serialize(document);
+        var before = Snapshot(document);
         using var saved = new MemoryStream(); DocxWriter.Write(document, saved);
-        JsonSerializer.Serialize(document).Should().Be(before); source.Should().Equal(original);
+        Snapshot(document).Should().Be(before); source.Should().Equal(original);
         saved.Position = 0; var reopened = DocxReader.Read(saved);
         AssertTextFallback(reopened, endnote);
+    }
+
+    private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(document,
+        new JsonSerializerOptions { Converters = { new XmlSnapshotConverter() } });
+
+    // Preserved document defaults contain XElement parent/sibling links. Snapshot the
+    // complete XML value, rather than asking JSON to traverse its cyclic DOM navigation.
+    private sealed class XmlSnapshotConverter : System.Text.Json.Serialization.JsonConverter<XElement>
+    {
+        public override XElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+        public override void Write(Utf8JsonWriter writer, XElement value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString(SaveOptions.DisableFormatting));
     }
 
     private static void AssertTextFallback(TextDocument document, bool endnote)
