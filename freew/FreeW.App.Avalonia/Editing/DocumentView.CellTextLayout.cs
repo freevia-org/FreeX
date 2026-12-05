@@ -283,12 +283,11 @@ public sealed partial class DocumentView
         foreach (var item in lines)
         {
             var origin = CellLiteralOrigin(item);
-            if (item.BodyTarget is { } bodyTarget && _bodyNestedCaret is { } body && _bodyNestedAnchor is { } bodyAnchor
-                && bodyOwnersCurrent
-                && ReferenceEquals(body.Target.Source, bodyTarget.Source) && ReferenceEquals(bodyAnchor.Target.Source, bodyTarget.Source))
+            if (item.BodyTarget is { } bodyTarget
+                && TryBodyNestedSelectedDisplayRange(bodyTarget, bodyOwnersCurrent, out var from, out var to))
             {
-                var start = Math.Max(Math.Min(body.Offset, bodyAnchor.Offset), item.Prepared.Line.FirstTextSourceIndex);
-                var end = Math.Min(Math.Max(body.Offset, bodyAnchor.Offset), item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length);
+                var start = Math.Max(from, item.Prepared.Line.FirstTextSourceIndex);
+                var end = Math.Min(to, item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length);
                 if (end > start) foreach (var bounds in item.Prepared.Line.GetTextBounds(start, end - start))
                     if (bounds.Rectangle.Width > 0) context.FillRectangle(SelectionBrush, bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
             }

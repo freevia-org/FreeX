@@ -82,6 +82,7 @@ public sealed partial class DocumentView
         DocumentCommandBus? OwnerBinding,
         BodyNestedCaret? NestedCaret,
         BodyNestedCaret? NestedAnchor,
+        BodySelectionWitness? NestedSelection,
         DocPosition BodyCaret,
         DocPosition? BodyAnchor,
         BodyCaretAffinity? BodyLineAffinity,
@@ -100,7 +101,7 @@ public sealed partial class DocumentView
 
     private TextCaretState CaptureTextCaretState() => new(
         _doc, HasBoundHistory ? _bus : null,
-        _bodyNestedCaret, _bodyNestedAnchor, _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
+        _bodyNestedCaret, _bodyNestedAnchor, _bodySelectionWitness, _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
         _shapeCaret, _shapeSelectionAnchor, _activeShapeTextChildPath?.ToArray(),
         _selectedFloating, _selectedInlineObject, _selectedFloatingGroupChild, _selectedFloatingObjects.ToArray());
 
@@ -130,6 +131,7 @@ public sealed partial class DocumentView
         _shapeEditPointsTarget = null;
         _bodyNestedCaret = state.NestedCaret;
         _bodyNestedAnchor = state.NestedAnchor;
+        _bodySelectionWitness = state.NestedSelection;
         _caret = state.BodyCaret;
         _bodyCaretAffinity = state.BodyLineAffinity;
         _pendingBodyHitAffinity = null;

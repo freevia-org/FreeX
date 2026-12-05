@@ -62,16 +62,17 @@ public sealed partial class DocumentView
 
     private void ClearBodyNestedCaret()
     {
-        _bodyNestedCaret = null; _bodyNestedAnchor = null;
+        _bodyNestedCaret = null; _bodyNestedAnchor = null; _bodySelectionWitness = null;
     }
 
     private void PlaceBodyNestedCaret(BodyNestedParagraph target, int offset, bool extend = false)
     {
-        if (!BodyNestedCurrent(target)) return;
+        if (!BodyNestedCurrent(target) || extend && _bodySelectionWitness is { } old && !BodySelectionWitnessCurrent(old)) return;
         offset = Math.Clamp(offset, 0, KeyboardParagraphText(BodyNestedKeyboardParagraph(target)).Length);
         _selectedFloating = null; _selectedInlineObject = null; _selectedFloatingGroupChild = null; _selectedFloatingObjects.Clear();
         _bodyNestedCaret = new(target, offset);
         if (!extend || _bodyNestedAnchor is null) _bodyNestedAnchor = _bodyNestedCaret;
+        _bodySelectionWitness = CaptureBodySelectionWitness();
         ClearNativeNoteCaret();
         _cellCaret = null; _cellAnchor = null; _cellBlockAnchor = null; _cellBlockFocus = null;
         _hfCaret = null; _hfSelectionAnchor = null; _shapeCaret = null;
@@ -109,14 +110,11 @@ public sealed partial class DocumentView
         PlaceBodyNestedCaret(source, offset, extend); return true;
     }
 
-    private bool BodyNestedSelectionOwnersCurrent() => _bodyNestedCaret is { } caret && _bodyNestedAnchor is { } anchor
-        && BodyNestedCurrent(caret.Target) && BodyNestedCurrent(anchor.Target);
+    private bool BodyNestedSelectionOwnersCurrent() => _bodySelectionWitness is { } witness && BodySelectionWitnessCurrent(witness);
 
-    private bool BodyNestedGlyphSelected(PlacedChar glyph, bool ownersCurrent) => ownersCurrent && glyph.BodyTarget is { } target
-        && _bodyNestedCaret is { } caret && _bodyNestedAnchor is { } anchor
-        && ReferenceEquals(caret.Target.Source, target.Source) && ReferenceEquals(anchor.Target.Source, target.Source)
-        && glyph.CellParaOffset >= Math.Min(caret.Offset, anchor.Offset)
-        && glyph.CellParaOffset < Math.Max(caret.Offset, anchor.Offset);
+    private bool BodyNestedGlyphSelected(PlacedChar glyph, bool ownersCurrent) => glyph.BodyTarget is { } target
+        && TryBodyNestedSelectedDisplayRange(target, ownersCurrent, out var from, out var to)
+        && glyph.CellParaOffset >= from && glyph.CellParaOffset < to;
 
     private bool TrySelectBodyNestedFind(FindReplaceSearchRequest request, FindReplaceNestedMatch match)
     {
