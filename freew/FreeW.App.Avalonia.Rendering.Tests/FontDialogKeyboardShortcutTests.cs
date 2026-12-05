@@ -148,21 +148,37 @@ public sealed class FontDialogKeyboardShortcutTests(ITestOutputHelper output)
     public Task ReadOnlyNestedFindCueCannotOpenFontForTheOuterBody() => InWindow(window =>
     {
         var document = BaseDocument();
-        document.Blocks.Add(new Paragraph { Runs = { new Run("outer sentinel", Format(14)) } });
-        var outer = TableWith(new Paragraph("outer cell"));
-        outer.Rows[0].Cells[0].NestedTables.Add(TableWith(TargetParagraph()));
+        var outerBody = new Paragraph { Runs = { new Run("outer sentinel", Format(14)) } };
+        document.Blocks.Add(outerBody);
+        var protectedChild = TargetParagraph();
+        protectedChild.BlockContentControl = new(BlockContentControlKind.Group,
+            Tag: "protected-nested-child", LockMode: ContentControlLockMode.ContentLocked);
+        var nested = TableWith(protectedChild); var outer = TableWith(new Paragraph("outer cell"));
+        // Missing hints are legal model-builder input: the nested child precedes the final paragraph.
+        outer.Rows[0].Cells[0].NestedTables.Add(nested);
         document.Blocks.Add(outer); Load(window, document);
         var editor = window.Editor;
-        editor.FindNext("target").Should().BeTrue();
-        editor.FindNestedMatch.Should().NotBeNull("the public find route must establish a nested cue");
+        editor.FindNext("outer sentinel").Should().BeTrue();
+        editor.IsEditingLocked.Should().BeFalse("only the nested child is protected");
+        editor.CanOpenFontDialogForCurrentTextTarget().Should().BeTrue("the stale outer body remains editable");
+        editor.FindNext("target").Should().BeTrue(); editor.SelectedText.Should().Be("target");
+        editor.TryGetDisplaySelectionProjection(out var source, out var selection).Should().BeTrue();
+        source.Should().BeSameAs(protectedChild); selection.SelectedText.Should().Be("target");
+        editor.CaretTableCell()!.Value.Table.Should().BeSameAs(nested);
+        protectedChild.BlockContentControl.LockMode.Should().Be(ContentControlLockMode.ContentLocked);
         Focus(window, editor);
-        editor.FindNestedCueRect().Should().NotBeNull("the current caret must still own the visible readonly cue");
-        var before = Snapshot(editor);
+        editor.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse();
+        var before = Snapshot(editor); var childBefore = JsonSerializer.Serialize(protectedChild);
+        var outerBefore = JsonSerializer.Serialize(outerBody);
 
         Press(window, Primary);
 
         window.OwnedWindows.OfType<FontDialog>().Should().BeEmpty();
-        editor.FindNestedMatch.Should().NotBeNull();
+        editor.TryGetDisplaySelectionProjection(out var afterSource, out var afterSelection).Should().BeTrue();
+        afterSource.Should().BeSameAs(protectedChild); afterSelection.SelectedText.Should().Be("target");
+        JsonSerializer.Serialize(protectedChild).Should().Be(childBefore);
+        JsonSerializer.Serialize(outerBody).Should().Be(outerBefore);
+        outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Should().BeEmpty();
         Snapshot(editor).Should().BeEquivalentTo(before);
     });
 
