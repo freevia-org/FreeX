@@ -51,31 +51,28 @@ public partial class DocumentView
             var page=group.Fragments[0].PageIndex;
             using var clip=_viewMode==DocumentViewMode.PrintLayout && page>=0
                 ? context.PushClip(new Rect(_pageLeft,_surfacePlan.PageTopDip(page),_pageWidth,_pageHeightPx)) : (IDisposable?)null;
-            foreach (var stroke in group.Strokes)
+            foreach (var paint in ParagraphDecorationVisualPlanner.BuildStrokePlans(group,PxPerPoint))
             {
-                var edge=ParagraphStrokePlan(stroke);
+                var edge=paint.Edge;
                 DashStyle? dash=edge.IsDashed ? new DashStyle([4,3],0) : edge.IsDotted ? new DashStyle([1,2],0) : null;
                 var pen=new Pen(BrushFor(edge.ColorHex),edge.WidthDip,dash);
-                foreach (var segment in ParagraphStrokeSegments(stroke,edge))
+                foreach (var segment in paint.Segments)
                     context.DrawLine(pen,new Point(segment.X1Dip,segment.Y1Dip),new Point(segment.X2Dip,segment.Y2Dip));
             }
         }
     }
 
-    private TableCellBorderEdgeVisualPlan ParagraphStrokePlan(ParagraphDecorationStroke stroke)
+    private IEnumerable<(int PageIndex,Rect Bounds)> BodyParagraphDecorationInkBounds()
     {
-        var edge=stroke.EdgeName switch { "bottom"=>TableCellBorderVisualEdge.Bottom,
-            "right"=>TableCellBorderVisualEdge.Right, "left" or "bar"=>TableCellBorderVisualEdge.Left,
-            _=>TableCellBorderVisualEdge.Top };
-        var width=(stroke.Source.WidthPt ?? (stroke.EdgeName == "bar" ? 0 : 0.5))*PxPerPoint;
-        return new(edge,double.IsFinite(width) && width>=0,BorderLineStyles.FromToken(stroke.Source.StyleToken),
-            stroke.Source.Color?.ColorHex ?? "#000000",width,null);
+        foreach(var group in BodyParagraphDecorationGroups())
+        {
+            var page=group.Fragments[0].PageIndex;
+            if(page<0||ParagraphDecorationVisualPlanner.InkBounds(group,PxPerPoint) is not { } ink)continue;
+            var bounds=new Rect(ink.X,ink.Y,ink.Width,ink.Height).Intersect(
+                new Rect(_pageLeft,_surfacePlan.PageTopDip(page),_pageWidth,_pageHeightPx));
+            if(bounds.Width>0&&bounds.Height>0)yield return(page,bounds);
+        }
     }
-
-    private static IReadOnlyList<TableCellBorderVisualSegment> ParagraphStrokeSegments(
-        ParagraphDecorationStroke stroke,TableCellBorderEdgeVisualPlan edge) =>
-        TableCellBorderVisualPlanner.BuildStrokeSegments(edge,Math.Min(stroke.X1,stroke.X2),Math.Min(stroke.Y1,stroke.Y2),
-            Math.Max(stroke.X1,stroke.X2),Math.Max(stroke.Y1,stroke.Y2),0);
 
     private IReadOnlyDictionary<int,IReadOnlyList<PdfDrawOp>> BuildBodyParagraphDecorationPdfOps(double pageHeightPt)
     {
@@ -109,10 +106,10 @@ public partial class DocumentView
             var index=group.Fragments[0].PageIndex;
             if (index<0) continue;
             var top=_surfacePlan.PageTopDip(index);var ops=Page(index);
-            foreach (var stroke in group.Strokes)
+            foreach (var paint in ParagraphDecorationVisualPlanner.BuildStrokePlans(group,PxPerPoint))
             {
-                var edge=ParagraphStrokePlan(stroke);if (!edge.IsVisible) continue;
-                var contours=ParagraphStrokeSegments(stroke,edge).Select(segment=>new PdfPathContour(
+                var edge=paint.Edge;if (!edge.IsVisible) continue;
+                var contours=paint.Segments.Select(segment=>new PdfPathContour(
                     new PdfPathPoint((segment.X1Dip-_pageLeft)/PxPerPoint,pageHeightPt-(segment.Y1Dip-top)/PxPerPoint),
                     [PdfPathSegment.LineTo(new PdfPathPoint((segment.X2Dip-_pageLeft)/PxPerPoint,
                         pageHeightPt-(segment.Y2Dip-top)/PxPerPoint))],false)).ToArray();
