@@ -94,6 +94,8 @@ public static partial class AvaloniaRibbonRenderer
         internal bool IsExecuting;
         internal bool HasPendingSelectionCommit;
         internal string? PendingSelectionValue;
+        internal bool HasFocusSession;
+        internal string? FocusEntryText;
     }
 
     private sealed class EditableRibbonComboBox : ComboBox
@@ -2590,6 +2592,18 @@ public static partial class AvaloniaRibbonRenderer
             executionState.IsSynchronizing = false;
         }
 
+        // Blur is an implicit commit only when the displayed text changed during this focus
+        // session. Explicit Enter/catalog confirmations still author even the inherited value.
+        executionState.FocusEntryText = box.Text;
+        box.GotFocus += (_, _) =>
+        {
+            if (executionState.HasFocusSession)
+                return; // Moving among the editable box/catalog parts is the same interaction.
+            executionState.HasFocusSession = true;
+            executionState.FocusEntryText = box.Text;
+            ClearPendingComboSelection(executionState);
+        };
+
         // A user pick executes the control's command, passing the chosen value so the host applies it
         // (e.g. font size). The initial programmatic SelectedIndex is suppressed by a ready flag.
         var ready = false;
@@ -2614,6 +2628,7 @@ public static partial class AvaloniaRibbonRenderer
                 executionState.HasPendingSelectionCommit = string.Equals(
                     ResolveComboValue(box), value, StringComparison.Ordinal);
                 executionState.PendingSelectionValue = executionState.HasPendingSelectionCommit ? value : null;
+                executionState.FocusEntryText = box.Text;
                 executionState.IsExecuting = false;
             }
         }
@@ -2672,10 +2687,13 @@ public static partial class AvaloniaRibbonRenderer
         };
         box.LostFocus += (_, _) =>
         {
-            if (!ready || executionState.IsSynchronizing || executionState.IsExecuting
+            if (!ready || executionState.IsSynchronizing
                 || box.IsConfirmingCatalogSelection || box.IsDropDownOpen || box.IsKeyboardFocusWithin)
                 return;
 
+            executionState.HasFocusSession = false;
+            if (executionState.IsExecuting)
+                return;
             var value = ResolveComboValue(box);
             if (executionState.HasPendingSelectionCommit
                 && string.Equals(executionState.PendingSelectionValue, value, StringComparison.Ordinal))
@@ -2687,6 +2705,8 @@ public static partial class AvaloniaRibbonRenderer
             }
 
             ClearPendingComboSelection(executionState);
+            if (string.Equals(box.Text, executionState.FocusEntryText, StringComparison.Ordinal))
+                return;
             CommitValue(value);
         };
         ready = true;
@@ -2978,6 +2998,7 @@ public static partial class AvaloniaRibbonRenderer
         finally
         {
             executionState.IsSynchronizing = false;
+            executionState.FocusEntryText = combo.Text;
             ClearPendingComboSelection(executionState);
         }
     }
