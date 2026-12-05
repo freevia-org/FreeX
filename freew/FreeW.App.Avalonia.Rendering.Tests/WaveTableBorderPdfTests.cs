@@ -165,7 +165,7 @@ public sealed class WaveTableBorderPdfTests
             if (depth > 16) throw new InvalidDataException("Unbounded generated Form ancestry.");
             var stack = new Stack<StrokeState>(); var arguments = new List<IToken>();
             using var input = new ByteArrayInputBytes(content);
-            using var scanner = new CoreTokenScanner(input, ScannerScope.None, null);
+            var scanner = new CoreTokenScanner(input, ScannerScope.None, null);
             while (scanner.MoveNext())
             {
                 if (scanner.CurrentToken is not OperatorToken operation) { arguments.Add(scanner.CurrentToken); continue; }
