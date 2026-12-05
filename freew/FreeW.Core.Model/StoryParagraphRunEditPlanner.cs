@@ -64,32 +64,71 @@ public static class StoryParagraphRunEditPlanner
         return Array.AsReadOnly(new[] { first, second });
     }
 
-    /// <summary>Splits at an actual source run boundary, preserving the side of textless atomic marks.</summary>
+    /// <summary>Splits at an actual source run boundary, preserving bookmark and textless atomic mark affinity.</summary>
     public static IReadOnlyList<Paragraph>? PlanSplitAtRunBoundary(Paragraph source, int runIndex, int offset, bool afterAtomic = false)
     {
-        if (source.Runs.Count == 0) return runIndex == 0 && offset == 0 ? PlanSplit(source, 0) : null;
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField
+            || source.BookmarkBoundaries.Any(boundary => boundary.RunIndex < 0 || boundary.RunIndex > source.Runs.Count
+                || boundary.Kind is not (BookmarkBoundaryKind.Start or BookmarkBoundaryKind.End))) return null;
+        if (source.Runs.Count == 0)
+            return runIndex == 0 && offset == 0 ? PlanSplit(source, 0) : null;
         if (runIndex < 0 || runIndex >= source.Runs.Count) return null;
         var selected = source.Runs[runIndex];
-        if (offset < 0 || offset > selected.Text.Length || IsAtomic(selected) && offset != 0 && offset != selected.Text.Length
+        var atomic = IsAtomic(selected);
+        if (offset < 0 || offset > selected.Text.Length || atomic && offset != 0 && offset != selected.Text.Length
             || offset > 0 && offset < selected.Text.Length && char.IsHighSurrogate(selected.Text[offset - 1]) && char.IsLowSurrogate(selected.Text[offset])) return null;
-        if (IsAtomic(selected) && selected.Text.Length > 0 && afterAtomic != (offset == selected.Text.Length)) return null;
-        var raw = source.Runs.Take(runIndex).Sum(run => run.Text.Length) + offset;
-        var split = PlanSplit(source, raw);
-        if (split is null || source.BookmarkBoundaries.Count > 0) return null; // run-affinity bookmark cuts need a separate exact mapper
-        var first = split[0]; var second = split[1]; first.Runs.Clear(); second.Runs.Clear();
+        if (atomic && selected.Text.Length > 0 && afterAtomic != (offset == selected.Text.Length)) return null;
+
+        // A raw text offset cannot distinguish either side of an empty field/object, or the
+        // bookmarks between several such runs. Keep the cut in source-run space throughout.
+        var interior = !atomic && offset > 0 && offset < selected.Text.Length;
+        var cut = atomic ? runIndex + (afterAtomic ? 1 : 0)
+            : runIndex + (selected.Text.Length > 0 && offset == selected.Text.Length ? 1 : 0);
+        var first = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        var second = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        first.Runs.Clear(); second.Runs.Clear();
         for (var index = 0; index < source.Runs.Count; index++)
         {
             var run = source.Runs[index];
-            if (index < runIndex) first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
-            else if (index > runIndex) second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
-            else if (IsAtomic(run)) (afterAtomic ? first : second).Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
+            if (interior && index == runIndex)
+            {
+                first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..offset]));
+                second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[offset..]));
+            }
             else
             {
-                if (offset > 0) first.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[..offset]));
-                if (offset < run.Text.Length) second.Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text[offset..]));
+                var before = interior ? index < runIndex : index < cut;
+                (before ? first : second).Runs.Add(RevisionEditPlanner.CloneRunWithText(run, run.Text));
             }
         }
-        return split;
+        SplitRunBoundaryBookmarks(source, first, second, interior, runIndex, cut);
+        second.BookmarkNames.Clear(); // Legacy whole-paragraph names remain with the first paragraph.
+        first.SectionBreak = null; // The original paragraph mark remains with the tail.
+        return Array.AsReadOnly(new[] { first, second });
+    }
+
+    private static void SplitRunBoundaryBookmarks(
+        Paragraph source, Paragraph first, Paragraph second, bool interior, int selectedRun, int cut)
+    {
+        first.BookmarkBoundaries.Clear(); second.BookmarkBoundaries.Clear();
+        // At an exact cut, an end stays left and a start goes right. A collapsed pair at
+        // that very run boundary stays together on the right, matching body paragraph splits.
+        // Equal UTF-16 offsets on opposite sides of empty atoms are not collapsed pairs.
+        var collapsed = source.BookmarkBoundaries.GroupBy(boundary => boundary.PairKey, StringComparer.Ordinal)
+            .Where(group => !interior && group.All(boundary => boundary.RunIndex == cut)
+                && group.Any(boundary => boundary.Kind == BookmarkBoundaryKind.Start)
+                && group.Any(boundary => boundary.Kind == BookmarkBoundaryKind.End))
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var boundary in source.BookmarkBoundaries)
+        {
+            var before = interior ? boundary.RunIndex <= selectedRun
+                : boundary.RunIndex < cut || boundary.RunIndex == cut
+                    && boundary.Kind == BookmarkBoundaryKind.End && !collapsed.Contains(boundary.PairKey);
+            var mapped = before ? boundary.RunIndex
+                : interior ? boundary.RunIndex - selectedRun : boundary.RunIndex - cut;
+            (before ? first : second).BookmarkBoundaries.Add(boundary with { RunIndex = mapped });
+        }
     }
 
     public static StoryParagraphRunEditPlan? PlanReplace(
