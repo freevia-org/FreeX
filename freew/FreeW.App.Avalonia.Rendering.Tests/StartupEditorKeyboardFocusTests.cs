@@ -3,6 +3,7 @@ using Avalonia.Headless;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Free.Shared.AppServices;
+using Free.Shared.AppServices.Printing;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.IO;
 
