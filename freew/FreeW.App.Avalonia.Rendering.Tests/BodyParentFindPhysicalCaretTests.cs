@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using FreeW.Core.Model;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
