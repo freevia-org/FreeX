@@ -30,7 +30,7 @@ public sealed class BodyNestedParagraphSpliceOwnershipTests
         {
             view.FindNext("after").Should().BeTrue(); view.TryGetDisplaySelectionProjection(out var found, out var projection).Should().BeTrue();
             found.Should().BeSameAs(source); projection.DisplayText.Should().Be("before 1after"); projection.DisplayStart.Should().Be(8);
-            Key(view, Key.Left); var before = Snapshot(document); Key(view, Key.Enter);
+            SendKey(view, Key.Left); var before = Snapshot(document); SendKey(view, Key.Enter);
             cell.Paragraphs.Select(paragraph => paragraph.PlainText).Should().Equal("before cached-source", "after");
             var head = cell.Paragraphs[0]; var tail = cell.Paragraphs[1]; head.Should().NotBeSameAs(source); tail.Should().NotBeSameAs(source);
             head.BlockContentControl.Should().BeSameAs(wrapper); tail.BlockContentControl.Should().BeSameAs(wrapper);
@@ -60,7 +60,7 @@ public sealed class BodyNestedParagraphSpliceOwnershipTests
         document.Blocks.Add(table); var rawSource = JsonSerializer.Serialize(source);
         using var view = BodyTableGlyphPdfSaveTests.Layout(document); WithWindow(view, () =>
         {
-            view.FindNext("|").Should().BeTrue(); Key(view, Key.Left); var before = Snapshot(document); Key(view, Key.Enter);
+            view.FindNext("|").Should().BeTrue(); SendKey(view, Key.Left); var before = Snapshot(document); SendKey(view, Key.Enter);
             cell.Paragraphs.Select(paragraph => paragraph.PlainText).Should().Equal("LEFT", "|RIGHT", "AFTER");
             cell.NestedTableParagraphOffsets.Should().Equal(hints == "missing" ? Array.Empty<int>() : hints == "tied" ? new[] { 2, 2 } : new[] { 2 });
             BodyTableGlyphPdfSaveTests.Capture(view.Render).Text.Should().Be(hints == "missing" ? "CHILDLEFT|RIGHTAFTER"
@@ -82,7 +82,7 @@ public sealed class BodyNestedParagraphSpliceOwnershipTests
         using var view = BodyTableGlyphPdfSaveTests.Layout(document); WithWindow(view, () =>
         {
             view.FindNext("TARGET").Should().BeTrue(); var foreign = P("TARGET"); child.Rows[0].Cells[0].Paragraphs[0] = foreign;
-            var before = Snapshot(document); Key(view, Key.Enter); Snapshot(document).Should().Be(before);
+            var before = Snapshot(document); SendKey(view, Key.Enter); Snapshot(document).Should().Be(before);
             var result = view.ReplaceNextDetailed(new("TARGET", "changed", new())); result.Refused.Should().BeTrue();
             Snapshot(document).Should().Be(before); original.PlainText.Should().Be("TARGET"); foreign.PlainText.Should().Be("TARGET");
             view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
@@ -116,7 +116,7 @@ public sealed class BodyNestedParagraphSpliceOwnershipTests
         try { window.Show(); view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200)); Dispatcher.UIThread.RunJobs(); view.Focus().Should().BeTrue(); action(); }
         finally { window.Close(); }
     }
-    private static void Key(DocumentView view, Key key)
+    private static void SendKey(DocumentView view, Key key)
     { var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key }; view.RaiseEvent(e); e.Handled.Should().BeTrue(); Dispatcher.UIThread.RunJobs(); }
     private static Paragraph P(string text)
     { var paragraph = new Paragraph { Formatting = new() { SpaceBeforePt = 0, SpaceBeforeIsSet = true, SpaceAfterPt = 0, SpaceAfterIsSet = true } }; if (text.Length > 0) paragraph.Runs.Add(new Run(text, DocumentEmbeddedFontTests.Formatting())); return paragraph; }
