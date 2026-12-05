@@ -51,7 +51,8 @@ public sealed class DocumentNoteBlockProjection
                     throw new InvalidOperationException("A cell cursor must retain an exact captured display interval.");
             }
         }
-        return new(Owner, TextProjection, units.Select(unit => unit with { CellLines = unit.CellLines?.ToArray() }).ToArray());
+        return new(Owner, TextProjection, Array.AsReadOnly(units.Select(unit => unit with
+        { CellLines = unit.CellLines is { } lines ? Array.AsReadOnly(lines.ToArray()) : null }).ToArray()));
     }
 
     public static DocumentNoteBlockProjection? Create(TextDocument document, DocumentNoteTextProjection text)
