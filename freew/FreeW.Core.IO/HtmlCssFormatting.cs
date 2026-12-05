@@ -163,6 +163,12 @@ internal static class HtmlCssFormatting
         if (align is not null)
             Append(sb, "text-align", align);
         AppendParagraphFlow(sb, f);
+        var decoration = HtmlParagraphDecorations.Write(f);
+        if (decoration.Length > 0)
+        {
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(decoration);
+        }
         return sb.ToString();
     }
 
