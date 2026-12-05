@@ -2078,14 +2078,26 @@ public sealed class MacOsAppReadinessPreflightTests
 
                 internal static async Task OpenNativeActivatedFilesAsync(IReadOnlyList<IStorageItem> files)
                 {
-                    var target = ActivateNativeWorkbookWindow();
+                    var target = MainWindow.FindRegisteredWorkbookWindow() ?? CreateIndependentWindow(show: false);
                     var openableFiles = target.ResolveNativeActivatedFiles(files);
                     for (var index = 0; index < openableFiles.Count; index++)
                     {
-                        var window = index == 0 ? target : OpenIndependentWindow();
-                        await window.OpenActivatedFilesAsync([openableFiles[index]]);
+                        var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;
+                        var window = reusePlaceholder ? target : CreateIndependentWindow(show: false);
+                        window.BeginNativeFileActivation();
+                        try
+                        {
+                            window.ActivateForNativeWorkbookOpen();
+                            await window.OpenActivatedFilesAsync([openableFiles[index]]);
+                        }
+                        finally
+                        {
+                            window.EndNativeFileActivation();
+                        }
                     }
                 }
+
+                private static MainWindow CreateIndependentWindow(bool show) => new();
             }
             """);
 
