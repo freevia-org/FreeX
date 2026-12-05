@@ -1,0 +1,120 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Avalonia.Headless;
+using Avalonia.Threading;
+
+namespace FreeW.App.Avalonia.Rendering.Tests;
+
+public sealed class MacReadAloudLiteralTransportTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+
+    [Theory]
+    [InlineData("Plain literal paragraph")]
+    [InlineData("-v?")]
+    [InlineData("--help")]
+    [InlineData("Καλημέρα — café\nsecond \"quoted\" line \\ end.")]
+    public Task ActualMacBackendPreservesLiteralInputUnderSayProtocol(string text) =>
+        Session.Dispatch(() =>
+        {
+            if (!OperatingSystem.IsMacOS()) return;
+
+            // This assembly references the normal shipping app. Its existing serialized test
+            // session permits a scoped PATH replacement without another test observing it.
+            using var temporary = new TestTemporaryDirectory("freew-mac-speech-literal-");
+            var executable = Path.Combine(temporary.Path, "say");
+            var argumentsFile = Path.Combine(temporary.Path, "arguments.bin");
+            var argumentCountFile = Path.Combine(temporary.Path, "argument-count.txt");
+            var inputFile = Path.Combine(temporary.Path, "input.bin");
+            var spokenFile = Path.Combine(temporary.Path, "spoken-literal.bin");
+            var operationFile = Path.Combine(temporary.Path, "operation.txt");
+            var pidFile = Path.Combine(temporary.Path, "owned-pid.txt");
+            File.WriteAllText(executable, string.Join('\n', new[]
+            {
+                "#!/bin/sh",
+                "printf '%s\\n' \"$$\" > " + Quote(pidFile),
+                "printf '%s\\n' \"$#\" > " + Quote(argumentCountFile),
+                ": > " + Quote(argumentsFile),
+                ": > " + Quote(inputFile),
+                ": > " + Quote(spokenFile),
+                "for argument do printf '%s\\000' \"$argument\" >> " + Quote(argumentsFile) + "; done",
+                // Both forms are documented say stdin transports. The fake never synthesizes audio.
+                "if [ \"$#\" -eq 0 ] || { [ \"$#\" -eq 2 ] && [ \"$1\" = '-f' ] && [ \"$2\" = '-' ]; }; then",
+                "  /bin/cat > " + Quote(inputFile),
+                "  /bin/cat " + Quote(inputFile) + " > " + Quote(spokenFile),
+                "  printf '%s' 'stdin' > " + Quote(operationFile),
+                "elif [ \"$#\" -eq 1 ]; then",
+                // A plain positional message is also valid. A leading dash is interpreted as
+                // a say option; '-v?' queries voices and '--help' is not a literal message.
+                "  case \"$1\" in",
+                "    -*) printf '%s' 'option' > " + Quote(operationFile) + " ;;",
+                "    *) printf '%s' \"$1\" > " + Quote(spokenFile) + "; printf '%s' 'argument' > " + Quote(operationFile) + " ;;",
+                "  esac",
+                "else",
+                "  printf '%s' 'unsupported' > " + Quote(operationFile),
+                "fi",
+                "exit 0",
+                string.Empty,
+            }), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+            var previousPath = Environment.GetEnvironmentVariable("PATH");
+            using var engine = new AvaloniaSpeechEngine(); // Actual platform/backend factory and process runner.
+            var completions = 0;
+            try
+            {
+                Environment.SetEnvironmentVariable("PATH", temporary.Path);
+                engine.IsBackendAvailable.Should().BeTrue();
+                engine.SupportsPause.Should().BeTrue();
+                engine.SpeakAsync(text, () => completions++);
+                var elapsed = Stopwatch.StartNew();
+                while (completions == 0 && elapsed.Elapsed < TimeSpan.FromSeconds(10))
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                completions.Should().Be(1, "the actual owned capture process must exit and complete exactly once");
+                File.Exists(pidFile).Should().BeTrue("the macOS backend must launch the PATH-selected say executable");
+                int.Parse(File.ReadAllText(pidFile), CultureInfo.InvariantCulture).Should().BeGreaterThan(0);
+                File.Exists(argumentsFile).Should().BeTrue();
+                File.Exists(inputFile).Should().BeTrue();
+                File.Exists(spokenFile).Should().BeTrue();
+                File.Exists(operationFile).Should().BeTrue();
+                engine.Stop();
+                Dispatcher.UIThread.RunJobs();
+                completions.Should().Be(1, "stopping a completed owned process cannot deliver another completion");
+
+                // Independent wire observations, not the backend's own descriptor or a source guard.
+                File.ReadAllBytes(spokenFile).Should().Equal(Encoding.UTF8.GetBytes(text),
+                    "option-like text and Unicode are document content, not command options");
+                var arguments = Encoding.UTF8.GetString(File.ReadAllBytes(argumentsFile))
+                    .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+                var count = int.Parse(File.ReadAllText(argumentCountFile), CultureInfo.InvariantCulture);
+                count.Should().Be(arguments.Length);
+                var operation = File.ReadAllText(operationFile);
+                operation.Should().BeOneOf("argument", "stdin");
+                if (operation == "argument")
+                {
+                    arguments.Should().Equal(text);
+                    File.ReadAllBytes(inputFile).Should().BeEmpty();
+                }
+                else
+                {
+                    File.ReadAllBytes(inputFile).Should().Equal(Encoding.UTF8.GetBytes(text));
+                    count.Should().BeOneOf(0, 2);
+                    if (count == 2) arguments.Should().Equal("-f", "-");
+                }
+
+            }
+            finally
+            {
+                engine.Stop();
+                Environment.SetEnvironmentVariable("PATH", previousPath);
+                Dispatcher.UIThread.RunJobs();
+            }
+        }, CancellationToken.None);
+
+    private static string Quote(string value) => "'" + value.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'";
+}
