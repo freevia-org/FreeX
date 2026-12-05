@@ -458,10 +458,7 @@ internal sealed class AcceptAllRevisionsCommand : RevisionResolutionCommand
 
     protected override bool Resolve(TextDocument document)
     {
-        if (!TrackChanges.HasRevisions(document))
-            return false;
-        TrackChanges.AcceptAll(document);
-        return true;
+        return TrackChanges.Resolve(document, accept: true) > 0;
     }
 }
 
@@ -471,10 +468,7 @@ internal sealed class RejectAllRevisionsCommand : RevisionResolutionCommand
 
     protected override bool Resolve(TextDocument document)
     {
-        if (!TrackChanges.HasRevisions(document))
-            return false;
-        TrackChanges.RejectAll(document);
-        return true;
+        return TrackChanges.Resolve(document, accept: false) > 0;
     }
 }
 
@@ -536,7 +530,7 @@ public static class RevisionResolutionCoordinator
 
     private static bool ExecuteAll(DocumentCommandBus commandBus, TextDocument document, bool accept)
     {
-        if (!TrackChanges.HasRevisions(document))
+        if (!TrackChanges.HasRevisions(document) || !TrackChanges.HasResolvableRevisions(document, accept))
             return false;
 
         RevisionResolutionCommand command = accept
