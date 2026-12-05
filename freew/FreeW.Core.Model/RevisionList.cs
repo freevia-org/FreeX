@@ -277,8 +277,7 @@ public static class RevisionList
             switch (blocks[index])
             {
                 case Paragraph paragraph when ReferenceEquals(paragraph, target):
-                    ResolveMarkAtBlockIndex(blocks, index, accept);
-                    return true;
+                    return ResolveMarkAtBlockIndex(blocks, index, accept);
                 case Paragraph paragraph when TryResolveMarkInShapes(paragraph, target, accept):
                     return true;
                 case Table table when TryResolveMarkInTable(table, target, accept):
@@ -289,7 +288,7 @@ public static class RevisionList
         return false;
     }
 
-    private static void ResolveMarkAtBlockIndex(IList<Block> blocks, int index, bool accept)
+    private static bool ResolveMarkAtBlockIndex(IList<Block> blocks, int index, bool accept)
     {
         var paragraph = (Paragraph)blocks[index];
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
@@ -297,19 +296,21 @@ public static class RevisionList
         {
             if (index + 1 < blocks.Count && blocks[index + 1] is Paragraph next)
             {
-                next.Runs.InsertRange(0, paragraph.Runs);
+                if (!ParagraphMarkResolution.CanMerge(paragraph, next)) return false;
+                ParagraphMarkResolution.MergeContent(paragraph, next);
                 blocks.RemoveAt(index);
-                return;
+                return true;
             }
 
             if (IsEmptyUnanchoredParagraph(paragraph) && blocks.Count > 1)
             {
                 blocks.RemoveAt(index);
-                return;
+                return true;
             }
         }
 
         ClearMarkRevision(paragraph);
+        return true;
     }
 
     private static bool TryResolveMarkInTable(Table table, Paragraph target, bool accept)
@@ -318,7 +319,7 @@ public static class RevisionList
         {
             foreach (var cell in row.Cells)
             {
-                if (TryResolveMarkInParagraphList(cell.Paragraphs, target, accept))
+                if (TryResolveMarkInParagraphList(cell.Paragraphs, target, accept, cell))
                     return true;
                 foreach (var nested in cell.NestedTables)
                     if (TryResolveMarkInTable(nested, target, accept))
@@ -331,16 +332,15 @@ public static class RevisionList
 
     // A self-contained paragraph list (a table cell's paragraphs, a header/footer slot, or a
     // footnote's/endnote's content) resolved the same way as the top-level body: the next paragraph in
-    // the SAME list is always a valid merge target (there is no sibling table to worry about).
-    private static bool TryResolveMarkInParagraphList(IList<Paragraph> paragraphs, Paragraph target, bool accept)
+    // the SAME list must also pass its actual cell's authored child-table boundaries.
+    private static bool TryResolveMarkInParagraphList(IList<Paragraph> paragraphs, Paragraph target, bool accept, TableCell? ownerCell = null)
     {
         for (var index = 0; index < paragraphs.Count; index++)
         {
             var paragraph = paragraphs[index];
             if (ReferenceEquals(paragraph, target))
             {
-                ResolveMarkAtParagraphIndex(paragraphs, index, accept);
-                return true;
+                return ResolveMarkAtParagraphIndex(paragraphs, index, accept, ownerCell);
             }
 
             if (TryResolveMarkInShapes(paragraph, target, accept))
@@ -350,7 +350,7 @@ public static class RevisionList
         return false;
     }
 
-    private static void ResolveMarkAtParagraphIndex(IList<Paragraph> paragraphs, int index, bool accept)
+    private static bool ResolveMarkAtParagraphIndex(IList<Paragraph> paragraphs, int index, bool accept, TableCell? ownerCell)
     {
         var paragraph = paragraphs[index];
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
@@ -358,19 +358,21 @@ public static class RevisionList
         {
             if (index + 1 < paragraphs.Count)
             {
-                paragraphs[index + 1].Runs.InsertRange(0, paragraph.Runs);
-                paragraphs.RemoveAt(index);
-                return;
+                if (!ParagraphMarkResolution.CanMerge(paragraphs, index, ownerCell)) return false;
+                _ = ParagraphMarkResolution.CanSplice(paragraphs, index, 2, 1, ownerCell, out var offsets);
+                ParagraphMarkResolution.MergeContent(paragraph, paragraphs[index + 1]);
+                paragraphs.RemoveAt(index); ParagraphMarkResolution.PublishOffsets(ownerCell, offsets);
+                return true;
             }
-
             if (IsEmptyUnanchoredParagraph(paragraph) && paragraphs.Count > 1)
             {
-                paragraphs.RemoveAt(index);
-                return;
+                if (!ParagraphMarkResolution.CanSplice(paragraphs, index, 1, 0, ownerCell, out var offsets)) return false;
+                paragraphs.RemoveAt(index); ParagraphMarkResolution.PublishOffsets(ownerCell, offsets);
+                return true;
             }
         }
-
         ClearMarkRevision(paragraph);
+        return true;
     }
 
     private static bool TryResolveMarkInShapes(Paragraph host, Paragraph target, bool accept)
@@ -387,7 +389,7 @@ public static class RevisionList
     // A paragraph whose dropped mark can safely take the whole paragraph with it: no surviving run
     // content and no bookmark anchored on it (mirrors TrackChanges.IsEmptyUnanchoredParagraph).
     private static bool IsEmptyUnanchoredParagraph(Paragraph paragraph) =>
-        paragraph.Runs.Count == 0 && paragraph.BookmarkNames.Count == 0;
+        ParagraphMarkResolution.IsEmptyUnanchored(paragraph);
 
     private static void ClearMarkRevision(Paragraph paragraph)
     {

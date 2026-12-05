@@ -137,16 +137,19 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
     private sealed class DocumentSnapshot : IRevisionSnapshot
     {
+        private readonly TextDocument _document;
         private readonly List<Block> _blocks;
         private readonly StorySnapshotGraph _graph;
+        private Block[]? _appliedBlocks;
 
-        private DocumentSnapshot(List<Block> blocks, StorySnapshotGraph graph)
+        private DocumentSnapshot(TextDocument document, List<Block> blocks, StorySnapshotGraph graph)
         {
+            _document = document;
             _blocks = blocks;
             _graph = graph;
         }
 
-        public int EstimatedBytes => 128 + _blocks.Count * 16 + _graph.EstimatedBytes;
+        public int EstimatedBytes => 128 + _blocks.Count * 16 + (_appliedBlocks?.Length ?? 0) * IntPtr.Size + _graph.EstimatedBytes;
 
         public static DocumentSnapshot Capture(TextDocument document)
         {
@@ -177,13 +180,21 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             foreach (var note in document.Endnotes.Values)
                 graph.CaptureContainer(note.Content);
 
-            return new DocumentSnapshot(blocks, graph);
+            return new DocumentSnapshot(document, blocks, graph);
         }
 
-        public void SealAfterResolution() => _graph.SealAfterResolution();
+        public void SealAfterResolution()
+        {
+            _graph.SealAfterResolution();
+            _appliedBlocks = _document.Blocks.ToArray();
+        }
 
         public void Restore(TextDocument document)
         {
+            if (!ReferenceEquals(document, _document) || _appliedBlocks is null
+                || document.Blocks.Count != _appliedBlocks.Length
+                || _appliedBlocks.Where((block, index) => !ReferenceEquals(document.Blocks[index], block)).Any())
+                throw new InvalidOperationException("The resolved document's applied root ownership changed before Undo.");
             _graph.Restore();
             document.Blocks.Clear();
             document.Blocks.AddRange(_blocks);
@@ -207,11 +218,14 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<HeaderFooter.HeaderFooterStructureCheckpoint> _orderedStructures = [];
         private readonly List<RowSnapshot> _orderedRows = [];
         private readonly List<TableControlSnapshot> _tableControls = [];
+        private readonly List<CellParagraphOrderSnapshot> _cellOrders = [];
+        private readonly List<OrdinaryTableOwnershipSnapshot> _ordinaryTableOwners = [];
 
         public int EstimatedBytes => _paragraphs.Sum(item => item.EstimatedBytes)
             + _tables.Sum(item => item.EstimatedBytes) + _containers.Sum(item => item.EstimatedBytes)
             + _orderedStructures.Sum(item => item.EstimatedBytes) + _orderedRows.Count * 128
-            + _tableControls.Sum(item => item.EstimatedBytes);
+            + _tableControls.Sum(item => item.EstimatedBytes) + _cellOrders.Sum(item => item.EstimatedBytes)
+            + _ordinaryTableOwners.Sum(item => item.EstimatedBytes);
 
         public void CaptureHeaderFooter(HeaderFooter? story)
         {
@@ -255,11 +269,13 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             if (!_seenTables.Add(table))
                 return;
             _tables.Add(TableSnapshot.Capture(table));
+            _ordinaryTableOwners.Add(new OrdinaryTableOwnershipSnapshot(table));
             if (table.Rows.Any(row => row.RowContentControl is not null || row.Cells.Any(cell => cell.CellContentControl is not null)))
                 _tableControls.Add(new TableControlSnapshot(table));
             foreach (var row in table.Rows)
                 foreach (var cell in row.Cells)
                 {
+                    _cellOrders.Add(new CellParagraphOrderSnapshot(cell));
                     CaptureContainer(cell.Paragraphs);
                     foreach (var nested in cell.NestedTables)
                         CaptureTable(nested);
@@ -279,12 +295,16 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         public void SealAfterResolution()
         {
             foreach (var checkpoint in _orderedStructures) checkpoint.SealAfterResolution();
+            foreach (var table in _ordinaryTableOwners) table.SealAfterResolution();
+            foreach (var cell in _cellOrders) cell.SealAfterResolution();
         }
 
         public void Restore()
         {
             foreach (var checkpoint in _orderedStructures) checkpoint.ValidateRestore();
             foreach (var controls in _tableControls) controls.ValidateRestore();
+            foreach (var table in _ordinaryTableOwners) table.ValidateRestore();
+            foreach (var cell in _cellOrders) cell.ValidateRestore();
             foreach (var checkpoint in _orderedStructures) checkpoint.Restore();
             foreach (var row in _orderedRows) row.Restore();
             foreach (var paragraph in _paragraphs)
@@ -293,7 +313,68 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 table.Restore();
             foreach (var container in _containers)
                 container.Restore();
+            foreach (var cell in _cellOrders) cell.RestoreOffsets();
         }
+    }
+
+    // Validate table/row membership independently of cells, including empty tables/rows.
+    // Removed revision rows are legitimate applied state; retain their original cell owners too.
+    private sealed class OrdinaryTableOwnershipSnapshot(Table table)
+    {
+        private readonly TableRow[] _beforeRows = table.Rows.ToArray();
+        private TableRow[]? _appliedRows;
+        private (TableRow Row, TableCell[] Cells)[]? _appliedCells;
+        internal int EstimatedBytes => 64 + _beforeRows.Length * IntPtr.Size
+            + (_appliedRows?.Length ?? 0) * IntPtr.Size
+            + (_appliedCells?.Sum(item => 24 + item.Cells.Length * IntPtr.Size) ?? 0);
+        internal void SealAfterResolution()
+        {
+            _appliedRows = table.Rows.ToArray();
+            _appliedCells = _beforeRows.Concat(_appliedRows).Distinct<TableRow>(ReferenceEqualityComparer.Instance)
+                .Select(row => (row, row.Cells.ToArray())).ToArray();
+        }
+        internal void ValidateRestore()
+        {
+            if (_appliedRows is null || _appliedCells is null || table.Rows.Count != _appliedRows.Length
+                || _appliedRows.Where((row, index) => !ReferenceEquals(table.Rows[index], row)).Any()
+                || _appliedCells.Any(item => item.Row.Cells.Count != item.Cells.Length
+                    || item.Cells.Where((cell, index) => !ReferenceEquals(item.Row.Cells[index], cell)).Any()))
+                throw new InvalidOperationException("The resolved table's applied row/cell ownership changed before Undo.");
+        }
+    }
+
+    // Ordinary body/legacy cells use separate paragraph and child-table lists. Only raw hints
+    // change during resolution. Capture their original bytes; seal ownership against the actual
+    // applied graph, since comparing to the original paragraph/hint state would reject valid Undo.
+    private sealed class CellParagraphOrderSnapshot(TableCell cell)
+    {
+        private readonly int[] _beforeOffsets = cell.NestedTableParagraphOffsets.ToArray();
+        private Table[]? _appliedChildren;
+        private Paragraph[]? _appliedParagraphs;
+        private int[]? _appliedOffsets;
+        internal int EstimatedBytes => 96 + _beforeOffsets.Length * sizeof(int)
+            + ((_appliedChildren?.Length ?? 0) + (_appliedParagraphs?.Length ?? 0)) * IntPtr.Size
+            + (_appliedOffsets?.Length ?? 0) * sizeof(int);
+
+        internal void SealAfterResolution()
+        {
+            _appliedChildren = cell.NestedTables.ToArray(); _appliedParagraphs = cell.Paragraphs.ToArray();
+            _appliedOffsets = cell.NestedTableParagraphOffsets.ToArray();
+        }
+        internal void ValidateRestore()
+        {
+            if (_appliedChildren is null
+                || _appliedParagraphs is null || _appliedOffsets is null
+                || !SameReferences(cell.NestedTables, _appliedChildren) || !SameReferences(cell.Paragraphs, _appliedParagraphs)
+                || !cell.NestedTableParagraphOffsets.SequenceEqual(_appliedOffsets))
+                throw new InvalidOperationException("The resolved cell's applied paragraph/child ownership changed before Undo.");
+        }
+        internal void RestoreOffsets()
+        {
+            cell.NestedTableParagraphOffsets.Clear(); cell.NestedTableParagraphOffsets.AddRange(_beforeOffsets);
+        }
+        private static bool SameReferences<T>(IReadOnlyList<T> current, IReadOnlyList<T> expected) where T : class =>
+            current.Count == expected.Count && !expected.Where((item, index) => !ReferenceEquals(current[index], item)).Any();
     }
 
     // Resolution never changes structural control ownership. For newly supported controlled legacy/body
@@ -364,6 +445,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly RevisionKind _markRevision;
         private readonly string? _markAuthor;
         private readonly string? _markDateXml;
+        private readonly string[] _bookmarkNames;
+        private readonly BookmarkBoundary[] _bookmarkBoundaries;
 
         private ParagraphSnapshot(
             Paragraph paragraph,
@@ -374,6 +457,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             RevisionKind markRevision,
             string? markAuthor,
             string? markDateXml,
+            string[] bookmarkNames,
+            BookmarkBoundary[] bookmarkBoundaries,
             int estimatedBytes)
         {
             _paragraph = paragraph;
@@ -384,6 +469,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _markRevision = markRevision;
             _markAuthor = markAuthor;
             _markDateXml = markDateXml;
+            _bookmarkNames = bookmarkNames;
+            _bookmarkBoundaries = bookmarkBoundaries;
             EstimatedBytes = estimatedBytes;
         }
 
@@ -402,7 +489,11 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 paragraph.MarkRevision,
                 paragraph.MarkRevisionAuthor,
                 paragraph.MarkRevisionDateXml,
-                128 + runSnapshots.Sum(run => run.EstimatedBytes));
+                paragraph.BookmarkNames.ToArray(),
+                paragraph.BookmarkBoundaries.ToArray(),
+                128 + runSnapshots.Sum(run => run.EstimatedBytes)
+                    + paragraph.BookmarkNames.Sum(name => 24 + name.Length * sizeof(char))
+                    + paragraph.BookmarkBoundaries.Count * 64);
         }
 
         public void Restore()
@@ -417,6 +508,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _paragraph.MarkRevision = _markRevision;
             _paragraph.MarkRevisionAuthor = _markAuthor;
             _paragraph.MarkRevisionDateXml = _markDateXml;
+            _paragraph.BookmarkNames.Clear(); _paragraph.BookmarkNames.AddRange(_bookmarkNames);
+            _paragraph.BookmarkBoundaries.Clear(); _paragraph.BookmarkBoundaries.AddRange(_bookmarkBoundaries);
         }
     }
 
@@ -458,10 +551,7 @@ internal sealed class AcceptAllRevisionsCommand : RevisionResolutionCommand
 
     protected override bool Resolve(TextDocument document)
     {
-        if (!TrackChanges.HasRevisions(document))
-            return false;
-        TrackChanges.AcceptAll(document);
-        return true;
+        return TrackChanges.Resolve(document, accept: true) > 0;
     }
 }
 
@@ -471,10 +561,7 @@ internal sealed class RejectAllRevisionsCommand : RevisionResolutionCommand
 
     protected override bool Resolve(TextDocument document)
     {
-        if (!TrackChanges.HasRevisions(document))
-            return false;
-        TrackChanges.RejectAll(document);
-        return true;
+        return TrackChanges.Resolve(document, accept: false) > 0;
     }
 }
 
@@ -536,7 +623,7 @@ public static class RevisionResolutionCoordinator
 
     private static bool ExecuteAll(DocumentCommandBus commandBus, TextDocument document, bool accept)
     {
-        if (!TrackChanges.HasRevisions(document))
+        if (!TrackChanges.HasRevisions(document) || !TrackChanges.HasResolvableRevisions(document, accept))
             return false;
 
         RevisionResolutionCommand command = accept

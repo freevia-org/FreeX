@@ -67,6 +67,61 @@ public static class TrackChanges
     /// </summary>
     public static void RejectAll(TextDocument document) => Resolve(document, accept: false);
 
+    // Pure availability for the public history coordinator. HasRevisions also sees refused marks;
+    // those must not create an empty undo entry or invalidate an existing redo.
+    internal static bool HasResolvableRevisions(TextDocument document, bool accept)
+    {
+        HeaderFooter.ValidateOrderedDocumentOwnership(document);
+        var drop = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
+        ValidateTableControlResolution(document, drop);
+        if (BlockChanges(document.Blocks)) return true;
+        foreach (var section in document.Sections)
+        foreach (var story in new[] { section.HeadersFooters.Header, section.HeadersFooters.Footer,
+            section.HeadersFooters.EvenHeader, section.HeadersFooters.EvenFooter,
+            section.HeadersFooters.FirstHeader, section.HeadersFooters.FirstFooter }.OfType<HeaderFooter>())
+        {
+            if (story.HasOrderedBlocks ? OrderedChanges(story, story.OrderedBlocks!)
+                : story.Table is { } table ? TableChanges(table) : ParagraphChanges(story.Paragraphs, null)) return true;
+        }
+        return document.Footnotes.Values.Any(note => ParagraphChanges(note.Content, null))
+            || document.Endnotes.Values.Any(note => ParagraphChanges(note.Content, null));
+
+        bool OwnParagraph(Paragraph paragraph) => paragraph.MarkRevision != RevisionKind.None
+            || paragraph.ParagraphFormatRevision is not null || paragraph.Runs.Any(run => run.Revision != RevisionKind.None
+                || run.FormatRevision is not null || run.Shape is { } shape && ParagraphChanges(shape.TextParagraphs, null));
+        bool BlockChanges(IList<Block> blocks)
+        {
+            for (var index = 0; index < blocks.Count; index++)
+                if (blocks[index] is Paragraph paragraph)
+                {
+                    if (paragraph.MarkRevision == drop && index + 1 < blocks.Count && blocks[index + 1] is Paragraph next
+                        && !ParagraphMarkResolution.CanMerge(paragraph, next)) continue;
+                    if (OwnParagraph(paragraph)) return true;
+                }
+                else if (blocks[index] is Table table && TableChanges(table)) return true;
+            return false;
+        }
+        bool ParagraphChanges(IList<Paragraph> paragraphs, TableCell? cell)
+        {
+            for (var index = 0; index < paragraphs.Count; index++)
+            {
+                var paragraph = paragraphs[index];
+                if (!CanResolveContainerMark(paragraphs, index, cell, drop)) continue;
+                if (OwnParagraph(paragraph)) return true;
+            }
+            return false;
+        }
+        bool TableChanges(Table table) => table.Rows.Any(row => row.RowRevision != RevisionKind.None
+            || row.Cells.Any(cell => ParagraphChanges(cell.Paragraphs, cell) || cell.NestedTables.Any(TableChanges)));
+        bool OrderedChanges(HeaderFooter story, IReadOnlyList<Block> blocks) => blocks.Any(block => block switch
+        {
+            Paragraph paragraph => CanResolveOrderedMark(story, paragraph, drop) && OwnParagraph(paragraph),
+            Table table => table.Rows.Any(row => row.RowRevision != RevisionKind.None || row.Cells.Any(cell =>
+                OrderedChanges(story, story.GetContainerBlocks(story.ResolveCellContainer(cell))))),
+            _ => false,
+        });
+    }
+
     // --- HasRevisions detection ---
 
     private static bool BlocksHaveRevisions(IEnumerable<Block> blocks)
@@ -104,11 +159,11 @@ public static class TrackChanges
     // ReadParagraph path as the body (DocxReader), so a tracked change can land in any of them; before
     // this, Accept All / Reject All (and Document Inspector's "Remove Revisions", which is this same
     // AcceptAll) silently left those revisions in the saved document while reporting "no revisions".
-    private static void Resolve(TextDocument document, bool accept)
+    internal static int Resolve(TextDocument document, bool accept)
     {
         HeaderFooter.ValidateOrderedDocumentOwnership(document);
         ValidateTableControlResolution(document, accept ? RevisionKind.Deleted : RevisionKind.Inserted);
-        ResolveBlockList(document.Blocks, accept);
+        var resolved = ResolveBlockList(document.Blocks, accept);
         var orderedStories = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
 
         foreach (var section in document.Sections)
@@ -123,14 +178,16 @@ public static class TrackChanges
         }
 
         foreach (var footnote in document.Footnotes.Values)
-            ResolveParagraphContainer(footnote.Content, accept);
+            resolved += ResolveParagraphContainer(footnote.Content, accept);
         foreach (var endnote in document.Endnotes.Values)
-            ResolveParagraphContainer(endnote.Content, accept);
+            resolved += ResolveParagraphContainer(endnote.Content, accept);
+
+        return resolved;
 
         void ResolveStory(HeaderFooter? story)
         {
             if (story is not null && story.HasOrderedBlocks && !orderedStories.Add(story)) return;
-            ResolveHeaderFooter(story, accept);
+            resolved += ResolveHeaderFooter(story, accept);
         }
     }
 
@@ -193,41 +250,42 @@ public static class TrackChanges
     // table (which may merge/drop paragraphs within a cell, or drop a whole row) and then re-flattening
     // Paragraphs from it keeps that "same instances, same order" invariant intact for every other
     // header/footer editing command that relies on it.
-    private static void ResolveHeaderFooter(HeaderFooter? headerFooter, bool accept)
+    private static int ResolveHeaderFooter(HeaderFooter? headerFooter, bool accept)
     {
         if (headerFooter is null)
-            return;
+            return 0;
 
         if (headerFooter.HasOrderedBlocks)
         {
-            ResolveOrderedBlocks(headerFooter, headerFooter.OrderedBlocks!, accept);
-            return;
+            return ResolveOrderedBlocks(headerFooter, headerFooter.OrderedBlocks!, accept);
         }
         if (headerFooter.Table is { } table)
         {
-            ResolveTable(table, accept, accept ? RevisionKind.Deleted : RevisionKind.Inserted);
+            var resolved = ResolveTable(table, accept, accept ? RevisionKind.Deleted : RevisionKind.Inserted);
             headerFooter.Paragraphs.Clear();
             foreach (var row in table.Rows)
                 foreach (var cell in row.Cells)
                     headerFooter.Paragraphs.AddRange(cell.Paragraphs);
-            return;
+            return resolved;
         }
 
-        ResolveParagraphContainer(headerFooter.Paragraphs, accept);
+        return ResolveParagraphContainer(headerFooter.Paragraphs, accept);
     }
 
     // Ordered stories resolve actual block/cell owners. Flat Paragraphs is an alias projection,
     // never a mutable paragraph container; a nested table or wrapper boundary blocks a mark join.
-    private static void ResolveOrderedBlocks(HeaderFooter story, IReadOnlyList<Block> blocks, bool accept)
+    private static int ResolveOrderedBlocks(HeaderFooter story, IReadOnlyList<Block> blocks, bool accept)
     {
         var drop = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
+        var resolved = 0;
         foreach (var block in blocks.ToArray())
         {
             if (block is Paragraph paragraph)
             {
                 if (!story.Paragraphs.Contains(paragraph)) continue;
-                ResolveRunsAndFormat(paragraph, accept, drop);
-                if (paragraph.MarkRevision != RevisionKind.None) ResolveOrderedHeaderFooterMark(story, paragraph, accept);
+                if (!CanResolveOrderedMark(story, paragraph, drop)) continue;
+                resolved += ResolveRunsAndFormat(paragraph, accept, drop);
+                if (paragraph.MarkRevision != RevisionKind.None && ResolveOrderedHeaderFooterMark(story, paragraph, accept)) resolved++;
             }
             else if (block is Table table)
             {
@@ -239,23 +297,38 @@ public static class TrackChanges
                         var end = index + 1;
                         while (index > 0 && table.Rows[index - 1].RowRevision == drop) index--;
                         story.PrepareRowsSplice(story.ResolveTable(table), index, end - index, Array.Empty<TableRow>()).Apply();
+                        resolved++;
                         continue;
                     }
                     if (row.RowRevision != RevisionKind.None)
                     {
                         row.RowRevision = RevisionKind.None; row.RowRevisionAuthor = null; row.RowRevisionDateXml = null;
+                        resolved++;
                     }
                     foreach (var cell in row.Cells.ToArray())
-                        ResolveOrderedBlocks(story, story.GetContainerBlocks(story.ResolveCellContainer(cell)), accept);
+                        resolved += ResolveOrderedBlocks(story, story.GetContainerBlocks(story.ResolveCellContainer(cell)), accept);
                 }
             }
         }
+        return resolved;
+    }
+
+    private static bool CanResolveOrderedMark(HeaderFooter story, Paragraph paragraph, RevisionKind drop)
+    {
+        if (paragraph.MarkRevision != drop) return true;
+        var address = story.ResolveParagraph(story.Paragraphs.IndexOf(paragraph));
+        var blocks = story.GetContainerBlocks(address.Container);
+        var index = HeaderFooterStoryStructure.IndexOfReference(blocks, (Block)paragraph);
+        if (index + 1 >= blocks.Count) return true;
+        return blocks[index + 1] is Paragraph next && story.CanSpliceParagraphs(story.Paragraphs.IndexOf(paragraph), 2)
+            && ParagraphMarkResolution.CanMerge(paragraph, next);
     }
 
     internal static bool ResolveOrderedHeaderFooterMark(HeaderFooter story, Paragraph paragraph, bool accept)
     {
         var index = story.Paragraphs.IndexOf(paragraph);
-        if (index < 0 || paragraph.MarkRevision == RevisionKind.None) return false;
+        if (index < 0 || paragraph.MarkRevision == RevisionKind.None
+            || !CanResolveOrderedMark(story, paragraph, accept ? RevisionKind.Deleted : RevisionKind.Inserted)) return false;
         var address = story.ResolveParagraph(index);
         var blocks = story.GetContainerBlocks(address.Container);
         var blockIndex = HeaderFooterStoryStructure.IndexOfReference(blocks, (Block)paragraph);
@@ -265,7 +338,7 @@ public static class TrackChanges
             {
                 var next = (Paragraph)blocks[blockIndex + 1];
                 story.PrepareParagraphSplice(address, 1, Array.Empty<Paragraph>()).Apply();
-                next.Runs.InsertRange(0, paragraph.Runs);
+                ParagraphMarkResolution.MergeContent(paragraph, next);
                 return true;
             }
             // Keep the final cell paragraph even when a preceding table is the only other block.
@@ -293,16 +366,20 @@ public static class TrackChanges
     // outright — exactly what merging into an (absent) next paragraph would have done to it. A paragraph
     // that still carries visible text or a bookmark cannot be silently discarded, so it keeps its (now
     // resolved) mark cleared and stays in place — the safe, non-destructive fallback.
-    private static void ResolveBlockList(IList<Block> blocks, bool accept)
+    private static int ResolveBlockList(IList<Block> blocks, bool accept)
     {
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
+        var resolved = 0;
         var index = 0;
         while (index < blocks.Count)
         {
             switch (blocks[index])
             {
                 case Paragraph paragraph:
-                    ResolveRunsAndFormat(paragraph, accept, dropKind);
+                    if (paragraph.MarkRevision == dropKind && index + 1 < blocks.Count
+                        && blocks[index + 1] is Paragraph candidate && !ParagraphMarkResolution.CanMerge(paragraph, candidate))
+                    { index++; break; }
+                    resolved += ResolveRunsAndFormat(paragraph, accept, dropKind);
 
                     if (paragraph.MarkRevision == RevisionKind.None)
                     {
@@ -314,8 +391,8 @@ public static class TrackChanges
                     {
                         if (index + 1 < blocks.Count && blocks[index + 1] is Paragraph nextParagraph)
                         {
-                            nextParagraph.Runs.InsertRange(0, paragraph.Runs);
-                            blocks.RemoveAt(index);
+                            ParagraphMarkResolution.MergeContent(paragraph, nextParagraph);
+                            blocks.RemoveAt(index); resolved++;
                             // blocks[index] is now the merged (former next) paragraph — re-visit it so
                             // its own runs/format/mark revision are resolved too.
                             break;
@@ -323,17 +400,17 @@ public static class TrackChanges
 
                         if (IsEmptyUnanchoredParagraph(paragraph) && blocks.Count > 1)
                         {
-                            blocks.RemoveAt(index);
+                            blocks.RemoveAt(index); resolved++;
                             break;
                         }
                     }
 
-                    ClearMarkRevision(paragraph);
+                    ClearMarkRevision(paragraph); resolved++;
                     index++;
                     break;
 
                 case Table table:
-                    ResolveTable(table, accept, dropKind);
+                    resolved += ResolveTable(table, accept, dropKind);
                     index++;
                     break;
 
@@ -342,20 +419,22 @@ public static class TrackChanges
                     break;
             }
         }
+        return resolved;
     }
 
     // A paragraph whose dropped mark can safely take the whole paragraph with it: no surviving run
     // content and no bookmark anchored on it (removing the paragraph would otherwise silently delete the
     // bookmark — the paragraph-mark resolution here must not widen into destroying that).
     private static bool IsEmptyUnanchoredParagraph(Paragraph paragraph) =>
-        paragraph.Runs.Count == 0 && paragraph.BookmarkNames.Count == 0;
+        ParagraphMarkResolution.IsEmptyUnanchored(paragraph);
 
     // Resolve every row of a table: a row whose RowRevision resolves to "removed" (an accepted deletion
     // or a rejected insertion) is dropped entirely; a kept row has its revision mark cleared and its
     // cells' paragraphs resolved. Any table nested inside a cell (to any depth) is resolved the same way,
     // recursively — a tracked change inside a nested table must not survive Accept/Reject All.
-    private static void ResolveTable(Table table, bool accept, RevisionKind dropKind)
+    private static int ResolveTable(Table table, bool accept, RevisionKind dropKind)
     {
+        var resolved = 0;
         for (var i = table.Rows.Count - 1; i >= 0; i--)
         {
             var row = table.Rows[i];
@@ -363,21 +442,22 @@ public static class TrackChanges
             {
                 if (row.RowRevision == dropKind)
                 {
-                    table.Rows.RemoveAt(i);
+                    table.Rows.RemoveAt(i); resolved++;
                     continue;
                 }
                 row.RowRevision = RevisionKind.None;
                 row.RowRevisionAuthor = null;
-                row.RowRevisionDateXml = null;
+                row.RowRevisionDateXml = null; resolved++;
             }
 
             foreach (var cell in row.Cells)
             {
-                ResolveParagraphContainer(cell.Paragraphs, accept);
+                resolved += ResolveParagraphContainer(cell.Paragraphs, accept, cell);
                 foreach (var nestedTable in cell.NestedTables)
-                    ResolveTable(nestedTable, accept, dropKind);
+                    resolved += ResolveTable(nestedTable, accept, dropKind);
             }
         }
+        return resolved;
     }
 
     // Resolve a self-contained paragraph list (a table cell's paragraphs) the same way as the top-level
@@ -385,41 +465,49 @@ public static class TrackChanges
     // paragraph is the cell's last one (nothing to merge into), an empty/unanchored paragraph is dropped
     // outright — unless it is the cell's only remaining paragraph, since every table cell must keep at
     // least one (see ResolveBlockList for the full rationale, shared with the top-level body walk).
-    private static void ResolveParagraphContainer(IList<Paragraph> paragraphs, bool accept)
+    private static bool CanResolveContainerMark(IList<Paragraph> paragraphs, int index, TableCell? ownerCell, RevisionKind drop)
+    {
+        var paragraph = paragraphs[index];
+        if (paragraph.MarkRevision != drop) return true;
+        if (index + 1 < paragraphs.Count) return ParagraphMarkResolution.CanMerge(paragraphs, index, ownerCell);
+        var willBeEmpty = paragraph.BookmarkNames.Count == 0 && paragraph.BookmarkBoundaries.Count == 0
+            && paragraph.Runs.All(run => run.Revision == drop);
+        return !willBeEmpty || paragraphs.Count <= 1
+            || ParagraphMarkResolution.CanSplice(paragraphs, index, 1, 0, ownerCell, out _);
+    }
+
+    private static int ResolveParagraphContainer(IList<Paragraph> paragraphs, bool accept, TableCell? ownerCell = null)
     {
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
+        var resolved = 0;
         var index = 0;
         while (index < paragraphs.Count)
         {
             var paragraph = paragraphs[index];
-            ResolveRunsAndFormat(paragraph, accept, dropKind);
-
-            if (paragraph.MarkRevision == RevisionKind.None)
-            {
-                index++;
-                continue;
-            }
-
+            // Validate the actual cell boundary before resolving even this paragraph's runs.
+            // A refused mark remains pending; it is not an accepted no-op or a cleared mark.
+            if (!CanResolveContainerMark(paragraphs, index, ownerCell, dropKind)) { index++; continue; }
+            resolved += ResolveRunsAndFormat(paragraph, accept, dropKind);
+            if (paragraph.MarkRevision == RevisionKind.None) { index++; continue; }
             if (paragraph.MarkRevision == dropKind)
             {
                 if (index + 1 < paragraphs.Count)
                 {
-                    var next = paragraphs[index + 1];
-                    next.Runs.InsertRange(0, paragraph.Runs);
-                    paragraphs.RemoveAt(index);
-                    continue; // re-visit the merged (former next) paragraph at the same index
+                    _ = ParagraphMarkResolution.CanSplice(paragraphs, index, 2, 1, ownerCell, out var offsets);
+                    ParagraphMarkResolution.MergeContent(paragraph, paragraphs[index + 1]);
+                    paragraphs.RemoveAt(index); ParagraphMarkResolution.PublishOffsets(ownerCell, offsets); resolved++;
+                    continue;
                 }
-
                 if (IsEmptyUnanchoredParagraph(paragraph) && paragraphs.Count > 1)
                 {
-                    paragraphs.RemoveAt(index);
+                    if (!ParagraphMarkResolution.CanSplice(paragraphs, index, 1, 0, ownerCell, out var offsets)) { index++; continue; }
+                    paragraphs.RemoveAt(index); ParagraphMarkResolution.PublishOffsets(ownerCell, offsets); resolved++;
                     continue;
                 }
             }
-
-            ClearMarkRevision(paragraph);
-            index++;
+            ClearMarkRevision(paragraph); resolved++; index++;
         }
+        return resolved;
     }
 
     private static void ClearMarkRevision(Paragraph paragraph)
@@ -434,15 +522,16 @@ public static class TrackChanges
     // tracked formatting change (FormatRevision on runs, ParagraphFormatRevision on the paragraph) is
     // resolved independently of any insert/delete mark: accept keeps the current formatting and clears
     // the mark; reject restores the previous formatting. Kept runs have their revision metadata cleared.
-    private static void ResolveRunsAndFormat(Paragraph paragraph, bool accept, RevisionKind dropKind)
+    private static int ResolveRunsAndFormat(Paragraph paragraph, bool accept, RevisionKind dropKind)
     {
+        var resolved = 0;
         // Paragraph-level tracked formatting change (w:pPrChange): accept keeps current formatting,
         // reject restores the previous paragraph formatting captured in ParagraphFormatRevision.
         if (paragraph.ParagraphFormatRevision is { } pFormatRevision)
         {
             if (!accept)
                 paragraph.Formatting = pFormatRevision.PreviousParagraphFormatting;
-            paragraph.ParagraphFormatRevision = null;
+            paragraph.ParagraphFormatRevision = null; resolved++;
         }
 
         for (var i = paragraph.Runs.Count - 1; i >= 0; i--)
@@ -455,7 +544,7 @@ public static class TrackChanges
             {
                 if (!accept)
                     run.Formatting = formatRevision.PreviousFormatting;
-                run.FormatRevision = null;
+                run.FormatRevision = null; resolved++;
             }
 
             if (run.Revision == RevisionKind.None)
@@ -465,22 +554,23 @@ public static class TrackChanges
                 // (DocxReader parses w:txbxContent through the same ReadParagraph path as body text) —
                 // resolve those recursively so Accept/Reject All reach revisions nested in shapes.
                 if (run.Shape is { } unmarkedShape)
-                    ResolveParagraphContainer(unmarkedShape.TextParagraphs, accept);
+                    resolved += ResolveParagraphContainer(unmarkedShape.TextParagraphs, accept);
                 continue;
             }
             if (run.Revision == dropKind)
             {
-                paragraph.Runs.RemoveAt(i);
+                ParagraphMarkResolution.RemoveRun(paragraph, i); resolved++;
             }
             else
             {
                 run.Revision = RevisionKind.None;
                 run.RevisionAuthor = null;
                 run.RevisionDateXml = null;
-                run.MoveRevisionId = null;
+                run.MoveRevisionId = null; resolved++;
                 if (run.Shape is { } keptShape)
-                    ResolveParagraphContainer(keptShape.TextParagraphs, accept);
+                    resolved += ResolveParagraphContainer(keptShape.TextParagraphs, accept);
             }
         }
+        return resolved;
     }
 }
