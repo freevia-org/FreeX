@@ -111,12 +111,11 @@ public static partial class BuiltInFunctions
             !TryGetFinancialDate(firstInterest, out DateTime fi) ||
             !TryGetFinancialDate(settlement, out DateTime sett)) return ErrorValue.Num;
         if (sd >= sett || fi < sd) return ErrorValue.Num;
-        // calc_method (default TRUE) accrues from the issue date. Measured against Excel, FALSE does NOT
-        // start at first_interest as documented: it accrues from the coupon date one period BEFORE
-        // first_interest (first_interest minus 12/frequency months), whether settlement is before or after it
-        // (a settlement ahead of that date gives a negative amount); it never starts before issue.
-        bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
-        DateTime accrualStart = calcMethod ? sd : Max(sd, fi.AddMonths(-12 / freq));
+        // Windows Excel 16.0 returns the same issue-to-settlement amount for calc_method=TRUE and FALSE,
+        // including when settlement is later than first_interest. Keep the optional value conversion for
+        // the same scalar coercion behavior, but do not move the accrual start to a quasi-coupon date.
+        _ = calcMethodValue is BlankValue || ToBool(calcMethodValue);
+        DateTime accrualStart = sd;
         // Basis 1 (Actual/Actual) accrues on the coupon's quasi-period schedule. For a regular first
         // coupon that schedule is anchored at issue; for an odd first coupon, Excel uses the quasi-period
         // subdivision only while settlement is still inside that first period. Once settlement passes

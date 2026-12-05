@@ -100,19 +100,41 @@ public sealed class R28_AccrintFrequencyAndActualActualTests
     }
 
     [Fact]
-    public void Accrint_CalcMethodFalse_StillAccruesFromFirstInterest_NotIssue()
+    public void Accrint_CalcMethodFalse_RegularFirstCoupon_MatchesIssueBasedAccrual()
     {
-        // Sibling no-regression test for the R21 ACCRINT calc_method fix: with calc_method=FALSE
-        // and settlement past first_interest, accrual must start at first_interest, not issue.
+        // Measured in Excel 16.0 (en-US): calc_method=FALSE matches TRUE and accrues from issue
+        // to settlement for this regular first-coupon schedule.
         // basis=0 (30/360): issue 2020-01-01, first_interest 2020-07-01 (regular period),
         // settlement 2021-01-01, rate=6%, frequency=2.
-        //   From first_interest: 30/360 days(2020-07-01,2021-01-01) = 180 -> dcf=0.5 -> 1000*0.06*0.5=30.
-        //   From issue (the pre-R21-fix bug): 30/360 days(2020-01-01,2021-01-01) = 360 -> dcf=1 -> 60.
+        //   30/360 days(issue,settlement)=360 -> dcf=1 -> 1000*0.06=60.
         double accrued = Calc("ACCRINT(DATE(2020,1,1),DATE(2020,7,1),DATE(2021,1,1),0.06,1000,2,0,FALSE)");
 
-        // Measured against Excel 16.0 (en-US): FALSE accrues from the coupon date one period BEFORE
-        // first_interest (here 2020-01-01, never earlier than issue), not from first_interest itself, so the
-        // documented 30 is really 60 -- see ExcelParityRound8FinancialTests for the cases where the two differ.
         accrued.Should().BeApproximately(60.0, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(0, 3.8888888888888884)]
+    [InlineData(2, 3.8888888888888897)]
+    [InlineData(3, 3.8356164383561655)]
+    [InlineData(4, 3.8888888888888884)]
+    public void Accrint_CalcMethodFalse_LongFirstCouponSettlingBeforeQuasiCouponDate_AccruesFromIssue(int basis, double expected)
+    {
+        // Measured in Excel 16.0 (en-US). The first coupon is a long odd period: issue is
+        // 2024-02-01, first_interest is 2024-09-01, and the preceding quasi-coupon date is
+        // 2024-03-01. A settlement before that quasi-coupon date still accrues from issue;
+        // it must not produce a negative amount from 2024-03-01 to settlement.
+        double accrued = Calc($"ACCRINT(DATE(2024,2,1),DATE(2024,9,1),DATE(2024,2,15),0.1,1000,2,{basis},FALSE)");
+
+        accrued.Should().BeApproximately(expected, 1e-9);
+    }
+
+    [Fact]
+    public void Accrint_CalcMethodFalse_LongFirstCouponSettlingAfterFirstInterest_StillAccruesFromIssue()
+    {
+        // Excel 16.0 (en-US) returns the same issue-to-settlement accrual as calc_method=TRUE
+        // for this odd long first coupon, even after settlement passes first_interest.
+        double accrued = Calc("ACCRINT(DATE(2024,2,1),DATE(2024,9,1),DATE(2024,9,15),0.1,1000,2,0,FALSE)");
+
+        accrued.Should().BeApproximately(62.22222222222222, 1e-9);
     }
 }
