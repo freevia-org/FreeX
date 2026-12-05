@@ -82,6 +82,9 @@ public sealed class Round37TruncRoundDownUpExtremeNegativeDigitsTests
         // Excel's ROUND has a distinct extreme-positive overflow result; do not infer
         // it from ROUNDUP/ROUNDDOWN, which return the original value for this input.
         var sheet = MakeSheet();
+        _eval.Evaluate("=ROUND(123,1000000000)", sheet).Should().Be(new NumberValue(123));
+        _eval.Evaluate("=ROUND(123,2147483644)", sheet).Should().Be(new NumberValue(123));
+        _eval.Evaluate("=ROUND(123,2147483645)", sheet).Should().Be(new NumberValue(0));
         _eval.Evaluate("=ROUND(123,3000000000)", sheet).Should().Be(new NumberValue(0));
     }
 
