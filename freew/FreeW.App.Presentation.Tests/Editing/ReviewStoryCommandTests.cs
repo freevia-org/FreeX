@@ -100,6 +100,54 @@ public sealed class ReviewStoryCommandTests
         last.PlainText.Should().Be("LEFT RIGHT");
     }
 
+    [Theory]
+    [InlineData("insert", true)]
+    [InlineData("insert", false)]
+    [InlineData("delete", true)]
+    [InlineData("delete", false)]
+    [InlineData("format", true)]
+    [InlineData("format", false)]
+    public void CreatedFieldRunUsesThePublicReviewTargetOnEveryReplay(string kind, bool accept)
+    {
+        var document = new TextDocument(); var table = Table.Create(1, 1); document.Blocks.Add(table);
+        var cell = table.Rows[0].Cells[0]; var original = cell.Paragraphs.Single();
+        var field = new Run("cached-source") { FieldKind = RunFieldKind.PageNumber, FieldLocked = true,
+            StyleId = "SourceStyle", Control = new(ContentControlKind.RichText, LockMode: ContentControlLockMode.ControlLocked) };
+        if (kind == "format")
+        {
+            field.Formatting = RunFormatting.Default with { Bold = true };
+            field.FormatRevision = new(RunFormatting.Default, "Fixture", "2026-01-01T00:00:00Z");
+        }
+        else field.Revision = kind == "insert" ? RevisionKind.Inserted : RevisionKind.Deleted;
+        var payload = new Paragraph(); payload.Runs.Add(field); payload.Runs.Add(new Run(" tail"));
+        payload.BookmarkBoundaries.Add(new("field", BookmarkBoundaryKind.Start, 0, "Field"));
+        payload.BookmarkBoundaries.Add(new("field", BookmarkBoundaryKind.End, 1));
+        var supplied = JsonSerializer.Serialize(payload);
+        var session = new DocumentEditingSession(); session.LoadDocument(document); var before = Snapshot(document);
+        var splice = SourceBoundCellParagraphSpliceCommand.TryCreate(document, 0, [], 0, 0, 0, [original], [payload]);
+        splice.Should().NotBeNull(); session.Commands.BeginUndoGroup(); session.Commands.Execute(splice!);
+        var target = session.Review.ResolveRevisionTarget(session.Review.ListRevisions().Should().ContainSingle().Which);
+        target.Should().NotBeNull();
+        session.Review.TryResolveRevision(target!, accept ? RevisionResolutionAction.Accept : RevisionResolutionAction.Reject).Should().BeTrue();
+        session.Commands.CommitUndoGroup("Create field and review");
+        var removed = kind == "insert" && !accept || kind == "delete" && accept;
+        var output = cell.Paragraphs.Single(); output.PlainText.Should().Be(removed ? " tail" : "cached-source tail");
+        if (!removed)
+        {
+            output.Runs[0].FieldKind.Should().Be(RunFieldKind.PageNumber);
+            output.Runs[0].FieldLocked.Should().BeTrue(); output.Runs[0].StyleId.Should().Be("SourceStyle");
+            output.Runs[0].Control.Should().BeSameAs(field.Control);
+        }
+        var after = Snapshot(document);
+        for (var cycle = 0; cycle < 2; cycle++)
+        {
+            session.Commands.Undo().Should().BeTrue(); Snapshot(document).Should().Be(before);
+            session.Commands.Redo().Should().BeTrue(); Snapshot(document).Should().Be(after);
+            session.Review.ListRevisions().Should().BeEmpty();
+        }
+        JsonSerializer.Serialize(payload).Should().Be(supplied);
+    }
+
     private static Func<IEnumerable<Paragraph>> Attach(TextDocument document, string location, Paragraph first, Paragraph last)
     {
         if (location == "body") { document.Blocks.Clear(); document.Blocks.AddRange([first, last]); return () => document.Blocks.Cast<Paragraph>(); }
