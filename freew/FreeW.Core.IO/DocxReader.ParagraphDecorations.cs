@@ -27,8 +27,8 @@ public static partial class DocxReader
     private static ParagraphBorderStroke? ReadParagraphBorderStroke(XElement? element)
     {
         if (element is null) return null;
-        double? Number(string name, double divisor) => double.TryParse((string?)element.Attribute(W + name),
-            NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value / divisor : null;
+        double? Number(string name, double divisor) => int.TryParse((string?)element.Attribute(W + name),
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value / divisor : null;
         bool? Flag(string name) => element.Attribute(W + name) is { } attribute
             ? attribute.Value is not ("0" or "false" or "off") : null;
         return new()

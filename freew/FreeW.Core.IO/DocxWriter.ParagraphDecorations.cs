@@ -65,7 +65,7 @@ public static partial class DocxWriter
     {
         var element = DecorationSource(stroke.SourceXml, name);
         element.SetAttributeValue(W + "val", stroke.StyleToken);
-        Number("sz", stroke.WidthPt is { } width ? Math.Round(width * 8) : null);
+        Number("sz", stroke.WidthPt is { } width ? width * 8 : null);
         Number("space", stroke.SpacePt);
         Flag("shadow", stroke.Shadow); Flag("frame", stroke.Frame);
         WriteParagraphColor(element, stroke.Color, "color", "themeColor", "themeTint", "themeShade");
@@ -74,9 +74,10 @@ public static partial class DocxWriter
         void Number(string attribute, double? value)
         {
             // Preserve unedited lexical spelling as well as native absence.
-            if (value is { } number && double.TryParse((string?)element.Attribute(W + attribute),
-                NumberStyles.Float, CultureInfo.InvariantCulture, out var original) && original == number) return;
-            element.SetAttributeValue(W + attribute, value?.ToString(CultureInfo.InvariantCulture));
+            var encoded = value is { } number ? (long?)BoundedInt(number) : null;
+            if (encoded is { } integer && long.TryParse((string?)element.Attribute(W + attribute),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out var original) && original == integer) return;
+            element.SetAttributeValue(W + attribute, encoded?.ToString(CultureInfo.InvariantCulture));
         }
         void Flag(string attribute, bool? value)
         {
