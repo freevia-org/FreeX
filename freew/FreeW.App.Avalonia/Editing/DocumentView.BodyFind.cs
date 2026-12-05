@@ -52,6 +52,7 @@ public sealed partial class DocumentView
         if (body?.Nested is { } nestedMatch)
         {
             if (TrySelectBodyNestedFind(request, nestedMatch)) return true;
+            ClearBodyNestedCaret();
             ShowFindNestedMatch(request, nestedMatch, nestedMatch.End);
             return true;
         }
