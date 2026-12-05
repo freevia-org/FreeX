@@ -10603,6 +10603,8 @@ public static partial class DocxWriter
             // Word's built-in linked style pairs stay linked across a round-trip.
             if (!string.IsNullOrEmpty(style.LinkedStyleId))
                 element.Add(new XElement(W + "link", new XAttribute(W + "val", style.LinkedStyleId)));
+            if (style.HiddenFromUi)
+                element.Add(new XElement(W + "hidden"));
             // "Add to the Styles gallery" (w:qFormat, after w:link and before w:pPr in CT_Style order).
             if (style.QuickFormat)
                 element.Add(new XElement(W + "qFormat"));

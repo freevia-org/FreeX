@@ -3213,6 +3213,7 @@ public static partial class DocxReader
         {
             Id = defaultStyleId,
             Name = AllocateName("Imported document defaults"),
+            HiddenFromUi = true, QuickFormat = false,
             Run = nested.DefaultRun,
             Paragraph = nested.DefaultParagraph
         };
@@ -3231,7 +3232,7 @@ public static partial class DocxReader
             target.Styles[paragraphDefaults] = new DocumentStyle
             {
                 Id = paragraphDefaults, Name = AllocateName("Imported paragraph defaults"),
-                Type = StyleType.Paragraph, IsDefault = false, QuickFormat = false,
+                Type = StyleType.Paragraph, IsDefault = false, QuickFormat = false, HiddenFromUi = true,
                 Run = RunFormatting.Default, Paragraph = nested.DefaultParagraph,
             };
             return paragraphDefaults;
@@ -3255,7 +3256,7 @@ public static partial class DocxReader
                 target.Styles[id] = new DocumentStyle
                 {
                     Id = id, Name = AllocateName("Imported paragraph context"),
-                    Type = StyleType.Paragraph, IsDefault = false, QuickFormat = false,
+                    Type = StyleType.Paragraph, IsDefault = false, QuickFormat = false, HiddenFromUi = true,
                     BasedOnStyleId = parent, Run = RunFormatting.Default, Paragraph = source.Paragraph,
                     OutlineLevel = ParagraphOutlineResolver.GetStyleOutlineLevel(source),
                 };
@@ -3282,6 +3283,7 @@ public static partial class DocxReader
                 Id = id,
                 Name = style.Name,
                 Type = style.Type,
+                HiddenFromUi = style.HiddenFromUi,
                 BasedOnStyleId = paragraphStyle ? ParagraphParent(style.BasedOnStyleId) : null,
                 NextStyleId = RemapStyleId(style.NextStyleId, styleMap),
                 OutlineLevel = paragraphStyle ? ParagraphOutlineResolver.GetStyleOutlineLevel(style) : style.OutlineLevel,
@@ -9924,6 +9926,7 @@ public static partial class DocxReader
                 // w:default="1" marks the style a pStyle-less paragraph resolves through; its id is only
                 // "Normal" in English-authored packages (localized Word writes e.g. "a").
                 IsDefault = ReadOnOffValue(s.Attribute(W + "default")?.Value),
+                HiddenFromUi = ReadToggle(s, "hidden"),
                 BasedOnStyleId = s.Element(W + "basedOn")?.Attribute(W + "val")?.Value,
                 // The "Style for following paragraph" (w:next): the style applied to the paragraph created
                 // when Enter is pressed at the end of one carrying this style (e.g. Heading1 -> Normal).
