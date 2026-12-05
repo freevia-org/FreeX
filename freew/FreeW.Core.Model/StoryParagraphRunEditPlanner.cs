@@ -244,7 +244,7 @@ public static class StoryParagraphRunEditPlanner
     }
 
     /// <summary>Replaces whole source runs, or inserts at an exact source-run boundary (removeCount zero).</summary>
-    /// <param name="preserveRunBoundaries">Keeps authored insertion boundaries when consuming explicit object marks.</param>
+    /// <remarks>Set preserveRunBoundaries for authored insertion boundaries when consuming explicit object marks.</remarks>
     public static StoryParagraphRunEditPlan? PlanReplaceRuns(
         Paragraph source, int firstRun, int removeCount, IReadOnlyList<Run> insertedRuns,
         ContentControl? previousControl = null, ContentControl? replacementControl = null, bool preserveRunBoundaries = false)
