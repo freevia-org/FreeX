@@ -16,9 +16,13 @@ public sealed partial class DocumentView
             var targets = new List<ParagraphFormattingTarget>();
             if (_bodyNestedCaret is { } nested)
             {
-                if (!BodyNestedCurrent(nested.Target) || _bodyNestedAnchor is { } anchor
-                    && (!BodyNestedCurrent(anchor.Target) || !ReferenceEquals(anchor.Target.Source, nested.Target.Source))) return [];
-                targets.Add(nested.Target.Owner);
+                if (TryGetBodySelection(out var selection)) targets.AddRange(selection.Paragraphs.Select(item => item.Target.Owner));
+                else
+                {
+                    if (!BodyNestedCurrent(nested.Target) || _bodyNestedAnchor is { } anchor
+                        && (!BodyNestedCurrent(anchor.Target) || !ReferenceEquals(anchor.Target.Source, nested.Target.Source))) return [];
+                    targets.Add(nested.Target.Owner);
+                }
             }
             else if (SelectedCellRange is { } rectangle)
             {

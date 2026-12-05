@@ -98,6 +98,20 @@ public sealed partial class DocumentView
         if (HasNativeNoteCaret) return ResolveNativeNoteFontTarget();
         if (_bodyNestedCaret is { } nested)
         {
+            if (TryGetBodySelection(out var selection))
+            {
+                if (!TryBodySelectionFormattingRanges(out var ranges)) return null;
+                var spans = ranges.Select((range, index) =>
+                {
+                    var owner = selection.Paragraphs[index].Target; var address = BodyNestedKeyboardParagraph(owner);
+                    return new FontSpan(owner.Source, range.StartOffset, range.EndOffset,
+                        () => BodySelectionWitnessCurrent(selection) && BodyNestedCurrent(owner) ? owner.Source : null,
+                        edit => CreateDisplayRunEditCommand(address, edit),
+                        () => BodySelectionWitnessCurrent(selection) && owner.Owner.CanFormat
+                            && FontParagraphRangeIsEditable(owner.Source, range.StartOffset, range.EndOffset), range.IncludesParagraphMark);
+                }).ToArray();
+                return new(FontOwner.Cell, _doc, selection, spans, false, nested.Target.Source);
+            }
             var owner = nested.Target;
             if (!BodyNestedCurrent(owner) || !owner.Owner.CanFormat) return null;
             var anchor = _bodyNestedAnchor?.Offset ?? nested.Offset;
