@@ -82,6 +82,28 @@ public sealed class FindReplaceCanonicalParagraphPlanTests
         plan.CaretOffset.Should().Be(9); JsonSerializer.Serialize(source).Should().Be(before);
     }
 
+    [Fact]
+    public void SplitPartitionsRunBookmarksAndPreservesCustomXmlAndRawFieldMetadata()
+    {
+        var source = Source(); var custom = new BlockCustomXml("item", "urn:source");
+        source.BlockCustomXml = custom; source.StyleId = "Authored";
+        var mark = RunFormatting.Default with { Bold = true }; source.MarkFormatting = mark;
+        source.BookmarkBoundaries.Add(new("cross", BookmarkBoundaryKind.Start, 0, "Cross"));
+        source.BookmarkBoundaries.Add(new("cross", BookmarkBoundaryKind.End, source.Runs.Count));
+        var rawField = JsonSerializer.Serialize(source.Runs[1]); var before = JsonSerializer.Serialize(source);
+        var plan = FindReplaceBodyPlanner.PlanParagraphMatch(Doc(source), source,
+            new("TARGET", "LEFT^pRIGHT", new()), 19, 25)!;
+        plan.Paragraphs.Should().HaveCount(2);
+        plan.Paragraphs.Should().OnlyContain(paragraph => ReferenceEquals(paragraph.BlockCustomXml, custom)
+            && paragraph.StyleId == "Authored" && paragraph.MarkFormatting == mark);
+        var head = plan.Paragraphs[0]; var tail = plan.Paragraphs[1];
+        head.BookmarkBoundaries.Should().ContainSingle().Which.Should().Be(new BookmarkBoundary("cross", BookmarkBoundaryKind.Start, 0, "Cross"));
+        tail.BookmarkBoundaries.Should().ContainSingle().Which.Should().Be(new BookmarkBoundary("cross", BookmarkBoundaryKind.End, tail.Runs.Count));
+        plan.Paragraphs.SelectMany(paragraph => paragraph.Runs).Should().ContainSingle(run => run.FieldKind == RunFieldKind.PageNumber);
+        JsonSerializer.Serialize(head.Runs.Single(run => run.FieldKind == RunFieldKind.PageNumber)).Should().Be(rawField);
+        JsonSerializer.Serialize(source).Should().Be(before);
+    }
+
     private static Paragraph Source()
     {
         var source = new Paragraph(); source.Runs.Add(new("before"));

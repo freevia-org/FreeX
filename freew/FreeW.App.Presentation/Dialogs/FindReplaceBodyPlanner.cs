@@ -1564,7 +1564,15 @@ public static class FindReplaceBodyPlanner
     {
         var index = container.IndexOf(paragraph);
         if (index < 0) throw new InvalidOperationException("The replacement paragraph lost its original container.");
-        var tail = RevisionEditPlanner.SplitParagraph(paragraph, offset);
+        var split = StoryParagraphRunEditPlanner.PlanSplit(paragraph, offset);
+        if (split is null) throw new InvalidOperationException("The replacement split has no exact atomic source boundary.");
+        var head = split[0]; var tail = split[1];
+        // Keep the head's canonical identity (earlier reverse-applied matches still reference it),
+        // while using the shared structural planner's full metadata and bookmark partition.
+        paragraph.Runs.Clear(); paragraph.Runs.AddRange(head.Runs);
+        paragraph.BookmarkNames.Clear(); paragraph.BookmarkNames.AddRange(head.BookmarkNames);
+        paragraph.BookmarkBoundaries.Clear(); paragraph.BookmarkBoundaries.AddRange(head.BookmarkBoundaries);
+        paragraph.SectionBreak = head.SectionBreak;
         if (ownerCell is null) container.Insert(index + 1, tail);
         else if (!BodyTableCellOrder.TrySpliceParagraphs(ownerCell, index + 1, 0, [tail]))
             throw new InvalidOperationException("The replacement split would change an intervening child table.");
