@@ -56,6 +56,31 @@ public sealed class ReviewStoryCommandTests
         Snapshot(document).Should().Be(before); session.Commands.CanUndo.Should().BeFalse(); session.Commands.CanRedo.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReviewThenCellSpliceInOneHistoryGroupSupportsUndoAndRedo(bool accept)
+    {
+        var document = new TextDocument(); var table = Table.Create(1, 1); document.Blocks.Add(table);
+        var cell = table.Rows[0].Cells[0];
+        var first = new Paragraph("LEFT ") { MarkRevision = accept ? RevisionKind.Deleted : RevisionKind.Inserted };
+        var last = new Paragraph("RIGHT"); cell.Paragraphs.Clear(); cell.Paragraphs.AddRange([first, last]);
+        var session = new DocumentEditingSession(); session.LoadDocument(document); var before = Snapshot(document);
+        var entry = session.Review.ListRevisions().Should().ContainSingle().Which;
+        var target = session.Review.ResolveRevisionTarget(entry); target.Should().NotBeNull();
+        session.Commands.BeginUndoGroup();
+        session.Review.TryResolveRevision(target!, accept ? RevisionResolutionAction.Accept : RevisionResolutionAction.Reject).Should().BeTrue();
+        cell.Paragraphs.Should().Equal(last);
+        var splice = SourceBoundCellParagraphSpliceCommand.TryCreate(document, 0, [], 0, 0, 0,
+            [last], [new Paragraph("CUT"), new Paragraph("TAIL")]);
+        splice.Should().NotBeNull(); session.Commands.Execute(splice!);
+        session.Commands.CommitUndoGroup("Review and splice");
+        cell.Paragraphs.Should().HaveCount(2); var resolved = Snapshot(document);
+        session.Commands.Undo().Should().BeTrue(); Snapshot(document).Should().Be(before);
+        session.Commands.CanUndo.Should().BeFalse(); session.Commands.Redo().Should().BeTrue();
+        Snapshot(document).Should().Be(resolved); session.Commands.CanRedo.Should().BeFalse();
+    }
+
     private static Func<IEnumerable<Paragraph>> Attach(TextDocument document, string location, Paragraph first, Paragraph last)
     {
         if (location == "body") { document.Blocks.Clear(); document.Blocks.AddRange([first, last]); return () => document.Blocks.Cast<Paragraph>(); }
