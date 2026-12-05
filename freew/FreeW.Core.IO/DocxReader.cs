@@ -3423,9 +3423,8 @@ public static partial class DocxReader
             IndentLeftIsSet = direct.IndentLeftIsSet || inherited.IndentLeftIsSet,
             IndentRightIsSet = direct.IndentRightIsSet || inherited.IndentRightIsSet,
             FirstLineIndentIsSet = direct.FirstLineIndentIsSet || inherited.FirstLineIndentIsSet,
-            Border = direct.Border ?? inherited.Border,
-            ShadingColorHex = direct.ShadingColorHex ?? inherited.ShadingColorHex,
-            ShadingPattern = direct.ShadingColorHex is not null ? direct.ShadingPattern : inherited.ShadingPattern
+            BorderDefinition = ParagraphBorder.Overlay(inherited.BorderDefinition, direct.BorderDefinition),
+            Shading = direct.Shading ?? inherited.Shading
         };
     }
 
