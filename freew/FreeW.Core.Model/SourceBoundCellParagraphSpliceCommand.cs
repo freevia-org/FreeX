@@ -164,9 +164,13 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
             if (!pair.Value.Wrapper.SameOwner(view.Wrapper(pair.Key))
                 || !SameReferences(view.Read<ContentControl?>(pair.Key, "controls"), pair.Value.Controls)) throw Stale();
         _path.ValidateReplayAvailability(view);
-        CheckBlock(_table);
+        CheckRecordedBlock(_table, view);
         if (Locked(_rowControl?.Properties.LockMode) || Locked(_cellControl?.Properties.LockMode)) throw LockedError();
-        foreach (var paragraph in apply ? _removed : _inserted) CheckParagraph(paragraph);
+        foreach (var paragraph in apply ? _removed : _inserted)
+        {
+            CheckRecordedBlock(paragraph, view);
+            if (view.Read<ContentControl?>(paragraph, "controls").Any(control => Locked(control?.LockMode))) throw LockedError();
+        }
     }
 
     private void ValidateLive(TextDocument document, bool apply)
@@ -203,6 +207,12 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
     {
         var seen = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
         for (var control = block.BlockContentControl; control is not null; control = control.Parent)
+            if (!seen.Add(control) || Locked(control.LockMode)) throw LockedError();
+    }
+    private static void CheckRecordedBlock(Block block, DocumentOwnershipView view)
+    {
+        var seen = new HashSet<BlockContentControl>(ReferenceEqualityComparer.Instance);
+        for (var control = view.Read<BlockContentControl?>(block, "block-control")[0]; control is not null; control = control.Parent)
             if (!seen.Add(control) || Locked(control.LockMode)) throw LockedError();
     }
     private static bool Locked(ContentControlLockMode? mode) =>
