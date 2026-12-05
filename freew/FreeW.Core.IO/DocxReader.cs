@@ -1463,7 +1463,7 @@ public static partial class DocxReader
                 foreach (var p in ReadStoryParagraphs(element))
                     footnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
                         capturePreservedNumbering: true, preservedDrawingTarget: document,
-                        preservedDrawingRelationshipTargets: noteRelationships));
+                        preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true));
                 if (footnote.Content.Count == 0) footnote.Content.Add(new Paragraph());
             }
             document.Footnotes[id] = footnote;
@@ -1511,7 +1511,7 @@ public static partial class DocxReader
                 foreach (var p in ReadStoryParagraphs(element))
                     endnote.Content.Add(ReadParagraph(p, archive, noteRelationships, noteHyperlinks, numbering,
                         capturePreservedNumbering: true, preservedDrawingTarget: document,
-                        preservedDrawingRelationshipTargets: noteRelationships));
+                        preservedDrawingRelationshipTargets: noteRelationships, modelPartLocalCharts: true));
                 if (endnote.Content.Count == 0) endnote.Content.Add(new Paragraph());
             }
             document.Endnotes[id] = endnote;
@@ -2344,7 +2344,8 @@ public static partial class DocxReader
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null,
         ContentControl? inheritedControl = null,
         NumberingRestartState? startOverrides = null,
-        IReadOnlyDictionary<string, string>? subDocumentRelationships = null)
+        IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
+        bool modelPartLocalCharts = false)
     {
         var paragraph = new Paragraph();
         var pPr = p.Element(W + "pPr");
@@ -2432,7 +2433,7 @@ public static partial class DocxReader
                     hyperlinkTooltip: null,
                     preservedDrawingTarget,
                     preservedDrawingRelationshipTargets,
-                    subDocumentRelationships);
+                    subDocumentRelationships, modelPartLocalCharts);
             }
             else if (child.Name == W + "r"
                      && fieldAccumulator.TryConsumeRun(child, out var completedField))
@@ -2540,7 +2541,7 @@ public static partial class DocxReader
                             hyperlinkTooltip: null,
                             preservedDrawingTarget,
                             preservedDrawingRelationshipTargets,
-                            subDocumentRelationships);
+                            subDocumentRelationships, modelPartLocalCharts);
                     }
                 }
             }
@@ -2561,7 +2562,7 @@ public static partial class DocxReader
                     hyperlinkTooltip: null,
                     preservedDrawingTarget,
                     preservedDrawingRelationshipTargets,
-                    subDocumentRelationships);
+                    subDocumentRelationships, modelPartLocalCharts);
             }
         }
 
@@ -3464,7 +3465,8 @@ public static partial class DocxReader
         string? hyperlinkTooltip,
         TextDocument? preservedDrawingTarget,
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets,
-        IReadOnlyDictionary<string, string>? subDocumentRelationships = null)
+        IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
+        bool modelPartLocalCharts = false)
     {
         var fieldAccumulator = new ComplexFieldReadAccumulator();
 
@@ -3494,7 +3496,7 @@ public static partial class DocxReader
                 continue;
             }
 
-            AddParagraphContentElement(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            AddParagraphContentElement(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
         }
     }
 
@@ -3576,7 +3578,8 @@ public static partial class DocxReader
         string? hyperlinkTooltip,
         TextDocument? preservedDrawingTarget,
         IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets,
-        IReadOnlyDictionary<string, string>? subDocumentRelationships = null)
+        IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
+        bool modelPartLocalCharts = false)
     {
         if (child.Name == W + "r")
         {
@@ -3596,7 +3599,7 @@ public static partial class DocxReader
                 paragraph.Runs.Add(referenceRun);
             }
             else
-                AddRun(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, hyperlinkUrl, hyperlinkAnchor, commentId, revision, control, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets);
+                AddRun(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, hyperlinkUrl, hyperlinkAnchor, commentId, revision, control, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts);
         }
         else if (child.Name == W + "subDoc")
         {
@@ -3634,7 +3637,7 @@ public static partial class DocxReader
             var combinedUrl = url is not null && anchor is not null
                 ? (url.IndexOf('#') is var fragmentIndex && fragmentIndex >= 0 ? url[..fragmentIndex] : url) + "#" + anchor
                 : url;
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, combinedUrl, combinedUrl is null ? anchor : null, tooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, combinedUrl, combinedUrl is null ? anchor : null, tooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
         }
         else if (child.Name == W + "ins" || child.Name == W + "del" || child.Name == W + "moveTo" || child.Name == W + "moveFrom")
         {
@@ -3660,17 +3663,17 @@ public static partial class DocxReader
                 child.Attribute(W + "date")?.Value,
                 isMove && int.TryParse(child.Attribute(W + "id")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var moveId) ? moveId : null,
                 childNested);
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, childRevision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, childRevision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
         }
         else if (child.Name == W + "sdt")
         {
-            AddContentControlRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, preservedDrawingTarget, preservedDrawingRelationshipTargets, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, subDocumentRelationships);
+            AddContentControlRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, preservedDrawingTarget, preservedDrawingRelationshipTargets, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, subDocumentRelationships, modelPartLocalCharts);
         }
         else if (child.Name == W + "smartTag" || child.Name == W + "customXml")
         {
             // Legacy Word smart tags and custom-XML ranges annotate inline content. The model preserves the
             // package custom-XML parts but not inline wrapper metadata, so retain the visible child runs.
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
         }
         else if (child.Name == W + "dir" || child.Name == W + "bdo")
         {
@@ -3678,7 +3681,7 @@ public static partial class DocxReader
             // is the closest editable equivalent, so retain every child run and apply it to an RTL scope.
             // LTR is already the model default and needs no synthetic run property.
             var firstRun = paragraph.Runs.Count;
-            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships);
+            AddParagraphRuns(paragraph, child, archive, imageRelationships, hyperlinkRelationships, numbering, commentId, revision, control, hyperlinkUrl, hyperlinkAnchor, hyperlinkTooltip, preservedDrawingTarget, preservedDrawingRelationshipTargets, subDocumentRelationships, modelPartLocalCharts);
             if (string.Equals(child.Attribute(W + "val")?.Value, "rtl", StringComparison.OrdinalIgnoreCase))
             {
                 for (var index = firstRun; index < paragraph.Runs.Count; index++)
@@ -4622,7 +4625,8 @@ public static partial class DocxReader
         string? hyperlinkUrl = null,
         string? hyperlinkAnchor = null,
         string? hyperlinkTooltip = null,
-        IReadOnlyDictionary<string, string>? subDocumentRelationships = null)
+        IReadOnlyDictionary<string, string>? subDocumentRelationships = null,
+        bool modelPartLocalCharts = false)
     {
         var sdtPr = sdt.Element(W + "sdtPr");
         var sdtContent = sdt.Element(W + "sdtContent");
@@ -4646,7 +4650,7 @@ public static partial class DocxReader
             hyperlinkTooltip,
             preservedDrawingTarget,
             preservedDrawingRelationshipTargets,
-            subDocumentRelationships);
+            subDocumentRelationships, modelPartLocalCharts);
     }
 
     private static BlockContentControl ReadBlockContentControl(XElement? sdtPr)
@@ -4918,7 +4922,8 @@ public static partial class DocxReader
         ContentControl? control = null,
         string? hyperlinkTooltip = null,
         TextDocument? preservedDrawingTarget = null,
-        IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null)
+        IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null,
+        bool modelPartLocalCharts = false)
     {
         ResolveAlternateContent(r);
 
@@ -5001,7 +5006,10 @@ public static partial class DocxReader
         }
 
         // A w:drawing wrapping a wps:wsp (not a pic:pic) is an inline shape / text box.
-        var shape = ReadShape(r, archive, imageRelationships, hyperlinkRelationships, numbering);
+        var shape = modelPartLocalCharts
+            ? ReadShape(r, archive, imageRelationships, hyperlinkRelationships, numbering,
+                preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts: true)
+            : ReadShape(r, archive, imageRelationships, hyperlinkRelationships, numbering);
         if (shape is not null)
         {
             var shapeRun = Run.FromShape(shape);
@@ -5014,10 +5022,10 @@ public static partial class DocxReader
             return;
         }
 
-        // Header/footer/comment/note charts resolve through their owning story part, while the modelled Chart
-        // writer only owns document-level chart relationships. Preserve those local drawings verbatim before
-        // the generic chart reader claims them, so their source part and part-local relationship survive.
-        if (preservedDrawingTarget is not null
+        // The note writer owns modeled charts in its own part. Other local stories retain their
+        // drawing payloads, and unsupported note chart kinds take the same opaque fallback.
+        var chart = modelPartLocalCharts ? ReadChart(r, archive, imageRelationships) : null;
+        if (chart is null && preservedDrawingTarget is not null
             && preservedDrawingRelationshipTargets is not null
             && CaptureUnmodelledChartDrawing(r, archive, preservedDrawingTarget, preservedDrawingRelationshipTargets) is { } localPreservedDrawing)
         {
@@ -5030,11 +5038,18 @@ public static partial class DocxReader
         // A run whose w:drawing references a chart part (a:graphicData/c:chart) becomes a chart run.
         // imageRelationships maps EVERY document relationship id → part path (it is not filtered to
         // images), so the chart part resolves through it just like a media part.
-        var chart = ReadChart(r, archive, imageRelationships);
+        chart ??= ReadChart(r, archive, imageRelationships);
         if (chart is not null)
         {
-            var chartRun = new Run(string.Empty) { Chart = chart, HyperlinkUrl = hyperlinkUrl, HyperlinkAnchor = hyperlinkAnchor, HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId };
+            var chartProperties = r.Element(W + "rPr");
+            var chartRun = new Run(string.Empty, ReadRunFormatting(chartProperties))
+            {
+                Chart = chart, StyleId = ReadRunStyleId(chartProperties), Control = control,
+                HyperlinkUrl = hyperlinkUrl, HyperlinkAnchor = hyperlinkAnchor,
+                HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId,
+            };
             ApplyRevision(chartRun);
+            ApplyFormatRevision(chartRun, chartProperties);
             paragraph.Runs.Add(chartRun);
             return;
         }
@@ -5056,8 +5071,10 @@ public static partial class DocxReader
         // text boxes or an o:hr horizontal rule) used to vanish; map it onto the nearest modelled object.
         if (r.Element(W + "pict") is { } legacyPict)
         {
-            var legacyRuns = ReadLegacyVmlArt(
-                legacyPict, paragraph, archive, imageRelationships, hyperlinkRelationships, numbering);
+            var legacyRuns = modelPartLocalCharts
+                ? ReadLegacyVmlArt(legacyPict, paragraph, archive, imageRelationships, hyperlinkRelationships, numbering,
+                    preservedDrawingTarget, preservedDrawingRelationshipTargets, modelPartLocalCharts: true)
+                : ReadLegacyVmlArt(legacyPict, paragraph, archive, imageRelationships, hyperlinkRelationships, numbering);
             if (legacyRuns.Count > 0)
             {
                 foreach (var legacyRun in legacyRuns)
@@ -6687,7 +6704,10 @@ public static partial class DocxReader
         ZipArchive archive,
         IReadOnlyDictionary<string, string> imageRelationships,
         IReadOnlyDictionary<string, string> hyperlinkRelationships,
-        IReadOnlyDictionary<int, ListKind> numbering)
+        IReadOnlyDictionary<int, ListKind> numbering,
+        TextDocument? preservedDrawingTarget = null,
+        IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null,
+        bool modelPartLocalCharts = false)
     {
         var drawing = run.Element(W + "drawing");
         var inline = drawing?.Element(Wp + "inline");
@@ -6937,7 +6957,9 @@ public static partial class DocxReader
                     imageRelationships,
                     hyperlinkRelationships,
                     numbering,
-                    capturePreservedNumbering: true));
+                    capturePreservedNumbering: true, preservedDrawingTarget: preservedDrawingTarget,
+                    preservedDrawingRelationshipTargets: preservedDrawingRelationshipTargets,
+                    modelPartLocalCharts: modelPartLocalCharts));
         }
 
         // Text direction: wps:bodyPr/@vert + @rot.
@@ -7076,7 +7098,10 @@ public static partial class DocxReader
         ZipArchive archive,
         IReadOnlyDictionary<string, string> imageRelationships,
         IReadOnlyDictionary<string, string> hyperlinkRelationships,
-        IReadOnlyDictionary<int, ListKind> numbering)
+        IReadOnlyDictionary<int, ListKind> numbering,
+        TextDocument? preservedDrawingTarget = null,
+        IReadOnlyDictionary<string, string>? preservedDrawingRelationshipTargets = null,
+        bool modelPartLocalCharts = false)
     {
         var runs = new List<Run>();
         if (pict.Descendants(V + "imagedata").Any())
@@ -7165,7 +7190,10 @@ public static partial class DocxReader
                 foreach (var boxParagraph in textBoxContent.Elements(W + "p"))
                 {
                     textBox.TextParagraphs.Add(ReadParagraph(
-                        boxParagraph, archive, imageRelationships, hyperlinkRelationships, numbering));
+                        boxParagraph, archive, imageRelationships, hyperlinkRelationships, numbering,
+                        preservedDrawingTarget: preservedDrawingTarget,
+                        preservedDrawingRelationshipTargets: preservedDrawingRelationshipTargets,
+                        modelPartLocalCharts: modelPartLocalCharts));
                 }
                 runs.Add(Run.FromShape(textBox));
             }

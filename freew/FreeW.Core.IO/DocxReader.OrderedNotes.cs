@@ -15,7 +15,7 @@ public static partial class DocxReader
         var source = new OrderedHeaderFooterSourcePlan();
         PreflightOrderedHeaderFooterContainer(note, partPath, source, tableDepth: 0, isCell: false);
         var context = new OrderedHeaderFooterReadContext(partPath, archive, document, relationships,
-            hyperlinks, numbering, new(EmptyStartOverrides, EmptyDefaultStarts), source);
+            hyperlinks, numbering, new(EmptyStartOverrides, EmptyDefaultStarts), source, ModelPartLocalCharts: true);
         return ReadOrderedHeaderFooterBlocks(note, context, tableDepth: 0).ToArray();
     }
 }

@@ -44,7 +44,7 @@ public static partial class DocxReader
         string PartPath, ZipArchive Archive, TextDocument Document,
         IReadOnlyDictionary<string, string> Relationships, IReadOnlyDictionary<string, string> Hyperlinks,
         IReadOnlyDictionary<int, ListKind> Numbering, NumberingRestartState StartOverrides,
-        OrderedHeaderFooterSourcePlan Source);
+        OrderedHeaderFooterSourcePlan Source, bool ModelPartLocalCharts = false);
 
     private static HeaderFooter ReadOrderedHeaderFooter(XElement root, string partPath, ZipArchive archive,
         TextDocument document, IReadOnlyDictionary<string, string> relationships,
@@ -67,7 +67,7 @@ public static partial class DocxReader
                 block = ReadParagraph(source.Element, context.Archive, context.Relationships,
                     context.Hyperlinks, context.Numbering, capturePreservedNumbering: true,
                     preservedDrawingTarget: context.Document, startOverrides: context.StartOverrides,
-                    preservedDrawingRelationshipTargets: context.Relationships);
+                    preservedDrawingRelationshipTargets: context.Relationships, modelPartLocalCharts: context.ModelPartLocalCharts);
             else
                 block = ReadTable(source.Element, context.Archive, context.Relationships,
                     context.Hyperlinks, context.Numbering, context.StartOverrides,
