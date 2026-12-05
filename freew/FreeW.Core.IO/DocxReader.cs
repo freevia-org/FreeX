@@ -5029,8 +5029,15 @@ public static partial class DocxReader
             && preservedDrawingRelationshipTargets is not null
             && CaptureUnmodelledChartDrawing(r, archive, preservedDrawingTarget, preservedDrawingRelationshipTargets) is { } localPreservedDrawing)
         {
-            var drawingRun = new Run(string.Empty) { PreservedDrawing = localPreservedDrawing, HyperlinkUrl = hyperlinkUrl, HyperlinkAnchor = hyperlinkAnchor, HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId };
+            var localDrawingProperties = r.Element(W + "rPr");
+            var drawingRun = new Run(string.Empty, ReadRunFormatting(localDrawingProperties))
+            {
+                PreservedDrawing = localPreservedDrawing, HyperlinkUrl = hyperlinkUrl,
+                HyperlinkAnchor = hyperlinkAnchor, HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId,
+                StyleId = ReadRunStyleId(localDrawingProperties), Control = control
+            };
             ApplyRevision(drawingRun);
+            ApplyFormatRevision(drawingRun, localDrawingProperties);
             paragraph.Runs.Add(drawingRun);
             return;
         }
