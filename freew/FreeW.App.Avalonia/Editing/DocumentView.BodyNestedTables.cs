@@ -134,6 +134,7 @@ public sealed partial class DocumentView
     {
         if (_bodyNestedCaret is not { } caret) return false;
         if (!BodyNestedCurrent(caret.Target) || !caret.Target.Owner.CanFormat || IsEditingLocked
+            || _bodySelectionWitness is { } observed && !BodySelectionWitnessCurrent(observed)
             || text.IndexOfAny(['\r', '\n']) >= 0) return true;
         if (!TryReplaceDisplaySelection(text, out _)) TryInsertDisplayText(text);
         return true;
