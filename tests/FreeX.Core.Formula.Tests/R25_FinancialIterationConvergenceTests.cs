@@ -71,6 +71,26 @@ public sealed class R25_FinancialIterationConvergenceTests
         result.Value.Should().BeApproximately(0.0890, 0.001);
     }
 
+    [Theory]
+    [InlineData(1e-12)]
+    [InlineData(1)]
+    [InlineData(1e12)]
+    public void Irr_DoubleRoot_IsScaleInvariant(double scale)
+    {
+        // Measured via Excel 16.0 COM: IRR({s,-2s,s}, -0.9) is a repeated root at zero
+        // for s = 1e-12, 1, and 1e12 (Excel returned -1.43e-7, -1.43e-7, and -9.95e-9).
+        // An absolute |NPV| < 1e-10 exit is cash-flow-scale dependent: for s = 1e-12 it
+        // accepts the initial -0.9 guess as converged, while s = 1 returns about -6.6e-6.
+        var sheet = MakeSheet(
+            (1, 1, new NumberValue(scale)),
+            (2, 1, new NumberValue(-2 * scale)),
+            (3, 1, new NumberValue(scale)));
+
+        var result = _eval.Evaluate("=IRR(A1:A3,-0.9)", sheet);
+        result.Should().BeOfType<NumberValue>();
+        ((NumberValue)result).Value.Should().BeApproximately(0, 2e-7);
+    }
+
     // -------------------------------------------------------------------------
     // R25-financial-iteration-2: Newton-diverge (r <= -1) must return #NUM!, never an
     // unrelated root silently substituted by a global, guess-blind bisection.

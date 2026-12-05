@@ -310,15 +310,25 @@ public static partial class BuiltInFunctions
         bool converged = false;
         for (int iter = 0; iter < 100; iter++)
         {
-            double f = 0, df = 0;
+            double f = 0, df = 0, fScale = 0;
             for (int i = 0; i < cashflows.Count; i++)
             {
                 double denom = Math.Pow(1 + r, i);
-                f += cashflows[i] / denom;
+                double term = cashflows[i] / denom;
+                f += term;
+                fScale += Math.Abs(term);
                 if (i > 0) df -= i * cashflows[i] / (denom * (1 + r));
             }
-            if (Math.Abs(f) < 1e-10) { converged = true; break; }
-            if (Math.Abs(df) < 1e-15) { r = double.NaN; break; }
+            // Use a scale-relative NPV residual: multiplying every cash flow by a constant must
+            // not change whether Newton has converged (an absolute 1e-10 threshold can accept a
+            // tiny-scaled cash flow at its initial guess).
+            if (fScale > 0 && double.IsFinite(f) && double.IsFinite(fScale) &&
+                Math.Abs(f) / fScale <= 1e-14)
+            {
+                converged = true;
+                break;
+            }
+            if (fScale > 0 && Math.Abs(df) / fScale < 1e-15) { r = double.NaN; break; }
             double delta = f / df;
             r -= delta;
             if (r <= -1) { r = double.NaN; break; }
