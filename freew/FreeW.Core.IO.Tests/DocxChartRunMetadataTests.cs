@@ -34,7 +34,7 @@ public sealed class DocxChartRunMetadataTests
             "footnote" => document.Footnotes[47].Content,
             _ => document.Endnotes[47].Content,
         };
-        var chartRun = paragraphs.SelectMany(paragraph => paragraph.Runs).Should().ContainSingle(run => run.Chart?.Title == "OBJECT_LABEL").Which;
+        var chartRun = paragraphs.SelectMany(paragraph => paragraph.Runs).Should().ContainSingle(run => run.Chart != null && run.Chart.Title == "OBJECT_LABEL").Which;
         chartRun.Chart!.WidthPt.Should().Be(90); chartRun.Chart.HeightPt.Should().Be(45);
         switch (property)
         {

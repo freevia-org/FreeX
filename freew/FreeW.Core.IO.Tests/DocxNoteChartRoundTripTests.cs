@@ -165,7 +165,7 @@ public sealed class DocxNoteChartRoundTripTests
     private static void AssertModel(TextDocument document, bool endnote, string location, string trailing)
     {
         var paragraphs = Content(document, endnote);
-        var paragraph = paragraphs.Should().ContainSingle(item => item.Runs.Any(run => run.Chart is not null)).Which;
+        var paragraph = paragraphs.Should().ContainSingle(item => item.Runs.Any(run => run.Chart != null)).Which;
         paragraph.StyleId.Should().Be("Normal");
         if (location != "legacy") paragraph.BlockCustomXml!.Element.Should().Be("ChartEnvelope");
         paragraph.Runs.Select(run => run.Text).Should().Equal("LEFT", string.Empty, "RIGHT");
@@ -174,7 +174,7 @@ public sealed class DocxNoteChartRoundTripTests
         boundaries.Select(boundary => boundary.RunIndex).Should().Equal(1, 2);
         boundaries.Select(boundary => boundary.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
         boundaries[0].Name.Should().Be("ChartRange"); boundaries[0].PairKey.Should().Be(boundaries[1].PairKey);
-        var mark = paragraphs.SelectMany(item => item.Runs).Should().ContainSingle(run => run.NoteReferenceMark is not null).Which;
+        var mark = paragraphs.SelectMany(item => item.Runs).Should().ContainSingle(run => run.NoteReferenceMark != null).Which;
         mark.NoteReferenceMark.Should().Be(endnote ? NoteReferenceMarkKind.Endnote : NoteReferenceMarkKind.Footnote);
         mark.Formatting.FontSizePt.Should().Be(7); mark.Formatting.ColorHex.Should().Be("#814488");
         paragraphs.Should().ContainSingle(item => item.PlainText == trailing);
