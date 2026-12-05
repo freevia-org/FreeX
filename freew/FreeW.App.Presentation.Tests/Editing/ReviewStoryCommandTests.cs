@@ -81,6 +81,25 @@ public sealed class ReviewStoryCommandTests
         Snapshot(document).Should().Be(resolved); session.Commands.CanRedo.Should().BeFalse();
     }
 
+    [Theory]
+    [MemberData(nameof(Stories))]
+    public void ReviewAndFollowingBodyInsertionReplayEachActualStoryOwner(string story, bool accept)
+    {
+        var document = new TextDocument(); document.Blocks.Add(new Paragraph("body"));
+        var first = new Paragraph("LEFT ") { MarkRevision = accept ? RevisionKind.Deleted : RevisionKind.Inserted };
+        var last = new Paragraph("RIGHT"); var paragraphs = Attach(document, story, first, last);
+        var session = new DocumentEditingSession(); session.LoadDocument(document); var before = Snapshot(document);
+        var target = session.Review.ResolveRevisionTarget(session.Review.ListRevisions().Should().ContainSingle().Which);
+        target.Should().NotBeNull(); session.Commands.BeginUndoGroup();
+        session.Review.TryResolveRevision(target!, accept ? RevisionResolutionAction.Accept : RevisionResolutionAction.Reject).Should().BeTrue();
+        session.Commands.Execute(new InsertParagraphCommand(0, new Paragraph("INSERTED")));
+        session.Commands.CommitUndoGroup("Review and insert"); var after = Snapshot(document);
+        session.Commands.Undo().Should().BeTrue(); Snapshot(document).Should().Be(before);
+        paragraphs().Should().Equal(first, last);
+        session.Commands.Redo().Should().BeTrue(); Snapshot(document).Should().Be(after);
+        last.PlainText.Should().Be("LEFT RIGHT");
+    }
+
     private static Func<IEnumerable<Paragraph>> Attach(TextDocument document, string location, Paragraph first, Paragraph last)
     {
         if (location == "body") { document.Blocks.Clear(); document.Blocks.AddRange([first, last]); return () => document.Blocks.Cast<Paragraph>(); }

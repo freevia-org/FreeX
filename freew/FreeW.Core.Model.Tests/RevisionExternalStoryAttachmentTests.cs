@@ -37,6 +37,34 @@ public sealed class RevisionExternalStoryAttachmentTests
         bus.CanUndo.Should().BeFalse(); bus.Redo().Should().BeTrue(); Snapshot(document).Should().Be(resolved); bus.CanRedo.Should().BeFalse();
     }
 
+    public static IEnumerable<object[]> GroupedOwners() => Owners()
+        .SelectMany(owner => new[] { false, true }.Select(redo => new object[] { owner[0], owner[1], redo }));
+
+    [Theory]
+    [MemberData(nameof(GroupedOwners))]
+    public void ForeignStoryRefusesARecordedGroupBeforeAnySiblingChanges(string owner, bool accept, bool redo)
+    {
+        var document = new TextDocument(); var first = Marked("BODY ", accept); var last = new Paragraph("END");
+        document.Blocks.AddRange([first, last]);
+        var storyFirst = Marked("STORY ", accept); var storyLast = new Paragraph("END");
+        var replaceOwner = Attach(document, owner, storyFirst, storyLast);
+        var bus = new DocumentCommandBus(new Context(document)); var before = Snapshot(document);
+        bus.BeginUndoGroup(); bus.Execute(new FormatParagraphRunsCommand(0, format => format with { Bold = true }));
+        (accept ? RevisionResolutionCoordinator.AcceptAll(bus, document)
+            : RevisionResolutionCoordinator.RejectAll(bus, document)).Should().BeTrue();
+        bus.Execute(new InsertParagraphCommand(0, new Paragraph("SIBLING")));
+        bus.CommitUndoGroup("Format, review and insert"); var after = Snapshot(document);
+        if (redo) { bus.Undo().Should().BeTrue(); Snapshot(document).Should().Be(before); }
+        var restoreOwner = replaceOwner(); var foreign = Snapshot(document);
+        var notifications = 0; bus.Changed += () => notifications++;
+        Action replay = () => { if (redo) bus.Redo(); else bus.Undo(); };
+        replay.Should().Throw<InvalidOperationException>(); Snapshot(document).Should().Be(foreign);
+        notifications.Should().Be(0); bus.CanUndo.Should().Be(!redo); bus.CanRedo.Should().Be(redo);
+        restoreOwner();
+        if (redo) { bus.Redo().Should().BeTrue(); Snapshot(document).Should().Be(after); }
+        else { bus.Undo().Should().BeTrue(); Snapshot(document).Should().Be(before); }
+    }
+
     private static Func<Action> Attach(TextDocument document, string owner, Paragraph first, Paragraph last)
     {
         if (owner == "footnote")

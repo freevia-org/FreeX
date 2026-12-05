@@ -6,8 +6,9 @@ namespace FreeW.Core.Model;
 /// paragraph marks and formatting, and run membership/marks/formatting across body, header/footer,
 /// note and recursively nested shape stories. Original objects and aliased memberships are retained.
 /// </summary>
-internal abstract class RevisionResolutionCommand : IDocumentCommand
+internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentReplayRecordable
 {
+    private RevisionReplayOwnership? _replayOwnership;
     private IRevisionSnapshot? _snapshot;
     private int _estimatedBytes = 256;
 
@@ -17,6 +18,12 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
     /// <summary>True immediately after this command resolved at least one pending revision.</summary>
     public bool WasResolved { get; private set; }
+
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
+        (_replayOwnership ??= new(context.Document)).Capture(capture, context);
+
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
+        (_replayOwnership ?? throw DocumentOwnershipView.Stale()).ValidateStage(context, view);
 
     protected abstract bool Resolve(TextDocument document);
 

@@ -2,9 +2,8 @@ namespace FreeW.Core.Model;
 
 // Deliberately opt-in. Unknown commands and public/manual composites keep strict ordinary
 // preflight. This describes ownership, not a second Apply/Revert or a graph retargeting policy.
-// This first protocol represents body/note paragraph and cell edits, body insert/delete,
-// the two identity-preserving table creators, and the outline resource edit. Header/footer,
-// arbitrary splices and unknown user commands are intentionally not certified.
+// Only known commands describe their canonical write owners. Public/manual composites and
+// unknown user commands never gain authority from a superficially similar document graph.
 internal interface IDocumentReplayRecordable
 {
     bool CanRecordReplay => true;
@@ -60,7 +59,13 @@ internal sealed class DocumentOwnershipCapture
         BlockOwner(block);
         if (!_seen.Add(block)) return;
         if (block is Paragraph paragraph)
+        {
             Add(paragraph, "controls", () => paragraph.Runs.Select(run => (object?)run.Control).ToArray());
+            // Runs may be recreated by an authorized splice. Fence their attached story owners,
+            // rather than requiring the identities of those replaceable literal run objects.
+            Add(paragraph, "shapes", () => paragraph.Runs.Where(run => run.Shape is not null).Select(run => (object?)run.Shape).ToArray());
+            Add(paragraph, "section", () => [paragraph.SectionBreak]);
+        }
         else if (block is Table table)
         {
             Add(table, "rows", () => table.Rows.Cast<object?>().ToArray());

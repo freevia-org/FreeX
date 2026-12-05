@@ -1,0 +1,103 @@
+namespace FreeW.Core.Model;
+
+// Resolution can detach a paragraph, row, section or entire story. Retain the actual owners
+// observed before execution, and read their applied edges as well as the live graph afterward.
+// These are ownership witnesses, not replacement graphs or another revision implementation.
+internal sealed class RevisionReplayOwnership(TextDocument document)
+{
+    private readonly HashSet<Block> _blocks = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Section> _sections = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<SectionHeadersFooters> _stores = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<HeaderFooter> _stories = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Footnote> _footnotes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Endnote> _endnotes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Shape> _shapes = new(ReferenceEqualityComparer.Instance);
+    private readonly record struct NoteOwner(int Id, object Note);
+
+    internal void Capture(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        if (!ReferenceEquals(context.Document, document)) throw DocumentOwnershipView.Stale();
+        capture.Blocks(document);
+        capture.Add(document, "revision-final-slots", () => [document.FinalSectionHeadersFooters]);
+        capture.Add(document, "revision-footnotes", () => document.Footnotes.OrderBy(pair => pair.Key)
+            .Select(pair => (object?)new NoteOwner(pair.Key, pair.Value)).ToArray());
+        capture.Add(document, "revision-endnotes", () => document.Endnotes.OrderBy(pair => pair.Key)
+            .Select(pair => (object?)new NoteOwner(pair.Key, pair.Value)).ToArray());
+
+        _sections.UnionWith(document.Sections);
+        _stores.Add(document.FinalSectionHeadersFooters);
+        foreach (var section in _sections)
+        {
+            capture.Add(section, "revision-slots", () => [section.HeadersFooters]);
+            _stores.Add(section.HeadersFooters);
+        }
+        foreach (var store in _stores)
+        {
+            capture.Add(store, "revision-stories", () => Slots(store).Cast<object?>().ToArray());
+            foreach (var story in Slots(store)) if (story is not null) _stories.Add(story);
+        }
+        foreach (var story in _stories)
+        {
+            capture.Add(story, "revision-mode", () => [story.HasOrderedBlocks]);
+            if (story.HasOrderedBlocks)
+                Roots(story, "blocks", () => story.OrderedBlocks!);
+            else if (story.Table is not null)
+                Roots(story, "table", () => story.Table is { } table ? [table] : []);
+            else Roots(story, "paragraphs", () => story.Paragraphs);
+        }
+        _footnotes.UnionWith(document.Footnotes.Values);
+        _endnotes.UnionWith(document.Endnotes.Values);
+        foreach (var note in _footnotes)
+        {
+            capture.Add(note, "revision-mode", () => [note.OrderedStory]);
+            Roots(note, "roots", () => note.OrderedBlocks ?? note.Content.Cast<Block>().ToArray());
+        }
+        foreach (var note in _endnotes)
+        {
+            capture.Add(note, "revision-mode", () => [note.OrderedStory]);
+            Roots(note, "roots", () => note.OrderedBlocks ?? note.Content.Cast<Block>().ToArray());
+        }
+        foreach (var block in document.Blocks) Observe(block);
+        // A removed paragraph's shape text is retained just like a removed table's cells.
+        // Revisit old blocks as well: later siblings can replace literal runs without changing
+        // the canonical paragraph, while an attached shape still needs an exact owner fence.
+        foreach (var block in _blocks.ToArray()) Observe(block);
+        foreach (var shape in _shapes.ToArray())
+            Roots(shape, "text", () => shape.TextParagraphs);
+        foreach (var block in _blocks) capture.Block(block);
+
+        void Roots(object owner, string member, Func<IEnumerable<Block>> read)
+        {
+            capture.Add(owner, member, () => read().Cast<object?>().ToArray());
+            foreach (var block in read()) Observe(block);
+        }
+        void Observe(Block block)
+        {
+            _blocks.Add(block);
+            if (block is Paragraph paragraph)
+            {
+                foreach (var run in paragraph.Runs)
+                    if (run.Shape is { } shape && _shapes.Add(shape))
+                        Roots(shape, "text", () => shape.TextParagraphs);
+            }
+            else if (block is Table table)
+                foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+                {
+                    foreach (var paragraph in cell.Paragraphs) Observe(paragraph);
+                    foreach (var child in cell.NestedTables) Observe(child);
+                }
+        }
+    }
+
+    internal void ValidateStage(IDocumentCommandContext context, DocumentOwnershipView view)
+    {
+        if (!ReferenceEquals(context.Document, document)
+            || !ReferenceEquals(view.Read<TextDocument>(context, "document")[0], document))
+            throw DocumentOwnershipView.Stale();
+        // The bus validates the entire group's boundary and parent fence before executing any
+        // sibling. Per-step Before/After checks then validate the real intermediate graph.
+    }
+
+    private static HeaderFooter?[] Slots(SectionHeadersFooters store) =>
+        [store.Header, store.Footer, store.FirstHeader, store.FirstFooter, store.EvenHeader, store.EvenFooter];
+}

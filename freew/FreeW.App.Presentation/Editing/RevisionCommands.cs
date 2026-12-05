@@ -3,8 +3,9 @@ using FreeW.Core.Model;
 namespace FreeW.App.Presentation.Editing;
 
 /// <summary>Uses the shared model snapshot for review mutations on both desktop hosts.</summary>
-internal abstract class RevisionResolveCommandBase : IDocumentCommand
+internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocumentReplayRecordable
 {
+    private RevisionReplayOwnership? _replayOwnership;
     private RevisionResolutionCommand.IRevisionSnapshot? _snapshot;
     // This is the actual shared snapshot list, not a second capture of the document.
     private IReadOnlyList<RevisionResolutionCommand.ParagraphSnapshot>? _paragraphSnapshots;
@@ -17,6 +18,12 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand
     protected abstract bool CanResolve(TextDocument document);
     protected abstract bool Resolve(TextDocument document);
     public bool HasEffect(IDocumentCommandContext context) => CanResolve(context.Document);
+
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
+        (_replayOwnership ??= new(context.Document)).Capture(capture, context);
+
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
+        (_replayOwnership ?? throw DocumentOwnershipView.Stale()).ValidateStage(context, view);
 
     public void Apply(IDocumentCommandContext context)
     {

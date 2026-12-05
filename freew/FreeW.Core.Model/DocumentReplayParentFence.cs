@@ -34,7 +34,9 @@ internal static class DocumentReplayParentFence
             }
             else if ((owner is TextDocument && member == "blocks") || (owner is Table && member == "rows")
                 || (owner is TableRow && member == "cells") || (owner is TableCell && (member is "paragraphs" or "tables"))
-                || ((owner is Footnote or Endnote) && member == "roots"))
+                || ((owner is Footnote or Endnote) && member == "roots")
+                || (owner is HeaderFooter && (member is "blocks" or "table" or "paragraphs"))
+                || (owner is Shape && member == "text"))
                 for (var index = 0; index < pair.Value.Values.Length; index++)
                     if (pair.Value.Values[index] is { } memberChild) ParentOf(expected, memberChild, owner, member, index);
         }
@@ -48,6 +50,9 @@ internal static class DocumentReplayParentFence
         Store(document.FinalSectionHeadersFooters);
         // Scan retained subgraphs too, but do not invent a parent edge for their artificial root.
         foreach (var node in relevant) Node(node);
+        foreach (var owner in boundary.Entries.Keys.Select(edge => edge.Owner)
+            .Distinct(ReferenceEqualityComparer.Instance))
+            if (owner is HeaderFooter or Shape or Footnote or Endnote) Node(owner);
         foreach (var node in relevant)
         {
             var wanted = expected.GetValueOrDefault(node) ?? new(new ParentComparer());
@@ -84,6 +89,9 @@ internal static class DocumentReplayParentFence
                     }
                     break;
                 case Shape shape: Collection(shape, "text", shape.TextParagraphs); break;
+                case HeaderFooter story: ScanStory(story); break;
+                case Footnote note: Collection(note, "roots", note.OrderedBlocks ?? note.Content.Cast<Block>().ToArray()); break;
+                case Endnote note: Collection(note, "roots", note.OrderedBlocks ?? note.Content.Cast<Block>().ToArray()); break;
                 case DrawingGroup group:
                     foreach (var child in group.Children) if (child is Shape or DrawingGroup) Node(child);
                     break;
@@ -100,10 +108,14 @@ internal static class DocumentReplayParentFence
             foreach (var story in new[] { store.Header, store.Footer, store.FirstHeader, store.FirstFooter, store.EvenHeader, store.EvenFooter })
             {
                 if (story is null || !stories.Add(story)) continue;
-                if (story.HasOrderedBlocks) Collection(story, "blocks", story.OrderedBlocks!);
-                else if (story.Table is { } table) Collection(story, "table", new[] { table });
-                else Collection(story, "paragraphs", story.Paragraphs);
+                ScanStory(story);
             }
+        }
+        void ScanStory(HeaderFooter story)
+        {
+            if (story.HasOrderedBlocks) Collection(story, "blocks", story.OrderedBlocks!);
+            else if (story.Table is { } table) Collection(story, "table", new[] { table });
+            else Collection(story, "paragraphs", story.Paragraphs);
         }
     }
 }
