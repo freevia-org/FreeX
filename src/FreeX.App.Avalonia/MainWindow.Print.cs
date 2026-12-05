@@ -23,9 +23,9 @@ namespace FreeX.App.Avalonia;
 /// Export to PDF uses — Print is "render the print-ready document, then spool it" rather than a second
 /// rendering engine.
 ///
-/// The OS spooler call sits behind the canonical <see cref="IPlatformPrintService"/> seam. Linux and macOS
-/// use <see cref="CupsPrintService"/>; unsupported hosts report no destinations. When no spooler is available,
-/// Print degrades to writing the
+/// The OS spooler call sits behind the canonical <see cref="IPlatformPrintService"/> seam. Windows uses
+/// <see cref="Free.Shared.AppServices.Windows.WindowsPrintService"/> and Linux/macOS use
+/// <see cref="CupsPrintService"/>. When no printer service is available, Print degrades to writing the
 /// print-ready PDF to a file the user picks, so the feature still produces correct output everywhere.
 ///
 /// This file is UI + platform glue only; it deliberately holds no selection/validation logic of its own.
