@@ -231,7 +231,7 @@ public static class FindReplaceBodyPlanner
                     var match = matches[i];
                     if (range is { } limit && !projection.StartsInside(match.Start, flow, clone, limit))
                         continue;
-                    if (ApplyMatch(document, flow.Container, projection, match, request, tracked, joined))
+                    if (ApplyMatch(document, flow.Container, projection, match, request, tracked, joined, flow.OwnerCell))
                         replaced++;
                 }
             }
@@ -321,7 +321,7 @@ public static class FindReplaceBodyPlanner
                 continue;
             }
 
-            if (!ApplyMatch(document, flow.Container, projection, match, request, tracked, new(ReferenceEqualityComparer.Instance)))
+            if (!ApplyMatch(document, flow.Container, projection, match, request, tracked, new(ReferenceEqualityComparer.Instance), flow.OwnerCell))
                 return none;
 
             var after = new List<Block>(before.Count);
@@ -451,7 +451,7 @@ public static class FindReplaceBodyPlanner
         var located = projection.FindAll(criteria).FirstOrDefault(candidate =>
             candidate.Start == match.HayStart && candidate.Length == match.HayLength);
         if (located.Length == 0
-            || !ApplyMatch(document, flow.Container, projection, located, request, tracked, new(ReferenceEqualityComparer.Instance)))
+            || !ApplyMatch(document, flow.Container, projection, located, request, tracked, new(ReferenceEqualityComparer.Instance), flow.OwnerCell))
         {
             return none;
         }
@@ -811,7 +811,7 @@ public static class FindReplaceBodyPlanner
                         if (paragraphs.Count > 0)
                         {
                             yield return new Flow(cell.Paragraphs, paragraphs, parent is not null,
-                                [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)], firstParagraph);
+                                [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)], firstParagraph, OwnerCell: cell);
                             paragraphs = [];
                         }
                         if (block is Table child)
@@ -824,7 +824,7 @@ public static class FindReplaceBodyPlanner
                     }
                     if (paragraphs.Count > 0)
                         yield return new Flow(cell.Paragraphs, paragraphs, parent is not null,
-                            [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)], firstParagraph);
+                            [.. parent ?? [], new FindReplaceNestedStep(rowIndex, cellIndex, -1)], firstParagraph, OwnerCell: cell);
                 }
             }
         }
@@ -839,7 +839,7 @@ public static class FindReplaceBodyPlanner
         List<Paragraph> Paragraphs,
         bool Nested = false,
         IReadOnlyList<FindReplaceNestedStep>? Path = null,
-        int FirstParagraphIndex = 0, int Ordinal = 0);
+        int FirstParagraphIndex = 0, int Ordinal = 0, TableCell? OwnerCell = null);
 
     private static IEnumerable<Unit> Units(IReadOnlyList<Block> blocks)
     {
@@ -1143,7 +1143,7 @@ public static class FindReplaceBodyPlanner
         (int Start, int Length) match,
         FindReplaceReplaceRequest request,
         FindReplaceRevisionContext? tracked,
-        Dictionary<Paragraph, Paragraph> joined)
+        Dictionary<Paragraph, Paragraph> joined, TableCell? ownerCell = null)
     {
         var end = match.Start + match.Length;
         var first = projection.ParagraphAt(match.Start);
@@ -1151,6 +1151,15 @@ public static class FindReplaceBodyPlanner
         var maps = projection.Maps;
         var found = projection.Text.Substring(match.Start, match.Length);
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, found);
+
+        if (ownerCell is not null && plan.ReplacesText)
+        {
+            var at = container.IndexOf(Current(maps[first].Paragraph, joined));
+            var count = tracked is null ? last - first + 1 : 0;
+            var inserted = plan.Text.Count(character => character == FindSpecialCodes.ParagraphMark) + (tracked is null ? 1 : 0);
+            if (at < 0 || !BodyTableCellOrder.TryMapParagraphSpliceHints(ownerCell,
+                    tracked is null ? at : at + 1, count, inserted, out _)) return false;
+        }
 
         // The PlainText range the match covers in each paragraph it touches.
         var ranges = new List<(Paragraph Paragraph, int From, int To)>();
@@ -1280,7 +1289,7 @@ public static class FindReplaceBodyPlanner
         {
             if (i > 0)
             {
-                target = Split(container, target, offset);
+                target = Split(container, target, offset, ownerCell);
                 offset = 0;
                 if (tracked is not null)
                 {
@@ -1315,8 +1324,8 @@ public static class FindReplaceBodyPlanner
         if (tracked is null && ranges.Count > 1)
         {
             for (var i = 1; i < ranges.Count - 1; i++)
-                container.Remove(ranges[i].Paragraph);
-            JoinInto(container, target, ranges[^1].Paragraph, joined);
+                RemoveParagraph(container, ranges[i].Paragraph, ownerCell);
+            JoinInto(container, target, ranges[^1].Paragraph, joined, ownerCell);
         }
 
         return true;
@@ -1457,7 +1466,7 @@ public static class FindReplaceBodyPlanner
         IList container,
         Paragraph head,
         Paragraph survivor,
-        Dictionary<Paragraph, Paragraph> joined)
+        Dictionary<Paragraph, Paragraph> joined, TableCell? ownerCell)
     {
         var shift = head.Runs.Count;
         survivor.Runs.InsertRange(0, head.Runs);
@@ -1475,7 +1484,7 @@ public static class FindReplaceBodyPlanner
         survivor.StyleId = head.StyleId;
         survivor.PreservedNumbering = head.PreservedNumbering;
 
-        container.Remove(head);
+        RemoveParagraph(container, head, ownerCell);
         joined[head] = survivor;
     }
     /// <summary>
@@ -1483,12 +1492,24 @@ public static class FindReplaceBodyPlanner
     /// inserted after it. Both halves share the style and formatting; the section break stays with
     /// the half that keeps the original paragraph mark.
     /// </summary>
-    private static Paragraph Split(IList container, Paragraph paragraph, int offset)
+    private static Paragraph Split(IList container, Paragraph paragraph, int offset, TableCell? ownerCell)
     {
-        var tail = RevisionEditPlanner.SplitParagraph(paragraph, offset);
         var index = container.IndexOf(paragraph);
-        container.Insert(index < 0 ? container.Count : index + 1, tail);
+        if (index < 0) throw new InvalidOperationException("The replacement paragraph lost its original container.");
+        var tail = RevisionEditPlanner.SplitParagraph(paragraph, offset);
+        if (ownerCell is null) container.Insert(index + 1, tail);
+        else if (!BodyTableCellOrder.TrySpliceParagraphs(ownerCell, index + 1, 0, [tail]))
+            throw new InvalidOperationException("The replacement split would change an intervening child table.");
         return tail;
+    }
+
+    private static void RemoveParagraph(IList container, Paragraph paragraph, TableCell? ownerCell)
+    {
+        var index = container.IndexOf(paragraph);
+        if (index < 0) throw new InvalidOperationException("The replacement paragraph lost its original container.");
+        if (ownerCell is null) container.RemoveAt(index);
+        else if (!BodyTableCellOrder.TrySpliceParagraphs(ownerCell, index, 1, []))
+            throw new InvalidOperationException("The replacement join would change an intervening child table.");
     }
 }
 
