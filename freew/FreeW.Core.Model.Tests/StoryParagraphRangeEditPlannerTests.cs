@@ -150,6 +150,38 @@ public sealed class StoryParagraphRangeEditPlannerTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CyclicWrapperOwnerRefusesWithoutEditingTheMalformedSourceGraph(bool indirect)
+    {
+        var sources = Sources(2);
+        var wrapper = new BlockContentControl(BlockContentControlKind.Group, Tag: "Cycle");
+        var parent = indirect ? new BlockContentControl(BlockContentControlKind.Group, Tag: "Parent", Parent: wrapper) : wrapper;
+        // The constructor cannot author a cycle. Invoke only the public init setter to model
+        // malformed external data; no private state or production outcome is substituted.
+        typeof(BlockContentControl).GetProperty(nameof(BlockContentControl.Parent))!.SetValue(wrapper, parent);
+        foreach (var paragraph in sources) paragraph.BlockContentControl = wrapper;
+        sources[0].BookmarkBoundaries.Add(new("source", BookmarkBoundaryKind.Start, 0, "Source"));
+        var runs = sources.Select(paragraph => paragraph.Runs.ToArray()).ToArray();
+        var texts = sources.Select(paragraph => paragraph.PlainText).ToArray();
+        var marks = sources.Select(paragraph => paragraph.MarkFormatting).ToArray();
+        var bookmarks = sources[0].BookmarkBoundaries.ToArray();
+
+        var result = StoryParagraphRangeEditPlanner.Plan(sources, Point(sources[0], 7), Point(sources[1], 5), "X");
+
+        result.Outcome.Should().Be(StoryParagraphRangeEditOutcome.Refused);
+        result.RefusalReason.Should().Contain("cyclic"); result.Paragraphs.Should().BeEmpty();
+        wrapper.Parent.Should().BeSameAs(parent); parent.Parent.Should().BeSameAs(wrapper);
+        for (var index = 0; index < sources.Length; index++)
+        {
+            sources[index].BlockContentControl.Should().BeSameAs(wrapper);
+            sources[index].Runs.Should().Equal(runs[index]); sources[index].PlainText.Should().Be(texts[index]);
+            sources[index].MarkFormatting.Should().BeSameAs(marks[index]);
+        }
+        sources[0].BookmarkBoundaries.Should().Equal(bookmarks);
+    }
+
+    [Theory]
     [InlineData("foreign")]
     [InlineData("replaced")]
     [InlineData("index")]
