@@ -338,6 +338,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             foreach (var container in _containers)
                 container.Restore();
             foreach (var cell in _cellOrders) cell.RestoreOffsets();
+            foreach (var note in _orderedNotes) note.RefreshRevisionAliases();
         }
     }
 
