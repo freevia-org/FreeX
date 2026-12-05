@@ -112,6 +112,16 @@ public sealed class R28_AccrintFrequencyAndActualActualTests
         accrued.Should().BeApproximately(60.0, 1e-9);
     }
 
+    [Fact]
+    public void Accrint_CalcMethodFalse_Basis1SettlementBeforePrecedingCoupon_UsesNegativeCouponFraction()
+    {
+        // Measured in Excel 16.0 (en-US). FALSE starts at the preceding quarterly coupon date
+        // (2020-04-01), even though settlement (2020-03-15) is earlier, so the accrual is negative.
+        double accrued = Calc("ACCRINT(DATE(2020,1,1),DATE(2020,7,1),DATE(2020,3,15),0.05,1000,4,1,FALSE)");
+
+        accrued.Should().BeApproximately(-2.3351648351648353, 1e-9);
+    }
+
     [Theory]
     [InlineData(0, 3.8888888888888884)]
     [InlineData(2, 3.8888888888888897)]

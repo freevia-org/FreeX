@@ -141,7 +141,9 @@ public static partial class BuiltInFunctions
     // AddMonths(k * monthsPerPeriod), avoiding end-of-month drift from iterative date addition.
     private static double AccrintActualActualCouponFraction(DateTime couponAnchor, DateTime accrualStart, DateTime settlement, int frequency)
     {
-        if (settlement <= accrualStart) return 0.0;
+        if (settlement == accrualStart) return 0.0;
+        if (settlement < accrualStart)
+            return -AccrintActualActualCouponFraction(couponAnchor, settlement, accrualStart, frequency);
         int months = 12 / frequency;
         int k = 0;
 
