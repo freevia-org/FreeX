@@ -103,10 +103,10 @@ public sealed partial class DocumentView
                 if (!TryBodySelectionFormattingRanges(out var ranges)) return null;
                 var spans = ranges.Select((range, index) =>
                 {
-                    var rangeOwner = selection.Paragraphs[index].Target; var address = BodyNestedKeyboardParagraph(rangeOwner);
+                    var rangeOwner = selection.Paragraphs[index].Target; var rangeAddress = BodyNestedKeyboardParagraph(rangeOwner);
                     return new FontSpan(rangeOwner.Source, range.StartOffset, range.EndOffset,
                         () => BodySelectionWitnessCurrent(selection) && BodyNestedCurrent(rangeOwner) ? rangeOwner.Source : null,
-                        edit => CreateDisplayRunEditCommand(address, edit),
+                        edit => CreateDisplayRunEditCommand(rangeAddress, edit),
                         () => BodySelectionWitnessCurrent(selection) && rangeOwner.Owner.CanFormat
                             && FontParagraphRangeIsEditable(rangeOwner.Source, range.StartOffset, range.EndOffset), range.IncludesParagraphMark);
                 }).ToArray();
