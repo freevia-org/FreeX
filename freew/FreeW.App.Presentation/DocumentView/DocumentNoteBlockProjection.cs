@@ -2,12 +2,13 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.DocumentView;
 
-/// <summary>A legal source prefix unit. A table is currently atomic, including empty cells.</summary>
-public sealed record DocumentNoteBlockUnit(Block Source, int DisplayStartUtf16, int DisplayLengthUtf16);
+/// <summary>A legal source prefix unit. Table rows retain canonical source intervals, including empty cells.</summary>
+public sealed record DocumentNoteBlockUnit(Block Source, int DisplayStartUtf16, int DisplayLengthUtf16,
+    int FirstTableRow = -1, int TableRowCount = 0);
 
 /// <summary>
 /// Structural source intervals alongside the existing run/field projection. No model nodes or
-/// synthetic placeholder characters are created. Row-fragment support can refine table units later.
+/// synthetic placeholder characters are created. Legal table row groups share the original table width.
 /// </summary>
 public sealed class DocumentNoteBlockProjection
 {
@@ -37,18 +38,30 @@ public sealed class DocumentNoteBlockProjection
         }
         foreach (var block in roots)
         {
-            if (block is Table)
+            if (block is Table table)
             {
-                var paragraphs = CanonicalParagraphs(block).ToArray();
-                if (paragraphs.Length == 0)
+                var groups = DocumentViewLayoutPlanner.BuildTableRowFragmentIntervals(table);
+                if (groups.Count == 0)
                 {
                     var at = units.Count == 0 ? 0 : units[^1].DisplayStartUtf16 + units[^1].DisplayLengthUtf16;
                     units.Add(new(block, at, 0)); continue;
                 }
-                var first = text.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, paragraphs[0]));
-                var last = text.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, paragraphs[^1]));
-                units.Add(new(block, first.DisplayStartUtf16,
-                    last.DisplayStartUtf16 + last.DisplayLengthUtf16 - first.DisplayStartUtf16));
+                foreach (var group in groups)
+                {
+                    var paragraphs = table.Rows.Skip(group.FirstRow).Take(group.RowCount).SelectMany(row => row.Cells)
+                        .SelectMany(cell => owner.ContainerBlocks(owner.CellContainer(cell)))
+                        .SelectMany(CanonicalParagraphs).ToArray();
+                    if (paragraphs.Length == 0)
+                    {
+                        var at = units.Count == 0 ? 0 : units[^1].DisplayStartUtf16 + units[^1].DisplayLengthUtf16;
+                        units.Add(new(block, at, 0, group.FirstRow, group.RowCount)); continue;
+                    }
+                    var first = text.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, paragraphs[0]));
+                    var last = text.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, paragraphs[^1]));
+                    units.Add(new(block, first.DisplayStartUtf16,
+                        last.DisplayStartUtf16 + last.DisplayLengthUtf16 - first.DisplayStartUtf16,
+                        group.FirstRow, group.RowCount));
+                }
                 continue;
             }
             var paragraph = text.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, block));
@@ -71,7 +84,7 @@ public sealed class DocumentNoteBlockProjection
         // Retain the source paragraph separators at root boundaries in the text transport.
         // Geometry still comes from paragraph/block layout, never from these separator characters.
         for (var index = 0; index + 1 < units.Count; index++)
-            if (!ReferenceEquals(units[index].Source, units[index + 1].Source))
+            if (!ReferenceEquals(units[index].Source, units[index + 1].Source) || units[index].FirstTableRow >= 0)
                 units[index] = units[index] with
                 { DisplayLengthUtf16 = units[index + 1].DisplayStartUtf16 - units[index].DisplayStartUtf16 };
         return new(owner, text, units.AsReadOnly());

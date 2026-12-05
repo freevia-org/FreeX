@@ -1298,6 +1298,65 @@ public static class DocumentViewLayoutPlanner
             EstimateLeadingContentHeightDip(document, blockIndex)).EstimatedPageCount);
     }
 
+    /// <summary>Legal whole-row groups; a vertical merge cannot be cut by a row-only fragment.</summary>
+    public static IReadOnlyList<(int FirstRow, int RowCount)> BuildTableRowFragmentIntervals(Table table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        if (table.Rows.Count == 0) return [];
+        // Repeating headers need a separate source-vs-repeated transport. Preserve their current
+        // atomic behavior until that stage is implemented rather than silently dropping repeats.
+        if (table.Formatting.RepeatHeaderRow || table.Rows.Any(row => row.IsRepeatingHeader))
+            return [(0, table.Rows.Count)];
+        var result = new List<(int, int)>();
+        for (var first = 0; first < table.Rows.Count;)
+        {
+            var end = first + 1;
+            for (var row = first; row < end; row++)
+                foreach (var cell in TableGridProjection.ProjectRow(table.Rows[row]))
+                {
+                    if (cell.Cell.VerticalMerge != VerticalMergeState.Restart) continue;
+                    var next = row + 1;
+                    while (next < table.Rows.Count && TableGridProjection.StartingAt(table.Rows[next], cell.StartColumn)
+                        ?.Cell.VerticalMerge == VerticalMergeState.Continue) next++;
+                    end = Math.Max(end, next);
+                }
+            result.Add((first, end - first)); first = end;
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// A selected legal row interval using real renderer measurements. The external note allocator
+    /// owns physical page selection; this entry point never estimates fonts, floors capacities or
+    /// splits a row. UsedHeight may exceed capacity during a probe, which is an explicit non-fit.
+    /// </summary>
+    public static DocumentTablePaginationPagePlan BuildMeasuredTableRowFragment(Table table,
+        IReadOnlyList<double> measuredRowHeightsDip, int firstRow, int rowCount, double availableHeightDip)
+    {
+        ArgumentNullException.ThrowIfNull(table); ArgumentNullException.ThrowIfNull(measuredRowHeightsDip);
+        if (measuredRowHeightsDip.Count != table.Rows.Count
+            || measuredRowHeightsDip.Any(height => !double.IsFinite(height) || height < 0))
+            throw new ArgumentOutOfRangeException(nameof(measuredRowHeightsDip));
+        if (!double.IsFinite(availableHeightDip) || availableHeightDip < 0)
+            throw new ArgumentOutOfRangeException(nameof(availableHeightDip));
+        if (firstRow < 0 || rowCount < 0 || firstRow > table.Rows.Count || rowCount > table.Rows.Count - firstRow)
+            throw new ArgumentOutOfRangeException(nameof(rowCount));
+        var groups = BuildTableRowFragmentIntervals(table);
+        if (rowCount > 0 && (!groups.Any(group => group.FirstRow == firstRow)
+            || !groups.Any(group => group.FirstRow + group.RowCount == firstRow + rowCount)))
+            throw new InvalidOperationException("A measured table fragment must preserve complete source row groups.");
+        var rows = Enumerable.Range(firstRow, rowCount).ToArray();
+        var renderRows = new List<DocumentTablePaginationRenderRowPlan>();
+        var used = 0d;
+        foreach (var row in rows)
+        {
+            renderRows.Add(new(row, 1, renderRows.Count, false, false, used, measuredRowHeightsDip[row]));
+            used += measuredRowHeightsDip[row];
+        }
+        return new(1, rows, [], rows.Where(row => !table.Rows[row].AllowBreakAcrossPages).ToArray(),
+            used, availableHeightDip, renderRows);
+    }
+
     public static DocumentTablePaginationPlan BuildTablePaginationPlan(
         Table table,
         PageSettings page,

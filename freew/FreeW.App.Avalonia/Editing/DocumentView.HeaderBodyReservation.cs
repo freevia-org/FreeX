@@ -6,7 +6,7 @@ namespace FreeW.App.Avalonia.Editing;
 public sealed partial class DocumentView
 {
     private sealed record HeaderBodyMeasurement(int PhysicalPageIndex, double FlowEndDip,
-        bool HasFloatingTable, int SectionIndex, int SectionRelativePage, int SectionPageCount);
+        bool HasFloatingTable, int SectionIndex, int SectionRelativePage, int SectionPageCount, double? FooterTopDip = null);
     private sealed record PhysicalHeaderBodyArea(int PhysicalPageIndex, double TopInsetDip,
         double AvailableBodyHeightDip, DocumentHeaderBodyAreaStatus Status);
     private sealed record FootnoteCapacityReference(
@@ -125,16 +125,19 @@ public sealed partial class DocumentView
         if (hadReservation) ReflowBodyWithHeaderArea(textWidth);
     }
 
-    private HeaderBodyMeasurement[] MeasureHeaderBodyAreas()
+    private HeaderBodyMeasurement[] MeasureHeaderBodyAreas(bool includeFooters = false)
     {
         var measurements = new List<HeaderBodyMeasurement>();
+        var savedCount = _pageCount;
         try
         {
-            BuildHeaderFooterItems(measurements);
+            _pageCount = Math.Max(_pageCount, _endnotePageCountFloor);
+            BuildHeaderFooterItems(measurements, includeFooters);
             return measurements.ToArray();
         }
         finally
         {
+            _pageCount = savedCount;
             ClearHeaderFooterTableLayout();
             _headerFooterItems.Clear();
         }
@@ -158,8 +161,11 @@ public sealed partial class DocumentView
         return false;
     }
 
+    private int _headerBodyReflowGeneration;
+
     private void ReflowBodyWithHeaderArea(double textWidth)
     {
+        _headerBodyReflowGeneration++;
         var previousReference = _footnoteCapacityReference;
         _footnoteCapacityReference = new(_footnoteContinuationByBodyPage.ToDictionary(pair => pair.Key, pair => pair.Value),
             _footnotePhysicalPagePlan);

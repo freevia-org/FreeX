@@ -91,6 +91,64 @@ public sealed class OrderedNoteTablePaginationPdfSaveTests
         AssertProjectedPayload(pdf, f); assertSource();
     }, CancellationToken.None);
 
+    [Fact]
+    public Task EndnoteTailPagesRetainMeasuredHeadersFootersAndCurrentPageCountFields() => Session.Dispatch(() =>
+    {
+        var f = Create(true, 12, 80, TableRowHeightRule.Exact);
+        var headerFormat = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#943634" };
+        var footerFormat = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#407849" };
+        Paragraph Chrome(string text, RunFormatting format) => new()
+        {
+            Formatting = ParagraphFormatting.Default with { SpaceBeforeIsSet = true, SpaceAfterIsSet = true },
+            Runs = { new Run(text, format) },
+        };
+        var header = new HeaderFooter();
+        header.Paragraphs.AddRange([Chrome("HEADER_A", headerFormat), Chrome("HEADER_B", headerFormat), Chrome("HEADER_C", headerFormat)]);
+        var footer = new HeaderFooter(); var pageLine = Chrome("PAGE", footerFormat);
+        pageLine.Runs.AddRange([new Run("source-page-cache", footerFormat) { FieldKind = RunFieldKind.PageNumber },
+            new Run("OF", footerFormat), new Run("source-total-cache", footerFormat) { FieldKind = RunFieldKind.NumPages }]);
+        footer.Paragraphs.AddRange([pageLine, Chrome("FOOTER_B", footerFormat), Chrome("FOOTER_C", footerFormat)]);
+        f.Document.Header = header; f.Document.Footer = footer;
+        var chrome = header.Paragraphs.Concat(footer.Paragraphs).SelectMany(paragraph => paragraph.Runs)
+            .Select(run => new { Run = run, run.Text, run.Formatting, run.FieldKind }).ToArray();
+        var assertSource = CaptureSource(f);
+        using var view = BodyTableGlyphPdfSaveTests.Layout(f.Document);
+        using var output = new MemoryStream();
+        try { FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia); }
+        finally
+        {
+            assertSource(); f.Document.Header.Should().BeSameAs(header); f.Document.Footer.Should().BeSameAs(footer);
+            foreach (var run in chrome)
+            { run.Run.Text.Should().Be(run.Text); run.Run.Formatting.Should().BeSameAs(run.Formatting); run.Run.FieldKind.Should().Be(run.FieldKind); }
+        }
+        using var pdf = PdfDocument.Open(output.ToArray());
+        pdf.NumberOfPages.Should().BeGreaterThan(1); view.PageCount.Should().Be(pdf.NumberOfPages,
+            "endnote pages must be real layout pages before Save, not extra PDF pages around desk coordinates");
+        foreach (var number in Enumerable.Range(1, pdf.NumberOfPages))
+        {
+            var page = pdf.GetPage(number); var letters = page.Letters.ToArray();
+            var compact = string.Concat(letters.Select(letter => letter.Value).SelectMany(text => text).Where(character => !char.IsWhiteSpace(character)));
+            compact.Should().Contain($"PAGE{number}OF{pdf.NumberOfPages}").And.Contain("HEADER_C").And.Contain("FOOTER_C");
+            var headerInk = letters.Where(letter => letter.Color?.ToRGBValues() is { } rgb
+                && Math.Round(rgb.Item1 * 255) == 0x94 && Math.Round(rgb.Item2 * 255) == 0x36 && Math.Round(rgb.Item3 * 255) == 0x34).ToArray();
+            var footerInk = letters.Where(letter => letter.Color?.ToRGBValues() is { } rgb
+                && Math.Round(rgb.Item1 * 255) == 0x40 && Math.Round(rgb.Item2 * 255) == 0x78 && Math.Round(rgb.Item3 * 255) == 0x49).ToArray();
+            headerInk.Should().NotBeEmpty(); footerInk.Should().NotBeEmpty();
+            var headerBottom = headerInk.Min(letter => letter.GlyphRectangle.Bottom);
+            var footerTop = footerInk.Max(letter => letter.GlyphRectangle.Top);
+            headerBottom.Should().BeLessThan(f.Document.Page.HeightPt - f.Document.Page.MarginTopPt);
+            footerTop.Should().BeGreaterThan(f.Document.Page.MarginBottomPt);
+            if (string.Concat(letters.Select(letter => letter.Value)).Contains("ROW", StringComparison.Ordinal))
+            {
+                var ink = AssertBorderInkWithinPage(page, f.Document);
+                ink.Top.Should().BeLessThanOrEqualTo(headerBottom + .02);
+                ink.Bottom.Should().BeGreaterThanOrEqualTo(footerTop - .02);
+            }
+        }
+        for (var row = 0; row < 12; row++) { Token(pdf, Left(row)); Token(pdf, Right(row)); }
+        AssertProjectedPayload(pdf, f); assertSource();
+    }, CancellationToken.None);
+
     private sealed record Fixture(TextDocument Document, Table Table, Run Mark, Run Field, bool Endnote);
 
     private static Fixture Create(bool endnote, int rows, double rowHeightPt, TableRowHeightRule rule)
