@@ -47,6 +47,37 @@ public sealed class NestedNoteRowPolicyBoundaryTests
     }
 
     [Fact]
+    public void SmallerParallelChildDoesNotHideTheOversizedLaterStartingPeer()
+    {
+        var outer = Table.Create(1, 2); outer.ColumnWidthsPt.AddRange([90, 90]);
+        var left = outer.Rows[0].Cells[0]; var right = outer.Rows[0].Cells[1];
+        left.Paragraphs[0] = new Paragraph("Z"); right.Paragraphs[0] = new Paragraph("Q");
+        var shortChild = Child("AB"); var tall = Child("UVWX");
+        left.NestedTables.Add(shortChild); right.NestedTables.Add(tall);
+        left.NestedTableParagraphOffsets.Add(0); right.NestedTableParagraphOffsets.Add(0);
+        var plan = Plan(outer, 25, 25, capture =>
+        {
+            var l = capture.Child(left, shortChild).ToArray(); var r = capture.Child(right, tall).ToArray();
+            return new[] { l[0], r[0], l[1], r[1], capture.Text(left, left.Paragraphs[0]), r[2], r[3], capture.Text(right, right.Paragraphs[0]) };
+        }, request => request.Fragments.SelectMany(fragment => fragment.BlockRange!.Units)
+            .GroupBy(unit => unit.StructuralCells![0].SourceCell).Select(group => group.Count() * 10d).DefaultIfEmpty().Max());
+        plan.Failure.Should().BeNull("swapping equal-width columns must not make a measured splittable row unrenderable");
+        ChildPages(plan, shortChild).Should().ContainSingle();
+        var tallPages = ChildPages(plan, tall); tallPages.Should().HaveCountGreaterThan(1); tallPages.Min().Should().BeGreaterThan(0);
+        ChildText(plan, shortChild).Should().Be("AB"); ChildText(plan, tall).Should().Be("UVWX");
+        foreach (var paragraph in new[] { left.Paragraphs[0], right.Paragraphs[0] })
+        {
+            var projection = plan.Pages.SelectMany(page => page.Fragments).First().TextProjection!;
+            var snapshot = projection.Paragraphs.Single(item => ReferenceEquals(item.SourceParagraph, paragraph));
+            var consumed = plan.Pages.SelectMany(page => page.Fragments).SelectMany(fragment => DocumentNoteBlockRange.LeafRanges(fragment.BlockRange!.Units))
+                .Where(piece => piece.Start >= snapshot.DisplayStartUtf16 && piece.Start + piece.Length <= snapshot.DisplayStartUtf16 + snapshot.DisplayLengthUtf16);
+            string.Concat(consumed.Select(piece => projection.Text.Substring(piece.Start, piece.Length))).Should().Be(paragraph.PlainText);
+        }
+        outer.ColumnWidthsPt.Should().Equal(90, 90); left.NestedTableParagraphOffsets.Should().Equal(0); right.NestedTableParagraphOffsets.Should().Equal(0);
+        shortChild.Rows[0].AllowBreakAcrossPages.Should().BeFalse(); tall.Rows[0].AllowBreakAcrossPages.Should().BeFalse();
+    }
+
+    [Fact]
     public void AChildMergedRowGroupKeepsItsCapturedLegalIntervalWhenItFitsFresh()
     {
         var outer = Table.Create(1, 1); var cell = outer.Rows[0].Cells[0];
