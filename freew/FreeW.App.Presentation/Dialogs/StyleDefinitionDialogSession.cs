@@ -490,8 +490,8 @@ public sealed class StyleDefinitionDialogSession
         Run,
         HasParagraphFormatting ? Paragraph : ParagraphFormatting.Default,
         AddToGallery,
-        NameOf(_basedOnId),
-        HasParagraphFormatting ? NameOf(_nextStyleId) : null);
+        NameOf(_basedOnId, StyleDefinitionDialogText.KeepExistingBasedOn),
+        HasParagraphFormatting ? NameOf(_nextStyleId, StyleDefinitionDialogText.KeepExistingNext) : null);
 
     public StyleDefinitionAcceptance PlanAcceptance()
     {
@@ -559,9 +559,9 @@ public sealed class StyleDefinitionDialogSession
     private static string FormatSize(double? sizePt) =>
         sizePt is { } size ? size.ToString("0.##", CultureInfo.CurrentCulture) : string.Empty;
 
-    private string? NameOf(string? styleId) =>
+    private string? NameOf(string? styleId, string hiddenLabel) =>
         styleId is { Length: > 0 } && _document.Styles.TryGetValue(styleId, out var style)
-            ? style.Name
+            ? style.HiddenFromUi ? hiddenLabel : style.Name
             : null;
 
     private void RebuildStyleOptions()
@@ -575,8 +575,9 @@ public sealed class StyleDefinitionDialogSession
                 ? style.Type == StyleType.Character
                 : style.Type == StyleType.Paragraph)
             .Where(style => _existing is null || !ChainContains(style.Id, _existing.Id))
+            .Where(style => !style.HiddenFromUi || style.Id == _existing?.BasedOnStyleId)
             .OrderBy(style => style.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(style => new StyleDialogStyleChoice(style.Name, style.Id));
+            .Select(style => new StyleDialogStyleChoice(style.HiddenFromUi ? StyleDefinitionDialogText.KeepExistingBasedOn : style.Name, style.Id));
         BasedOnOptions =
         [
             new StyleDialogStyleChoice(StyleDefinitionDialogText.NoBasedOn, string.Empty),
@@ -587,8 +588,9 @@ public sealed class StyleDefinitionDialogSession
 
         var next = _document.Styles.Values
             .Where(style => style.Type == StyleType.Paragraph)
+            .Where(style => !style.HiddenFromUi || style.Id == _existing?.NextStyleId)
             .OrderBy(style => style.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(style => new StyleDialogStyleChoice(style.Name, style.Id));
+            .Select(style => new StyleDialogStyleChoice(style.HiddenFromUi ? StyleDefinitionDialogText.KeepExistingNext : style.Name, style.Id));
         NextStyleOptions = HasParagraphFormatting
             ?
             [

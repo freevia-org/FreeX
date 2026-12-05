@@ -35,6 +35,7 @@ public static class StyleGalleryPlanner
         return document.Styles.Values
             .Where(style => style.Type is StyleType.Paragraph or StyleType.Character
                 && style.QuickFormat
+                && !style.HiddenFromUi
                 && !StyleManager.IsBuiltIn(style.Id)
                 && !StyleManager.IsLinkedCharacterHalf(document, style))
             .Select(style => new StyleGalleryEntry(style.Id, style.Name, style.Type))
@@ -56,6 +57,7 @@ public static class StyleGalleryPlanner
                 style.Name,
                 style.Type,
                 style.QuickFormat,
+                style.HiddenFromUi,
                 style.BasedOnStyleId,
                 style.LinkedStyleId,
                 style.Run.GetHashCode())));
@@ -64,7 +66,7 @@ public static class StyleGalleryPlanner
     public static IReadOnlyList<StyleGalleryContextMenuItem> BuildContextMenu(TextDocument document, string styleId)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (string.IsNullOrEmpty(styleId) || !document.Styles.TryGetValue(styleId, out var style))
+        if (string.IsNullOrEmpty(styleId) || !document.Styles.TryGetValue(styleId, out var style) || style.HiddenFromUi)
             return [];
 
         var custom = !StyleManager.IsBuiltIn(styleId);

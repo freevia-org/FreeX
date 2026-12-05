@@ -29,6 +29,7 @@ public sealed class DocumentStyle
         NextStyleId = source.NextStyleId;
         LinkedStyleId = source.LinkedStyleId;
         QuickFormat = source.QuickFormat;
+        HiddenFromUi = source.HiddenFromUi;
         OutlineLevel = source.OutlineLevel;
         Run = source.Run;
         Paragraph = source.Paragraph;
@@ -93,6 +94,12 @@ public sealed class DocumentStyle
     /// the DOCX reader takes the value from the package.
     /// </summary>
     public bool QuickFormat { get; init; } = true;
+
+    /// <summary>
+    /// Native <c>w:hidden</c>: references still resolve this style normally, but it is not offered in
+    /// style user interfaces. This differs from gallery membership and from <c>w:semiHidden</c>.
+    /// </summary>
+    public bool HiddenFromUi { get; init; }
 
     /// <summary>
     /// The Word outline level carried by <c>w:pPr/w:outlineLvl</c> for a paragraph style.
