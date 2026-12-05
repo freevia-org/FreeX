@@ -190,7 +190,7 @@ public sealed record DocumentFootnotePhysicalPagePlan(
     }
 }
 
-public static class DocumentNoteRegionPlanner
+public static partial class DocumentNoteRegionPlanner
 {
     public const double NoteTextFontSizePt = 9.0;
     public const double LabelScale = 0.75;
@@ -520,7 +520,7 @@ public static class DocumentNoteRegionPlanner
         Func<int, DocumentFootnotePageCapacity> capacityForFragment)
         => BuildFootnoteContinuationCore(document, footnoteIds, contentWidthDip, capacityForFragment, null);
 
-    /// <summary>Fits source prefixes with actual host metrics, before consuming any source words.</summary>
+    /// <summary>Fits captured source ranges with actual host metrics, before consuming any source.</summary>
     public static DocumentFootnoteContinuationPlan BuildFootnoteContinuation(
         TextDocument document,
         IReadOnlyList<int> footnoteIds,
@@ -692,22 +692,60 @@ public static class DocumentNoteRegionPlanner
                     return (fragment, metrics);
                 }
 
+                if (state.ParallelRows is { } parallel)
+                {
+                    (DocumentFootnoteContinuationFragment Fragment, DocumentFootnoteMeasurement Metrics) Selected(IReadOnlyList<int> requested)
+                    {
+                        var range = parallel.Range(requested);
+                        var fragment = new DocumentFootnoteContinuationFragment(state.Row.NoteId, state.Row.SequenceIndex,
+                            state.StartsNote ? state.Row.Label : null, range.Text, state.StartsNote,
+                            requested.Count == parallel.RemainingCount, 0)
+                        { Layout = state.Row.Layout, TextProjection = state.Row.TextProjection, TextRange = range.TextRange, BlockRange = range };
+                        var metrics = measure(new(capacity, separator, fragments.Append(fragment).ToArray()));
+                        if (!double.IsFinite(metrics.AdvanceHeightDip) || metrics.AdvanceHeightDip < 0
+                            || !double.IsFinite(metrics.InkTopDip) || !double.IsFinite(metrics.InkBottomDip)
+                            || metrics.InkBottomDip < metrics.InkTopDip || !double.IsFinite(metrics.RequiredHeightDip))
+                            throw new ArgumentOutOfRangeException(nameof(measure), "The host returned invalid note geometry.");
+                        return (fragment, metrics);
+                    }
+                    var indices = parallel.Select(capacity.AvailableHeightDip, pages.Count > 0 && fragments.Count == 0,
+                        proposal => Selected(proposal).Metrics.RequiredHeightDip);
+                    if (indices.Count == 0)
+                    {
+                        if (fragments.Count > 0) break;
+                        if (pages.Count == 0)
+                        {
+                            pages.Add(new(capacity.PhysicalPageIndex + 1, DocumentFootnoteSeparatorKind.None,
+                                capacity.AvailableHeightDip, 0, []));
+                            break;
+                        }
+                        var minimum = Selected([parallel.FirstRemaining]);
+                        return new DocumentFootnoteContinuationPlan([])
+                        { Failure = new(state.Row.NoteId, capacity.PhysicalPageIndex, capacity.AvailableHeightDip, minimum.Metrics.RequiredHeightDip) };
+                    }
+                    var selected = Selected(indices);
+                    fragments.Add(selected.Fragment with { EstimatedHeightDip = Math.Max(0, selected.Metrics.AdvanceHeightDip - occupied.AdvanceHeightDip) });
+                    occupied = selected.Metrics; parallel.Consume(indices); state.StartsNote = false;
+                    if (!selected.Fragment.EndsNote) break;
+                    stateIndex++; continue;
+                }
+
                 // A captured natural cantSplit row first gets a whole-row probe. An initial
                 // note band (or a page already carrying note content) cannot start it partially.
                 // On an otherwise fresh continuation page only, an actually oversized row may
                 // flow using the same prepared cell cursors; its authored policy stays intact.
                 var deferWholeRow = false;
-                var allowInitialRowSplit = false;
-                if (state.InitialCantSplitUnitCount is var wholeRow && wholeRow > 0)
+                var splittableRows = new HashSet<CapturedCantSplitRow>();
+                foreach (var row in state.StartingCantSplitRows)
                 {
-                    var whole = Candidate(wholeRow);
+                    var whole = Candidate(state.PrefixThrough(row));
                     if (whole.Metrics.RequiredHeightDip > capacity.AvailableHeightDip)
                     {
                         if (pages.Count == 0 || fragments.Count > 0) deferWholeRow = true;
-                        else allowInitialRowSplit = true;
+                        else splittableRows.Add(row);
                     }
                 }
-                var legal = state.LegalPrefixCounts(allowInitialRowSplit);
+                var legal = state.LegalPrefixCounts(splittableRows);
                 var best = Candidate(count);
                 var bestCount = !deferWholeRow && best.Metrics.RequiredHeightDip <= capacity.AvailableHeightDip ? count : -1;
                 if (!deferWholeRow && bestCount < 0)
@@ -1284,10 +1322,20 @@ public static class DocumentNoteRegionPlanner
         return state.RemainingUnitCount;
     }
 
+    private sealed class CapturedCantSplitRow(int start, int end)
+    {
+        public int Start { get; } = start;
+        public int End { get; set; } = end;
+        public bool HasStart { get; set; }
+        public HashSet<int> Members { get; } = [];
+    }
+
     private sealed class FootnoteFragmentState
     {
         private readonly int[] _unitEnds;
         private readonly DocumentNoteBlockRange? _blocks;
+        private readonly IReadOnlyList<CapturedCantSplitRow> _cantSplitRows = [];
+        public ParallelNoteRowState? ParallelRows { get; }
         private int _nextUnit;
         private int _displayStart;
 
@@ -1295,7 +1343,25 @@ public static class DocumentNoteRegionPlanner
         {
             Row = row;
             _blocks = row.BlockRange;
-            if (_blocks is not null) { _unitEnds = []; return; }
+            if (_blocks is not null)
+            {
+                _unitEnds = [];
+                var rows = new Dictionary<(Table Table, int First, int Count), CapturedCantSplitRow>();
+                for (var index = 0; index < _blocks.Units.Count; index++)
+                    foreach (var unit in Descendants(_blocks.Units[index]))
+                    {
+                        if (!unit.KeepRowTogetherWhenPossible || unit.CellLineOrdinal < 0 || unit.Source is not Table table) continue;
+                        var key = (table, unit.FirstTableRow, unit.TableRowCount);
+                        if (!rows.TryGetValue(key, out var captured))
+                            rows.Add(key, captured = new(index, index + 1));
+                        captured.End = index + 1;
+                        captured.Members.Add(index);
+                        captured.HasStart |= unit.CellLineOrdinal == 0;
+                    }
+                _cantSplitRows = rows.Values.Where(captured => captured.HasStart).ToArray();
+                if (ParallelNoteRowState.NeedsCellProgress(_cantSplitRows)) ParallelRows = new(_blocks, _cantSplitRows);
+                return;
+            }
             // Keep an ordinary word plus its first horizontal separator together. Additional
             // whitespace and hard breaks are independently consumable, so blank paragraphs are
             // not made into one unbreakable "word". CRLF remains one known display interval.
@@ -1319,36 +1385,37 @@ public static class DocumentNoteRegionPlanner
 
         public DocumentNoteRegionRow Row { get; }
         public bool StartsNote { get; set; } = true;
-        public int RemainingUnitCount => (_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit;
-        private static bool SameCellRow(DocumentNoteBlockUnit first, DocumentNoteBlockUnit second) =>
-            (first.CellLines is not null || first.StructuralCells is not null)
-            && (second.CellLines is not null || second.StructuralCells is not null) && ReferenceEquals(first.Source, second.Source)
-            && first.FirstTableRow == second.FirstTableRow && first.TableRowCount == second.TableRowCount;
-        public int InitialCantSplitUnitCount
+        public int RemainingUnitCount => ParallelRows?.RemainingCount ?? ((_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit);
+        private static IEnumerable<DocumentNoteBlockUnit> Descendants(DocumentNoteBlockUnit unit)
         {
-            get
-            {
-                if (_blocks is null || RemainingUnitCount == 0) return 0;
-                var first = _blocks.Units[_nextUnit];
-                if (!first.KeepRowTogetherWhenPossible || first.CellLineOrdinal != 0) return 0;
-                var count = 1;
-                while (count < RemainingUnitCount && SameCellRow(first, _blocks.Units[_nextUnit + count])) count++;
-                return count;
-            }
+            yield return unit;
+            if (unit.StructuralCells is not { } cells) yield break;
+            foreach (var cell in cells)
+                if (cell.NestedUnits is { } nested)
+                    foreach (var child in nested)
+                        foreach (var descendant in Descendants(child)) yield return descendant;
         }
-        public IReadOnlyList<int> LegalPrefixCounts(bool allowInitialRowSplit)
+        public IEnumerable<CapturedCantSplitRow> StartingCantSplitRows => _cantSplitRows.Where(row => row.Start == _nextUnit);
+        public int PrefixThrough(CapturedCantSplitRow row) => row.End - _nextUnit;
+        public IReadOnlyList<int> LegalPrefixCounts(IReadOnlySet<CapturedCantSplitRow> splittableRows)
         {
             if (_blocks is null) return Enumerable.Range(1, RemainingUnitCount).ToArray();
-            var result = new List<int>();
-            var initial = RemainingUnitCount > 0 ? _blocks.Units[_nextUnit] : null;
+            // Every captured descendant row owns a source interval, including intervening parallel
+            // cell tokens. A prefix cannot enter an unstarted row and stop inside it. Rows already
+            // continued may progress; only an individually measured oversized fresh row is exempted.
+            var changes = new int[RemainingUnitCount + 2];
+            foreach (var row in _cantSplitRows)
+            {
+                if (row.Start < _nextUnit || splittableRows.Contains(row)) continue;
+                var first = row.Start - _nextUnit + 1; var end = row.End - _nextUnit;
+                if (first >= end) continue;
+                changes[first]++; changes[end]--;
+            }
+            var result = new List<int>(); var blocked = 0;
             for (var count = 1; count <= RemainingUnitCount; count++)
             {
-                var last = _blocks.Units[_nextUnit + count - 1];
-                if (count < RemainingUnitCount && last.KeepRowTogetherWhenPossible
-                    && SameCellRow(last, _blocks.Units[_nextUnit + count])
-                    && !(initial is not null && SameCellRow(initial, last)
-                        && (allowInitialRowSplit || initial.CellLineOrdinal > 0))) continue;
-                result.Add(count);
+                blocked += changes[count];
+                if (blocked == 0) result.Add(count);
             }
             return result;
         }
