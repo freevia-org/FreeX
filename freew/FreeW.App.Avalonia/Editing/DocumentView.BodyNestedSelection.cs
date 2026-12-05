@@ -8,7 +8,7 @@ public sealed partial class DocumentView
     private sealed record BodySelectionParagraph(BodyNestedParagraph Target, string RawText);
     private sealed record BodySelectionWitness(BodyNestedCaret Anchor, BodyNestedCaret Active,
         IReadOnlyList<BodySelectionParagraph> Paragraphs, IReadOnlyDictionary<Paragraph, int> Indexes,
-        int Start, int End);
+        IReadOnlyList<Table> Children, IReadOnlyList<int> RawHints, int Start, int End);
     private BodySelectionWitness? _bodySelectionWitness;
 
     private static bool SameBodyCell(BodyNestedParagraph first, BodyNestedParagraph last) =>
@@ -34,13 +34,16 @@ public sealed partial class DocumentView
         }
         if (!ReferenceEquals(sources[0].Target.Source, first.Target.Source)
             || !ReferenceEquals(sources[^1].Target.Source, last.Target.Source)) return null;
-        return new(anchor, caret, sources.AsReadOnly(), indexes, first.Offset, last.Offset);
+        return new(anchor, caret, sources.AsReadOnly(), indexes, first.Target.Cell.NestedTables.ToArray(),
+            first.Target.Cell.NestedTableParagraphOffsets.ToArray(), first.Offset, last.Offset);
     }
 
     private bool BodySelectionWitnessCurrent(BodySelectionWitness witness) =>
         _bodyNestedAnchor is { } anchor && _bodyNestedCaret is { } caret
         && ReferenceEquals(anchor.Target.Source, witness.Anchor.Target.Source) && anchor.Offset == witness.Anchor.Offset
         && ReferenceEquals(caret.Target.Source, witness.Active.Target.Source) && caret.Offset == witness.Active.Offset
+        && witness.Paragraphs[0].Target.Cell.NestedTables.SequenceEqual(witness.Children)
+        && witness.Paragraphs[0].Target.Cell.NestedTableParagraphOffsets.SequenceEqual(witness.RawHints)
         && witness.Paragraphs.All(item => BodyNestedCurrent(item.Target) && item.Target.Source.PlainText == item.RawText);
 
     private bool TryGetBodySelection(out BodySelectionWitness witness)

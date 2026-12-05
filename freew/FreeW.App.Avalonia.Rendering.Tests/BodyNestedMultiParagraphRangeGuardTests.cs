@@ -50,6 +50,19 @@ public sealed class BodyNestedMultiParagraphRangeGuardTests
         Snapshot(document).Should().Be(before); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ChangedChildIdentityOrPreviouslyAbsentRawHintInvalidatesTheObservedRange(bool hintOnly) => InView((view, document, cell, sources) =>
+    {
+        Select(view, cell, sources[0]);
+        if (hintOnly) cell.NestedTableParagraphOffsets.Add(2);
+        else cell.NestedTables[0] = TableOf(P("CHILD"));
+        var before = Snapshot(document); view.SelectedText.Should().BeEmpty(); view.GetSelectionRichSnapshot().Ranges.Should().BeEmpty();
+        view.FindNext("RIGHT").Should().BeFalse(); view.ToggleBold(); Send(view, Key.Enter); view.InsertText("X");
+        Snapshot(document).Should().Be(before); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
+    }, childBefore: true);
+
     private static void Select(DocumentView view, TableCell cell, Paragraph first)
     {
         view.FindNext("LEFT").Should().BeTrue(); view.TryGetDisplaySelectionProjection(out var source, out _).Should().BeTrue(); source.Should().BeSameAs(first);
@@ -58,10 +71,12 @@ public sealed class BodyNestedMultiParagraphRangeGuardTests
         view.SelectedText.Should().Be("LEFT\nMIDDLE\nRIGHT");
         view.GetSelectionRichSnapshot().Ranges.Select(range => range.Paragraph).Should().Equal(cell.Paragraphs);
     }
-    private static Task InView(Action<DocumentView, TextDocument, TableCell, Paragraph[]> test) => Session.Dispatch(() =>
+    private static Task InView(Action<DocumentView, TextDocument, TableCell, Paragraph[]> test, bool childBefore = false) => Session.Dispatch(() =>
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); var sources = new[] { P("before LEFT"), P("MIDDLE"), P("RIGHT after") };
-        var child = TableOf(sources); var root = TableOf(P("OUTERBEFORE"), P("OUTERAFTER")); root.Rows[0].Cells[0].NestedTables.Add(child);
+        var child = TableOf(sources);
+        if (childBefore) child.Rows[0].Cells[0].NestedTables.Add(TableOf(P("CHILD"))); // Absent hint retains authored default zero.
+        var root = TableOf(P("OUTERBEFORE"), P("OUTERAFTER")); root.Rows[0].Cells[0].NestedTables.Add(child);
         root.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(1); document.Blocks.Add(root); using var view = BodyTableGlyphPdfSaveTests.Layout(document);
         var window = new Window { Width = 816, Height = 1200, WindowState = WindowState.Normal, ShowActivated = false, Content = view };
         try
