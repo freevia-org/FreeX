@@ -368,6 +368,16 @@ public partial class PhaseA2FunctionTests
     }
 
     [Fact]
+    public void Info_Origin_TracksSavedTopLeftVisibleCell()
+    {
+        var (wb, sheet) = MakeWb();
+        sheet.ViewTopRow = 9;
+        sheet.ViewLeftCol = 4;
+
+        _eval.Evaluate("=INFO(\"origin\")", sheet, wb).Should().Be(new TextValue("$A:$D$9"));
+    }
+
+    [Fact]
     public void Info_Directory_ReturnsCurrentFolderPath()
     {
         var (wb, sheet) = MakeWb();
