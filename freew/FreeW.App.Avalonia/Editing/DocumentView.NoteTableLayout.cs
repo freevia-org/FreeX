@@ -13,7 +13,7 @@ public sealed partial class DocumentView
 
     private double LayoutOrderedNoteContent(string number, DocumentNoteBlockRange range,
         double x, double y, double width, bool emitItems, NoteRowLayout layout,
-        Action<NoteRenderItem>? observeItem, Action<HfTableSurface>? observeSurface)
+        Action<NoteRenderItem>? observeItem, Action<HfTableSurface>? observeSurface, double? availableHeightDip = null)
     {
         var owner = range.Projection.Owner;
         _ = owner.Roots; // Validate the captured canonical owner before reading any cell.
@@ -21,6 +21,7 @@ public sealed partial class DocumentView
         var firstItem = _noteItems.Count;
         var firstPlan = _noteTextPlans.Count;
         var firstSurface = _noteTableSurfaces.Count;
+        var originY = y;
         var markerPending = true;
         var observing = true;
 
@@ -54,7 +55,8 @@ public sealed partial class DocumentView
             return top;
         }
 
-        double LayoutTable(Table table, double left, double top, double available, bool emit, Rect? clip)
+        double LayoutTable(Table table, double left, double top, double available, bool emit, Rect? clip,
+            int firstRow = 0, int? rowCount = null)
         {
             var preliminary = HeaderFooterTableLayoutPlanner.Build(table, available, _doc.UsesLegacyCompatibilityLayout);
             var measurements = new List<HeaderFooterTableCellMeasurement>();
@@ -71,37 +73,49 @@ public sealed partial class DocumentView
             }
             markerPending = markerBeforeMeasurement; observing = wasObserving;
             var plan = HeaderFooterTableLayoutPlanner.Build(table, available, _doc.UsesLegacyCompatibilityLayout, measurements);
+            if (plan.RowHeightsDip.Count == 0) return top;
+            var count = rowCount ?? table.Rows.Count;
+            var endRow = firstRow + count;
+            var sourceOffset = plan.RowHeightsDip.Take(firstRow).Sum();
+            var cells = plan.Cells.Where(cell => cell.RowIndex >= firstRow && cell.RowIndex + cell.RowSpan <= endRow).ToArray();
             // Centered strokes own ink beyond the nominal grid. Reserve it before/after the
             // block so a thick border cannot collide with the preceding/following root paragraph.
             var topOutset = 0d; var bottomOutset = 0d;
-            foreach (var cell in plan.Cells)
+            foreach (var cell in cells)
             {
-                var ink = NoteTableInkBounds(new Rect(cell.Bounds.XDip, cell.Bounds.YDip,
+                var ink = NoteTableInkBounds(new Rect(cell.Bounds.XDip, cell.Bounds.YDip - sourceOffset,
                     cell.Bounds.WidthDip, cell.Bounds.HeightDip), cell.Borders);
                 topOutset = Math.Max(topOutset, -ink.Top);
-                bottomOutset = Math.Max(bottomOutset, ink.Bottom - plan.HeightDip);
+                bottomOutset = Math.Max(bottomOutset, ink.Bottom - plan.RowHeightsDip.Skip(firstRow).Take(count).Sum());
             }
+            var rowCapacity = availableHeightDip is { } budget && clip is null
+                ? Math.Max(0, budget - (top - originY) - topOutset - bottomOutset) : double.MaxValue;
+            var fragment = DocumentViewLayoutPlanner.BuildMeasuredTableRowFragment(table, plan.RowHeightsDip,
+                firstRow, count, rowCapacity);
+            if (emit && fragment.UsedHeightDip > fragment.AvailableHeightDip)
+                throw new InvalidOperationException("The selected measured note rows no longer fit their allocated page.");
             top += topOutset;
+            var rowTops = fragment.RenderRows.ToDictionary(row => row.SourceRowIndex, row => row.PageOffsetYDip);
             // Parent surfaces precede nested surfaces; children are clipped to their actual cells.
-            foreach (var cell in plan.Cells)
+            foreach (var cell in cells)
             {
-                var bounds = new Rect(left + cell.Bounds.XDip, top + cell.Bounds.YDip,
+                var bounds = new Rect(left + cell.Bounds.XDip, top + rowTops[cell.RowIndex],
                     cell.Bounds.WidthDip, cell.Bounds.HeightDip);
                 var surface = new HfTableSurface(bounds, cell.Fill, cell.Borders,
                     PageIndexFromPageSpaceY(bounds.Y + .01), clip);
                 if (emit) _noteTableSurfaces.Add(surface);
                 if (observing) observeSurface?.Invoke(surface);
             }
-            foreach (var cell in plan.Cells)
+            foreach (var cell in cells)
             {
-                var bounds = new Rect(left + cell.Bounds.XDip, top + cell.Bounds.YDip,
+                var bounds = new Rect(left + cell.Bounds.XDip, top + rowTops[cell.RowIndex],
                     cell.Bounds.WidthDip, cell.Bounds.HeightDip);
                 var childClip = clip is { } parent ? bounds.Intersect(parent) : bounds;
                 LayoutBlocks(owner.ContainerBlocks(owner.CellContainer(cell.SourceCell)),
-                    left + cell.ContentBounds.XDip, top + cell.ContentBounds.YDip + cell.ContentOffsetDip,
+                    left + cell.ContentBounds.XDip, top + rowTops[cell.RowIndex] + (cell.ContentBounds.YDip - cell.Bounds.YDip) + cell.ContentOffsetDip,
                     Math.Max(1, cell.ContentBounds.WidthDip), emit, cell.Fill.EffectiveBold, childClip, cell.SourceCell.WrapText);
             }
-            return top + plan.HeightDip + bottomOutset;
+            return top + fragment.UsedHeightDip + bottomOutset;
         }
 
         try
@@ -112,8 +126,16 @@ public sealed partial class DocumentView
                 var unit = units[index];
                 if (unit.Source is Table table)
                 {
-                    y = LayoutTable(table, x, y, width, emitItems, null);
-                    index++;
+                    var tableEnd = index + 1;
+                    var first = unit.FirstTableRow;
+                    var count = unit.TableRowCount;
+                    if (first >= 0)
+                        while (tableEnd < units.Count && ReferenceEquals(units[tableEnd].Source, table)
+                            && units[tableEnd].FirstTableRow == first + count)
+                        { count += units[tableEnd].TableRowCount; tableEnd++; }
+                    y = LayoutTable(table, x, y, width, emitItems, null,
+                        first >= 0 ? first : 0, first >= 0 ? count : null);
+                    index = tableEnd;
                     continue;
                 }
                 var end = index + 1;
