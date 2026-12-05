@@ -106,8 +106,10 @@ internal sealed class BodyTableParagraphOwnerPath
     }
     private static void ValidateOrderedCell(TableCell cell)
     {
-        if (cell.Paragraphs.Count == 0 || cell.NestedTables.Count != cell.NestedTableParagraphOffsets.Count)
+        if (cell.Paragraphs.Count == 0 || cell.NestedTableParagraphOffsets.Count > cell.NestedTables.Count)
             throw Stale();
+        // Missing entries mean zero; retain the raw list as the captured ownership witness.
+        // Validate only authored hints here, not an invented materialized list.
         var previous = 0;
         foreach (var offset in cell.NestedTableParagraphOffsets)
         {
