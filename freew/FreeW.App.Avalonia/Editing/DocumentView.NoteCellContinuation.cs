@@ -20,7 +20,6 @@ public sealed partial class DocumentView
         {
             if (unit.Source is not Table table || unit.TableRowCount != 1 || unit.FirstTableRow < 0
                 || unit.FirstTableRow < NoteRepeatedHeaderCount(table)
-                || !table.Rows[unit.FirstTableRow].AllowBreakAcrossPages
                 || table.Rows[unit.FirstTableRow].HeightRule == TableRowHeightRule.Exact)
             { prepared.Add(unit); continue; }
             var row = table.Rows[unit.FirstTableRow];
@@ -113,7 +112,8 @@ public sealed partial class DocumentView
             {
                 var line = frontier[index].Range;
                 prepared.Add(unit with { DisplayStartUtf16 = line.DisplayStartUtf16, DisplayLengthUtf16 = line.DisplayLengthUtf16,
-                    CellLines = new[] { line }, CellLineOrdinal = index });
+                    CellLines = new[] { line }, CellLineOrdinal = index,
+                    KeepRowTogetherWhenPossible = !row.AllowBreakAcrossPages });
             }
         }
         return source.WithMeasuredUnits(prepared);

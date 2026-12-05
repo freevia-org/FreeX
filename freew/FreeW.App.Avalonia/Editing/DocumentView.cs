@@ -4215,6 +4215,15 @@ public sealed partial class DocumentView : Control
             tableSurfaceCountsByPage[pageIndex] = tableOpsByPage[pageIndex].Count;
         }
 
+        foreach (var (pageIndex, operations) in BuildBodyCellParagraphDecorationPdfOps(pageHeightPt))
+        {
+            EnsurePage(pageIndex);
+            while (tableSurfaceCountsByPage.Count <= pageIndex) tableSurfaceCountsByPage.Add(0);
+            pagesOps[pageIndex].InsertRange(tableSurfaceCountsByPage[pageIndex], operations);
+            // Subsequent image/rule insertion starts after all surface-adjacent paragraph paint.
+            tableSurfaceCountsByPage[pageIndex] += operations.Count;
+        }
+
         // Inline images are already page-owned by LayoutImageParagraphPaged. Reuse those cached
         // page-space items instead of remeasuring or creating a second paginator. They sit after
         // table surfaces and before body text, matching Render's table -> image -> text passes.
@@ -4630,6 +4639,11 @@ public sealed partial class DocumentView : Control
         {
             EnsurePage(surface.PageIndex);
             pagesOps[surface.PageIndex].AddRange(BuildPdfHeaderFooterTableSurface(surface, pageHeightPt));
+        }
+        foreach (var (pageIndex, operations) in BuildNoteParagraphDecorationPdfOps(pageHeightPt))
+        {
+            EnsurePage(pageIndex);
+            pagesOps[pageIndex].AddRange(operations);
         }
         foreach (var item in _noteItems)
             AddNoteRegion(item);
@@ -6766,6 +6780,7 @@ public sealed partial class DocumentView : Control
         _rects.Clear();
         ClearBodyTableBorderOwnership();
         _paragraphDecorations.Clear();
+        _bodyCellParagraphDecorations.Clear();
         _images.Clear();
         _floatingImages.Clear();
         _floatingShapes.Clear();
@@ -7852,6 +7867,7 @@ public sealed partial class DocumentView : Control
         _rects.Clear();
         ClearBodyTableBorderOwnership();
         _paragraphDecorations.Clear();
+        _bodyCellParagraphDecorations.Clear();
         _images.Clear();
         _floatingImages.Clear();
         _floatingShapes.Clear();
@@ -8586,7 +8602,9 @@ public sealed partial class DocumentView : Control
     private double MeasureNoteContentHeight(string number, IReadOnlyList<Paragraph> content, double x, double availWidth)
     {
         var inkTop = 0d; var inkBottom = 0d;
+        var decorations = new List<NoteRenderItem>();
         var advance = LayoutNoteContentCore(number, content, x, y: 0, availWidth: availWidth, emitItems: false,
+            observeItem: item => { if (item.ParagraphDecoration is not null) decorations.Add(item); },
             observeSurface: surface =>
             {
                 var ink = NoteTableInkBounds(surface.Bounds, surface.Borders);
@@ -8594,6 +8612,10 @@ public sealed partial class DocumentView : Control
                 if (surface.Clip is { } clip) { top = Math.Max(top, clip.Top); bottom = Math.Min(bottom, clip.Bottom); }
                 inkTop = Math.Min(inkTop, top); inkBottom = Math.Max(inkBottom, bottom);
             });
+        foreach (var ink in NoteParagraphDecorationInkBounds(decorations))
+        {
+            inkTop = Math.Min(inkTop, ink.Top); inkBottom = Math.Max(inkBottom, ink.Bottom);
+        }
         return Math.Max(advance, inkBottom) + Math.Max(0, -inkTop);
     }
 
@@ -9190,10 +9212,33 @@ public sealed partial class DocumentView : Control
         for (var index = 0; index < fragments.Count; index++)
         {
             var fragment = fragments[index];
-            y = LayoutNoteContentCore(fragment.Label ?? string.Empty,
-                fragment.TextProjection?.SourceFootnote?.Content ?? fragment.TextProjection?.SourceEndnote?.Content ?? [new Paragraph(fragment.Text)],
-                _contentLeft, y, _contentWidth, emitItems, fragment.Layout, observeItem, fragment.TextRange, fragment.BlockRange, observeSurface,
-                availableHeightDip is { } budget ? Math.Max(0, budget - (y - originY)) : null);
+            var content = fragment.TextProjection?.SourceFootnote?.Content
+                ?? fragment.TextProjection?.SourceEndnote?.Content ?? [new Paragraph(fragment.Text)];
+            double? Budget(double at) => availableHeightDip is { } budget ? Math.Max(0, budget - (at - originY)) : null;
+            // Exterior paragraph ink belongs to this selected note fragment, not to every line or
+            // table row. A metadata-only prepass keeps nominal paragraph/row advances unchanged.
+            var topInset = 0d;
+            if (fragment.TextProjection?.Paragraphs.Any(snapshot => ParagraphDecorationVisualPlanner.HasInk(snapshot.EffectiveFormatting)) == true)
+            {
+                var probe = new List<NoteRenderItem>();
+                _ = LayoutNoteContentCore(fragment.Label ?? string.Empty, content, _contentLeft, y, _contentWidth,
+                    emitItems: false, layout: fragment.Layout,
+                    observeItem: item => { if (item.ParagraphDecoration is not null) probe.Add(item); },
+                    sourceRange: fragment.TextRange, blockRange: fragment.BlockRange,
+                    observeSurface: null, availableHeightDip: Budget(y));
+                foreach (var ink in NoteParagraphDecorationInkBounds(probe)) topInset = Math.Max(topInset, y - ink.Top);
+            }
+            var decorations = new List<NoteRenderItem>();
+            void Publish(NoteRenderItem item)
+            {
+                if (item.ParagraphDecoration is not null) decorations.Add(item);
+                observeItem?.Invoke(item);
+            }
+            y += topInset;
+            y = LayoutNoteContentCore(fragment.Label ?? string.Empty, content,
+                _contentLeft, y, _contentWidth, emitItems, fragment.Layout, Publish, fragment.TextRange, fragment.BlockRange, observeSurface,
+                Budget(y));
+            foreach (var ink in NoteParagraphDecorationInkBounds(decorations)) y = Math.Max(y, ink.Bottom);
             if (!footnote && fragment.EndsNote)
                 y += index + 1 < fragments.Count ? EndnoteInterNoteSpacing : EndnoteTrailingPadding;
             else if (fragment.EndsNote && fragment.TextRange is null)
@@ -9209,6 +9254,7 @@ public sealed partial class DocumentView : Control
     {
         var inkTop = double.PositiveInfinity;
         var inkBottom = double.NegativeInfinity;
+        var decorations = new List<NoteRenderItem>();
         void Include(double top, double bottom, Rect? clip = null)
         {
             if (clip is { } bounds) { top = Math.Max(top, bounds.Top); bottom = Math.Min(bottom, bounds.Bottom); }
@@ -9217,6 +9263,7 @@ public sealed partial class DocumentView : Control
         }
         var advance = LayoutFootnotePageContent(fragments, 0, emitItems: false, observeItem: note =>
         {
+            if (note.ParagraphDecoration is not null) { decorations.Add(note); return; }
             if (note.Line is { } line)
             {
                 var lineAfter = line.OverhangAfter;
@@ -9241,6 +9288,7 @@ public sealed partial class DocumentView : Control
             var ink = NoteTableInkBounds(surface.Bounds, surface.Borders);
             Include(ink.Top, ink.Bottom, surface.Clip);
         }, availableHeightDip: availableHeightDip, footnote: footnote);
+        foreach (var ink in NoteParagraphDecorationInkBounds(decorations)) Include(ink.Top, ink.Bottom);
         return new(advance, double.IsPositiveInfinity(inkTop) ? 0 : inkTop,
             double.IsNegativeInfinity(inkBottom) ? 0 : inkBottom);
     }
@@ -11044,7 +11092,8 @@ public sealed partial class DocumentView : Control
                     mergedEndRow);
                 var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
                 var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
-                tableBorderSources.Add(new(_rects.Count, cellModel.Borders));
+                var paragraphDecorationSurface = _rects.Count;
+                tableBorderSources.Add(new(paragraphDecorationSurface, cellModel.Borders));
                 _rects.Add((rect, fill, borders, cellBorderPlan.HasVisibleEdges ? cellBorderPlan : null));
                 _cellHits.Add((rect, blockIndex, r, startCol));
 
@@ -11099,6 +11148,7 @@ public sealed partial class DocumentView : Control
                     var markerInset = markerInsets[pIdx];
                     var paragraphSpacing = paragraphSpacings[pIdx];
                     ty += paragraphSpacing.Before;
+                    var paragraphDecorationTop = ty;
                     if (cellModel.Paragraphs.Count > pIdx
                         && preservedNumberingMarkers.TryGetValue(cellModel.Paragraphs[pIdx], out var preservedMarker))
                     {
@@ -11183,6 +11233,10 @@ public sealed partial class DocumentView : Control
                         ty += lineHeight;
                     }
 
+                    CaptureBodyCellParagraphDecoration(paragraphDecorationSurface, cellModel, pIdx,
+                        rect.Left + leftPad + markerInset, paragraphDecorationTop,
+                        Math.Max(0, rect.Width - leftPad - paintMargins.RightPt * PxPerPoint - markerInset),
+                        ty - paragraphDecorationTop, paragraphSpacing.After);
                     ty += paragraphSpacing.After;
 
                     // BE1: sentinel at end of this paragraph (at the end of its last visual line).
@@ -12812,6 +12866,7 @@ public sealed partial class DocumentView : Control
             foreach (var index in batch) DrawBodyTableDefaultBorders(context, index);
             foreach (var index in batch) DrawBodyTablePositiveBorders(context, index);
         }
+        DrawBodyCellParagraphDecorations(context);
 
         // AV-COL: draw column rules (vertical divider lines in each inter-column gap) when enabled.
         // One rule per gap, centred horizontally, running the full text-area height on each page.
@@ -13224,6 +13279,7 @@ public sealed partial class DocumentView : Control
                 context.DrawLine(NoteSeparatorPen, new Point(x1, sy), new Point(x2, sy));
 
             DrawNoteTableSurfaces(context);
+            DrawNoteParagraphDecorations(context);
             foreach (var note in _noteItems)
             {
                 if (string.IsNullOrEmpty(note.Text)) continue;
@@ -28537,6 +28593,7 @@ public sealed partial class DocumentView : Control
         /// <summary>Owned by the note plan, together with the cache backing its shaped runs.</summary>
         public global::Avalonia.Media.TextFormatting.TextLine? Line;
         public NoteParagraphText? NoteParagraph;
+        public NoteParagraphDecorationPlan? ParagraphDecoration;
         public Rect? Clip;
         /// <summary>Top-left X in page-space coordinates.</summary>
         public double X;

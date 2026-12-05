@@ -692,19 +692,33 @@ public static class DocumentNoteRegionPlanner
                     return (fragment, metrics);
                 }
 
-                // Try the full remainder separately. Other prefixes retain their authored separators,
-                // rather than synthesizing a space between reconstructed source words.
-                var best = Candidate(count);
-                var bestCount = best.Metrics.RequiredHeightDip <= capacity.AvailableHeightDip ? count : -1;
-                if (bestCount < 0 && count > 1)
+                // A captured natural cantSplit row first gets a whole-row probe. An initial
+                // note band (or a page already carrying note content) cannot start it partially.
+                // On an otherwise fresh continuation page only, an actually oversized row may
+                // flow using the same prepared cell cursors; its authored policy stays intact.
+                var deferWholeRow = false;
+                var allowInitialRowSplit = false;
+                if (state.InitialCantSplitUnitCount is var wholeRow && wholeRow > 0)
                 {
-                    var low = 1; var high = count - 1;
+                    var whole = Candidate(wholeRow);
+                    if (whole.Metrics.RequiredHeightDip > capacity.AvailableHeightDip)
+                    {
+                        if (pages.Count == 0 || fragments.Count > 0) deferWholeRow = true;
+                        else allowInitialRowSplit = true;
+                    }
+                }
+                var legal = state.LegalPrefixCounts(allowInitialRowSplit);
+                var best = Candidate(count);
+                var bestCount = !deferWholeRow && best.Metrics.RequiredHeightDip <= capacity.AvailableHeightDip ? count : -1;
+                if (!deferWholeRow && bestCount < 0)
+                {
+                    var low = 0; var high = legal.Count - 1;
                     while (low <= high)
                     {
                         var middle = low + (high - low) / 2;
-                        var trial = Candidate(middle);
+                        var trial = Candidate(legal[middle]);
                         if (trial.Metrics.RequiredHeightDip <= capacity.AvailableHeightDip)
-                        { best = trial; bestCount = middle; low = middle + 1; }
+                        { best = trial; bestCount = legal[middle]; low = middle + 1; }
                         else high = middle - 1;
                     }
                 }
@@ -1306,6 +1320,37 @@ public static class DocumentNoteRegionPlanner
         public DocumentNoteRegionRow Row { get; }
         public bool StartsNote { get; set; } = true;
         public int RemainingUnitCount => (_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit;
+        private static bool SameCellRow(DocumentNoteBlockUnit first, DocumentNoteBlockUnit second) =>
+            first.CellLines is not null && second.CellLines is not null && ReferenceEquals(first.Source, second.Source)
+            && first.FirstTableRow == second.FirstTableRow;
+        public int InitialCantSplitUnitCount
+        {
+            get
+            {
+                if (_blocks is null || RemainingUnitCount == 0) return 0;
+                var first = _blocks.Units[_nextUnit];
+                if (!first.KeepRowTogetherWhenPossible || first.CellLineOrdinal != 0) return 0;
+                var count = 1;
+                while (count < RemainingUnitCount && SameCellRow(first, _blocks.Units[_nextUnit + count])) count++;
+                return count;
+            }
+        }
+        public IReadOnlyList<int> LegalPrefixCounts(bool allowInitialRowSplit)
+        {
+            if (_blocks is null) return Enumerable.Range(1, RemainingUnitCount).ToArray();
+            var result = new List<int>();
+            var initial = RemainingUnitCount > 0 ? _blocks.Units[_nextUnit] : null;
+            for (var count = 1; count <= RemainingUnitCount; count++)
+            {
+                var last = _blocks.Units[_nextUnit + count - 1];
+                if (count < RemainingUnitCount && last.KeepRowTogetherWhenPossible
+                    && SameCellRow(last, _blocks.Units[_nextUnit + count])
+                    && !(initial is not null && SameCellRow(initial, last)
+                        && (allowInitialRowSplit || initial.CellLineOrdinal > 0))) continue;
+                result.Add(count);
+            }
+            return result;
+        }
         public int PrefixLength(int count) => _blocks is not null ? PrefixBlocks(count)!.TextRange.DisplayLengthUtf16
             : count == 0 ? 0 : _unitEnds[_nextUnit + count - 1] - _displayStart;
         public string PrefixText(int count) => _blocks is not null ? PrefixBlocks(count)!.Text : Row.Text.Substring(_displayStart, PrefixLength(count));

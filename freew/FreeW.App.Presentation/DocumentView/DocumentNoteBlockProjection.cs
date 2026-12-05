@@ -12,6 +12,8 @@ public sealed record DocumentNoteBlockUnit(Block Source, int DisplayStartUtf16, 
     /// <summary>Parallel captured cell cursors; null retains the whole-row path.</summary>
     public IReadOnlyList<DocumentNoteCellLineRange>? CellLines { get; init; }
     public int CellLineOrdinal { get; init; } = -1;
+    /// <summary>Captured cantSplit policy; line continuation is permitted only after a fresh-page whole-row probe.</summary>
+    public bool KeepRowTogetherWhenPossible { get; init; }
 }
 
 /// <summary>
@@ -40,6 +42,8 @@ public sealed class DocumentNoteBlockProjection
             if (unit.CellLines is null) continue;
             if (unit.Source is not Table table || unit.FirstTableRow < 0 || unit.TableRowCount != 1)
                 throw new InvalidOperationException("A cell cursor must identify its captured table row.");
+            if (unit.KeepRowTogetherWhenPossible != !table.Rows[unit.FirstTableRow].AllowBreakAcrossPages)
+                throw new InvalidOperationException("A measured cursor must preserve its source row break policy.");
             foreach (var line in unit.CellLines)
             {
                 if (!table.Rows[unit.FirstTableRow].Cells.Any(cell => ReferenceEquals(cell, line.SourceCell))

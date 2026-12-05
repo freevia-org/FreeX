@@ -24,6 +24,14 @@ public sealed partial class DocumentView
         var originY = y;
         var markerPending = true;
         var observing = true;
+        var forwarding = true;
+        Action<HfTableSurface>? collectSurface = null;
+        void PublishSurface(HfTableSurface surface)
+        {
+            if (!observing) return;
+            collectSurface?.Invoke(surface);
+            if (forwarding) observeSurface?.Invoke(surface);
+        }
         var suppressRepeatedMarks = false;
 
         double LayoutParagraph(Paragraph paragraph, DocumentNoteTextRange selected, double left,
@@ -34,7 +42,7 @@ public sealed partial class DocumentView
             void Publish(NoteRenderItem item)
             {
                 item.Clip = clip;
-                if (observing) observeItem?.Invoke(item);
+                if (observing && forwarding) observeItem?.Invoke(item);
             }
             return LayoutRichNoteContent(label, selected, left, top, available, emit, layout,
                 Publish, paragraph, tableBold, wrap, suppressReferenceMarks: suppressRepeatedMarks);
@@ -57,7 +65,7 @@ public sealed partial class DocumentView
         }
 
         double LayoutTable(Table table, double left, double top, double available, bool emit, Rect? clip,
-            int firstRow = 0, int? rowCount = null)
+            int firstRow = 0, int? rowCount = null, bool reserveExterior = true)
         {
             var preliminary = HeaderFooterTableLayoutPlanner.Build(table, available, _doc.UsesLegacyCompatibilityLayout);
             var measurements = new List<HeaderFooterTableCellMeasurement>();
@@ -89,6 +97,7 @@ public sealed partial class DocumentView
                 topOutset = Math.Max(topOutset, -ink.Top);
                 bottomOutset = Math.Max(bottomOutset, ink.Bottom - plan.RowHeightsDip.Skip(firstRow).Take(count).Sum());
             }
+            if (!reserveExterior) topOutset = bottomOutset = 0;
             var rowCapacity = availableHeightDip is { } budget && clip is null
                 ? Math.Max(0, budget - (top - originY) - topOutset - bottomOutset) : double.MaxValue;
             var fragment = DocumentViewLayoutPlanner.BuildMeasuredTableRowFragment(table, plan.RowHeightsDip,
@@ -105,7 +114,7 @@ public sealed partial class DocumentView
                 var surface = new HfTableSurface(bounds, cell.Fill, cell.Borders,
                     PageIndexFromPageSpaceY(bounds.Y + .01), clip);
                 if (emit) _noteTableSurfaces.Add(surface);
-                if (observing) observeSurface?.Invoke(surface);
+                PublishSurface(surface);
             }
             foreach (var cell in cells)
             {
@@ -141,7 +150,7 @@ public sealed partial class DocumentView
                     void Publish(NoteRenderItem item)
                     {
                         item.Clip = clip;
-                        if (publish && observing) observeItem?.Invoke(item);
+                        if (publish && observing && forwarding) observeItem?.Invoke(item);
                     }
                     at = LayoutRichNoteContent(label, piece, x + cell.ContentBounds.XDip, at,
                         Math.Max(1, cell.ContentBounds.WidthDip), emit, layout, Publish,
@@ -162,67 +171,95 @@ public sealed partial class DocumentView
             markerPending = markerBefore;
             if (units[0].CellLineOrdinal == 0 && table.Rows[rowIndex].HeightPt is { } authoredMinimum)
                 height = Math.Max(height, authoredMinimum * PxPerPoint);
-            var topOutset = 0d; var bottomOutset = 0d;
-            foreach (var cell in cells)
-            {
-                var ink = NoteTableInkBounds(new Rect(cell.Bounds.XDip, 0, cell.Bounds.WidthDip, height), cell.Borders);
-                topOutset = Math.Max(topOutset, -ink.Top); bottomOutset = Math.Max(bottomOutset, ink.Bottom - height);
-            }
-            if (emitItems && availableHeightDip is { } capacity && top - originY + topOutset + height + bottomOutset > capacity)
+            // Exterior ink is reserved once by LayoutPhysicalTableFragment, not at each
+            // row seam. Whole and partial rows share these exact nominal grid coordinates.
+            if (emitItems && availableHeightDip is { } capacity && top - originY + height > capacity)
                 throw new InvalidOperationException("Captured note cell lines no longer fit their allocated physical page.");
-            top += topOutset;
             foreach (var cell in cells)
             {
                 var bounds = new Rect(x + cell.Bounds.XDip, top, cell.Bounds.WidthDip, height);
                 var surface = new HfTableSurface(bounds, cell.Fill, cell.Borders, PageIndexFromPageSpaceY(top + .01), null);
                 if (emitItems) _noteTableSurfaces.Add(surface);
-                if (observing) observeSurface?.Invoke(surface);
+                PublishSurface(surface);
                 var topMargin = cell.ContentBounds.YDip - cell.Bounds.YDip;
                 CellContent(cell, top + topMargin, emitItems, bounds, true);
             }
-            return top + height + bottomOutset;
+            return top + height;
+        }
+
+        double LayoutTableUnits(Table table, IReadOnlyList<DocumentNoteBlockUnit> units, double top, bool emit)
+        {
+            var previousEmit = emitItems; emitItems = emit;
+            try
+            {
+                if (units[0].FirstTableRow >= NoteRepeatedHeaderCount(table) && NoteRepeatedHeaderCount(table) > 0)
+                {
+                    var markerBeforeHeader = markerPending; markerPending = false;
+                    suppressRepeatedMarks = true;
+                    try { top = LayoutTable(table, x, top, width, emit, null, 0, NoteRepeatedHeaderCount(table), reserveExterior: false); }
+                    finally { suppressRepeatedMarks = false; markerPending = markerBeforeHeader; }
+                }
+                for (var index = 0; index < units.Count;)
+                {
+                    var unit = units[index]; var end = index + 1;
+                    if (unit.CellLines is not null)
+                    {
+                        while (end < units.Count && units[end].FirstTableRow == unit.FirstTableRow && units[end].CellLines is not null) end++;
+                        top = LayoutCellFragment(table, unit.FirstTableRow, units.Skip(index).Take(end - index).ToArray(), top);
+                    }
+                    else
+                    {
+                        var first = unit.FirstTableRow; var count = unit.TableRowCount;
+                        if (first >= 0)
+                            while (end < units.Count && units[end].CellLines is null && units[end].FirstTableRow == first + count)
+                            { count += units[end].TableRowCount; end++; }
+                        top = LayoutTable(table, x, top, width, emit, null,
+                            first >= 0 ? first : 0, first >= 0 ? count : null, reserveExterior: false);
+                    }
+                    index = end;
+                }
+                return top;
+            }
+            finally { emitItems = previousEmit; }
+        }
+
+        double LayoutPhysicalTableFragment(Table table, IReadOnlyList<DocumentNoteBlockUnit> units, double top)
+        {
+            var inkTop = top; var inkBottom = top;
+            var previousCollector = collectSurface; var previousForwarding = forwarding; var markerBefore = markerPending;
+            double measuredEnd;
+            forwarding = false;
+            collectSurface = surface =>
+            {
+                var ink = NoteTableInkBounds(surface.Bounds, surface.Borders);
+                if (surface.Clip is { } clip) ink = ink.Intersect(clip);
+                if (ink.Width <= 0 || ink.Height <= 0) return;
+                inkTop = Math.Min(inkTop, ink.Top); inkBottom = Math.Max(inkBottom, ink.Bottom);
+            };
+            try { measuredEnd = LayoutTableUnits(table, units, top, false); }
+            finally
+            { collectSurface = previousCollector; forwarding = previousForwarding; markerPending = markerBefore; }
+            var topOutset = Math.Max(0, top - inkTop);
+            var bottomOutset = Math.Max(0, inkBottom - measuredEnd);
+            var end = LayoutTableUnits(table, units, top + topOutset, emitItems) + bottomOutset;
+            if (emitItems && availableHeightDip is { } capacity && end - originY > capacity)
+                throw new InvalidOperationException("The measured exterior table ink no longer fits its allocated physical page.");
+            return end;
         }
 
         try
         {
             var units = range.Units;
-            Table? activeTable = null;
             for (var index = 0; index < units.Count;)
             {
                 var unit = units[index];
                 if (unit.Source is Table table)
                 {
-                    if (!ReferenceEquals(activeTable, table) && unit.FirstTableRow >= NoteRepeatedHeaderCount(table)
-                        && NoteRepeatedHeaderCount(table) > 0)
-                    {
-                        // Repeated rows remain paint instances of the captured source header. They
-                        // are not consumed again and never acquire a second note/model owner.
-                        var markerBeforeHeader = markerPending; markerPending = false;
-                        suppressRepeatedMarks = true;
-                        try { y = LayoutTable(table, x, y, width, emitItems, null, 0, NoteRepeatedHeaderCount(table)); }
-                        finally { suppressRepeatedMarks = false; markerPending = markerBeforeHeader; }
-                    }
-                    activeTable = table;
                     var tableEnd = index + 1;
-                    if (unit.CellLines is not null)
-                    {
-                        while (tableEnd < units.Count && ReferenceEquals(units[tableEnd].Source, table)
-                            && units[tableEnd].FirstTableRow == unit.FirstTableRow && units[tableEnd].CellLines is not null) tableEnd++;
-                        y = LayoutCellFragment(table, unit.FirstTableRow, units.Skip(index).Take(tableEnd - index).ToArray(), y);
-                        index = tableEnd; continue;
-                    }
-                    var first = unit.FirstTableRow;
-                    var count = unit.TableRowCount;
-                    if (first >= 0)
-                        while (tableEnd < units.Count && ReferenceEquals(units[tableEnd].Source, table)
-                            && units[tableEnd].CellLines is null && units[tableEnd].FirstTableRow == first + count)
-                        { count += units[tableEnd].TableRowCount; tableEnd++; }
-                    y = LayoutTable(table, x, y, width, emitItems, null,
-                        first >= 0 ? first : 0, first >= 0 ? count : null);
-                    index = tableEnd;
-                    continue;
+                    while (tableEnd < units.Count && ReferenceEquals(units[tableEnd].Source, table)) tableEnd++;
+                    y = LayoutPhysicalTableFragment(table, units.Skip(index).Take(tableEnd - index).ToArray(), y);
+                    index = tableEnd; continue;
                 }
-                activeTable = null;
                 var end = index + 1;
                 while (end < units.Count && ReferenceEquals(units[end].Source, unit.Source)) end++;
                 var last = units[end - 1];
