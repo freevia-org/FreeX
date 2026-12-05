@@ -1,3 +1,4 @@
+using UglyToad.PdfPig.Core;
 using System.Text.Json;
 using Avalonia.Media;
 using DrawingGroup = Avalonia.Media.DrawingGroup;
