@@ -26282,6 +26282,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryDeleteSelectionCore()
     {
+        if (TryEditNativeBodyRange(string.Empty, "Delete selection", out var bodyDeleted)) return bodyDeleted;
         if (HasLiveNoteBinding) return DeleteLiveNoteSelection();
         if (IsEditingLocked)
             return false;
@@ -26437,6 +26438,7 @@ public sealed partial class DocumentView : Control
         var plan = _editingSession.Interaction.PlanPasteText(clipboardText, kind);
         if (!plan.HasText)
             return false;
+        if (TryEditNativeBodyRange(string.Join("\n", plan.Lines), plan.UndoLabel, out var bodyPasted)) return bodyPasted;
 
         if (_hfCaret is not null)
         {
