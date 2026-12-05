@@ -47,8 +47,10 @@ public static class WordShadingPatternFillPlanner
             {
                 case "horzStripe": case "thinHorzStripe": Line(0,4,8,4); break;
                 case "vertStripe": case "thinVertStripe": Line(4,0,4,8); break;
-                case "reverseDiagStripe": case "thinReverseDiagStripe": Line(0,8,8,0); break;
-                case "diagStripe": case "thinDiagStripe": Line(0,0,8,8); break;
+                // Word's reverse/fore diagonal is a backslash in this top-down tile space.
+                // Its ordinary/back diagonal is a slash (MS-DOC Ipat 0x10/0x11/0x16/0x17).
+                case "reverseDiagStripe": case "thinReverseDiagStripe": Line(0,0,8,8); break;
+                case "diagStripe": case "thinDiagStripe": Line(0,8,8,0); break;
                 case "horzCross": case "thinHorzCross": Line(0,4,8,4); Line(4,0,4,8); break;
                 case "diagCross": case "thinDiagCross": Line(0,0,8,8); Line(0,8,8,0); break;
             }
