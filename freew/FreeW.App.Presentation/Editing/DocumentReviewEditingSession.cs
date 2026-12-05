@@ -360,19 +360,22 @@ public sealed class DocumentReviewEditingSession
         if (!target.IsCurrent(_editingSession.Document))
             return false;
 
-        _editingSession.Commands.Execute(new ResolveOneRevisionCommand(target, action));
-        return true;
+        var command = new ResolveOneRevisionCommand(target, action);
+        if (!RevisionList.CanResolve(_editingSession.Document, target.Entry, action == RevisionResolutionAction.Accept)) return false;
+        _editingSession.Commands.Execute(command);
+        return command.WasResolved;
     }
 
     public bool TryResolveAllRevisions(RevisionResolutionAction action)
     {
-        if (!TrackChanges.HasRevisions(_editingSession.Document))
+        if (!TrackChanges.HasResolvableRevisions(_editingSession.Document, action == RevisionResolutionAction.Accept))
             return false;
 
-        _editingSession.Commands.Execute(action == RevisionResolutionAction.Accept
+        RevisionResolveCommandBase command = action == RevisionResolutionAction.Accept
             ? new AcceptAllRevisionsCommand()
-            : new RejectAllRevisionsCommand());
-        return true;
+            : new RejectAllRevisionsCommand();
+        _editingSession.Commands.Execute(command);
+        return command.WasResolved;
     }
 
     public RevisionTargetDecision? ResolveRevisionTarget(RevisionEntry entry)
@@ -387,7 +390,7 @@ public sealed class DocumentReviewEditingSession
                 && ReferenceEquals(current.Run, entry.Run)
                 && current.Kind == entry.Kind)
             {
-                return BuildRevisionTarget(index, current);
+                return new RevisionTargetDecision(index, TopLevelBlockIndexOf(current.Paragraph), current);
             }
         }
 

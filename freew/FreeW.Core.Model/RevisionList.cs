@@ -126,12 +126,19 @@ public static class RevisionList
     // here, in the same call. This mirrors how TrackChanges.AcceptAll/RejectAll already behave -- they
     // happen to be safe because every run in the document is resolved in one direction -- so a linked move
     // now gets that same "both halves together" treatment from the single-entry Accept/Reject path too.
-    private static bool Resolve(TextDocument document, RevisionEntry entry, bool accept)
+    internal static bool CanResolve(TextDocument document, RevisionEntry entry, bool accept) =>
+        Resolve(document, entry, accept, apply: false);
+
+    private static bool Resolve(TextDocument document, RevisionEntry entry, bool accept, bool apply = true)
     {
+        if (!Enumerate(document).Any(current => ReferenceEquals(current.Paragraph, entry.Paragraph)
+            && ReferenceEquals(current.Run, entry.Run) && current.Kind == entry.Kind))
+            return false;
         var paragraph = entry.Paragraph;
         var run = entry.Run;
         if (run is null)
-            return ResolveMarkRevision(document, paragraph, accept);
+            return ResolveMarkRevision(document, paragraph, accept, apply);
+        if (!apply) return true;
 
         var index = paragraph.Runs.IndexOf(run);
         if (index < 0)
@@ -227,60 +234,71 @@ public static class RevisionList
     // unanchored, drops it outright); otherwise the mark is simply cleared. Unlike TrackChanges' bulk
     // Resolve, only the ONE target paragraph is touched -- every other paragraph's mark (and every run
     // revision anywhere) is left exactly as it was.
-    private static bool ResolveMarkRevision(TextDocument document, Paragraph target, bool accept)
+    private static bool ResolveMarkRevision(TextDocument document, Paragraph target, bool accept, bool apply)
     {
         if (target.MarkRevision == RevisionKind.None)
             return false;
 
-        if (TryResolveMarkInBlockList(document.Blocks, target, accept))
+        if (TryResolveMarkInBlockList(document.Blocks, target, accept, apply))
             return true;
 
         foreach (var section in document.Sections)
         {
             var headersFooters = section.HeadersFooters;
-            if (TryResolveMarkInHeaderFooter(headersFooters.Header, target, accept)) return true;
-            if (TryResolveMarkInHeaderFooter(headersFooters.Footer, target, accept)) return true;
-            if (TryResolveMarkInHeaderFooter(headersFooters.EvenHeader, target, accept)) return true;
-            if (TryResolveMarkInHeaderFooter(headersFooters.EvenFooter, target, accept)) return true;
-            if (TryResolveMarkInHeaderFooter(headersFooters.FirstHeader, target, accept)) return true;
-            if (TryResolveMarkInHeaderFooter(headersFooters.FirstFooter, target, accept)) return true;
+            if (TryResolveMarkInHeaderFooter(headersFooters.Header, target, accept, apply)) return true;
+            if (TryResolveMarkInHeaderFooter(headersFooters.Footer, target, accept, apply)) return true;
+            if (TryResolveMarkInHeaderFooter(headersFooters.EvenHeader, target, accept, apply)) return true;
+            if (TryResolveMarkInHeaderFooter(headersFooters.EvenFooter, target, accept, apply)) return true;
+            if (TryResolveMarkInHeaderFooter(headersFooters.FirstHeader, target, accept, apply)) return true;
+            if (TryResolveMarkInHeaderFooter(headersFooters.FirstFooter, target, accept, apply)) return true;
         }
 
         foreach (var footnote in document.Footnotes.Values)
-            if (TryResolveMarkInParagraphList(footnote.Content, target, accept))
+            if (TryResolveMarkInOrderedNote(footnote.OrderedStory, target, accept, apply)
+                || !footnote.HasOrderedBlocks && TryResolveMarkInParagraphList(footnote.Content, target, accept, apply))
                 return true;
         foreach (var endnote in document.Endnotes.Values)
-            if (TryResolveMarkInParagraphList(endnote.Content, target, accept))
+            if (TryResolveMarkInOrderedNote(endnote.OrderedStory, target, accept, apply)
+                || !endnote.HasOrderedBlocks && TryResolveMarkInParagraphList(endnote.Content, target, accept, apply))
                 return true;
 
         return false;
     }
 
-    private static bool TryResolveMarkInHeaderFooter(HeaderFooter? headerFooter, Paragraph target, bool accept)
+    private static bool TryResolveMarkInOrderedNote(NoteOrderedStory? story, Paragraph target, bool accept, bool apply)
+    {
+        if (story is null) return false;
+        story.EnsureValidStructure();
+        var resolved = TryResolveMarkInHeaderFooter(story.Storage, target, accept, apply);
+        if (resolved && apply) story.RefreshRevisionAliases();
+        return resolved;
+    }
+
+    private static bool TryResolveMarkInHeaderFooter(HeaderFooter? headerFooter, Paragraph target, bool accept, bool apply)
     {
         if (headerFooter is null) return false;
-        if (!headerFooter.HasOrderedBlocks) return TryResolveMarkInParagraphList(headerFooter.Paragraphs, target, accept);
+        if (!headerFooter.HasOrderedBlocks) return TryResolveMarkInParagraphList(headerFooter.Paragraphs, target, accept, apply);
         headerFooter.EnsureValidStructure();
-        if (TrackChanges.ResolveOrderedHeaderFooterMark(headerFooter, target, accept)) return true;
+        if (TrackChanges.ResolveOrderedHeaderFooterMark(headerFooter, target, accept, apply)) return true;
         foreach (var paragraph in headerFooter.Paragraphs)
-            if (TryResolveMarkInShapes(paragraph, target, accept)) return true;
+            if (TryResolveMarkInShapes(paragraph, target, accept, apply)) return true;
         return false;
     }
 
     // Top-level body block list: a paragraph may merge into a following paragraph in the SAME list, but
     // only when that next block is itself a paragraph (a pilcrow cannot merge text into a table). Tables
     // (including nested tables and any cell's text-box shapes) are searched recursively for the target.
-    private static bool TryResolveMarkInBlockList(IList<Block> blocks, Paragraph target, bool accept)
+    private static bool TryResolveMarkInBlockList(IList<Block> blocks, Paragraph target, bool accept, bool apply)
     {
         for (var index = 0; index < blocks.Count; index++)
         {
             switch (blocks[index])
             {
                 case Paragraph paragraph when ReferenceEquals(paragraph, target):
-                    return ResolveMarkAtBlockIndex(blocks, index, accept);
-                case Paragraph paragraph when TryResolveMarkInShapes(paragraph, target, accept):
+                    return ResolveMarkAtBlockIndex(blocks, index, accept, apply);
+                case Paragraph paragraph when TryResolveMarkInShapes(paragraph, target, accept, apply):
                     return true;
-                case Table table when TryResolveMarkInTable(table, target, accept):
+                case Table table when TryResolveMarkInTable(table, target, accept, apply):
                     return true;
             }
         }
@@ -288,7 +306,7 @@ public static class RevisionList
         return false;
     }
 
-    private static bool ResolveMarkAtBlockIndex(IList<Block> blocks, int index, bool accept)
+    private static bool ResolveMarkAtBlockIndex(IList<Block> blocks, int index, bool accept, bool apply)
     {
         var paragraph = (Paragraph)blocks[index];
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
@@ -297,6 +315,7 @@ public static class RevisionList
             if (index + 1 < blocks.Count && blocks[index + 1] is Paragraph next)
             {
                 if (!ParagraphMarkResolution.CanMerge(paragraph, next)) return false;
+                if (!apply) return true;
                 ParagraphMarkResolution.MergeContent(paragraph, next);
                 blocks.RemoveAt(index);
                 return true;
@@ -304,25 +323,27 @@ public static class RevisionList
 
             if (IsEmptyUnanchoredParagraph(paragraph) && blocks.Count > 1)
             {
+                if (!apply) return true;
                 blocks.RemoveAt(index);
                 return true;
             }
         }
 
+        if (!apply) return true;
         ClearMarkRevision(paragraph);
         return true;
     }
 
-    private static bool TryResolveMarkInTable(Table table, Paragraph target, bool accept)
+    private static bool TryResolveMarkInTable(Table table, Paragraph target, bool accept, bool apply)
     {
         foreach (var row in table.Rows)
         {
             foreach (var cell in row.Cells)
             {
-                if (TryResolveMarkInParagraphList(cell.Paragraphs, target, accept, cell))
+                if (TryResolveMarkInParagraphList(cell.Paragraphs, target, accept, apply, cell))
                     return true;
                 foreach (var nested in cell.NestedTables)
-                    if (TryResolveMarkInTable(nested, target, accept))
+                    if (TryResolveMarkInTable(nested, target, accept, apply))
                         return true;
             }
         }
@@ -333,24 +354,24 @@ public static class RevisionList
     // A self-contained paragraph list (a table cell's paragraphs, a header/footer slot, or a
     // footnote's/endnote's content) resolved the same way as the top-level body: the next paragraph in
     // the SAME list must also pass its actual cell's authored child-table boundaries.
-    private static bool TryResolveMarkInParagraphList(IList<Paragraph> paragraphs, Paragraph target, bool accept, TableCell? ownerCell = null)
+    private static bool TryResolveMarkInParagraphList(IList<Paragraph> paragraphs, Paragraph target, bool accept, bool apply, TableCell? ownerCell = null)
     {
         for (var index = 0; index < paragraphs.Count; index++)
         {
             var paragraph = paragraphs[index];
             if (ReferenceEquals(paragraph, target))
             {
-                return ResolveMarkAtParagraphIndex(paragraphs, index, accept, ownerCell);
+                return ResolveMarkAtParagraphIndex(paragraphs, index, accept, apply, ownerCell);
             }
 
-            if (TryResolveMarkInShapes(paragraph, target, accept))
+            if (TryResolveMarkInShapes(paragraph, target, accept, apply))
                 return true;
         }
 
         return false;
     }
 
-    private static bool ResolveMarkAtParagraphIndex(IList<Paragraph> paragraphs, int index, bool accept, TableCell? ownerCell)
+    private static bool ResolveMarkAtParagraphIndex(IList<Paragraph> paragraphs, int index, bool accept, bool apply, TableCell? ownerCell)
     {
         var paragraph = paragraphs[index];
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
@@ -359,6 +380,7 @@ public static class RevisionList
             if (index + 1 < paragraphs.Count)
             {
                 if (!ParagraphMarkResolution.CanMerge(paragraphs, index, ownerCell)) return false;
+                if (!apply) return true;
                 _ = ParagraphMarkResolution.CanSplice(paragraphs, index, 2, 1, ownerCell, out var offsets);
                 ParagraphMarkResolution.MergeContent(paragraph, paragraphs[index + 1]);
                 paragraphs.RemoveAt(index); ParagraphMarkResolution.PublishOffsets(ownerCell, offsets);
@@ -367,19 +389,21 @@ public static class RevisionList
             if (IsEmptyUnanchoredParagraph(paragraph) && paragraphs.Count > 1)
             {
                 if (!ParagraphMarkResolution.CanSplice(paragraphs, index, 1, 0, ownerCell, out var offsets)) return false;
+                if (!apply) return true;
                 paragraphs.RemoveAt(index); ParagraphMarkResolution.PublishOffsets(ownerCell, offsets);
                 return true;
             }
         }
+        if (!apply) return true;
         ClearMarkRevision(paragraph);
         return true;
     }
 
-    private static bool TryResolveMarkInShapes(Paragraph host, Paragraph target, bool accept)
+    private static bool TryResolveMarkInShapes(Paragraph host, Paragraph target, bool accept, bool apply)
     {
         foreach (var run in host.Runs)
         {
-            if (run.Shape is { } shape && TryResolveMarkInParagraphList(shape.TextParagraphs, target, accept))
+            if (run.Shape is { } shape && TryResolveMarkInParagraphList(shape.TextParagraphs, target, accept, apply))
                 return true;
         }
 

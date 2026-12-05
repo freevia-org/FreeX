@@ -22632,7 +22632,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Moves the caret to the top-level block owning a tracked change without mutating the document.</summary>
     public void NavigateToRevision(RevisionEntry entry)
     {
-        if (_editingSession.Review.ResolveRevisionTarget(entry) is not { } target)
+        if (_editingSession.Review.ResolveRevisionTarget(entry) is not { } target || target.TopLevelBlockIndex < 0)
             return;
 
         _hfCaret = null;

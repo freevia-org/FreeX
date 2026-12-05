@@ -203,21 +203,9 @@ public sealed partial class ReviewingPane : SidePaneBase
 
     // ── Document refresh ──────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Signals the editor that the document model was mutated outside the command bus (accept/reject
-    /// bypass undo/redo, matching Word's behaviour). The editor re-renders and raises
-    /// <see cref="DocumentView.DocumentChanged"/>, which re-triggers <see cref="Refresh"/> via the
-    /// <see cref="MainWindow"/> wiring.
-    /// </summary>
-    private bool ResolveEntry(RevisionEntry entry, bool accept)
-    {
-        var applied = accept
-            ? ReviewingPaneSession.Accept(_editor.Document, entry)
-            : ReviewingPaneSession.Reject(_editor.Document, entry);
-        if (applied)
-            _editor.InvalidateAfterExternalMutation();
-        return applied;
-    }
+    /// <summary>Pane and ribbon actions use the editor's shared undoable review session.</summary>
+    private bool ResolveEntry(RevisionEntry entry, bool accept) =>
+        accept ? _editor.AcceptRevision(entry) : _editor.RejectRevision(entry);
 
     internal RevisionEntry? SelectedRevision => _session.State.SelectedRevision;
     // ── Row item ──────────────────────────────────────────────────────────────

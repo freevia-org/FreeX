@@ -29,6 +29,9 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
     protected static Paragraph? GetEntrySnapshotParagraph(TextDocument document, RevisionEntry entry)
     {
+        // Resolving a paragraph mark can merge its container; a single-paragraph snapshot cannot undo it.
+        if (entry.Run is null)
+            return null;
         // Single-run resolution also resolves the other half of a move, possibly in another story.
         // Formatting-only resolution and pairs within this same paragraph remain focused.
         if (entry.Kind != RevisionEntryKind.Formatting && entry.Run is { } run
@@ -40,9 +43,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
     public void Apply(IDocumentCommandContext context)
     {
-        IRevisionSnapshot snapshot = GetTargetParagraph(context.Document) is { } paragraph
-            ? ParagraphCommandSnapshot.Capture(paragraph)
-            : DocumentSnapshot.Capture(context.Document);
+        IRevisionSnapshot snapshot = CaptureSnapshot(context.Document,
+            GetTargetParagraph(context.Document) is { } paragraph ? [paragraph] : null);
         WasResolved = Resolve(context.Document);
         if (WasResolved) snapshot.SealAfterResolution();
         _snapshot = WasResolved ? snapshot : null;
@@ -64,75 +66,50 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
     /// </summary>
     public static bool CanResolve(TextDocument document, RevisionEntry? entry)
     {
-        // A null Run means entry describes a paragraph-mark revision (Paragraph.MarkRevision) rather than
-        // a run. Resolving one can merge this paragraph's runs into the next paragraph in its container
-        // (RevisionList.ResolveMarkRevision), which this command's focused snapshot (one
-        // paragraph's own runs/formatting/marks) is too narrow to undo correctly -- so this legacy
-        // undoable-command path deliberately does not support it yet, exactly as it could not before
-        // RevisionEntry.Run became nullable (there was no way to construct such an entry at all).
-        if (entry is null || entry.Run is not { } run || !ContainsParagraph(document, entry.Paragraph) || !entry.Paragraph.Runs.Contains(run))
-            return false;
-
-        return entry.Kind switch
-        {
-            RevisionEntryKind.Insertion => run.Revision == RevisionKind.Inserted,
-            RevisionEntryKind.Deletion => run.Revision == RevisionKind.Deleted,
-            RevisionEntryKind.Formatting => run.FormatRevision is not null,
-            _ => false
-        };
+        return entry is not null && (RevisionList.CanResolve(document, entry, accept: true)
+            || RevisionList.CanResolve(document, entry, accept: false));
     }
 
-    private static bool ContainsParagraph(TextDocument document, Paragraph target)
-    {
-        foreach (var block in document.Blocks)
-        {
-            if (block is Paragraph paragraph && ReferenceEquals(paragraph, target))
-                return true;
-            if (block is Table table && TableContainsParagraph(table, target))
-                return true;
-        }
+    internal static IRevisionSnapshot CaptureSnapshot(TextDocument document, IReadOnlyList<Paragraph>? targets) =>
+        targets is null ? DocumentSnapshot.Capture(document) : ParagraphCommandSnapshot.Capture(document, targets);
 
-        return false;
-    }
-
-    private static bool TableContainsParagraph(Table table, Paragraph target)
-    {
-        foreach (var row in table.Rows)
-        {
-            foreach (var cell in row.Cells)
-            {
-                if (cell.Paragraphs.Any(paragraph => ReferenceEquals(paragraph, target)))
-                    return true;
-                if (cell.NestedTables.Any(nested => TableContainsParagraph(nested, target)))
-                    return true;
-            }
-        }
-
-        return false;
-    }
-
-    private interface IRevisionSnapshot
+    internal interface IRevisionSnapshot
     {
         int EstimatedBytes { get; }
+        IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots { get; }
         void SealAfterResolution() { }
         void Restore(TextDocument document);
     }
 
     private sealed class ParagraphCommandSnapshot : IRevisionSnapshot
     {
-        private readonly ParagraphSnapshot _paragraph;
+        private readonly TextDocument _document;
+        private readonly Paragraph[] _targets;
+        private readonly List<ParagraphSnapshot> _paragraphs;
 
-        private ParagraphCommandSnapshot(ParagraphSnapshot paragraph)
+        private ParagraphCommandSnapshot(TextDocument document, IReadOnlyList<Paragraph> targets)
         {
-            _paragraph = paragraph;
+            _document = document;
+            _targets = targets.Distinct<Paragraph>(ReferenceEqualityComparer.Instance).ToArray();
+            _paragraphs = _targets.Select(ParagraphSnapshot.Capture).ToList();
         }
 
-        public int EstimatedBytes => _paragraph.EstimatedBytes;
+        public int EstimatedBytes => _paragraphs.Sum(paragraph => paragraph.EstimatedBytes);
+        public IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots => _paragraphs;
 
-        public static ParagraphCommandSnapshot Capture(Paragraph paragraph) =>
-            new(ParagraphSnapshot.Capture(paragraph));
+        public static ParagraphCommandSnapshot Capture(TextDocument document, IReadOnlyList<Paragraph> targets) =>
+            new(document, targets);
 
-        public void Restore(TextDocument document) => _paragraph.Restore();
+        public void Restore(TextDocument document)
+        {
+            var attached = TextDocumentStoryTraversal.EnumerateParagraphs(document, TextDocumentStorySubset.All,
+                TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes | TextDocumentStoryTraversalOptions.IncludeNestedTables)
+                .ToHashSet(ReferenceEqualityComparer.Instance);
+            if (!ReferenceEquals(document, _document) || _targets.Any(paragraph => !attached.Contains(paragraph)))
+                throw new InvalidOperationException("The resolved paragraph's story attachment changed before Undo.");
+            foreach (var paragraph in _paragraphs) paragraph.ValidateAttachments();
+            foreach (var paragraph in _paragraphs) paragraph.Restore();
+        }
     }
 
     private sealed class DocumentSnapshot : IRevisionSnapshot
@@ -141,15 +118,26 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<Block> _blocks;
         private readonly StorySnapshotGraph _graph;
         private Block[]? _appliedBlocks;
+        private SectionHeadersFooters[]? _appliedSectionSlots;
+        private HeaderFooter?[][]? _appliedStories;
+        private KeyValuePair<int, Footnote>[]? _appliedFootnotes;
+        private KeyValuePair<int, Endnote>[]? _appliedEndnotes;
+        private (Footnote Note, NoteOrderedStory? Story)[]? _appliedFootnoteStories;
+        private (Endnote Note, NoteOrderedStory? Story)[]? _appliedEndnoteStories;
+        private readonly (Section Section, SectionHeadersFooters Owners, HeaderFooter?[] Stories)[] _originalSections;
 
         private DocumentSnapshot(TextDocument document, List<Block> blocks, StorySnapshotGraph graph)
         {
             _document = document;
             _blocks = blocks;
             _graph = graph;
+            _originalSections = document.Sections.Select(section => (section, section.HeadersFooters, Slots(section.HeadersFooters))).ToArray();
         }
 
-        public int EstimatedBytes => 128 + _blocks.Count * 16 + (_appliedBlocks?.Length ?? 0) * IntPtr.Size + _graph.EstimatedBytes;
+        public int EstimatedBytes => 128 + _blocks.Count * 16 + (_appliedBlocks?.Length ?? 0) * IntPtr.Size
+            + _originalSections.Length * 128 + (_appliedSectionSlots?.Length ?? 0) * 7 * IntPtr.Size
+            + ((_appliedFootnotes?.Length ?? 0) + (_appliedEndnotes?.Length ?? 0)) * 32 + _graph.EstimatedBytes;
+        public IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots => _graph.ParagraphSnapshots;
 
         public static DocumentSnapshot Capture(TextDocument document)
         {
@@ -176,9 +164,9 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 graph.CaptureHeaderFooter(slots.FirstFooter);
             }
             foreach (var note in document.Footnotes.Values)
-                graph.CaptureContainer(note.Content);
+                graph.CaptureNote(note.OrderedStory, note.Content);
             foreach (var note in document.Endnotes.Values)
-                graph.CaptureContainer(note.Content);
+                graph.CaptureNote(note.OrderedStory, note.Content);
 
             return new DocumentSnapshot(document, blocks, graph);
         }
@@ -187,6 +175,12 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         {
             _graph.SealAfterResolution();
             _appliedBlocks = _document.Blocks.ToArray();
+            _appliedSectionSlots = _document.Sections.Select(section => section.HeadersFooters).ToArray();
+            _appliedStories = _appliedSectionSlots.Select(Slots).ToArray();
+            _appliedFootnotes = _document.Footnotes.ToArray();
+            _appliedEndnotes = _document.Endnotes.ToArray();
+            _appliedFootnoteStories = _appliedFootnotes.Select(pair => (pair.Value, pair.Value.OrderedStory)).ToArray();
+            _appliedEndnoteStories = _appliedEndnotes.Select(pair => (pair.Value, pair.Value.OrderedStory)).ToArray();
         }
 
         public void Restore(TextDocument document)
@@ -195,10 +189,28 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 || document.Blocks.Count != _appliedBlocks.Length
                 || !document.Blocks.SequenceEqual<Block>(_appliedBlocks, ReferenceEqualityComparer.Instance))
                 throw new InvalidOperationException("The resolved document's applied root ownership changed before Undo.");
+            if (_originalSections.Any(item => !ReferenceEquals(item.Section.HeadersFooters, item.Owners)
+                || !Slots(item.Owners).SequenceEqual<HeaderFooter?>(item.Stories, ReferenceEqualityComparer.Instance)))
+                throw new InvalidOperationException("An original section's header/footer ownership changed before Undo.");
+            var sectionSlots = document.Sections.Select(section => section.HeadersFooters).ToArray();
+            if (_appliedSectionSlots is null || _appliedStories is null
+                || !sectionSlots.SequenceEqual<SectionHeadersFooters>(_appliedSectionSlots, ReferenceEqualityComparer.Instance)
+                || sectionSlots.Where((slots, index) => !Slots(slots).SequenceEqual<HeaderFooter?>(
+                    _appliedStories[index], ReferenceEqualityComparer.Instance)).Any()
+                || _appliedFootnotes is null || document.Footnotes.Count != _appliedFootnotes.Length
+                || _appliedFootnotes.Any(pair => !document.Footnotes.TryGetValue(pair.Key, out var note) || !ReferenceEquals(note, pair.Value))
+                || _appliedEndnotes is null || document.Endnotes.Count != _appliedEndnotes.Length
+                || _appliedEndnotes.Any(pair => !document.Endnotes.TryGetValue(pair.Key, out var note) || !ReferenceEquals(note, pair.Value))
+                || _appliedFootnoteStories is null || _appliedFootnoteStories.Any(pair => !ReferenceEquals(pair.Note.OrderedStory, pair.Story))
+                || _appliedEndnoteStories is null || _appliedEndnoteStories.Any(pair => !ReferenceEquals(pair.Note.OrderedStory, pair.Story)))
+                throw new InvalidOperationException("A resolved note or header/footer attachment changed before Undo.");
             _graph.Restore();
             document.Blocks.Clear();
             document.Blocks.AddRange(_blocks);
         }
+
+        private static HeaderFooter?[] Slots(SectionHeadersFooters slots) =>
+            [slots.Header, slots.Footer, slots.FirstHeader, slots.FirstFooter, slots.EvenHeader, slots.EvenFooter];
     }
 
     /// <summary>
@@ -220,12 +232,22 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         private readonly List<TableControlSnapshot> _tableControls = [];
         private readonly List<CellParagraphOrderSnapshot> _cellOrders = [];
         private readonly List<OrdinaryTableOwnershipSnapshot> _ordinaryTableOwners = [];
+        private readonly List<NoteOrderedStory> _orderedNotes = [];
+        public IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots => _paragraphs;
 
         public int EstimatedBytes => _paragraphs.Sum(item => item.EstimatedBytes)
             + _tables.Sum(item => item.EstimatedBytes) + _containers.Sum(item => item.EstimatedBytes)
             + _orderedStructures.Sum(item => item.EstimatedBytes) + _orderedRows.Count * 128
             + _tableControls.Sum(item => item.EstimatedBytes) + _cellOrders.Sum(item => item.EstimatedBytes)
             + _ordinaryTableOwners.Sum(item => item.EstimatedBytes);
+
+        public void CaptureNote(NoteOrderedStory? story, List<Paragraph> content)
+        {
+            if (story is null) { CaptureContainer(content); return; }
+            story.EnsureValidStructure();
+            if (!_orderedNotes.Contains(story)) _orderedNotes.Add(story);
+            CaptureHeaderFooter(story.Storage);
+        }
 
         public void CaptureHeaderFooter(HeaderFooter? story)
         {
@@ -301,6 +323,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
 
         public void Restore()
         {
+            foreach (var paragraph in _paragraphs) paragraph.ValidateAttachments();
+            foreach (var note in _orderedNotes) note.EnsureValidStructure();
             foreach (var checkpoint in _orderedStructures) checkpoint.ValidateRestore();
             foreach (var controls in _tableControls) controls.ValidateRestore();
             foreach (var table in _ordinaryTableOwners) table.ValidateRestore();
@@ -435,11 +459,12 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         }
     }
 
-    private sealed class ParagraphSnapshot
+    internal sealed class ParagraphSnapshot
     {
         private readonly Paragraph _paragraph;
         private readonly List<Run> _runs;
         private readonly List<RunSnapshot> _runSnapshots;
+        private readonly (Run Run, Shape? Shape)[] _shapeAttachments;
         private readonly ParagraphFormatting _formatting;
         private readonly ParagraphFormatRevision? _formatRevision;
         private readonly RevisionKind _markRevision;
@@ -464,6 +489,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
             _paragraph = paragraph;
             _runs = runs;
             _runSnapshots = runSnapshots;
+            _shapeAttachments = runs.Select(run => (run, run.Shape)).ToArray();
             _formatting = formatting;
             _formatRevision = formatRevision;
             _markRevision = markRevision;
@@ -475,6 +501,12 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         }
 
         public int EstimatedBytes { get; }
+
+        public void ValidateAttachments()
+        {
+            if (_shapeAttachments.Any(attachment => !ReferenceEquals(attachment.Run.Shape, attachment.Shape)))
+                throw new InvalidOperationException("A captured run's shape attachment changed before Undo.");
+        }
 
         public static ParagraphSnapshot Capture(Paragraph paragraph)
         {
@@ -491,7 +523,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
                 paragraph.MarkRevisionDateXml,
                 paragraph.BookmarkNames.ToArray(),
                 paragraph.BookmarkBoundaries.ToArray(),
-                128 + runSnapshots.Sum(run => run.EstimatedBytes)
+                128 + runs.Count * 2 * IntPtr.Size + runSnapshots.Sum(run => run.EstimatedBytes)
                     + paragraph.BookmarkNames.Sum(name => 24 + name.Length * sizeof(char))
                     + paragraph.BookmarkBoundaries.Count * 64);
         }
@@ -573,7 +605,7 @@ internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResol
         GetEntrySnapshotParagraph(document, entry);
 
     protected override bool Resolve(TextDocument document) =>
-        CanResolve(document, entry) && RevisionList.Accept(document, entry);
+        RevisionList.CanResolve(document, entry, accept: true) && RevisionList.Accept(document, entry);
 }
 
 internal sealed class RejectRevisionCommand(RevisionEntry entry) : RevisionResolutionCommand
@@ -584,7 +616,7 @@ internal sealed class RejectRevisionCommand(RevisionEntry entry) : RevisionResol
         GetEntrySnapshotParagraph(document, entry);
 
     protected override bool Resolve(TextDocument document) =>
-        CanResolve(document, entry) && RevisionList.Reject(document, entry);
+        RevisionList.CanResolve(document, entry, accept: false) && RevisionList.Reject(document, entry);
 }
 
 /// <summary>
@@ -611,7 +643,7 @@ public static class RevisionResolutionCoordinator
         RevisionEntry? entry,
         bool accept)
     {
-        if (!RevisionResolutionCommand.CanResolve(document, entry))
+        if (entry is null || !RevisionList.CanResolve(document, entry, accept))
             return false;
 
         RevisionResolutionCommand command = accept

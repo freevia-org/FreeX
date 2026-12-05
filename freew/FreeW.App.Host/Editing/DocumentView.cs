@@ -20295,7 +20295,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     public void NavigateToRevision(RevisionEntry entry)
     {
-        if (_editingSession.Review.ResolveRevisionTarget(entry) is { } target)
+        if (_editingSession.Review.ResolveRevisionTarget(entry) is { TopLevelBlockIndex: >= 0 } target)
             BringBlockIntoView(target.TopLevelBlockIndex);
     }
 

@@ -38,9 +38,9 @@ public static class TrackChanges
             }
         }
 
-        if (document.Footnotes.Values.Any(footnote => footnote.Content.Any(ParagraphHasRevisions)))
+        if (document.Footnotes.Values.Any(footnote => footnote.OrderedStory is { } story ? HeaderFooterHasRevisions(story.Storage) : footnote.Content.Any(ParagraphHasRevisions)))
             return true;
-        if (document.Endnotes.Values.Any(endnote => endnote.Content.Any(ParagraphHasRevisions)))
+        if (document.Endnotes.Values.Any(endnote => endnote.OrderedStory is { } story ? HeaderFooterHasRevisions(story.Storage) : endnote.Content.Any(ParagraphHasRevisions)))
             return true;
 
         return false;
@@ -83,8 +83,10 @@ public static class TrackChanges
             if (story.HasOrderedBlocks ? OrderedChanges(story, story.OrderedBlocks!)
                 : story.Table is { } table ? TableChanges(table) : ParagraphChanges(story.Paragraphs, null)) return true;
         }
-        return document.Footnotes.Values.Any(note => ParagraphChanges(note.Content, null))
-            || document.Endnotes.Values.Any(note => ParagraphChanges(note.Content, null));
+        return document.Footnotes.Values.Any(note => note.OrderedStory is { } story
+                ? OrderedChanges(story.Storage, story.OrderedBlocks) : ParagraphChanges(note.Content, null))
+            || document.Endnotes.Values.Any(note => note.OrderedStory is { } story
+                ? OrderedChanges(story.Storage, story.OrderedBlocks) : ParagraphChanges(note.Content, null));
 
         bool OwnParagraph(Paragraph paragraph) => paragraph.MarkRevision != RevisionKind.None
             || paragraph.ParagraphFormatRevision is not null || paragraph.Runs.Any(run => run.Revision != RevisionKind.None
@@ -178,11 +180,20 @@ public static class TrackChanges
         }
 
         foreach (var footnote in document.Footnotes.Values)
-            resolved += ResolveParagraphContainer(footnote.Content, accept);
+            resolved += ResolveNote(footnote.OrderedStory, footnote.Content);
         foreach (var endnote in document.Endnotes.Values)
-            resolved += ResolveParagraphContainer(endnote.Content, accept);
+            resolved += ResolveNote(endnote.OrderedStory, endnote.Content);
 
         return resolved;
+
+        int ResolveNote(NoteOrderedStory? story, List<Paragraph> content)
+        {
+            if (story is null) return ResolveParagraphContainer(content, accept);
+            story.EnsureValidStructure();
+            var count = ResolveHeaderFooter(story.Storage, accept);
+            story.RefreshRevisionAliases();
+            return count;
+        }
 
         void ResolveStory(HeaderFooter? story)
         {
@@ -205,8 +216,12 @@ public static class TrackChanges
                 if (story.HasOrderedBlocks) foreach (var block in story.OrderedBlocks!) work.Push(block);
                 else if (story.Table is { } table) work.Push(table);
                 else foreach (var paragraph in story.Paragraphs) work.Push(paragraph);
-        foreach (var note in document.Footnotes.Values) foreach (var paragraph in note.Content) work.Push(paragraph);
-        foreach (var note in document.Endnotes.Values) foreach (var paragraph in note.Content) work.Push(paragraph);
+        foreach (var note in document.Footnotes.Values)
+            if (note.OrderedStory is { } story) foreach (var block in story.OrderedBlocks) work.Push(block);
+            else foreach (var paragraph in note.Content) work.Push(paragraph);
+        foreach (var note in document.Endnotes.Values)
+            if (note.OrderedStory is { } story) foreach (var block in story.OrderedBlocks) work.Push(block);
+            else foreach (var paragraph in note.Content) work.Push(paragraph);
         while (work.TryPop(out var node))
         {
             if (!visited.Add(node)) continue;
@@ -312,7 +327,7 @@ public static class TrackChanges
         return resolved;
     }
 
-    internal static bool ResolveOrderedHeaderFooterMark(HeaderFooter story, Paragraph paragraph, bool accept)
+    internal static bool ResolveOrderedHeaderFooterMark(HeaderFooter story, Paragraph paragraph, bool accept, bool apply = true)
     {
         var index = story.Paragraphs.IndexOf(paragraph);
         if (index < 0 || paragraph.MarkRevision == RevisionKind.None) return false;
@@ -327,6 +342,7 @@ public static class TrackChanges
                 && blocks[blockIndex + 1] is Paragraph next
                 && ParagraphMarkResolution.CanMerge(paragraph, next))
             {
+                if (!apply) return true;
                 story.PrepareParagraphSplice(address, 1, Array.Empty<Paragraph>()).Apply();
                 ParagraphMarkResolution.MergeContent(paragraph, next);
                 return true;
@@ -335,10 +351,12 @@ public static class TrackChanges
             if (IsEmptyUnanchoredParagraph(paragraph) && blocks.Count > 1
                 && (address.Container.Cell is null || blockIndex < blocks.Count - 1))
             {
+                if (!apply) return true;
                 story.PrepareParagraphSplice(address, 1, Array.Empty<Paragraph>()).Apply();
                 return true;
             }
         }
+        if (!apply) return true;
         ClearMarkRevision(paragraph);
         return true;
     }
