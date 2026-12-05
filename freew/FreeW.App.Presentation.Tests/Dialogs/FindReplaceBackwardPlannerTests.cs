@@ -134,6 +134,19 @@ public sealed class FindReplaceBackwardPlannerTests
         Snapshot(document).Should().Be(before);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PositiveExtentBeginningRetainsItsLeadingMarkWithoutChangingMarkOnlyFlags(bool backward)
+    {
+        var paragraph = new Paragraph(); paragraph.Runs.Add(Run.PageBreak()); paragraph.Runs.Add(new Run("TOKEN"));
+        var document = new TextDocument(); document.Blocks.Add(paragraph); var request = new FindReplaceSearchRequest("^mTOKEN", new());
+        var match = backward ? FindReplaceBodyPlanner.FindPreviousOrdered(document, request)! : FindReplaceBodyPlanner.FindNextOrdered(document, request)!;
+        match.Start.Should().Be(0); match.End.Should().Be(5); match.FirstMarkRun.Should().Be(-1); match.Ordinary!.MarkRunIndex.Should().BeNull();
+        match.BeginningMarkRunIndex.Should().Be(0);
+        FindReplaceBodyPlanner.FindPreviousOrdered(document, new("^m", new()), 0, paragraph, match.Start, match.BeginningMarkRunIndex).Should().BeNull();
+    }
+
     private static (TextDocument Document, List<Paragraph> Expected) Tree(bool missingHint, bool deep, bool tied)
     {
         var document = new TextDocument(); var top = new Paragraph("top TOKEN"); var tail = new Paragraph("tail TOKEN");

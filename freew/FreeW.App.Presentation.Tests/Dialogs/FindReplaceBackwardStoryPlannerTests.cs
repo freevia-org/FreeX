@@ -130,6 +130,48 @@ public sealed class FindReplaceBackwardStoryPlannerTests
         paragraph.Runs[0].IsPageBreak.Should().BeTrue(); paragraph.PlainText.Should().Be("TOKEN");
     }
 
+    [Theory]
+    [InlineData("legacyHeader")]
+    [InlineData("footnote")]
+    [InlineData("endnote")]
+    [InlineData("comment")]
+    [InlineData("shape")]
+    public void GeneratedBeginningCannotAuthorizeAForeignAttachmentReusingTheSameParagraph(string owner)
+    {
+        var paragraph = new Paragraph("TOKEN"); var document = new TextDocument();
+        Action replace;
+        if (owner == "legacyHeader")
+        {
+            var story = new HeaderFooter(); story.Paragraphs.Add(paragraph); document.Header = story;
+            replace = () => { var foreign = new HeaderFooter(); foreign.Paragraphs.Add(paragraph); document.Header = foreign; };
+        }
+        else if (owner == "footnote")
+        {
+            var note = new Footnote(7); note.Content.Add(paragraph); document.Footnotes.Add(7, note);
+            replace = () => { var foreign = new Footnote(7); foreign.Content.Add(paragraph); document.Footnotes[7] = foreign; };
+        }
+        else if (owner == "endnote")
+        {
+            var note = new Endnote(9); note.Content.Add(paragraph); document.Endnotes.Add(9, note);
+            replace = () => { var foreign = new Endnote(9); foreign.Content.Add(paragraph); document.Endnotes[9] = foreign; };
+        }
+        else if (owner == "comment")
+        {
+            var comment = new Comment(11); comment.Content.Add(paragraph); document.Comments.Add(11, comment);
+            replace = () => { var foreign = new Comment(11); foreign.Content.Add(paragraph); document.Comments[11] = foreign; };
+        }
+        else
+        {
+            var shape = new Shape(ShapeKind.TextBox, 100, 50); shape.TextParagraphs.Add(paragraph); var run = Run.FromShape(shape);
+            document.Blocks.Add(new Paragraph { Runs = { run } });
+            replace = () => { var foreign = new Shape(ShapeKind.TextBox, 100, 50); foreign.TextParagraphs.Add(paragraph); run.Shape = foreign; };
+        }
+        var request = new FindReplaceSearchRequest("TOKEN", new()); var found = FindReplaceStoryPlanner.FindPrevious(document, request)!;
+        found.Should().NotBeNull(); replace(); var before = Snapshot(document);
+        FindReplaceStoryPlanner.FindPrevious(document, request, found.Beginning).Should().BeNull();
+        FindReplaceStoryPlanner.IsCurrent(document, request, found).Should().BeFalse(); Snapshot(document).Should().Be(before);
+    }
+
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
     { body = document.Blocks.Cast<object>().ToArray(), slots = document.Sections.Select(section => section.HeadersFooters).ToArray(),
         document.Footnotes, document.Endnotes, document.Comments });

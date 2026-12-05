@@ -13,6 +13,8 @@ public readonly record struct FindReplaceNestedPosition(int Block, int Flow, int
 {
     // Generated backward endpoints retain their source; manually authored descriptors remain positional.
     internal Paragraph? SourceParagraph { get; init; }
+    public bool Equals(FindReplaceNestedPosition other) => Block == other.Block && Flow == other.Flow && Hay == other.Hay && Segment == other.Segment;
+    public override int GetHashCode() => HashCode.Combine(Block, Flow, Hay, Segment);
 }
 
 /// <summary>
@@ -62,6 +64,24 @@ public sealed record FindReplaceNestedMatch(
     IReadOnlyList<FindReplaceNestedStep>? Path = null,
     Paragraph? SourceFirstParagraph = null, Paragraph? SourceLastParagraph = null, int Segment = 0)
 {
+    /// <summary>The exact leading zero-width source run, independent of later search criteria.</summary>
+    public int FirstMarkRunIndex { get; init; } = -1;
+
+    public bool Equals(FindReplaceNestedMatch? other) => ReferenceEquals(this, other) || other is not null
+        && Block == other.Block && Flow == other.Flow && HayStart == other.HayStart && HayLength == other.HayLength
+        && FirstParagraph == other.FirstParagraph && Start == other.Start && LastParagraph == other.LastParagraph
+        && EndOffset == other.EndOffset && MatchedText == other.MatchedText && Context == other.Context
+        && EqualityComparer<IReadOnlyList<FindReplaceNestedStep>?>.Default.Equals(Path, other.Path)
+        && ReferenceEquals(SourceFirstParagraph, other.SourceFirstParagraph) && ReferenceEquals(SourceLastParagraph, other.SourceLastParagraph)
+        && Segment == other.Segment;
+    public override int GetHashCode()
+    {
+        var hash = new HashCode(); hash.Add(Block); hash.Add(Flow); hash.Add(HayStart); hash.Add(HayLength);
+        hash.Add(FirstParagraph); hash.Add(Start); hash.Add(LastParagraph); hash.Add(EndOffset); hash.Add(MatchedText);
+        hash.Add(Context); hash.Add(Path); hash.Add(SourceFirstParagraph); hash.Add(SourceLastParagraph); hash.Add(Segment);
+        return hash.ToHashCode();
+    }
+
     /// <summary>The position just past the match, where the walk resumes when it is not replaced.</summary>
     public FindReplaceNestedPosition End => new(Block, Flow, HayStart + HayLength, Segment);
     public FindReplaceNestedPosition Beginning => new(Block, Flow, HayStart, Segment) { SourceParagraph = SourceFirstParagraph };
@@ -84,7 +104,16 @@ public static class FindReplaceBodyPlanner
 {
     /// <summary>A body match retains both its source witnesses and the legacy host selection address.</summary>
     public sealed record OrderedMatch(FindReplaceMatch? Ordinary, FindReplaceNestedMatch? Nested,
-        Paragraph First, Paragraph Last, int Start, int End, int FirstMarkRun, int LastMarkRun);
+        Paragraph First, Paragraph Last, int Start, int End, int FirstMarkRun, int LastMarkRun)
+    {
+        public int BeginningMarkRunIndex { get; init; } = int.MaxValue;
+        public bool Equals(OrderedMatch? other) => ReferenceEquals(this, other) || other is not null
+            && EqualityComparer<FindReplaceMatch?>.Default.Equals(Ordinary, other.Ordinary)
+            && EqualityComparer<FindReplaceNestedMatch?>.Default.Equals(Nested, other.Nested) && ReferenceEquals(First, other.First)
+            && ReferenceEquals(Last, other.Last) && Start == other.Start && End == other.End
+            && FirstMarkRun == other.FirstMarkRun && LastMarkRun == other.LastMarkRun;
+        public override int GetHashCode() => HashCode.Combine(Ordinary, Nested, First, Last, Start, End, FirstMarkRun, LastMarkRun);
+    }
 
     /// <summary>
     /// Visits the body in authored order, including children between their parent paragraphs.
@@ -138,7 +167,8 @@ public static class FindReplaceBodyPlanner
                         nested = new(unit.FirstBlockIndex, ordinal, start, length,
                             flow.FirstParagraphIndex + first, sourceStart, flow.FirstParagraphIndex + last, sourceEnd,
                             projection.Text.Substring(start, length), FindReplaceStoryPlanner.Excerpt(projection.Text, start, length),
-                            flow.Path, flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex);
+                            flow.Path, flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex)
+                        { FirstMarkRunIndex = BeginningMarkRun(projection.Maps[first], start) };
                     else if (unit.IsParagraphRun)
                         ordinary = new(unit.FirstBlockIndex + first, sourceStart,
                             first == last ? sourceEnd - sourceStart : length,
@@ -158,7 +188,8 @@ public static class FindReplaceBodyPlanner
                     }
                     if (ordinary is not null || nested is not null)
                         return new(ordinary, nested, flow.Paragraphs[first], flow.Paragraphs[last], sourceStart, sourceEnd,
-                            markOnly ? firstMark : -1, markOnly ? lastMark : -1);
+                            markOnly ? firstMark : -1, markOnly ? lastMark : -1)
+                        { BeginningMarkRunIndex = BeginningMarkRun(projection.Maps[first], start) is var leading && leading >= 0 ? leading : int.MaxValue };
                 }
                 // The following flow is after this endpoint even when its own matches are empty.
                 if (sourceIndex >= 0) atEndpoint = true;
@@ -235,6 +266,31 @@ public static class FindReplaceBodyPlanner
         return null;
     }
 
+    private static int BeginningMarkRun(ParagraphMap map, int hay) => map.Pieces
+        .Where(piece => piece.Hay == hay && piece.ZeroWidth && piece.RunIndex >= 0)
+        .Select(piece => piece.RunIndex).DefaultIfEmpty(-1).First();
+
+    internal static ParagraphFormattingTarget? CaptureParagraphOwner(TextDocument document, Paragraph source)
+    {
+        var owners = Units(document.Blocks).SelectMany(unit => unit.Flows().Select(flow => (unit, flow)))
+            .SelectMany(item => item.flow.Paragraphs.Select((paragraph, index) => (item.unit, item.flow, paragraph, index)))
+            .Where(item => ReferenceEquals(item.paragraph, source)).ToList();
+        if (owners.Count != 1) return null;
+        var (unit, flow, _, paragraphIndex) = owners[0];
+        if (unit.IsParagraphRun) return ParagraphFormattingTarget.ForBody(document, unit.FirstBlockIndex + paragraphIndex, source);
+        var table = (Table)unit.Blocks[0]; var ancestors = new List<(int RowIndex, int CellStartColumn, int NestedTableIndex)>();
+        foreach (var step in flow.Path ?? [])
+        {
+            var row = table.Rows[step.Row]; var cell = row.Cells[step.Cell];
+            var column = TableGridProjection.ProjectRow(row).First(projected => ReferenceEquals(projected.Cell, cell)).StartColumn;
+            if (step.NestedIndex < 0)
+                return ParagraphFormattingTarget.ForCellPath(document, unit.FirstBlockIndex, ancestors, step.Row, column,
+                    flow.FirstParagraphIndex + paragraphIndex, source);
+            ancestors.Add((step.Row, column, step.NestedIndex)); table = cell.NestedTables[step.NestedIndex];
+        }
+        return null;
+    }
+
     private static OrderedMatch? BuildOrderedMatch(Unit unit, Flow flow, FlowProjection projection, int start, int length, bool ordinaryOnly = false)
     {
         var first = projection.ParagraphAt(start); var last = projection.ParagraphAt(start + length);
@@ -248,7 +304,8 @@ public static class FindReplaceBodyPlanner
             nested = new(unit.FirstBlockIndex, flow.Ordinal, start, length, flow.FirstParagraphIndex + first, sourceStart,
                 flow.FirstParagraphIndex + last, sourceEnd, projection.Text.Substring(start, length),
                 FindReplaceStoryPlanner.Excerpt(projection.Text, start, length), flow.Path,
-                flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex);
+                flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex)
+            { FirstMarkRunIndex = BeginningMarkRun(projection.Maps[first], start) };
         else if (unit.IsParagraphRun)
             ordinary = new(unit.FirstBlockIndex + first, sourceStart, first == last ? sourceEnd - sourceStart : length,
                 EndBlock: first == last ? null : unit.FirstBlockIndex + last, EndOffset: first == last ? null : sourceEnd,
@@ -264,7 +321,8 @@ public static class FindReplaceBodyPlanner
         var beginningMark = projection.Maps[first].Pieces.Where(piece => piece.Hay == start && piece.ZeroWidth && piece.RunIndex >= 0)
             .Select(piece => piece.RunIndex).DefaultIfEmpty(-1).First();
         return ordinary is null && nested is null ? null : new(ordinary, nested, flow.Paragraphs[first], flow.Paragraphs[last],
-            sourceStart, sourceEnd, beginningMark, markOnly ? lastMark : -1);
+            sourceStart, sourceEnd, markOnly ? firstMark : -1, markOnly ? lastMark : -1)
+        { BeginningMarkRunIndex = beginningMark >= 0 ? beginningMark : int.MaxValue };
     }
 
     /// <summary>Last nested-table match ending before the bound endpoint, without wrapping.</summary>
@@ -525,7 +583,8 @@ public static class FindReplaceBodyPlanner
                         projection.Maps[last].ToPlain(end),
                         projection.Text.Substring(start, length),
                         FindReplaceStoryPlanner.Excerpt(projection.Text, start, length),
-                        flow.Path, flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex);
+                        flow.Path, flow.Paragraphs[first], flow.Paragraphs[last], flow.FirstParagraphIndex)
+                    { FirstMarkRunIndex = BeginningMarkRun(projection.Maps[first], start) };
                 }
             }
         }
