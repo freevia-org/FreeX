@@ -39,7 +39,8 @@ public sealed partial class DocumentView
         foreach (var item in _cellHits) Include(item.Rect.Y, item.Rect.Height);
         foreach (var (rect, _, _, _) in _rects) Include(rect.Y, rect.Height);
         foreach (var item in _images) Include(item.Rect.Y, item.Rect.Height);
-        foreach (var (rect, _, _) in _paragraphDecorations) Include(rect.Y, rect.Height);
+        foreach (var ink in BodyParagraphDecorationInkBounds())
+            if(ink.PageIndex==page)bottom=Math.Max(bottom,ink.Bounds.Bottom);
         foreach (var item in _floatingImages) Include(item.Rect.Y, item.Rect.Height);
         foreach (var item in _floatingShapes) Include(item.Rect.Y, item.Rect.Height);
         foreach (var item in _floatingCharts) Include(item.Rect.Y, item.Rect.Height);
