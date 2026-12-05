@@ -106,6 +106,7 @@ public sealed class DocxNoteChartRoundTripTests
             BlockCustomXml = location == "legacy" ? null : new("ChartEnvelope", "urn:fixture:chart"),
         };
         var chart = Chart("OBJECT_LABEL"); paragraph.Runs.Add(Run.FromChart(chart)); paragraph.Runs.Add(new Run("RIGHT"));
+        paragraph.BookmarkNames.Add("ChartRange");
         paragraph.BookmarkBoundaries.Add(new("chart-range", BookmarkBoundaryKind.Start, 1, "ChartRange"));
         paragraph.BookmarkBoundaries.Add(new("chart-range", BookmarkBoundaryKind.End, 2));
         var trailing = new Paragraph("UNRELATED");
