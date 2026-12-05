@@ -46,8 +46,10 @@ public sealed partial class DocumentView
         story.EnsureValidStructure();
         var floating = ReferenceEquals(blocks, story.OrderedBlocks) ? PlanFooterFloatingFlow(blocks, slot, pageNumber) : null;
         var anchorY = y;
+        var blockOrdinal = -1;
         foreach (var block in blocks)
         {
+            blockOrdinal++;
             if (block is Table table)
             {
                 if (ReferenceEquals(table, floating?.Table)) continue;
@@ -60,6 +62,8 @@ public sealed partial class DocumentView
             var target = targetFactory?.Invoke(index);
             var formatting = ResolveParagraphFmt(paragraph);
             y += Math.Max(0, formatting.SpaceBeforePt) * PxPerPoint;
+            var paragraphTop = y;
+            var paragraphFirst = _headerFooterItems.Count;
             if (ReferenceEquals(paragraph, floating?.Anchor)) anchorY = y;
             if (paragraph.Runs.Count == 0)
                 y = EmitOrderedHeaderFooterBlank(paragraph, y, width, target, slot, false);
@@ -67,8 +71,10 @@ public sealed partial class DocumentView
             {
                 var adapter = new HeaderFooter(); adapter.Paragraphs.Add(paragraph);
                 y = EmitHfParagraphs(adapter, y, width, pageNumberText, pageCount, _ => target,
-                    slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount);
+                    slot, pageNumber, sectionOrdinal, sectionRelativePageNumber, sectionPageCount, captureDecorations: false);
             }
+            CaptureHeaderFooterParagraphDecoration(story, paragraph, blockOrdinal, formatting, paragraphFirst,
+                _contentLeft, paragraphTop, width, y - paragraphTop, pageNumber - 1);
             y += Math.Max(0, formatting.SpaceAfterPt) * PxPerPoint;
         }
         if (floating is not null)

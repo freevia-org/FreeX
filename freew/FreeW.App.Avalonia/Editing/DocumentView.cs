@@ -4569,6 +4569,11 @@ public sealed partial class DocumentView : Control
             EnsurePage(surface.PageIndex);
             pagesOps[surface.PageIndex].AddRange(BuildPdfHeaderFooterTableSurface(surface, pageHeightPt));
         }
+        foreach (var (pageIndex, operations) in BuildHeaderFooterParagraphDecorationPdfOps(pageHeightPt))
+        {
+            EnsurePage(pageIndex);
+            pagesOps[pageIndex].AddRange(operations);
+        }
         foreach (var item in _headerFooterItems)
         {
             if (item.Image is { } image)
@@ -8112,7 +8117,8 @@ public sealed partial class DocumentView : Control
         int sectionOrdinal = 1,
         int sectionRelativePageNumber = 1,
         int sectionPageCount = 1,
-        bool tableStyleBold = false)
+        bool tableStyleBold = false,
+        bool captureDecorations = true)
     {
         if (hf.HasOrderedBlocks)
             return EmitOrderedHeaderFooterBlocks(hf, hf.OrderedBlocks!, startY, availWidth, pageNumberText,
@@ -8135,11 +8141,19 @@ public sealed partial class DocumentView : Control
             var para = hf.Paragraphs[paraIdx];
             var pf = ResolveParagraphFmt(para);
             var paraTarget = targetFactory?.Invoke(paraIdx);
-
+            var paragraphFirst = _headerFooterItems.Count;
+            var paragraphTop = y;
+            void CaptureDecoration()
+            {
+                if (captureDecorations)
+                    CaptureHeaderFooterParagraphDecoration(hf, para, paraIdx, pf, paragraphFirst,
+                        _contentLeft, paragraphTop, availWidth, y - paragraphTop, pageNumber - 1);
+            }
             if (EmitHeaderFooterCaseParagraph(para, y, availWidth, paraTarget, slot,
                 pageNumberText, pageCount, sectionOrdinal, sectionPageCount, tableStyleBold, out var caseReservation))
             {
                 y += caseReservation;
+                CaptureDecoration();
                 continue;
             }
 
@@ -8168,6 +8182,7 @@ public sealed partial class DocumentView : Control
                     ModelStartOffset = 0,
                 });
                 y += reservation;
+                CaptureDecoration();
                 continue;
             }
 
@@ -8506,6 +8521,7 @@ public sealed partial class DocumentView : Control
             }
 
             y += lineH;
+            CaptureDecoration();
         }
 
         return y;
@@ -13128,6 +13144,7 @@ public sealed partial class DocumentView : Control
         if (_viewMode == DocumentViewMode.PrintLayout)
         {
             DrawHeaderFooterTableSurfaces(context);
+            DrawHeaderFooterParagraphDecorations(context);
             foreach (var item in _headerFooterItems)
             {
                 using var tableClip = PushHeaderFooterTableClip(context, item);
