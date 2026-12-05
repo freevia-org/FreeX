@@ -1135,11 +1135,22 @@ public sealed partial class DocumentView : Control
                 || !TryMapCellFindBoundary(hit.Block, hit.TableRow.Value, hit.TableCol.Value,
                     hit.IsSpanning ? hit.EndParagraphIndex!.Value : hit.TableParagraphIndex.Value,
                     cellEnd, sourceToDisplay: true, out cellEnd))) return false;
-        if (!hit.IsInHeaderFooter && !hit.IsInTableCell
-            && (!TryMapBodyFindBoundary(hit.Block, hit.Start, sourceToDisplay: true, out bodyStart)
+        if (!hit.IsInHeaderFooter && !hit.IsInTableCell)
+        {
+            if (HasNoteDraftDisplayOffsets(hit.Block, hit.IsSpanning ? hit.EndBlock : null))
+            {
+                // A textless note marker shares a raw boundary with the literal after it. The
+                // existing range mapper uses that literal's ownership rather than guessing a side
+                // from the shared point; preserve its restriction to exact single-paragraph text.
+                if (hit.IsSpanning || hit.IsMarkOnly
+                    || !TryMapNoteDraftFindRange(hit.Block, hit.Start, hit.Length, out bodyStart, out bodyEnd))
+                    return false;
+            }
+            else if (!TryMapBodyFindBoundary(hit.Block, hit.Start, sourceToDisplay: true, out bodyStart)
                 || !TryMapBodyFindBoundary(hit.EndBlock ?? hit.Block,
                     hit.IsSpanning ? hit.EndOffset!.Value : hit.Start + hit.Length,
-                    sourceToDisplay: true, out bodyEnd))) return false;
+                    sourceToDisplay: true, out bodyEnd)) return false;
+        }
         if (hit.IsInHeaderFooter)
         {
             var target = new HfTarget(_doc.Sections.Count - 1, UseFinalSectionStore: true,
