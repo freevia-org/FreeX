@@ -1224,9 +1224,9 @@ public static class FindReplaceBodyPlanner
         {
             var at = container.IndexOf(Current(maps[first].Paragraph, joined));
             var count = tracked is null ? last - first + 1 : 0;
-            var inserted = plan.Text.Count(character => character == FindSpecialCodes.ParagraphMark) + (tracked is null ? 1 : 0);
+            var insertedParagraphCount = plan.Text.Count(character => character == FindSpecialCodes.ParagraphMark) + (tracked is null ? 1 : 0);
             if (at < 0 || !BodyTableCellOrder.TryMapParagraphSpliceHints(ownerCell,
-                    tracked is null ? at : at + 1, count, inserted, out _)) return false;
+                    tracked is null ? at : at + 1, count, insertedParagraphCount, out _)) return false;
         }
 
         // The PlainText range the match covers in each paragraph it touches.
