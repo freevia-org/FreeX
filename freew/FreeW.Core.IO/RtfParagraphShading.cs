@@ -1,7 +1,7 @@
 namespace FreeW.Core.IO;
 
 /// <summary>
-/// Exact native Word percentage patterns expressible by RTF shadingN (hundredths of one percent).
+/// Exact native Word percentage and hatch patterns expressible by RTF paragraph shading controls.
 /// The four abbreviated native names denote fractional percentages, not their integer suffixes.
 /// Unmapped RTF percentages do not authorize invented native ST_Shd tokens.
 /// </summary>
@@ -20,6 +20,21 @@ internal static class RtfParagraphShading
     };
     private static readonly IReadOnlyDictionary<int, string> Tokens = Amounts.ToDictionary(pair => pair.Value, pair => pair.Key);
 
+    // Ipat's dark/thin and ForeDiag/BackDiag definitions establish this crosswalk. In particular,
+    // ForeDiag maps to reverseDiagStripe (backslash direction), not diagStripe (slash direction).
+    private static readonly IReadOnlyDictionary<string, string> Hatches = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["horzStripe"] = "bgdkhoriz", ["vertStripe"] = "bgdkvert",
+        ["reverseDiagStripe"] = "bgdkfdiag", ["diagStripe"] = "bgdkbdiag",
+        ["horzCross"] = "bgdkcross", ["diagCross"] = "bgdkdcross",
+        ["thinHorzStripe"] = "bghoriz", ["thinVertStripe"] = "bgvert",
+        ["thinReverseDiagStripe"] = "bgfdiag", ["thinDiagStripe"] = "bgbdiag",
+        ["thinHorzCross"] = "bgcross", ["thinDiagCross"] = "bgdcross",
+    };
+    private static readonly IReadOnlyDictionary<string, string> HatchTokens = Hatches.ToDictionary(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal);
+
     public static bool TryGetAmount(string? token, out int amount) => Amounts.TryGetValue(token ?? "clear", out amount);
     public static bool TryGetToken(int amount, out string token) => Tokens.TryGetValue(amount, out token!);
+    public static bool TryGetHatchControl(string? token, out string control) => Hatches.TryGetValue(token ?? "", out control!);
+    public static bool TryGetHatchToken(string control, out string token) => HatchTokens.TryGetValue(control, out token!);
 }
