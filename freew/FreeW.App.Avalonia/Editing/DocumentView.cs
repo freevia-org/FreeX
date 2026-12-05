@@ -4064,6 +4064,11 @@ public sealed partial class DocumentView : Control
             if (!edgeIsOnPage)
                 return;
 
+            if (style == BorderLineStyle.Wave)
+            {
+                AppendPdfTableWaveEdge(ops, edge, colorHex, widthDip, sourceRect, clippedRect, pageTopDip, pageHeightPt);
+                return;
+            }
             var color = ParseColor(colorHex);
             var widthPt = Math.Max(0.1, widthDip / PxPerPoint);
 
@@ -4119,7 +4124,7 @@ public sealed partial class DocumentView : Control
             else
             {
                 // Match the corresponding body-cell pen and the Word border control ratios.
-                // Wave retains its existing fallback; single/double geometry is unchanged.
+                // Single/double geometry is unchanged; Wave uses the native adapter above.
                 var alongOffsetPt = (edge is TableCellBorderVisualEdge.Top or TableCellBorderVisualEdge.Bottom
                     ? clippedRect.Left - sourceRect.Left : clippedRect.Top - sourceRect.Top) / PxPerPoint;
                 var dash = style switch
