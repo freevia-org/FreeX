@@ -54,7 +54,8 @@ public sealed class BodyNestedMultiParagraphFieldTests
             var field = accepted.SelectMany(paragraph => paragraph.Runs).Should().ContainSingle(run => run.FieldKind == RunFieldKind.PageNumber).Which;
             JsonSerializer.Serialize(field).Should().Be(fieldJson); JsonSerializer.Serialize(new[] { first, last }).Should().Be(originalJson);
             accepted[0].BookmarkBoundaries.Should().Contain(boundary => boundary.PairKey == "scope" && boundary.Kind == BookmarkBoundaryKind.Start && boundary.RunIndex == 0);
-            accepted[^1].BookmarkBoundaries.Should().Contain(boundary => boundary.PairKey == "scope" && boundary.Kind == BookmarkBoundaryKind.End && boundary.RunIndex == accepted[^1].Runs.Count);
+            var finalParagraph = accepted[accepted.Length - 1];
+            finalParagraph.BookmarkBoundaries.Should().Contain(boundary => boundary.PairKey == "scope" && boundary.Kind == BookmarkBoundaryKind.End && boundary.RunIndex == finalParagraph.Runs.Count);
             JsonSerializer.Serialize(root.Rows[0].Cells[0].Paragraphs).Should().Be(outside); var after = Snapshot(document);
             Send(view, enter ? Key.Right : Key.Left, KeyModifiers.Shift); view.SelectedText.Should().Be(enter ? " " : "X");
             var caretRange = view.GetSelectionRichSnapshot().Ranges.Should().ContainSingle().Which;
