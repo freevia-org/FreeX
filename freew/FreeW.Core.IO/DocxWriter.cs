@@ -10304,7 +10304,7 @@ public static partial class DocxWriter
         var elements = result.Root.Element(A + "themeElements");
         if (elements is null)
         {
-            elements = new XElement(A + "themeElements");
+            elements = DrawingMlThemeXml.CreateThemeElements();
             result.Root.AddFirst(elements);
         }
         var sourceProjection = DrawingMlThemeReader.Read(result);
