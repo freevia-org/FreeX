@@ -154,6 +154,13 @@ public static class DrawingMlThemeXml
     }
 
     /// <summary>
+    /// Creates the <c>a:themeElements</c> container with the supplied schemes in their original order.
+    /// An empty container supports staged repair of a preserved native theme before its model is read.
+    /// </summary>
+    public static XElement CreateThemeElements(params XElement[] schemes) =>
+        new(DrawingNamespace + "themeElements", schemes);
+
+    /// <summary>
     /// The <c>a:theme</c> document: <c>a:themeElements</c> (colour, font and format scheme) followed by
     /// the caller's <paramref name="supplementElements"/> (<c>a:objectDefaults</c>,
     /// <c>a:extraClrSchemeLst</c>, ...). <paramref name="declaration"/> is set on the document when not
@@ -170,7 +177,7 @@ public static class DrawingMlThemeXml
         var theme = new XElement(DrawingNamespace + "theme",
             new XAttribute(XNamespace.Xmlns + "a", DrawingNamespace),
             new XAttribute("name", themeName),
-            new XElement(DrawingNamespace + "themeElements", colorScheme, fontScheme, formatScheme),
+            CreateThemeElements(colorScheme, fontScheme, formatScheme),
             supplementElements);
 
         return declaration is null
