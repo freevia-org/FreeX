@@ -88,7 +88,7 @@ public sealed class OrderedNoteCantSplitPdfSaveTests
 
     private sealed record Fixture(TextDocument Document, Table Table, Run Mark, Run Field, bool Endnote);
     private static ParagraphFormatting ZeroSpacing() => ParagraphFormatting.Default with
-        { SpaceBeforeIsSet = true, SpaceAfterIsSet = true };
+        { SpaceBeforePt = 0, SpaceAfterPt = 0, SpaceBeforeIsSet = true, SpaceAfterIsSet = true };
     private static Paragraph Text(TextDocument document, string text, bool bold) => new()
     { Formatting = ZeroSpacing(), MarkFormatting = document.DefaultRun,
         Runs = { new Run(text, DocumentEmbeddedFontTests.Formatting(bold)) } };
