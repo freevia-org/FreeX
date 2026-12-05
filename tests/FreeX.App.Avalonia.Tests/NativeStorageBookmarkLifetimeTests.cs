@@ -473,9 +473,11 @@ public sealed class NativeStorageBookmarkLifetimeTests
                 parent = OperatingSystem.IsMacOS() ? "/Volumes/MacMini Work/Tmp" : System.IO.Path.GetTempPath();
             if (!Directory.Exists(parent))
                 throw new InvalidOperationException("The configured scratch root is unavailable; set FREEX_EXTERNAL_TMP to an owned external directory.");
-            Path = System.IO.Path.Combine(parent, "bookmark-lifetime-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(Path);
+            _temporaryDirectory = new TestTemporaryDirectory("bookmark-lifetime-", parent);
+            Path = _temporaryDirectory.Path;
         }
+
+        private readonly TestTemporaryDirectory _temporaryDirectory;
 
         public string Path { get; }
 
@@ -490,6 +492,6 @@ public sealed class NativeStorageBookmarkLifetimeTests
             return path;
         }
 
-        public void Dispose() => Directory.Delete(Path, recursive: true);
+        public void Dispose() => _temporaryDirectory.Dispose();
     }
 }

@@ -289,30 +289,18 @@ public static partial class BuiltInFunctions
 
         var text = ToText(pattern);
 
-        // Excel's REGEX* functions run on Google's RE2 engine, which deliberately omits
-        // backreferences and lookaround (for linear-time matching guarantees) -- both of those
-        // compile fine under .NET's full regex engine and would silently produce a different
-        // result than real Excel (which errors with #VALUE!) instead of merely a different error.
-        // Reject them up front so both engines agree a formula using them is invalid.
-        if (HasRe2UnsupportedConstruct(text))
-        {
-            error = ErrorValue.Value;
-            return false;
-        }
-
-        // RE2/Excel accepts the Python-style named-group syntax (?P<name>...); .NET only
+        // Excel's REGEX* functions use PCRE2 syntax, which supports backreferences, lookaround,
+        // and atomic groups. .NET's regex engine supports those constructs too; do not reject
+        // them based on the older RE2 compatibility assumption.
+        // Excel accepts Python-style named-group syntax (?P<name>...); .NET only
         // recognizes (?<name>...). Translate before compiling so a pattern real Excel accepts
         // doesn't spuriously fail here with #VALUE!.
         text = TranslatePythonNamedGroups(text);
 
-        // RE2/Excel's $ (without a /m multiline flag, which these functions never expose) is a
-        // strict end-of-text anchor -- equivalent to \z. .NET's default (non-Multiline) $ instead
-        // matches either the true end of the string OR immediately before a single trailing '\n'.
-        // Rewrite bare, unescaped, out-of-class '$' to '\z' so a source string ending in a
-        // newline behaves like real Excel instead of silently matching one character early.
-        text = NormalizeEndOfTextAnchor(text);
+        // PCRE2's default non-multiline '$' behavior also permits a match immediately before a
+        // final newline. .NET uses that same rule for LF, so leave the anchor unchanged.
 
-        // RE2/Excel's \p{Name} accepts Unicode *script* names (e.g. \p{Greek}) in addition to
+        // Excel's PCRE2 patterns accept Unicode *script* names (e.g. \p{Greek}) in addition to
         // general categories; .NET's \p{} only recognizes general-category abbreviations and
         // "Is"-prefixed named *blocks* (e.g. \p{IsGreek}). Translate the common RE2 script names
         // real spreadsheets are likely to use to their nearest .NET named-block equivalent so
@@ -357,53 +345,6 @@ public static partial class BuiltInFunctions
     private static string TranslatePythonNamedGroups(string pattern) =>
         PythonNamedGroupSyntax.IsMatch(pattern) ? PythonNamedGroupSyntax.Replace(pattern, "(?<") : pattern;
 
-    /// <summary>
-    /// Rewrites bare (unescaped, out-of-character-class) '$' meta-characters to '\z' so the anchor
-    /// matches RE2/Excel's strict end-of-text semantics rather than .NET's default "end of string,
-    /// or immediately before a single trailing newline" behavior.
-    /// </summary>
-    private static string NormalizeEndOfTextAnchor(string pattern)
-    {
-        if (pattern.IndexOf('$') < 0)
-            return pattern;
-
-        var sb = new System.Text.StringBuilder(pattern.Length + 4);
-        var inClass = false;
-        for (var i = 0; i < pattern.Length; i++)
-        {
-            var c = pattern[i];
-            if (c == '\\' && i + 1 < pattern.Length)
-            {
-                sb.Append(c).Append(pattern[i + 1]);
-                i++;
-                continue;
-            }
-
-            if (!inClass && c == '[')
-            {
-                inClass = true;
-                sb.Append(c);
-                continue;
-            }
-            if (inClass && c == ']')
-            {
-                inClass = false;
-                sb.Append(c);
-                continue;
-            }
-
-            if (!inClass && c == '$')
-            {
-                sb.Append(@"\z");
-                continue;
-            }
-
-            sb.Append(c);
-        }
-
-        return sb.ToString();
-    }
-
     // RE2 Unicode *script* names (as opposed to .NET's general-category / "Is"-block names) that
     // real spreadsheet patterns are most likely to reference, mapped to their nearest .NET named
     // Unicode block. Deliberately not exhaustive of RE2's full script list -- only translating
@@ -444,55 +385,6 @@ public static partial class BuiltInFunctions
     }
 
     /// <summary>
-    /// Detects the two RE2-unsupported construct families that .NET's regex engine happily
-    /// compiles but real Excel/RE2 rejects with #VALUE!: backreferences (\1-\9) and lookaround
-    /// ((?=...), (?!...), (?&lt;=...), (?&lt;!...)). Named groups ((?&lt;name&gt;...)) are deliberately not
-    /// flagged -- only a lookbehind's '=' / '!' right after '(?&lt;' trips this check.
-    /// </summary>
-    private static bool HasRe2UnsupportedConstruct(string pattern)
-    {
-        var inClass = false;
-        for (var i = 0; i < pattern.Length; i++)
-        {
-            var c = pattern[i];
-            if (c == '\\' && i + 1 < pattern.Length)
-            {
-                var next = pattern[i + 1];
-                if (!inClass && next is >= '1' and <= '9')
-                    return true; // backreference \1..\9
-                i++; // skip the escaped character
-                continue;
-            }
-
-            if (!inClass && c == '[')
-            {
-                inClass = true;
-                continue;
-            }
-            if (inClass && c == ']')
-            {
-                inClass = false;
-                continue;
-            }
-
-            if (!inClass && c == '(' && i + 1 < pattern.Length && pattern[i + 1] == '?')
-            {
-                if (i + 2 < pattern.Length)
-                {
-                    var afterQuestion = pattern[i + 2];
-                    if (afterQuestion is '=' or '!')
-                        return true; // (?=...) or (?!...) lookahead
-                    if (afterQuestion == '<' && i + 3 < pattern.Length && pattern[i + 3] is '=' or '!')
-                        return true; // (?<=...) or (?<!...) lookbehind
-                    if (afterQuestion == '>')
-                        return true; // (?>...) atomic group -- no RE2 equivalent
-                }
-            }
-        }
-
-        return false;
-    }
-
     private static bool TryGetRegexCaseSensitivity(ScalarValue value, out RegexOptions options, out ScalarValue error)
     {
         options = RegexOptions.CultureInvariant;

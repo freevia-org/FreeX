@@ -113,7 +113,8 @@ public sealed class AvaloniaSaveFormatPreferenceTests
         await Session.Dispatch(async () =>
         {
             using var temporaryDirectory = new TestTemporaryDirectory("freex-save-format-");
-            var requestedPath = Path.Combine(temporaryDirectory.Path, "workbook");
+            var directory = temporaryDirectory.Path;
+            var requestedPath = Path.Combine(directory, "workbook");
             var expectedPath = requestedPath + format;
             var optionsSession = new FreeXOptionsRuntimeSession(
                 load: () => new AppOptions { DefaultFormat = format }, save: static _ => true);
