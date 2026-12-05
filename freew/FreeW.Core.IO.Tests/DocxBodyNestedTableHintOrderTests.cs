@@ -13,10 +13,12 @@ public sealed class DocxBodyNestedTableHintOrderTests
     [InlineData("short-zero", 1)]
     [InlineData("short-one", 1)]
     [InlineData("explicit-one", 1)]
+    [InlineData("explicit-nonmonotonic", 1)]
     [InlineData("missing-all", 2)]
     [InlineData("short-zero", 2)]
     [InlineData("short-one", 2)]
     [InlineData("explicit-one", 2)]
+    [InlineData("explicit-nonmonotonic", 2)]
     public void BodyCellsPreserveLogicalChildOrderWithoutAuthoringMissingHints(string mode, int depth)
     {
         var fixture = Create(mode, depth);
@@ -52,7 +54,7 @@ public sealed class DocxBodyNestedTableHintOrderTests
                     (Witness: table.Rows.Single().Cells.Single().Paragraphs[0].PlainText,
                         Offset: cell.NestedTableParagraphOffsets[index])).ToDictionary(item => item.Witness, item => item.Offset);
                 offsetsByWitness.Should().HaveCount(expected.Cell.NestedTables.Count);
-                offsetsByWitness[expected.Prefix + "_C0_P0"].Should().Be(mode is "short-one" or "explicit-one" ? 1 : 0);
+                offsetsByWitness[expected.Prefix + "_C0_P0"].Should().Be(mode is "short-one" or "explicit-one" or "explicit-nonmonotonic" ? 1 : 0);
                 if (expected.Cell.NestedTables.Count > 1) offsetsByWitness[expected.Prefix + "_C1_P0"].Should().Be(0);
             }
             AssertXmlOrder(DocumentXml(Write(read)), fixture.Cells, mode);
@@ -99,7 +101,7 @@ public sealed class DocxBodyNestedTableHintOrderTests
                 tokens.Should().Equal(mode switch
                 {
                     "explicit-one" => new[] { p0, first, p1 },
-                    "short-one" => new[] { second, p0, first, p1 },
+                    "short-one" or "explicit-nonmonotonic" => new[] { second, p0, first, p1 },
                     _ => new[] { first, second, p0, p1 },
                 });
             }
@@ -120,7 +122,8 @@ public sealed class DocxBodyNestedTableHintOrderTests
                 cell.NestedTables.Add(Build(prefix + "_C0", remainingDepth - 1));
                 if (mode != "explicit-one") cell.NestedTables.Add(Build(prefix + "_C1", remainingDepth - 1));
                 if (mode == "short-zero") cell.NestedTableParagraphOffsets.Add(0);
-                else if (mode is "short-one" or "explicit-one") cell.NestedTableParagraphOffsets.Add(1);
+                else if (mode is "short-one" or "explicit-one" or "explicit-nonmonotonic") cell.NestedTableParagraphOffsets.Add(1);
+                if (mode == "explicit-nonmonotonic") cell.NestedTableParagraphOffsets.Add(0);
             }
             return table;
         }
