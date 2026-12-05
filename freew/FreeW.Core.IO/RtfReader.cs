@@ -534,11 +534,8 @@ public static class RtfReader
                     if (parameter is >= 0) UpdateBorder(edge => edge with { Color = DecorationColor(parameter.Value) });
                     return true;
                 case "shading":
-                    if (parameter is 0 or 10000)
+                    if (parameter is { } amount && RtfParagraphShading.TryGetToken(amount, out var pattern))
                     {
-                        // Other RTF percentages/patterns need an explicit native-pattern mapping; do not
-                        // invent OOXML pct tokens (the native enumeration is not every percentage).
-                        var pattern = parameter.Value == 0 ? "clear" : "solid";
                         var shading = _state.Paragraph.Shading ?? new ParagraphShading();
                         _state.Paragraph = _state.Paragraph with { Shading = shading with { PatternToken = pattern } };
                     }

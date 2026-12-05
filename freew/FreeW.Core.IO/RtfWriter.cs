@@ -378,16 +378,10 @@ public static class RtfWriter
     {
         if (formatting.Shading is { } shading)
         {
-            // RTF supplies a percentage plus independent pattern foreground/background references.
-            // Arbitrary OOXML hatch patterns have no mapping in this interchange subset yet.
-            int? amount = shading.IsNil || shading.PatternToken is null or "clear" ? 0
-                : shading.PatternToken == "solid" ? 10000 : null;
-            if (shading.PatternToken is { } token && token.StartsWith("pct", StringComparison.Ordinal)
-                && int.TryParse(token.AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out var percent))
-                amount = Math.Clamp(percent, 0, 100) * 100;
-            if (amount is { } mapped)
+            // Resolve exact native percentage meanings; arbitrary hatch patterns remain separate.
+            if (RtfParagraphShading.TryGetAmount(shading.IsNil ? "clear" : shading.PatternToken, out var amount))
             {
-                sb.Append(@"\shading").Append(mapped.ToString(CultureInfo.InvariantCulture));
+                sb.Append(@"\shading").Append(amount.ToString(CultureInfo.InvariantCulture));
                 sb.Append(@"\cfpat").Append(ColorIndex(shading.IsNil ? null : shading.Foreground).ToString(CultureInfo.InvariantCulture));
                 sb.Append(@"\cbpat").Append(ColorIndex(shading.IsNil ? null : shading.Background).ToString(CultureInfo.InvariantCulture));
             }
