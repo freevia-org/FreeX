@@ -81,15 +81,26 @@ public sealed class StartupEditorKeyboardFocusTests : IDisposable
     public Task ActivationDoesNotReplaceTheUsersToolbarFocus() => Session.Dispatch(() =>
         WithWindow(window =>
         {
+            // Let startup focus establish the live formatting target before using its toolbar.
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
             var before = window.Editor.PlainText;
             var size = window.GetVisualDescendants().OfType<ComboBox>()
                 .Single(control => Equals(control.Tag, "freew.font-size") && control.IsVisible);
             var text = size.GetVisualDescendants().OfType<TextBox>().Single();
             text.Focus().Should().BeTrue();
-            window.Activate();
-            Dispatcher.UIThread.RunJobs();
-            window.FocusManager!.GetFocusedElement().Should().BeSameAs(text);
-            window.Editor.PlainText.Should().Be(before);
+            var other = new Window { Width = 200, Height = 100 };
+            try
+            {
+                other.Show();
+                other.Activate();
+                Dispatcher.UIThread.RunJobs();
+                window.Activate();
+                Dispatcher.UIThread.RunJobs();
+                window.FocusManager!.GetFocusedElement().Should().BeSameAs(text);
+                window.Editor.PlainText.Should().Be(before);
+            }
+            finally { other.Close(); }
         }), CancellationToken.None);
 
     [Fact]
