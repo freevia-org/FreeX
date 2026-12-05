@@ -24,6 +24,7 @@ internal sealed class BodyTableParagraphOwnerPath
         {
             var cell = CellAt(table, address.RowIndex, address.CellStartColumn) ?? throw Stale();
             if (address.NestedTableIndex < 0 || address.NestedTableIndex >= cell.NestedTables.Count) throw Stale();
+            ValidateOrderedCell(cell);
             var child = cell.NestedTables[address.NestedTableIndex];
             if (!seen.Add(child)) throw Stale();
             var row = table.Rows[address.RowIndex];
@@ -101,6 +102,17 @@ internal sealed class BodyTableParagraphOwnerPath
             for (var control = step.Table.BlockContentControl; control is not null; control = control.Parent)
                 if (!seen.Add(control) || Locked(control.LockMode)) throw LockedError();
             if (Locked(step.RowControl?.Properties.LockMode) || Locked(step.CellControl?.Properties.LockMode)) throw LockedError();
+        }
+    }
+    private static void ValidateOrderedCell(TableCell cell)
+    {
+        if (cell.Paragraphs.Count == 0 || cell.NestedTables.Count != cell.NestedTableParagraphOffsets.Count)
+            throw Stale();
+        var previous = 0;
+        foreach (var offset in cell.NestedTableParagraphOffsets)
+        {
+            if (offset < previous || offset < 0 || offset >= cell.Paragraphs.Count) throw Stale();
+            previous = offset;
         }
     }
     internal static TableCell? CellAt(Table table, int row, int column) => row >= 0 && row < table.Rows.Count

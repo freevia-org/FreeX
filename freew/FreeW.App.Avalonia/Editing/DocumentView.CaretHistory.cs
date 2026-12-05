@@ -80,6 +80,8 @@ public sealed partial class DocumentView
     private sealed record TextCaretState(
         TextDocument Document,
         DocumentCommandBus? OwnerBinding,
+        BodyNestedCaret? NestedCaret,
+        BodyNestedCaret? NestedAnchor,
         DocPosition BodyCaret,
         DocPosition? BodyAnchor,
         BodyCaretAffinity? BodyLineAffinity,
@@ -98,7 +100,7 @@ public sealed partial class DocumentView
 
     private TextCaretState CaptureTextCaretState() => new(
         _doc, HasBoundHistory ? _bus : null,
-        _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
+        _bodyNestedCaret, _bodyNestedAnchor, _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
         _shapeCaret, _shapeSelectionAnchor, _activeShapeTextChildPath?.ToArray(),
         _selectedFloating, _selectedInlineObject, _selectedFloatingGroupChild, _selectedFloatingObjects.ToArray());
 
@@ -126,6 +128,8 @@ public sealed partial class DocumentView
         _shapeTextSelectionDragState = null;
         _floatingDrag.Reset();
         _shapeEditPointsTarget = null;
+        _bodyNestedCaret = state.NestedCaret;
+        _bodyNestedAnchor = state.NestedAnchor;
         _caret = state.BodyCaret;
         _bodyCaretAffinity = state.BodyLineAffinity;
         _pendingBodyHitAffinity = null;

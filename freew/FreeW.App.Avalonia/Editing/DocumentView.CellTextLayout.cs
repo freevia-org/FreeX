@@ -34,7 +34,7 @@ public sealed partial class DocumentView
         }
     }
     private sealed record CellLiteralVisualLine(CellLiteralAddress Owner, CellLiteralPlan Plan,
-        PreparedLiteralLine Prepared, int Anchor, double AnchorDistance, int Occurrence, Rect CellBounds, Point InitialOrigin, NativeNoteParagraph? NoteTarget = null);
+        PreparedLiteralLine Prepared, int Anchor, double AnchorDistance, int Occurrence, Rect CellBounds, Point InitialOrigin, NativeNoteParagraph? NoteTarget = null, BodyNestedParagraph? BodyTarget = null);
 
     private void ClearCellTextLayouts()
     {
@@ -221,7 +221,7 @@ public sealed partial class DocumentView
     private bool TryHitCellLiteral(Point point, out DocPosition position, CellLiteralAddress? requestedOwner = null)
     {
         position = _caret;
-        var item = _cellLiteralLines.Where(item => item.NoteTarget is null &&
+        var item = _cellLiteralLines.Where(item => item.NoteTarget is null && item.BodyTarget is null &&
                 (requestedOwner is { } owner ? item.Owner == owner
                     : item.CellBounds.Translate(CellLiteralOrigin(item) - item.InitialOrigin).Contains(point))
                 && (!_surfacePlan.UsesProjectedPageFlow
@@ -279,10 +279,20 @@ public sealed partial class DocumentView
     private void DrawCellLiteralText(DrawingContext context)
     {
         var noteOwnersCurrent = NativeNoteSelectionOwnersCurrent();
+        var bodyOwnersCurrent = BodyNestedSelectionOwnersCurrent();
         foreach (var item in _cellLiteralLines)
         {
             var origin = CellLiteralOrigin(item);
-            if (item.NoteTarget is { } noteTarget && _nativeNoteCaret is { } note && _nativeNoteAnchor is { } noteAnchor
+            if (item.BodyTarget is { } bodyTarget && _bodyNestedCaret is { } body && _bodyNestedAnchor is { } bodyAnchor
+                && bodyOwnersCurrent
+                && ReferenceEquals(body.Target.Source, bodyTarget.Source) && ReferenceEquals(bodyAnchor.Target.Source, bodyTarget.Source))
+            {
+                var start = Math.Max(Math.Min(body.Offset, bodyAnchor.Offset), item.Prepared.Line.FirstTextSourceIndex);
+                var end = Math.Min(Math.Max(body.Offset, bodyAnchor.Offset), item.Prepared.Line.FirstTextSourceIndex + item.Prepared.Line.Length);
+                if (end > start) foreach (var bounds in item.Prepared.Line.GetTextBounds(start, end - start))
+                    if (bounds.Rectangle.Width > 0) context.FillRectangle(SelectionBrush, bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+            }
+            else if (item.NoteTarget is { } noteTarget && _nativeNoteCaret is { } note && _nativeNoteAnchor is { } noteAnchor
                 && noteOwnersCurrent
                 && ReferenceEquals(note.Target.Address.Paragraph, noteTarget.Address.Paragraph)
                 && ReferenceEquals(noteAnchor.Target.Address.Paragraph, noteTarget.Address.Paragraph))
@@ -292,7 +302,7 @@ public sealed partial class DocumentView
                 if (end > start) foreach (var bounds in item.Prepared.Line.GetTextBounds(start, end - start))
                     if (bounds.Rectangle.Width > 0) context.FillRectangle(SelectionBrush, bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
             }
-            else if (item.NoteTarget is null && _cellAnchor is { } anchor && _cellCaret is { } caret
+            else if (item.NoteTarget is null && item.BodyTarget is null && _cellAnchor is { } anchor && _cellCaret is { } caret
                 && anchor.TableBlock == item.Owner.Table && caret.TableBlock == item.Owner.Table
                 && anchor.Row == item.Owner.Row && caret.Row == item.Owner.Row
                 && anchor.Col == item.Owner.Column && caret.Col == item.Owner.Column)

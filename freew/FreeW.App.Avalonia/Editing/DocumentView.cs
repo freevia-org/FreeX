@@ -666,6 +666,7 @@ public sealed partial class DocumentView : Control
         _caret = new DocPosition(FirstEditableBlock(), 0);
         _selectionAnchor = null;
         ClearNativeNoteCaret();
+        ClearBodyNestedCaret();
         _cellCaret = null; // AV-TBL: clear cell state on document load
         _cellAnchor = null;
         _outlineCollapse.Clear();
@@ -851,9 +852,8 @@ public sealed partial class DocumentView : Control
             ? onMark.MarkEndRunIndex ?? -1
             : -1;
 
-        // The walk the WPF host makes: the body from the caret, the matches in tables nested in a table
-        // cell (this surface does not lay them out, so they cannot hold a caret; the shared body planner
-        // walks them in the model), the default header/footer, then the body from its top.
+        // The shared walk visits body, nested-table source witnesses, and header/footer stories.
+        // A captured body/note leaf becomes a real selection; other story shapes retain the cue path.
         FindReplaceMatch? Stage(
             FindReplaceWalkStage stage,
             int block,
@@ -898,7 +898,7 @@ public sealed partial class DocumentView : Control
 
         if (nested is { } reached)
         {
-            if (TrySelectNativeNoteFind(request, reached)) return true;
+            if (TrySelectNativeNoteFind(request, reached) || TrySelectBodyNestedFind(request, reached)) return true;
             ShowFindNestedMatch(request, reached, reached.End);
             return true;
         }
@@ -1044,6 +1044,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     private bool SelectFindReplaceMatch(FindReplaceMatch hit)
     {
+        ClearBodyNestedCaret();
         if (!PlaceFindReplaceSelection(hit)) return false;
         if (!hit.IsMarkOnly)
         {
@@ -1347,6 +1348,19 @@ public sealed partial class DocumentView : Control
             ? new FindReplaceRevisionContext(RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
             : null;
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, current.MatchedText);
+        if (_bodyNestedCaret is { } body)
+        {
+            // A live body leaf owns its source-preserving text command. Never replace the entire
+            // root table merely because the search witness came from the nested-table walker.
+            if (!BodyNestedCurrent(body.Target) || !ReferenceEquals(current.SourceFirstParagraph, body.Target.Source)
+                || !ReferenceEquals(current.SourceLastParagraph, body.Target.Source)
+                || !plan.ReplacesText || plan.Format is not null || plan.InsertsBreak || plan.InsertsParagraphMark)
+                return;
+            RunTextGesture("Replace", () => TryEditBodyNestedText(plan.Text));
+            _findNested = new(search, current, new(current.Block, current.Flow,
+                current.HayStart + plan.Text.Length + (tracked is null ? 0 : current.HayLength)), CaptureFindMarkCaret());
+            return;
+        }
         var command = FindReplaceBodyPlanner.PlanReplaceNested(_doc, request, current, tracked);
         var resume = current.HayStart + current.HayLength;
         if (command.ReplacedCount > 0)
@@ -1995,6 +2009,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void PlaceCaretInCell(int tableBlockIndex, int row, int col, int paraIdx, int offset)
     {
+        ClearBodyNestedCaret();
         ClearNativeNoteCaret();
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
@@ -3281,6 +3296,9 @@ public sealed partial class DocumentView : Control
 
     public (Table Table, int RowIndex, int ColumnIndex)? CaretTableCell()
     {
+        if (_bodyNestedCaret is { } nested)
+            return BodyNestedCurrent(nested.Target) ? (nested.Target.Table, nested.Target.Row,
+                nested.Target.Table.Rows[nested.Target.Row].Cells.IndexOf(nested.Target.Cell)) : null;
         if (_nativeNoteCaret is { } note)
         {
             if (!NativeNoteTargetIsCurrent(note.Target)) return null;
@@ -6776,6 +6794,7 @@ public sealed partial class DocumentView : Control
         ClearCellTextLayouts();
         _placed.Clear();
         _nativeNoteRegions.Clear();
+        _bodyNestedRegions.Clear();
         _markers.Clear();
         _rects.Clear();
         ClearBodyTableBorderOwnership();
@@ -7863,6 +7882,7 @@ public sealed partial class DocumentView : Control
         ClearCellTextLayouts();
         _placed.Clear();
         _nativeNoteRegions.Clear();
+        _bodyNestedRegions.Clear();
         _markers.Clear();
         _rects.Clear();
         ClearBodyTableBorderOwnership();
@@ -10784,6 +10804,8 @@ public sealed partial class DocumentView : Control
 
     private void LayoutTablePaged(int blockIndex, Table table, double textWidth)
     {
+        if (!HasLiveNoteBinding && ContainsBodyNestedTable(table))
+        { LayoutRecursiveBodyTable(blockIndex, table, textWidth); return; }
         var tableBorderSources = new List<BodyTableBorderSource>();
         var importedTableCellSpacing = UsesImportedOrdinaryTableCellSpacing(table);
         var cols = Math.Max(1, table.ColumnCount);
@@ -12951,6 +12973,7 @@ public sealed partial class DocumentView : Control
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
         // Ownership is observed once per synchronous paint pass, never once per glyph.
         var nativeNoteSelectionCurrent = NativeNoteSelectionOwnersCurrent();
+        var bodyNestedSelectionCurrent = BodyNestedSelectionOwnersCurrent();
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
             var pc = _placed[placedIndex];
@@ -12971,7 +12994,8 @@ public sealed partial class DocumentView : Control
                     ContentControlShadeBrush,
                     new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
 
-            if (pc.NoteTarget is not null ? NativeNoteGlyphSelected(pc, nativeNoteSelectionCurrent) : selection is { } sel && IsWithin(sel, pc.Block, pc.Offset))
+            if (pc.BodyTarget is not null ? BodyNestedGlyphSelected(pc, bodyNestedSelectionCurrent)
+                : pc.NoteTarget is not null ? NativeNoteGlyphSelected(pc, nativeNoteSelectionCurrent) : selection is { } sel && IsWithin(sel, pc.Block, pc.Offset))
                 context.FillRectangle(SelectionBrush, new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
 
             // Character shading takes precedence over highlight; both fill behind glyphs.
@@ -17822,6 +17846,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
+        if (_bodyNestedCaret is not null) return TryBodyNestedCaretRect(out rect);
         if (HasNativeNoteCaret) return TryNativeNoteCaretRect(out rect);
         if (TryGetShapedBodyCaret(out rect) || TryGetCellLiteralCaret(out rect))
             return true;
@@ -18674,6 +18699,9 @@ public sealed partial class DocumentView : Control
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrlOrMeta = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && TryBodyNestedHit(point, shift))
+        { _bodyNestedDragPointer = e.Pointer; e.Pointer.Capture(this); e.Handled = true; return; }
+        if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearBodyNestedCaret();
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryNativeNoteHit(point, shift))
         { _nativeNoteDragPointer = e.Pointer; e.Pointer.Capture(this); e.Handled = true; return; }
         if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearNativeNoteCaret();
@@ -18935,6 +18963,8 @@ public sealed partial class DocumentView : Control
     {
         base.OnPointerMoved(e);
         var point = e.GetPosition(this);
+        if (_bodyNestedDragPointer == e.Pointer && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        { TryBodyNestedHit(point, extend: true); e.Handled = true; return; }
         if (_nativeNoteDragPointer is not null)
         { TryNativeNoteHit(point, extend: true); e.Handled = true; return; }
 
@@ -19057,6 +19087,7 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        _bodyNestedDragPointer = null;
         _nativeNoteDragPointer = null;
         if (_rulerDrag is not null)
             CancelRulerInteraction();
@@ -19091,6 +19122,8 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_bodyNestedDragPointer == e.Pointer)
+        { _bodyNestedDragPointer = null; e.Pointer.Capture(null); e.Handled = true; return; }
         if (_nativeNoteDragPointer is { } notePointer)
         {
             TryNativeNoteHit(e.GetPosition(this), extend: true); _nativeNoteDragPointer = null;
@@ -19346,6 +19379,9 @@ public sealed partial class DocumentView : Control
         // too while forms protection is on, where it is a move between fields rather than an edit.
         var isFormFieldTab = input.Intent == DocumentEditorInputIntent.NavigateTab
             && RestrictEditingPolicy.IsFormFieldEditingOnly;
+        if (_bodyNestedCaret is { } capturedBody && input.IsEditingMutation
+            && (!BodyNestedCurrent(capturedBody.Target) || !capturedBody.Target.Owner.CanFormat))
+        { e.Handled = true; return; }
         if (IsEditingLocked
             && input.IsEditingMutation
             && !isFormFieldTab
@@ -19662,6 +19698,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertTextCore(string text)
     {
+        if (TryEditBodyNestedText(text)) return;
         if (TryLiveNoteLiteral(text)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
@@ -26685,6 +26722,7 @@ public sealed partial class DocumentView : Control
     private void ApplyCaretNavigation(DocumentCaretNavigationResult navigation, bool extend, BodyCaretAffinity? bodyAffinity = null,
         CellLiteralAffinity? cellAffinity = null)
     {
+        ClearBodyNestedCaret();
         _bodyCaretAffinity = bodyAffinity;
         _pendingBodyHitAffinity = null;
         _cellLiteralAffinity = cellAffinity;
@@ -26776,6 +26814,8 @@ public sealed partial class DocumentView : Control
     private bool TryHitTest(Point point, out DocPosition pos)
     {
         pos = _caret;
+        if (TryBodyNestedHit(point, false)) { pos = _caret; return true; }
+        ClearBodyNestedCaret();
         _pendingBodyHitAffinity = null;
         _pendingCellLiteralAffinity = null;
         if (TryHitCellLiteral(point, out pos) || TryHitShapedBodyText(point, out pos))
@@ -28448,7 +28488,8 @@ public sealed partial class DocumentView : Control
         bool IsLegacyFormField = false,
         string? ShapedText = null,
         int FlowBreakBodyPageIndex = -1,
-        NativeNoteParagraph? NoteTarget = null)
+        NativeNoteParagraph? NoteTarget = null,
+        BodyNestedParagraph? BodyTarget = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
