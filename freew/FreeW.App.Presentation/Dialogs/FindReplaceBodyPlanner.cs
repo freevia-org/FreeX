@@ -794,8 +794,8 @@ public static class FindReplaceBodyPlanner
                     var cell = row.Cells[cellIndex];
                     var paragraphs = new List<Paragraph>();
                     var firstParagraph = 0; var paragraphIndex = 0;
-                    var children = cell.NestedTables.Select((child, index) => (child, index))
-                        .ToDictionary(item => item.child, item => item.index, ReferenceEqualityComparer.Instance);
+                    var children = new Dictionary<Table, int>(ReferenceEqualityComparer.Instance);
+                    for (var index = 0; index < cell.NestedTables.Count; index++) children.Add(cell.NestedTables[index], index);
                     foreach (var block in BodyTableCellOrder.Blocks(cell))
                     {
                         if (block is Paragraph paragraph)
