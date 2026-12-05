@@ -25,7 +25,7 @@ public sealed class EndnoteParagraphDecorationReservationTests
             var body=new Paragraph {Formatting=format};body.Runs.Add(new Run("BODY",DocumentEmbeddedFontTests.Formatting()));
             var reference=new Run("1",DocumentEmbeddedFontTests.Formatting()) {EndnoteId=41};body.Runs.Add(reference);
             var note=new Paragraph();note.Runs.Add(new Run("ENDNOTETAG",DocumentEmbeddedFontTests.Formatting()));
-            var owner=new Endnote {Id=41,Content=[note]};document.Endnotes[41]=owner;document.Blocks.Add(body);
+            var owner=new Endnote(41);owner.Content.Add(note);document.Endnotes[41]=owner;document.Blocks.Add(body);
             var bodyRuns=body.Runs.ToArray();var noteRuns=note.Runs.ToArray();
             using var view=BodyTableGlyphPdfSaveTests.Layout(document);using var output=new MemoryStream();
             FreeWAvaloniaPdfExport.Save(view,output).Backend.Should().Be(PdfExportBackend.Skia);
