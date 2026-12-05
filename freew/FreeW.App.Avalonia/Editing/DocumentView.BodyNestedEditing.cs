@@ -36,7 +36,8 @@ public sealed partial class DocumentView
         var edit = FindReplaceBodyPlanner.PlanParagraphMatch(_doc, target.Source, request, match.Start, match.EndOffset, tracked);
         if (edit is null) return FindReplaceEditDisposition.Refused;
         if (!edit.HasEffect) return FindReplaceEditDisposition.Unchanged;
-        if (edit.Paragraphs.Count != 1) return FindReplaceEditDisposition.Refused; // Bound structural command follows this run-edit adapter.
+        if (edit.Paragraphs.Count != 1)
+            return ApplyBodyParagraphSplice(target, edit.Paragraphs, edit.CaretParagraph, edit.CaretOffset, "Replace");
         var after = edit.Paragraphs[0];
         var runs = new StoryParagraphRunEditPlan(after.Runs, after.BookmarkBoundaries, match.Start, match.EndOffset, edit.CaretOffset);
         var command = SourceBoundParagraphRunEditCommand.ForCellPath(_doc, target.Block, target.Ancestors,
@@ -47,6 +48,26 @@ public sealed partial class DocumentView
             if (after.Formatting != target.Source.Formatting || after.StyleId != target.Source.StyleId)
                 _bus.Execute(new SourceBoundParagraphFormattingCommand(target.Owner, after.Formatting, after.StyleId));
             RefreshBodyNestedCaret(target, edit.CaretOffset);
+        });
+        return FindReplaceEditDisposition.Applied;
+    }
+
+    private FindReplaceEditDisposition ApplyBodyParagraphSplice(BodyNestedParagraph target,
+        IReadOnlyList<Paragraph> paragraphs, int caretParagraph, int sourceOffset, string label)
+    {
+        if (!BodyNestedCurrent(target) || !target.Owner.CanFormat || IsEditingLocked
+            || caretParagraph < 0 || caretParagraph >= paragraphs.Count) return FindReplaceEditDisposition.Refused;
+        var command = SourceBoundCellParagraphSpliceCommand.TryCreate(_doc, target.Block, target.Ancestors,
+            target.Row, target.Column, target.ParagraphIndex, [target.Source], paragraphs, label);
+        if (command is null) return FindReplaceEditDisposition.Refused;
+        RunTextGesture(label, () =>
+        {
+            _bus.Execute(command);
+            // The command accepts its own detached clones. Only the now-live paragraph may own
+            // the caret and its Undo/Redo state; planned paragraphs are never live source witnesses.
+            var accepted = CaptureBodyNestedParagraph(target.Block, target.Table, target.Cell,
+                target.Row, target.Column, target.ParagraphIndex + caretParagraph, target.Ancestors);
+            RefreshBodyNestedCaret(accepted, sourceOffset);
         });
         return FindReplaceEditDisposition.Applied;
     }
