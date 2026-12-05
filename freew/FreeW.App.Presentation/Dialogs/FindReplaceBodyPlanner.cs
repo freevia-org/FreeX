@@ -701,6 +701,115 @@ public static class FindReplaceBodyPlanner
                 tracked,
                 new Dictionary<Paragraph, Paragraph>(ReferenceEqualityComparer.Instance));
     }
+    /// <summary>A detached edit plan. Its paragraphs become live only through an owned source command.</summary>
+    public sealed record ParagraphEditPlan(IReadOnlyList<Paragraph> Paragraphs,
+        int CaretParagraph, int CaretOffset, bool HasEffect);
+
+    /// <summary>
+    /// Plans one exact source-paragraph match with the same projection, formatting, special codes,
+    /// atomic-run refusal and revisions as Replace All. The supplied source and its runs stay untouched.
+    /// </summary>
+    public static ParagraphEditPlan? PlanParagraphMatch(TextDocument document, Paragraph source,
+        FindReplaceReplaceRequest request, int startOffset, int endOffset,
+        FindReplaceRevisionContext? tracked = null)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(request);
+        if (startOffset < 0 || endOffset < startOffset || endOffset > source.PlainText.Length) return null;
+        var criteria = request.ToCriteria();
+        if (criteria.IsEmpty) return null;
+        var witnesses = MatchParagraph(document, source, criteria, out var haystack)
+            .Where(match => match.PlainStart == startOffset && match.PlainStart + match.PlainLength == endOffset).ToArray();
+        if (witnesses.Length != 1) return null; // A source offset does not disambiguate coincident objects.
+        var witness = witnesses[0];
+        var replacement = FindReplaceDialogPlanner.PlanReplacement(request,
+            haystack.Substring(witness.HayStart, witness.HayLength));
+        var effect = tracked is not null && replacement.ReplacesText
+            || ParagraphReplacementHasEffect(source, startOffset, endOffset, replacement);
+        var draft = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        // Metadata belongs to the source owners. Detach mutable Runs without cloning unchanged
+        // semantic controls/fields/drawings into an alternate ownership graph.
+        draft.Runs.Clear();
+        draft.Runs.AddRange(source.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+        var paragraphs = new List<Paragraph> { draft };
+        var projection = FlowProjection.Build(document, [draft], criteria);
+        if (!ApplyMatch(document, paragraphs, projection, (witness.HayStart, witness.HayLength),
+                request, tracked, new(ReferenceEqualityComparer.Instance))) return null;
+        var pieces = replacement.Text.Split(FindSpecialCodes.ParagraphMark);
+        var caretParagraph = replacement.ReplacesText ? pieces.Length - 1 : 0;
+        var insertedLength = pieces[^1].Count(character => character != FindSpecialCodes.ManualPageBreak
+            && character != FindSpecialCodes.ColumnBreak);
+        var caret = replacement.ReplacesText
+            ? insertedLength + (pieces.Length == 1 ? startOffset + (tracked is null ? 0 : endOffset - startOffset) : 0)
+            : endOffset;
+        if (caretParagraph >= paragraphs.Count || caret > paragraphs[caretParagraph].PlainText.Length) return null;
+        return new(Array.AsReadOnly(paragraphs.ToArray()), caretParagraph, caret,
+            effect || paragraphs.Count != 1 || paragraphs[0].Formatting != source.Formatting || paragraphs[0].StyleId != source.StyleId);
+    }
+
+    /// <summary>Plans a contiguous, caller-owned paragraph range; the caller must retain its cell and child barriers.</summary>
+    public static ParagraphEditPlan? PlanParagraphRangeMatch(TextDocument document, IReadOnlyList<Paragraph> sources,
+        FindReplaceReplaceRequest request, int startOffset, int endOffset, FindReplaceRevisionContext? tracked = null)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(request);
+        if (sources.Count == 0) return null;
+        if (sources.Count == 1) return PlanParagraphMatch(document, sources[0], request, startOffset, endOffset, tracked);
+        if (sources.Distinct(ReferenceEqualityComparer.Instance).Count() != sources.Count
+            || startOffset < 0 || startOffset > sources[0].PlainText.Length
+            || endOffset < 0 || endOffset > sources[^1].PlainText.Length) return null;
+        var criteria = request.ToCriteria(); if (criteria.IsEmpty) return null;
+        var drafts = sources.Select(source =>
+        {
+            var draft = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+            draft.Runs.Clear(); draft.Runs.AddRange(source.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+            return draft;
+        }).ToList();
+        var projection = FlowProjection.Build(document, drafts, criteria);
+        var witnesses = projection.FindAll(criteria).Where(match =>
+            projection.ParagraphAt(match.Start) == 0 && projection.ParagraphAt(match.Start + match.Length) == sources.Count - 1
+            && projection.Maps[0].ToPlain(match.Start) == startOffset
+            && projection.Maps[^1].ToPlain(match.Start + match.Length) == endOffset).ToArray();
+        if (witnesses.Length != 1) return null;
+        var witness = witnesses[0];
+        var replacement = FindReplaceDialogPlanner.PlanReplacement(request, projection.Text.Substring(witness.Start, witness.Length));
+        var hadEffect = replacement.ReplacesText || sources.Select((source, index) =>
+            ParagraphReplacementHasEffect(source, index == 0 ? startOffset : 0,
+                index == sources.Count - 1 ? endOffset : source.PlainText.Length, replacement)).Any(effect => effect);
+        if (!ApplyMatch(document, drafts, projection, witness, request, tracked, new(ReferenceEqualityComparer.Instance))) return null;
+        var pieces = replacement.Text.Split(FindSpecialCodes.ParagraphMark);
+        var caretParagraph = replacement.ReplacesText ? pieces.Length - 1 : sources.Count - 1;
+        var insertedLength = pieces[^1].Count(character => character != FindSpecialCodes.ManualPageBreak
+            && character != FindSpecialCodes.ColumnBreak);
+        var caret = replacement.ReplacesText
+            ? insertedLength + (pieces.Length == 1 ? startOffset + (tracked is null ? 0 : sources[0].PlainText.Length - startOffset) : 0)
+            : endOffset;
+        if (caretParagraph >= drafts.Count || caret > drafts[caretParagraph].PlainText.Length) return null;
+        return new(Array.AsReadOnly(drafts.ToArray()), caretParagraph, caret, hadEffect);
+    }
+
+    private static bool ParagraphReplacementHasEffect(Paragraph source, int start, int end,
+        FindReplaceReplacementPlan plan)
+    {
+        var formatChanged = plan.Format?.ParagraphStyleId is { } style && style != source.StyleId;
+        var touched = new List<Run>(); var offset = 0;
+        foreach (var run in source.Runs)
+        {
+            var next = offset + run.Text.Length;
+            if (Math.Min(end, next) > Math.Max(start, offset))
+            {
+                touched.Add(run);
+                if (plan.Format is { } format && format.ApplyTo(run.Formatting) != run.Formatting) formatChanged = true;
+            }
+            offset = next;
+        }
+        if (!plan.ReplacesText) return formatChanged;
+        // Identical literal text within one run retains all its metadata and needs no undo entry.
+        // Replacing differently formatted runs can still be an authored change even with equal text.
+        return formatChanged || touched.Count != 1 || StoryParagraphRunEditPlanner.IsAtomic(touched[0])
+            || plan.Text != source.PlainText[start..end];
+    }
+
     private static void AddSpanning(
         FlowProjection projection,
         FindCriteria criteria,
@@ -1156,9 +1265,9 @@ public static class FindReplaceBodyPlanner
         {
             var at = container.IndexOf(Current(maps[first].Paragraph, joined));
             var count = tracked is null ? last - first + 1 : 0;
-            var inserted = plan.Text.Count(character => character == FindSpecialCodes.ParagraphMark) + (tracked is null ? 1 : 0);
+            var insertedParagraphCount = plan.Text.Count(character => character == FindSpecialCodes.ParagraphMark) + (tracked is null ? 1 : 0);
             if (at < 0 || !BodyTableCellOrder.TryMapParagraphSpliceHints(ownerCell,
-                    tracked is null ? at : at + 1, count, inserted, out _)) return false;
+                    tracked is null ? at : at + 1, count, insertedParagraphCount, out _)) return false;
         }
 
         // The PlainText range the match covers in each paragraph it touches.
@@ -1394,7 +1503,7 @@ public static class FindReplaceBodyPlanner
         var cursor = atRunIndex is { } explicitRun
             ? target.Runs.Take(explicitRun).Sum(run => run.Text.Length) : offset;
         var planned = atRunIndex is { } runIndex
-            ? StoryParagraphRunEditPlanner.PlanReplaceRuns(target, runIndex, 0, block)
+            ? StoryParagraphRunEditPlanner.PlanReplaceRuns(target, runIndex, 0, block, preserveRunBoundaries: true)
             : StoryParagraphRunEditPlanner.PlanReplace(target, offset, offset, block);
         if (planned is null) throw new InvalidOperationException("The replacement insertion lost its exact source run boundary.");
         planned.ApplyTo(target);
@@ -1410,7 +1519,6 @@ public static class FindReplaceBodyPlanner
         return cursor;
     }
 
-    /// <summary>The paragraph that now holds <paramref name="paragraph"/>'s text (see <see cref="JoinInto"/>).</summary>
     private static Run ReplacementRun(string text, RunFormatting formatting,
         FindReplaceRevisionContext? tracked, Run? inherited) => new(text, formatting)
     {
@@ -1423,6 +1531,7 @@ public static class FindReplaceBodyPlanner
         RevisionDateXml = tracked?.DateXml,
     };
 
+    /// <summary>The paragraph that now holds <paramref name="paragraph"/>'s text (see <see cref="JoinInto"/>).</summary>
     private static Paragraph Current(Paragraph paragraph, Dictionary<Paragraph, Paragraph> joined)
     {
         while (joined.TryGetValue(paragraph, out var survivor))
@@ -1501,7 +1610,15 @@ public static class FindReplaceBodyPlanner
     {
         var index = container.IndexOf(paragraph);
         if (index < 0) throw new InvalidOperationException("The replacement paragraph lost its original container.");
-        var tail = RevisionEditPlanner.SplitParagraph(paragraph, offset);
+        var split = StoryParagraphRunEditPlanner.PlanSplit(paragraph, offset);
+        if (split is null) throw new InvalidOperationException("The replacement split has no exact atomic source boundary.");
+        var head = split[0]; var tail = split[1];
+        // Keep the head's canonical identity (earlier reverse-applied matches still reference it),
+        // while using the shared structural planner's full metadata and bookmark partition.
+        paragraph.Runs.Clear(); paragraph.Runs.AddRange(head.Runs);
+        paragraph.BookmarkNames.Clear(); paragraph.BookmarkNames.AddRange(head.BookmarkNames);
+        paragraph.BookmarkBoundaries.Clear(); paragraph.BookmarkBoundaries.AddRange(head.BookmarkBoundaries);
+        paragraph.SectionBreak = head.SectionBreak;
         if (ownerCell is null) container.Insert(index + 1, tail);
         else if (!BodyTableCellOrder.TrySpliceParagraphs(ownerCell, index + 1, 0, [tail]))
             throw new InvalidOperationException("The replacement split would change an intervening child table.");

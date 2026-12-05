@@ -1314,26 +1314,44 @@ public sealed partial class DocumentView : Control
     /// replaced -- expanding the replacement's special codes and applying Replace with formatting as the
     /// WPF dialog does -- and the search then moves on to the next match.
     /// </summary>
-    internal bool ReplaceNext(FindReplaceReplaceRequest request)
+    internal bool ReplaceNext(FindReplaceReplaceRequest request) => ReplaceNextDetailed(request).NextMatchFound;
+
+    public FindReplaceNextExecutionResult? LastReplaceExecution { get; private set; }
+
+    /// <summary>The edit result and the following search are independent outcomes.</summary>
+    public FindReplaceNextExecutionResult ReplaceNextDetailed(FindReplaceReplaceRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var search = request.ToSearchRequest();
         if (search.ToCriteria().IsEmpty)
-            return false;
-
-        if (!IsEditingLocked && CurrentFindNested(search) is { } nested)
-            ReplaceNestedFindMatch(request, nested);
-        else if (!IsEditingLocked && SelectionIsFindMatch(search))
+        {
+            var invalid = new FindReplaceNextExecutionResult(FindReplaceEditDisposition.Refused, false);
+            LastReplaceExecution = invalid;
+            return invalid;
+        }
+        var disposition = FindReplaceEditDisposition.NotSelected;
+        if (IsEditingLocked) disposition = FindReplaceEditDisposition.Refused;
+        else if (_bodyNestedCaret is not null)
+            disposition = ReplaceCurrentBodySelection(request);
+        else if (CurrentFindNested(search) is { } nested)
+            disposition = ReplaceNestedFindMatch(request, nested);
+        else if (SelectionIsFindMatch(search))
+        {
+            var generation = _clipboardModelGeneration;
             ReplaceSelectedFindMatch(request);
-
-        return FindNext(search);
+            disposition = generation != _clipboardModelGeneration
+                ? FindReplaceEditDisposition.Applied : FindReplaceEditDisposition.Refused;
+        }
+        var result = new FindReplaceNextExecutionResult(disposition, FindNext(search));
+        LastReplaceExecution = result;
+        return result;
     }
 
     /// <summary>
     /// Replaces the nested-table match Find Next reported through the shared body planner (the edit Replace
     /// All makes to it, one undo step) and sets the walk to resume past what was written.
     /// </summary>
-    private void ReplaceNestedFindMatch(FindReplaceReplaceRequest request, FindNestedState reported)
+    private FindReplaceEditDisposition ReplaceNestedFindMatch(FindReplaceReplaceRequest request, FindNestedState reported)
     {
         var search = request.ToSearchRequest();
         var match = reported.Match;
@@ -1347,7 +1365,7 @@ public sealed partial class DocumentView : Control
             || current.HayStart != match.HayStart
             || current.HayLength != match.HayLength)
         {
-            return;
+            return FindReplaceEditDisposition.Refused;
         }
 
         var tracked = TrackChangesEnabled
@@ -1355,19 +1373,11 @@ public sealed partial class DocumentView : Control
             : null;
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, current.MatchedText);
         if (_bodyNestedCaret is { } body)
-        {
-            // A live body leaf owns its source-preserving text command. Never replace the entire
-            // root table merely because the search witness came from the nested-table walker.
-            if (!BodyNestedCurrent(body.Target) || !ReferenceEquals(current.SourceFirstParagraph, body.Target.Source)
-                || !ReferenceEquals(current.SourceLastParagraph, body.Target.Source)
-                || !plan.ReplacesText || plan.Format is not null || plan.InsertsBreak || plan.InsertsParagraphMark)
-                return;
-            RunTextGesture("Replace", () => TryEditBodyNestedText(plan.Text));
-            _findNested = new(search, current, new(current.Block, current.Flow,
-                current.HayStart + plan.Text.Length + (tracked is null ? 0 : current.HayLength), current.Segment), CaptureFindMarkCaret());
-            return;
-        }
+            return ApplyBodyFindReplacement(request, current, tracked, body.Target);
+        if (_bodyFindCueEndpoint is not null)
+            return ApplyBodyFindRangeReplacement(request, current, tracked);
         var command = FindReplaceBodyPlanner.PlanReplaceNested(_doc, request, current, tracked);
+        if (command.ReplacedCount == 0) return FindReplaceEditDisposition.Refused;
         var resume = current.HayStart + current.HayLength;
         if (command.ReplacedCount > 0)
         {
@@ -1382,6 +1392,7 @@ public sealed partial class DocumentView : Control
         // The edit ended the cue; the walk carries on from past what was written.
         _findNested = new FindNestedState(
             search, current, new FindReplaceNestedPosition(current.Block, current.Flow, resume, current.Segment), CaptureFindMarkCaret());
+        return FindReplaceEditDisposition.Applied;
     }
 
     private bool SelectionIsFindMatch(FindReplaceSearchRequest search) =>
@@ -21265,6 +21276,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreakCore()
     {
+        if (TryBodyNestedEnter()) return;
         if (TryLiveNoteEnter()) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;

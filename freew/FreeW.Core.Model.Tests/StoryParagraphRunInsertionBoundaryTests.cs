@@ -32,6 +32,21 @@ public sealed class StoryParagraphRunInsertionBoundaryTests
     }
 
     [Fact]
+    public void ExplicitObjectReplacementCanRetainRunBoundariesWithoutChangingDefaultCoalescing()
+    {
+        var source = new Paragraph("ab"); source.Runs.Clear(); source.Runs.AddRange([new Run("a"), new Run("b")]);
+        source.BookmarkBoundaries.Add(new("end", BookmarkBoundaryKind.End, 2));
+        var before = JsonSerializer.Serialize(source);
+        var explicitPlan = StoryParagraphRunEditPlanner.PlanReplaceRuns(source, 1, 0, [new Run("x")], preserveRunBoundaries: true)!;
+        explicitPlan.Runs.Select(run => run.Text).Should().Equal("a", "x", "b");
+        explicitPlan.BookmarkBoundaries.Should().ContainSingle().Which.RunIndex.Should().Be(3);
+        var ordinaryPlan = StoryParagraphRunEditPlanner.PlanReplaceRuns(source, 1, 0, [new Run("x")])!;
+        ordinaryPlan.Runs.Should().ContainSingle().Which.Text.Should().Be("axb");
+        ordinaryPlan.BookmarkBoundaries.Should().ContainSingle().Which.RunIndex.Should().Be(1);
+        JsonSerializer.Serialize(source).Should().Be(before);
+    }
+
+    [Fact]
     public void EmptyRunInsertionIsANoopAndAnInvalidBoundaryCannotRetarget()
     {
         var source = new Paragraph("a"); var before = JsonSerializer.Serialize(source);

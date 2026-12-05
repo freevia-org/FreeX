@@ -5,9 +5,34 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    private sealed record BodyFindCueParagraph(BodyNestedParagraph Target, string RawText);
     private sealed record BodyFindCueEndpoint(FindNestedState State, BodyNestedParagraph First,
-        BodyNestedParagraph Last, string FirstText, string LastText);
+        BodyNestedParagraph Last, IReadOnlyList<BodyFindCueParagraph> Paragraphs);
     private BodyFindCueEndpoint? _bodyFindCueEndpoint;
+
+    private BodyFindCueEndpoint? CaptureBodyFindCueEndpoint(FindNestedState state,
+        BodyNestedParagraph first, BodyNestedParagraph last)
+    {
+        if (!BodyNestedCurrent(first) || !BodyNestedCurrent(last) || !ReferenceEquals(first.Cell, last.Cell)
+            || last.ParagraphIndex < first.ParagraphIndex) return null;
+        var observed = new List<BodyFindCueParagraph>();
+        for (var index = first.ParagraphIndex; index <= last.ParagraphIndex; index++)
+        {
+            var target = CaptureBodyNestedParagraph(first.Block, first.Table, first.Cell,
+                first.Row, first.Column, index, first.Ancestors);
+            if (!BodyNestedCurrent(target)) return null;
+            observed.Add(new(target, target.Source.PlainText));
+        }
+        if (!ReferenceEquals(observed[0].Target.Source, first.Source)
+            || !ReferenceEquals(observed[^1].Target.Source, last.Source)) return null;
+        return new(state, first, last, observed.AsReadOnly());
+    }
+
+    private bool BodyFindCueCurrent(BodyFindCueEndpoint endpoint) => ReferenceEquals(endpoint.State, _findNested)
+        && endpoint.Paragraphs.Count == endpoint.Last.ParagraphIndex - endpoint.First.ParagraphIndex + 1
+        && BodyNestedCurrent(endpoint.First) && BodyNestedCurrent(endpoint.Last)
+        && endpoint.Paragraphs.All(witness => BodyNestedCurrent(witness.Target)
+            && witness.Target.Source.PlainText == witness.RawText);
 
     private bool FindNextOrderedBody(FindReplaceSearchRequest request, int bodyOffset, int visitedMark)
     {
@@ -37,10 +62,7 @@ public sealed partial class DocumentView
             {
                 // A new query keeps the physical endpoint. Only an unchanged query may reuse its
                 // projected hay offset: formatting and special codes can project different lengths.
-                if (_bodyFindCueEndpoint is not { } endpoint || !ReferenceEquals(endpoint.State, cue)
-                    || !BodyNestedCurrent(endpoint.First) || !BodyNestedCurrent(endpoint.Last)
-                    || endpoint.First.Source.PlainText != endpoint.FirstText
-                    || endpoint.Last.Source.PlainText != endpoint.LastText) return false;
+                if (_bodyFindCueEndpoint is not { } endpoint || !BodyFindCueCurrent(endpoint)) return false;
                 source = endpoint.Last.Source;
                 bodyOffset = cue.Match.EndOffset;
                 if (Equals(cue.Request, request))
@@ -79,7 +101,7 @@ public sealed partial class DocumentView
             ClearBodyNestedCaret();
             ShowFindNestedMatch(request, nestedMatch, nestedMatch.End);
             if (first is not null && last is not null && BodyNestedCurrent(first) && BodyNestedCurrent(last))
-                _bodyFindCueEndpoint = new(_findNested!, first, last, first.Source.PlainText, last.Source.PlainText);
+                _bodyFindCueEndpoint = CaptureBodyFindCueEndpoint(_findNested!, first, last);
             return true;
         }
         if ((body?.Ordinary ?? header) is not { } found) return false;
