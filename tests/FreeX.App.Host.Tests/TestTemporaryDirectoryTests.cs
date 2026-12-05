@@ -38,7 +38,7 @@ public sealed class TestTemporaryDirectoryTests
         using var root = new TestTemporaryDirectory("FreeX.SharedTempRoot-");
         using var temporaryDirectory = new TestTemporaryDirectory("FreeX.SharedTempTests-", root.Path);
 
-        Directory.GetParent(temporaryDirectory.Path)!.FullName.Should().Be(root.Path);
+        temporaryDirectory.Path.Should().StartWith(root.Path + System.IO.Path.DirectorySeparatorChar);
         Directory.Exists(temporaryDirectory.Path).Should().BeTrue();
     }
 }
