@@ -15,7 +15,7 @@ public sealed class StoryParagraphRunBoundaryBookmarkSplitTests
         var source = new Paragraph();
         var field = Run.ComplexFieldRun(" PAGE ", "");
         var image = Run.FromImage(new InlineImage(
-            Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kX0sAAAAASUVORK5CYII="), 12, 8));
+            Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="), 12, 8));
         source.Runs.AddRange([new Run("L"), field, image, new Run("R")]);
         source.BookmarkBoundaries.AddRange([
             new("leading", BookmarkBoundaryKind.End, 1),
