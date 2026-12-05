@@ -28,28 +28,7 @@ public sealed partial class DocumentView
             block, table, cell, row, column, paragraph, path);
     }
 
-    private static IEnumerable<Block> BodyCellOrderedBlocks(TableCell cell)
-    {
-        if (cell.NestedTableParagraphOffsets.Count > cell.NestedTables.Count
-            || cell.NestedTables.Count > 0 && cell.Paragraphs.Count == 0)
-            throw new InvalidOperationException("A nested body cell must retain its final paragraph and valid ordering hints.");
-        var previous = 0;
-        foreach (var offset in cell.NestedTableParagraphOffsets)
-        {
-            if (offset < previous || offset < 0 || offset >= cell.Paragraphs.Count)
-                throw new InvalidOperationException("Explicit nested body table offsets must be ordered and precede the final paragraph.");
-            previous = offset;
-        }
-        // Missing hints are a documented model-builder shorthand for zero. Resolve them without
-        // filling the raw list; a missing tail can therefore precede an explicitly later child.
-        for (var paragraph = 0; paragraph < cell.Paragraphs.Count; paragraph++)
-        {
-            for (var child = 0; child < cell.NestedTables.Count; child++)
-                if ((child < cell.NestedTableParagraphOffsets.Count ? cell.NestedTableParagraphOffsets[child] : 0) == paragraph)
-                    yield return cell.NestedTables[child];
-            yield return cell.Paragraphs[paragraph];
-        }
-    }
+    private static IEnumerable<Block> BodyCellOrderedBlocks(TableCell cell) => BodyTableCellOrder.Blocks(cell);
 
     private static bool ContainsBodyNestedTable(Table table) => table.Rows.Any(row => row.Cells.Any(cell => cell.NestedTables.Count > 0));
     private IEnumerable<BodyNestedParagraph> BodyNestedParagraphs(int block, Table root)

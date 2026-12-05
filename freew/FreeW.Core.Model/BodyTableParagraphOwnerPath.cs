@@ -104,19 +104,9 @@ internal sealed class BodyTableParagraphOwnerPath
             if (Locked(step.RowControl?.Properties.LockMode) || Locked(step.CellControl?.Properties.LockMode)) throw LockedError();
         }
     }
-    private static void ValidateOrderedCell(TableCell cell)
-    {
-        if (cell.Paragraphs.Count == 0 || cell.NestedTableParagraphOffsets.Count > cell.NestedTables.Count)
-            throw Stale();
-        // Missing entries mean zero; retain the raw list as the captured ownership witness.
-        // Validate only authored hints here, not an invented materialized list.
-        var previous = 0;
-        foreach (var offset in cell.NestedTableParagraphOffsets)
-        {
-            if (offset < previous || offset < 0 || offset >= cell.Paragraphs.Count) throw Stale();
-            previous = offset;
-        }
-    }
+    // Local ordering is independent of source ownership. The leaf paragraph's real membership is
+    // validated by its target; ancestor cells may use the legacy empty-cell projection contract.
+    private static void ValidateOrderedCell(TableCell cell) => BodyTableCellOrder.ValidateHints(cell);
     internal static TableCell? CellAt(Table table, int row, int column) => row >= 0 && row < table.Rows.Count
         && TableGridProjection.StartingAt(table.Rows[row], column) is { } projected ? projected.Cell : null;
     private static bool Locked(ContentControlLockMode? mode) => mode is ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked;
