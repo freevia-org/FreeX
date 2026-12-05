@@ -276,48 +276,57 @@ public static class RevisionEditPlanner
         return changed;
     }
 
-    public static Run CloneRunWithText(Run source, string text) => StoryParagraphContentLockWitness.PreserveCopy(source, DrawingRunSourceIdentity.PreserveCopy(source, new(text, source.Formatting)
+    public static Run CloneRunWithText(Run source, string text) =>
+        StoryParagraphContentLockWitness.PreserveCopy(source, DrawingRunSourceIdentity.PreserveCopy(source,
+            RestoreRunWithText(source, new Run(text), text)));
+
+    // Restoring an admitted run keeps its source identity. Lineage registration belongs only
+    // to the new-copy path above; adding the existing target to those weak tables is invalid.
+    internal static Run RestoreRunWithText(Run source, Run target, string text)
     {
-        Image = source.Image,
-        Equation = source.Equation,
-        Shape = source.Shape,
-        WordArt = source.WordArt,
-        Chart = source.Chart,
-        EmbeddedObject = source.EmbeddedObject,
-        SmartArt = source.SmartArt,
-        PreservedDrawing = source.PreservedDrawing,
-        PreservedDrawingPreview = source.PreservedDrawingPreview,
-        DrawingGroup = source.DrawingGroup,
+        target.Text = text;
+        target.Formatting = source.Formatting;
+        target.Image = source.Image;
+        target.Equation = source.Equation;
+        target.Shape = source.Shape;
+        target.WordArt = source.WordArt;
+        target.Chart = source.Chart;
+        target.EmbeddedObject = source.EmbeddedObject;
+        target.SmartArt = source.SmartArt;
+        target.PreservedDrawing = source.PreservedDrawing;
+        target.PreservedDrawingPreview = source.PreservedDrawingPreview;
+        target.DrawingGroup = source.DrawingGroup;
         // r163: a run carries its character-style link like any other property; a copier that
         // omits it silently unlinks the run the next time anything reformats the paragraph.
-        StyleId = source.StyleId,
-        HyperlinkUrl = source.HyperlinkUrl,
-        HyperlinkAnchor = source.HyperlinkAnchor,
-        HyperlinkTooltip = source.HyperlinkTooltip,
-        SubDocument = source.SubDocument,
-        FieldKind = source.FieldKind,
-        FieldLocked = source.FieldLocked,
-        FieldCodeVisible = source.FieldCodeVisible,
-        TableFormula = source.TableFormula,
-        Citation = source.Citation,
-        CrossReference = source.CrossReference,
-        ComplexField = source.ComplexField,
-        FootnoteId = source.FootnoteId,
-        EndnoteId = source.EndnoteId,
-        NoteReferenceMark = source.NoteReferenceMark,
-        CommentId = source.CommentId,
-        IsCommentReference = source.IsCommentReference,
-        IsPageBreak = source.IsPageBreak,
-        IsColumnBreak = source.IsColumnBreak,
-        Revision = source.Revision,
-        Control = source.Control,
-        RevisionAuthor = source.RevisionAuthor,
-        RevisionDateXml = source.RevisionDateXml,
-        NestedRevision = source.NestedRevision,
-        FormatRevision = source.FormatRevision,
-        MoveRevisionId = source.MoveRevisionId,
-        Ruby = text == source.Text ? source.Ruby : null
-    }));
+        target.StyleId = source.StyleId;
+        target.HyperlinkUrl = source.HyperlinkUrl;
+        target.HyperlinkAnchor = source.HyperlinkAnchor;
+        target.HyperlinkTooltip = source.HyperlinkTooltip;
+        target.SubDocument = source.SubDocument;
+        target.FieldKind = source.FieldKind;
+        target.FieldLocked = source.FieldLocked;
+        target.FieldCodeVisible = source.FieldCodeVisible;
+        target.TableFormula = source.TableFormula;
+        target.Citation = source.Citation;
+        target.CrossReference = source.CrossReference;
+        target.ComplexField = source.ComplexField;
+        target.FootnoteId = source.FootnoteId;
+        target.EndnoteId = source.EndnoteId;
+        target.NoteReferenceMark = source.NoteReferenceMark;
+        target.CommentId = source.CommentId;
+        target.IsCommentReference = source.IsCommentReference;
+        target.IsPageBreak = source.IsPageBreak;
+        target.IsColumnBreak = source.IsColumnBreak;
+        target.Revision = source.Revision;
+        target.Control = source.Control;
+        target.RevisionAuthor = source.RevisionAuthor;
+        target.RevisionDateXml = source.RevisionDateXml;
+        target.NestedRevision = source.NestedRevision;
+        target.FormatRevision = source.FormatRevision;
+        target.MoveRevisionId = source.MoveRevisionId;
+        target.Ruby = text == source.Text ? source.Ruby : null;
+        return target;
+    }
 
     /// <summary>Locates the run whose text contains <paramref name="offset"/> (clamped to the paragraph's
     /// length), the same lookup <see cref="FormattingAtOffset"/> uses -- exposed publicly so callers that
