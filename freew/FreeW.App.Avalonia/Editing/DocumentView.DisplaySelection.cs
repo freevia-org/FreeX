@@ -63,7 +63,7 @@ public sealed partial class DocumentView
     private bool TryDeleteDisplayTextElement(bool backward)
     {
         if (!TryResolveCollapsedDisplayCaret(out var address, out var offset)
-            || !HasRichDisplaySelectionRuns(address.Model)
+            || address.BodyTarget is null && !HasRichDisplaySelectionRuns(address.Model)
                 && !(address.RowIndex >= 0 && address.Model.Runs.Any(run => run.Text.Contains("\r\n", StringComparison.Ordinal))))
             return false;
         var range = TextElementDeletionPlanner.Plan(KeyboardParagraphText(address), offset, backward);
@@ -80,6 +80,13 @@ public sealed partial class DocumentView
         offset = 0;
         if (_shapeCaret is not null || _hfCaret is not null || SelectedCellRange is not null)
             return false;
+        if (_bodyNestedCaret is { } bodyCaret)
+        {
+            if (!BodyNestedCurrent(bodyCaret.Target)) return false;
+            address = BodyNestedKeyboardParagraph(bodyCaret.Target); offset = bodyCaret.Offset;
+            return _bodyNestedAnchor is null || ReferenceEquals(_bodyNestedAnchor.Target.Source, bodyCaret.Target.Source)
+                && _bodyNestedAnchor.Offset == bodyCaret.Offset;
+        }
         if (_nativeNoteCaret is { } note)
         {
             if (!NativeNoteTargetIsCurrent(note.Target) || _nativeNoteAnchor is { } anchor
@@ -105,9 +112,10 @@ public sealed partial class DocumentView
     private bool TryInsertDisplayText(string text)
     {
         if (!TryResolveCollapsedDisplayCaret(out var address, out var offset)
-            || !HasRichDisplaySelectionRuns(address.Model)
+            || address.BodyTarget is null && !HasRichDisplaySelectionRuns(address.Model)
                 && !(address.RowIndex >= 0 && address.Model.Runs.Any(run => run.Text.Contains("\r\n", StringComparison.Ordinal))))
             return false;
+        if (address.BodyTarget is { } nested && (!BodyNestedCurrent(nested) || !nested.Owner.CanFormat)) return true;
         if (text.Length == 0 || text.IndexOfAny(['\r', '\n']) >= 0 || IsEditingLocked
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(address.Model.BlockContentControl))
             return true;
@@ -164,11 +172,8 @@ public sealed partial class DocumentView
         }
         var editedOffset = offset + text.Length;
         void Rebuild(Paragraph paragraph) => ApplyDisplayInsertion(paragraph, literal, modelOffset, runBoundary, insertion);
-        IDocumentCommand command = address.RowIndex < 0
-            ? new ReplaceParagraphRunsCommand(address.BlockIndex, Rebuild)
-            : new ReplaceCellParagraphRunsCommand(address.BlockIndex, address.RowIndex, address.GridColumnIndex,
-                address.ParagraphIndex, Rebuild);
-        ExecuteTextEditWithCaretHistory(command, () =>
+        IDocumentCommand command = CreateDisplayRunEditCommand(address, Rebuild);
+        ExecuteDisplayRunEdit(address, command, () =>
         {
             ClearPendingFontFormatting();
             PlaceDisplaySelectionCaret(address, editedOffset);
@@ -221,6 +226,7 @@ public sealed partial class DocumentView
 
     private void PlaceDisplaySelectionCaret(KeyboardParagraph address, int offset)
     {
+        if (address.BodyTarget is { } body) { PlaceBodyNestedCaret(body, offset); return; }
         if (address.NoteTarget is { } note) { PlaceNativeNoteCaret(note, offset); return; }
         ClearNativeNoteCaret();
         offset = Math.Clamp(offset, 0, KeyboardParagraphText(address).Length);
@@ -242,7 +248,7 @@ public sealed partial class DocumentView
     private bool TryGetDisplaySelectionText(out string text)
     {
         text = string.Empty;
-        if (HasNativeNoteCaret && !TryResolveDisplaySelection(out _)) return true;
+        if ((_bodyNestedCaret is not null || HasNativeNoteCaret) && !TryResolveDisplaySelection(out _)) return true;
         if (TryResolveDisplaySelection(out var target))
         {
             text = PlanDisplaySelection(target).SelectedText;
@@ -310,6 +316,7 @@ public sealed partial class DocumentView
             return false;
 
         var plan = PlanDisplaySelection(target);
+        if (target.Address.BodyTarget is { } nested && (!BodyNestedCurrent(nested) || !nested.Owner.CanFormat)) return true;
         if (!plan.CanMutate || !CanDeleteDisplaySelection(target.Address.Model, plan))
             return true;
         // Tracking an object/field/note deletion also needs acceptance/rejection semantics for its
@@ -329,14 +336,11 @@ public sealed partial class DocumentView
         void Rebuild(Paragraph paragraph) => keptDeletedText = ApplyDisplaySelectionDeletion(
             paragraph, plan, trackChanges, author, date, replacementText, replacementFormatting, preserveReplacementComment);
         var address = target.Address;
-        IDocumentCommand command = address.RowIndex < 0
-            ? new ReplaceParagraphRunsCommand(address.BlockIndex, Rebuild)
-            : new ReplaceCellParagraphRunsCommand(address.BlockIndex, address.RowIndex, address.GridColumnIndex,
-                address.ParagraphIndex, Rebuild);
+        IDocumentCommand command = CreateDisplayRunEditCommand(address, Rebuild);
         if (affected.Any(run => run.FootnoteId is not null || run.EndnoteId is not null || run.CommentId is not null))
             command = new AnnotationCleanupDocumentCommand(command, affected,
                 replacementText is null ? "Delete selection" : "Replace selection");
-        ExecuteTextEditWithCaretHistory(command, () =>
+        ExecuteDisplayRunEdit(address, command, () =>
         {
             if (!string.IsNullOrEmpty(replacementText))
                 _pendingRunFmt = null;
@@ -354,6 +358,13 @@ public sealed partial class DocumentView
         target = null!;
         if (_shapeCaret is not null || _hfCaret is not null || SelectedCellRange is not null)
             return false;
+        if (_bodyNestedCaret is { } bodyCaret)
+        {
+            if (!BodyNestedCurrent(bodyCaret.Target) || _bodyNestedAnchor is not { } anchor
+                || !BodyNestedCurrent(anchor.Target) || !ReferenceEquals(anchor.Target.Source, bodyCaret.Target.Source)
+                || anchor.Offset == bodyCaret.Offset) return false;
+            target = new(BodyNestedKeyboardParagraph(bodyCaret.Target), anchor.Offset, bodyCaret.Offset); return true;
+        }
         if (_nativeNoteCaret is { } note)
         {
             if (!NativeNoteTargetIsCurrent(note.Target) || _nativeNoteAnchor is not { } anchor

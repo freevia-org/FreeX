@@ -1438,11 +1438,10 @@ public static class FindReplaceDialogPlanner
 
     /// <summary>
     /// Walks a table's cells in row-major, then-column order (matching how a reader/Find Next would
-    /// encounter them) and yields every match in every cell paragraph. Deliberately does NOT descend into
-    /// <see cref="TableCell.NestedTables"/> -- FreeW's Avalonia editor has no caret/selection model for
-    /// placing a cursor inside a nested table cell at all yet, so a match reported there could never be
-    /// selected or replaced; that is a separate, larger gap than this one (see FindReplaceDialogPlanner
-    /// remarks / the calling shell's Find &amp; Replace notes).
+    /// encounter them) and yields every match in every direct cell paragraph. This numeric-address
+    /// stage does not descend into <see cref="TableCell.NestedTables"/>. Nested body matches use
+    /// FindReplaceBodyPlanner's source witnesses and the host's captured leaf-owner selection;
+    /// reporting a leaf with this root table's row/column coordinates would retarget another cell.
     /// </summary>
     private static IEnumerable<TableTextMatch> EnumerateTableMatches(
         Table table,
