@@ -310,10 +310,10 @@ public static partial class DocxWriter
             ? CollectPartLocalPreservedDrawings(FlattenComments(document).SelectMany(comment => comment.Content), preservedParts)
             : [];
         var footnotePreservedDrawings = hasFootnotes
-            ? CollectPartLocalPreservedDrawings(document.Footnotes.Values.SelectMany(note => note.Content), preservedParts)
+            ? CollectPartLocalPreservedDrawings(EnumerateHyperlinkParagraphs(document.Footnotes.Values.SelectMany(note => note.Content)), preservedParts)
             : [];
         var endnotePreservedDrawings = hasEndnotes
-            ? CollectPartLocalPreservedDrawings(document.Endnotes.Values.SelectMany(note => note.Content), preservedParts)
+            ? CollectPartLocalPreservedDrawings(EnumerateHyperlinkParagraphs(document.Endnotes.Values.SelectMany(note => note.Content)), preservedParts)
             : [];
         var footnoteHyperlinks = hasFootnotes
             ? CollectHyperlinks(document.Footnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content))
