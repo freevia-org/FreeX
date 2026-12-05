@@ -5145,6 +5145,31 @@ public sealed class MacOsAppReadinessPreflightTests
         {
             WriteFile(root, extraAvaloniaSourcePath, extraAvaloniaSource);
         }
+
+        WriteFile(
+            root,
+            "src/FreeX.App.Avalonia/MainWindow.NativeActivation.cs",
+            """
+            using System.Runtime.CompilerServices;
+            using FreeX.Core.Model;
+
+            namespace FreeX.App.Avalonia;
+
+            internal sealed class MainWindow
+            {
+                private static readonly ConditionalWeakTable<Workbook, object> NativeStartupPlaceholders = new();
+                private readonly NativeFileSource _source;
+                private readonly WorkbookSession _session;
+                private bool _nativeFileActivationPending;
+
+                private bool CanReuseStartupPlaceholderForNativeActivation =>
+                    _source is { SourcePath: null, OpenedAsTemplate: false, IsFallback: false } &&
+                    _session.DirtyGeneration == 0 &&
+                    _session.FormulaEditAddress is null &&
+                    !_nativeFileActivationPending &&
+                    !WindowRegistry.HasOtherWindowForDocument(this);
+            }
+            """);
     }
 
     private static void CreatePortableSourceRoots(string root)

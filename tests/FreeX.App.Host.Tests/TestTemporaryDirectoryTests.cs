@@ -31,4 +31,14 @@ public sealed class TestTemporaryDirectoryTests
 
         Directory.Exists(path).Should().BeFalse();
     }
+
+    [Fact]
+    public void Constructor_CreatesDirectoryUnderConfiguredRoot()
+    {
+        using var root = new TestTemporaryDirectory("FreeX.SharedTempRoot-");
+        using var temporaryDirectory = new TestTemporaryDirectory("FreeX.SharedTempTests-", root.Path);
+
+        Directory.GetParent(temporaryDirectory.Path)!.FullName.Should().Be(root.Path);
+        Directory.Exists(temporaryDirectory.Path).Should().BeTrue();
+    }
 }
