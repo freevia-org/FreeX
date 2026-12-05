@@ -325,6 +325,12 @@ public static partial class DocxWriter
             ? CollectHyperlinks(FlattenComments(document).SelectMany(comment => comment.Content))
             : new Dictionary<string, string>(StringComparer.Ordinal);
 
+        var footnoteCharts = CollectNoteCharts(document.Footnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content),
+            footnoteImages, footnotePreservedDrawings, footnoteHyperlinks, usedPartNames);
+        var endnoteCharts = CollectNoteCharts(document.Endnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content),
+            endnoteImages, endnotePreservedDrawings, endnoteHyperlinks, usedPartNames);
+        var allCharts = charts.Concat(footnoteCharts).Concat(endnoteCharts).ToArray();
+
         // The watermark options (or legacy text) are persisted as custom document properties
         // (docProps/custom.xml). WatermarkOptions takes precedence; a legacy Watermark text is used
         // as a fallback (migrated on load to EffectiveWatermark).
@@ -426,7 +432,7 @@ public static partial class DocxWriter
         var hasExtendedProps = preservedParts.Any(p => p.PartName == OpcPackageProperties.ExtendedPropertiesPartName);
 
         var stylesDocument = BuildStyles(document, preservedNumbering);
-        var contentTypesDocument = BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, charts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType, themePartName);
+        var contentTypesDocument = BuildContentTypes(imageExtensions, emitNumbering, headerFooterParts, hasFootnotes, hasEndnotes, hasComments, hasCustomProps, hasSettings, hasBibliography, allCharts, embeddedObjects.Any(part => !part.EmbeddedObject.IsLinked), smartArts, hasEmbeddedFonts, preservedParts, document.Preserved.ContentTypeDefaults, options.MainDocumentContentType, themePartName);
         ValidatePreservedHeaderFooterPackagePlan(document, preservedParts, contentTypesDocument);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
         void WritePersonalInformationPart(string entryPath, XDocument content)
@@ -495,20 +501,20 @@ public static partial class DocxWriter
         }
         if (hasFootnotes)
         {
-            WritePersonalInformationPart(FootnotesPartName.TrimStart('/'), BuildFootnotes(document, footnoteImages, footnotePreservedDrawings, footnoteHyperlinks, preservedNumbering, restartOverrides));
-            if (footnoteImages.Count > 0 || footnotePreservedDrawings.Count > 0 || footnoteHyperlinks.Count > 0)
+            WritePersonalInformationPart(FootnotesPartName.TrimStart('/'), BuildFootnotes(document, footnoteImages, footnoteCharts, footnotePreservedDrawings, footnoteHyperlinks, preservedNumbering, restartOverrides));
+            if (footnoteImages.Count > 0 || footnotePreservedDrawings.Count > 0 || footnoteHyperlinks.Count > 0 || footnoteCharts.Count > 0)
             {
-                WritePart(archive, "word/_rels/footnotes.xml.rels", BuildNoteRels(footnoteImages, footnotePreservedDrawings, footnoteHyperlinks));
+                WritePart(archive, "word/_rels/footnotes.xml.rels", BuildNoteRels(footnoteImages, footnotePreservedDrawings, footnoteHyperlinks, footnoteCharts));
                 foreach (var image in footnoteImages)
                     WriteImageParts(image);
             }
         }
         if (hasEndnotes)
         {
-            WritePersonalInformationPart(EndnotesPartName.TrimStart('/'), BuildEndnotes(document, endnoteImages, endnotePreservedDrawings, endnoteHyperlinks, preservedNumbering, restartOverrides));
-            if (endnoteImages.Count > 0 || endnotePreservedDrawings.Count > 0 || endnoteHyperlinks.Count > 0)
+            WritePersonalInformationPart(EndnotesPartName.TrimStart('/'), BuildEndnotes(document, endnoteImages, endnoteCharts, endnotePreservedDrawings, endnoteHyperlinks, preservedNumbering, restartOverrides));
+            if (endnoteImages.Count > 0 || endnotePreservedDrawings.Count > 0 || endnoteHyperlinks.Count > 0 || endnoteCharts.Count > 0)
             {
-                WritePart(archive, "word/_rels/endnotes.xml.rels", BuildNoteRels(endnoteImages, endnotePreservedDrawings, endnoteHyperlinks));
+                WritePart(archive, "word/_rels/endnotes.xml.rels", BuildNoteRels(endnoteImages, endnotePreservedDrawings, endnoteHyperlinks, endnoteCharts));
                 foreach (var image in endnoteImages)
                     WriteImageParts(image);
             }
@@ -530,7 +536,7 @@ public static partial class DocxWriter
         }
         foreach (var image in images)
             WriteImageParts(image);
-        foreach (var chart in charts)
+        foreach (var chart in allCharts)
         {
             WritePart(archive, "word/charts/" + chart.FileName, BuildChartSpace(chart));
             // F1: each chart gets an editable companion workbook + a part-local _rels referencing it (the
@@ -2353,6 +2359,7 @@ public static partial class DocxWriter
     private static XDocument BuildFootnotes(
         TextDocument document,
         IReadOnlyList<ImagePart> images,
+        IReadOnlyList<ChartPart> charts,
         IReadOnlyList<PartLocalPreservedDrawingPart> preservedDrawings,
         IReadOnlyDictionary<string, string> hyperlinks,
         PreservedNumberingPlan? preservedNumbering,
@@ -2364,7 +2371,7 @@ public static partial class DocxWriter
         var footnotes = new XElement(W + "footnotes",
             new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName),
             new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName));
-        if (images.Count > 0)
+        if (images.Count > 0 || charts.Count > 0)
         {
             footnotes.Add(new XAttribute(XNamespace.Xmlns + "wp", Wp.NamespaceName));
             footnotes.Add(new XAttribute(XNamespace.Xmlns + "a", A.NamespaceName));
@@ -2387,6 +2394,8 @@ public static partial class DocxWriter
         {
             Document = document,
             Images = BuildNoteImagesByRun(document.Footnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content), images),
+            Charts = BuildNoteChartsByRun(document.Footnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content), charts),
+            Ids = NoteDrawingIds(document.Footnotes.Values.SelectMany(note => note.Content), images, charts),
             PreservedDrawingRelIds = preservedDrawings
                 .ToDictionary(drawing => drawing.PartName, drawing => drawing.RelationshipId, StringComparer.Ordinal)
         };
@@ -2418,6 +2427,7 @@ public static partial class DocxWriter
     private static XDocument BuildEndnotes(
         TextDocument document,
         IReadOnlyList<ImagePart> images,
+        IReadOnlyList<ChartPart> charts,
         IReadOnlyList<PartLocalPreservedDrawingPart> preservedDrawings,
         IReadOnlyDictionary<string, string> hyperlinks,
         PreservedNumberingPlan? preservedNumbering,
@@ -2429,7 +2439,7 @@ public static partial class DocxWriter
         var endnotes = new XElement(W + "endnotes",
             new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName),
             new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName));
-        if (images.Count > 0)
+        if (images.Count > 0 || charts.Count > 0)
         {
             endnotes.Add(new XAttribute(XNamespace.Xmlns + "wp", Wp.NamespaceName));
             endnotes.Add(new XAttribute(XNamespace.Xmlns + "a", A.NamespaceName));
@@ -2452,6 +2462,8 @@ public static partial class DocxWriter
         {
             Document = document,
             Images = BuildNoteImagesByRun(document.Endnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content), images),
+            Charts = BuildNoteChartsByRun(document.Endnotes.Values.OrderBy(note => note.Id).SelectMany(note => note.Content), charts),
+            Ids = NoteDrawingIds(document.Endnotes.Values.SelectMany(note => note.Content), images, charts),
             PreservedDrawingRelIds = preservedDrawings
                 .ToDictionary(drawing => drawing.PartName, drawing => drawing.RelationshipId, StringComparer.Ordinal)
         };
@@ -9036,7 +9048,8 @@ public static partial class DocxWriter
     private static XDocument BuildNoteRels(
         IReadOnlyList<ImagePart> images,
         IReadOnlyList<PartLocalPreservedDrawingPart> preservedDrawings,
-        IReadOnlyDictionary<string, string> hyperlinks)
+        IReadOnlyDictionary<string, string> hyperlinks,
+        IReadOnlyList<ChartPart> charts)
     {
         var relationships = OpcRelationships.CreateRoot();
         foreach (var image in images)
@@ -9061,6 +9074,8 @@ public static partial class DocxWriter
                     image.Image.LinkedImageTarget!,
                     external: true));
         }
+        foreach (var chart in charts)
+            relationships.Add(OpcRelationships.CreateRelationship(chart.RelationshipId, ChartRelType, "charts/" + chart.FileName));
         foreach (var drawing in preservedDrawings)
             relationships.Add(OpcRelationships.CreateRelationship(
                 drawing.RelationshipId,

@@ -56,9 +56,9 @@ public static partial class DocxWriter
                 {
                     foreach (var run in paragraph.Runs)
                     {
-                        if (ordered && (run.Chart is not null || run.EmbeddedObject is not null || run.SmartArt is not null
+                        if (ordered && (run.EmbeddedObject is not null || run.SmartArt is not null
                             || run.DrawingGroup is not null || run.SubDocument is not null))
-                            throw new NotSupportedException("Ordered notes containing charts, objects, groups or subdocuments are not yet supported for DOCX export.");
+                            throw new NotSupportedException("Ordered notes containing embedded objects, SmartArt, groups or subdocuments are not yet supported for DOCX export.");
                         if (run.Shape is { } shape) AddText(shape, item.Depth, item.TextBoxDepth);
                         // Legacy text-box paragraphs participate in ownership checks without being
                         // promoted to canonical ordered roots or counted as compatibility aliases.
