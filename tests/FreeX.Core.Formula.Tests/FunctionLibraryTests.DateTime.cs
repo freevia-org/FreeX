@@ -1052,6 +1052,20 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
+    public void Yearfrac_Basis1_MaximumDateSameDay_ReturnsZero()
+    {
+        // Excel accepts 9999-12-31 and returns 0 for identical YEARFRAC endpoints.
+        // The basis-1 denominator must not attempt to construct an out-of-range
+        // anniversary at the top of DateTime's supported range.
+        double maxDate = new DateTime(9999, 12, 31).ToOADate();
+        var sheet = MakeSheet((1, 1, new NumberValue(maxDate)), (1, 2, new NumberValue(maxDate)));
+
+        var result = _eval.Evaluate("=YEARFRAC(A1,B1,1)", sheet);
+        result.Should().BeOfType<NumberValue>();
+        ((NumberValue)result).Value.Should().Be(0);
+    }
+
+    [Fact]
     public void Yearfrac_Basis1_SubYearLeapSpanWithFeb29_Uses366Denominator()
     {
         // YEARFRAC(DATE(2020,1,1), DATE(2020,7,1), 1)
