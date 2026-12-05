@@ -193,7 +193,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand
         {
             if (!ReferenceEquals(document, _document) || _appliedBlocks is null
                 || document.Blocks.Count != _appliedBlocks.Length
-                || _appliedBlocks.Where((block, index) => !ReferenceEquals(document.Blocks[index], block)).Any())
+                || !document.Blocks.SequenceEqual<Block>(_appliedBlocks, ReferenceEqualityComparer.Instance))
                 throw new InvalidOperationException("The resolved document's applied root ownership changed before Undo.");
             _graph.Restore();
             document.Blocks.Clear();

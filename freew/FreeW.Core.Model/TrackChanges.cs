@@ -115,7 +115,7 @@ public static class TrackChanges
             || row.Cells.Any(cell => ParagraphChanges(cell.Paragraphs, cell) || cell.NestedTables.Any(TableChanges)));
         bool OrderedChanges(HeaderFooter story, IReadOnlyList<Block> blocks) => blocks.Any(block => block switch
         {
-            Paragraph paragraph => CanResolveOrderedMark(story, paragraph, drop) && OwnParagraph(paragraph),
+            Paragraph paragraph => OwnParagraph(paragraph),
             Table table => table.Rows.Any(row => row.RowRevision != RevisionKind.None || row.Cells.Any(cell =>
                 OrderedChanges(story, story.GetContainerBlocks(story.ResolveCellContainer(cell))))),
             _ => false,
@@ -283,7 +283,6 @@ public static class TrackChanges
             if (block is Paragraph paragraph)
             {
                 if (!story.Paragraphs.Contains(paragraph)) continue;
-                if (!CanResolveOrderedMark(story, paragraph, drop)) continue;
                 resolved += ResolveRunsAndFormat(paragraph, accept, drop);
                 if (paragraph.MarkRevision != RevisionKind.None && ResolveOrderedHeaderFooterMark(story, paragraph, accept)) resolved++;
             }
@@ -313,30 +312,21 @@ public static class TrackChanges
         return resolved;
     }
 
-    private static bool CanResolveOrderedMark(HeaderFooter story, Paragraph paragraph, RevisionKind drop)
-    {
-        if (paragraph.MarkRevision != drop) return true;
-        var address = story.ResolveParagraph(story.Paragraphs.IndexOf(paragraph));
-        var blocks = story.GetContainerBlocks(address.Container);
-        var index = HeaderFooterStoryStructure.IndexOfReference(blocks, (Block)paragraph);
-        if (index + 1 >= blocks.Count) return true;
-        return blocks[index + 1] is Paragraph next && story.CanSpliceParagraphs(story.Paragraphs.IndexOf(paragraph), 2)
-            && ParagraphMarkResolution.CanMerge(paragraph, next);
-    }
-
     internal static bool ResolveOrderedHeaderFooterMark(HeaderFooter story, Paragraph paragraph, bool accept)
     {
         var index = story.Paragraphs.IndexOf(paragraph);
-        if (index < 0 || paragraph.MarkRevision == RevisionKind.None
-            || !CanResolveOrderedMark(story, paragraph, accept ? RevisionKind.Deleted : RevisionKind.Inserted)) return false;
+        if (index < 0 || paragraph.MarkRevision == RevisionKind.None) return false;
         var address = story.ResolveParagraph(index);
         var blocks = story.GetContainerBlocks(address.Container);
         var blockIndex = HeaderFooterStoryStructure.IndexOfReference(blocks, (Block)paragraph);
         if (paragraph.MarkRevision == (accept ? RevisionKind.Deleted : RevisionKind.Inserted))
         {
-            if (story.CanSpliceParagraphs(index, 2))
+            // Ordered stories historically resolve a mark at a table/wrapper barrier by clearing
+            // it in place. Only the join requires adjacent compatible canonical paragraph owners.
+            if (story.CanSpliceParagraphs(index, 2)
+                && blocks[blockIndex + 1] is Paragraph next
+                && ParagraphMarkResolution.CanMerge(paragraph, next))
             {
-                var next = (Paragraph)blocks[blockIndex + 1];
                 story.PrepareParagraphSplice(address, 1, Array.Empty<Paragraph>()).Apply();
                 ParagraphMarkResolution.MergeContent(paragraph, next);
                 return true;
