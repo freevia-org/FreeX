@@ -92,6 +92,55 @@ public static class TextSearch
         return FindAllByPattern(haystack, needle, options);
     }
 
+    /// <summary>Finds non-overlapping matches right to left inside [0, endExclusive).
+    /// The bound is applied by the matcher, so an occurrence overlapping a later one is still
+    /// eligible when that later occurrence extends beyond the search range.</summary>
+    public static IEnumerable<(int Start, int Length)> FindAllBackward(string haystack, string needle,
+        TextSearchOptions options, int endExclusive = int.MaxValue, Func<int, int, bool>? accepts = null)
+    {
+        ArgumentNullException.ThrowIfNull(haystack); ArgumentNullException.ThrowIfNull(needle);
+        var end = Math.Min(endExclusive, haystack.Length);
+        if (needle.Length == 0 || end <= 0) yield break;
+        if (FindWordMatching.IsWordSearch(options))
+        {
+            foreach (var match in FindWordMatching.FindAll(haystack, needle, options).Reverse())
+                if (match.Start + match.Length <= end && (accepts is null || accepts(match.Start, match.Length))) yield return match;
+            yield break;
+        }
+        if (!options.UseWildcards && !FindSpecialCodes.RequiresPatternSearch(needle, options))
+        {
+            var comparison = options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            while (end >= needle.Length)
+            {
+                var start = haystack.LastIndexOf(needle, end - 1, end, comparison);
+                if (start < 0) yield break;
+                if ((!options.WholeWord || IsWholeWordMatch(haystack, start, needle.Length))
+                    && (accepts is null || accepts(start, needle.Length)))
+                { yield return (start, needle.Length); end = start; }
+                else end = start + needle.Length - 1;
+            }
+            yield break;
+        }
+        Regex regex;
+        try
+        {
+            var pattern = options.UseWildcards ? WildcardToRegex(needle) : FindSpecialCodes.ToRegexPattern(needle, options);
+            if (pattern is null) yield break;
+            var regexOptions = RegexOptions.RightToLeft | (options.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
+            if (!options.UseWildcards) regexOptions |= RegexOptions.CultureInvariant;
+            regex = new Regex(pattern, regexOptions, WildcardMatchTimeout);
+        }
+        catch (ArgumentException) { yield break; }
+        while (end > 0)
+        {
+            var match = MatchWithinTimeout(regex, haystack, end);
+            if (match is null || !match.Success) yield break;
+            var accepted = match.Length > 0 && (accepts is null || accepts(match.Index, match.Length));
+            if (accepted) yield return (match.Index, match.Length);
+            end = accepted ? match.Index : match.Length > 0 ? match.Index + match.Length - 1 : match.Index - 1;
+        }
+    }
+
     private static IEnumerable<(int Start, int Length)> FindAllByPattern(
         string haystack,
         string needle,

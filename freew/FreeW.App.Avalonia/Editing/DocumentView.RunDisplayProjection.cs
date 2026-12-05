@@ -382,13 +382,8 @@ public sealed partial class DocumentView
     private bool TryGetFindBodySourceRange(DocPosition start, DocPosition end, out DocumentTextRange range)
     {
         range = new(new(start.Block, start.Offset), new(end.Block, end.Offset));
-        if (!HasNoteDraftDisplayOffsets(start.Block, end.Block)) return true;
-        if (start.Block != end.Block || _doc.Blocks[start.Block] is not Paragraph paragraph
-            || NoteDraftSourceOffset(paragraph, start.Block, start.Offset) is not { } sourceStart
-            || NoteDraftSourceOffset(paragraph, end.Block, end.Offset) is not { } sourceEnd
-            || sourceEnd <= sourceStart
-            || !TryMapNoteDraftFindRange(start.Block, sourceStart, sourceEnd - sourceStart, out var from, out var to)
-            || from != start.Offset || to != end.Offset)
+        if (!TryMapBodyFindBoundary(start.Block, start.Offset, sourceToDisplay: false, out var sourceStart)
+            || !TryMapBodyFindBoundary(end.Block, end.Offset, sourceToDisplay: false, out var sourceEnd))
             return false;
         range = new(new(start.Block, sourceStart), new(end.Block, sourceEnd));
         return true;

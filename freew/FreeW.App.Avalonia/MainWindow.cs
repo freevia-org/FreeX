@@ -2957,6 +2957,8 @@ public sealed partial class MainWindow : Window
     {
         var next = new Button { Content = UiText.Get("Find_Inline_FindNext_Label"), Padding = new Thickness(10, 4), Margin = new Thickness(6, 0, 0, 0) };
         next.Click += (_, _) => DoFind();
+        var previous = new Button { Content = UiText.Get("Find_Inline_FindPrevious_Label"), Padding = new Thickness(10, 4), Margin = new Thickness(6, 0, 0, 0) };
+        previous.Click += (_, _) => ExecuteInlineFindReplace(FindReplaceDialogActionKind.FindPrevious);
         _findBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -2976,7 +2978,7 @@ public sealed partial class MainWindow : Window
         var replaceAll = new Button { Content = UiText.Get("Find_Inline_ReplaceAll_Label"), Padding = new Thickness(6, 4), Margin = new Thickness(4, 0, 0, 0) };
         replaceAll.Click += (_, _) => DoReplaceAll();
 
-        var row = new StackPanel
+        var row = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             Margin = new Thickness(8, 4),
@@ -2984,6 +2986,7 @@ public sealed partial class MainWindow : Window
             {
                 new TextBlock { Text = UiText.Get("Find_Inline_Find_Label"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) },
                 _findBox,
+                previous,
                 next,
                 new TextBlock { Text = UiText.Get("Find_Inline_Replace_FieldLabel"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) },
                 _replaceBox,
@@ -3677,7 +3680,7 @@ public sealed partial class MainWindow : Window
 
     private void ExecuteInlineFindReplace(FindReplaceDialogActionKind action)
     {
-        if (action != FindReplaceDialogActionKind.FindNext
+        if (action is FindReplaceDialogActionKind.Replace or FindReplaceDialogActionKind.ReplaceAll
             && (_replaceBox.Text ?? string.Empty).Contains("^c", StringComparison.OrdinalIgnoreCase))
         {
             RunUiTask(async () =>

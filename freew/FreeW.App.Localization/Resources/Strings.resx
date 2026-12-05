@@ -897,6 +897,8 @@
   <data name="Review_CompareFailed_Message_Format" xml:space="preserve"><value>Could not compare the documents:&#xA;{0}</value></data>
   <data name="Review_CombineFailed_Message_Format" xml:space="preserve"><value>Could not combine the documents:&#xA;{0}</value></data>
   <data name="MailMerge_ErrorReport_WindowTitle" xml:space="preserve"><value>FreeW - Mail Merge Error Report</value></data>
+  <data name="Find_Inline_FindPrevious_Label" xml:space="preserve"><value>Find Previous</value></data>
+  <data name="FreeW_FindReplace_FindPrevious_Button" xml:space="preserve"><value>Find Previous</value></data>
   <data name="Find_Inline_FindNext_Label" xml:space="preserve"><value>Find Next</value></data>
   <data name="Find_Inline_Replace_Label" xml:space="preserve"><value>Replace</value></data>
   <data name="Find_Inline_ReplaceAll_Label" xml:space="preserve"><value>Replace All</value></data>

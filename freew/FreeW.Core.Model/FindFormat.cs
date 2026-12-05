@@ -242,6 +242,26 @@ public static class FormattedTextSearch
             .ToList();
     }
 
+    /// <summary>Right-to-left matching over the same source segments, with a bounded search end.</summary>
+    public static IReadOnlyList<(int Start, int Length)> FindAllBackward(IReadOnlyList<FindTextSegment> segments,
+        FindCriteria criteria, int endExclusive = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(segments); ArgumentNullException.ThrowIfNull(criteria);
+        if (criteria.IsEmpty || segments.Count == 0 || endExclusive <= 0) return [];
+        if (criteria.IsFormatOnly)
+            return FindFormattedSpans(segments, criteria.Format!).Where(match => match.Start < endExclusive)
+                .Select(match => (match.Start, Length: Math.Min(match.Length, endExclusive - match.Start))).Reverse().ToList();
+        var text = string.Concat(segments.Select(segment => segment.Text));
+        if (!criteria.HasFormat) return TextSearch.FindAllBackward(text, criteria.Term, criteria.Options, endExclusive).ToList();
+        var starts = SegmentStarts(segments);
+        return TextSearch.FindAllBackward(text, criteria.Term, criteria.Options, endExclusive,
+            (start, length) => RangeSatisfies(segments, starts, start, length, criteria.Format!)).ToList();
+    }
+
+    public static IReadOnlyList<(int Start, int Length)> FindAllBackward(TextDocument? document,
+        Paragraph paragraph, FindCriteria criteria, int endExclusive = int.MaxValue) =>
+        FindAllBackward(ProjectParagraph(document, paragraph, criteria.HasFormat), criteria, endExclusive);
+
     /// <summary>Matches inside one model paragraph, as spans over <see cref="Paragraph.PlainText"/>.</summary>
     public static IReadOnlyList<(int Start, int Length)> FindAll(
         TextDocument? document,

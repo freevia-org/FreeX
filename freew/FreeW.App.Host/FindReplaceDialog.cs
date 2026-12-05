@@ -116,11 +116,11 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             (_, _) => ShowFormatState(_session.ClearFormat(LastFocusedField))));
         AddInFieldColumn(grid, tools);
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, Surface.Metrics.ActionTopMargin, 0, 0) };
-        buttons.Children.Add(MakeButton(Surface.Actions[0], (_, _) => Execute(Surface.Actions[0].Kind)));
-        buttons.Children.Add(MakeButton(Surface.Actions[1], (_, _) => Execute(Surface.Actions[1].Kind)));
-        buttons.Children.Add(MakeButton(Surface.Actions[2], (_, _) => Execute(Surface.Actions[2].Kind)));
-        buttons.Children.Add(MakeButton(Surface.Actions[3], (_, _) => Close()));
+        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, Surface.Metrics.ActionTopMargin, 0, 0) };
+        foreach (var action in Surface.Actions)
+            buttons.Children.Add(MakeButton(action.Kind == FindReplaceDialogActionKind.FindPrevious
+                ? action with { Label = _text.Get(FindReplaceTextId.FindPreviousButton) } : action,
+                (_, _) => { if (action.Kind == FindReplaceDialogActionKind.Close) Close(); else Execute(action.Kind); }));
         AddInFieldColumn(grid, buttons);
 
         var outer = new StackPanel();
@@ -398,8 +398,184 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
         public bool FindNext(FindReplaceSearchRequest request)
         {
             LastMatchStatus = null;
+            if (_reverseBody is { } cursor && cursor.Start.CompareTo(editor.Selection.Start) == 0
+                && cursor.End.CompareTo(editor.Selection.End) == 0)
+            {
+                if (cursor.Sources.Any(source => !source.Owner.IsCurrent || source.Owner.Paragraph.PlainText != source.Raw)) return false;
+                var match = cursor.Match;
+                var block = match.Nested?.Block ?? match.Ordinary!.Value.Block;
+                var resume = match.Nested is { } nested && Equals(_nestedRequest, request) ? nested.End : (FindReplaceNestedPosition?)null;
+                var next = FindReplaceBodyPlanner.FindNextOrdered(editor.Model, request, block, match.Last, match.End,
+                    match.LastMarkRun, resumeNested: resume);
+                editor.ClearNestedFindCue();
+                if (next is not null) return SelectCanonicalBody(request, next, null);
+                if (SelectStory(request, null)) return true;
+                next = FindReplaceBodyPlanner.FindNextOrdered(editor.Model, request, block, match.Last, match.End,
+                    match.LastMarkRun, wrapped: true, resumeNested: resume);
+                return next is not null && SelectCanonicalBody(request, next, null);
+            }
+            _reverseBody = null;
             editor.ClearNestedFindCue();
             return Advance(request);
+        }
+
+        private sealed record ReverseBodyState(FindReplaceBodyPlanner.OrderedMatch Match,
+            IReadOnlyList<(ParagraphFormattingTarget Owner, string Raw)> Sources, TextPointer Start, TextPointer End);
+        private ReverseBodyState? _reverseBody;
+        private (TextPointer Start, TextPointer End)? _storySurfacePosition;
+
+        public bool FindPrevious(FindReplaceSearchRequest request)
+        {
+            LastMatchStatus = null;
+            var retained = _reverseBody is { } cursor && cursor.Start.CompareTo(editor.Selection.Start) == 0
+                && cursor.End.CompareTo(editor.Selection.End) == 0 ? cursor : null;
+            if (retained is not null && retained.Sources.Any(source => !source.Owner.IsCurrent || source.Owner.Paragraph.PlainText != source.Raw)) return false;
+            if (_storySurfacePosition is { } storySurface
+                && (storySurface.Start.CompareTo(editor.Selection.Start) != 0 || storySurface.End.CompareTo(editor.Selection.End) != 0))
+                ClearStoryCursor();
+            if (_storyMatch is { } oldStory && _storyRequest is { } oldRequest)
+            {
+                if (!FindReplaceStoryPlanner.IsCurrent(editor.Model, oldRequest, oldStory)) return false;
+                if (SelectPreviousStory(request, oldStory.Beginning)) return true;
+                ClearStoryCursor();
+                return SelectPreviousOrderedBody(request, null, null, null, wrapped: false)
+                    ?? SelectPreviousStory(request, null);
+            }
+            // Commit only a newly acquired native selection. A remembered match must keep its exact
+            // canonical owners; exporting the surface is never a way to refresh a foreign owner.
+            if (retained is null) editor.CommitToModel();
+            editor.ClearNestedFindCue();
+            var projection = Project(request);
+            FindReplaceMatch? location = null;
+            if (retained is null)
+                location = editor.TryLocateTableCellFindMatch(editor.Selection.Start, editor.Selection.Start)
+                    ?? editor.TryLocateBodyFindMatch(editor.Selection.Start, editor.Selection.Start);
+            if (retained is null && location is null) return false;
+            if (SelectPreviousOrderedBody(request, retained, location, projection, wrapped: false) is { } selected) return selected;
+            if (SelectPreviousStory(request, null)) return true;
+            return SelectPreviousOrderedBody(request, retained, location, projection, wrapped: true) ?? false;
+        }
+
+        private bool SelectPreviousStory(FindReplaceSearchRequest request, FindReplaceStoryPosition? before)
+        {
+            if (FindReplaceStoryPlanner.FindPrevious(editor.Model, request, before) is not { } match) return false;
+            _reverseBody = null; _nestedMatch = null; _nestedRequest = null; _nestedPosition = null;
+            _storyMatch = match; _storyRequest = request; _storyPosition = match.End;
+            _storySurfacePosition = (editor.Selection.Start, editor.Selection.End);
+            LastMatchStatus = FindReplaceStoryPlanner.DescribeMatch(match, text); return true;
+        }
+
+        // Null means the canonical walk is exhausted; false means its actual candidate could not
+        // be selected. A refused candidate must not silently retarget another story or wrap.
+        private bool? SelectPreviousOrderedBody(FindReplaceSearchRequest request, ReverseBodyState? retained,
+            FindReplaceMatch? location, FindReplaceBodyProjection? projection, bool wrapped)
+        {
+            var block = retained?.Match.Nested?.Block ?? retained?.Match.Ordinary?.Block ?? location?.Block ?? int.MaxValue;
+            var source = retained?.Match.First ?? (location is { } acquired ? ResolveOrdinarySource(acquired) : null);
+            var offset = retained?.Match.Start ?? location?.Start ?? int.MaxValue;
+            var beforeMark = retained?.Match.BeginningMarkRunIndex ?? int.MaxValue;
+            FindReplaceNestedPosition? hay = retained?.Match.Nested is { } nested && Equals(_nestedRequest, request)
+                ? nested.Beginning : null;
+            var found = FindReplaceBodyPlanner.FindPreviousOrdered(editor.Model, request, block, source, offset,
+                beforeMark, wrapped, hay);
+            if (found is null) return null;
+            return SelectCanonicalBody(request, found, projection);
+        }
+
+        private bool SelectCanonicalBody(FindReplaceSearchRequest request, FindReplaceBodyPlanner.OrderedMatch found,
+            FindReplaceBodyProjection? projection)
+        {
+            projection ??= Project(request);
+            if (found.Nested is { Path.Count: >= 2 } child)
+            {
+                _nestedMatch = child; _nestedRequest = request; _nestedPosition = child.End;
+                LastMatchStatus = FindReplaceBodyPlanner.DescribeNested(child, text);
+                RememberReverseBody(found); editor.RevealNestedFindMatch(child); return true;
+            }
+            if (editor.FindReplaceCanonicalEnd(found) is not { } limit) return false;
+            var matches = FormattedTextSearch.FindAllBackward(projection.Segments, request.ToCriteria(), projection.OffsetOf(limit));
+            var ascending = matches.Reverse().ToArray();
+            foreach (var candidate in matches)
+            {
+                if (!projection.TryGetRange(candidate.Start, candidate.Length, out var from, out var to)) continue;
+                var mapped = editor.TryLocateTableCellFindMatch(from, to) ?? editor.TryLocateBodyFindMatch(from, to);
+                if (mapped is not { } address) continue;
+                if (address.Length == 0)
+                    address = FindReplaceBodyPlanner.WithMarkRun(editor.Model, request, address,
+                        editor.CountEarlierObjectMatchesAtSameOffset(projection, ascending, candidate));
+                if (!SameCanonicalMatch(found, address)) continue;
+                ClearStoryCursor(); editor.Selection.Select(from, to); editor.Focus();
+                _markMatch = null; _markRequest = null;
+                if (editor.Selection.IsEmpty)
+                { _markMatch = candidate; _markRequest = request; _markCaret = projection.OffsetOf(editor.CaretPosition); }
+                _nestedRequest = request; RememberReverseBody(found); return true;
+            }
+            return false;
+        }
+
+        private FreeW.Core.Model.Paragraph? ResolveOrdinarySource(FindReplaceMatch match)
+        {
+            if (match.Block < 0 || match.Block >= editor.Model.Blocks.Count) return null;
+            if (!match.IsInTableCell) return editor.Model.Blocks[match.Block] as FreeW.Core.Model.Paragraph;
+            return editor.Model.Blocks[match.Block] is FreeW.Core.Model.Table table
+                && match.TableRow is { } row && row >= 0 && row < table.Rows.Count
+                && match.TableCol is { } column && TableGridProjection.StartingAt(table.Rows[row], column)?.Cell is { } cell
+                && match.TableParagraphIndex is { } index && index >= 0 && index < cell.Paragraphs.Count ? cell.Paragraphs[index] : null;
+        }
+
+        private bool SameCanonicalMatch(FindReplaceBodyPlanner.OrderedMatch expected, FindReplaceMatch address)
+        {
+            if (!ReferenceEquals(ResolveOrdinarySource(address), expected.First) || address.Start != expected.Start) return false;
+            var last = address.IsSpanning
+                ? address.IsInTableCell ? ResolveOrdinarySource(address with { TableParagraphIndex = address.EndParagraphIndex })
+                    : address.EndBlock is { } endBlock && endBlock >= 0 && endBlock < editor.Model.Blocks.Count
+                        ? editor.Model.Blocks[endBlock] as FreeW.Core.Model.Paragraph : null
+                : ResolveOrdinarySource(address);
+            return ReferenceEquals(last, expected.Last)
+                && (address.IsSpanning ? address.EndOffset : address.Start + address.Length) == expected.End
+                && (expected.FirstMarkRun < 0 || address.MarkRunIndex == expected.FirstMarkRun);
+        }
+
+        private void RememberReverseBody(FindReplaceBodyPlanner.OrderedMatch match)
+        {
+            var sources = new List<(ParagraphFormattingTarget, string)>();
+            var block = match.Nested?.Block ?? match.Ordinary!.Value.Block;
+            if (editor.Model.Blocks[block] is FreeW.Core.Model.Table root)
+            {
+                var path = match.Nested?.Path;
+                var ancestors = new List<(int RowIndex, int CellStartColumn, int NestedTableIndex)>();
+                var table = root; int row; int column; FreeW.Core.Model.TableCell? cell;
+                if (path is { Count: > 0 })
+                {
+                    for (var index = 0; index < path.Count - 1; index++)
+                    {
+                        var step = path[index]; var owner = table.Rows[step.Row].Cells[step.Cell];
+                        var logicalColumn = TableGridProjection.ProjectRow(table.Rows[step.Row]).First(item => ReferenceEquals(item.Cell, owner)).StartColumn;
+                        ancestors.Add((step.Row, logicalColumn, step.NestedIndex)); table = owner.NestedTables[step.NestedIndex];
+                    }
+                    var last = path[^1]; row = last.Row; cell = table.Rows[row].Cells[last.Cell];
+                    column = TableGridProjection.ProjectRow(table.Rows[row]).First(item => ReferenceEquals(item.Cell, cell)).StartColumn;
+                }
+                else
+                {
+                    row = match.Ordinary!.Value.TableRow!.Value; column = match.Ordinary!.Value.TableCol!.Value;
+                    cell = TableGridProjection.StartingAt(table.Rows[row], column)!.Value.Cell;
+                }
+                var first = cell.Paragraphs.IndexOf(match.First); var lastIndex = cell.Paragraphs.IndexOf(match.Last);
+                if (first < 0 || lastIndex < first) throw new InvalidOperationException("The reverse Find lost its canonical cell source.");
+                for (var index = first; index <= lastIndex; index++)
+                    sources.Add((ParagraphFormattingTarget.ForCellPath(editor.Model, block, ancestors, row, column, index, cell.Paragraphs[index]), cell.Paragraphs[index].PlainText));
+            }
+            else
+            {
+                var last = editor.Model.Blocks.IndexOf(match.Last);
+                for (var index = block; index <= last; index++)
+                {
+                    if (editor.Model.Blocks[index] is not FreeW.Core.Model.Paragraph paragraph) throw new InvalidOperationException("The reverse Find crosses a non-paragraph owner.");
+                    sources.Add((ParagraphFormattingTarget.ForBody(editor.Model, index, paragraph), paragraph.PlainText));
+                }
+            }
+            _reverseBody = new(match, sources.AsReadOnly(), editor.Selection.Start, editor.Selection.End);
         }
 
         public bool ReplaceNext(FindReplaceReplaceRequest request)
@@ -673,6 +849,9 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             _nestedMatch = match;
             _nestedRequest = request;
             _nestedPosition = match.End;
+            if (match.SourceFirstParagraph is { } first && match.SourceLastParagraph is { } last)
+                RememberReverseBody(new(null, match, first, last, match.Start, match.EndOffset, -1, -1)
+                    { BeginningMarkRunIndex = match.FirstMarkRunIndex >= 0 ? match.FirstMarkRunIndex : int.MaxValue });
             LastMatchStatus = FindReplaceBodyPlanner.DescribeNested(match, text);
 
             // The body editor cannot select into the nested table, so the match shows as the selection of
@@ -758,6 +937,7 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             _storyMatch = match;
             _storyRequest = request;
             _storyPosition = match.End;
+            _storySurfacePosition = (editor.Selection.Start, editor.Selection.End);
             LastMatchStatus = FindReplaceStoryPlanner.DescribeMatch(match, text);
             return true;
         }
@@ -767,6 +947,7 @@ internal sealed partial class FindReplaceDialog : Free.Shared.Ribbon.Wpf.DialogW
             _storyMatch = null;
             _storyRequest = null;
             _storyPosition = null;
+            _storySurfacePosition = null;
             _nestedMatch = null;
             _nestedRequest = null;
             _nestedPosition = null;

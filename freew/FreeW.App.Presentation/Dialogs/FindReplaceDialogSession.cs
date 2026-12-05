@@ -7,6 +7,8 @@ public interface IFindReplaceDialogCommandHost
 {
     bool FindNext(FindReplaceSearchRequest request);
 
+    bool FindPrevious(FindReplaceSearchRequest request);
+
     bool ReplaceNext(FindReplaceReplaceRequest request);
 
     FindReplaceAllExecutionResult ReplaceAll(FindReplaceReplaceRequest request);
@@ -196,13 +198,18 @@ public sealed class FindReplaceDialogSession
         return action switch
         {
             FindReplaceDialogActionKind.FindNext => FindNext(),
+            FindReplaceDialogActionKind.FindPrevious => FindPrevious(),
             FindReplaceDialogActionKind.Replace => ReplaceNext(),
             FindReplaceDialogActionKind.ReplaceAll => ReplaceAll(),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
         };
     }
 
-    public FindReplaceDialogState FindNext()
+    public FindReplaceDialogState FindNext() => Find(previous: false);
+
+    public FindReplaceDialogState FindPrevious() => Find(previous: true);
+
+    private FindReplaceDialogState Find(bool previous)
     {
         _lastReplaceExecution = null;
         if (!FindReplaceDialogPlanner.TryCreateSearchRequest(
@@ -215,7 +222,7 @@ public sealed class FindReplaceDialogSession
             return SetStatus(FindReplaceDialogPlanner.ValidationMessageFor(error, _policyText, _dialogText));
         }
 
-        var found = _commandHost.FindNext(request!);
+        var found = previous ? _commandHost.FindPrevious(request!) : _commandHost.FindNext(request!);
         return SetStatus(found && _commandHost.LastMatchStatus is { Length: > 0 } hostStatus
             ? hostStatus
             : FindReplaceDialogPlanner.BuildFindStatus(request!, found, _policyText, _dialogText));

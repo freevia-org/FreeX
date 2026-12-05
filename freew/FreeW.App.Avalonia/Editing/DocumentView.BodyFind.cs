@@ -110,6 +110,7 @@ public sealed partial class DocumentView
         _bodyFindCueEndpoint = null;
         _findNested = null;
         if (!SelectFindReplaceMatch(found)) return false;
+        if (body is not null) SetFindNavigationBeginningMark(body.BeginningMarkRunIndex);
         Focus(); InvalidateVisual(); ScrollToCaretRequested?.Invoke();
         return true;
     }

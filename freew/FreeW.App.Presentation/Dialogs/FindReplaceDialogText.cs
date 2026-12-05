@@ -6,6 +6,7 @@ namespace FreeW.App.Presentation.Dialogs;
 /// <summary>Every localizable string the Word-parity parts of Find &amp; Replace show.</summary>
 public enum FindReplaceTextId
 {
+    FindPreviousButton,
     OptionMatchPrefix,
     OptionMatchSuffix,
     OptionIgnorePunctuation,
@@ -98,6 +99,7 @@ public sealed class FindReplaceDialogText
     private static readonly IReadOnlyDictionary<FindReplaceTextId, ResourceTextDescriptor> Descriptors =
         new Dictionary<FindReplaceTextId, ResourceTextDescriptor>
         {
+            [FindReplaceTextId.FindPreviousButton] = new("FreeW_FindReplace_FindPrevious_Button", "Find Previous"),
             [FindReplaceTextId.OptionMatchPrefix] = new("FreeW_FindReplace_Option_MatchPrefix", "Match prefix"),
             [FindReplaceTextId.OptionMatchSuffix] = new("FreeW_FindReplace_Option_MatchSuffix", "Match suffix"),
             [FindReplaceTextId.OptionIgnorePunctuation] = new("FreeW_FindReplace_Option_IgnorePunctuation", "Ignore punctuation characters"),

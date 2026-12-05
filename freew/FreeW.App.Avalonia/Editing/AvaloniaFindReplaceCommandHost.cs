@@ -10,6 +10,9 @@ internal sealed class AvaloniaFindReplaceCommandHost(DocumentView editor, FindRe
     public bool FindNext(FindReplaceSearchRequest request) =>
         editor.FindNext(request);
 
+    public bool FindPrevious(FindReplaceSearchRequest request) =>
+        editor.FindPrevious(request);
+
     public bool ReplaceNext(FindReplaceReplaceRequest request) =>
         editor.ReplaceNext(request);
 

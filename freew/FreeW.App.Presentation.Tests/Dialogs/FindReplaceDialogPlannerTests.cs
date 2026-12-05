@@ -16,6 +16,7 @@ public sealed class FindReplaceDialogPlannerTests
             FindReplaceDialogFieldKind.Replace);
         surface.Actions.Select(action => action.Kind).Should().Equal(
             FindReplaceDialogActionKind.FindNext,
+            FindReplaceDialogActionKind.FindPrevious,
             FindReplaceDialogActionKind.Replace,
             FindReplaceDialogActionKind.ReplaceAll,
             FindReplaceDialogActionKind.Close);

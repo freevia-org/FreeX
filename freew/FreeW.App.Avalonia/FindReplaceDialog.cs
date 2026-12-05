@@ -186,16 +186,17 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
         AddInFieldColumn(grid, tools);
 
         // --- Action buttons ---------------------------------------------------
-        var actionButtons = new[]
+        var actionButtons = Surface.Actions.Select(action =>
+            MakeButton(action.Kind == FindReplaceDialogActionKind.FindPrevious
+                ? action with { Label = _text.Get(FindReplaceTextId.FindPreviousButton) } : action,
+                (_, _) => { if (action.Kind == FindReplaceDialogActionKind.Close) Close(); else Execute(action.Kind); })).ToArray();
+        var btnRow = new WrapPanel
         {
-            MakeButton(Surface.Actions[0], (_, _) => Execute(Surface.Actions[0].Kind)),
-            MakeButton(Surface.Actions[1], (_, _) => Execute(Surface.Actions[1].Kind)),
-            MakeButton(Surface.Actions[2], (_, _) => Execute(Surface.Actions[2].Kind)),
-            MakeButton(Surface.Actions[3], (_, _) => Close()),
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(Surface.Metrics.OuterMargin, Surface.Metrics.ActionTopMargin, Surface.Metrics.OuterMargin, Surface.Metrics.OuterMargin),
         };
-        var btnRow = AvaloniaCompactDialogChrome.CreateActionRow(
-            actionButtons,
-            new Thickness(Surface.Metrics.OuterMargin, Surface.Metrics.ActionTopMargin, Surface.Metrics.OuterMargin, Surface.Metrics.OuterMargin));
+        foreach (var button in actionButtons) { button.Margin = new Thickness(0, 0, 6, 6); btnRow.Children.Add(button); }
 
         // --- Go To section ---------------------------------------------------
         var goToSection = BuildGoToSection();
@@ -402,7 +403,7 @@ public sealed partial class FindReplaceDialog : FreeWDialogWindow
     private void Execute(FindReplaceDialogActionKind action)
     {
         if (!EnsureTargetCurrent()) return;
-        if (action != FindReplaceDialogActionKind.FindNext
+        if (action is FindReplaceDialogActionKind.Replace or FindReplaceDialogActionKind.ReplaceAll
             && (_replaceBox.Text ?? string.Empty).Contains("^c", StringComparison.OrdinalIgnoreCase))
         {
             AvaloniaUiTaskGuard.Run(() => ExecuteWithClipboardAsync(action));

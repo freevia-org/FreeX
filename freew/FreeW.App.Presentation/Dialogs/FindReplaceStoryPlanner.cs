@@ -4,7 +4,16 @@ using FreeW.Core.Model;
 namespace FreeW.App.Presentation.Dialogs;
 
 /// <summary>A resume point in the non-body story walk: a paragraph and an offset inside it.</summary>
-public readonly record struct FindReplaceStoryPosition(StoryParagraphAddress Address, int Offset);
+public readonly record struct FindReplaceStoryPosition(StoryParagraphAddress Address, int Offset)
+{
+    internal OrderedStoryParagraphOwner? SourceOwner { get; init; }
+    internal Func<TextDocument, bool>? SourceCurrent { get; init; }
+    internal Paragraph? SourceParagraph { get; init; }
+    internal int? RawOffset { get; init; }
+    internal int BeforeMarkRun { get; init; } = int.MaxValue;
+    public bool Equals(FindReplaceStoryPosition other) => Address == other.Address && Offset == other.Offset;
+    public override int GetHashCode() => HashCode.Combine(Address, Offset);
+}
 
 /// <summary>A match in a story outside the body (header/footer, note, comment or text box).</summary>
 /// <param name="Context">A short excerpt around the match, for a status line.</param>
@@ -20,6 +29,11 @@ public sealed record FindReplaceStoryMatch(
     // Runtime-only provenance travels with generated record copies, but is not match data.
     // Manual/deserialized descriptors remain unbound and retain ordinal compatibility until planned.
     internal OrderedStoryParagraphOwner? SourceOwner { get; init; }
+    internal Func<TextDocument, bool>? SourceCurrent { get; init; }
+    internal Paragraph? SourceParagraph { get; init; }
+    internal int? RawStart { get; init; }
+    internal bool Backward { get; init; }
+    internal int BeforeMarkRun { get; init; } = int.MaxValue;
 
     public bool Equals(FindReplaceStoryMatch? other) =>
         ReferenceEquals(this, other) || other is not null
@@ -33,6 +47,8 @@ public sealed record FindReplaceStoryMatch(
     public DocumentStoryKind Kind => Address.Kind;
 
     public FindReplaceStoryPosition End => new(Address, Start + Length);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public FindReplaceStoryPosition Beginning => new(Address, Start) { SourceOwner = SourceOwner, SourceCurrent = SourceCurrent, SourceParagraph = SourceParagraph, RawOffset = RawStart, BeforeMarkRun = BeforeMarkRun };
 }
 
 /// <summary>Who a tracked replacement is attributed to when Track Changes is on.</summary>
@@ -88,7 +104,7 @@ public static class FindReplaceStoryPlanner
                     minOffset = Math.Max(0, position.Offset);
             }
 
-            var (text, matches) = MatchesIn(document, story.Paragraph, criteria);
+            var (text, matches) = MatchesIn(document, story.Paragraph, criteria, out var projected);
             foreach (var (start, length) in matches)
             {
                 if (start < minOffset)
@@ -102,10 +118,55 @@ public static class FindReplaceStoryPlanner
                     story.Slot,
                     text.Substring(start, length),
                     Excerpt(text, start, length))
-                { SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address) };
+                {
+                    SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address), SourceCurrent = CaptureSourceCurrent(document, story), SourceParagraph = story.Paragraph,
+                    RawStart = projected?.First(match => match.HayStart == start && match.HayLength == length).PlainStart ?? start,
+                    BeforeMarkRun = projected?.FirstOrDefault(match => match.HayStart == start && match.HayLength == length) is { FirstMarkRunIndex: >= 0 } mark
+                        && (FindSpecialCodes.IsStructuralMark(text[start]) || text[start] is FindSpecialCodes.ManualPageBreak or FindSpecialCodes.ColumnBreak)
+                        ? mark.FirstMarkRunIndex : int.MaxValue
+                };
             }
         }
 
+        return null;
+    }
+
+    /// <summary>Searches backward from a selection's beginning through the canonical story walk.
+    /// A generated Beginning retains the exact source owner; stale owners refuse without wrapping.</summary>
+    public static FindReplaceStoryMatch? FindPrevious(TextDocument document, FindReplaceSearchRequest request,
+        FindReplaceStoryPosition? from = null)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(request);
+        var criteria = request.ToCriteria(); if (criteria.IsEmpty) return null;
+        var stories = DocumentStories.Enumerate(document).ToList();
+        var endpoint = stories.Count - 1;
+        if (from is { } position)
+        {
+            if (position.SourceCurrent is { } current && !current(document)) return null;
+            StoryParagraph? bound = null;
+            try { bound = position.SourceOwner?.Resolve(document); }
+            catch (HeaderFooterIntegrityException) { return null; }
+            var address = bound?.Address ?? position.Address;
+            endpoint = stories.FindIndex(story => story.Address == address
+                && (position.SourceParagraph is null || ReferenceEquals(story.Paragraph, position.SourceParagraph)));
+            if (endpoint < 0) return null;
+        }
+        for (var index = endpoint; index >= 0; index--)
+        {
+            var story = stories[index]; var cut = from is { } limit && index == endpoint ? limit : (FindReplaceStoryPosition?)null;
+            var matches = FindReplaceBodyPlanner.MatchParagraphBackward(document, story.Paragraph, criteria, out var text,
+                cut?.Offset ?? int.MaxValue, cut?.RawOffset, cut?.BeforeMarkRun ?? int.MaxValue);
+            foreach (var match in matches)
+                return new(story.Address, match.HayStart, match.HayLength, story.StoryNumber, story.Slot,
+                    text.Substring(match.HayStart, match.HayLength), Excerpt(text, match.HayStart, match.HayLength))
+                {
+                    SourceOwner = OrderedStoryParagraphOwner.Capture(document, story.Address), SourceCurrent = CaptureSourceCurrent(document, story), SourceParagraph = story.Paragraph,
+                    RawStart = match.PlainStart, Backward = true,
+                    BeforeMarkRun = match.FirstMarkRunIndex >= 0 && (FindSpecialCodes.IsStructuralMark(text[match.HayStart])
+                        || text[match.HayStart] is FindSpecialCodes.ManualPageBreak or FindSpecialCodes.ColumnBreak)
+                        ? match.FirstMarkRunIndex : int.MaxValue
+                };
+        }
         return null;
     }
 
@@ -124,13 +185,18 @@ public static class FindReplaceStoryPlanner
     private static (string Text, IReadOnlyList<(int Start, int Length)> Matches) MatchesIn(
         TextDocument document,
         Paragraph paragraph,
-        FindCriteria criteria)
+        FindCriteria criteria) => MatchesIn(document, paragraph, criteria, out _);
+
+    private static (string Text, IReadOnlyList<(int Start, int Length)> Matches) MatchesIn(
+        TextDocument document, Paragraph paragraph, FindCriteria criteria,
+        out IReadOnlyList<FindReplaceBodyPlanner.ParagraphMatch>? projected)
     {
+        projected = null;
         if (!FindReplaceBodyPlanner.HasObjectMarks(paragraph, criteria))
             return (paragraph.PlainText, FormattedTextSearch.FindAll(document, paragraph, criteria));
 
-        var matches = FindReplaceBodyPlanner.MatchParagraph(document, paragraph, criteria, out var haystack)
-            .Select(match => (match.HayStart, match.HayLength))
+        projected = FindReplaceBodyPlanner.MatchParagraph(document, paragraph, criteria, out var haystack);
+        var matches = projected.Select(match => (match.HayStart, match.HayLength))
             .ToList();
         return (haystack, matches);
     }
@@ -141,13 +207,109 @@ public static class FindReplaceStoryPlanner
         StoryParagraph? story;
         try { story = ResolveMatchSource(document, match); }
         catch (HeaderFooterIntegrityException) { return false; }
-        return story is not null
-            && FindNext(document, request, new FindReplaceStoryPosition(story.Address, match.Start)) is { } current
-            && current.Address == story.Address && current.Start == match.Start && current.Length == match.Length;
+        if (story is null) return false;
+        var current = match.Backward
+            ? FindPrevious(document, request, new FindReplaceStoryPosition(story.Address, match.Start + match.Length)
+                { SourceOwner = match.SourceOwner, SourceCurrent = match.SourceCurrent, SourceParagraph = match.SourceParagraph })
+            : FindNext(document, request, new FindReplaceStoryPosition(story.Address, match.Start));
+        return current is not null && current.Address == story.Address && current.Start == match.Start && current.Length == match.Length;
     }
 
-    private static StoryParagraph? ResolveMatchSource(TextDocument document, FindReplaceStoryMatch match) =>
-        match.SourceOwner is { } owner ? owner.Resolve(document) : DocumentStories.Resolve(document, match.Address);
+    private static StoryParagraph? ResolveMatchSource(TextDocument document, FindReplaceStoryMatch match)
+    {
+        // Planning retains the strict original owner failure. IsCurrent translates that failure
+        // to false at its boundary; it must not make a stored planning descriptor silently unbound.
+        var story = match.SourceOwner is { } owner ? owner.Resolve(document) : DocumentStories.Resolve(document, match.Address);
+        if (match.SourceCurrent is { } current && !current(document)
+            || match.SourceParagraph is { } paragraph && !ReferenceEquals(story?.Paragraph, paragraph))
+            throw new HeaderFooterIntegrityException("StaleStoryCommandOwner", "The match's original story attachment changed.");
+        return story;
+    }
+
+    // Reuse the existing exact paragraph/note owners. A reference to the paragraph alone cannot
+    // authorize a foreign legacy story, comment thread or frame which reuses that same paragraph.
+    private static Func<TextDocument, bool> CaptureSourceCurrent(TextDocument document, StoryParagraph source,
+        HashSet<Paragraph>? parents = null)
+    {
+        parents ??= new(ReferenceEqualityComparer.Instance);
+        if (!parents.Add(source.Paragraph)) return _ => false;
+        if (OrderedStoryParagraphOwner.Capture(document, source.Address) is { } ordered)
+            return current =>
+            {
+                try { return ReferenceEquals(ordered.Resolve(current).Paragraph, source.Paragraph); }
+                catch (InvalidOperationException) { return false; }
+            };
+        if (source.Kind == DocumentStoryKind.HeaderFooter)
+        {
+            var sections = document.Sections; var section = source.StoryNumber - 1;
+            var region = source.Slot switch
+            {
+                StoryHeaderFooterSlot.Header => sections[section].HeadersFooters.Header,
+                StoryHeaderFooterSlot.Footer => sections[section].HeadersFooters.Footer,
+                StoryHeaderFooterSlot.FirstHeader => sections[section].HeadersFooters.FirstHeader,
+                StoryHeaderFooterSlot.FirstFooter => sections[section].HeadersFooters.FirstFooter,
+                StoryHeaderFooterSlot.EvenHeader => sections[section].HeadersFooters.EvenHeader,
+                _ => sections[section].HeadersFooters.EvenFooter,
+            };
+            var ordinal = region!.Paragraphs.FindIndex(paragraph => ReferenceEquals(paragraph, source.Paragraph));
+            var owner = ParagraphFormattingTarget.ForHeaderFooter(document, section, section == sections.Count - 1,
+                (int)source.Slot, ordinal, source.Paragraph);
+            return current => ReferenceEquals(current, document) && owner.IsCurrent;
+        }
+        if (source.Kind is DocumentStoryKind.Footnote or DocumentStoryKind.Endnote)
+        {
+            var address = NoteStoryOwner.Capture(document, source.StoryNumber, source.Kind == DocumentStoryKind.Footnote).ParagraphAddress(source.Paragraph);
+            return current => ReferenceEquals(current, document) && address.IsCurrent;
+        }
+        if (source.Kind == DocumentStoryKind.Comment)
+        {
+            var root = CommentThreadIndex.BuildTopLevelByCommentId(document)[source.StoryNumber];
+            var key = document.Comments.Single(pair => ReferenceEquals(pair.Value, root)).Key;
+            var comment = root.ThreadInOrder().Single(item => item.Id == source.StoryNumber);
+            return current => ReferenceEquals(current, document) && ReferenceEquals(document.Comments.GetValueOrDefault(key), root)
+                && root.ThreadInOrder().Any(item => ReferenceEquals(item, comment))
+                && comment.Content.Any(paragraph => ReferenceEquals(paragraph, source.Paragraph));
+        }
+        var commentParagraphs = document.Comments.Values.SelectMany(root => root.ThreadInOrder()).SelectMany(comment => comment.Content);
+        var anchors = TextDocumentStoryTraversal.EnumerateParagraphs(document, commentParagraphs,
+                TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes | TextDocumentStoryTraversalOptions.IncludeNestedTables)
+            .SelectMany(paragraph => paragraph.Runs.SelectMany(run => ShapeSources(run)
+                .Where(shape => shape.Shape.TextParagraphs.Any(child => ReferenceEquals(child, source.Paragraph)))
+                .Select(shape => (Paragraph: paragraph, Run: run, shape.Shape, shape.Groups)))).ToList();
+        if (anchors.Count != 1) return _ => false;
+        var anchor = anchors[0]; var host = FindReplaceBodyPlanner.CaptureParagraphOwner(document, anchor.Paragraph);
+        Func<TextDocument, bool> hostCurrent;
+        if (host is not null) hostCurrent = current => ReferenceEquals(current, document) && host.IsCurrent;
+        else
+        {
+            var story = DocumentStories.Enumerate(document).FirstOrDefault(item => ReferenceEquals(item.Paragraph, anchor.Paragraph));
+            if (story is null) return _ => false;
+            hostCurrent = CaptureSourceCurrent(document, story, parents);
+        }
+        var control = anchor.Run.Control; var blockControl = source.Paragraph.BlockContentControl; var custom = source.Paragraph.BlockCustomXml;
+        return current => hostCurrent(current) && anchor.Paragraph.Runs.Any(run => ReferenceEquals(run, anchor.Run))
+            && ReferenceEquals(anchor.Run.Control, control) && ReferenceEquals(source.Paragraph.BlockContentControl, blockControl)
+            && ReferenceEquals(source.Paragraph.BlockCustomXml, custom)
+            && ShapeSources(anchor.Run).Any(shape => ReferenceEquals(shape.Shape, anchor.Shape)
+                && shape.Groups.SequenceEqual<DrawingGroup>(anchor.Groups, ReferenceEqualityComparer.Instance)
+                && shape.Shape.TextParagraphs.Any(paragraph => ReferenceEquals(paragraph, source.Paragraph)));
+    }
+
+    private static IEnumerable<(Shape Shape, DrawingGroup[] Groups)> ShapeSources(Run run)
+    {
+        if (run.Shape is { } shape) yield return (shape, []);
+        if (run.DrawingGroup is { } group)
+            foreach (var source in Groups(group, [])) yield return source;
+        static IEnumerable<(Shape Shape, DrawingGroup[] Groups)> Groups(DrawingGroup group, DrawingGroup[] path)
+        {
+            if (path.Any(parent => ReferenceEquals(parent, group))) yield break;
+            var next = path.Append(group).ToArray();
+            foreach (var child in group.Children)
+                if (child is Shape shape) yield return (shape, next);
+                else if (child is DrawingGroup nested)
+                    foreach (var source in Groups(nested, next)) yield return source;
+        }
+    }
 
     private static FindReplaceStoryPosition ResumeAt(TextDocument document, FindReplaceStoryMatch match, int offset) =>
         new(match.SourceOwner is { } owner ? owner.Resolve(document).Address : match.Address, offset);
