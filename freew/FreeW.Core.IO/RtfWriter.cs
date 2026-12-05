@@ -378,10 +378,20 @@ public static class RtfWriter
     {
         if (formatting.Shading is { } shading)
         {
-            // Resolve exact native percentage meanings; arbitrary hatch patterns remain separate.
+            // A paragraph has either a percentage or a named hatch, with independent colour channels.
+            var mapped = false;
             if (RtfParagraphShading.TryGetAmount(shading.IsNil ? "clear" : shading.PatternToken, out var amount))
             {
                 sb.Append(@"\shading").Append(amount.ToString(CultureInfo.InvariantCulture));
+                mapped = true;
+            }
+            else if (RtfParagraphShading.TryGetHatchControl(shading.PatternToken, out var control))
+            {
+                sb.Append('\\').Append(control);
+                mapped = true;
+            }
+            if (mapped)
+            {
                 sb.Append(@"\cfpat").Append(ColorIndex(shading.IsNil ? null : shading.Foreground).ToString(CultureInfo.InvariantCulture));
                 sb.Append(@"\cbpat").Append(ColorIndex(shading.IsNil ? null : shading.Background).ToString(CultureInfo.InvariantCulture));
             }

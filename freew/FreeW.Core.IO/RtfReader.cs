@@ -501,6 +501,12 @@ public static class RtfReader
 
         private bool HandleParagraphDecoration(string word, int? parameter)
         {
+            if (RtfParagraphShading.TryGetHatchToken(word, out var hatch))
+            {
+                var shading = _state.Paragraph.Shading ?? new ParagraphShading();
+                _state.Paragraph = _state.Paragraph with { Shading = shading with { PatternToken = hatch } };
+                return true;
+            }
             switch (word)
             {
                 case "brdrt": _state.BorderTarget = ParagraphBorderTarget.Top; return true;
