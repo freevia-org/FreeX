@@ -24,7 +24,8 @@ public sealed class BodyNestedFindRangeOwnershipTests
         CurrentCell(f.Document, nested).Paragraphs.Select(paragraph => paragraph.PlainText).Should().Equal("headjoinedtail");
         JsonSerializer.Serialize(f.Sources).Should().Be(raw); var after = Snapshot(f.Document);
         view.CanUndo.Should().BeTrue(); view.CanRedo.Should().BeFalse(); view.Undo(); Snapshot(f.Document).Should().Be(before);
-        CurrentCell(f.Document, nested).Paragraphs.Should().Equal(f.Sources, (actual, original) => ReferenceEquals(actual, original));
+        var restored = CurrentCell(f.Document, nested).Paragraphs; restored.Should().HaveCount(3);
+        for (var index = 0; index < 3; index++) restored[index].Should().BeSameAs(f.Sources[index]);
         view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeTrue(); view.Redo(); Snapshot(f.Document).Should().Be(after);
         view.CanRedo.Should().BeFalse();
     }, CancellationToken.None);
