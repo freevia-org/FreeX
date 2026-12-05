@@ -113,6 +113,59 @@ public sealed class R71_VolatileCellInfoArgumentAwareTests
             "INFO(\"recalc\") is a fixed constant info-type and must not be treated as volatile");
     }
 
+    [Fact]
+    public void Info_Origin_UsesPerCallViewportAndReferenceStyleAcrossDirtyAndFullRecalculation()
+    {
+        var (workbook, sheet, engine) = SetUp();
+        var origin = new CellAddress(sheet.Id, 4, 1);
+        var unrelated = new CellAddress(sheet.Id, 100, 1);
+
+        sheet.SetFormula(origin, "INFO(\"origin\")");
+        engine.RecalculateAllFormulas(workbook);
+        sheet.GetCell(origin)!.Value.Should().Be(new TextValue("$A:$A$1"));
+
+        var options = new FormulaEvaluationOptions(9, 4, UseR1C1ReferenceStyle: true);
+        sheet.SetCell(unrelated, new NumberValue(1));
+        var unrelatedReport = engine.Recalculate(workbook, [unrelated], evaluationOptions: options);
+        unrelatedReport.RecalculatedCells.Should().NotContain(origin,
+            "INFO(\"origin\") remains nonvolatile when an unrelated cell changes");
+        sheet.GetCell(origin)!.Value.Should().Be(new TextValue("$A:$A$1"));
+
+        engine.RecalculateAllFormulas(workbook, evaluationOptions: options);
+        sheet.GetCell(origin)!.Value.Should().Be(new TextValue("$A:R9C4"));
+    }
+
+    [Fact]
+    public void Info_Origin_UsesPerCallViewportDuringSheetRecalculation()
+    {
+        var (workbook, sheet, engine) = SetUp();
+        var origin = new CellAddress(sheet.Id, 5, 1);
+        sheet.SetFormula(origin, "INFO(\"origin\")");
+
+        engine.RecalculateSheetFormulas(
+            workbook,
+            sheet.Id,
+            evaluationOptions: new FormulaEvaluationOptions(9, 4, UseR1C1ReferenceStyle: false));
+
+        sheet.GetCell(origin)!.Value.Should().Be(new TextValue("$A:$D$9"));
+    }
+
+    [Fact]
+    public void Info_Origin_UsesPerCallViewportDuringIterativeCalculation()
+    {
+        var (workbook, sheet, engine) = SetUp();
+        workbook.IterativeCalculation = true;
+        workbook.MaxCalculationIterations = 2;
+        var origin = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(origin, "IF(INFO(\"origin\")=\"$A:R9C4\",A1+1,0)");
+
+        engine.RecalculateAllFormulas(
+            workbook,
+            evaluationOptions: new FormulaEvaluationOptions(9, 4, UseR1C1ReferenceStyle: true));
+
+        sheet.GetCell(origin)!.Value.Should().Be(new NumberValue(2));
+    }
+
     /// <summary>
     /// Sibling no-regression: a genuinely dynamic volatile function (OFFSET) must keep recalculating
     /// on every pass exactly as before this change -- the CELL/INFO argument-awareness must not leak
