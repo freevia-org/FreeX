@@ -100,8 +100,9 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
 
     public string Label { get; }
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyText;
-    public int EstimatedBytes => 512 + (_before.Length + _after.Length) * IntPtr.Size
-        + _beforeTemplates.Concat(_afterTemplates).Sum(paragraph => 192 + paragraph.Runs.Sum(run => 128 + run.Text.Length * 2));
+    public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + (_before.Length + (long)_after.Length) * IntPtr.Size
+        + _beforeTemplates.Concat(_afterTemplates).Sum(paragraph => 192L + paragraph.Runs.Sum(run => 128L + run.Text.Length * 2L))
+        + _beforeRuns.Concat(_afterRuns).Sum(snapshot => snapshot.EstimatedBytes));
 
     public bool HasEffect(IDocumentCommandContext context)
     {

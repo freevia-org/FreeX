@@ -93,8 +93,9 @@ public sealed class SourceBoundParagraphRunEditCommand : IDocumentCommand, IDocu
 
     public string Label { get; }
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyText;
-    public int EstimatedBytes => 256 + _after.Runs.Sum(run => run.Text.Length * 2 + 128)
-        + (_before?.Runs.Sum(run => run.Text.Length * 2 + 128) ?? 0);
+    public int EstimatedBytes => (int)Math.Min(int.MaxValue, 256L + _after.Runs.Sum(run => run.Text.Length * 2L + 128)
+        + (_before?.Runs.Sum(run => run.Text.Length * 2L + 128) ?? 0)
+        + _afterRuns.EstimatedBytes + (_beforeRuns?.EstimatedBytes ?? 0));
 
     public bool HasEffect(IDocumentCommandContext context)
     {

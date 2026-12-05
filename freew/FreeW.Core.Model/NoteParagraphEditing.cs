@@ -58,7 +58,8 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
         || _address.Paragraph.BlockContentControl is not null
         || _address.Container.Path.Any(step => step.Row.RowContentControl is not null || step.Cell.CellContentControl is not null)
             ? DocumentCommandMutationKind.FormField : DocumentCommandMutationKind.BodyText;
-    public int EstimatedBytes => 256 + (_before.Runs.Count + _after.Runs.Count) * 256;
+    public int EstimatedBytes => (int)Math.Min(int.MaxValue, 256L + (_before.Runs.Count + (long)_after.Runs.Count) * 256
+        + _beforeRuns.EstimatedBytes + _afterRuns.EstimatedBytes);
     public bool HasEffect(IDocumentCommandContext context) { Validate(context, false); return true; }
     private void Validate(IDocumentCommandContext context, bool undo)
     {
