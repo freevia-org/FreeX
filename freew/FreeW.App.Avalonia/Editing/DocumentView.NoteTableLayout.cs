@@ -128,9 +128,9 @@ public sealed partial class DocumentView
             return top + fragment.UsedHeightDip + bottomOutset;
         }
 
-        double LayoutCellFragment(Table table, int rowIndex, IReadOnlyList<DocumentNoteBlockUnit> units, double top)
+        double LayoutCellFragment(Table table, int rowIndex, IReadOnlyList<DocumentNoteBlockUnit> units, double top, double left, double available, Rect? parentClip)
         {
-            var grid = HeaderFooterTableLayoutPlanner.Build(table, width, _doc.UsesLegacyCompatibilityLayout);
+            var grid = HeaderFooterTableLayoutPlanner.Build(table, available, _doc.UsesLegacyCompatibilityLayout);
             var cells = grid.Cells.Where(cell => cell.RowIndex == rowIndex).ToArray();
             var selected = units.SelectMany(unit => unit.CellLines!).ToArray();
             var markerBefore = markerPending;
@@ -152,7 +152,7 @@ public sealed partial class DocumentView
                         item.Clip = clip;
                         if (publish && observing && forwarding) observeItem?.Invoke(item);
                     }
-                    at = LayoutRichNoteContent(label, piece, x + cell.ContentBounds.XDip, at,
+                    at = LayoutRichNoteContent(label, piece, left + cell.ContentBounds.XDip, at,
                         Math.Max(1, cell.ContentBounds.WidthDip), emit, layout, Publish,
                         first.SourceParagraph, cell.Fill.EffectiveBold, cell.SourceCell.WrapText,
                         last.EndsWithDiscretionaryHyphen);
@@ -177,17 +177,85 @@ public sealed partial class DocumentView
                 throw new InvalidOperationException("Captured note cell lines no longer fit their allocated physical page.");
             foreach (var cell in cells)
             {
-                var bounds = new Rect(x + cell.Bounds.XDip, top, cell.Bounds.WidthDip, height);
-                var surface = new HfTableSurface(bounds, cell.Fill, cell.Borders, PageIndexFromPageSpaceY(top + .01), null);
+                var bounds = new Rect(left + cell.Bounds.XDip, top, cell.Bounds.WidthDip, height);
+                var surface = new HfTableSurface(bounds, cell.Fill, cell.Borders, PageIndexFromPageSpaceY(top + .01), parentClip);
                 if (emitItems) _noteTableSurfaces.Add(surface);
                 PublishSurface(surface);
                 var topMargin = cell.ContentBounds.YDip - cell.Bounds.YDip;
-                CellContent(cell, top + topMargin, emitItems, bounds, true);
+                CellContent(cell, top + topMargin, emitItems, parentClip is { } parent ? bounds.Intersect(parent) : bounds, true);
             }
             return top + height;
         }
 
-        double LayoutTableUnits(Table table, IReadOnlyList<DocumentNoteBlockUnit> units, double top, bool emit)
+        double LayoutStructuralContent(HeaderFooterTableCellLayout cell, IReadOnlyList<DocumentNoteCellContentSlice> content,
+            double left, double top, bool emit, Rect? clip, bool publish)
+        {
+            for (var index = 0; index < content.Count;)
+            {
+                var slice = content[index];
+                // The container itself validates the complete canonical ancestor path.
+                _ = owner.ContainerBlocks(slice.Container);
+                if (slice.Line is { } first)
+                {
+                    var end = index + 1;
+                    while (end < content.Count && content[end].Line is { } next
+                        && ReferenceEquals(next.SourceParagraph, first.SourceParagraph)
+                        && content[end - 1].Line!.DisplayStartUtf16 + content[end - 1].Line!.DisplayLengthUtf16 == next.DisplayStartUtf16) end++;
+                    var last = content[end - 1].Line!;
+                    var selected = text.Slice(first.DisplayStartUtf16, last.DisplayStartUtf16 + last.DisplayLengthUtf16 - first.DisplayStartUtf16);
+                    var label = markerPending ? number : string.Empty; markerPending = false;
+                    void Publish(NoteRenderItem item)
+                    { item.Clip = clip; if (publish && observing && forwarding) observeItem?.Invoke(item); }
+                    top = LayoutRichNoteContent(label, selected, left, top, Math.Max(1, cell.ContentBounds.WidthDip),
+                        emit, layout, Publish, first.SourceParagraph, cell.Fill.EffectiveBold, cell.SourceCell.WrapText,
+                        last.EndsWithDiscretionaryHyphen, suppressRepeatedMarks);
+                    index = end;
+                }
+                else if (slice.NestedTable is { } nested)
+                {
+                    var end = index + 1;
+                    while (end < content.Count && ReferenceEquals(content[end].NestedTable, nested)) end++;
+                    var selected = content.Skip(index).Take(end - index).SelectMany(part => part.NestedUnits!).ToArray();
+                    top = LayoutPhysicalTableFragment(nested, selected, top, left, Math.Max(1, cell.ContentBounds.WidthDip), clip, emit);
+                    index = end;
+                }
+                else { top += slice.PaddingDip; index++; }
+            }
+            return top;
+        }
+
+        double LayoutStructuralFragment(IReadOnlyList<DocumentNoteBlockUnit> units, double left, double top, bool emit, Rect? parentClip)
+        {
+            var beforeMarker = markerPending; var beforeObserving = observing;
+            NoteStructuralFragmentPlan fragment;
+            observing = false;
+            try
+            {
+                fragment = PlanNoteStructuralFragment(units, (cell, content) =>
+                    LayoutStructuralContent(cell, content, left + cell.ContentBounds.XDip, 0, false, null, false));
+            }
+            finally { markerPending = beforeMarker; observing = beforeObserving; }
+            if (emit && availableHeightDip is { } capacity && top - originY + fragment.HeightDip > capacity)
+                throw new InvalidOperationException("Captured structural note ranges no longer fit their measured page.");
+            foreach (var cell in fragment.Cells)
+            {
+                var source = cell.Source;
+                var bounds = new Rect(left + source.Bounds.XDip, top + cell.TopDip, source.Bounds.WidthDip, cell.HeightDip);
+                var surface = new HfTableSurface(bounds, source.Fill, source.Borders, PageIndexFromPageSpaceY(bounds.Y + .01), parentClip);
+                if (emit) _noteTableSurfaces.Add(surface); PublishSurface(surface);
+            }
+            foreach (var cell in fragment.Cells)
+            {
+                var source = cell.Source;
+                var bounds = new Rect(left + source.Bounds.XDip, top + cell.TopDip, source.Bounds.WidthDip, cell.HeightDip);
+                var clip = parentClip is { } parent ? bounds.Intersect(parent) : bounds;
+                var margin = source.ContentBounds.YDip - source.Bounds.YDip;
+                LayoutStructuralContent(source, cell.Content, left + source.ContentBounds.XDip, top + cell.TopDip + margin, emit, clip, true);
+            }
+            return top + fragment.HeightDip;
+        }
+
+        double LayoutTableUnits(Table table, IReadOnlyList<DocumentNoteBlockUnit> units, double top, bool emit, double left, double available, Rect? clip)
         {
             var previousEmit = emitItems; emitItems = emit;
             try
@@ -196,24 +264,30 @@ public sealed partial class DocumentView
                 {
                     var markerBeforeHeader = markerPending; markerPending = false;
                     suppressRepeatedMarks = true;
-                    try { top = LayoutTable(table, x, top, width, emit, null, 0, NoteRepeatedHeaderCount(table), reserveExterior: false); }
+                    try { top = LayoutTable(table, left, top, available, emit, clip, 0, NoteRepeatedHeaderCount(table), reserveExterior: false); }
                     finally { suppressRepeatedMarks = false; markerPending = markerBeforeHeader; }
                 }
                 for (var index = 0; index < units.Count;)
                 {
                     var unit = units[index]; var end = index + 1;
-                    if (unit.CellLines is not null)
+                    if (unit.StructuralCells is not null)
+                    {
+                        while (end < units.Count && units[end].FirstTableRow == unit.FirstTableRow
+                            && units[end].TableRowCount == unit.TableRowCount && units[end].StructuralCells is not null) end++;
+                        top = LayoutStructuralFragment(units.Skip(index).Take(end - index).ToArray(), left, top, emit, clip);
+                    }
+                    else if (unit.CellLines is not null)
                     {
                         while (end < units.Count && units[end].FirstTableRow == unit.FirstTableRow && units[end].CellLines is not null) end++;
-                        top = LayoutCellFragment(table, unit.FirstTableRow, units.Skip(index).Take(end - index).ToArray(), top);
+                        top = LayoutCellFragment(table, unit.FirstTableRow, units.Skip(index).Take(end - index).ToArray(), top, left, available, clip);
                     }
                     else
                     {
                         var first = unit.FirstTableRow; var count = unit.TableRowCount;
                         if (first >= 0)
-                            while (end < units.Count && units[end].CellLines is null && units[end].FirstTableRow == first + count)
+                            while (end < units.Count && units[end].CellLines is null && units[end].StructuralCells is null && units[end].FirstTableRow == first + count)
                             { count += units[end].TableRowCount; end++; }
-                        top = LayoutTable(table, x, top, width, emit, null,
+                        top = LayoutTable(table, left, top, available, emit, clip,
                             first >= 0 ? first : 0, first >= 0 ? count : null, reserveExterior: false);
                     }
                     index = end;
@@ -223,10 +297,11 @@ public sealed partial class DocumentView
             finally { emitItems = previousEmit; }
         }
 
-        double LayoutPhysicalTableFragment(Table table, IReadOnlyList<DocumentNoteBlockUnit> units, double top)
+        double LayoutPhysicalTableFragment(Table table, IReadOnlyList<DocumentNoteBlockUnit> units, double top, double left, double available, Rect? parentClip, bool emit)
         {
             var inkTop = top; var inkBottom = top;
             var previousCollector = collectSurface; var previousForwarding = forwarding; var markerBefore = markerPending;
+            var previousObserving = observing; observing = true;
             double measuredEnd;
             forwarding = false;
             collectSurface = surface =>
@@ -236,13 +311,13 @@ public sealed partial class DocumentView
                 if (ink.Width <= 0 || ink.Height <= 0) return;
                 inkTop = Math.Min(inkTop, ink.Top); inkBottom = Math.Max(inkBottom, ink.Bottom);
             };
-            try { measuredEnd = LayoutTableUnits(table, units, top, false); }
+            try { measuredEnd = LayoutTableUnits(table, units, top, false, left, available, parentClip); }
             finally
-            { collectSurface = previousCollector; forwarding = previousForwarding; markerPending = markerBefore; }
+            { collectSurface = previousCollector; forwarding = previousForwarding; markerPending = markerBefore; observing = previousObserving; }
             var topOutset = Math.Max(0, top - inkTop);
             var bottomOutset = Math.Max(0, inkBottom - measuredEnd);
-            var end = LayoutTableUnits(table, units, top + topOutset, emitItems) + bottomOutset;
-            if (emitItems && availableHeightDip is { } capacity && end - originY > capacity)
+            var end = LayoutTableUnits(table, units, top + topOutset, emit, left, available, parentClip) + bottomOutset;
+            if (emit && availableHeightDip is { } capacity && end - originY > capacity)
                 throw new InvalidOperationException("The measured exterior table ink no longer fits its allocated physical page.");
             return end;
         }
@@ -257,7 +332,7 @@ public sealed partial class DocumentView
                 {
                     var tableEnd = index + 1;
                     while (tableEnd < units.Count && ReferenceEquals(units[tableEnd].Source, table)) tableEnd++;
-                    y = LayoutPhysicalTableFragment(table, units.Skip(index).Take(tableEnd - index).ToArray(), y);
+                    y = LayoutPhysicalTableFragment(table, units.Skip(index).Take(tableEnd - index).ToArray(), y, x, width, null, emitItems);
                     index = tableEnd; continue;
                 }
                 var end = index + 1;

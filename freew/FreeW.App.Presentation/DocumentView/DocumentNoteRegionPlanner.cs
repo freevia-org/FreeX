@@ -1321,8 +1321,9 @@ public static class DocumentNoteRegionPlanner
         public bool StartsNote { get; set; } = true;
         public int RemainingUnitCount => (_blocks?.Units.Count ?? _unitEnds.Length) - _nextUnit;
         private static bool SameCellRow(DocumentNoteBlockUnit first, DocumentNoteBlockUnit second) =>
-            first.CellLines is not null && second.CellLines is not null && ReferenceEquals(first.Source, second.Source)
-            && first.FirstTableRow == second.FirstTableRow;
+            (first.CellLines is not null || first.StructuralCells is not null)
+            && (second.CellLines is not null || second.StructuralCells is not null) && ReferenceEquals(first.Source, second.Source)
+            && first.FirstTableRow == second.FirstTableRow && first.TableRowCount == second.TableRowCount;
         public int InitialCantSplitUnitCount
         {
             get

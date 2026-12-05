@@ -18,16 +18,14 @@ public sealed partial class DocumentView
         var prepared = new List<DocumentNoteBlockUnit>();
         foreach (var unit in source.Units)
         {
-            if (unit.Source is not Table table || unit.TableRowCount != 1 || unit.FirstTableRow < 0
+            if (unit.Source is not Table table || unit.TableRowCount < 1 || unit.FirstTableRow < 0
                 || unit.FirstTableRow < NoteRepeatedHeaderCount(table)
                 || table.Rows[unit.FirstTableRow].HeightRule == TableRowHeightRule.Exact)
             { prepared.Add(unit); continue; }
             var row = table.Rows[unit.FirstTableRow];
-            // Nested/vertically merged regions keep their canonical measured group until their
-            // own structural cursors exist. Never replace them with flattened paragraph text.
-            if (row.Cells.Any(cell => cell.VerticalMerge != VerticalMergeState.None
+            if (unit.TableRowCount > 1 || row.Cells.Any(cell => cell.VerticalMerge != VerticalMergeState.None
                 || source.Owner.ContainerBlocks(source.Owner.CellContainer(cell)).Any(block => block is Table)))
-            { prepared.Add(unit); continue; }
+            { prepared.AddRange(PrepareNoteStructuralGroup(source, unit, layout, label, _contentWidth)); continue; }
             var grid = HeaderFooterTableLayoutPlanner.Build(table, _contentWidth, _doc.UsesLegacyCompatibilityLayout);
             var cursors = new List<List<(DocumentNoteCellLineRange Range, double EndAdvance)>>();
             foreach (var cell in grid.Cells.Where(cell => cell.RowIndex == unit.FirstTableRow))

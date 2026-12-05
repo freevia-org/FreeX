@@ -141,9 +141,9 @@ public sealed partial class DocumentView
                 $"{page.PhysicalPageIndex}:{page.TopDip:R}:{page.Content.AvailableHeightDip:R}:" +
                 string.Join(",", page.Content.Fragments.Select(fragment =>
                     $"{fragment.NoteId}/{fragment.TextRange?.DisplayStartUtf16}/{fragment.TextRange?.DisplayLengthUtf16}/" +
-                    string.Join("+", fragment.BlockRange?.Units.Select(unit => $"{unit.FirstTableRow}:{unit.TableRowCount}:{unit.CellLineOrdinal}:" +
-                            string.Join("/", unit.CellLines?.Select(line => $"{line.DisplayStartUtf16}+{line.DisplayLengthUtf16}")
-                                ?? Enumerable.Empty<string>()))
+                    string.Join("+", fragment.BlockRange?.Units.Select(unit => $"{unit.FirstTableRow}:{unit.TableRowCount}:{unit.CellLineOrdinal}:{unit.PreparedAdvanceDip:R}:" +
+                            string.Join("/", DocumentNoteBlockRange.LeafRanges(new[] { unit })
+                                .Select(piece => $"{piece.Start}+{piece.Length}")))
                         ?? Enumerable.Empty<string>())))));
             var fullyMeasured = _endnotePhysicalPages.All(page => measured.ContainsKey(page.PhysicalPageIndex));
             var sameCount = total == _pageCount;
