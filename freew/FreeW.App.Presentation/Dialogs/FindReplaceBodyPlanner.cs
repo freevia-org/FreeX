@@ -747,6 +747,47 @@ public static class FindReplaceBodyPlanner
             effect || paragraphs.Count != 1 || paragraphs[0].Formatting != source.Formatting || paragraphs[0].StyleId != source.StyleId);
     }
 
+    /// <summary>Plans a contiguous, caller-owned paragraph range; the caller must retain its cell and child barriers.</summary>
+    public static ParagraphEditPlan? PlanParagraphRangeMatch(TextDocument document, IReadOnlyList<Paragraph> sources,
+        FindReplaceReplaceRequest request, int startOffset, int endOffset, FindReplaceRevisionContext? tracked = null)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(request);
+        if (sources.Count == 0) return null;
+        if (sources.Count == 1) return PlanParagraphMatch(document, sources[0], request, startOffset, endOffset, tracked);
+        if (sources.Distinct(ReferenceEqualityComparer.Instance).Count() != sources.Count
+            || startOffset < 0 || startOffset > sources[0].PlainText.Length
+            || endOffset < 0 || endOffset > sources[^1].PlainText.Length) return null;
+        var criteria = request.ToCriteria(); if (criteria.IsEmpty) return null;
+        var drafts = sources.Select(source =>
+        {
+            var draft = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+            draft.Runs.Clear(); draft.Runs.AddRange(source.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+            return draft;
+        }).ToList();
+        var projection = FlowProjection.Build(document, drafts, criteria);
+        var witnesses = projection.FindAll(criteria).Where(match =>
+            projection.ParagraphAt(match.Start) == 0 && projection.ParagraphAt(match.Start + match.Length) == sources.Count - 1
+            && projection.Maps[0].ToPlain(match.Start) == startOffset
+            && projection.Maps[^1].ToPlain(match.Start + match.Length) == endOffset).ToArray();
+        if (witnesses.Length != 1) return null;
+        var witness = witnesses[0];
+        var replacement = FindReplaceDialogPlanner.PlanReplacement(request, projection.Text.Substring(witness.Start, witness.Length));
+        var hadEffect = replacement.ReplacesText || sources.Select((source, index) =>
+            ParagraphReplacementHasEffect(source, index == 0 ? startOffset : 0,
+                index == sources.Count - 1 ? endOffset : source.PlainText.Length, replacement)).Any(effect => effect);
+        if (!ApplyMatch(document, drafts, projection, witness, request, tracked, new(ReferenceEqualityComparer.Instance))) return null;
+        var pieces = replacement.Text.Split(FindSpecialCodes.ParagraphMark);
+        var caretParagraph = replacement.ReplacesText ? pieces.Length - 1 : sources.Count - 1;
+        var insertedLength = pieces[^1].Count(character => character != FindSpecialCodes.ManualPageBreak
+            && character != FindSpecialCodes.ColumnBreak);
+        var caret = replacement.ReplacesText
+            ? insertedLength + (pieces.Length == 1 ? startOffset + (tracked is null ? 0 : sources[0].PlainText.Length - startOffset) : 0)
+            : endOffset;
+        if (caretParagraph >= drafts.Count || caret > drafts[caretParagraph].PlainText.Length) return null;
+        return new(Array.AsReadOnly(drafts.ToArray()), caretParagraph, caret, hadEffect);
+    }
+
     private static bool ParagraphReplacementHasEffect(Paragraph source, int start, int end,
         FindReplaceReplacementPlan plan)
     {

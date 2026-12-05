@@ -52,13 +52,37 @@ public sealed partial class DocumentView
         return FindReplaceEditDisposition.Applied;
     }
 
+    private FindReplaceEditDisposition ApplyBodyFindRangeReplacement(FindReplaceReplaceRequest request,
+        FindReplaceNestedMatch match, FindReplaceRevisionContext? tracked)
+    {
+        if (_bodyFindCueEndpoint is not { } endpoint || !ReferenceEquals(endpoint.State, _findNested)
+            || !BodyNestedCurrent(endpoint.First) || !BodyNestedCurrent(endpoint.Last)
+            || !ReferenceEquals(endpoint.First.Source, match.SourceFirstParagraph)
+            || !ReferenceEquals(endpoint.Last.Source, match.SourceLastParagraph)
+            || !ReferenceEquals(endpoint.First.Cell, endpoint.Last.Cell)
+            || endpoint.First.Source.PlainText != endpoint.FirstText || endpoint.Last.Source.PlainText != endpoint.LastText)
+            return FindReplaceEditDisposition.Refused;
+        var first = endpoint.First; var last = endpoint.Last;
+        if (last.ParagraphIndex < first.ParagraphIndex) return FindReplaceEditDisposition.Refused;
+        var sources = first.Cell.Paragraphs.Skip(first.ParagraphIndex).Take(last.ParagraphIndex - first.ParagraphIndex + 1).ToArray();
+        if (sources.Length != last.ParagraphIndex - first.ParagraphIndex + 1
+            || !ReferenceEquals(sources[0], first.Source) || !ReferenceEquals(sources[^1], last.Source)
+            || !BodyTableCellOrder.TryMapParagraphSpliceHints(first.Cell, first.ParagraphIndex, sources.Length, sources.Length, out _))
+            return FindReplaceEditDisposition.Refused;
+        var edit = FindReplaceBodyPlanner.PlanParagraphRangeMatch(_doc, sources, request, match.Start, match.EndOffset, tracked);
+        if (edit is null) return FindReplaceEditDisposition.Refused;
+        if (!edit.HasEffect) return FindReplaceEditDisposition.Unchanged;
+        return ApplyBodyParagraphSplice(first, edit.Paragraphs, edit.CaretParagraph, edit.CaretOffset, "Replace", sources);
+    }
+
     private FindReplaceEditDisposition ApplyBodyParagraphSplice(BodyNestedParagraph target,
-        IReadOnlyList<Paragraph> paragraphs, int caretParagraph, int sourceOffset, string label)
+        IReadOnlyList<Paragraph> paragraphs, int caretParagraph, int sourceOffset, string label,
+        IReadOnlyList<Paragraph>? expectedSources = null)
     {
         if (!BodyNestedCurrent(target) || !target.Owner.CanFormat || IsEditingLocked
             || caretParagraph < 0 || caretParagraph >= paragraphs.Count) return FindReplaceEditDisposition.Refused;
         var command = SourceBoundCellParagraphSpliceCommand.TryCreate(_doc, target.Block, target.Ancestors,
-            target.Row, target.Column, target.ParagraphIndex, [target.Source], paragraphs, label);
+            target.Row, target.Column, target.ParagraphIndex, expectedSources ?? [target.Source], paragraphs, label);
         if (command is null) return FindReplaceEditDisposition.Refused;
         RunTextGesture(label, () =>
         {

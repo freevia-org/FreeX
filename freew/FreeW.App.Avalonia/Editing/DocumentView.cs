@@ -1374,6 +1374,8 @@ public sealed partial class DocumentView : Control
         var plan = FindReplaceDialogPlanner.PlanReplacement(request, current.MatchedText);
         if (_bodyNestedCaret is { } body)
             return ApplyBodyFindReplacement(request, current, tracked, body.Target);
+        if (_bodyFindCueEndpoint is not null)
+            return ApplyBodyFindRangeReplacement(request, current, tracked);
         var command = FindReplaceBodyPlanner.PlanReplaceNested(_doc, request, current, tracked);
         if (command.ReplacedCount == 0) return FindReplaceEditDisposition.Refused;
         var resume = current.HayStart + current.HayLength;
