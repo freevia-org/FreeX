@@ -3636,32 +3636,9 @@ public sealed partial class DocumentView : Control
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
 
-        // Group consecutive same-line, same-format glyphs (excluding the page-left offset) into runs.
-        var glyphs = _placed
-            .Where(p => !p.Sentinel && p.ShapedText is null && p.Ch != '\0' && !p.Fmt.Hidden
-                && reviewPolicy.RevisionDecision(p.Revision).IsTextVisible)
-            .Concat(_automaticHyphenGlyphs
-                .Where(glyph => !glyph.Fmt.Hidden
-                    && reviewPolicy.RevisionDecision(glyph.Revision).IsTextVisible)
-                .Select(glyph => new PlacedChar(
-                    glyph.Block,
-                    glyph.BreakOffset,
-                    glyph.X,
-                    glyph.Y,
-                    glyph.W,
-                    glyph.LineHeight,
-                    glyph.Fmt,
-                    '-',
-                    Sentinel: false,
-                    CommentId: glyph.CommentId,
-                    Revision: glyph.Revision,
-                    RevisionAuthor: glyph.RevisionAuthor,
-                    Link: glyph.Link,
-                    HasFormatRevision: glyph.FormatRevision is not null,
-                    FormatRevisionAuthor: glyph.FormatRevision?.Author)))
-            .OrderBy(p => p.Y)
-            .ThenBy(p => p.X)
-            .ToList();
+        var bodyLinesAtPlacement = _bodyTextLines.ToLookup(item => item.AnchorIndex);
+        var cellLinesAtPlacement = _cellLiteralLines.ToLookup(item => item.Anchor);
+        var hyphensAtPlacement = _automaticHyphenGlyphs.ToLookup(item => item.AnchorIndex);
 
         // Bucket glyphs by page index (continuous column split at page height).
         var pagesOps = new List<List<Free.Shared.Pdf.PdfDrawOp>>();
@@ -3859,7 +3836,7 @@ public sealed partial class DocumentView : Control
         // Glyphs are now in page-space Y (discrete multi-page layout).
         // Derive page index and within-page Y directly from the page-space Y.
         var pageStride = _surfacePlan.PageStrideDip; // distance between page tops in page space
-        foreach (var g in glyphs)
+        void EmitScalarGlyph(PlacedChar g)
         {
             // Invert ContentYToPageSpaceY:
             //   pageSpaceY = DeskPadding + pageIndex*(pageHeightPx+PageGap) + marginTopDip + offsetWithinPage
@@ -3933,9 +3910,27 @@ public sealed partial class DocumentView : Control
             runLineHeight = Math.Max(runLineHeight, g.LineHeight);
         }
 
+        for (var placedIndex = 0; placedIndex <= _placed.Count; placedIndex++)
+        {
+            foreach (var hyphen in hyphensAtPlacement[placedIndex])
+                if (!hyphen.Fmt.Hidden && reviewPolicy.RevisionDecision(hyphen.Revision).IsTextVisible)
+                    EmitScalarGlyph(new(hyphen.Block, hyphen.BreakOffset, hyphen.X, hyphen.Y, hyphen.W,
+                        hyphen.LineHeight, hyphen.Fmt, '-', Sentinel: false, CommentId: hyphen.CommentId,
+                        Revision: hyphen.Revision, RevisionAuthor: hyphen.RevisionAuthor, Link: hyphen.Link,
+                        HasFormatRevision: hyphen.FormatRevision is not null, FormatRevisionAuthor: hyphen.FormatRevision?.Author));
+            if (bodyLinesAtPlacement.Contains(placedIndex) || cellLinesAtPlacement.Contains(placedIndex))
+            {
+                Flush();
+                AppendShapedBodyPdfText(pagesOps, pageLinkOverlays, pageHeightPt, shapedFonts, bodyLinesAtPlacement[placedIndex]);
+                AppendCellLiteralPdfText(pagesOps, pageHeightPt, shapedFonts, cellLinesAtPlacement[placedIndex]);
+            }
+            if (placedIndex == _placed.Count) break;
+            var glyph = _placed[placedIndex];
+            if (!glyph.Sentinel && glyph.ShapedText is null && glyph.Ch != '\0' && !glyph.Fmt.Hidden
+                && reviewPolicy.RevisionDecision(glyph.Revision).IsTextVisible)
+                EmitScalarGlyph(glyph);
+        }
         Flush();
-        AppendShapedBodyPdfText(pagesOps, pageLinkOverlays, pageHeightPt, shapedFonts);
-        AppendCellLiteralPdfText(pagesOps, pageHeightPt, shapedFonts);
         AppendPdfListMarkers(pagesOps, pageHeightPt);
 
         var emittedDestinationNames = new HashSet<string>(StringComparer.Ordinal);
@@ -10604,7 +10599,7 @@ public sealed partial class DocumentView : Control
                 sourceCell.Revision,
                 sourceCell.RevisionAuthor,
                 sourceCell.Link,
-                sourceCell.FormatRevision));
+                sourceCell.FormatRevision, AnchorIndex: _placed.Count));
             x += automaticHyphenWidth;
         }
 
@@ -11248,7 +11243,7 @@ public sealed partial class DocumentView : Control
                                 Revision: RevisionKind.None,
                                 RevisionAuthor: null,
                                 Link: null,
-                                FormatRevision: null));
+                                FormatRevision: null, AnchorIndex: _placed.Count));
                         }
 
                         paraCharOffset = line.EndDisplayOffset;
@@ -12965,8 +12960,8 @@ public sealed partial class DocumentView : Control
             DrawTabLeader(context, x1, x2, spanY, lineH, leader, spanFmt);
         }
 
-        DrawShapedBodyText(context);
-        DrawCellLiteralText(context);
+        var bodyLinesAtPlacement = _bodyTextLines.ToLookup(item => item.AnchorIndex);
+        var cellLinesAtPlacement = _cellLiteralLines.ToLookup(item => item.Anchor);
         var selection = NormalizedSelection();
         var proofingOffsets = BuildProofingOffsetSet();
         var reviewPolicy = CurrentReviewDisplayPolicy;
@@ -12976,6 +12971,9 @@ public sealed partial class DocumentView : Control
         var bodyNestedSelectionCurrent = BodyNestedSelectionOwnersCurrent();
         for (var placedIndex = 0; placedIndex < _placed.Count; placedIndex++)
         {
+            // Foreground follows the captured layout occurrence, regardless of scalar/shaped backend.
+            if (bodyLinesAtPlacement.Contains(placedIndex)) DrawShapedBodyText(context, bodyLinesAtPlacement[placedIndex]);
+            if (cellLinesAtPlacement.Contains(placedIndex)) DrawCellLiteralText(context, cellLinesAtPlacement[placedIndex]);
             var pc = _placed[placedIndex];
             if (pc.Sentinel || pc.ShapedText is not null)
                 continue;
@@ -13101,6 +13099,8 @@ public sealed partial class DocumentView : Control
                     DrawProofingSquiggle(context, positionedPc);
             }
         }
+
+        DrawShapedBodyProofing(context);
 
         foreach (var glyph in _automaticHyphenGlyphs)
         {
@@ -28400,7 +28400,8 @@ public sealed partial class DocumentView : Control
         RevisionKind Revision,
         string? RevisionAuthor,
         LinkInfo? Link,
-        FormatRevision? FormatRevision);
+        FormatRevision? FormatRevision,
+        int AnchorIndex);
 
     private readonly record struct CellWrappedItem(
         char Ch,

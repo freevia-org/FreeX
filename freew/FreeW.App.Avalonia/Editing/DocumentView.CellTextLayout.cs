@@ -276,11 +276,11 @@ public sealed partial class DocumentView
         point = new(caret.X, origin.Y + adjacent.Prepared.Height / 2);
         return true;
     }
-    private void DrawCellLiteralText(DrawingContext context)
+    private void DrawCellLiteralText(DrawingContext context, IEnumerable<CellLiteralVisualLine> lines)
     {
         var noteOwnersCurrent = NativeNoteSelectionOwnersCurrent();
         var bodyOwnersCurrent = BodyNestedSelectionOwnersCurrent();
-        foreach (var item in _cellLiteralLines)
+        foreach (var item in lines)
         {
             var origin = CellLiteralOrigin(item);
             if (item.BodyTarget is { } bodyTarget && _bodyNestedCaret is { } body && _bodyNestedAnchor is { } bodyAnchor
@@ -325,9 +325,10 @@ public sealed partial class DocumentView
 
     private readonly record struct CellPdfGlyphSpan(int Start, int End, ShapedTextRun Run, double Distance);
 
-    private void AppendCellLiteralPdfText(List<List<PdfDrawOp>> pages, double pageHeightPt, ShapedPdfExportSource? fonts)
+    private void AppendCellLiteralPdfText(List<List<PdfDrawOp>> pages, double pageHeightPt, ShapedPdfExportSource? fonts,
+        IEnumerable<CellLiteralVisualLine> lines)
     {
-        foreach (var item in _cellLiteralLines)
+        foreach (var item in lines)
         {
             var origin = CellLiteralOrigin(item); var page = PageIndexFromPageSpaceY(origin.Y + 0.01);
             if (page < 0) continue;

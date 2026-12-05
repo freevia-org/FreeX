@@ -667,10 +667,10 @@ public sealed partial class DocumentView
         return new Point(anchor.X - item.AnchorDistance, anchor.Y);
     }
 
-    private void DrawShapedBodyText(DrawingContext context)
+    private void DrawShapedBodyText(DrawingContext context, IEnumerable<BodyTextLine> lines)
     {
         var selection = NormalizedSelection();
-        foreach (var item in _bodyTextLines)
+        foreach (var item in lines)
         {
             var origin = BodyTextOrigin(item);
             foreach (var piece in item.Pieces)
@@ -704,6 +704,10 @@ public sealed partial class DocumentView
                 }
             item.Line.Draw(context, origin);
         }
+    }
+
+    private void DrawShapedBodyProofing(DrawingContext context)
+    {
         var proofing = BuildProofingOffsetSet();
         foreach (var placed in _placed)
         {
@@ -857,9 +861,9 @@ public sealed partial class DocumentView
     }
 
     private void AppendShapedBodyPdfText(List<List<PdfDrawOp>> pages, List<List<PdfLinkOverlay>> pageLinkOverlays,
-        double pageHeightPt, ShapedPdfExportSource? shapedFonts)
+        double pageHeightPt, ShapedPdfExportSource? shapedFonts, IEnumerable<BodyTextLine> lines)
     {
-        foreach (var item in _bodyTextLines)
+        foreach (var item in lines)
         {
             var origin = BodyTextOrigin(item);
             var page = PageIndexFromPageSpaceY(origin.Y + 0.01);
