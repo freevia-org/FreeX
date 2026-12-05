@@ -98,6 +98,7 @@ public sealed partial class DocumentView
         if (HasNativeNoteCaret) return ResolveNativeNoteFontTarget();
         if (_bodyNestedCaret is { } nested)
         {
+            if (_bodySelectionWitness is { } observed && !BodySelectionWitnessCurrent(observed)) return null;
             if (TryGetBodySelection(out var selection))
             {
                 if (!TryBodySelectionFormattingRanges(out var ranges)) return null;

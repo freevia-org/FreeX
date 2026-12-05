@@ -16,6 +16,7 @@ public sealed partial class DocumentView
             var targets = new List<ParagraphFormattingTarget>();
             if (_bodyNestedCaret is { } nested)
             {
+                if (_bodySelectionWitness is { } observed && !BodySelectionWitnessCurrent(observed)) return [];
                 if (TryGetBodySelection(out var selection)) targets.AddRange(selection.Paragraphs.Select(item => item.Target.Owner));
                 else
                 {

@@ -8,7 +8,7 @@ public sealed partial class DocumentView
     private FindReplaceEditDisposition ReplaceCurrentBodySelection(FindReplaceReplaceRequest request)
     {
         if (_bodyNestedCaret is not { } caret || _bodyNestedAnchor is not { } anchor
-            || !BodyNestedCurrent(caret.Target) || !BodyNestedCurrent(anchor.Target)
+            || !BodyNestedSelectionOwnersCurrent() || !BodyNestedCurrent(caret.Target) || !BodyNestedCurrent(anchor.Target)
             || !ReferenceEquals(caret.Target.Source, anchor.Target.Source)) return FindReplaceEditDisposition.Refused;
         if (caret.Offset == anchor.Offset) return FindReplaceEditDisposition.NotSelected;
         var address = BodyNestedKeyboardParagraph(caret.Target);

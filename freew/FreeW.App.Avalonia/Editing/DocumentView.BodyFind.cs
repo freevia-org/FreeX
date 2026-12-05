@@ -55,6 +55,7 @@ public sealed partial class DocumentView
             if (_bodyNestedCaret is { } nested)
             {
                 if (!BodyNestedCurrent(nested.Target)
+                    || _bodySelectionWitness is { } selected && !BodySelectionWitnessCurrent(selected)
                     || !TryMapCellFindBoundary(BodyNestedKeyboardParagraph(nested.Target), nested.Offset, false, out bodyOffset)) return false;
                 source = nested.Target.Source;
             }
