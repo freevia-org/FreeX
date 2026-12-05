@@ -6,6 +6,11 @@ namespace FreeW.App.Presentation.DocumentView;
 public sealed record DocumentNoteCellLineRange(TableCell SourceCell, Paragraph SourceParagraph,
     int DisplayStartUtf16, int DisplayLengthUtf16, bool EndsWithDiscretionaryHyphen = false);
 
+/// <summary>One captured source cell item: a paragraph interval, child-table interval or measured empty tail.</summary>
+public sealed record DocumentNoteCellContentSlice(NoteContainerAddress Container, TableCell SourceCell,
+    DocumentNoteCellLineRange? Line = null, Table? NestedTable = null,
+    IReadOnlyList<DocumentNoteBlockUnit>? NestedUnits = null, double PaddingDip = 0, bool CompletesCell = false);
+
 public sealed record DocumentNoteBlockUnit(Block Source, int DisplayStartUtf16, int DisplayLengthUtf16,
     int FirstTableRow = -1, int TableRowCount = 0)
 {
@@ -14,6 +19,10 @@ public sealed record DocumentNoteBlockUnit(Block Source, int DisplayStartUtf16, 
     public int CellLineOrdinal { get; init; } = -1;
     /// <summary>Captured cantSplit policy; line continuation is permitted only after a fresh-page whole-row probe.</summary>
     public bool KeepRowTogetherWhenPossible { get; init; }
+    public IReadOnlyList<DocumentNoteCellContentSlice>? StructuralCells { get; init; }
+    public HeaderFooterTableLayoutPlan? StructuralGrid { get; init; }
+    /// <summary>Actual prepared advance from this source row-group origin; not an estimated character height.</summary>
+    public double PreparedAdvanceDip { get; init; }
 }
 
 /// <summary>
@@ -35,28 +44,70 @@ public sealed class DocumentNoteBlockProjection
     {
         ArgumentNullException.ThrowIfNull(units);
         _ = Owner.Roots;
-        foreach (var unit in units)
+        DocumentNoteBlockUnit Freeze(DocumentNoteBlockUnit unit, Table? expectedTable = null)
         {
-            if (!Owner.Roots.Any(root => ReferenceEquals(root, unit.Source)))
-                throw new InvalidOperationException("A measured note unit must retain a captured root.");
-            if (unit.CellLines is null) continue;
-            if (unit.Source is not Table table || unit.FirstTableRow < 0 || unit.TableRowCount != 1)
-                throw new InvalidOperationException("A cell cursor must identify its captured table row.");
-            if (unit.KeepRowTogetherWhenPossible != !table.Rows[unit.FirstTableRow].AllowBreakAcrossPages)
-                throw new InvalidOperationException("A measured cursor must preserve its source row break policy.");
-            foreach (var line in unit.CellLines)
+            if (expectedTable is null ? !Owner.Roots.Any(root => ReferenceEquals(root, unit.Source)) : !ReferenceEquals(expectedTable, unit.Source))
+                throw new InvalidOperationException("A measured note unit must retain its captured table path.");
+            void Line(DocumentNoteCellLineRange line, TableCell cell)
             {
-                if (!table.Rows[unit.FirstTableRow].Cells.Any(cell => ReferenceEquals(cell, line.SourceCell))
-                    || !Owner.ContainerBlocks(Owner.CellContainer(line.SourceCell)).Any(block => ReferenceEquals(block, line.SourceParagraph)))
+                if (!ReferenceEquals(line.SourceCell, cell)
+                    || !Owner.ContainerBlocks(Owner.CellContainer(cell)).Any(block => ReferenceEquals(block, line.SourceParagraph)))
                     throw new InvalidOperationException("A cell cursor must retain its captured cell and paragraph.");
                 var paragraph = TextProjection.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, line.SourceParagraph));
                 if (line.DisplayStartUtf16 < paragraph.DisplayStartUtf16 || line.DisplayLengthUtf16 < 0
                     || line.DisplayStartUtf16 + line.DisplayLengthUtf16 > paragraph.DisplayStartUtf16 + paragraph.DisplayLengthUtf16)
                     throw new InvalidOperationException("A cell cursor must retain an exact captured display interval.");
             }
+            if (unit.CellLines is null && unit.StructuralCells is null) return unit;
+            if (unit.CellLines is not null && unit.StructuralCells is not null)
+                throw new InvalidOperationException("A measured cursor must use one content transport.");
+            if (unit.Source is not Table table || unit.FirstTableRow < 0 || unit.TableRowCount < 1
+                || unit.FirstTableRow + unit.TableRowCount > table.Rows.Count)
+                throw new InvalidOperationException("A cell cursor must identify its captured table rows.");
+            var cells = table.Rows.Skip(unit.FirstTableRow).Take(unit.TableRowCount).SelectMany(row => row.Cells).ToArray();
+            var cantSplit = table.Rows.Skip(unit.FirstTableRow).Take(unit.TableRowCount).Any(row => !row.AllowBreakAcrossPages);
+            if (unit.KeepRowTogetherWhenPossible != cantSplit)
+                throw new InvalidOperationException("A measured cursor must preserve its source row break policy.");
+            if (unit.CellLines is { } lines)
+                foreach (var line in lines)
+                {
+                    if (!cells.Any(cell => ReferenceEquals(cell, line.SourceCell))) throw new InvalidOperationException("A cursor cell is outside its captured row interval.");
+                    Line(line, line.SourceCell);
+                }
+            if (unit.StructuralCells is not null)
+            {
+                if (unit.StructuralCells.Count == 0 || unit.StructuralGrid is null
+                    || unit.StructuralGrid.Cells.Any(cell => cell.RowIndex < 0 || cell.RowIndex >= table.Rows.Count
+                        || cell.CellIndex < 0 || cell.CellIndex >= table.Rows[cell.RowIndex].Cells.Count
+                        || !ReferenceEquals(cell.SourceCell, table.Rows[cell.RowIndex].Cells[cell.CellIndex]))
+                    || unit.StructuralCells.Any(slice => !unit.StructuralGrid.Cells.Any(cell => ReferenceEquals(cell.SourceCell, slice.SourceCell))))
+                    throw new InvalidOperationException("A structural cursor must retain its measured source grid.");
+                if (!double.IsFinite(unit.PreparedAdvanceDip) || unit.PreparedAdvanceDip < 0)
+                    throw new InvalidOperationException("A structural cursor must retain a finite measured advance.");
+            }
+            var content = unit.StructuralCells?.Select(slice =>
+            {
+                if (!ReferenceEquals(slice.Container.Cell, slice.SourceCell) || !cells.Any(cell => ReferenceEquals(cell, slice.SourceCell)))
+                    throw new InvalidOperationException("A structural cursor must retain its canonical cell path.");
+                var blocks = Owner.ContainerBlocks(slice.Container);
+                if (slice.Line is not null && slice.NestedTable is not null
+                    || slice.NestedTable is null && slice.NestedUnits is not null
+                    || (slice.Line is not null || slice.NestedTable is not null) && slice.PaddingDip != 0)
+                    throw new InvalidOperationException("A structural cursor must identify one source content kind.");
+                if (!double.IsFinite(slice.PaddingDip) || slice.PaddingDip < 0) throw new InvalidOperationException("Invalid measured cell tail.");
+                if (slice.Line is { } line) Line(line, slice.SourceCell);
+                if (slice.NestedTable is { } child)
+                {
+                    if (!blocks.Any(block => ReferenceEquals(block, child)) || slice.NestedUnits is null)
+                        throw new InvalidOperationException("A child table cursor must retain its canonical container.");
+                    return slice with { NestedUnits = Array.AsReadOnly(slice.NestedUnits.Select(nested => Freeze(nested, child)).ToArray()) };
+                }
+                return slice;
+            }).ToArray();
+            return unit with { CellLines = unit.CellLines is { } captured ? Array.AsReadOnly(captured.ToArray()) : null,
+                StructuralCells = content is null ? null : Array.AsReadOnly(content) };
         }
-        return new(Owner, TextProjection, Array.AsReadOnly(units.Select(unit => unit with
-        { CellLines = unit.CellLines is { } lines ? Array.AsReadOnly(lines.ToArray()) : null }).ToArray()));
+        return new(Owner, TextProjection, Array.AsReadOnly(units.Select(unit => Freeze(unit)).ToArray()));
     }
 
     public static DocumentNoteBlockProjection? Create(TextDocument document, DocumentNoteTextProjection text)
@@ -142,17 +193,32 @@ public sealed class DocumentNoteBlockProjection
 public sealed record DocumentNoteBlockRange(DocumentNoteBlockProjection Projection,
     IReadOnlyList<DocumentNoteBlockUnit> Units)
 {
-    // TextRange is a bounding transport only for parallel cell cursors. Rendering uses each
-    // captured cell-line interval; its discontiguous payload must never be treated as one body slice.
-    public DocumentNoteTextRange TextRange => Units.Count == 0 ? Projection.TextProjection.Slice(0, 0)
-        : Projection.TextProjection.Slice(Units.Min(unit => unit.DisplayStartUtf16),
-            Units.Max(unit => unit.DisplayStartUtf16 + unit.DisplayLengthUtf16) - Units.Min(unit => unit.DisplayStartUtf16));
-
-    public string Text => Units.Any(unit => unit.CellLines is not null)
-        ? string.Concat(Units.SelectMany(unit => unit.CellLines is { } lines
-            ? lines.Select(line => (line.DisplayStartUtf16, line.DisplayLengthUtf16))
-            : new[] { (unit.DisplayStartUtf16, unit.DisplayLengthUtf16) })
-            .OrderBy(piece => piece.DisplayStartUtf16)
-            .Select(piece => Projection.TextProjection.Text.Substring(piece.DisplayStartUtf16, piece.DisplayLengthUtf16)))
-        : TextRange.Text;
+    public static IEnumerable<(int Start, int Length)> LeafRanges(IEnumerable<DocumentNoteBlockUnit> units)
+    {
+        foreach (var unit in units)
+            if (unit.StructuralCells is { } content)
+                foreach (var slice in content)
+                {
+                    if (slice.Line is { } line) yield return (line.DisplayStartUtf16, line.DisplayLengthUtf16);
+                    if (slice.NestedUnits is { } nested)
+                        foreach (var range in LeafRanges(nested)) yield return range;
+                }
+            else if (unit.CellLines is { } lines)
+                foreach (var line in lines) yield return (line.DisplayStartUtf16, line.DisplayLengthUtf16);
+            else yield return (unit.DisplayStartUtf16, unit.DisplayLengthUtf16);
+    }
+    // Bounding transport only: structural rendering always uses the captured container/ranges.
+    public DocumentNoteTextRange TextRange
+    {
+        get
+        {
+            var pieces = LeafRanges(Units).ToArray();
+            if (pieces.Length == 0) return Projection.TextProjection.Slice(Units.Count == 0 ? 0 : Units[0].DisplayStartUtf16, 0);
+            var start = pieces.Min(piece => piece.Start); var end = pieces.Max(piece => piece.Start + piece.Length);
+            return Projection.TextProjection.Slice(start, end - start);
+        }
+    }
+    public string Text => Units.Any(unit => unit.CellLines is not null || unit.StructuralCells is not null)
+        ? string.Concat(LeafRanges(Units).OrderBy(piece => piece.Start)
+            .Select(piece => Projection.TextProjection.Text.Substring(piece.Start, piece.Length))) : TextRange.Text;
 }
