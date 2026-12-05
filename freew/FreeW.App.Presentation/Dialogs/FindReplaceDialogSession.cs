@@ -11,12 +11,23 @@ public interface IFindReplaceDialogCommandHost
 
     FindReplaceAllExecutionResult ReplaceAll(FindReplaceReplaceRequest request);
 
+    /// <summary>Actual edit disposition, distinct from whether the subsequent Find found a match.</summary>
+    FindReplaceNextExecutionResult? LastReplaceExecution => null;
+
     /// <summary>
     /// A status line for the match the last <see cref="FindNext"/> / <see cref="ReplaceNext"/> landed
     /// on, when the host could not show it as a selection -- a match in a header, a note, a comment or
     /// a text box. Null (the default) when the match is selected on the editing surface.
     /// </summary>
     string? LastMatchStatus => null;
+}
+
+public enum FindReplaceEditDisposition { NotSelected, Applied, Unchanged, Refused }
+
+public readonly record struct FindReplaceNextExecutionResult(FindReplaceEditDisposition Edit, bool NextMatchFound)
+{
+    public bool Applied => Edit == FindReplaceEditDisposition.Applied;
+    public bool Refused => Edit == FindReplaceEditDisposition.Refused;
 }
 
 public readonly record struct FindReplaceAllExecutionResult(
@@ -33,6 +44,8 @@ public sealed record FindReplaceDialogState(
 {
     /// <summary>Formatting criteria for Find what, or null when none is set.</summary>
     public FindFormat? FindFormat { get; init; }
+
+    public FindReplaceNextExecutionResult? LastReplaceExecution { get; init; }
 
     /// <summary>Formatting applied by Replace with, or null when none is set.</summary>
     public FindFormat? ReplaceFormat { get; init; }
@@ -100,6 +113,7 @@ public sealed class FindReplaceDialogSession
     private FindFormat? _findFormat;
     private FindFormat? _replaceFormat;
     private string _statusText = string.Empty;
+    private FindReplaceNextExecutionResult? _lastReplaceExecution;
 
     public FindReplaceDialogSession(
         IFindReplaceDialogCommandHost commandHost,
@@ -190,6 +204,7 @@ public sealed class FindReplaceDialogSession
 
     public FindReplaceDialogState FindNext()
     {
+        _lastReplaceExecution = null;
         if (!FindReplaceDialogPlanner.TryCreateSearchRequest(
                 _query,
                 _options,
@@ -212,6 +227,11 @@ public sealed class FindReplaceDialogSession
             return SetStatus(FindReplaceDialogPlanner.ValidationMessageFor(error, _policyText, _dialogText));
 
         var found = _commandHost.ReplaceNext(request!);
+        _lastReplaceExecution = _commandHost.LastReplaceExecution;
+        if (_lastReplaceExecution is { Applied: true })
+            return SetStatus(FindReplaceDialogPlanner.BuildReplaceAllStatus(request!, 1, false, _policyText, _dialogText));
+        if (_lastReplaceExecution is { Edit: FindReplaceEditDisposition.Refused or FindReplaceEditDisposition.Unchanged })
+            return SetStatus(_policyText.NoReplacements);
         return SetStatus(found && _commandHost.LastMatchStatus is { Length: > 0 } hostStatus
             ? hostStatus
             : FindReplaceDialogPlanner.BuildReplaceStatus(request!, found, _policyText, _dialogText));
@@ -219,6 +239,7 @@ public sealed class FindReplaceDialogSession
 
     public FindReplaceDialogState ReplaceAll()
     {
+        _lastReplaceExecution = null;
         if (!TryCreateReplaceRequest(out var request, out var error))
             return SetStatus(FindReplaceDialogPlanner.ValidationMessageFor(error, _policyText, _dialogText));
 
@@ -300,6 +321,7 @@ public sealed class FindReplaceDialogSession
             _statusText)
         {
             FindFormat = _findFormat,
+            LastReplaceExecution = _lastReplaceExecution,
             ReplaceFormat = _replaceFormat,
             FindFormatSummary = FindReplaceDialogPlanner.DescribeFormat(_findFormat, _dialogText, document),
             ReplaceFormatSummary = FindReplaceDialogPlanner.DescribeFormat(_replaceFormat, _dialogText, document),
