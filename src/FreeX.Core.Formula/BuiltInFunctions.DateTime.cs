@@ -1021,11 +1021,13 @@ public static partial class BuiltInFunctions
         // denominator is 366 only if Feb 29 falls within [start, end), OR both
         // endpoints are in the same leap year; otherwise 365.  The average-of-
         // spanned-years formula applies only when end > start.AddYears(1).
+        // Check the same-year case before AddYears: the supported date range ends
+        // at 9999-12-31, where adding one year throws even for a zero-day span.
+        if (start.Year == end.Year)
+            return DateTime.IsLeapYear(start.Year) ? 366.0 : 365.0;
+
         if (end <= start.AddYears(1))
         {
-            // Same-year fast path: leap year iff Feb 29 is in that year.
-            if (start.Year == end.Year)
-                return DateTime.IsLeapYear(start.Year) ? 366.0 : 365.0;
             // Cross-year span ≤1 year: check whether Feb 29 lies in [start, end).
             // Feb 29 in start.Year: only possible when start.Year is a leap year.
             if (DateTime.IsLeapYear(start.Year))
