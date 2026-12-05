@@ -1,4 +1,5 @@
 using FreeW.App.Presentation.Dialogs;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -86,7 +87,10 @@ public sealed partial class DocumentView
         if (command is null) return FindReplaceEditDisposition.Refused;
         RunTextGesture(label, () =>
         {
-            _bus.Execute(command);
+            var affected = (expectedSources ?? [target.Source]).SelectMany(source => source.Runs).ToArray();
+            IDocumentCommand edit = affected.Any(run => run.FootnoteId is not null || run.EndnoteId is not null || run.CommentId is not null)
+                ? new AnnotationCleanupDocumentCommand(command, affected, label) : command;
+            _bus.Execute(edit);
             // The command accepts its own detached clones. Only the now-live paragraph may own
             // the caret and its Undo/Redo state; planned paragraphs are never live source witnesses.
             var accepted = CaptureBodyNestedParagraph(target.Block, target.Table, target.Cell,

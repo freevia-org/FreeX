@@ -137,6 +137,50 @@ public sealed class AnnotationCleanupDocumentCommandTests
         command.EstimatedBytes.Should().Be(inner.EstimatedBytes + 128);
     }
 
+    [Fact]
+    public void KnownAnnotationSpliceKeepsItsRecordedStagesInsideSplitFormatJoinHistory()
+    {
+        var document = TextDocument.CreateEmpty(); document.Blocks.Clear();
+        var first = new Paragraph(); first.Runs.AddRange([new Run("A"), Run.FootnoteReference(47)]);
+        var last = new Paragraph(); last.Runs.Add(new Run("B"));
+        var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0];
+        cell.Paragraphs.Clear(); cell.Paragraphs.AddRange([first, last]); document.Blocks.Add(table);
+        var note = new Footnote(47, "Original note"); document.Footnotes[47] = note;
+        var joined = new Paragraph(); joined.Runs.Add(new Run("AB"));
+        var bus = new DocumentCommandBus(new Context(document)); bus.BeginUndoGroup();
+        var splice = SourceBoundCellParagraphSpliceCommand.TryCreate(document, 0, [], 0, 0, 0, [first, last], [joined], "Join")!;
+        bus.Execute(new AnnotationCleanupDocumentCommand(splice, first.Runs.Concat(last.Runs).ToArray(), "Join"));
+        document.Footnotes.Should().NotContainKey(47);
+        var accepted = cell.Paragraphs[0];
+        bus.Execute(new SourceBoundParagraphFormattingCommand(
+            ParagraphFormattingTarget.ForCellPath(document, 0, [], 0, 0, 0, accepted),
+            accepted.Formatting with { SpaceAfterPt = 9, SpaceAfterIsSet = true }, accepted.StyleId));
+        var a = new Paragraph(); a.Runs.Add(new Run("A")); var b = new Paragraph(); b.Runs.Add(new Run("B"));
+        bus.Execute(SourceBoundCellParagraphSpliceCommand.TryCreate(document, 0, [], 0, 0, 0, [accepted], [a, b], "Split")!);
+        bus.CommitUndoGroup("Annotation gesture");
+        var after = cell.Paragraphs.ToArray();
+        bus.Undo().Should().BeTrue(); cell.Paragraphs.Should().Equal(first, last);
+        document.Footnotes[47].Should().BeSameAs(note); bus.CanUndo.Should().BeFalse();
+        bus.Redo().Should().BeTrue(); cell.Paragraphs.Should().Equal(after);
+        document.Footnotes.Should().NotContainKey(47); bus.CanRedo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ForeignCommentIsRefusedBeforeCleanupUndoTouchesBodyOrReferences()
+    {
+        var document = TextDocument.CreateEmpty(); document.Blocks.Clear();
+        var paragraph = new Paragraph(); var anchor = new Run("Selected") { CommentId = 7 };
+        var reference = Run.CommentReference(7); paragraph.Runs.AddRange([anchor, reference]); document.Blocks.Add(paragraph);
+        document.Comments[7] = new Comment(7, "Original");
+        var command = new AnnotationCleanupDocumentCommand(
+            new ReplaceParagraphRunsCommand(0, target => target.Runs.RemoveAt(0)), [anchor], "Delete annotation");
+        var context = new Context(document); command.Apply(context);
+        paragraph.Runs.Should().BeEmpty(); document.Comments.Should().NotContainKey(7);
+        var foreign = new Comment(7, "Foreign"); document.Comments[7] = foreign;
+        Action undo = () => command.Revert(context); undo.Should().Throw<InvalidOperationException>();
+        paragraph.Runs.Should().BeEmpty(); document.Comments[7].Should().BeSameAs(foreign);
+    }
+
     private static void Bookmark(Paragraph paragraph, string name, int start, int end)
     {
         paragraph.BookmarkNames.Add(name);

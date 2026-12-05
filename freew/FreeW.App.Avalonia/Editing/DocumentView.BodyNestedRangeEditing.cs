@@ -1,4 +1,5 @@
 using FreeW.App.Presentation.Dialogs;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -22,6 +23,32 @@ public sealed partial class DocumentView
             new(from.Source, from.Index, from.Offset, from.AfterAtomic), new(to.Source, to.Index, to.Offset, to.AfterAtomic),
             text, trackRevisions: TrackChangesEnabled || _doc.TrackRevisions);
         if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned) return true;
+        if (text.Length > 0)
+        {
+            var startOffset = sources[0].Runs.Take(from.Index).Sum(run => run.Text.Length) + from.Offset;
+            var endOffset = sources[^1].Runs.Take(to.Index).Sum(run => run.Text.Length) + to.Offset;
+            var ranges = sources.Select((source, index) => (Paragraph: source,
+                Start: index == 0 ? startOffset : 0,
+                End: index == sources.Length - 1 ? endOffset : source.PlainText.Length)).ToArray();
+            var commentId = AnnotationCleanupDocumentCommand.RangeReplacementCommentId(_doc, ranges);
+            if (commentId is not null)
+            {
+                // The range plan preserves insertion boundaries. Annotate only its new literal
+                // runs; retained prefix/suffix runs keep their original, possibly different owners.
+                for (var index = 0; index < plan.Paragraphs.Count; index++)
+                {
+                    var paragraph = plan.Paragraphs[index]; var position = 0;
+                    var start = index == 0 ? startOffset : 0;
+                    var end = index == plan.CaretParagraphIndex ? plan.CaretTextOffset : paragraph.PlainText.Length;
+                    foreach (var run in paragraph.Runs)
+                    {
+                        var after = position + run.Text.Length;
+                        if (position >= start && after <= end && run.Text.Length > 0) run.CommentId = commentId;
+                        position = after;
+                    }
+                }
+            }
+        }
         applied = ApplyBodyParagraphSplice(first, plan.Paragraphs, plan.CaretParagraphIndex, plan.CaretTextOffset,
             label, sources, plan.Caret) == FindReplaceEditDisposition.Applied;
         return true;
