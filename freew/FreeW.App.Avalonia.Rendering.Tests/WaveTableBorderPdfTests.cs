@@ -11,6 +11,8 @@ using FreeW.Core.Model;
 using SkiaSharp;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Filters;
+using UglyToad.PdfPig.Tokenization.Scanner;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Graphics.Colors;
 using UglyToad.PdfPig.Graphics.Operations.SpecialGraphicsState;
@@ -96,8 +98,9 @@ public sealed class WaveTableBorderPdfTests
                 actual.Width.Should().BeApproximately(painted.Width, .001);
             }
             var alpha = AppliedStrokeAlphas(pdf, pdf.GetPage(1));
-            alpha.Should().Contain(value => Math.Abs(value - native.Strokes[0].Alpha) < .001,
-                "the saved PDF must retain actual native stroke alpha, not silently darken the wave");
+            alpha.Should().HaveCount(saved.Length, "each actual brown stroke needs its own effective-opacity witness");
+            alpha.Should().OnlyContain(value => Math.Abs(value - native.Strokes[0].Alpha) < .001,
+                "every saved brown stroke must retain native alpha through its own Form/gs ancestry");
             Snapshot(document).Should().Be(before);
             Point PdfPoint(Point point) => new((point.X - native.Paper.X) / DipPerPoint,
                 document.Page.HeightPt - (point.Y - native.Paper.Y) / DipPerPoint);
@@ -148,15 +151,90 @@ public sealed class WaveTableBorderPdfTests
         if (color is null) return false; var (r, g, b) = color.ToRGBValues();
         return Math.Abs((double)r - Ink.R / 255d) < .001 && Math.Abs((double)g - Ink.G / 255d) < .001 && Math.Abs((double)b - Ink.B / 255d) < .001;
     }
+    private sealed record StrokeState(double StrokeAlpha, double FillAlpha, Color? StrokeInk);
     private static double[] AppliedStrokeAlphas(PdfDocument document, Page page)
     {
-        var resources = Dictionary(document, Entry(page.Dictionary, "Resources")); var alphas = new List<double>();
-        foreach (var operation in page.Operations.OfType<SetGraphicsStateParametersFromDictionary>())
-        {
-            var state = Dictionary(document, Entry(Dictionary(document, Entry(resources, "ExtGState")), operation.Name.Data));
-            if (state.TryGet(NameToken.Create("CA"), out IToken value)) alphas.Add(((NumericToken)Resolve(document, value)).Double);
-        }
+        var alphas = new List<double>();
+        using var encodedPage = new MemoryStream();
+        foreach (var operation in page.Operations) { operation.Write(encodedPage); encodedPage.WriteByte((byte)'\n'); }
+        Visit(encodedPage.ToArray(), Dictionary(document, Entry(page.Dictionary, "Resources")), new(1, 1, null), 1, 0);
         return alphas.ToArray();
+
+        void Visit(byte[] content, DictionaryToken resources, StrokeState state, double groupAlpha, int depth)
+        {
+            if (depth > 16) throw new InvalidDataException("Unbounded generated Form ancestry.");
+            var stack = new Stack<StrokeState>(); var arguments = new List<IToken>();
+            using var input = new ByteArrayInputBytes(content);
+            using var scanner = new CoreTokenScanner(input, ScannerScope.None, null);
+            while (scanner.MoveNext())
+            {
+                if (scanner.CurrentToken is not OperatorToken operation) { arguments.Add(scanner.CurrentToken); continue; }
+                switch (operation.Data)
+                {
+                    case "q": stack.Push(state); break;
+                    case "Q": state = stack.Pop(); break;
+                    case "RG":
+                        state = state with { StrokeInk = Color.FromRgb(Channel(0), Channel(1), Channel(2)) }; break;
+                    case "G": state = state with { StrokeInk = Color.FromRgb(Channel(0), Channel(0), Channel(0)) }; break;
+                    case "K": case "SC": case "SCN":
+                        throw new InvalidDataException("Unsupported generated stroke color space.");
+                    case "gs":
+                    {
+                        var name = ((NameToken)arguments.Single()).Data;
+                        var value = Dictionary(document, Entry(Dictionary(document, Entry(resources, "ExtGState")), name));
+                        state = state with { StrokeAlpha = Number(value, "CA", state.StrokeAlpha),
+                            FillAlpha = Number(value, "ca", state.FillAlpha) };
+                        // This bounded RGB fixture has no masks or blend effects. Never ignore
+                        // one and falsely declare its visible stroke opacity equal to /CA.
+                        if (value.TryGet(NameToken.Create("SMask"), out IToken mask))
+                            Name(Resolve(document, mask)).Should().Be("None");
+                        if (value.TryGet(NameToken.Create("BM"), out IToken blend))
+                            Name(Resolve(document, blend)).Should().Be("Normal");
+                        break;
+                    }
+                    case "Do":
+                    {
+                        var name = ((NameToken)arguments.Single()).Data;
+                        var form = (StreamToken)Resolve(document, Entry(Dictionary(document, Entry(resources, "XObject")), name));
+                        var dictionary = form.StreamDictionary;
+                        Name(Resolve(document, Entry(dictionary, "Subtype"))).Should().Be("Form");
+                        var child = state; var inherited = groupAlpha;
+                        if (dictionary.TryGet(NameToken.Create("Group"), out IToken groupToken))
+                        {
+                            var group = Dictionary(document, groupToken);
+                            Name(Resolve(document, Entry(group, "S"))).Should().Be("Transparency");
+                            ((BooleanToken)Resolve(document, Entry(group, "I"))).Data.Should().BeTrue();
+                            if (group.TryGet(NameToken.Create("K"), out IToken knockout))
+                                ((BooleanToken)Resolve(document, knockout)).Data.Should().BeFalse();
+                            // Isolated transparency Forms are composited using OUTER nonstroking
+                            // ca. Their inner CA/ca start at 1; multiplying inherited CA again
+                            // would double-apply opacity. Keep each brown stroke's own ancestry.
+                            inherited *= state.FillAlpha;
+                            child = state with { StrokeAlpha = 1, FillAlpha = 1 };
+                        }
+                        var childResources = dictionary.TryGet(NameToken.Create("Resources"), out IToken resourceToken)
+                            ? Dictionary(document, resourceToken) : resources;
+                        Visit(form.Decode(DefaultFilterProvider.Instance).ToArray(), childResources, child, inherited, depth + 1);
+                        break;
+                    }
+                    case "S": case "s": case "B": case "B*": case "b": case "b*":
+                        if (state.StrokeInk == Ink) alphas.Add(groupAlpha * state.StrokeAlpha);
+                        break;
+                    case "BI": throw new InvalidDataException("Unexpected generated inline image.");
+                }
+                arguments.Clear();
+            }
+            stack.Should().BeEmpty("generated opacity inspection must balance q/Q");
+            byte Channel(int index) => (byte)Math.Round(((NumericToken)arguments[index]).Double * 255);
+        }
+        double Number(DictionaryToken dictionary, string key, double fallback)
+        {
+            var value = dictionary.TryGet(NameToken.Create(key), out IToken token)
+                ? ((NumericToken)Resolve(document, token)).Double : fallback;
+            double.IsFinite(value).Should().BeTrue(); value.Should().BeInRange(0, 1); return value;
+        }
+        static string Name(IToken token) => token is NameToken name ? name.Data
+            : throw new InvalidDataException("Unexpected generated mask/blend/Form type.");
     }
     private static IToken Entry(DictionaryToken dictionary, string name) => dictionary.TryGet(NameToken.Create(name), out IToken value)
         ? value : throw new InvalidDataException("Missing generated PDF entry: " + name);
