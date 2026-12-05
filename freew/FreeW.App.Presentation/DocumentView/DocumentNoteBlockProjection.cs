@@ -59,6 +59,8 @@ public sealed class DocumentNoteBlockProjection
                     throw new InvalidOperationException("A cell cursor must retain an exact captured display interval.");
             }
             if (unit.CellLines is null && unit.StructuralCells is null) return unit;
+            if (unit.CellLines is not null && unit.StructuralCells is not null)
+                throw new InvalidOperationException("A measured cursor must use one content transport.");
             if (unit.Source is not Table table || unit.FirstTableRow < 0 || unit.TableRowCount < 1
                 || unit.FirstTableRow + unit.TableRowCount > table.Rows.Count)
                 throw new InvalidOperationException("A cell cursor must identify its captured table rows.");
@@ -72,8 +74,17 @@ public sealed class DocumentNoteBlockProjection
                     if (!cells.Any(cell => ReferenceEquals(cell, line.SourceCell))) throw new InvalidOperationException("A cursor cell is outside its captured row interval.");
                     Line(line, line.SourceCell);
                 }
-            if (unit.StructuralCells is not null && unit.StructuralGrid is null)
-                throw new InvalidOperationException("A structural cursor must retain its measured source grid.");
+            if (unit.StructuralCells is not null)
+            {
+                if (unit.StructuralCells.Count == 0 || unit.StructuralGrid is null
+                    || unit.StructuralGrid.Cells.Any(cell => cell.RowIndex < 0 || cell.RowIndex >= table.Rows.Count
+                        || cell.CellIndex < 0 || cell.CellIndex >= table.Rows[cell.RowIndex].Cells.Count
+                        || !ReferenceEquals(cell.SourceCell, table.Rows[cell.RowIndex].Cells[cell.CellIndex]))
+                    || unit.StructuralCells.Any(slice => !unit.StructuralGrid.Cells.Any(cell => ReferenceEquals(cell.SourceCell, slice.SourceCell))))
+                    throw new InvalidOperationException("A structural cursor must retain its measured source grid.");
+                if (!double.IsFinite(unit.PreparedAdvanceDip) || unit.PreparedAdvanceDip < 0)
+                    throw new InvalidOperationException("A structural cursor must retain a finite measured advance.");
+            }
             var content = unit.StructuralCells?.Select(slice =>
             {
                 if (!ReferenceEquals(slice.Container.Cell, slice.SourceCell) || !cells.Any(cell => ReferenceEquals(cell, slice.SourceCell)))

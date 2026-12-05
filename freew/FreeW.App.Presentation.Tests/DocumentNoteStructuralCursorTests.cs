@@ -60,4 +60,31 @@ public sealed class DocumentNoteStructuralCursorTests
         table.Rows[0].Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Restart);
         table.Rows[1].Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Continue);
     }
+
+    [Fact]
+    public void ForeignMeasuredGridAndAmbiguousContentCannotRetargetTheCapturedSource()
+    {
+        var document = TextDocument.CreateEmpty(); var table = Table.Create(1, 1);
+        var cell = table.Rows[0].Cells[0]; var paragraph = cell.Paragraphs[0]; paragraph.Runs.Add(new Run("source"));
+        document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [table]);
+        var text = DocumentNoteTextProjection.Create(document, 47, DocumentNoteRegionKind.Footnotes);
+        var source = DocumentNoteBlockProjection.Create(document, text)!;
+        var snapshot = text.Paragraphs.Single(p => ReferenceEquals(p.SourceParagraph, paragraph));
+        var line = new DocumentNoteCellLineRange(cell, paragraph, snapshot.DisplayStartUtf16, snapshot.DisplayLengthUtf16);
+        var unit = source.Units[0] with
+        { StructuralGrid = HeaderFooterTableLayoutPlanner.Build(table, 240, false), CellLineOrdinal = 0,
+            StructuralCells = new[] { new DocumentNoteCellContentSlice(source.Owner.CellContainer(cell), cell, Line: line) } };
+        source.WithMeasuredUnits([unit]).Slice(0, 1).Text.Should().Be("source");
+        Action foreignGrid = () => source.WithMeasuredUnits([unit with
+            { StructuralGrid = HeaderFooterTableLayoutPlanner.Build(Table.Create(1, 1), 240, false) }]);
+        foreignGrid.Should().Throw<InvalidOperationException>();
+        Action ambiguous = () => source.WithMeasuredUnits([unit with { CellLines = new[] { line } }]);
+        ambiguous.Should().Throw<InvalidOperationException>();
+        Action empty = () => source.WithMeasuredUnits([unit with { StructuralCells = Array.Empty<DocumentNoteCellContentSlice>() }]);
+        empty.Should().Throw<InvalidOperationException>();
+        Action invalidAdvance = () => source.WithMeasuredUnits([unit with { PreparedAdvanceDip = double.NaN }]);
+        invalidAdvance.Should().Throw<InvalidOperationException>();
+        paragraph.PlainText.Should().Be("source"); source.Owner.ParagraphAddress(paragraph).IsCurrent.Should().BeTrue();
+    }
+
 }
