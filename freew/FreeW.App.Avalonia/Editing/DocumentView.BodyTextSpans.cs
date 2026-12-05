@@ -586,8 +586,8 @@ public sealed partial class DocumentView
                         BodyPieceAtOffset(pieces, start).Formatting, '\0', Sentinel: true, ShapedText: ""));
                 _bodyTextLines.Add(new(block, text, stops, line, pieces, anchorIndex, startDistance, item.Height,
                     leftInset + pf.IndentLeftPt * PxPerPoint + item.ExtraInset));
-                if (!string.IsNullOrWhiteSpace(pf.ShadingColorHex) || pf.Border is not null)
-                    _paragraphDecorations.Add((new Rect(x - 2, y, item.Width + 4, item.Height), pf.ShadingColorHex, pf.Border));
+                if (ParagraphDecorationVisualPlanner.HasInk(pf))
+                    _paragraphDecorations.Add(new(new Rect(x - 2, y, item.Width + 4, item.Height), pf, paragraph, block, 0));
                 if (lineIndex == 0 && marker is not null)
                 {
                     var fmt = pieces.First(piece => !piece.Source.IsCommentReference).Formatting;

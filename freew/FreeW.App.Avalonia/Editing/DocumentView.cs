@@ -132,7 +132,7 @@ public sealed partial class DocumentView : Control
     // Fill: IBrush? combines table-style fills (header/band) with per-cell ShadingColorHex.
     // Border: bool = table-level outer border; CellBorderPlan: per-edge override planned from the model.
     private readonly List<(Rect Rect, IBrush? Fill, bool Border, TableCellBorderVisualPlan? CellBorderPlan)> _rects = new();
-    private readonly List<(Rect Rect, string? ShadingHex, ParagraphBorder? Border)> _paragraphDecorations = new();
+    private readonly List<ParagraphDecorationItem> _paragraphDecorations = new();
     private readonly List<(Rect Rect, AvaloniaRenderedImage? Image, InlineImage Model, int ReflectionPreset, int BlockIndex)> _images = new();
     // Floating images collected during layout; rendered separately from inline images with z-order.
     // BehindText=true → drawn before body text (behind); BehindText=false → drawn after (in front).
@@ -5137,93 +5137,7 @@ public sealed partial class DocumentView : Control
     }
 
     private IReadOnlyDictionary<int, IReadOnlyList<Free.Shared.Pdf.PdfDrawOp>> BuildPdfParagraphDecorationOps(
-        double pageHeightPt)
-    {
-        var byPage = new Dictionary<int, List<Free.Shared.Pdf.PdfDrawOp>>();
-        foreach (var (rect, shadingHex, border) in _paragraphDecorations)
-        {
-            var pageIndex = PageIndexFromPageSpaceY(rect.Top + 0.01);
-            if (pageIndex < 0)
-                continue;
-
-            var pageTopDip = _surfacePlan.PageTopDip(pageIndex);
-            var pageBottomDip = pageTopDip + _pageHeightPx;
-            var clipped = rect.Intersect(new Rect(_pageLeft, pageTopDip, _pageWidth, _pageHeightPx));
-            if (clipped.Width <= 0 || clipped.Height <= 0)
-                continue;
-
-            if (!byPage.TryGetValue(pageIndex, out var ops))
-            {
-                ops = [];
-                byPage[pageIndex] = ops;
-            }
-
-            var x = (clipped.Left - _pageLeft) / PxPerPoint;
-            var y = pageHeightPt - (clipped.Bottom - pageTopDip) / PxPerPoint;
-            var width = clipped.Width / PxPerPoint;
-            var height = clipped.Height / PxPerPoint;
-            if (!string.IsNullOrWhiteSpace(shadingHex))
-            {
-                ops.Add(new Free.Shared.Pdf.PdfFillRect(
-                    x,
-                    y,
-                    width,
-                    height,
-                    ParseColor(shadingHex)));
-            }
-
-            if (border is null)
-                continue;
-
-            var contours = new List<Free.Shared.Pdf.PdfPathContour>();
-
-            void AddEdge(double x1, double y1, double x2, double y2) =>
-                contours.Add(new Free.Shared.Pdf.PdfPathContour(
-                    new Free.Shared.Pdf.PdfPathPoint(x1, y1),
-                    [Free.Shared.Pdf.PdfPathSegment.LineTo(new Free.Shared.Pdf.PdfPathPoint(x2, y2))],
-                    Closed: false));
-
-            var left = x;
-            var right = x + width;
-            var bottom = y;
-            var top = y + height;
-            if (border.Top
-                && !border.BottomOnly
-                && rect.Top >= pageTopDip - 0.01
-                && rect.Top <= pageBottomDip + 0.01)
-                AddEdge(left, top, right, top);
-            if ((border.Bottom || border.BottomOnly)
-                && rect.Bottom >= pageTopDip - 0.01
-                && rect.Bottom <= pageBottomDip + 0.01)
-            {
-                AddEdge(left, bottom, right, bottom);
-            }
-            if (border.Left && !border.BottomOnly)
-                AddEdge(left, bottom, left, top);
-            if (border.Right && !border.BottomOnly)
-                AddEdge(right, bottom, right, top);
-            if (contours.Count == 0)
-                continue;
-
-            var widthPt = Math.Max(0.5 / PxPerPoint, border.WidthPt);
-            var dash = border.LineStyle switch
-            {
-                BorderLineStyle.Dashed => new Free.Shared.Pdf.PdfDashPattern([4 * widthPt, 3 * widthPt]),
-                BorderLineStyle.Dotted => new Free.Shared.Pdf.PdfDashPattern([widthPt, 2 * widthPt]),
-                _ => null,
-            };
-            ops.Add(new Free.Shared.Pdf.PdfPath(
-                contours,
-                FillColor: null,
-                StrokeColor: ParseColor(border.ColorHex),
-                StrokeWidth: widthPt,
-                StrokeDash: dash));
-        }
-
-        return byPage.ToDictionary(
-            pair => pair.Key,
-            pair => (IReadOnlyList<Free.Shared.Pdf.PdfDrawOp>)pair.Value);
-    }
+        double pageHeightPt) => BuildBodyParagraphDecorationPdfOps(pageHeightPt);
 
     private IReadOnlyList<Free.Shared.Pdf.PdfDrawOp> BuildPdfWatermarkOps(
         double pageWidthPt,
@@ -7321,7 +7235,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _paragraphDecorations.Count; i++)
         {
             var item = _paragraphDecorations[i];
-            _paragraphDecorations[i] = (MoveRect(item.Rect), item.ShadingHex, item.Border);
+            _paragraphDecorations[i] = item with { Rect = MoveRect(item.Rect) };
         }
 
         for (var i = 0; i < _images.Count; i++)
@@ -7530,8 +7444,7 @@ public sealed partial class DocumentView : Control
         for (var i = 0; i < _paragraphDecorations.Count; i++)
         {
             var item = _paragraphDecorations[i];
-            _paragraphDecorations[i] = (ShiftRect(item.Rect, offsetFor),
-                item.ShadingHex, item.Border);
+            _paragraphDecorations[i] = item with { Rect = ShiftRect(item.Rect, offsetFor) };
         }
 
         for (var i = 0; i < _images.Count; i++)
@@ -10570,32 +10483,29 @@ public sealed partial class DocumentView : Control
         // segments are pinned absolutely to their stop positions.
         var x = contentOriginX + (lineHasTabs ? 0.0 : alignOffset);
 
-        if (!string.IsNullOrWhiteSpace(pf.ShadingColorHex) || pf.Border is not null)
+        if (ParagraphDecorationVisualPlanner.HasInk(pf) && _doc.Blocks[blockIndex] is Paragraph decorationSource)
         {
             const double decorationPad = 2.0;
             if (usesSplitFloatFragments)
             {
-                _paragraphDecorations.Add((
+                _paragraphDecorations.Add(new(
                     new Rect(contentOriginX - decorationPad, pageSpaceY,
                         Math.Max(1, splitLine!.FirstWidthDip + decorationPad * 2), lineHeight),
-                    pf.ShadingColorHex,
-                    pf.Border));
-                _paragraphDecorations.Add((
+                    pf, decorationSource, blockIndex, 0));
+                _paragraphDecorations.Add(new(
                     new Rect(colLeft + splitLine.SecondStartDeltaDip - decorationPad, pageSpaceY,
                         Math.Max(1, splitLine.SecondWidthDip + decorationPad * 2), lineHeight),
-                    pf.ShadingColorHex,
-                    pf.Border));
+                    pf, decorationSource, blockIndex, 1));
             }
             else
             {
-                _paragraphDecorations.Add((
+                _paragraphDecorations.Add(new(
                     new Rect(
                         contentOriginX - decorationPad,
                         pageSpaceY,
                         Math.Max(1, effectiveWidth + decorationPad * 2),
                         lineHeight),
-                    pf.ShadingColorHex,
-                    pf.Border));
+                    pf, decorationSource, blockIndex, 0));
             }
         }
 
@@ -12067,14 +11977,14 @@ public sealed partial class DocumentView : Control
     /// Uses foreground/background colours from <paramref name="fill"/>; approximates each pattern family
     /// with a distinct tile so different presets are visually distinguishable.
     /// </summary>
-    private static TileBrush BuildAvaloniaPatternBrush(ShapeFill fill)
+    private static TileBrush BuildAvaloniaPatternBrush(ShapeFill fill, DrawingMlPatternFillRecipe? recipeOverride = null)
     {
         TryParseAvaloniaColor(fill.PatternFgColorHex ?? "#4472C4", out var fg);
         TryParseAvaloniaColor(fill.PatternBgColorHex ?? "#FFFFFF", out var bg);
 
         var fgBrush = new SolidColorBrush(fg);
         var bgBrush = new SolidColorBrush(bg);
-        var recipe = DrawingMlPatternFillPlanner.Plan(fill.PatternPreset);
+        var recipe = recipeOverride ?? DrawingMlPatternFillPlanner.Plan(fill.PatternPreset);
         var tile = new global::Avalonia.Media.DrawingGroup();
 
         foreach (var primitive in recipe.Primitives)
@@ -12311,39 +12221,6 @@ public sealed partial class DocumentView : Control
     {
         foreach (var edge in plan.Edges)
             DrawCellEdgeLine(context, edge, rect);
-    }
-
-    private void DrawParagraphDecoration(DrawingContext context, Rect rect, string? shadingHex, ParagraphBorder? border)
-    {
-        if (!string.IsNullOrWhiteSpace(shadingHex))
-            context.FillRectangle(BrushFor(shadingHex), rect);
-
-        if (border is null)
-            return;
-
-        var pen = ParagraphBorderPen(border);
-        if (border.Top && !border.BottomOnly)
-            context.DrawLine(pen, new Point(rect.Left, rect.Top), new Point(rect.Right, rect.Top));
-        if (border.Bottom || border.BottomOnly)
-            context.DrawLine(pen, new Point(rect.Left, rect.Bottom), new Point(rect.Right, rect.Bottom));
-        if (border.Left && !border.BottomOnly)
-            context.DrawLine(pen, new Point(rect.Left, rect.Top), new Point(rect.Left, rect.Bottom));
-        if (border.Right && !border.BottomOnly)
-            context.DrawLine(pen, new Point(rect.Right, rect.Top), new Point(rect.Right, rect.Bottom));
-    }
-
-    private Pen ParagraphBorderPen(ParagraphBorder border)
-    {
-        DashStyle? dashStyle = border.LineStyle switch
-        {
-            BorderLineStyle.Dashed => new DashStyle([4, 3], 0),
-            BorderLineStyle.Dotted => new DashStyle([1, 2], 0),
-            _ => null,
-        };
-        var width = Math.Max(0.5, border.WidthPt * PxPerPoint);
-        return dashStyle is null
-            ? new Pen(BrushFor(border.ColorHex), width)
-            : new Pen(BrushFor(border.ColorHex), width, dashStyle);
     }
 
     private void DrawCharacterBorder(
@@ -13008,8 +12885,7 @@ public sealed partial class DocumentView : Control
         if (_showRuler && _viewMode == DocumentViewMode.PrintLayout)
             DrawRuler(context);
 
-        foreach (var (rect, shadingHex, border) in _paragraphDecorations)
-            DrawParagraphDecoration(context, rect, shadingHex, border);
+        DrawBodyParagraphDecorations(context);
 
         // Resolve physical ownership after all note/page moves. Keep batches table-local:
         // all fills precede that table's shared edges, without changing other tables' z-order.
