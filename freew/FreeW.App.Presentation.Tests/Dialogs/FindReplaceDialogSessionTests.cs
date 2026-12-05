@@ -209,7 +209,7 @@ public sealed class FindReplaceDialogSessionTests
             new FindReplaceDialogInput("TOKEN", "^c", false, true, false));
         host.PreviousRequest.Should().Be(new FindReplaceSearchRequest("TOKEN", new FindReplaceSearchOptions(false, true, false), format));
         host.FindRequest.Should().BeNull(); host.ReplaceRequest.Should().BeNull(); reads.Should().Be(0);
-        state.StatusText.Should().NotBeNullOrWhiteSpace();
+        state.StatusText.Should().BeEmpty();
     }
 
     private sealed class RecordingCommandHost : IFindReplaceDialogCommandHost

@@ -11,7 +11,7 @@ public sealed class FindReplaceBackwardStoryPlannerTests
     {
         var document = new TextDocument(); var expected = new List<Paragraph>();
         var slots = document.FinalSectionHeadersFooters;
-        foreach (var name in new[] { "header", "footer", "evenHeader", "evenFooter", "firstHeader", "firstFooter" })
+        foreach (var name in new[] { "header", "footer", "firstHeader", "firstFooter", "evenHeader", "evenFooter" })
         {
             var paragraph = new Paragraph(name + " TOKEN"); expected.Add(paragraph);
             var story = HeaderFooter.FromOrderedBlocks([paragraph]);
