@@ -3661,6 +3661,7 @@ public sealed partial class DocumentView : Control
         var bodyLinesAtPlacement = _bodyTextLines.ToLookup(item => item.AnchorIndex);
         var cellLinesAtPlacement = _cellLiteralLines.ToLookup(item => item.Anchor);
         var hyphensAtPlacement = _automaticHyphenGlyphs.ToLookup(item => item.AnchorIndex);
+        var equationPdfSources = shapedFonts is null ? null : new EquationPdfSources(this);
 
         // Bucket glyphs by page index (continuous column split at page height).
         var pagesOps = new List<List<Free.Shared.Pdf.PdfDrawOp>>();
@@ -3950,7 +3951,18 @@ public sealed partial class DocumentView : Control
             var glyph = _placed[placedIndex];
             if (!glyph.Sentinel && glyph.ShapedText is null && glyph.Ch != '\0' && !glyph.Fmt.Hidden
                 && reviewPolicy.RevisionDecision(glyph.Revision).IsTextVisible)
-                EmitScalarGlyph(glyph);
+            {
+                if (shapedFonts is not null && equationPdfSources!.Contains(glyph))
+                {
+                    Flush();
+                    var page = Math.Max(0, (int)((glyph.Y - _surfacePlan.DeskPaddingDip) / pageStride));
+                    var equationOps = RecordEquationPdfGlyph(glyph, placedIndex, page, pageHeightPt,
+                        shapedFonts, reviewPolicy, revisionColors);
+                    while (pagesOps.Count <= page) pagesOps.Add([]);
+                    pagesOps[page].AddRange(equationOps);
+                }
+                else EmitScalarGlyph(glyph);
+            }
         }
         Flush();
         AppendPdfListMarkers(pagesOps, pageHeightPt);
