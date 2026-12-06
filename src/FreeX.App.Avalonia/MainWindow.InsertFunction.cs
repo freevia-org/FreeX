@@ -17,8 +17,8 @@ namespace FreeX.App.Avalonia;
 /// <summary>
 /// Insert Function + Function Arguments dialogs for the Avalonia/macOS shell. Insert Function lets the
 /// user search/filter the built-in catalog and pick a function; choosing one opens Function Arguments,
-/// which composes <c>=FUNC(a, b)</c> from one labeled box per argument (with a live preview) and commits
-/// it into the active cell through the same formula edit/commit path the formula bar uses.
+/// which composes <c>=FUNC(a, b)</c> from one labeled box per argument (with a live preview) and stages
+/// it in the formula bar for the ordinary editor Enter/Escape acceptance boundary.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -38,9 +38,6 @@ public sealed partial class MainWindow
     private async Task ShowInsertFunctionDialogAsync(string? initialCategory = null)
     {
         if (_isOpening || _isSaving)
-            return;
-
-        if (!TryCommitPendingFormulaEdit())
             return;
 
         var selected = await ShowInsertFunctionPickerDialogAsync(initialCategory);
@@ -599,10 +596,7 @@ public sealed partial class MainWindow
 
     private void InsertComposedFunctionFormula(string functionName, string formula)
     {
-        BeginFormulaEdit(_session.ActiveCell, formula);
-        if (!CommitFormulaBox())
-            return;
-
+        BeginFormulaEdit(_session.FormulaEditAddress ?? _session.ActiveCell, formula);
         _insertFunctionMostRecentlyUsed =
             InsertFunctionCatalogPlanner.UpdateMostRecentlyUsed(_insertFunctionMostRecentlyUsed, functionName);
     }
