@@ -10,23 +10,31 @@
       <Architecture ParameterType="System.String" />
     </ParameterGroup>
     <Task>
-      <Reference Include="System.Diagnostics.Process" />
       <Code Type="Fragment" Language="cs"><![CDATA[
-        var start = new System.Diagnostics.ProcessStartInfo("python3");
-        start.UseShellExecute = false;
-        start.ArgumentList.Add(Script);
-        start.ArgumentList.Add("--output"); start.ArgumentList.Add(Output);
-        start.ArgumentList.Add("--scratch-root"); start.ArgumentList.Add(Scratch);
+        // The inline task compiler's portable reference set does not include Process. Resolve
+        // the running MSBuild runtime's implementation without guessing an SDK/runtime path.
+        var startType = System.Type.GetType("System.Diagnostics.ProcessStartInfo, System.Diagnostics.Process", true);
+        var processType = System.Type.GetType("System.Diagnostics.Process, System.Diagnostics.Process", true);
+        var start = System.Activator.CreateInstance(startType, new object[] { "python3" });
+        startType.GetProperty("UseShellExecute").SetValue(start, false);
+        var arguments = (System.Collections.Generic.IList<string>)startType.GetProperty("ArgumentList").GetValue(start);
+        arguments.Add(Script);
+        arguments.Add("--output"); arguments.Add(Output);
+        arguments.Add("--scratch-root"); arguments.Add(Scratch);
         if (!string.IsNullOrEmpty(Architecture)) {
-          start.ArgumentList.Add("--arch"); start.ArgumentList.Add(Architecture);
+          arguments.Add("--arch"); arguments.Add(Architecture);
         }
-        using (var process = System.Diagnostics.Process.Start(start)) {
-          if (!process.WaitForExit(90000)) {
-            process.Kill(entireProcessTree: true); process.WaitForExit(5000);
+        var process = processType.GetMethod("Start", new[] { startType }).Invoke(null, new[] { start });
+        var wait = processType.GetMethod("WaitForExit", new[] { typeof(int) });
+        using (var owned = (System.IDisposable)process) {
+          if (!(bool)wait.Invoke(process, new object[] { 90000 })) {
+            processType.GetMethod("Kill", new[] { typeof(bool) }).Invoke(process, new object[] { true });
+            wait.Invoke(process, new object[] { 5000 });
             Log.LogError("Native macOS speech build timed out."); return false;
           }
-          if (process.ExitCode != 0) {
-            Log.LogError("Native macOS speech build exited {0}.", process.ExitCode); return false;
+          var exitCode = (int)processType.GetProperty("ExitCode").GetValue(process);
+          if (exitCode != 0) {
+            Log.LogError("Native macOS speech build exited {0}.", exitCode); return false;
           }
         }
       ]]></Code>
