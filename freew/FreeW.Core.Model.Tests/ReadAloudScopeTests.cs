@@ -48,6 +48,29 @@ public sealed class ReadAloudScopeTests
         controller.State.Should().Be(ReadAloudState.Stopped); controller.Segments.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NextAtFiniteScopeEndStillRetiresAnInvalidSource(bool initiallyPaused)
+    {
+        var current = true;
+        var engine = new Engine();
+        var controller = new ReadAloudController(engine);
+        controller.Start(new ReadAloudScope([new(41, "only selected text")], () => current),
+            initiallyPaused: initiallyPaused);
+
+        controller.CanMoveNext.Should().BeFalse();
+        controller.MoveNext().Should().BeFalse();
+        controller.State.Should().Be(initiallyPaused ? ReadAloudState.Paused : ReadAloudState.Playing);
+        var spokenBefore = engine.Spoken.ToArray();
+
+        current = false;
+        controller.MoveNext().Should().BeFalse();
+        controller.State.Should().Be(ReadAloudState.Stopped);
+        controller.Segments.Should().BeEmpty();
+        engine.Spoken.Should().Equal(spokenBefore);
+    }
+
     [Fact]
     public void SegmentStartedCanStopBeforeTheEngineReceivesTheSegment()
     {
