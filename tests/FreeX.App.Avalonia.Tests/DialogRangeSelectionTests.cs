@@ -87,9 +87,10 @@ public sealed class DialogRangeSelectionTests
         formatter.Should().Contain("PageSetupRangeSelectionTarget.RepeatRows");
         formatter.Should().Contain("PageSetupRangeSelectionTarget.RepeatColumns");
         textToColumns.Should().Contain("TextToColumnsDialogPlanner.TryParseDestination(");
-        textToColumns.Should().Contain("TextToColumnsApplyPlanner.MapResultToEdits(");
+        textToColumns.Should().Contain("TextToColumnsApplyPlanner.BuildSheetPlans(");
+        textToColumns.Should().Contain("TextToColumnsCommandPlanner.CreateCommand(");
         textToColumns.Should().Contain("destination,");
-        textToColumns.Should().Contain("ConfirmOverwriteAndApplyAsync(sheet.Id, edits)");
+        textToColumns.Should().Contain("ConfirmOverwriteAndApplyAsync(result)");
     }
 
     [Fact]

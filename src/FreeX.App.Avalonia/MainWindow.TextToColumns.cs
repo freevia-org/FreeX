@@ -12,7 +12,6 @@ using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.TextToColumns;
-using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 using AvaloniaGrid = Avalonia.Controls.Grid;
@@ -699,9 +698,7 @@ public sealed partial class MainWindow
 
         // WPF closes the wizard first and then asks "There's already data here. Do you want to replace it?";
         // answering No leaves the sheet untouched.
-        async Task ConfirmOverwriteAndApplyAsync(
-            SheetId sheetId,
-            IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+        async Task ConfirmOverwriteAndApplyAsync(TextToColumnsDialogResult result)
         {
             UserMessageResult answer;
             try
@@ -719,7 +716,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (answer != UserMessageResult.Yes || ApplyTextToColumnsEdits(sheetId, edits, range))
+            if (answer != UserMessageResult.Yes || ApplyTextToColumnsEdits(range, result))
                 dialog.Close();
         }
 
@@ -736,7 +733,15 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (!TextToColumnsDialogPlanner.TryBuildOptions(BuildState(), out var options, out var optionsIssue))
+            var state = BuildState();
+            if (state.SplitMode != TextToColumnsSplitMode.FixedWidth &&
+                state.Other && string.IsNullOrEmpty(state.OtherDelimiter))
+            {
+                RunGuarded(() => ShowValidationAsync(TextToColumnsDialogValidationIssue.MissingCustomDelimiter));
+                return;
+            }
+
+            if (!TextToColumnsDialogPlanner.TryBuildOptions(state, out var options, out var optionsIssue))
             {
                 RunGuarded(() => ShowValidationAsync(optionsIssue));
                 return;
@@ -759,27 +764,37 @@ public sealed partial class MainWindow
                 thousandsSeparator,
                 trailingMinusBox.IsChecked == true);
 
-            var result = TextToColumnsPlanner.Plan(sources, options);
-            var edits = TextToColumnsApplyPlanner.MapResultToEdits(
-                sheet.Id,
-                result,
-                range,
+            var delimiterKind = options.SplitMode == TextToColumnsSplitMode.FixedWidth
+                ? TextToColumnsDelimiterKind.Comma
+                : TextToColumnsDelimiters.CreatePlan(
+                    TextToColumnsDialogPlanner.SelectedDelimiterKinds(state), state.OtherDelimiter).PrimaryKind;
+            var result = new TextToColumnsDialogResult(
+                delimiterKind,
+                options.Delimiters,
+                options.SplitMode,
+                options.FixedWidthBreakPositions,
+                state.TextQualifier,
+                options.TreatConsecutiveDelimitersAsOne,
                 destination,
+                TextToColumnsDialogPlanner.NormalizeColumnFormats(options.ColumnFormats),
                 advancedOptions);
-            if (edits.Count == 0)
+            var targetSheetIds = _session.GetCurrentGroupedEditSheetIds();
+            var plans = TextToColumnsApplyPlanner.BuildSheetPlans(_session.Workbook, targetSheetIds, range, result);
+            if (plans.All(plan => plan.Edits.Count == 0))
             {
                 RunGuarded(() => ShowValidationAsync(TextToColumnsDialogValidationIssue.NoColumnsToWrite));
                 return;
             }
 
-            var overwrites = TextToColumnsApplyPlanner.FindOverwriteTargets(sheet, edits, range);
+            var overwrites = TextToColumnsApplyPlanner.FindOverwriteTargets(
+                _session.Workbook, targetSheetIds, range, result);
             if (overwrites.Count > 0)
             {
-                RunGuarded(() => ConfirmOverwriteAndApplyAsync(sheet.Id, edits));
+                RunGuarded(() => ConfirmOverwriteAndApplyAsync(result));
                 return;
             }
 
-            if (!ApplyTextToColumnsEdits(sheet.Id, edits, range))
+            if (!ApplyTextToColumnsEdits(range, result))
                 return;
 
             dialog.Close();
@@ -1183,14 +1198,16 @@ public sealed partial class MainWindow
         return texts;
     }
 
-    /// <summary>Applies the mapped edits through the shared session command path and refreshes the shell.</summary>
-    private bool ApplyTextToColumnsEdits(
-        SheetId sheetId,
-        IReadOnlyList<(CellAddress Address, Cell NewCell)> edits,
-        GridRange range)
+    /// <summary>Uses the WPF grouped conversion and repeat factory, retaining the accepted source and options.</summary>
+    private bool ApplyTextToColumnsEdits(GridRange range, TextToColumnsDialogResult options)
     {
-        var command = new EditCellsCommand(sheetId, edits);
-        var result = _session.ExecuteReviewCommand(command);
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+            TextToColumnsCommandPlanner.CreateCommand(
+                _session.Workbook,
+                _session.GetCurrentGroupedEditSheetIds(),
+                _session.ActiveSheet.Id,
+                range,
+                options));
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("TableLoc_TtcFailed"));
