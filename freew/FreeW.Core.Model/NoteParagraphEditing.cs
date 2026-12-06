@@ -128,8 +128,17 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
 
 public static class NoteLiteralEditPlanner
 {
+    private sealed record TrackedEdit(string Author, string? DateXml, bool AdvancePastKeptText);
+
     public static NoteParagraphRunEditCommand? Prepare(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
         string text, RunFormatting? formatting = null) => PrepareCore(address, start, end, text, formatting, null);
+
+    public static NoteParagraphRunEditCommand? PrepareTracked(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
+        string text, string author, string? dateXml, RunFormatting? formatting = null, bool advancePastKeptText = false)
+    {
+        ArgumentNullException.ThrowIfNull(author);
+        return PrepareCore(address, start, end, text, formatting, null, new(author, dateXml, advancePastKeptText));
+    }
 
     public static NoteParagraphRunEditCommand? PrepareRichLiteralRuns(NoteParagraphAddress address, NoteTextPoint start,
         NoteTextPoint end, IReadOnlyList<NoteLiteralFragment> fragments)
@@ -143,8 +152,21 @@ public static class NoteLiteralEditPlanner
         return PrepareCore(address, start, end, string.Concat(payload.Select(fragment => fragment.Text)), null, payload);
     }
 
+    public static NoteParagraphRunEditCommand? PrepareTrackedLiteralRuns(NoteParagraphAddress address, NoteTextPoint start,
+        NoteTextPoint end, IReadOnlyList<NoteLiteralFragment> fragments, string author, string? dateXml)
+    {
+        ArgumentNullException.ThrowIfNull(fragments); ArgumentNullException.ThrowIfNull(author);
+        var payload = fragments.ToArray();
+        foreach (var fragment in payload)
+        {
+            ArgumentNullException.ThrowIfNull(fragment.Text); ArgumentNullException.ThrowIfNull(fragment.Formatting);
+        }
+        return PrepareCore(address, start, end, string.Concat(payload.Select(fragment => fragment.Text)), null, payload,
+            new(author, dateXml, false));
+    }
+
     private static NoteParagraphRunEditCommand? PrepareCore(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
-        string text, RunFormatting? formatting, IReadOnlyList<NoteLiteralFragment>? fragments)
+        string text, RunFormatting? formatting, IReadOnlyList<NoteLiteralFragment>? fragments, TrackedEdit? tracked = null)
     {
         ArgumentNullException.ThrowIfNull(address); ArgumentNullException.ThrowIfNull(text); address.Validate();
         var source = address.Paragraph;
@@ -163,7 +185,7 @@ public static class NoteLiteralEditPlanner
             if (prototype?.Control is { Kind: not (ContentControlKind.RichText or ContentControlKind.PlainText) }) return null;
             if (prototype is not null) targets.Add(prototype);
             var insideLiteral = run is not null && !StoryParagraphRunEditPlanner.IsAtomic(run) && start.Offset > 0 && start.Offset < run.Text.Length;
-            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, insideLiteral);
+            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, insideLiteral, tracked);
             if (run is null) plan = new(inserted, source.BookmarkBoundaries.ToArray(), 0, 0, text.Length);
             else
             {
@@ -199,16 +221,55 @@ public static class NoteLiteralEditPlanner
             }
             if (targets.Count == 0 || targets.Any(run => !ReferenceEquals(run.Control, targets[0].Control))) return null;
             prototype = targets[0];
-            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, inheritHyperlink: true);
-            plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, inserted);
+            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, inheritHyperlink: true, tracked);
+            if (tracked is null)
+                plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, inserted);
+            else
+            {
+                // Retain deleted source text and its metadata. An author's own pending insertion
+                // is withdrawn instead; a repeated deletion of already-deleted text is a no-op.
+                var retained = new List<Run>(); var raw = 0; var changed = false;
+                foreach (var run in source.Runs)
+                {
+                    var endOffset = raw + run.Text.Length;
+                    var low = Math.Max(from, raw); var high = Math.Min(to, endOffset);
+                    if (high > low)
+                    {
+                        if (run.Revision == RevisionKind.Inserted && run.RevisionAuthor == tracked.Author)
+                            changed = true;
+                        else
+                        {
+                            var deleted = RevisionEditPlanner.CloneRunWithText(run, run.Text[(low - raw)..(high - raw)]);
+                            if (deleted.Revision != RevisionKind.Deleted)
+                            {
+                                deleted.Revision = RevisionKind.Deleted; deleted.RevisionAuthor = tracked.Author;
+                                deleted.RevisionDateXml = tracked.DateXml; changed = true;
+                            }
+                            retained.Add(deleted);
+                        }
+                    }
+                    raw = endOffset;
+                }
+                if (!changed && inserted.Length == 0) return null;
+                plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, [.. inserted, .. retained]);
+                if (plan is not null)
+                    plan = plan with { CaretOffset = from + (text.Length == 0 && tracked.AdvancePastKeptText
+                        ? retained.Sum(run => run.Text.Length) : text.Length) };
+            }
         }
-        if (plan is null || targets.Any(run => run.Revision != RevisionKind.None || run.MoveRevisionId is not null)) return null;
+        if (plan is null || targets.Any(run => run.MoveRevisionId is not null
+            || tracked is null && run.Revision != RevisionKind.None
+            // Existing outer/foreign insertion marks need their own nested-review resolution.
+            // Do not erase their authors to manufacture an ordinary deletion.
+            || tracked is not null && (run.NestedRevision is not null
+                || run.Revision != RevisionKind.None && run.RevisionAuthor != tracked.Author))) return null;
+        if (tracked is not null && collapsed) plan = plan with { CaretOffset = from + text.Length };
         var command = new NoteParagraphRunEditCommand(address, plan, targets);
         try { command.ValidateAvailability(); } catch (InvalidOperationException) { return null; }
         return command;
     }
     private static Run[] InsertedRuns(Paragraph source, Run? prototype, string text, RunFormatting? formatting,
-        IReadOnlyList<NoteLiteralFragment>? fragments, bool inheritHyperlink)
+        IReadOnlyList<NoteLiteralFragment>? fragments, bool inheritHyperlink, TrackedEdit? tracked)
     {
         var payload = fragments ?? new[] { new NoteLiteralFragment(text, formatting ?? prototype?.Formatting ?? ParagraphMarkFormatting.GetRawSeed(source)) };
         return payload.Where(fragment => fragment.Text.Length > 0).Select(fragment => new Run(fragment.Text, fragment.Formatting)
@@ -217,6 +278,8 @@ public static class NoteLiteralEditPlanner
             HyperlinkUrl = inheritHyperlink ? prototype?.HyperlinkUrl : null,
             HyperlinkAnchor = inheritHyperlink ? prototype?.HyperlinkAnchor : null,
             HyperlinkTooltip = inheritHyperlink ? prototype?.HyperlinkTooltip : null,
+            Revision = tracked is null ? RevisionKind.None : RevisionKind.Inserted,
+            RevisionAuthor = tracked?.Author, RevisionDateXml = tracked?.DateXml,
         }).ToArray();
     }
 

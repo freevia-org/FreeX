@@ -48,6 +48,48 @@ public sealed class NoteLiveEditingLifecycleTests
         insertion.RevisionDateXml.Should().NotBeNullOrWhiteSpace();
         Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail4748");
         window.Editor.CanUndo.Should().BeTrue();
+        draft.FindNext("TRACKED_NOTE").Should().BeTrue(); draft.SelectedText.Should().Be("TRACKED_NOTE");
+        draft.Backspace(); Pump();
+        Content(window.Editor.Document, endnote, 47).PlainText.Should().BeEmpty();
+        Content(window.Editor.Document, endnote, 47).Runs.Should().OnlyContain(run => run.Revision == RevisionKind.None);
+        window.Editor.Undo(); Pump(); Content(window.Editor.Document, endnote, 47).Runs.Should().Contain(insertion);
+        window.Editor.Undo(); Pump(); Content(window.Editor.Document, endnote, 47).PlainText.Should().BeEmpty();
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task TrackedNoteReplacementAndDeletionRetainSourceMetadataAndOwnerHistory(bool endnote, bool deletion) => InWindow(window =>
+    {
+        var fixture = CreateNotes(endnote); fixture.Document.TrackRevisions = true;
+        Content(fixture.Document, endnote, 47).Runs.Add(new Run("pre needle post", fixture.Typing));
+        Load(window, fixture.Document); window.Editor.RevisionAuthor = "Review User";
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); Focus(window, draft);
+        draft.FindNext("needle").Should().BeTrue(); draft.SelectedText.Should().Be("needle");
+        var paragraph = Content(window.Editor.Document, endnote, 47); var before = JsonSerializer.Serialize(paragraph);
+        if (deletion) draft.Backspace(); else draft.InsertText("NEW");
+        Pump(); paragraph = Content(window.Editor.Document, endnote, 47);
+        var removed = paragraph.Runs.Single(run => run.Revision == RevisionKind.Deleted);
+        removed.Text.Should().Be("needle"); removed.RevisionAuthor.Should().Be("Review User");
+        removed.RevisionDateXml.Should().NotBeNullOrWhiteSpace();
+        if (!deletion)
+        {
+            var inserted = paragraph.Runs.Single(run => run.Revision == RevisionKind.Inserted);
+            inserted.Text.Should().Be("NEW"); inserted.RevisionAuthor.Should().Be("Review User");
+            inserted.RevisionDateXml.Should().Be(removed.RevisionDateXml);
+        }
+        string.Concat(paragraph.Runs.Where(run => run.Revision != RevisionKind.Deleted).Select(run => run.Text))
+            .Should().Be(deletion ? "pre  post" : "pre NEW post");
+        AssertMarker(paragraph, fixture); Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail4748");
+        var after = JsonSerializer.Serialize(paragraph);
+        window.Editor.Undo(); Pump(); JsonSerializer.Serialize(Content(window.Editor.Document, endnote, 47)).Should().Be(before);
+        window.Editor.Redo(); Pump(); JsonSerializer.Serialize(Content(window.Editor.Document, endnote, 47)).Should().Be(after);
+        var reopened = Content(ReopenOwner(window.Editor.Document), endnote, 47);
+        reopened.Runs.Single(run => run.Revision == RevisionKind.Deleted).RevisionAuthor.Should().Be("Review User");
+        reopened.Runs.Single(run => run.Revision == RevisionKind.Deleted).RevisionDateXml.Should().Be(removed.RevisionDateXml);
     });
 
     [Theory]

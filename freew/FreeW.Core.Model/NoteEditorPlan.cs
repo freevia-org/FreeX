@@ -58,6 +58,18 @@ public static class NoteEditorPlanner
         if (command is null || !NoteLiteralEditPlanner.TryOffset(address.Paragraph, start, out var from)) return null;
         return new(address.Owner, [command], address.Paragraph, from + fragments.Sum(fragment => fragment.Text.Length));
     }
+    public static NoteEditorPlan? TrackedLiteral(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
+        string text, string author, string? dateXml, RunFormatting? formatting = null, bool advancePastKeptText = false)
+    {
+        var command = NoteLiteralEditPlanner.PrepareTracked(address, start, end, text, author, dateXml, formatting, advancePastKeptText);
+        return command is null ? null : new(address.Owner, [command], address.Paragraph, command.AfterPlan.CaretOffset);
+    }
+    public static NoteEditorPlan? TrackedLiteralRuns(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
+        IReadOnlyList<NoteLiteralFragment> fragments, string author, string? dateXml)
+    {
+        var command = NoteLiteralEditPlanner.PrepareTrackedLiteralRuns(address, start, end, fragments, author, dateXml);
+        return command is null ? null : new(address.Owner, [command], address.Paragraph, command.AfterPlan.CaretOffset);
+    }
     public static NoteEditorPlan? FormatLiteral(NoteParagraphAddress address, int from, int to, Func<RunFormatting, RunFormatting> transform)
     {
         var command = NoteLiteralEditPlanner.PrepareFormatting(address, from, to, transform);

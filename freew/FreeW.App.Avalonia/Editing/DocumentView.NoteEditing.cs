@@ -10,14 +10,14 @@ public sealed partial class DocumentView
         ? NoteStoryOwner.Capture(document, id, _liveNoteIsFootnote) : null;
 
     private bool TryLiveNoteTarget(out NoteStoryOwner owner, out NoteParagraphAddress address, out KeyboardParagraph display,
-        out int start, out int end)
+        out int start, out int end, bool allowTrackedLiteral = false)
     {
         owner = null!; address = null!; display = null!; start = end = 0;
         try
         {
             // Capture validates the canonical graph as well as the selected address. A stale
             // ancestor or control must refuse input before either can become a new authority.
-            if (CurrentNoteOwner() is not { } current || TrackChangesEnabled || _shapeCaret is not null || _hfCaret is not null
+            if (CurrentNoteOwner() is not { } current || TrackChangesEnabled && !allowTrackedLiteral || _shapeCaret is not null || _hfCaret is not null
                 || SelectedCellRange is not null || _selectedFloating is not null || _selectedInlineObject is not null) return false;
             if (TryResolveDisplaySelection(out var selection))
             {
@@ -84,7 +84,7 @@ public sealed partial class DocumentView
     private bool TryLiveNoteLiteral(string text)
     {
         if (!HasLiveNoteBinding) return false;
-        if (!TryLiveNoteTarget(out var owner, out var address, out var display, out var start, out var end))
+        if (!TryLiveNoteTarget(out var owner, out var address, out var display, out var start, out var end, allowTrackedLiteral: true))
         {
             // A truly empty note has a derived caret paragraph until the first authored edit.
             if (text.Length > 0 && text.IndexOfAny(['\r', '\n']) < 0 && !IsEditingLocked && !TrackChangesEnabled && CurrentNoteInputOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
@@ -98,14 +98,18 @@ public sealed partial class DocumentView
         if (!TryNotePoint(display, start, out var from) || !TryNotePoint(display, end, out var to)
             || !NoteContentInputAllowed(display.Model, from)) return true;
         if (!NoteSelectionIsLiteral(display, start, end, from, to)) return true;
-        var plan = NoteEditorPlanner.Literal(address, from, to, text, PendingFontFormattingForCurrentCaret(display.Model, start));
+        var formatting = PendingFontFormattingForCurrentCaret(display.Model, start);
+        var plan = TrackChangesEnabled
+            ? NoteEditorPlanner.TrackedLiteral(address, from, to, text, RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), formatting)
+            : NoteEditorPlanner.Literal(address, from, to, text, formatting);
         ApplyNotePlan(plan, "Edit note text"); return true;
     }
 
     private bool TryLiveNoteDelete(bool backward)
     {
         if (!HasLiveNoteBinding) return false;
-        if (!TryLiveNoteTarget(out var owner, out var address, out var display, out var start, out var end)) return true;
+        if (!TryLiveNoteTarget(out var owner, out var address, out var display, out var start, out var end, allowTrackedLiteral: true)) return true;
+        var advancePastKeptText = !backward && start == end;
         if (start == end)
         {
             var range = TextElementDeletionPlanner.Plan(KeyboardParagraphText(display), start, backward);
@@ -123,7 +127,11 @@ public sealed partial class DocumentView
             start = range.Value.Start; end = range.Value.End;
         }
         if (TryNotePoint(display, start, out var from) && TryNotePoint(display, end, out var to)
-            && NoteContentInputAllowed(display.Model, from) && NoteSelectionIsLiteral(display, start, end, from, to)) ApplyNotePlan(NoteEditorPlanner.Literal(address, from, to, ""), "Delete note text");
+            && NoteContentInputAllowed(display.Model, from) && NoteSelectionIsLiteral(display, start, end, from, to))
+            ApplyNotePlan(TrackChangesEnabled
+                ? NoteEditorPlanner.TrackedLiteral(address, from, to, "", RevisionAuthor, _editingSession.RevisionDateXmlForEdit(),
+                    advancePastKeptText: advancePastKeptText)
+                : NoteEditorPlanner.Literal(address, from, to, ""), "Delete note text");
         return true;
     }
 
@@ -163,23 +171,29 @@ public sealed partial class DocumentView
         {
             MaterializeEmptyNote(empty, payload.Lines); pasted = true; return true;
         }
-        if (!payload.HasText || !TryLiveNoteTarget(out _, out var address, out var display, out var start, out var end)
+        if (!payload.HasText || TrackChangesEnabled && payload.Lines.Count != 1
+            || !TryLiveNoteTarget(out _, out var address, out var display, out var start, out var end, allowTrackedLiteral: true)
             || !TryNotePoint(display, start, out var from) || !TryNotePoint(display, end, out var to)
             || !NoteContentInputAllowed(display.Model, from) || !NoteSelectionIsLiteral(display, start, end, from, to)) return true;
-        var plan = NoteEditorPlanner.PasteLines(address, from, to, payload.Lines, PendingFontFormattingForCurrentCaret(display.Model, start));
+        var formatting = PendingFontFormattingForCurrentCaret(display.Model, start);
+        var plan = TrackChangesEnabled
+            ? NoteEditorPlanner.TrackedLiteral(address, from, to, payload.Lines[0], RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), formatting)
+            : NoteEditorPlanner.PasteLines(address, from, to, payload.Lines, formatting);
         pasted = ApplyNotePlan(plan, payload.UndoLabel); return true;
     }
 
     private bool TryPasteOrderedNoteLiteral(TextDocument payload, out bool pasted)
     {
         pasted = false;
-        if (!TryLiveNoteTarget(out _, out var address, out var display, out var start, out var end)
+        if (!TryLiveNoteTarget(out _, out var address, out var display, out var start, out var end, allowTrackedLiteral: true)
             || !TryNotePoint(display, start, out var from) || !TryNotePoint(display, end, out var to)
             || !NoteContentInputAllowed(display.Model, from) || !NoteSelectionIsLiteral(display, start, end, from, to)
             || !DocumentNoteClipboardPastePlanner.TryGetLiteralParagraph(payload, _doc, display.Model, out var incoming)
             || incoming!.Runs.Count == 0) return true;
         var fragments = incoming.Runs.Select(run => new NoteLiteralFragment(run.Text, run.Formatting)).ToArray();
-        pasted = ApplyNotePlan(NoteEditorPlanner.LiteralRuns(address, from, to, fragments), "Paste note text");
+        pasted = ApplyNotePlan(TrackChangesEnabled
+            ? NoteEditorPlanner.TrackedLiteralRuns(address, from, to, fragments, RevisionAuthor, _editingSession.RevisionDateXmlForEdit())
+            : NoteEditorPlanner.LiteralRuns(address, from, to, fragments), "Paste note text");
         return true;
     }
 
