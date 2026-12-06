@@ -199,6 +199,11 @@ public sealed class NewWindowSaveBaselineTests
         private void DeclineDialog(Window window)
         {
             if (!window.IsVisible) return;
+            if (window is AvaloniaSaveChangesDialog)
+            {
+                InvokeNegativeButton(window);
+                return;
+            }
             if (window is not AvaloniaUserMessageDialog dialog)
             {
                 UnexpectedDialogs.Add(window.GetType().Name);
@@ -216,7 +221,13 @@ public sealed class NewWindowSaveBaselineTests
                 dialog.Close(UserMessageResult.Cancel);
                 return;
             }
-            var no = dialog.GetVisualDescendants().OfType<Button>().Single(button => !button.IsDefault && !button.IsCancel);
+            InvokeNegativeButton(dialog);
+        }
+
+        private static void InvokeNegativeButton(Window dialog)
+        {
+            var no = ((Control)dialog.Content!).GetVisualDescendants().OfType<Button>()
+                .Single(button => !button.IsDefault && !button.IsCancel);
             var provider = ControlAutomationPeer.CreatePeerForElement(no).GetProvider<IInvokeProvider>();
             provider.Should().NotBeNull();
             provider!.Invoke();
