@@ -430,7 +430,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private readonly WorkbookSessionFactory _sessionFactory =
         new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
     private readonly WorkbookOpenService _openService = new();
-    private readonly WorkbookSaveService _saveService = new();
+    private readonly WorkbookSaveService _saveService = WorkbookSaveServiceFactory.Create();
     private readonly WorkbookFileWorkflow _fileWorkflow;
     private readonly IWorkbookShareSheetService _workbookShareSheetService;
     private readonly IWorkbookFileAccessService _workbookFileAccessService;
