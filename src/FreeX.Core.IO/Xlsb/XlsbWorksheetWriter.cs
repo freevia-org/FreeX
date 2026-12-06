@@ -779,17 +779,19 @@ internal sealed class XlsbWorksheetWriter
             .NullableWideString(setup.Attribute(Rel + "id")?.Value ?? string.Empty));
     }
 
-    private void WriteHeaderFooter(XElement headerFooter)
+    private void WriteHeaderFooter(XElement headerFooter) => WriteHeaderFooter(_writer, B, headerFooter);
+
+    internal static void WriteHeaderFooter(XlsbRecordWriter writer, XlsbRecordBuilder builder, XElement headerFooter)
     {
         var flags = (headerFooter.BoolAttr("differentOddEven") ? 0x1 : 0)
                     | (headerFooter.BoolAttr("differentFirst") ? 0x2 : 0)
                     | (headerFooter.BoolAttr("scaleWithDoc", true) ? 0x4 : 0)
                     | (headerFooter.BoolAttr("alignWithMargins", true) ? 0x8 : 0);
-        var b = B.U16(flags);
+        var b = builder.Clear().U16(flags);
         foreach (var part in new[] { "oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter" })
             b.NullableWideString(headerFooter.Element(M(part))?.Value);
-        _writer.Write(XlsbRecordType.BeginHeaderFooter, b);
-        _writer.Write(XlsbRecordType.EndHeaderFooter);
+        writer.Write(XlsbRecordType.BeginHeaderFooter, b);
+        writer.Write(XlsbRecordType.EndHeaderFooter);
     }
 
     private void WriteBreaks(XElement breaks, int begin, int end)

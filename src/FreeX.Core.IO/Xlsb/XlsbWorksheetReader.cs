@@ -697,7 +697,7 @@ internal sealed class XlsbWorksheetReader
         return setup;
     }
 
-    private static XElement? ReadHeaderFooter(XlsbPayloadReader r)
+    internal static XElement? ReadHeaderFooter(XlsbPayloadReader r)
     {
         var flags = r.U16();
         var headerFooter = new XElement(M("headerFooter"));

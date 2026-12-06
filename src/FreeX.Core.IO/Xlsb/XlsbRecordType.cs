@@ -118,6 +118,13 @@ internal static class XlsbRecordType
     public const int LegacyDrawing = 0x0227;
     public const int LegacyDrawingHf = 0x0228;
     public const int BkHim = 0x0232;
+    public const int BeginCsViews = 0x008B;
+    public const int EndCsViews = 0x008C;
+    public const int BeginCsView = 0x008D;
+    public const int EndCsView = 0x008E;
+    public const int CsProp = 0x028B;
+    public const int CsPageSetup = 0x028C;
+    public const int CsProtection = 0x029D;
     public const int BeginListParts = 0x0294;
 
     // Table part ([MS-XLSB] 2.1.7.51); numbers as Excel writes them

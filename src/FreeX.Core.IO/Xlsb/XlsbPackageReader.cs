@@ -101,9 +101,17 @@ internal static class XlsbPackageReader
         {
             var (relId, name) = workbookReader.Sheets[i];
             var rel = workbookRels.FirstOrDefault(r => r.Id == relId);
+            if (rel is not null && rel.Type.EndsWith("/chartsheet", StringComparison.Ordinal) && package.Exists(rel.TargetPath))
+            {
+                keptSheets.Add(i);
+                var chartsheetPath = XlsbPackageWriter.ChangeExtension(rel.TargetPath, ".xml");
+                renamed[rel.TargetPath] = chartsheetPath;
+                converted[chartsheetPath] = (Serialize(XlsbChartsheetPart.Read(package.ReadBytes(rel.TargetPath))), XlsbChartsheetPart.XmlContentType);
+                continue;
+            }
             if (rel is null || !rel.Type.EndsWith("/worksheet", StringComparison.Ordinal) || !package.Exists(rel.TargetPath))
             {
-                warnings.Add($"[xlsb]: The sheet \"{name}\" is a chart sheet or another sheet type that FreeX does not read from .xlsb files yet, so it was left out.");
+                warnings.Add($"[xlsb]: The sheet \"{name}\" is a dialog or macro sheet, which FreeX does not read from .xlsb files yet, so it was left out.");
                 if (rel is not null)
                     dropped.Add(rel.TargetPath);
                 continue;
@@ -134,7 +142,7 @@ internal static class XlsbPackageReader
                 converted[commentPath] = (Serialize(XlsbSharedPartsReader.ReadComments(package.ReadBytes(commentRel.TargetPath), styles)), CommentsContentType);
             }
         }
-        if (keptSheets.Count == 0)
+        if (keptSheets.All(i => workbookRels.FirstOrDefault(r => r.Id == workbookReader.Sheets[i].RelId)?.Type.EndsWith("/chartsheet", StringComparison.Ordinal) == true))
             throw new InvalidDataException("The workbook has no worksheets FreeX can read.");
 
         RemoveDroppedSheets(workbookXml, keptSheets, workbookReader.Sheets.Count);
@@ -159,7 +167,7 @@ internal static class XlsbPackageReader
         if (!type.StartsWith("application/vnd.ms-excel.", StringComparison.Ordinal) || type.EndsWith("+xml", StringComparison.Ordinal))
             return false;
         // Decoded parts (sheets are handled one by one, as their relationship type decides).
-        if (type is "application/vnd.ms-excel.worksheet" or "application/vnd.ms-excel.comments" or XlsbTablePart.ContentType
+        if (type is "application/vnd.ms-excel.worksheet" or XlsbChartsheetPart.ContentType or "application/vnd.ms-excel.comments" or XlsbTablePart.ContentType
             or "application/vnd.ms-excel.sharedstrings" or "application/vnd.ms-excel.styles")
             return false;
         description = type switch
