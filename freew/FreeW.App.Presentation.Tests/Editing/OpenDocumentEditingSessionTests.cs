@@ -199,6 +199,29 @@ public sealed class OpenDocumentEditingSessionTests
     }
 
     [Fact]
+    public void QuietGroupPublishesOnceWhenDifferentViewsContributeCommands()
+    {
+        var document = Document("base"); using var open = new OpenDocumentEditingSession(document);
+        var first = new DocumentEditingSession(); var second = new DocumentEditingSession(); using var a = open.AttachBodyView(first); using var b = open.AttachBodyView(second);
+        var accepted = 0; open.Changed += () => accepted++;
+        first.Commands.BeginUndoGroup(); Insert(first, 4, "A"); Insert(second, 5, "B"); accepted.Should().Be(0);
+        second.Commands.CommitUndoGroup("Shared edit"); accepted.Should().Be(1); document.PlainText.Should().Be("baseAB");
+        first.Commands.Undo().Should().BeTrue(); document.PlainText.Should().Be("base"); accepted.Should().Be(2);
+        second.Commands.Redo().Should().BeTrue(); document.PlainText.Should().Be("baseAB"); accepted.Should().Be(3);
+    }
+
+    [Fact]
+    public void ExplicitPerCommandGroupPublicationRetainsTheExistingAuthorityContractWithoutEcho()
+    {
+        var document = Document("base"); using var open = new OpenDocumentEditingSession(document);
+        var first = new DocumentEditingSession(); var second = new DocumentEditingSession(); using var a = open.AttachBodyView(first); using var b = open.AttachBodyView(second);
+        var publications = 0; open.Changed += () => publications++;
+        first.Commands.BeginUndoGroup(notifyOnEachExecute: true); Insert(first, 4, "A"); Insert(second, 5, "B"); publications.Should().Be(2);
+        first.Commands.CommitUndoGroup("Explicit publications"); publications.Should().Be(3);
+        second.Commands.Undo().Should().BeTrue(); document.PlainText.Should().Be("base"); publications.Should().Be(4);
+    }
+
+    [Fact]
     public void ALeaseCanBeReleasedDuringAcceptedNotificationAndItsHistoryStillReplays()
     {
         var document = Document("base"); using var open = new OpenDocumentEditingSession(document);

@@ -24,8 +24,9 @@ public sealed class OpenDocumentEditingSession : IDisposable
     public Guid Id { get; } = Guid.NewGuid();
     public TextDocument Document => _authority.Document;
     public int AttachedViewCount => _views.Count;
-    /// <summary>One notification per accepted authority command, group, scope, undo or redo.
-    /// Attaching or releasing a projection is not a content mutation.</summary>
+    /// <summary>Forwards each authority publication once, without echoing bound-view notifications.
+    /// Quiet scopes/groups publish at commit; explicitly per-command groups retain the bus's existing
+    /// intermediate-publication contract. Attaching or releasing a view is not a content mutation.</summary>
     public event Action? Changed;
 
     public DocumentEditingViewLease AttachBodyView(DocumentEditingSession view)
