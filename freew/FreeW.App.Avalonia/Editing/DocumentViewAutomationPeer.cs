@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using FreeW.App.Presentation.DocumentView;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -186,6 +188,19 @@ internal sealed class DocumentViewAutomationPeer : ControlAutomationPeer, IValue
     }
 
     internal Rect GetNodeBounds(DocumentAccessibilityNode node) => _owner.AutomationNodeBounds(node);
+
+    internal bool IsNodeOffscreen(DocumentAccessibilityNode node)
+    {
+        // Node bounds stay complete for geometry/range clients. Visibility uses the current
+        // ancestor clip instead: GetTransformedBounds includes hidden ancestors, scroll presenter
+        // ClipToBounds and render transforms. Its Clip and AutomationNodeBounds are both in the
+        // attached render root's coordinate space, rather than screen or document coordinates.
+        if (TopLevel.GetTopLevel(_owner) is null || _owner.GetTransformedBounds() is not { } transformed)
+            return true;
+
+        var visible = GetNodeBounds(node).Intersect(transformed.Clip);
+        return visible.Width <= 0 || visible.Height <= 0;
+    }
 
     internal void FocusNode(DocumentAccessibilityNode node) => _owner.AutomationFocusNode(node);
 
@@ -412,11 +427,7 @@ internal abstract class DocumentVirtualAutomationPeer(
             or DocumentAccessibilityNodeKind.DrawingGroup
             or DocumentAccessibilityNodeKind.EmbeddedObject;
 
-    protected override bool IsOffscreenCore()
-    {
-        var bounds = GetBoundingRectangleCore();
-        return bounds.Width <= 0 || bounds.Height <= 0;
-    }
+    protected override bool IsOffscreenCore() => root.IsNodeOffscreen(Node);
 
     internal virtual void NotifyNodeChanged(DocumentAccessibilityNode oldNode, DocumentAccessibilityNode newNode)
     {
