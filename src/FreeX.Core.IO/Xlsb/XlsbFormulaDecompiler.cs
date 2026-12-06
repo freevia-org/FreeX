@@ -365,6 +365,9 @@ internal sealed class XlsbFormulaDecompiler
     {
         if (!_workbook.TryGetName(nameIndex, out var name, out _, out _))
             return "#NAME?";
+        // LET/LAMBDA parameters are hidden "_xlpm." names; FreeX writes them bare.
+        if (sheetPrefix is null && name.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase))
+            return name["_xlpm.".Length..];
         return sheetPrefix + name;
     }
 

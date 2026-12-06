@@ -25,6 +25,9 @@ internal sealed class XlsbDefinedName
 
     public string? Comment { get; set; }
 
+    /// <summary>A hidden "_xlpm." entry a LET/LAMBDA parameter refers to.</summary>
+    public bool IsParameter => Name.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Formula text (OOXML form, no "="); null when the name has no formula.</summary>
     public string? Formula { get; set; }
 }
@@ -122,6 +125,26 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
         // Excel keeps an entry for a name a formula uses before it is defined.
         _names.Add(new XlsbDefinedName { Name = name, ScopeSheet = -1 });
         return _names.Count;
+    }
+
+    public int GetOrAddParameterNameIndex(string parameterName)
+    {
+        var existing = _names.FindIndex(n => n.IsParameter && string.Equals(n.Name, parameterName, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+            return existing + 1;
+        _names.Add(new XlsbDefinedName { Name = parameterName, ScopeSheet = -1, IsHidden = true });
+        return _names.Count;
+    }
+
+    public int? FindDefinedName(string name, int sheetIndex)
+    {
+        var local = _names.FindIndex(n => !n.IsFunction && !n.IsParameter && n.ScopeSheet == sheetIndex && sheetIndex >= 0 &&
+                                          string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (local >= 0)
+            return local + 1;
+        var global = _names.FindIndex(n => !n.IsFunction && !n.IsParameter && n.ScopeSheet < 0 &&
+                                           string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+        return global >= 0 ? global + 1 : null;
     }
 
     public int GetOrAddFunctionNameIndex(string functionName)
