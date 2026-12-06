@@ -42,7 +42,7 @@ internal sealed class XlsbWorksheetReader
     {
         var records = XlsbRecordReader.ReadAll(_bytes).ToList();
         XElement? sheetViews = null, currentView = null, cols = null, sheetData = null, currentRow = null;
-        XElement? merges = null, validations = null, hyperlinks = null, autoFilter = null, filterColumn = null, filters = null;
+        XElement? merges = null, validations = null, hyperlinks = null;
         XElement? rowBreaks = null, colBreaks = null, currentBreaks = null, tableParts = null;
         var row = -1;
 
@@ -102,34 +102,7 @@ internal sealed class XlsbWorksheetReader
                     _elements.Add(ReadSheetProtection(r));
                     break;
                 case XlsbRecordType.BeginAFilter:
-                    autoFilter = new XElement(M("autoFilter"), new XAttribute("ref", r.Range().ToString()));
-                    _elements.Add(autoFilter);
-                    break;
-                case XlsbRecordType.BeginFilterColumn:
-                {
-                    var colId = r.I32();
-                    var flags = r.U16();
-                    filterColumn = new XElement(M("filterColumn"), new XAttribute("colId", colId));
-                    if ((flags & 0x1) != 0) filterColumn.SetAttributeValue("hiddenButton", "1");
-                    if ((flags & 0x2) != 0) filterColumn.SetAttributeValue("showButton", "0");
-                    autoFilter?.Add(filterColumn);
-                    break;
-                }
-                case XlsbRecordType.BeginFilters:
-                    filters = new XElement(M("filters"));
-                    if (r.I32() != 0) filters.SetAttributeValue("blank", "1");
-                    filterColumn?.Add(filters);
-                    break;
-                case XlsbRecordType.Filter:
-                    filters?.Add(new XElement(M("filter"), new XAttribute("val", r.WideString())));
-                    break;
-                case XlsbRecordType.BeginCustomFilters:
-                    filters = new XElement(M("customFilters"));
-                    if (r.I32() != 0) filters.SetAttributeValue("and", "1");
-                    filterColumn?.Add(filters);
-                    break;
-                case XlsbRecordType.CustomFilter:
-                    filters?.Add(ReadCustomFilter(r));
+                    _elements.Add(XlsbAutoFilterCodec.Read(records, ref i));
                     break;
                 case XlsbRecordType.BeginMergeCells:
                     merges = new XElement(M("mergeCells"));
@@ -631,39 +604,6 @@ internal sealed class XlsbWorksheetReader
                 protection.SetAttributeValue(name, value ? "1" : "0");
         }
         return protection;
-    }
-
-    private static readonly string[] FilterOperators = ["", "lessThan", "equal", "lessThanOrEqual", "greaterThan", "notEqual", "greaterThanOrEqual"];
-
-    private static XElement ReadCustomFilter(XlsbPayloadReader r)
-    {
-        var type = r.U8();
-        var op = r.U8();
-        var filter = new XElement(M("customFilter"));
-        if (op is > 0 and < 7 && op != 2)
-            filter.SetAttributeValue("operator", FilterOperators[op]);
-        switch (type)
-        {
-            case 0x04:
-                filter.SetAttributeValue("val", Num(r.F64()));
-                break;
-            case 0x06:
-                r.Skip(8);
-                filter.SetAttributeValue("val", r.WideString());
-                break;
-            case 0x08:
-            {
-                var boolOrError = r.U8();
-                r.Skip(7);
-                filter.SetAttributeValue("val", boolOrError != 0 ? "TRUE" : "FALSE");
-                break;
-            }
-            case 0x0C:
-            case 0x0E:
-                filter.SetAttributeValue("val", string.Empty);
-                break;
-        }
-        return filter;
     }
 
     private static readonly string[] ValidationTypes = ["none", "whole", "decimal", "list", "date", "time", "textLength", "custom"];

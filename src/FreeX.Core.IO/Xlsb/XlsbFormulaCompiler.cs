@@ -46,6 +46,12 @@ internal interface IXlsbFormulaWorkbook
     /// <summary>The name for a 1-based name index.</summary>
     bool TryGetName(int nameIndex, out string name, out int scopeSheet, out bool isFunction);
 
+    /// <summary>A table by name (display name), or null.</summary>
+    XlsbTableInfo? FindTable(string tableName);
+
+    /// <summary>A table by its idList, or null.</summary>
+    XlsbTableInfo? FindTable(int id);
+
     /// <summary>Resolves a structured reference to its cells when the table cannot be referenced natively.</summary>
     bool TryResolveStructuredReference(string tableName, string specifier, int formulaRow, out int sheetIndex, out XlsbCellRange range);
 }
@@ -325,6 +331,27 @@ internal sealed class XlsbFormulaCompiler
 
     private void EmitStructuredReference(XlsbStructuredRefExpr structured, byte cls)
     {
+        // A table stored in the file is referred to natively (PtgList), so the reference keeps
+        // following the table as it grows.
+        if (_workbook.FindTable(structured.TableName) is { IsNative: true } table &&
+            XlsbStructuredReference.TryParseList(table, structured.Specifier, out var list))
+        {
+            var dataType = cls switch
+            {
+                ClassRef => 0,
+                ClassArray => 2,
+                _ => 1,
+            };
+            var flags = list.Columns | list.RowType << 2 | dataType << 10;
+            _tokens.U8(0x18).U8(0x19)
+                .U16(_workbook.GetExternSheetIndex(table.SheetIndex, table.SheetIndex))
+                .U16(flags)
+                .I32(table.Id)
+                .U16(list.FirstColumn)
+                .U16(list.LastColumn);
+            return;
+        }
+
         var formulaRow = _kind == XlsbFormulaKind.Cell || _kind == XlsbFormulaKind.Array ? _baseRow : -1;
         if (!_workbook.TryResolveStructuredReference(structured.TableName, structured.Specifier, formulaRow, out var sheet, out var range))
             throw new XlsbFormulaException($"The table reference {structured.TableName}{structured.Specifier} cannot be stored in .xlsb.");

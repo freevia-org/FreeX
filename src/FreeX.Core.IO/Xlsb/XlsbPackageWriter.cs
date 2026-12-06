@@ -101,23 +101,31 @@ internal static class XlsbPackageWriter
             definedNames.Add((name, definedName.Value));
         }
 
-        // Tables: their geometry lets structured references be stored as plain ranges.
+        // Tables are written as table parts; formulas refer to them by id (PtgList), so ids must be unique.
+        var tableParts = new Dictionary<string, (XElement Table, XlsbTableInfo Info)>(StringComparer.OrdinalIgnoreCase);
         foreach (var sheet in sheets)
         {
-            foreach (var rel in package.GetRelationships(sheet.Rel.TargetPath).Where(r => r.Type == RelTypeBase + "table"))
+            foreach (var rel in package.GetRelationships(sheet.Rel.TargetPath).Where(r => r.Type == RelTypeBase + "table" && !r.IsExternal))
             {
                 var table = package.LoadXml(rel.TargetPath)?.Root;
-                if (table is null || !XlsbCellRange.TryParse(table.Attr("ref"), out var range))
-                    continue;
-                var columns = table.Element(M("tableColumns"))?.Elements(M("tableColumn")).Select(c => c.Attr("name") ?? string.Empty).ToList() ?? [];
-                formulas.Tables.Add(new XlsbTableInfo(
-                    table.Attr("name") ?? table.Attr("displayName") ?? string.Empty,
-                    formulas.GetSheetIndex(sheet.Name),
-                    range,
-                    table.Attribute("headerRowCount") is null ? 1 : table.IntAttr("headerRowCount"),
-                    table.IntAttr("totalsRowCount"),
-                    columns));
+                if (table is not null && XlsbTablePart.Describe(table, formulas.GetSheetIndex(sheet.Name)) is { } info)
+                    tableParts[rel.TargetPath] = (table, info);
             }
+        }
+        var usedTableIds = new HashSet<int>();
+        var nextTableId = tableParts.Values.Select(t => t.Info.Id).DefaultIfEmpty(0).Max() + 1;
+        foreach (var path in tableParts.Keys.ToList())
+        {
+            var (table, info) = tableParts[path];
+            if (info.Id <= 0 || !usedTableIds.Add(info.Id))
+            {
+                info = info with { Id = nextTableId++ };
+                usedTableIds.Add(info.Id);
+                table.SetAttributeValue("id", info.Id);
+            }
+            info.IsNative = true;
+            formulas.Tables.Add(info);
+            tableParts[path] = (table, info);
         }
 
         // Styles and shared strings.
@@ -155,6 +163,14 @@ internal static class XlsbPackageWriter
             var newPath = ChangeExtension(sheetPath);
             renamed[sheetPath] = newPath;
             converted[newPath] = (bytes, WorksheetContentType);
+
+            foreach (var tableRel in sheetRels.Where(r => tableParts.ContainsKey(r.TargetPath)))
+            {
+                var (table, info) = tableParts[tableRel.TargetPath];
+                var tablePath = ChangeExtension(tableRel.TargetPath);
+                renamed[tableRel.TargetPath] = tablePath;
+                converted[tablePath] = (XlsbTablePart.Write(table, info, formulas, warnings), XlsbTablePart.ContentType);
+            }
 
             foreach (var commentRel in sheetRels.Where(r => r.Type == RelTypeBase + "comments" && !r.IsExternal))
             {
@@ -225,9 +241,6 @@ internal static class XlsbPackageWriter
         {
             case var t when t.EndsWith(".calcchain+xml", StringComparison.Ordinal):
                 return true; // Excel rebuilds the calculation chain
-            case var t when t.EndsWith(".table+xml", StringComparison.Ordinal):
-                description = "Tables (formulas that refer to them are kept as cell references)";
-                return true;
             case var t when t.Contains(".pivottable+xml", StringComparison.Ordinal) ||
                             t.Contains(".pivotcachedefinition+xml", StringComparison.Ordinal) ||
                             t.Contains(".pivotcacherecords+xml", StringComparison.Ordinal):

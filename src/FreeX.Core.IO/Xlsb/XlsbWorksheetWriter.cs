@@ -621,63 +621,7 @@ internal sealed class XlsbWorksheetWriter
         _writer.Write(XlsbRecordType.SheetProtection, b);
     }
 
-    private void WriteAutoFilter(XElement autoFilter)
-    {
-        if (!XlsbCellRange.TryParse(autoFilter.Attr("ref"), out var range))
-            return;
-        _writer.Write(XlsbRecordType.BeginAFilter, B.Range(range));
-        foreach (var column in autoFilter.Elements(M("filterColumn")))
-        {
-            var flags = (column.BoolAttr("hiddenButton") ? 0x1 : 0) | (column.BoolAttr("showButton", true) ? 0 : 0x2);
-            _writer.Write(XlsbRecordType.BeginFilterColumn, B.I32(column.IntAttr("colId")).U16(flags));
-            if (column.Element(M("filters")) is { } filters)
-            {
-                _writer.Write(XlsbRecordType.BeginFilters, B.I32(filters.BoolAttr("blank") ? 1 : 0).I32(0));
-                foreach (var filter in filters.Elements(M("filter")))
-                    _writer.Write(XlsbRecordType.Filter, B.WideString(filter.Attr("val") ?? string.Empty));
-                if (filters.Elements(M("dateGroupItem")).Any())
-                    _warnings.Add("[xlsb]: AutoFilter date-group selections are not written to .xlsb files yet.");
-                _writer.Write(XlsbRecordType.EndFilters);
-            }
-            else if (column.Element(M("customFilters")) is { } customFilters)
-            {
-                _writer.Write(XlsbRecordType.BeginCustomFilters, B.I32(customFilters.BoolAttr("and") ? 1 : 0));
-                foreach (var filter in customFilters.Elements(M("customFilter")))
-                    _writer.Write(XlsbRecordType.CustomFilter, BuildCustomFilter(filter));
-                _writer.Write(XlsbRecordType.EndCustomFilters);
-            }
-            else if (column.Elements().Any())
-            {
-                _warnings.Add("[xlsb]: Top 10, color, icon and dynamic AutoFilter criteria are not written to .xlsb files yet.");
-            }
-            _writer.Write(XlsbRecordType.EndFilterColumn);
-        }
-        if (autoFilter.Element(M("sortState")) is not null)
-            _warnings.Add("[xlsb]: AutoFilter sort state is not written to .xlsb files yet.");
-        _writer.Write(XlsbRecordType.EndAFilter);
-    }
-
-    private XlsbRecordBuilder BuildCustomFilter(XElement filter)
-    {
-        var op = filter.Attr("operator") switch
-        {
-            "lessThan" => 1,
-            "lessThanOrEqual" => 3,
-            "greaterThan" => 4,
-            "notEqual" => 5,
-            "greaterThanOrEqual" => 6,
-            _ => 2,
-        };
-        var value = filter.Attr("val") ?? string.Empty;
-        var b = B;
-        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
-            return b.U8(0x04).U8(op).F64(number);
-        if (value.Length == 0 && op == 2)
-            return b.U8(0x0C).U8(op).Zeros(8);
-        if (value.Length == 0 && op == 5)
-            return b.U8(0x0E).U8(op).Zeros(8);
-        return b.U8(0x06).U8(op).Zeros(8).WideString(value);
-    }
+    private void WriteAutoFilter(XElement autoFilter) => XlsbAutoFilterCodec.Write(_writer, autoFilter, _warnings);
 
     private void WriteMergeCells(XElement merges)
     {

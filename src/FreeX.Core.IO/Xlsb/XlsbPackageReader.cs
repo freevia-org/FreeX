@@ -78,6 +78,23 @@ internal static class XlsbPackageReader
             }
         }
 
+        // Tables first: formulas anywhere in the workbook can refer to them.
+        var tableParts = new Dictionary<string, XlsbTableInfo>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < workbookReader.Sheets.Count; i++)
+        {
+            var sheetRel = workbookRels.FirstOrDefault(r => r.Id == workbookReader.Sheets[i].RelId);
+            if (sheetRel is null || !package.Exists(sheetRel.TargetPath))
+                continue;
+            foreach (var tableRel in package.GetRelationships(sheetRel.TargetPath).Where(r => r.Type == RelTypeBase + "table" && !r.IsExternal && package.Exists(r.TargetPath)))
+            {
+                if (XlsbTablePart.Describe(package.ReadBytes(tableRel.TargetPath), i) is not { } info)
+                    continue;
+                info.IsNative = true;
+                formulas.Tables.Add(info);
+                tableParts[tableRel.TargetPath] = info;
+            }
+        }
+
         // Worksheets and their comments.
         var keptSheets = new List<int>();
         for (var i = 0; i < workbookReader.Sheets.Count; i++)
@@ -102,6 +119,13 @@ internal static class XlsbPackageReader
             var newPath = XlsbPackageWriter.ChangeExtension(rel.TargetPath, ".xml");
             renamed[rel.TargetPath] = newPath;
             converted[newPath] = (Serialize(sheetXml), WorksheetContentType);
+
+            foreach (var tableRel in sheetRels.Where(r => tableParts.ContainsKey(r.TargetPath)))
+            {
+                var tablePath = XlsbPackageWriter.ChangeExtension(tableRel.TargetPath, ".xml");
+                renamed[tableRel.TargetPath] = tablePath;
+                converted[tablePath] = (Serialize(XlsbTablePart.Read(package.ReadBytes(tableRel.TargetPath), tableParts[tableRel.TargetPath], formulas, warnings)), XlsbTablePart.XmlContentType);
+            }
 
             foreach (var commentRel in sheetRels.Where(r => r.Type == RelTypeBase + "comments" && !r.IsExternal && package.Exists(r.TargetPath)))
             {
@@ -135,7 +159,7 @@ internal static class XlsbPackageReader
         if (!type.StartsWith("application/vnd.ms-excel.", StringComparison.Ordinal) || type.EndsWith("+xml", StringComparison.Ordinal))
             return false;
         // Decoded parts (sheets are handled one by one, as their relationship type decides).
-        if (type is "application/vnd.ms-excel.worksheet" or "application/vnd.ms-excel.comments"
+        if (type is "application/vnd.ms-excel.worksheet" or "application/vnd.ms-excel.comments" or XlsbTablePart.ContentType
             or "application/vnd.ms-excel.sharedstrings" or "application/vnd.ms-excel.styles")
             return false;
         description = type switch
@@ -144,7 +168,6 @@ internal static class XlsbPackageReader
             var t when t.Contains("sheetmetadata", StringComparison.Ordinal) || t.Contains("binindex", StringComparison.Ordinal) => null,
             var t when t.EndsWith(".chartsheet", StringComparison.Ordinal) ||
                        t.Contains("macrosheet", StringComparison.Ordinal) || t.EndsWith(".dialogsheet", StringComparison.Ordinal) => null,
-            var t when t.EndsWith(".table", StringComparison.Ordinal) => "Tables (their cells and formulas are kept)",
             var t when t.Contains("pivot", StringComparison.Ordinal) => "PivotTables",
             var t when t.Contains("externallink", StringComparison.Ordinal) => "Links to other workbooks",
             var t when t.Contains("connections", StringComparison.Ordinal) || t.Contains("querytable", StringComparison.Ordinal) => "Data connections and query tables",

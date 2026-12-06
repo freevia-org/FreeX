@@ -151,7 +151,20 @@ internal sealed class XlsbFormulaDecompiler
     {
         var type = reader.U8();
         if (type == 0x19)
-            throw new XlsbFormulaException("Table references in .xlsb formulas are not supported yet.");
+        {
+            reader.Skip(2); // ixti: the table id identifies the table
+            var flags = reader.U16();
+            var id = reader.I32();
+            var firstColumn = reader.U16();
+            var lastColumn = reader.U16();
+            if ((flags & 0x3000) != 0)
+                throw new XlsbFormulaException("References to tables in other workbooks are not supported in .xlsb formulas.");
+            var table = _workbook.FindTable(id)
+                        ?? throw new XlsbFormulaException("A formula refers to a table the file does not define.");
+            _stack.Push(XlsbStructuredReference.FormatList(table,
+                new XlsbStructuredReference.ListSelection((flags >> 2) & 0x1F, flags & 0x3, firstColumn, lastColumn)));
+            return;
+        }
         throw new XlsbFormulaException($"Unsupported extended formula token 0x{type:X2}.");
     }
 

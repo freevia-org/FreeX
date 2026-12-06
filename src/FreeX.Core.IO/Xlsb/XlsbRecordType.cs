@@ -119,6 +119,17 @@ internal static class XlsbRecordType
     public const int LegacyDrawingHf = 0x0228;
     public const int BkHim = 0x0232;
     public const int BeginListParts = 0x0294;
+
+    // Table part ([MS-XLSB] 2.1.7.51); numbers as Excel writes them
+    public const int BeginList = 0x0157;
+    public const int EndList = 0x0158;
+    public const int BeginListCols = 0x0159;
+    public const int EndListCols = 0x015A;
+    public const int BeginListCol = 0x015B;
+    public const int EndListCol = 0x015C;
+    public const int ListCCFmla = 0x015F;
+    public const int ListTrFmla = 0x0160;
+    public const int TableStyleClient = 0x0201;
     public const int ListPart = 0x0295;
     public const int EndListParts = 0x0296;
 

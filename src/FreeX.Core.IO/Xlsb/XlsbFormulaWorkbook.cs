@@ -36,7 +36,14 @@ internal sealed record XlsbTableInfo(
     XlsbCellRange Range,
     int HeaderRowCount,
     int TotalsRowCount,
-    IReadOnlyList<string> Columns);
+    IReadOnlyList<string> Columns)
+{
+    /// <summary>The table's idList, which PtgList tokens refer to.</summary>
+    public int Id { get; init; }
+
+    /// <summary>The table is stored in the file, so formulas can refer to it with PtgList tokens.</summary>
+    public bool IsNative { get; set; }
+}
 
 /// <summary>
 /// The workbook-wide tables BIFF12 formulas index into: sheets, the BrtExternSheet (XTI) list and
@@ -150,6 +157,11 @@ internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
         return false;
     }
 
+    public XlsbTableInfo? FindTable(string tableName) =>
+        _tables.FirstOrDefault(t => string.Equals(t.Name, tableName, StringComparison.OrdinalIgnoreCase));
+
+    public XlsbTableInfo? FindTable(int id) => _tables.FirstOrDefault(t => t.Id == id);
+
     public bool TryResolveStructuredReference(string tableName, string specifier, int formulaRow, out int sheetIndex, out XlsbCellRange range)
     {
         sheetIndex = -1;
@@ -254,6 +266,142 @@ internal static class XlsbStructuredReference
             return false;
         range = new XlsbCellRange(firstRow, lastRow, firstColumn, lastColumn);
         return true;
+    }
+
+    /// <summary>A PtgList's row and column selection ([MS-XLSB] 2.5.98.52).</summary>
+    internal readonly record struct ListSelection(int RowType, int Columns, int FirstColumn, int LastColumn);
+
+    public const int RowData = 0x00;
+    public const int RowAll = 0x01;
+    public const int RowHeaders = 0x02;
+    public const int RowDataExplicit = 0x04;
+    public const int RowHeadersData = 0x06;
+    public const int RowTotals = 0x08;
+    public const int RowDataTotals = 0x0C;
+    public const int RowCurrent = 0x10;
+
+    /// <summary>Parses the bracketed part of a structured reference into PtgList fields.</summary>
+    public static bool TryParseList(XlsbTableInfo table, string specifier, out ListSelection selection)
+    {
+        selection = default;
+        var items = SplitItems(specifier);
+        if (items is null)
+            return false;
+
+        var rows = 0;
+        var current = false;
+        int first = -1, last = -1;
+        foreach (var raw in items)
+        {
+            var item = raw.Trim();
+            if (item.Length == 0)
+                continue;
+            if (item.StartsWith('@'))
+            {
+                current = true;
+                item = item[1..].Trim();
+                if (item.StartsWith('[') && item.EndsWith(']') && FindClose(item, 0) == item.Length - 1)
+                    item = item[1..^1];
+                if (item.Length == 0)
+                    continue;
+            }
+            switch (item.ToUpperInvariant())
+            {
+                case "#ALL": rows |= 0x100; continue;
+                case "#DATA": rows |= RowDataExplicit; continue;
+                case "#HEADERS": rows |= RowHeaders; continue;
+                case "#TOTALS": rows |= RowTotals; continue;
+                case "#THIS ROW": current = true; continue;
+            }
+            if (first >= 0)
+                return false;
+            var parts = SplitColumnRange(item);
+            first = FindColumn(table, parts.Start);
+            last = parts.End is null ? first : FindColumn(table, parts.End);
+            if (first < 0 || last < 0)
+                return false;
+            if (last < first)
+                (first, last) = (last, first);
+        }
+
+        int rowType;
+        if (current)
+        {
+            if (rows != 0)
+                return false;
+            rowType = RowCurrent;
+        }
+        else
+        {
+            rowType = rows switch
+            {
+                0 => RowData,
+                0x100 => RowAll,
+                RowHeaders => RowHeaders,
+                RowDataExplicit => RowDataExplicit,
+                RowHeaders | RowDataExplicit => RowHeadersData,
+                RowTotals => RowTotals,
+                RowDataExplicit | RowTotals => RowDataTotals,
+                _ => -1,
+            };
+            if (rowType < 0)
+                return false;
+        }
+
+        var columns = first < 0 ? 0 : first == last ? 1 : 2;
+        selection = new ListSelection(rowType, columns, Math.Max(first, 0), Math.Max(last, 0));
+        return true;
+    }
+
+    /// <summary>Writes a PtgList back as structured reference text, in the form .xlsx files store it.</summary>
+    public static string FormatList(XlsbTableInfo table, ListSelection selection)
+    {
+        var items = new List<string>();
+        switch (selection.RowType)
+        {
+            case RowAll: items.Add("#All"); break;
+            case RowHeaders: items.Add("#Headers"); break;
+            case RowDataExplicit: items.Add("#Data"); break;
+            case RowHeadersData: items.Add("#Headers"); items.Add("#Data"); break;
+            case RowTotals: items.Add("#Totals"); break;
+            case RowDataTotals: items.Add("#Data"); items.Add("#Totals"); break;
+            case RowCurrent: items.Add("#This Row"); break;
+        }
+
+        string Column(int index) =>
+            index >= 0 && index < table.Columns.Count ? Escape(table.Columns[index]) : throw new XlsbFormulaException("A table reference names a column the table does not have.");
+
+        string? columns = selection.Columns switch
+        {
+            1 => Column(selection.FirstColumn),
+            2 => "[" + Column(selection.FirstColumn) + "]:[" + Column(selection.LastColumn) + "]",
+            _ => null,
+        };
+
+        if (columns is null)
+            return table.Name + (items.Count switch
+            {
+                0 => "[#Data]",
+                1 => "[" + items[0] + "]",
+                _ => "[" + string.Join(",", items.Select(i => "[" + i + "]")) + "]",
+            });
+        if (items.Count == 0)
+            return table.Name + "[" + columns + "]";
+        var parts = items.Select(i => "[" + i + "]").ToList();
+        parts.Add(selection.Columns == 2 ? columns : "[" + columns + "]");
+        return table.Name + "[" + string.Join(",", parts) + "]";
+    }
+
+    private static string Escape(string column)
+    {
+        var builder = new System.Text.StringBuilder(column.Length);
+        foreach (var c in column)
+        {
+            if (c is '[' or ']' or '#' or '\'')
+                builder.Append('\'');
+            builder.Append(c);
+        }
+        return builder.ToString();
     }
 
     private static int FindColumn(XlsbTableInfo table, string name)
