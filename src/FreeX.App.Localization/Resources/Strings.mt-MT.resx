@@ -9804,6 +9804,12 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
   <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Total għaddej fi</value>
   </data>
+  <data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% ta'</value>
+  </data>
+  <data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% tat-total għaddej f'</value>
+  </data>
   <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Differenza Minn</value>
   </data>

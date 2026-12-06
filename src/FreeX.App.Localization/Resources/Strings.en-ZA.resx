@@ -10570,6 +10570,12 @@
 <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Running Total In</value>
   </data>
+<data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% Of</value>
+  </data>
+<data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% Running Total In</value>
+  </data>
 
 <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Difference From</value>

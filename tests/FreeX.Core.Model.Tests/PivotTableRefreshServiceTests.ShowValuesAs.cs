@@ -191,6 +191,38 @@ public sealed partial class PivotTableRefreshServiceTests
     }
 
     [Fact]
+    public void Refresh_CanShowValuesAsPercentRunningTotalInBaseField()
+    {
+        var workbook = new Workbook("PivotPercentRunningTotalTest");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1",
+            CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"),
+            TargetRange = Range(sheet, "E2", "G6")
+        };
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.DataFields.Add(new PivotDataFieldModel(
+            2,
+            "% Running Total",
+            "sum",
+            ShowValuesAs: PivotShowValuesAs.PercentOfRunningTotalIn,
+            BaseFieldIndex: 1));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        // Running totals are 30 and 70 out of 70, so Q1 shows 30/70 and the last item reaches 100%.
+        Text(sheet, "E3").Should().Be("Q1");
+        Number(sheet, "F3").Should().BeApproximately(30d / 70d, 1e-12);
+        Text(sheet, "E4").Should().Be("Q2");
+        Number(sheet, "F4").Should().BeApproximately(1, 1e-12);
+        // Like Running Total In, Excel leaves the grand total blank.
+        sheet.GetValue(Addr(sheet, "F5")).Should().BeOfType<BlankValue>();
+    }
+
+    [Fact]
     public void Refresh_CanShowValuesAsDifferenceFromBaseItem()
     {
         var workbook = new Workbook("PivotDifferenceFromTest");
