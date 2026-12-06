@@ -1,0 +1,265 @@
+namespace FreeW.Core.Model.Tests;
+
+public sealed class DocumentCommittedTransitionTests
+{
+    [Fact]
+    public void RealHistoryAndExternalBoundariesHaveDistinctKindsAndExactPositionSnapshots()
+    {
+        var f = new Fixture(); var initial = f.Bus.GetCommittedState();
+        using var observe = f.Observe();
+        Insert(f, "A"); var applied = f.Bus.GetCommittedState();
+        f.Bus.Undo(); var undone = f.Bus.GetCommittedState();
+        f.Bus.Redo(); var redone = f.Bus.GetCommittedState();
+        f.Document.Properties.Title = "external"; f.Bus.RecordExternalMutation();
+        f.Transitions.Select(t => t.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit,
+            DocumentCommittedTransitionKind.Undo, DocumentCommittedTransitionKind.Redo, DocumentCommittedTransitionKind.ExternalMutation);
+        f.Transitions[0].Before.Should().Be(initial); f.Transitions[0].After.Should().Be(applied);
+        f.Transitions[1].Before.Should().Be(applied); f.Transitions[1].After.Should().Be(undone);
+        f.Transitions[2].Before.Should().Be(undone); f.Transitions[2].After.Should().Be(redone);
+        f.Transitions[3].Before.Should().Be(redone); f.Transitions[3].After.Should().Be(f.Bus.GetCommittedState());
+        undone.Identity.Should().Be(initial.Identity); redone.Identity.Should().Be(applied.Identity);
+        f.Faults.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANotifyingGroupKeepsItsRawRedrawsButHasOnlyOneCommittedBoundary(bool notifyEach)
+    {
+        var f = new Fixture(); var initial = f.Bus.GetCommittedState(); var raw = 0;
+        using var observe = f.Observe(); f.Bus.Changed += () => raw++;
+        f.Bus.BeginUndoGroup(notifyEach); Insert(f, "A"); Insert(f, "B");
+        f.Transitions.Should().BeEmpty(); raw.Should().Be(notifyEach ? 2 : 0);
+        f.Bus.CommitUndoGroup("pair");
+        raw.Should().Be(notifyEach ? 3 : 1);
+        f.Transitions.Should().ContainSingle().Which.Before.Should().Be(initial);
+        f.Transitions[0].After.Should().Be(f.Bus.GetCommittedState());
+        f.Transitions[0].Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
+    }
+
+    [Fact]
+    public void NestedQuietScopesPublishOnlyTheirGenuineOuterCommit()
+    {
+        var f = new Fixture(); using var observe = f.Observe();
+        using var outer = f.Bus.BeginCommandScope(); Insert(f, "A");
+        using (var inner = f.Bus.BeginCommandScope()) { Insert(f, "B"); inner.Commit("inner"); }
+        f.Transitions.Should().BeEmpty();
+        outer.Commit("outer");
+        f.Transitions.Should().ContainSingle();
+        f.Transitions[0].After.Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyAndCompletelyRestoredGesturesDoNotPublishContentMutations(bool scope)
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var initial = f.Bus.GetCommittedState();
+        f.Bus.Undo().Should().BeFalse(); f.Bus.Redo().Should().BeFalse(); f.Bus.Execute(new NoEffect());
+        if (scope)
+        {
+            using (var empty = f.Bus.BeginCommandScope()) empty.Commit("empty").Should().BeFalse();
+            using var edit = f.Bus.BeginCommandScope(); Insert(f, "A"); edit.Rollback().Should().BeEmpty();
+        }
+        else
+        {
+            f.Bus.BeginUndoGroup(); f.Bus.CommitUndoGroup("empty");
+            f.Bus.BeginUndoGroup(true); Insert(f, "A"); f.Bus.RollbackUndoGroup().Should().BeEmpty();
+        }
+        f.Transitions.Should().BeEmpty(); f.Bus.GetCommittedState().Should().Be(initial);
+    }
+
+    [Fact]
+    public void ACacheOnlyRollbackFailureAndItsRawRefreshAreNotContentMutations()
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var initial = f.Bus.GetCommittedState();
+        var marker = new InvalidOperationException("cache"); var raw = 0; f.Bus.Changed += () => raw++;
+        using var edit = f.Bus.BeginCommandScope(() => throw marker);
+        Action apply = () => Insert(f, "A"); apply.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(marker);
+        edit.Rollback().Should().ContainSingle().Which.Should().BeSameAs(marker);
+        raw.Should().Be(1); f.Transitions.Should().BeEmpty(); f.Bus.GetCommittedState().Should().Be(initial);
+    }
+
+    [Fact]
+    public void AnUnscopedPartialApplyKeepsItsOriginalFailureAndPublishesOneStableUncertainty()
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var initial = f.Bus.GetCommittedState();
+        var raw = 0; f.Bus.Changed += () => raw++; var command = new FailingInsert(0) { FailApply = true };
+        Action apply = () => f.Bus.Execute(command);
+        apply.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(command.ApplyFailure);
+        command.Reverts.Should().Be(0); raw.Should().Be(0);
+        var receipt = f.Transitions.Should().ContainSingle().Which;
+        receipt.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+        receipt.Before.Should().Be(initial); receipt.After.Should().Be(f.Bus.GetCommittedState());
+        receipt.After.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain); receipt.After.Identity.Should().BeNull();
+    }
+
+    [Fact]
+    public void AFailedUnrecordedApplyPublishesUncertaintyOnlyAfterItsEmptyScopeCloses()
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var initial = f.Bus.GetCommittedState();
+        var command = new FailingInsert(0) { FailApply = true, FailRevert = true };
+        using var edit = f.Bus.BeginCommandScope();
+        Action apply = () => f.Bus.Execute(command);
+        apply.Should().Throw<AggregateException>().Which.InnerExceptions.Should().Equal(command.ApplyFailure, command.RevertFailure);
+        f.Transitions.Should().BeEmpty(); f.Bus.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.PendingMutation);
+        edit.Rollback().Should().BeEmpty();
+        var receipt = f.Transitions.Should().ContainSingle().Which;
+        receipt.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+        receipt.Before.Should().Be(initial); receipt.After.Should().Be(f.Bus.GetCommittedState());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IncompleteRollbackPublishesUncertaintyAndNotAnAcceptedCommit(bool scope)
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var command = new FailingInsert(0) { FailRevert = true };
+        if (scope)
+        { using var edit = f.Bus.BeginCommandScope(); f.Bus.Execute(command); edit.Rollback().Should().ContainSingle(); }
+        else
+        { f.Bus.BeginUndoGroup(); f.Bus.Execute(command); f.Bus.RollbackUndoGroup().Should().ContainSingle(); }
+        var receipt = f.Transitions.Should().ContainSingle().Which;
+        receipt.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+        receipt.After.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
+    }
+
+    [Fact]
+    public void UncertaintyInsideAnInnerScopeWaitsForTheEmptyOuterScopeBoundary()
+    {
+        var f = new Fixture(); using var observe = f.Observe();
+        using var outer = f.Bus.BeginCommandScope();
+        using (var inner = f.Bus.BeginCommandScope())
+        { f.Bus.Execute(new FailingInsert(0) { FailRevert = true }); inner.Rollback().Should().ContainSingle(); }
+        f.Transitions.Should().BeEmpty(); outer.Rollback().Should().BeEmpty();
+        f.Transitions.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+    }
+
+    [Fact]
+    public void AnAcceptedButUncertainGroupCommitIsOneHistoryBoundaryRatherThanTwoAcceptedEdits()
+    {
+        var f = new Fixture(); using var observe = f.Observe(); f.Bus.BeginUndoGroup(); Insert(f, "A");
+        var failed = new FailingInsert(1) { FailApply = true };
+        Action apply = () => f.Bus.Execute(failed); apply.Should().Throw<InvalidOperationException>();
+        f.Transitions.Should().BeEmpty(); f.Bus.CommitUndoGroup("accepted earlier command");
+        var receipt = f.Transitions.Should().ContainSingle().Which;
+        receipt.Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
+        receipt.After.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
+    }
+
+    [Fact]
+    public void AbortAndFailedUndoAreUncertaintyBoundariesWithoutManufacturedHistoryAcceptance()
+    {
+        var f = new Fixture(); using var observe = f.Observe();
+        f.Bus.BeginUndoGroup(); Insert(f, "untracked"); f.Bus.AbortUndoGroup();
+        f.Transitions.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+        f.Bus.RecordExternalMutation(); var command = new FailingInsert(1); f.Bus.Execute(command);
+        f.Transitions.Clear(); command.FailRevert = true;
+        Action undo = () => f.Bus.Undo(); undo.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(command.RevertFailure);
+        f.Bus.CanUndo.Should().BeTrue(); f.Bus.CanRedo.Should().BeFalse();
+        f.Transitions.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+    }
+
+    [Fact]
+    public void ExistingChangedReentrancyFinishesBeforeReceiptsAndKeepsTheirCanonicalOrder()
+    {
+        var f = new Fixture(); var trace = new List<string>(); var raw = 0;
+        f.Bus.Changed += () => { var index = ++raw; trace.Add($"raw{index}start"); if (index == 1) Insert(f, "B"); trace.Add($"raw{index}end"); };
+        using var a = f.Bus.ObserveCommittedTransitions(t => trace.Add($"a{t.After.ChangeSequence}"), _ => throw new InvalidOperationException("unexpected"));
+        using var b = f.Bus.ObserveCommittedTransitions(t => trace.Add($"b{t.After.ChangeSequence}"), _ => throw new InvalidOperationException("unexpected"));
+        Insert(f, "A");
+        trace.Should().Equal("raw1start", "raw2start", "raw2end", "raw1end", "a1", "b1", "a2", "b2");
+    }
+
+    [Fact]
+    public void AReceiptObserversReentrantEditQueuesBAfterEveryActiveAObserver()
+    {
+        var f = new Fixture(); var trace = new List<string>(); var laterLiveSource = false;
+        using var a = f.Bus.ObserveCommittedTransitions(t => { trace.Add($"a{t.After.ChangeSequence}"); if (t.After.ChangeSequence == 1) Insert(f, "B"); }, _ => { });
+        using var b = f.Bus.ObserveCommittedTransitions(t => { trace.Add($"b{t.After.ChangeSequence}"); if (t.After.ChangeSequence == 1) laterLiveSource = f.Bus.GetCommittedState().Identity != t.After.Identity; }, _ => { });
+        Insert(f, "A");
+        trace.Should().Equal("a1", "b1", "a2", "b2"); laterLiveSource.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NewObserverAndFaultReporterFailuresNeverReplaceTheExistingChangedFailure(bool failRaw)
+    {
+        var f = new Fixture(); var rawFailure = new InvalidOperationException("legacy Changed");
+        var observerFailure = new InvalidOperationException("new observer"); var reported = new List<DocumentCommittedObserverFault>(); var healthy = new List<DocumentCommittedTransition>();
+        f.Bus.Changed += () => { if (failRaw) throw rawFailure; };
+        using var bad = f.Bus.ObserveCommittedTransitions(_ => throw observerFailure, fault => { reported.Add(fault); throw new InvalidOperationException("reporter"); });
+        using var good = f.Bus.ObserveCommittedTransitions(healthy.Add, _ => { });
+        Action execute = () => Insert(f, "A");
+        if (failRaw) execute.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(rawFailure); else execute.Should().NotThrow();
+        healthy.Should().ContainSingle(); reported.Should().ContainSingle().Which.Exception.Should().BeSameAs(observerFailure);
+        reported[0].Transition.Should().BeSameAs(healthy[0]); f.Bus.CanUndo.Should().BeTrue();
+        f.Bus.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+    }
+
+    [Fact]
+    public void DisposingASubscriptionSkipsItsRemainingInFlightCallbackAndLaterReceipts()
+    {
+        var f = new Fixture(); var first = 0; var second = 0; IDisposable? later = null;
+        using var earlier = f.Bus.ObserveCommittedTransitions(_ => { first++; later!.Dispose(); }, _ => { });
+        later = f.Bus.ObserveCommittedTransitions(_ => second++, _ => { });
+        Insert(f, "A"); Insert(f, "B");
+        first.Should().Be(2); second.Should().Be(0); later.Dispose();
+    }
+
+    [Fact]
+    public void ACanonicalTokenFromABoundViewDoesNotRetargetOrEchoViewNotifications()
+    {
+        var f = new Fixture(); var current = true; var viewContext = new Context(f.Document);
+        var view = DocumentCommandBus.CreateDocumentBound(f.Bus, f.Document, viewContext, () => current);
+        using var token = view.ObserveCommittedTransitions(f.Transitions.Add, f.Faults.Add);
+        view.Execute(new InsertParagraphCommand(0, new Paragraph("A"))); f.Transitions.Should().ContainSingle();
+        current = false; Action refused = () => f.Bus.Undo(); refused.Should().Throw<InvalidOperationException>();
+        f.Transitions.Should().ContainSingle(); current = true; f.Bus.Undo();
+        f.Transitions.Count.Should().Be(2); view.DetachBinding(); viewContext.Document = Empty();
+        f.Bus.Redo(); f.Transitions.Count.Should().Be(3);
+        token.Dispose(); Insert(f, "B"); f.Transitions.Count.Should().Be(3);
+        f.Faults.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SubscriptionAndPureQueriesNeverPublishOrChangeTheCurrentIdentity()
+    {
+        var f = new Fixture(); var before = f.Bus.GetCommittedState(); using var observe = f.Observe();
+        for (var index = 0; index < 3; index++) f.Bus.GetCommittedState().Should().Be(before);
+        f.Transitions.Should().BeEmpty(); observe.Dispose(); Insert(f, "A"); f.Transitions.Should().BeEmpty();
+    }
+
+    private static void Insert(Fixture f, string text) => f.Bus.Execute(new InsertParagraphCommand(f.Document.Blocks.Count, new Paragraph(text)));
+    private static TextDocument Empty() { var doc = TextDocument.CreateEmpty(); doc.Blocks.Clear(); return doc; }
+    private sealed class Context(TextDocument document) : IDocumentCommandContext { public TextDocument Document { get; set; } = document; }
+    private sealed class Fixture
+    {
+        public TextDocument Document { get; } = Empty();
+        public DocumentCommandBus Bus { get; }
+        public List<DocumentCommittedTransition> Transitions { get; } = [];
+        public List<DocumentCommittedObserverFault> Faults { get; } = [];
+        public Fixture() { Bus = new(new Context(Document)); }
+        public IDisposable Observe() => Bus.ObserveCommittedTransitions(Transitions.Add, Faults.Add);
+    }
+    private sealed class NoEffect : IDocumentCommand
+    {
+        public string Label => "none";
+        public bool HasEffect(IDocumentCommandContext context) => false;
+        public void Apply(IDocumentCommandContext context) => throw new InvalidOperationException("unreachable");
+        public void Revert(IDocumentCommandContext context) => throw new InvalidOperationException("unreachable");
+    }
+    private sealed class FailingInsert(int index) : IDocumentCommand
+    {
+        private readonly InsertParagraphCommand _insert = new(index, new Paragraph("source"));
+        public InvalidOperationException ApplyFailure { get; } = new("source Apply");
+        public InvalidOperationException RevertFailure { get; } = new("source Revert");
+        public bool FailApply { get; set; }
+        public bool FailRevert { get; set; }
+        public int Reverts { get; private set; }
+        public string Label => "insert";
+        public void Apply(IDocumentCommandContext context) { _insert.Apply(context); if (FailApply) throw ApplyFailure; }
+        public void Revert(IDocumentCommandContext context) { Reverts++; if (FailRevert) throw RevertFailure; _insert.Revert(context); }
+    }
+}
