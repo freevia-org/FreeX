@@ -191,8 +191,7 @@ public sealed class ShippingSlicerTimelineDialogBehaviorTests
                     }
                     finally
                     {
-                        typeof(ShippingMainWindow).GetField("_allowCloseWithoutDirtyPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
-                            .SetValue(window, true);
+                        window.AllowCloseWithoutDirtyPromptForParityCapture();
                         window.Close();
                         await DrainAsync();
                         var windows = typeof(ShippingMainWindow).GetField("WindowRegistry", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
@@ -318,4 +317,11 @@ public sealed class ShippingSlicerTimelineDialogBehaviorTests
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
     }
+}
+
+file static class ShippingPivotPickerWindowLifetime
+{
+    internal static void AllowCloseWithoutDirtyPromptForParityCapture(this ShippingMainWindow window) =>
+        typeof(ShippingMainWindow).GetField("_allowCloseWithoutDirtyPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(window, true);
 }
