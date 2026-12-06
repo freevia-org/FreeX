@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>Linea 3D</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Linee in pila</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>Linee in pila 100%</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Linee con indicatori</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Linee in pila con indicatori</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>Linee in pila 100% con indicatori</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Torta</value>
   </data>

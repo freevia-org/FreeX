@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D-lijn</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Gestapelde lijn</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% gestapelde lijn</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Lijn met markeringen</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Gestapelde lijn met markeringen</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% gestapelde lijn met markeringen</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Cirkel</value>
   </data>

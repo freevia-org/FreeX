@@ -43,7 +43,7 @@ public sealed class PivotChartTypeDialog : Window
             Content = InsertChartDialog.CreateRecommendedChartsPanel(_recommendedGallery)
         });
 
-        var allChartsPanel = InsertChartDialog.CreateAllChartsPanel(_categoryList, _subtypeGallery, currentType);
+        var allChartsPanel = InsertChartDialog.CreateAllChartsPanel(_categoryList, _subtypeGallery, currentType, includeLineSubtypes: false);
         allChartsPanel.ToolTip = UiText.Get("PivotChartType_ChartCategoriesAndChartSubtypeGalleryMatchTheInsertChartPicker");
         _tabs.Items.Add(new TabItem { Header = UiText.Get("PivotChartType_AllCharts"), Content = allChartsPanel });
         stack.Children.Add(_tabs);
