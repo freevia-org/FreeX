@@ -76,6 +76,7 @@ public sealed partial class DocumentView
 
     internal void ClearReadAloudHighlight()
     {
+        if (!Dispatcher.UIThread.CheckAccess()) return;
         if (_speechHighlightCapture is null && _speechHighlightRanges.Count == 0) return;
         _speechHighlightCapture = null; _speechHighlightRanges = []; InvalidateVisual();
     }
