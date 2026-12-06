@@ -24,6 +24,18 @@ public sealed class SpellCheckSessionControllerTests
     }
 
     [Fact]
+    public void Start_UsesIgnoreUppercasePreferenceForFreshScans()
+    {
+        var adapter = CreateAdapter("TEH and teh");
+
+        var transition = new SpellCheckSessionController(adapter, ignoreUppercase: true).Start();
+
+        transition.Status.Should().Be(SpellCheckSessionStatus.Reviewing);
+        transition.Issue!.Word.Should().Be("teh");
+        transition.Issue.ContextText.Should().Be("TEH and [teh]");
+    }
+
+    [Fact]
     public void IgnoreOnceThenIgnoreAll_AdvancesThroughFreshSharedScans()
     {
         var adapter = CreateAdapter("teh", "teh");

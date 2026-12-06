@@ -309,6 +309,47 @@ public sealed class SpellCheckServiceTests
     }
 
     [Fact]
+    public void FindIssuesInCell_CanIgnoreOnlyAllUppercaseMisspellings()
+    {
+        var address = new CellAddress(SheetId.New(), 1, 1);
+
+        var issues = SpellCheckService.FindIssuesInCell(
+            address,
+            "TEH Teh teh",
+            ignoreUppercase: true);
+
+        issues.Select(issue => (issue.Word, issue.Suggestion)).Should().Equal(
+            ("Teh", "The"),
+            ("teh", "the"));
+    }
+
+    [Fact]
+    public void FindIssues_CanIgnoreUppercaseAcrossWorksheetProofingSources()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var cell = new CellAddress(sheet.Id, 1, 1);
+        var note = new CellAddress(sheet.Id, 1, 2);
+        var threadedComment = new CellAddress(sheet.Id, 1, 3);
+        var textBoxAnchor = new CellAddress(sheet.Id, 1, 4);
+        sheet.SetCell(cell, new TextValue("TEH and teh"));
+        sheet.Comments[note] = "RECIEVE and recieve";
+        sheet.ThreadedComments[threadedComment] = new ThreadedComment("ADN root")
+        {
+            Replies = [new CommentReply("ADN reply and adn")]
+        };
+        sheet.TextBoxes.Add(new TextBoxModel { Anchor = textBoxAnchor, Text = "MISPELLED and mispelled" });
+
+        var issues = SpellCheckService.FindIssues(workbook, sheet.Id, ignoreUppercase: true);
+
+        issues.Select(issue => (issue.Address, issue.Word, issue.Source, issue.ReplyIndex)).Should().Equal(
+            (cell, "teh", SpellingIssueSource.CellText, -1),
+            (note, "recieve", SpellingIssueSource.Note, -1),
+            (threadedComment, "adn", SpellingIssueSource.ThreadedCommentReply, 0),
+            (textBoxAnchor, "mispelled", SpellingIssueSource.TextBox, -1));
+    }
+
+    [Fact]
     public void FindIssuesInCell_UsesCustomDictionaryToSuppressKnownMisspellingsCaseInsensitively()
     {
         var address = new CellAddress(SheetId.New(), 1, 1);
