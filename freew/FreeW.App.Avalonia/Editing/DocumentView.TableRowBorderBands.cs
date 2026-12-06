@@ -10,7 +10,9 @@ public sealed partial class DocumentView
     /// at each band's centre; half its thickness belongs to each adjacent row. At the perimeter
     /// the remaining half is outside the first/last row. Word's custom-border reference has a
     /// 3pt opening band and 6pt shared double rules, with zero authored vertical cell margins.
-    /// Resolve conflicts before measuring so a suppressed edge cannot inflate a row.
+    /// Word retains the largest authored band even when paint conflict resolution hides that
+    /// edge: the reference's second-row double bottom loses to a following wave, but its 6pt
+    /// extent still separates the content. Paint ownership therefore cannot measure these bands.
     /// </summary>
     private double[] BodyTableRowBorderBands(Table table, double[] columnOffsets)
     {
@@ -24,30 +26,19 @@ public sealed partial class DocumentView
                 || row.Cells.Any(cell => cell.VerticalMerge != VerticalMergeState.None || cell.NestedTables.Count != 0)))
             return bands;
 
-        var cells = new List<TableSharedBorderCell>();
-        var rows = new List<int>();
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
         {
             foreach (var projected in TableGridProjection.ProjectRow(table.Rows[rowIndex]))
             {
                 if (projected.StartColumn >= columnOffsets.Length - 1) break;
-                var span = TableGridProjection.SpanWithinWidth(projected, columnOffsets.Length - 1);
-                var left = columnOffsets[projected.StartColumn];
-                var width = columnOffsets[projected.StartColumn + span] - left;
-                cells.Add(new(cells.Count, left, rowIndex, width, 1, projected.Cell.Borders, false));
-                rows.Add(rowIndex);
-            }
-        }
-        var preferFollowing = _doc.CompatibilityFlags.Contains("useSingleBorderforContiguousCells", StringComparer.Ordinal);
-        foreach (var owner in TableSharedBorderOwnershipPlanner.Build(cells, table.CellSpacingPt, preferFollowing))
-        {
-            var plan = TableCellBorderVisualPlanner.Build(cells[owner.CellId].Borders, PxPerPoint);
-            foreach (var interval in owner.PositiveEdges)
-            {
-                if (interval.Edge is not (TableCellBorderVisualEdge.Top or TableCellBorderVisualEdge.Bottom)) continue;
-                var boundary = rows[owner.CellId] + (interval.Edge == TableCellBorderVisualEdge.Bottom ? 1 : 0);
-                bands[boundary] = Math.Max(bands[boundary],
-                    TableCellBorderVisualPlanner.StrokeExtentDip(plan.Edge(interval.Edge)));
+                var borders = projected.Cell.Borders;
+                var plan = TableCellBorderVisualPlanner.Build(borders, PxPerPoint);
+                if (borders?.NoTop != true)
+                    bands[rowIndex] = Math.Max(bands[rowIndex],
+                        TableCellBorderVisualPlanner.StrokeExtentDip(plan.Edge(TableCellBorderVisualEdge.Top)));
+                if (borders?.NoBottom != true)
+                    bands[rowIndex + 1] = Math.Max(bands[rowIndex + 1],
+                        TableCellBorderVisualPlanner.StrokeExtentDip(plan.Edge(TableCellBorderVisualEdge.Bottom)));
             }
         }
         return bands;
