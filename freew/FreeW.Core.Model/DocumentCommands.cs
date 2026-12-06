@@ -516,6 +516,8 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         }
         catch
         {
+            if (entry.Command is IDocumentCommandFailureProof { LastFailureWasCompensated: true })
+                operation.CheckAcceptedSource(historyTransition: false);
             if (!FailureProvesNoSourceWork(entry.Command)) InvalidateCommittedSource();
             // Revert threw mid-undo: PopUndo already moved the entry onto the redo
             // stack, so without this the entry would be stranded there while the
@@ -550,6 +552,8 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         }
         catch
         {
+            if (entry.Command is IDocumentCommandFailureProof { LastFailureWasCompensated: true })
+                operation.CheckAcceptedSource(historyTransition: false);
             if (!FailureProvesNoSourceWork(entry.Command)) InvalidateCommittedSource();
             // Apply threw mid-redo: PopRedo already removed the entry from the redo
             // stack, so without this the entry would be lost entirely. PushRedo
