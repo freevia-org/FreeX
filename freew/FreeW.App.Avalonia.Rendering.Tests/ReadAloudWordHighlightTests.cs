@@ -113,6 +113,40 @@ public sealed class ReadAloudWordHighlightTests
         window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
     });
 
+    [Fact]
+    public Task AtomicReferenceProgressPaintsOnlyTheReportedDisplayDigitWithoutEditingItsCache() => InWindow((window, engine) =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.FootnoteNumbering.StartAt = 23;
+        var paragraph = new Paragraph("AB"); var reference = Run.FootnoteReference(1); paragraph.Runs.Add(reference); paragraph.Runs.Add(new Run("CD"));
+        document.Blocks.Add(paragraph); document.Footnotes[1] = new Footnote(1, "NOTE");
+        window.Editor.LoadDocument(document); Pump(window); CaretAt(window.Editor, "AB");
+        var session = ProductionSession(window); session.Start().Should().BeTrue(); engine.Text.Should().Be("AB23CD");
+        var stamp = window.Editor.CaptureClipboardSelectionStamp();
+        engine.Progress(new SpeechProgressRange(2, 2));
+        var whole = window.Editor.ReadAloudHighlightRectangles; whole.Should().NotBeEmpty();
+        var left = whole.Min(rectangle => rectangle.Left); var right = whole.Max(rectangle => rectangle.Right);
+        engine.Progress(new SpeechProgressRange(3, 1));
+        var lastDigit = window.Editor.ReadAloudHighlightRectangles; lastDigit.Should().NotBeEmpty();
+        lastDigit.Min(rectangle => rectangle.Left).Should().BeGreaterThan(left + 1);
+        lastDigit.Max(rectangle => rectangle.Right).Should().BeApproximately(right, 0.1);
+        window.Editor.MatchesClipboardSelectionStamp(stamp).Should().BeTrue(); reference.Text.Should().Be("1");
+        window.Editor.CanUndo.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task SegmentAndSettingsReplacementClearThePreviousWordUntilNewProgressArrives() => InWindow((window, engine) =>
+    {
+        Load(window, new Paragraph("FIRST SECOND"), new Paragraph("THIRD FOURTH"));
+        var session = ProductionSession(window); session.Start().Should().BeTrue(); engine.Progress(new SpeechProgressRange(6, 6));
+        window.Editor.ReadAloudHighlightRectangles.Should().NotBeEmpty();
+        session.MoveNext(); engine.Text.Should().Be("THIRD FOURTH"); window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
+        engine.Progress(new SpeechProgressRange(0, 5)); window.Editor.ReadAloudHighlightRectangles.Should().NotBeEmpty();
+        session.ApplySettingsAndContinue(new ReadAloudSettings(Rate: 2)).Should().BeTrue();
+        window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
+        engine.Progress(new SpeechProgressRange(6, 6)); window.Editor.ReadAloudHighlightRectangles.Should().NotBeEmpty();
+        session.Stop(); window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
+    });
+
     [Theory]
     [InlineData("body")]
     [InlineData("body-shaped")]
