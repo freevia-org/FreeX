@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>Líneas 3D</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Línea apilada</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>Línea 100% apilada</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Línea con marcadores</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Línea apilada con marcadores</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>Línea 100% apilada con marcadores</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Circular</value>
   </data>

@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D črtni</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Naloženi črtni</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100 % naloženi črtni</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Črtni z oznakami</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Naloženi črtni z oznakami</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100 % naloženi črtni z oznakami</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Tortni</value>
   </data>
