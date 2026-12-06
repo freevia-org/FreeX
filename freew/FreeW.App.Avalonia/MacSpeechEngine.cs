@@ -10,7 +10,7 @@ using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia;
 
-public sealed record MacSpeechVoice(string Identifier, string Name, string Language);
+public sealed record MacSpeechVoice(string Identifier, string Name, string Language, int Quality = 1);
 
 /// <summary>Owns one native AVSpeechSynthesizer helper per segment. Native finish events, rather
 /// than process exit or initial native idle, identify natural completion.</summary>
@@ -60,7 +60,8 @@ public sealed class MacSpeechEngine : ISpeechEngine, IDisposable
             using var document = JsonDocument.Parse(await output.ConfigureAwait(false));
             return document.RootElement.GetProperty("voices").EnumerateArray().Select(voice => new MacSpeechVoice(
                 voice.GetProperty("identifier").GetString()!, voice.GetProperty("name").GetString()!,
-                voice.GetProperty("language").GetString()!)).ToArray();
+                voice.GetProperty("language").GetString()!,
+                voice.TryGetProperty("quality", out var quality) ? quality.GetInt32() : 1)).ToArray();
         }
         finally { StopOwned(process); }
     }

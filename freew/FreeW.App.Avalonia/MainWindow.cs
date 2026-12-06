@@ -4803,6 +4803,7 @@ public sealed partial class MainWindow : Window
     private void ToggleReadAloud()
     {
         EnsureReadAloudSession().ToggleStartStop();
+        ShowReadAloudControls();
         RefreshRibbonCommandStates();
     }
 
@@ -4829,6 +4830,7 @@ public sealed partial class MainWindow : Window
         {
             StopReadAloud();
             _status.Text = reason;
+            _readAloudWindow?.ShowError(reason);
         };
         return engine;
     }
@@ -4878,6 +4880,9 @@ public sealed partial class MainWindow : Window
 
     private void DisposeReadAloud()
     {
+        var controls = _readAloudWindow;
+        _readAloudWindow = null;
+        controls?.Close();
         var session = _readAloudSession;
         _readAloudSession = null;
         if (session is null)

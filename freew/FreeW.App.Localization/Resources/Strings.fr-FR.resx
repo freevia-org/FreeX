@@ -842,4 +842,24 @@
   <data name="NativeMenu_SelectAll" xml:space="preserve"><value>Tout sélectionner</value></data>
   <data name="NativeMenu_Find" xml:space="preserve"><value>Rechercher…</value></data>
   <data name="NativeMenu_Replace" xml:space="preserve"><value>Remplacer…</value></data>
+  <data name="ReadAloud_Title" xml:space="preserve"><value>Lecture à voix haute</value></data>
+  <data name="ReadAloud_Previous" xml:space="preserve"><value>Paragraphe précédent</value></data>
+  <data name="ReadAloud_Next" xml:space="preserve"><value>Paragraphe suivant</value></data>
+  <data name="ReadAloud_Play" xml:space="preserve"><value>Lire</value></data>
+  <data name="ReadAloud_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="ReadAloud_Resume" xml:space="preserve"><value>Reprendre</value></data>
+  <data name="ReadAloud_Stop" xml:space="preserve"><value>Arrêter</value></data>
+  <data name="ReadAloud_VoiceSettings" xml:space="preserve"><value>Paramètres de voix</value></data>
+  <data name="ReadAloud_VoiceSelection" xml:space="preserve"><value>Choix de la voix</value></data>
+  <data name="ReadAloud_ReadingSpeed" xml:space="preserve"><value>Vitesse de lecture</value></data>
+  <data name="ReadAloud_Volume" xml:space="preserve"><value>Volume</value></data>
+  <data name="ReadAloud_DefaultVoice" xml:space="preserve"><value>Voix par défaut</value></data>
+  <data name="ReadAloud_Normal" xml:space="preserve"><value>Normale</value></data>
+  <data name="ReadAloud_Enhanced" xml:space="preserve"><value>Améliorée</value></data>
+  <data name="ReadAloud_Premium" xml:space="preserve"><value>Premium</value></data>
+  <data name="ReadAloud_UnavailableVoice" xml:space="preserve"><value>Voix indisponible</value></data>
+  <data name="ReadAloud_VoicesUnavailable" xml:space="preserve"><value>Impossible de charger les voix.</value></data>
+  <data name="ReadAloud_State_Stopped" xml:space="preserve"><value>Arrêtée</value></data>
+  <data name="ReadAloud_State_Playing" xml:space="preserve"><value>Lecture</value></data>
+  <data name="ReadAloud_State_Paused" xml:space="preserve"><value>En pause</value></data>
 </root>

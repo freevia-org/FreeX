@@ -123,6 +123,7 @@ public sealed class ReadAloudSession : IDisposable
     }
 
     public event Action? StateChanged;
+    public event Action<ReadAloudSegment>? SegmentStarted;
 
     public bool IsActive => _controller?.IsActive == true;
 
@@ -224,6 +225,7 @@ public sealed class ReadAloudSession : IDisposable
             ?? throw new InvalidOperationException("The Read Aloud engine factory returned null.");
         _controller = new ReadAloudController(_engine);
         _controller.StateChanged += OnControllerStateChanged;
+        _controller.SegmentStarted += OnSegmentStarted;
         return _controller;
     }
 
@@ -234,6 +236,7 @@ public sealed class ReadAloudSession : IDisposable
         if (controller is not null)
         {
             controller.StateChanged -= OnControllerStateChanged;
+            controller.SegmentStarted -= OnSegmentStarted;
             controller.Stop();
         }
 
@@ -243,6 +246,7 @@ public sealed class ReadAloudSession : IDisposable
     }
 
     private void OnControllerStateChanged() => StateChanged?.Invoke();
+    private void OnSegmentStarted(ReadAloudSegment segment) => SegmentStarted?.Invoke(segment);
 }
 
 /// <summary>Shared ribbon projection over the portable Read Aloud session.</summary>

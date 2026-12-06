@@ -1453,4 +1453,24 @@
   <data name="NativeMenu_SelectAll" xml:space="preserve"><value>Select All</value></data>
   <data name="NativeMenu_Find" xml:space="preserve"><value>Find…</value></data>
   <data name="NativeMenu_Replace" xml:space="preserve"><value>Replace…</value></data>
+  <data name="ReadAloud_Title" xml:space="preserve"><value>Read Aloud</value></data>
+  <data name="ReadAloud_Previous" xml:space="preserve"><value>Previous paragraph</value></data>
+  <data name="ReadAloud_Next" xml:space="preserve"><value>Next paragraph</value></data>
+  <data name="ReadAloud_Play" xml:space="preserve"><value>Play</value></data>
+  <data name="ReadAloud_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="ReadAloud_Resume" xml:space="preserve"><value>Resume</value></data>
+  <data name="ReadAloud_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="ReadAloud_VoiceSettings" xml:space="preserve"><value>Voice settings</value></data>
+  <data name="ReadAloud_VoiceSelection" xml:space="preserve"><value>Voice selection</value></data>
+  <data name="ReadAloud_ReadingSpeed" xml:space="preserve"><value>Reading speed</value></data>
+  <data name="ReadAloud_Volume" xml:space="preserve"><value>Volume</value></data>
+  <data name="ReadAloud_DefaultVoice" xml:space="preserve"><value>Default voice</value></data>
+  <data name="ReadAloud_Normal" xml:space="preserve"><value>Normal</value></data>
+  <data name="ReadAloud_Enhanced" xml:space="preserve"><value>Enhanced</value></data>
+  <data name="ReadAloud_Premium" xml:space="preserve"><value>Premium</value></data>
+  <data name="ReadAloud_UnavailableVoice" xml:space="preserve"><value>Unavailable voice</value></data>
+  <data name="ReadAloud_VoicesUnavailable" xml:space="preserve"><value>Voices could not be loaded.</value></data>
+  <data name="ReadAloud_State_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="ReadAloud_State_Playing" xml:space="preserve"><value>Playing</value></data>
+  <data name="ReadAloud_State_Paused" xml:space="preserve"><value>Paused</value></data>
 </root>
