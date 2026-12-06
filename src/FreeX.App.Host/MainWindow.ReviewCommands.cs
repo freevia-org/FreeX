@@ -50,7 +50,9 @@ public partial class MainWindow
                 options.SpellCheckCustomDictionaryWords = options.SpellCheckCustomDictionaryWords
                     .Concat(_options.SpellCheckCustomDictionaryWords)
                     .ToList();
-            })), ignoreUppercase: _options.ProofingIgnoreUppercase);
+            })),
+            ignoreUppercase: _options.ProofingIgnoreUppercase,
+            flagRepeatedWords: _options.ProofingFlagRepeatedWords);
         var transition = controller.Start();
 
         while (transition.RequiresReview)

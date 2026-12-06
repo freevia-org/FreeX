@@ -271,8 +271,7 @@ public static partial class ChartRenderer
             Maximum = percentAxisMaximum
         });
 
-        var positiveBases = new double[pointCount];
-        var negativeBases = new double[pointCount];
+        var bases = new double[pointCount];
         for (uint col = dataStartCol; col <= endCol; col++)
         {
             if (!ShouldRenderColumnAsSeries(chart, col, dataStartCol, endCol))
@@ -318,16 +317,15 @@ public static partial class ChartRenderer
                 // A non-numeric/blank cell contributes 0 so the band stays continuous and the layers
                 // above keep a well-defined baseline (Excel stacks a blank area point as zero).
                 var hasValue = TryGetNumericCell(cellLookup, row, col, out var value);
-                var displayValue = hasValue ? NormalizeStackedValue(value, i, positiveTotals, negativeTotals) : 0;
-                var start = displayValue >= 0 ? positiveBases[i] : negativeBases[i];
+                var displayValue = hasValue ? NormalizeRunningStackedValue(value, i, positiveTotals, negativeTotals) : 0;
+                // Excel stacks areas as one running total: a negative value pulls the band's top below
+                // the band underneath instead of starting a separate negative stack.
+                var start = bases[i];
                 var end = start + displayValue;
                 var x = dateCategoryPositions is not null && i < dateCategoryPositions.Length ? dateCategoryPositions[i] : i;
                 series.Points.Add(new DataPoint(x, end));
                 series.Points2.Add(new DataPoint(x, start));
-                if (displayValue >= 0)
-                    positiveBases[i] = end;
-                else
-                    negativeBases[i] = end;
+                bases[i] = end;
                 if (hasValue && ShouldUseAnnotationLabels(chart))
                     AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, i, ChartDataLabelTextPlanner.GetCategory(categories, i), x, end, GetStackedLabelValue(chart, normalizeToPercent, value, displayValue));
             }
@@ -556,8 +554,9 @@ public static partial class ChartRenderer
 
     /// <summary>
     /// Adds one Stacked Line / 100% Stacked Line series: each point is plotted at the running total of
-    /// this series and every series before it (positives and negatives stacked separately, normalized
-    /// per point to 100% when <paramref name="normalizeToPercent"/>), while its data label shows the
+    /// this series and every series before it (one running total, as Excel does, so a negative value
+    /// pulls the line down; normalized per point to the total magnitude when
+    /// <paramref name="normalizeToPercent"/>), while its data label shows the
     /// series' own value, as Excel does. A blank or non-numeric cell adds nothing to the stack and
     /// leaves a gap in this series unless the chart plots blanks as zero.
     /// </summary>
@@ -575,14 +574,13 @@ public static partial class ChartRenderer
         uint endRow,
         uint col,
         double[]? xPositions,
-        double[] positiveBases,
-        double[] negativeBases,
+        double[] bases,
         bool normalizeToPercent,
         IReadOnlyList<double> positiveTotals,
         IReadOnlyList<double> negativeTotals)
     {
         var i = 0;
-        for (uint row = dataStartRow; row <= endRow && i < positiveBases.Length; row++, i++)
+        for (uint row = dataStartRow; row <= endRow && i < bases.Length; row++, i++)
         {
             var x = xPositions is not null && i < xPositions.Length ? xPositions[i] : i;
             double value;
@@ -600,17 +598,32 @@ public static partial class ChartRenderer
                 continue;
             }
 
-            var displayValue = normalizeToPercent ? NormalizeStackedValue(value, i, positiveTotals, negativeTotals) : value;
-            var stacked = (displayValue >= 0 ? positiveBases[i] : negativeBases[i]) + displayValue;
-            if (displayValue >= 0)
-                positiveBases[i] = stacked;
-            else
-                negativeBases[i] = stacked;
+            var displayValue = normalizeToPercent ? NormalizeRunningStackedValue(value, i, positiveTotals, negativeTotals) : value;
+            var stacked = bases[i] + displayValue;
+            bases[i] = stacked;
 
             series.Points.Add(new DataPoint(x, stacked));
             if (ShouldUseAnnotationLabels(chart))
                 AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, i, ChartDataLabelTextPlanner.GetCategory(categories, i), x, stacked, GetStackedLabelValue(chart, normalizeToPercent, value, displayValue));
         }
+    }
+
+    /// <summary>
+    /// A stacked line/area value as Excel stacks it: unchanged, or for a 100% stack as a percentage of
+    /// the point's total magnitude (positives plus absolute negatives), so an all-positive stack tops out
+    /// at exactly 100.
+    /// </summary>
+    private static double NormalizeRunningStackedValue(
+        double value,
+        int index,
+        IReadOnlyList<double> positiveTotals,
+        IReadOnlyList<double> negativeTotals)
+    {
+        if (positiveTotals.Count == 0 && negativeTotals.Count == 0)
+            return value;
+
+        var total = positiveTotals[index] + negativeTotals[index];
+        return total == 0 ? 0 : value / total * 100;
     }
 
     private static double GetStackedLabelValue(ChartModel chart, bool normalizeToPercent, double sourceValue, double displayValue) =>

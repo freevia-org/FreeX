@@ -33,6 +33,7 @@ public sealed partial class FormatCellsDialogXamlTests
             Environment.NewLine,
             DialogSourceTestSupport.ReadHostSources(
                 "FormatCellsDialog.xaml.cs",
+                "FormatCellsOrientationDial.cs",
                 "FormatCellsDialog.Number.cs",
                 "FormatCellsDialog.Font.cs",
                 "FormatCellsDialog.Fill.cs",

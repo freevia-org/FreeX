@@ -73,6 +73,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     // Proofing — spell-check ignore rules (parity with Excel's AutoCorrect / proofing options).
     public bool ProofingIgnoreUppercase { get; set; } = true;
     public bool ProofingIgnoreNumbers { get; set; } = true;
+    public bool ProofingFlagRepeatedWords { get; set; } = true;
 
     public bool ShowFormulaBar { get; set; } = true;
     public bool FormulaBarExpanded { get; set; }
@@ -148,6 +149,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         ErrorCheckingEnabled = source.ErrorCheckingEnabled;
         ProofingIgnoreUppercase = source.ProofingIgnoreUppercase;
         ProofingIgnoreNumbers = source.ProofingIgnoreNumbers;
+        ProofingFlagRepeatedWords = source.ProofingFlagRepeatedWords;
         ShowFormulaBar = source.ShowFormulaBar;
         FormulaBarExpanded = source.FormulaBarExpanded;
         MoveSelectionAfterEnter = source.MoveSelectionAfterEnter;

@@ -50,7 +50,8 @@ public static class ReviewWorkflowPlanner
         IReadOnlySet<string>? customDictionary = null,
         ISet<string>? ignoredWords = null,
         ISet<SpellingIssueKey>? ignoredIssues = null,
-        bool ignoreUppercase = false)
+        bool ignoreUppercase = false,
+        bool flagRepeatedWords = true)
     {
         ArgumentNullException.ThrowIfNull(workbook);
 
@@ -59,7 +60,7 @@ public static class ReviewWorkflowPlanner
             WorkbookStatisticsService.GetStatistics(workbook),
             AccessibilityCheckerService.FindIssues(workbook),
             SpellCheckWorkflowPlanner.FilterIssues(
-                SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary, ignoreUppercase),
+                SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary, ignoreUppercase, flagRepeatedWords),
                 ignoredWords,
                 ignoredIssues),
             CreateNoteItems(sheet),
