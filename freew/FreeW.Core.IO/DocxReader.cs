@@ -3404,7 +3404,9 @@ public static partial class DocxReader
         CharacterShadingPattern = direct.CharacterShadingHex is not null
             ? direct.CharacterShadingPattern
             : inherited.CharacterShadingPattern,
-        LanguageTag = direct.LanguageTag ?? inherited.LanguageTag
+        LanguageTag = direct.LanguageTag ?? inherited.LanguageTag,
+        EastAsiaLanguageTag = direct.EastAsiaLanguageTag ?? inherited.EastAsiaLanguageTag,
+        BidiLanguageTag = direct.BidiLanguageTag ?? inherited.BidiLanguageTag
     };
 
     private static ParagraphFormatting OverlayParagraphFormatting(ParagraphFormatting inherited, ParagraphFormatting direct)

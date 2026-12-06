@@ -121,6 +121,8 @@ public static class RunStyleCascade
             ? direct.CharacterShadingPattern
             : inherited.CharacterShadingPattern,
         LanguageTag = direct.LanguageTag ?? inherited.LanguageTag,
+        EastAsiaLanguageTag = direct.EastAsiaLanguageTag ?? inherited.EastAsiaLanguageTag,
+        BidiLanguageTag = direct.BidiLanguageTag ?? inherited.BidiLanguageTag,
         VerticalAlign = direct.VerticalAlign != VerticalAlign.Baseline
             ? direct.VerticalAlign
             : inherited.VerticalAlign,
