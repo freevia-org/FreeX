@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Ribbon;
 using FreeX.Core.Calc;
@@ -70,6 +71,15 @@ public partial class MainWindow
     /// </summary>
     public void ApplyFormulaBarVisibility(bool visible)
     {
+        var formulaBarHasKeyboardFocus = Keyboard.FocusedElement is DependencyObject keyboardFocused
+            && FormulaBarBorder is not null
+            && IsDescendantOf(keyboardFocused, FormulaBarBorder);
+        var formulaBarHasWindowFocus = IsActive
+            && FocusManager.GetFocusedElement(this) is DependencyObject windowFocused
+            && FormulaBarBorder is not null
+            && IsDescendantOf(windowFocused, FormulaBarBorder);
+        var returnFocusToWorksheet = !visible && (formulaBarHasKeyboardFocus || formulaBarHasWindowFocus);
+
         _suppressAppViewOptionSync = true;
         try
         {
@@ -78,6 +88,12 @@ public partial class MainWindow
             _ribbonState.SetChecked("Formula Bar", visible);
             if (FormulaBarBorder is not null)
                 FormulaBarBorder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+            if (returnFocusToWorksheet)
+            {
+                SheetGrid.Focus();
+                Keyboard.Focus(SheetGrid);
+            }
         }
         finally
         {
