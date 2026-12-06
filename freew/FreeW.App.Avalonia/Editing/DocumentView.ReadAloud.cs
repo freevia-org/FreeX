@@ -13,7 +13,8 @@ public sealed partial class DocumentView
         NoteParagraphAddress? NoteAddress, IReadOnlyList<SpeechRun> Runs);
     private sealed record SpeechRun(Run Source, string RawText, RunFormatting RawFormatting, string? Style,
         RevisionKind Revision, RunDisplayProjection Projection);
-    private sealed record SpeechSlice(SpeechLocation Location, int DisplayStart, int DisplayEnd);
+    private sealed record SpeechFragment(SpeechRun Run, int SpokenStart, int DisplayStart, int RunDisplayStart, int Length);
+    private sealed record SpeechSlice(SpeechLocation Location, int DisplayStart, int DisplayEnd, IReadOnlyList<SpeechFragment> Fragments);
     private sealed record SpeechEndpoint(int Location, int Offset);
     internal sealed record ReadAloudUiCapture(ReadAloudScope Scope, object SourceMetadata);
 
@@ -56,7 +57,7 @@ public sealed partial class DocumentView
                 var location = locations[index];
                 var from = index == first.Location ? first.Offset : 0;
                 var to = index == last.Location ? last.Offset : KeyboardParagraphText(location.Address).Length;
-                var text = new StringBuilder(); var displayStart = 0;
+                var text = new StringBuilder(); var fragments = new List<SpeechFragment>(); var displayStart = 0;
                 foreach (var run in location.Runs)
                 {
                     var projection = run.Projection;
@@ -64,12 +65,15 @@ public sealed partial class DocumentView
                     var start = Math.Max(from - displayStart, 0);
                     var end = Math.Min(to - displayStart, projection.DisplayText.Length);
                     if (end > start && !projection.IsHidden && review.RevisionDecision(run.Revision).IsTextVisible)
+                    {
+                        fragments.Add(new(run, text.Length, displayStart + start, start, end - start));
                         text.Append(projection.DisplayText.AsSpan(start, end - start));
+                    }
                     displayStart += projection.DisplayText.Length;
                 }
                 var spoken = text.ToString();
                 if (string.IsNullOrWhiteSpace(spoken)) continue;
-                slices.Add(new(location, from, to)); segments.Add(new(segments.Count, spoken));
+                slices.Add(new(location, from, to, Array.AsReadOnly(fragments.ToArray()))); segments.Add(new(segments.Count, spoken));
             }
             var frozenSlices = Array.AsReadOnly(slices.ToArray());
             bool IsCurrent()
