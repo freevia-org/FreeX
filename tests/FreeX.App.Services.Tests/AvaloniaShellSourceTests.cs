@@ -3848,7 +3848,8 @@ public sealed class AvaloniaShellSourceTests
         catalogSource.Should().Contain("new(NativeMenuItemId.PreviousComment, context.IsIdle)");
 
         source.Should().Contain("private async Task ShowReviewSummaryDialogAsync(bool focusAccessibility = false)");
-        source.Should().Contain("var plan = _session.GetReviewWorkflowPlan();");
+        source.Should().Contain("var plan = _session.GetReviewWorkflowPlan(");
+        source.Should().Contain("ignoreUppercase: _optionsRuntimeSession.LiveOptions.ProofingIgnoreUppercase");
         source.Should().Contain("AutomationProperties.SetAutomationId(dialog, \"ReviewSummaryDialog\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(summaryBlock, \"ReviewSummaryText\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(list, automationId);");
@@ -3886,7 +3887,7 @@ public sealed class AvaloniaShellSourceTests
         plannerSource.Should().Contain("public static ReviewWorkflowDisplayModel CreateDisplayModel(");
         plannerSource.Should().Contain("WorkbookStatisticsService.GetStatistics(workbook)");
         plannerSource.Should().Contain("AccessibilityCheckerService.FindIssues(workbook)");
-        plannerSource.Should().Contain("SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary)");
+        plannerSource.Should().Contain("SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary, ignoreUppercase)");
         plannerSource.Should().Contain("SpellCheckWorkflowPlanner.FilterIssues(");
         plannerSource.Should().Contain("CommentNavigationPlanner.FindNext(");
         plannerSource.Should().Contain("public static ReviewNavigationPlan FindNextNote(");

@@ -225,8 +225,6 @@ public sealed partial class OptionsDialogSourceTests
 
         "OptProofingCheckSpellingAsYouType",
 
-        "OptProofingIgnoreUppercase",
-
         "OptProofingFlagRepeatedWords",
 
         "OptEaseFeedbackSound",

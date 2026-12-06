@@ -52,6 +52,8 @@ public sealed class AvaloniaOptionsProofingSourceTests
         source.Should().Contain("ProofingCustomDictionaryRemoveWordButton");
         source.Should().Contain("ProofingCustomDictionaryClearWordsButton");
         source.Should().Contain("current.ProofingIgnoreUppercase");
+        source.Should().Contain("OptionsCheckBox(OptionsText(\"Options_IgnoreWordsInUPPERCASE\"), isChecked: current.ProofingIgnoreUppercase)");
+        source.Should().NotContain("OptionsText(\"Options_IgnoreWordsInUPPERCASE\"), isChecked: current.ProofingIgnoreUppercase, isEnabled: false");
         source.Should().Contain("current.ProofingIgnoreNumbers");
         source.Should().Contain("quickAccessSession.SetPlacement(quickAccessBelowRibbonBox.IsChecked == true);");
         source.Should().Contain("quickAccessToolbarBelowRibbon: quickAccessBelowRibbonBox.IsChecked == true");

@@ -39,7 +39,8 @@ public static partial class SpellCheckService
     public static IReadOnlyList<SpellingIssue> FindIssues(
         Workbook workbook,
         SheetId? sheetId = null,
-        IReadOnlySet<string>? customDictionary = null)
+        IReadOnlySet<string>? customDictionary = null,
+        bool ignoreUppercase = false)
     {
         List<SpellingIssue>? result = null;
 
@@ -56,7 +57,8 @@ public static partial class SpellCheckService
                     address,
                     textValue.Value,
                     customDictionary,
-                    SpellingIssueSource.CellText);
+                    SpellingIssueSource.CellText,
+                    ignoreUppercase: ignoreUppercase);
             }
 
             foreach (var (address, noteText) in sheet.Comments)
@@ -66,7 +68,8 @@ public static partial class SpellCheckService
                     address,
                     noteText,
                     customDictionary,
-                    SpellingIssueSource.Note);
+                    SpellingIssueSource.Note,
+                    ignoreUppercase: ignoreUppercase);
             }
 
             foreach (var (address, threadedComment) in sheet.ThreadedComments)
@@ -76,7 +79,8 @@ public static partial class SpellCheckService
                     address,
                     threadedComment.Text,
                     customDictionary,
-                    SpellingIssueSource.ThreadedComment);
+                    SpellingIssueSource.ThreadedComment,
+                    ignoreUppercase: ignoreUppercase);
 
                 for (var replyIndex = 0; replyIndex < threadedComment.Replies.Count; replyIndex++)
                 {
@@ -86,7 +90,8 @@ public static partial class SpellCheckService
                         threadedComment.Replies[replyIndex].Text,
                         customDictionary,
                         SpellingIssueSource.ThreadedCommentReply,
-                        replyIndex);
+                        replyIndex,
+                        ignoreUppercase: ignoreUppercase);
                 }
             }
 
@@ -98,7 +103,8 @@ public static partial class SpellCheckService
                     textBox.Text,
                     customDictionary,
                     SpellingIssueSource.TextBox,
-                    textBoxId: textBox.Id);
+                    textBoxId: textBox.Id,
+                    ignoreUppercase: ignoreUppercase);
             }
 
             if (sheetIssues is null)
@@ -119,8 +125,9 @@ public static partial class SpellCheckService
     public static IReadOnlyList<SpellingIssue> FindIssuesInCell(
         CellAddress address,
         string text,
-        IReadOnlySet<string>? customDictionary = null) =>
-        FindIssuesInText(address, text, customDictionary, SpellingIssueSource.CellText);
+        IReadOnlySet<string>? customDictionary = null,
+        bool ignoreUppercase = false) =>
+        FindIssuesInText(address, text, customDictionary, SpellingIssueSource.CellText, ignoreUppercase: ignoreUppercase);
 
     private static IReadOnlyList<SpellingIssue> FindIssuesInText(
         CellAddress address,
@@ -128,7 +135,8 @@ public static partial class SpellCheckService
         IReadOnlySet<string>? customDictionary,
         SpellingIssueSource source,
         int replyIndex = -1,
-        Guid? textBoxId = null)
+        Guid? textBoxId = null,
+        bool ignoreUppercase = false)
     {
         List<SpellingIssue>? issues = null;
         var ignoredSpans = FindIgnoredSpans(text);
@@ -145,7 +153,8 @@ public static partial class SpellCheckService
 
             var wordSpan = text.AsSpan(word.Start, word.Length);
             var isKnownCorrection = TryGetKnownCorrection(wordSpan, out var suggestion);
-            if (isKnownCorrection && !ContainsCustomDictionaryEntry(customDictionary, wordSpan))
+            var ignoreKnownCorrection = ignoreUppercase && IsAllUppercase(wordSpan);
+            if (isKnownCorrection && !ignoreKnownCorrection && !ContainsCustomDictionaryEntry(customDictionary, wordSpan))
             {
                 var wordText = wordSpan.ToString();
                 issues ??= [];
@@ -195,12 +204,13 @@ public static partial class SpellCheckService
         IReadOnlySet<string>? customDictionary,
         SpellingIssueSource source,
         int replyIndex = -1,
-        Guid? textBoxId = null)
+        Guid? textBoxId = null,
+        bool ignoreUppercase = false)
     {
         if (!HasSpellCheckIssueCandidate(text, customDictionary))
             return;
 
-        var textIssues = FindIssuesInText(address, text, customDictionary, source, replyIndex, textBoxId);
+        var textIssues = FindIssuesInText(address, text, customDictionary, source, replyIndex, textBoxId, ignoreUppercase);
         if (textIssues.Count == 0)
             return;
 
@@ -537,6 +547,22 @@ public static partial class SpellCheckService
             return char.ToUpperInvariant(replacement[0]) + replacement[1..];
 
         return replacement;
+    }
+
+    private static bool IsAllUppercase(ReadOnlySpan<char> word)
+    {
+        var hasLetter = false;
+        foreach (var value in word)
+        {
+            if (!char.IsLetter(value))
+                continue;
+
+            hasLetter = true;
+            if (!char.IsUpper(value))
+                return false;
+        }
+
+        return hasLetter;
     }
 
     private readonly record struct WordToken(int Start, int End)

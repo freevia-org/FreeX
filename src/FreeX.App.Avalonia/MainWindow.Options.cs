@@ -439,7 +439,7 @@ public sealed partial class MainWindow
                     OptionsCheckBox(OptionsText("Options_CheckSpellingAsYouType"), isChecked: true, isEnabled: false),
                     new Thickness(0)),
                 OptionsToggleRow(
-                    OptionsCheckBox(OptionsText("Options_IgnoreWordsInUPPERCASE"), isChecked: current.ProofingIgnoreUppercase, isEnabled: false),
+                    OptionsCheckBox(OptionsText("Options_IgnoreWordsInUPPERCASE"), isChecked: current.ProofingIgnoreUppercase),
                     new Thickness(0)),
                 OptionsToggleRow(
                     OptionsCheckBox(OptionsText("Options_FlagRepeatedWords"), isEnabled: false),

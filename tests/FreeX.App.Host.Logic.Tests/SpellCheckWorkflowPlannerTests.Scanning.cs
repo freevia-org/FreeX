@@ -31,6 +31,25 @@ public sealed partial class SpellCheckWorkflowPlannerTests
     }
 
     [Fact]
+    public void ScanWorksheet_UsesIgnoreUppercasePreference()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("TEH and teh"));
+
+        var result = SpellCheckWorkflowPlanner.ScanWorksheet(
+            workbook,
+            sheet.Id,
+            customDictionary: null,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new HashSet<SpellingIssueKey>(),
+            ignoreUppercase: true);
+
+        result.IsComplete.Should().BeFalse();
+        result.Issues.Select(issue => issue.Word).Should().Equal("teh");
+    }
+
+    [Fact]
     public void ScanWorksheet_DoesNotReportCompleteForCommonUserTestingMisspellings()
     {
         var workbook = new Workbook("test");
