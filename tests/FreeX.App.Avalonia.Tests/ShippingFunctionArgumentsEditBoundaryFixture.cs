@@ -49,9 +49,13 @@ internal sealed class ShippingFunctionArgumentsEditBoundaryFixture
     internal CellAddress Address(string a1) => CellAddress.Parse(a1, Sheet.Id);
     internal TextBox FormulaBox => Find<TextBox>(_window, "FormulaBox");
 
-    internal static Task Run(Func<ShippingFunctionArgumentsEditBoundaryFixture, Task> test, string culture) =>
+    internal static Task Run(
+        Func<ShippingFunctionArgumentsEditBoundaryFixture, Task> test,
+        string culture,
+        Func<IDisposable>? configureServices = null) =>
         Headless.Dispatch(async () =>
         {
+            using var serviceScope = configureServices?.Invoke();
             using var directory = new TestTemporaryDirectory("freex-shipping-function-boundary-");
             var oldProduct = AppProduct.Current;
             var oldOptions = Environment.GetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable);

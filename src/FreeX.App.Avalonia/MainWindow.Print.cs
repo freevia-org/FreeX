@@ -395,7 +395,23 @@ public sealed partial class MainWindow
 
                 try
                 {
-                    await AtomicFileWriter.WriteAllBytesAsync(path, documentBytes, cancellationToken);
+                    var exportExecution = await AtomicExportExecutorFactory.Create()
+                        .ExecuteAsync<int>(
+                            path,
+                            async (output, token) =>
+                            {
+                                await output.WriteAsync(documentBytes.AsMemory(), token).ConfigureAwait(false);
+                                return documentBytes.Length;
+                            },
+                            cancellationToken);
+                    if (!exportExecution.Succeeded)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        throw exportExecution.Exception ?? new IOException(
+                            exportExecution.Error?.Detail.Message ??
+                            exportExecution.Validation?.Detail.ToString() ??
+                            "File export did not complete.");
+                    }
                     return WorkbookPrintFallbackResult.Success(
                         UiText.Format("Print_SavedPdf", Path.GetFileName(path)),
                         path);
