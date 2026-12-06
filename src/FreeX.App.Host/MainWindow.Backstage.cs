@@ -1145,6 +1145,8 @@ public partial class MainWindow
         if (ShowOwnedDialog(dlg) == true)
         {
             _options = dlg.Result;
+            if (!_options.EnableFormulaAutoComplete)
+                HideFormulaFunctionAutocomplete();
             var appLanguageChanged = !StringComparer.OrdinalIgnoreCase.Equals(
                 previousAppLanguage,
                 AppLanguageCatalog.NormalizeCultureName(_options.AppLanguage));

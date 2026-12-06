@@ -8982,6 +8982,9 @@ Do you want to expand the selection to include the adjacent data, or continue wi
   <data name="Options_EnableAutoCompleteForCellValues" xml:space="preserve">
     <value>Enable _AutoComplete for cell values</value>
   </data>
+  <data name="Options_FormulaAutoComplete" xml:space="preserve">
+    <value>Formula AutoComplete</value>
+  </data>
   <data name="Options_AutomaticallyFlashFill" xml:space="preserve">
     <value>Automatically Flash Fi_ll</value>
   </data>

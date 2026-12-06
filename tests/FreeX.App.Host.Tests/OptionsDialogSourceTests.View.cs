@@ -24,6 +24,45 @@ public sealed partial class OptionsDialogSourceTests
     }
 
     [Fact]
+    public void OptionsDialog_FormulaAutocompleteToggleIsEnabledAndPersistsTheFormulaSetting()
+    {
+        var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("OptionsDialog.xaml");
+        var source = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml.cs");
+        var checkboxStart = xaml.IndexOf("x:Name=\"OptFormulasAutocomplete\"", StringComparison.Ordinal);
+        checkboxStart.Should().BeGreaterThanOrEqualTo(0);
+        var checkboxEnd = xaml.IndexOf("/>", checkboxStart, StringComparison.Ordinal);
+        checkboxEnd.Should().BeGreaterThan(checkboxStart);
+        var checkboxXaml = xaml[checkboxStart..checkboxEnd];
+
+        checkboxXaml.Should().Contain("Content=\"Formula AutoComplete\"");
+        checkboxXaml.Should().NotContain("IsEnabled=\"False\"");
+        source.Should().Contain("OptFormulasAutocomplete.IsChecked = _opts.EnableFormulaAutoComplete");
+        source.Should().Contain("formulaAutoComplete: OptFormulasAutocomplete.IsChecked == true");
+    }
+
+    [Fact]
+    public void OptionsDialog_FormulaAutocompleteToggleReflectsPersistedValueAndRemainsEnabled()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new OptionsDialog(new AppOptions { EnableFormulaAutoComplete = false });
+            dialog.Show();
+            try
+            {
+                var checkbox = GetControl<CheckBox>(dialog, "OptFormulasAutocomplete");
+                checkbox.IsEnabled.Should().BeTrue();
+                checkbox.IsChecked.Should().BeFalse();
+                checkbox.IsChecked = true;
+                checkbox.IsChecked.Should().BeTrue();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void OptionsDialog_ShowFormulaBarToggleControlsExpandedState()
     {
         var xaml = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml");
