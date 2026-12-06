@@ -321,6 +321,7 @@ public sealed partial class FormulaEvaluator
         private readonly FormulaEvaluator _evaluator;
         private readonly FreeX.Core.Model.CellAddress? _currentCellAddress;
         private readonly bool _isIterativeCalculationPass;
+        private readonly FormulaEvaluationOptions? _evaluationOptions;
         private Dictionary<string, FreeX.Core.Model.Sheet?>? _sheetNameCache;
         private Dictionary<string, ExternalSheetCacheEntry?>? _externalSheetCache;
 
@@ -378,7 +379,8 @@ public sealed partial class FormulaEvaluator
             FreeX.Core.Model.Workbook? workbook,
             FormulaEvaluator evaluator,
             FreeX.Core.Model.CellAddress? currentCellAddress,
-            bool isIterativeCalculationPass = false)
+            bool isIterativeCalculationPass = false,
+            FormulaEvaluationOptions? evaluationOptions = null)
         {
             _sheet = sheet;
             SourceSheet = sheet;
@@ -386,6 +388,7 @@ public sealed partial class FormulaEvaluator
             _evaluator = evaluator;
             _currentCellAddress = currentCellAddress;
             _isIterativeCalculationPass = isIterativeCalculationPass;
+            _evaluationOptions = evaluationOptions;
         }
 
         public ScalarValue GetCellValue(uint row, uint col) => _sheet.GetValue(row, col);
@@ -592,6 +595,8 @@ public sealed partial class FormulaEvaluator
 
         public FreeX.Core.Model.Workbook? CurrentWorkbook => _workbook;
 
+        public FormulaEvaluationOptions? EvaluationOptions => _evaluationOptions;
+
         public FreeX.Core.Model.CellAddress? CurrentCellAddress => _currentCellAddress;
         public bool IsIterativeCalculationPass => _isIterativeCalculationPass;
 
@@ -728,6 +733,7 @@ public sealed partial class FormulaEvaluator
         public bool IsRowFilterHidden(string sn, uint row) => _inner.IsRowFilterHidden(sn, row);
         public FreeX.Core.Model.Sheet? CurrentSheet => _inner.CurrentSheet;
         public FreeX.Core.Model.Workbook? CurrentWorkbook => _inner.CurrentWorkbook;
+        public FormulaEvaluationOptions? EvaluationOptions => _inner.EvaluationOptions;
         public FreeX.Core.Model.CellAddress? CurrentCellAddress => _inner.CurrentCellAddress;
         public bool IsIterativeCalculationPass => _inner.IsIterativeCalculationPass;
         public FreeX.Core.Model.Cell? TryGetCell(uint row, uint col) => _inner.TryGetCell(row, col);

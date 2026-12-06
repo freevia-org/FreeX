@@ -1065,6 +1065,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         TrackNativeStartupPlaceholder(source);
+        ConfigureSessionFormulaReferenceStyle();
 
         _fileWorkflow = new WorkbookFileWorkflow(
             _session.FileAdapters,
