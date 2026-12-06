@@ -162,6 +162,28 @@ public sealed class ReadAloudWordHighlightTests
         paragraph.PlainText.Should().Be(shaped ? "SKIP FIRST😀 SECOND" : "SKIP FIRST SECOND");
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PaintedSharedParagraphNeverHighlightsTheOtherPhysicalCell(bool spannedNeighbor) => InWindow((window, engine) =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); var shared = new Paragraph("SAME WORD");
+        var table = Table.Create(1, 2); if (spannedNeighbor) { table.Rows[0].GridBefore = 1; table.Rows[0].Cells[0].GridSpan = 2; }
+        foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs.Clear(); cell.Paragraphs.Add(shared); }
+        table.ColumnWidthsPt.Clear(); for (var index = 0; index < (spannedNeighbor ? 4 : 2); index++) table.ColumnWidthsPt.Add(80);
+        document.Blocks.Add(table); window.Editor.LoadDocument(document); Pump(window); window.Editor.Focus();
+        window.Editor.PlaceCaretInCell(0, 0, spannedNeighbor ? 1 : 0, 0, 5);
+        window.Editor.TryGetCaretRect(out var first).Should().BeTrue();
+        window.Editor.PlaceCaretInCell(0, 0, spannedNeighbor ? 3 : 1, 0, 5);
+        window.Editor.TryGetCaretRect(out var second).Should().BeTrue(); second.X.Should().BeGreaterThan(first.X + 20);
+        var session = ProductionSession(window); session.Start().Should().BeTrue(); engine.Progress(new SpeechProgressRange(0, 4));
+        var rectangles = window.Editor.ReadAloudHighlightRectangles;
+        rectangles.Should().NotBeEmpty().And.OnlyContain(rectangle => rectangle.Right > second.X && rectangle.X >= second.X - 1,
+            "source-reference equality must not paint the first cell's distinct physical occurrence");
+        window.Editor.CellCaretInfo!.Value.Col.Should().Be(spannedNeighbor ? 3 : 1);
+        shared.PlainText.Should().Be("SAME WORD");
+    });
+
     [Fact]
     public Task ReentrantSameTextDifferentOwnerCannotReinterpretAnOldProgressPayload() => InWindow((window, engine) =>
     {
