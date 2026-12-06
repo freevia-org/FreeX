@@ -10,7 +10,10 @@ public enum DocumentCommittedTransitionKind
 }
 
 /// <summary>Immutable committed-boundary metadata, not a promise that a later observer's live
-/// model still equals After. Sequence differences are not accepted-edit counts.</summary>
+/// model still equals After. A legacy history replay inside an ordinary open group can carry
+/// PendingMutation even when delivery waits for that group's close: query the current state for
+/// persistence eligibility; never rewrite the historical receipt. Sequence differences are not
+/// accepted-edit counts.</summary>
 public sealed record DocumentCommittedTransition(
     DocumentCommittedTransitionKind Kind,
     DocumentCommittedStateSnapshot Before,

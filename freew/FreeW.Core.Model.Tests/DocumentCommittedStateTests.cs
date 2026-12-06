@@ -92,12 +92,43 @@ public sealed class DocumentCommittedStateTests
         rebuilds.Should().Equal("B", "C"); redraws.Should().Be(4);
         bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeTrue();
         var state = bus.GetCommittedState();
+        state.Identity.Should().NotBe(original.Identity, "B cannot be certified as the original A position");
         state.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain,
             "the group inverse restored B, so the prior A position is not proof of this source");
         state.Identity.Should().BeNull();
         bus.Redo().Should().BeTrue(); context.Document.PlainText.Should().Be("C");
         bus.GetCommittedState().Identity.Should().BeNull();
         original.Identity.Should().NotBe(savedB.Identity);
+    }
+
+    [Fact]
+    public void SuccessfulRedoInterleavedWithAppliedGroupWorkAlsoInvalidatesPositionProof()
+    {
+        var (context, bus) = New(); context.Document.Blocks.Add(new Paragraph("A"));
+        IDocumentCommand Replace(string text) => new ReplaceParagraphRunsCommand(0, paragraph =>
+        { paragraph.Runs.Clear(); paragraph.Runs.Add(new Run(text)); });
+        bus.Execute(Replace("B")); var savedB = Available(bus); bus.Undo();
+        bus.BeginUndoGroup(); bus.Execute(Replace("C"));
+        bus.Redo().Should().BeTrue(); context.Document.PlainText.Should().Be("B");
+        bus.CommitUndoGroup("C captured A"); bus.Undo().Should().BeTrue();
+        context.Document.PlainText.Should().Be("A");
+        bus.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
+        bus.GetCommittedState().Identity.Should().BeNull();
+        bus.GetCommittedState().Identity.Should().NotBe(savedB.Identity);
+    }
+
+    [Fact]
+    public void AProvenHistoryAdmissionRefusalInsideAppliedGroupWorkDoesNotInvalidateItsGoodInverse()
+    {
+        var (context, bus) = New(); context.Document.Blocks.Add(new Paragraph("A")); var current = true;
+        var view = DocumentCommandBus.CreateDocumentBound(bus, context.Document, context, () => current);
+        IDocumentCommand Replace(string text) => new ReplaceParagraphRunsCommand(0, paragraph =>
+        { paragraph.Runs.Clear(); paragraph.Runs.Add(new Run(text)); });
+        view.Execute(Replace("B")); var savedB = Available(bus);
+        bus.BeginUndoGroup(); bus.Execute(Replace("C")); current = false;
+        Action refused = () => bus.Undo(); refused.Should().Throw<InvalidOperationException>();
+        current = true; bus.CommitUndoGroup("C captured B"); bus.Undo();
+        context.Document.PlainText.Should().Be("B"); Available(bus).Identity.Should().Be(savedB.Identity);
     }
 
     [Theory]

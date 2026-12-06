@@ -516,6 +516,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanUndo)
             return false;
+        var interleavedAppliedGroup = _batch is { Count: > 0 };
         using var operation = BeginCommittedOperation();
         var entry = _stack.PopUndo();
         try
@@ -538,6 +539,10 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
             throw;
         }
 
+        // A grouped command may have captured the state preceding this unrelated history replay.
+        // Its later inverse is no longer proof of either old position. Keep the legacy replay,
+        // stacks and notifications, but never offer those identities as a clean-state witness.
+        if (interleavedAppliedGroup) InvalidateCommittedSource(advanceSequence: false);
         operation.CheckAcceptedSource();
         if (entry.Payload is CommittedHistoryPosition position) AcceptCommittedHistoryPosition(position, apply: false);
         else { InvalidateCommittedSource(advanceSequence: false); AdvanceCommittedSequence(); }
@@ -554,6 +559,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanRedo)
             return false;
+        var interleavedAppliedGroup = _batch is { Count: > 0 };
         using var operation = BeginCommittedOperation();
         var entry = _stack.PopRedo();
         try
@@ -574,6 +580,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         }
 
         _stack.PushWithoutClearingRedo(entry);
+        if (interleavedAppliedGroup) InvalidateCommittedSource(advanceSequence: false);
         operation.CheckAcceptedSource();
         if (entry.Payload is CommittedHistoryPosition position) AcceptCommittedHistoryPosition(position, apply: true);
         else { InvalidateCommittedSource(advanceSequence: false); AdvanceCommittedSequence(); }

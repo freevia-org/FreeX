@@ -37,6 +37,25 @@ public sealed class DocumentCommittedTransitionTests
         f.Transitions[0].Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HistoricalPendingHistoryReceiptIsNotRewrittenWhenAnEmptyGroupCloses(bool redo)
+    {
+        var f = new Fixture(); var initial = f.Bus.GetCommittedState(); using var observe = f.Observe();
+        Insert(f, "B"); var saved = f.Bus.GetCommittedState(); if (redo) f.Bus.Undo();
+        f.Transitions.Clear(); var deliveredQueries = new List<DocumentCommittedStateSnapshot>();
+        using var query = f.Bus.ObserveCommittedTransitions(_ => deliveredQueries.Add(f.Bus.GetCommittedState()), _ => { });
+        f.Bus.BeginUndoGroup(); if (redo) f.Bus.Redo(); else f.Bus.Undo();
+        f.Transitions.Should().BeEmpty(); f.Bus.CommitUndoGroup("empty");
+        var historical = f.Transitions.Should().ContainSingle().Which;
+        historical.Kind.Should().Be(redo ? DocumentCommittedTransitionKind.Redo : DocumentCommittedTransitionKind.Undo);
+        historical.After.Availability.Should().Be(DocumentCommittedStateAvailability.PendingMutation);
+        historical.After.Identity.Should().BeNull();
+        deliveredQueries.Should().ContainSingle().Which.Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+        deliveredQueries[0].Identity.Should().Be(redo ? saved.Identity : initial.Identity);
+    }
+
     [Fact]
     public void NestedQuietScopesPublishOnlyTheirGenuineOuterCommit()
     {
