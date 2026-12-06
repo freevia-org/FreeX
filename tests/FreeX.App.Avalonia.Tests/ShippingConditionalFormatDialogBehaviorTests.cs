@@ -8,6 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
@@ -15,6 +16,7 @@ using Free.Shared.Shell.Avalonia;
 using FreeX.App.Services;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
+using Xunit.Abstractions;
 using ShippingMainWindow = ProductionAvalonia::FreeX.App.Avalonia.MainWindow;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -23,6 +25,10 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingConditionalFormatDialogBehaviorTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public ShippingConditionalFormatDialogBehaviorTests(ITestOutputHelper output) => _output = output;
+
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
@@ -59,11 +65,17 @@ public sealed class ShippingConditionalFormatDialogBehaviorTests
         input.Text.Should().Be(invalidText);
         fixture.AssertUnchanged(before);
 
+        string? closedState = null;
+        warning.Closed += (_, _) => closedState = FocusState(dialog, input, warning);
         warning.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await DrainAsync();
+        _output.WriteLine("Warning Closed: " + closedState);
+        _output.WriteLine("After dispatch: " + FocusState(dialog, input, warning));
         dialog.OwnedWindows.Should().BeEmpty();
-        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(input);
+        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(input,
+            "validation must restore {0}; Closed: {1}; after dispatch: {2}",
+            inputId, closedState, FocusState(dialog, input, warning));
         input.SelectionStart.Should().Be(0);
         input.SelectionEnd.Should().Be(input.Text!.Length);
         fixture.AssertUnchanged(before);
@@ -73,6 +85,92 @@ public sealed class ShippingConditionalFormatDialogBehaviorTests
         await fixture.AwaitClosedAsync();
         fixture.AssertAccepted(family);
         fixture.WorkbookSession.UndoStackDepth.Should().Be(before.UndoDepth + 1);
+    });
+
+    [Fact]
+    public Task PendingInitialFocus_CannotOverrideValidationFocusAfterTheInitialControlBecomesFocusable() => Run(async fixture =>
+    {
+        ComboBox? pendingInitial = null;
+        using var opened = Window.WindowOpenedEvent.AddClassHandler<Window>((candidate, _) =>
+        {
+            if (AutomationProperties.GetAutomationId(candidate) != "ConditionalFormatRuleDialog")
+                return;
+            pendingInitial = ((Control)candidate.Content!).GetLogicalDescendants().OfType<ComboBox>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "ConditionalFormatRuleTypeBox");
+            // Hold the real editor's initial target unavailable until after validation recovery.
+            // This forces pending initialization independently of rendering speed or timer delays.
+            pendingInitial.Focusable = false;
+        });
+        var before = fixture.Capture();
+        var dialog = await fixture.OpenAsync(RuleFamily.Highlight);
+        pendingInitial.Should().NotBeNull();
+        pendingInitial!.Focusable.Should().BeFalse();
+        var input = Find<TextBox>(dialog, "ConditionalFormatValue1Box");
+        input.Text = " ";
+        input.Focus().Should().BeTrue();
+        Click(dialog, "ConditionalFormatOkButton");
+        await DrainAsync();
+        var warning = dialog.OwnedWindows.OfType<AvaloniaUserMessageDialog>().Should().ContainSingle().Which;
+        warning.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await DrainAsync();
+        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(input);
+
+        var layouts = 0;
+        dialog.LayoutUpdated += (_, _) => layouts++;
+        pendingInitial.Focusable = true;
+        dialog.InvalidateMeasure();
+        dialog.UpdateLayout();
+        await DrainAsync();
+
+        layouts.Should().BeGreaterThan(0, "the regression must exercise pending initialization's layout trigger");
+        _output.WriteLine(FocusState(dialog, input, warning));
+        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(input,
+            "the earlier initialization target must not steal authoritative validation focus; {0}", FocusState(dialog, input, warning));
+        input.SelectionStart.Should().Be(0);
+        input.SelectionEnd.Should().Be(input.Text!.Length);
+        fixture.AssertUnchanged(before);
+        Click(dialog, "ConditionalFormatCancelButton");
+        await fixture.AwaitClosedAsync();
+        fixture.AssertUnchanged(before);
+    });
+
+    [Fact]
+    public Task InlineModalCompletion_RestoresValidationFocusAfterTheWarningReleasesItsOwner() => Run(async fixture =>
+    {
+        var before = fixture.Capture();
+        var dialog = await fixture.OpenAsync(RuleFamily.Highlight);
+        var initial = Find<ComboBox>(dialog, "ConditionalFormatRuleTypeBox");
+        initial.Focus().Should().BeTrue();
+        dialog.InvalidateMeasure();
+        dialog.UpdateLayout();
+        await DrainAsync();
+        var input = Find<TextBox>(dialog, "ConditionalFormatValue1Box");
+        input.Text = " ";
+        // Force the supported synchronous continuation path of ShowDialog's default TCS.
+        // Both event dispatches still run on the real headless UI thread.
+        WithoutSynchronizationContext(() => Click(dialog, "ConditionalFormatOkButton"));
+        await DrainAsync();
+        var warning = dialog.OwnedWindows.OfType<AvaloniaUserMessageDialog>().Should().ContainSingle().Which;
+        string? closedState = null;
+        warning.Closed += (_, _) => closedState = FocusState(dialog, input, warning);
+        WithoutSynchronizationContext(() => warning.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+        await DrainAsync();
+
+        _output.WriteLine("Warning Closed: " + closedState);
+        _output.WriteLine("After dispatch: " + FocusState(dialog, input, warning));
+        warning.Owner.Should().BeNull();
+        warning.IsDialog.Should().BeFalse();
+        dialog.OwnedWindows.Should().BeEmpty();
+        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(input,
+            "inline completion must restore the invalid field after warning close; Closed: {0}; after dispatch: {1}",
+            closedState, FocusState(dialog, input, warning));
+        input.SelectionStart.Should().Be(0);
+        input.SelectionEnd.Should().Be(input.Text!.Length);
+        fixture.AssertUnchanged(before);
+        Click(dialog, "ConditionalFormatCancelButton");
+        await fixture.AwaitClosedAsync();
     });
 
     [Theory]
@@ -494,6 +592,29 @@ public sealed class ShippingConditionalFormatDialogBehaviorTests
             CloseOwnedWindows(child);
             child.Close();
         }
+    }
+
+    private static void WithoutSynchronizationContext(Action action)
+    {
+        var previous = SynchronizationContext.Current;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
+            action();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    private static string FocusState(Window dialog, TextBox input, Window warning)
+    {
+        var focused = dialog.FocusManager?.GetFocusedElement() as Control;
+        return $"focus={focused?.GetType().Name}#{(focused is null ? "<none>" : AutomationProperties.GetAutomationId(focused))}; " +
+            $"ownerActive={dialog.IsActive}; ownerEnabled={dialog.IsEnabled}/{dialog.IsEffectivelyEnabled}; " +
+            $"inputFocusable={input.Focusable}; inputEnabled={input.IsEffectivelyEnabled}; inputFocused={input.IsFocused}; " +
+            $"childIsDialog={warning.IsDialog}; childOwnerSame={ReferenceEquals(warning.Owner, dialog)}; ownedChildren={dialog.OwnedWindows.Count}";
     }
 
     private static async Task DrainAsync()
