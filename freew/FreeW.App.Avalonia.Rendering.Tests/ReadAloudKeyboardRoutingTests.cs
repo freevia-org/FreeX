@@ -1,0 +1,114 @@
+using System.Reflection;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Free.Shared.AppServices;
+using Free.Shared.AppServices.Printing;
+using FreeW.App.Presentation.Options;
+using FreeW.App.Presentation.Speech;
+using FreeW.Core.Model;
+
+namespace FreeW.App.Avalonia.Rendering.Tests;
+
+[Collection("Mac speech process environment")]
+public sealed class ReadAloudKeyboardRoutingTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+
+    [MacSpeechTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NativeChordsControlTheSameSessionFromDocumentAndFloatingControls(bool floatingFocus) => Session.Dispatch(() =>
+    {
+        var application = global::Avalonia.Application.Current!;
+        var fluent = new FluentTheme(); application.Styles.Add(fluent);
+        MainWindow? window = null;
+        try
+        {
+            window = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
+                printService: new NoPrinterService(),
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                suppressStartupRecoveryOffer: true);
+            window.Show(); window.Activate(); Dispatcher.UIThread.RunJobs();
+            var document = TextDocument.CreateEmpty(); document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("First")); document.Blocks.Add(new Paragraph("Second"));
+            window.Editor.LoadDocument(document); window.UpdateLayout();
+            var engine = new Engine();
+            var session = new ReadAloudSession(new ReadAloudSessionPorts(
+                () => window.Editor.Document, window.Editor.ReadAloudStartSegmentIndex, _ => engine));
+            typeof(MainWindow).GetField("_readAloudSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(window, session);
+            window.Editor.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
+            window.FocusManager!.GetFocusedElement().Should().BeSameAs(window.Editor);
+            var before = window.Editor.PlainText;
+
+            Press(window, Key.Space, RawInputModifiers.Control | RawInputModifiers.Alt);
+
+            var controls = window.OwnedWindows.OfType<ReadAloudWindow>().Should().ContainSingle().Which;
+            controls.IsVisible.Should().BeTrue();
+            session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
+            engine.Spoken.Should().Equal("First");
+            Window target = floatingFocus ? controls : window;
+            if (floatingFocus)
+                controls.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == "ReadAloudPlayPause").Focus().Should().BeTrue();
+            else window.Editor.Focus().Should().BeTrue();
+            target.Activate(); Dispatcher.UIThread.RunJobs();
+
+            Press(target, Key.Space, RawInputModifiers.Alt);
+            session.CommandAvailability.State.Should().Be(ReadAloudState.Paused);
+            Press(target, Key.Space, RawInputModifiers.Alt);
+            session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
+            Press(target, Key.Down, RawInputModifiers.Alt);
+            engine.Spoken.Should().Equal("First", "Second");
+            Press(target, Key.Up, RawInputModifiers.Alt);
+            engine.Spoken.Should().Equal("First", "Second", "First");
+            window.Editor.PlainText.Should().Be(before);
+            engine.Actions.Should().ContainInOrder("pause", "resume");
+            controls.Close();
+            session.CommandAvailability.State.Should().Be(ReadAloudState.Stopped);
+            engine.Actions.Should().Contain("stop");
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+                window.Close(); Dispatcher.UIThread.RunJobs();
+            }
+            application.Styles.Remove(fluent).Should().BeTrue();
+        }
+    }, CancellationToken.None);
+
+    private static void Press(Window window, Key key, RawInputModifiers modifiers)
+    {
+        window.KeyPress(key, modifiers);
+        window.KeyRelease(key, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private sealed class Engine : ISpeechEngine
+    {
+        public List<string> Spoken { get; } = [];
+        public List<string> Actions { get; } = [];
+        public void SpeakAsync(string text, Action onCompleted) => Spoken.Add(text);
+        public void Pause() => Actions.Add("pause");
+        public void Resume() => Actions.Add("resume");
+        public void Stop() => Actions.Add("stop");
+    }
+
+    private sealed class NoPrinterService : IPlatformPrintService
+    {
+        public bool IsSupported => false;
+        public Task<PrinterDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PrinterDiscoveryResult(PrinterDiscoveryStatus.NoPrinters, [], null));
+        public Task<PrintSubmissionResult> SubmitAsync(string pdfPath, PrintSelection selection,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("No print submission in keyboard checks.");
+    }
+}
