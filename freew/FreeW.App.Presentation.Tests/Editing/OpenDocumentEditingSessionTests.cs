@@ -221,6 +221,20 @@ public sealed class OpenDocumentEditingSessionTests
         second.Commands.Undo().Should().BeTrue(); document.PlainText.Should().Be("base"); publications.Should().Be(4);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompleteGroupRollbackIsSilentAfterTheExplicitlyRequestedIntermediatePublications(bool notifyEach)
+    {
+        var document = Document("base"); using var open = new OpenDocumentEditingSession(document);
+        var first = new DocumentEditingSession(); var second = new DocumentEditingSession(); using var a = open.AttachBodyView(first); using var b = open.AttachBodyView(second);
+        var publications = 0; open.Changed += () => publications++;
+        first.Commands.BeginUndoGroup(notifyOnEachExecute: notifyEach); Insert(first, 4, "A"); Insert(second, 5, "B");
+        publications.Should().Be(notifyEach ? 2 : 0); second.Commands.RollbackUndoGroup().Should().BeEmpty();
+        document.PlainText.Should().Be("base"); publications.Should().Be(notifyEach ? 2 : 0);
+        first.Commands.CanUndo.Should().BeFalse(); second.Commands.CanRedo.Should().BeFalse();
+    }
+
     [Fact]
     public void ALeaseCanBeReleasedDuringAcceptedNotificationAndItsHistoryStillReplays()
     {
