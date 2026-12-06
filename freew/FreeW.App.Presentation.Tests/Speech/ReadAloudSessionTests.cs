@@ -162,6 +162,50 @@ public sealed class ReadAloudSessionTests
             new ReadAloudSettings("Voice", Rate: -10, Volume: 100));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SettingsContinueAtCurrentParagraphAndRetainPause(bool paused)
+    {
+        var first = new RecordingSpeechEngine(); var replacement = new RecordingSpeechEngine();
+        var settingsSeen = new List<ReadAloudSettings>();
+        var engines = new Queue<RecordingSpeechEngine>([first, replacement]);
+        var document = Document("First", "Current", "Last");
+        using var session = new ReadAloudSession(new ReadAloudSessionPorts(
+            GetDocument: () => document, GetStartSegmentIndex: () => 0,
+            CreateEngine: settings => { settingsSeen.Add(settings); return engines.Dequeue(); }));
+        session.Start(); session.MoveNext();
+        if (paused) session.Pause();
+        session.ApplySettingsAndContinue(new ReadAloudSettings("  Voice  ", 3, 25)).Should().BeTrue();
+        first.DisposeCount.Should().Be(1);
+        replacement.Spoken.Should().Equal("Current", "changing settings must not restart at the original caret");
+        session.CommandAvailability.State.Should().Be(paused ? ReadAloudState.Paused : ReadAloudState.Playing);
+        replacement.Calls.Contains("pause").Should().Be(paused);
+        settingsSeen.Should().Equal(ReadAloudSettings.Default, new ReadAloudSettings("Voice", 3, 25));
+        document.Blocks.OfType<Paragraph>().Select(p => p.PlainText).Should().Equal("First", "Current", "Last");
+    }
+
+    [Fact]
+    public void SettingsWhileStoppedDoNotCreateOrStartAnEngine()
+    {
+        var creates = 0;
+        using var session = new ReadAloudSession(new ReadAloudSessionPorts(
+            () => Document("Text"), () => 0, _ => { creates++; return new RecordingSpeechEngine(); }));
+        session.ApplySettingsAndContinue(new ReadAloudSettings(Rate: 5)).Should().BeTrue();
+        creates.Should().Be(0);
+        session.CommandAvailability.State.Should().Be(ReadAloudState.Stopped);
+    }
+
+    [Fact]
+    public void UnchangedSettingsDoNotInterruptTheCurrentUtterance()
+    {
+        var engine = new RecordingSpeechEngine();
+        using var session = Session(Document("Text"), engine);
+        session.Start();
+        session.ApplySettingsAndContinue(ReadAloudSettings.Default).Should().BeFalse();
+        engine.StopCount.Should().Be(0); engine.Spoken.Should().Equal("Text");
+    }
+
     private static ReadAloudSession Session(TextDocument document, RecordingSpeechEngine engine) =>
         new(new ReadAloudSessionPorts(
             GetDocument: () => document,

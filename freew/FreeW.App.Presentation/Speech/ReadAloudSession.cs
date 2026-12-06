@@ -190,6 +190,21 @@ public sealed class ReadAloudSession : IDisposable
         return true;
     }
 
+    /// <summary>Changes the voice/speed without returning to the document caret. An active
+    /// session continues at its current paragraph, preserving a paused state.</summary>
+    public bool ApplySettingsAndContinue(ReadAloudSettings? settings)
+    {
+        var state = CommandAvailability.State;
+        var segmentIndex = _controller?.CurrentSegmentIndex ?? 0;
+        if (!ApplySettings(settings)) return false;
+        if (state == ReadAloudState.Stopped) return true;
+        var plan = ReadAloudStartPlanner.Plan(_ports.GetDocument(), segmentIndex, _settings);
+        var controller = EnsureController();
+        controller.Start(plan.Segments, plan.StartSegmentIndex);
+        if (state == ReadAloudState.Paused) controller.Pause();
+        return true;
+    }
+
     public void Dispose()
     {
         if (_disposed)
