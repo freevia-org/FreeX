@@ -518,6 +518,7 @@ public sealed partial class MainWindow : Window
             OnSplitHistoryKeyDown,
             RoutingStrategies.Tunnel,
             handledEventsToo: true);
+        AddHandler(InputElement.KeyDownEvent, OnReadAloudKeyDown, RoutingStrategies.Tunnel);
         KeyDown += MainWindow_KeyDown;
         AddHandler(
             InputElement.PointerPressedEvent,

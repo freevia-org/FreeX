@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -24,7 +25,65 @@ public sealed class ReadAloudKeyboardRoutingTests
     [MacSpeechTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task NativeChordsControlTheSameSessionFromDocumentAndFloatingControls(bool floatingFocus) => Session.Dispatch(() =>
+    public Task NativeChordsControlTheSameSessionFromDocumentAndFloatingControls(bool floatingFocus) => WithWindow((window, session, engine) =>
+    {
+        var before = window.Editor.PlainText;
+        Press(window, Key.Space, RawInputModifiers.Control | RawInputModifiers.Alt);
+        var controls = window.OwnedWindows.OfType<ReadAloudWindow>().Should().ContainSingle().Which;
+        controls.IsVisible.Should().BeTrue();
+        session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
+        engine.Spoken.Should().Equal("First");
+        Window target = floatingFocus ? controls : window;
+        if (floatingFocus)
+            controls.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "ReadAloudPlayPause").Focus().Should().BeTrue();
+        else window.Editor.Focus().Should().BeTrue();
+        target.Activate(); Dispatcher.UIThread.RunJobs();
+
+        Press(target, Key.Space, RawInputModifiers.Alt);
+        session.CommandAvailability.State.Should().Be(ReadAloudState.Paused);
+        Press(target, Key.Space, RawInputModifiers.Alt);
+        session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
+        Press(target, Key.Down, RawInputModifiers.Alt);
+        engine.Spoken.Should().Equal("First", "Second");
+        Press(target, Key.Up, RawInputModifiers.Alt);
+        engine.Spoken.Should().Equal("First", "Second", "First");
+        window.Editor.PlainText.Should().Be(before);
+        engine.Actions.Should().ContainInOrder("pause", "resume");
+        controls.Close();
+        session.CommandAvailability.State.Should().Be(ReadAloudState.Stopped);
+        engine.Actions.Should().Contain("stop");
+    });
+
+    [MacSpeechTheory]
+    [InlineData(Key.Space)]
+    [InlineData(Key.Up)]
+    [InlineData(Key.Down)]
+    public Task ClosedModeLeavesOptionChordsToTheEditor(Key key) => WithWindow((window, session, engine) =>
+    {
+        bool? handledInWindowTunnel = null;
+        window.AddHandler(InputElement.KeyDownEvent, (_, args) => handledInWindowTunnel = args.Handled,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        Press(window, key, RawInputModifiers.Alt);
+        handledInWindowTunnel.Should().BeFalse();
+        window.OwnedWindows.OfType<ReadAloudWindow>().Should().BeEmpty();
+        session.IsActive.Should().BeFalse(); engine.Spoken.Should().BeEmpty();
+    });
+
+    [MacSpeechTheory]
+    [InlineData(RawInputModifiers.Control | RawInputModifiers.Alt | RawInputModifiers.Shift)]
+    [InlineData(RawInputModifiers.Meta | RawInputModifiers.Alt)]
+    [InlineData(RawInputModifiers.Control | RawInputModifiers.Meta | RawInputModifiers.Alt)]
+    [InlineData(RawInputModifiers.Control)]
+    [InlineData(RawInputModifiers.None)]
+    public Task OtherModifierChordsDoNotStartReadAloud(RawInputModifiers modifiers) => WithWindow((window, session, engine) =>
+    {
+        Press(window, Key.Space, modifiers);
+        window.OwnedWindows.OfType<ReadAloudWindow>().Should().BeEmpty();
+        session.IsActive.Should().BeFalse(); engine.Spoken.Should().BeEmpty();
+    });
+
+    private static Task WithWindow(Action<MainWindow, ReadAloudSession, Engine> action) => Session.Dispatch(() =>
     {
         var application = global::Avalonia.Application.Current!;
         var fluent = new FluentTheme(); application.Styles.Add(fluent);
@@ -46,34 +105,7 @@ public sealed class ReadAloudKeyboardRoutingTests
                 .SetValue(window, session);
             window.Editor.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
             window.FocusManager!.GetFocusedElement().Should().BeSameAs(window.Editor);
-            var before = window.Editor.PlainText;
-
-            Press(window, Key.Space, RawInputModifiers.Control | RawInputModifiers.Alt);
-
-            var controls = window.OwnedWindows.OfType<ReadAloudWindow>().Should().ContainSingle().Which;
-            controls.IsVisible.Should().BeTrue();
-            session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
-            engine.Spoken.Should().Equal("First");
-            Window target = floatingFocus ? controls : window;
-            if (floatingFocus)
-                controls.GetVisualDescendants().OfType<Button>().Single(button =>
-                    AutomationProperties.GetAutomationId(button) == "ReadAloudPlayPause").Focus().Should().BeTrue();
-            else window.Editor.Focus().Should().BeTrue();
-            target.Activate(); Dispatcher.UIThread.RunJobs();
-
-            Press(target, Key.Space, RawInputModifiers.Alt);
-            session.CommandAvailability.State.Should().Be(ReadAloudState.Paused);
-            Press(target, Key.Space, RawInputModifiers.Alt);
-            session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
-            Press(target, Key.Down, RawInputModifiers.Alt);
-            engine.Spoken.Should().Equal("First", "Second");
-            Press(target, Key.Up, RawInputModifiers.Alt);
-            engine.Spoken.Should().Equal("First", "Second", "First");
-            window.Editor.PlainText.Should().Be(before);
-            engine.Actions.Should().ContainInOrder("pause", "resume");
-            controls.Close();
-            session.CommandAvailability.State.Should().Be(ReadAloudState.Stopped);
-            engine.Actions.Should().Contain("stop");
+            action(window, session, engine);
         }
         finally
         {

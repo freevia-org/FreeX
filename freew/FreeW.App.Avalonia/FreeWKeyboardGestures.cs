@@ -4,6 +4,21 @@ namespace FreeW.App.Avalonia;
 
 internal static class FreeWKeyboardGestures
 {
+    internal static ReadAloudKeyboardAction? ReadAloudAction(KeyEventArgs args, bool isMacOS)
+    {
+        if (!isMacOS) return null;
+        if (args.Key == Key.Space && args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Alt))
+            return ReadAloudKeyboardAction.Start;
+        if (args.KeyModifiers != KeyModifiers.Alt) return null;
+        return args.Key switch
+        {
+            Key.Space => ReadAloudKeyboardAction.PlayPause,
+            Key.Up => ReadAloudKeyboardAction.Previous,
+            Key.Down => ReadAloudKeyboardAction.Next,
+            _ => null,
+        };
+    }
+
     // Resolve the native primary chord before Meta is folded into Control. In particular,
     // physical Control+D on macOS is not the Font-dialog gesture.
     internal static bool IsFontDialog(KeyEventArgs args, bool isMacOS) =>
@@ -14,3 +29,5 @@ internal static class FreeWKeyboardGestures
     internal static bool IsCommandRedo(KeyEventArgs args) =>
         args.Key == Key.Z && args.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Shift);
 }
+
+internal enum ReadAloudKeyboardAction { Start, PlayPause, Previous, Next }

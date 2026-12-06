@@ -140,7 +140,7 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
         _volumeValue.Text = $"{Math.Round(_volume.Value):0}%";
     }
 
-    private void TogglePlayback()
+    internal void TogglePlayback()
     {
         var state = _session.CommandAvailability;
         if (state.CanStart) _session.Start();
