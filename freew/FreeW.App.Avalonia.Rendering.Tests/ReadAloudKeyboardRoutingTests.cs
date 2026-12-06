@@ -88,8 +88,15 @@ public sealed class ReadAloudKeyboardRoutingTests
 
     private static void Press(Window window, Key key, RawInputModifiers modifiers)
     {
-        window.KeyPress(key, modifiers);
-        window.KeyRelease(key, RawInputModifiers.None);
+        var physical = key switch
+        {
+            Key.Space => PhysicalKey.Space,
+            Key.Up => PhysicalKey.ArrowUp,
+            Key.Down => PhysicalKey.ArrowDown,
+            _ => throw new ArgumentOutOfRangeException(nameof(key)),
+        };
+        window.KeyPress(key, modifiers, physical, null);
+        window.KeyRelease(key, RawInputModifiers.None, physical, null);
         Dispatcher.UIThread.RunJobs();
     }
 
