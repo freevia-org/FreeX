@@ -374,7 +374,7 @@ public sealed class ShippingChartDialogBehaviorTests
         return child;
     }
 
-    private static Task Run(Func<ChartFixture, Task> test, ChartType type = ChartType.Column) => Headless.Dispatch(async () =>
+    internal static Task Run(Func<ChartFixture, Task> test, ChartType type = ChartType.Column) => Headless.Dispatch(async () =>
     {
         typeof(ShippingMainWindow).Assembly.GetType("FreeX.App.Avalonia.OwnedDialogKeyboard", throwOnError: true)!
             .GetMethod("Install", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
@@ -435,7 +435,7 @@ public sealed class ShippingChartDialogBehaviorTests
         return true;
     }, CancellationToken.None);
 
-    private sealed class ChartFixture
+    internal sealed class ChartFixture
     {
         private readonly ShippingMainWindow _window;
         private readonly Guid _chartId;
@@ -526,6 +526,19 @@ public sealed class ShippingChartDialogBehaviorTests
             PendingOpener!.IsCompleted.Should().BeFalse();
             return dialog;
         }
+        internal async Task<Window> OpenNamedAsync(string opener, string automationId, bool seriesTarget = false)
+        {
+            var method = typeof(ShippingMainWindow).GetMethod(opener, BindingFlags.Instance | BindingFlags.NonPublic,
+                binder: null, types: seriesTarget ? [typeof(int?)] : Type.EmptyTypes, modifiers: null)!;
+            PendingOpener = (Task)method.Invoke(_window, seriesTarget ? [(int?)1] : null)!;
+            await DrainAsync();
+            var dialog = _window.OwnedWindows.Should().ContainSingle().Which;
+            AutomationProperties.GetAutomationId(dialog).Should().Be(automationId);
+            dialog.Owner.Should().BeSameAs(_window);
+            PendingOpener.IsCompleted.Should().BeFalse();
+            return dialog;
+        }
+
         public async Task AwaitClosedAsync()
         {
             await DrainAsync();
@@ -574,18 +587,18 @@ public sealed class ShippingChartDialogBehaviorTests
         }
     }
 
-    private sealed record StateSnapshot(string Charts, int UndoDepth, long UndoVersion, bool IsDirty, int DirtyGeneration, GridRange Selection);
-    private static string ColorTextBoxId(string pickerId) =>
+    internal sealed record StateSnapshot(string Charts, int UndoDepth, long UndoVersion, bool IsDirty, int DirtyGeneration, GridRange Selection);
+    internal static string ColorTextBoxId(string pickerId) =>
         (pickerId.EndsWith("Button", StringComparison.Ordinal) ? pickerId[..^"Button".Length] : pickerId) + "TextBox";
     private static GridRange Range(Sheet sheet, string start, string end) => new(CellAddress.Parse(start, sheet.Id), CellAddress.Parse(end, sheet.Id));
-    private static T Find<T>(Window root, string id) where T : Control => root.GetVisualDescendants().OfType<T>()
+    internal static T Find<T>(Window root, string id) where T : Control => root.GetVisualDescendants().OfType<T>()
         .Single(control => AutomationProperties.GetAutomationId(control) == id);
-    private static void Click(Window root, string id) => Find<Button>(root, id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    internal static void Click(Window root, string id) => Find<Button>(root, id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void CloseOwnedWindows(Window owner)
     {
         foreach (var child in owner.OwnedWindows.ToArray()) { CloseOwnedWindows(child); child.Close(); }
     }
-    private static async Task DrainAsync()
+    internal static async Task DrainAsync()
     {
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
