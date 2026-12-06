@@ -141,6 +141,32 @@ public sealed class TrackedNoteLiteralEditingTests
         f.Owner.CanUndo.Should().BeFalse();
     }
 
+    [Fact]
+    public void RichLiteralPasteKeepsFragmentFormattingAndTheExistingControlOwner()
+    {
+        var f = Create(false, true); var source = f.Paragraph.Runs[2];
+        var first = new RunFormatting { ColorHex = "#235F91" };
+        var second = new RunFormatting { Italic = true };
+        NoteEditorPlanner.TrackedLiteralRuns(f.Address, new(source, 2, 1), new(source, 2, 3),
+            [new("X", first), new("Y", second)], Author, Date)!.Execute(f.View, "paste tracked note literals");
+        var inserted = f.Paragraph.Runs.Where(run => run.Revision == RevisionKind.Inserted).ToArray();
+        inserted.Select(run => run.Text).Should().Equal("X", "Y");
+        inserted.Select(run => run.Formatting).Should().Equal(first, second);
+        inserted.Should().OnlyContain(run => ReferenceEquals(run.Control, f.Control) && run.StyleId == "LiteralCharacter"
+            && run.RevisionAuthor == Author && run.RevisionDateXml == Date);
+        AcceptedText(f.Paragraph).Should().Be("cached-sourceaXYdef"); AssertEnvelope(f);
+    }
+
+    [Fact]
+    public void TrackedParagraphBoundariesRemainFencedWithoutChangingTheNote()
+    {
+        var f = Create(true, true); var source = f.Paragraph.Runs[2]; var point = new NoteTextPoint(source, 2, 2);
+        var before = Snapshot(f.Paragraph);
+        NoteEditorPlanner.Split(f.Address, point).Should().BeNull();
+        NoteEditorPlanner.PasteLines(f.Address, point, point, ["first", "second"]).Should().BeNull();
+        Snapshot(f.Paragraph).Should().Be(before); f.Owner.CanUndo.Should().BeFalse();
+    }
+
     private static void AssertMetadata(Run run, ContentControl control)
     {
         run.RevisionAuthor.Should().Be(Author); run.RevisionDateXml.Should().Be(Date);
