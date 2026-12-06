@@ -113,6 +113,98 @@ public sealed class ReadAloudWordHighlightTests
         window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
     });
 
+    [Theory]
+    [InlineData("body")]
+    [InlineData("body-shaped")]
+    [InlineData("cell")]
+    [InlineData("cell-shaped")]
+    [InlineData("nested")]
+    [InlineData("note")]
+    [InlineData("note-cell")]
+    [InlineData("note-nested")]
+    [InlineData("split")]
+    public Task HighlightUsesTheAdmittedOccurrenceAcrossAllSupportedLiveEditors(string surface) => InWindow((window, engine) =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
+        var shaped = surface.EndsWith("shaped", StringComparison.Ordinal); var paragraph = new Paragraph(shaped ? "SKIP FIRST😀 SECOND" : "SKIP FIRST SECOND");
+        var inNote = surface.StartsWith("note", StringComparison.Ordinal); var inCell = surface.Contains("cell", StringComparison.Ordinal) || surface.Contains("nested", StringComparison.Ordinal);
+        var nested = surface.Contains("nested", StringComparison.Ordinal);
+        Block root = paragraph;
+        if (inCell)
+        {
+            var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph); root = table;
+            if (nested)
+            {
+                var outer = Table.Create(1, 1); var cell = outer.Rows[0].Cells[0]; cell.Paragraphs.Clear(); cell.Paragraphs.Add(new Paragraph("PARENT_BEFORE")); cell.Paragraphs.Add(new Paragraph("PARENT_AFTER"));
+                cell.NestedTables.Add(table); cell.NestedTableParagraphOffsets.Add(1); root = outer;
+            }
+        }
+        if (inNote)
+        {
+            var body = new Paragraph("BODY DECOY"); body.Runs.Add(Run.FootnoteReference(1)); document.Blocks.Add(body); document.MarkedAsFinal = true;
+            if (inCell) document.Footnotes[1] = Footnote.FromOrderedBlocks(1, [root]); else document.Footnotes[1] = new Footnote(1) { Content = { paragraph } };
+        }
+        else document.Blocks.Add(root);
+        window.Editor.LoadDocument(document); Pump(window); var editor = window.Editor;
+        if (inNote)
+        {
+            var pane = Field<NotesPane>(window, "_notesPane"); pane.ShowAndSelect(true, 1); Pump(window); editor = pane.CurrentEditor!;
+        }
+        else if (surface == "split") { window.ToggleSplit(); Pump(window); editor = Field<DocumentView>(window, "_splitEditor"); }
+        CaretAt(editor, "FIRST"); var session = ProductionSession(window); session.Start().Should().BeTrue();
+        var stamp = editor.CaptureClipboardSelectionStamp(); var before = Frame(editor);
+        if (!ReferenceEquals(editor, window.Editor)) window.Editor.Focus(); else window.Focus();
+        var focused = window.FocusManager!.GetFocusedElement(); engine.Progress(new SpeechProgressRange(shaped ? 8 : 6, 6)); Dispatcher.UIThread.RunJobs();
+        editor.ReadAloudHighlightRectangles.Should().NotBeEmpty(surface + " must paint from the retained canonical source");
+        if (!ReferenceEquals(editor, window.Editor)) window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
+        Frame(editor).SequenceEqual(before).Should().BeFalse(); editor.MatchesClipboardSelectionStamp(stamp).Should().BeTrue();
+        window.FocusManager.GetFocusedElement().Should().BeSameAs(focused); editor.CanUndo.Should().BeFalse();
+        paragraph.PlainText.Should().Be(shaped ? "SKIP FIRST😀 SECOND" : "SKIP FIRST SECOND");
+    });
+
+    [Fact]
+    public Task ReentrantSameTextDifferentOwnerCannotReinterpretAnOldProgressPayload() => InWindow((window, engine) =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Blocks.Add(new Paragraph("FIRST SECOND"));
+        document.Footnotes[1] = new Footnote(1, "FIRST SECOND"); window.Editor.LoadDocument(document); Pump(window); window.Editor.Focus();
+        var session = ProductionSession(window); DocumentView? note = null; var switched = false;
+        // Subscribe before the source capture installs its own progress observer.
+        session.SegmentProgress += _ =>
+        {
+            if (switched) return; switched = true;
+            var pane = Field<NotesPane>(window, "_notesPane"); pane.ShowAndSelect(true, 1); Pump(window); note = pane.CurrentEditor!; note.Focus();
+            session.Start().Should().BeTrue();
+        };
+        session.Start().Should().BeTrue(); engine.Progress(new SpeechProgressRange(6, 6));
+        switched.Should().BeTrue(); note.Should().NotBeNull();
+        window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty(); note!.ReadAloudHighlightRectangles.Should().BeEmpty();
+        engine.Progress(new SpeechProgressRange(0, 5)); note.ReadAloudHighlightRectangles.Should().NotBeEmpty();
+        window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
+    });
+
+    [Fact]
+    public Task LongDocumentGuardAndProgressCostIsRecordedWithoutWeakeningDirectMutationChecks() => InWindow((window, engine) =>
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
+        for (var index = 0; index < 600; index++) document.Blocks.Add(new Paragraph("FIRST SECOND short phrase for retained source validation."));
+        window.Editor.LoadDocument(document); Pump(window); window.Editor.Focus(); var session = ProductionSession(window); session.Start().Should().BeTrue();
+        window.Editor.TryCaptureReadAloudSource(out var capture).Should().BeTrue();
+        var guard = System.Diagnostics.Stopwatch.StartNew(); for (var index = 0; index < 20; index++) capture.Scope.IsCurrent.Should().BeTrue(); guard.Stop();
+        var progress = System.Diagnostics.Stopwatch.StartNew(); for (var index = 0; index < 20; index++) engine.Progress(new SpeechProgressRange(6, 6)); progress.Stop();
+        window.Editor.ReadAloudHighlightRectangles.Should().NotBeEmpty();
+        // A direct unnotified mutation still invalidates the complete admitted source; no epoch-only cache may hide it.
+        ((Paragraph)document.Blocks[^1]).Runs[0] = new Run("FIRST SECOND short phrase for retained source validation.");
+        capture.Scope.IsCurrent.Should().BeFalse(); engine.Progress(new SpeechProgressRange(0, 5)); window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
+        if (Environment.GetEnvironmentVariable("FREEX_SPEECH_HIGHLIGHT_EVIDENCE_DIRECTORY") is { Length: > 0 } directory)
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "long-document-cost.json"), System.Text.Json.JsonSerializer.Serialize(new
+            { paragraphs = 600, iterations = 20, guardTotalMilliseconds = guard.Elapsed.TotalMilliseconds, progressTotalMilliseconds = progress.Elapsed.TotalMilliseconds }));
+        }
+    });
+
+    private static T Field<T>(MainWindow window, string name) => (T)typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+
     private static byte[] Frame(DocumentView editor)
     {
         using var bitmap = new RenderTargetBitmap(new PixelSize(Math.Max(1, (int)editor.Bounds.Width), Math.Max(1, (int)editor.Bounds.Height)), new Vector(96, 96));
