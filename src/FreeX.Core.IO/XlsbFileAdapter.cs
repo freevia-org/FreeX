@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using FreeX.Core.IO.Xlsb;
 using FreeX.Core.Model;
 
@@ -23,6 +24,19 @@ public sealed class XlsbFileAdapter : IFileAdapter, IWarningCollectingFileAdapte
     private const string ValuesOnlySourceSaveMessage =
         "This workbook was opened as values only, so saving it in the Excel Binary format would " +
         "overwrite the original file's formulas and formatting. Use Save As to save a copy in another format.";
+
+    private const string CannotSaveBackWarning =
+        "[xlsb]: So that the original file keeps that content, this workbook cannot be saved back to .xlsb. " +
+        "Use Save As to save a copy in another format.";
+
+    private const string LossySourceSaveMessage =
+        "This workbook was opened from an .xlsb file that has content FreeX cannot keep yet ({0}). " +
+        "Saving it in the Excel Binary format would overwrite the original file without that content. " +
+        "Use Save As to save a copy in another format.";
+
+    // Workbooks whose .xlsb source had content the reader left out (see XlsbPackageReader's
+    // warnings): saving them back to .xlsb would silently drop it from the original file.
+    private static readonly ConditionalWeakTable<Workbook, IReadOnlyList<string>> LossySources = new();
 
     private readonly XlsxFileAdapter _xlsx = new();
     private readonly LegacyXlsFileAdapter _legacy = new();
@@ -66,7 +80,22 @@ public sealed class XlsbFileAdapter : IFileAdapter, IWarningCollectingFileAdapte
         var result = _xlsx.LoadWithWarnings(package, inspectFeatures);
         if (readerWarnings.Count == 0)
             return result;
-        return result with { Warnings = [.. readerWarnings, .. result.Warnings] };
+        LossySources.AddOrUpdate(result.Workbook, readerWarnings);
+        return result with { Warnings = [.. readerWarnings, CannotSaveBackWarning, .. result.Warnings] };
+    }
+
+    /// <summary>True when the workbook came from an .xlsb file whose content FreeX could not all read.</summary>
+    public static bool HasUnreadSourceContent(Workbook workbook) => LossySources.TryGetValue(workbook, out _);
+
+    private static string DescribeLoss(IReadOnlyList<string> warnings)
+    {
+        // Reader warnings read "[xlsb]: <what> ... left out." -- keep the "<what>" part.
+        var items = warnings
+            .Select(w => w.StartsWith("[xlsb]: ", StringComparison.Ordinal) ? w["[xlsb]: ".Length..] : w)
+            .Select(w => w.Split(" are not read", 2)[0].Split(" is not read", 2)[0].Split(" could not be read", 2)[0].Split(" or another sheet type", 2)[0].TrimEnd('.'))
+            .Distinct(StringComparer.Ordinal)
+            .Take(4);
+        return string.Join("; ", items);
     }
 
     public void Save(Workbook workbook, Stream stream) => SaveWithWarnings(workbook, stream);
@@ -77,6 +106,8 @@ public sealed class XlsbFileAdapter : IFileAdapter, IWarningCollectingFileAdapte
         ArgumentNullException.ThrowIfNull(stream);
         if (LegacyXlsFileAdapter.IsValuesOnly(workbook))
             throw new NotSupportedException(ValuesOnlySourceSaveMessage);
+        if (LossySources.TryGetValue(workbook, out var lost))
+            throw new NotSupportedException(string.Format(System.Globalization.CultureInfo.InvariantCulture, LossySourceSaveMessage, DescribeLoss(lost)));
 
         using var xlsx = new MemoryStream();
         var result = XlsxDerivedFormatSaveWorkflow.Save(
