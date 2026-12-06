@@ -30523,7 +30523,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                                 return false;
                             }
 
-                            var exportExecution = await new AtomicExportExecutor()
+                            var exportExecution = await AtomicExportExecutorFactory.Create()
                                 .ExecutePathAsync<string>(
                                 effectiveRequest.Path,
                                 (temporaryPath, token) =>
