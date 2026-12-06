@@ -37,6 +37,9 @@ public static class DocumentRunFormattingCommitPlanner
                 ? observed.VerticalAlign
                 : direct.VerticalAlign,
             Rtl = Changed(rendered.Rtl, observed.Rtl) ? observed.Rtl : direct.Rtl,
+            ExplicitlyOff = Changed(rendered.Rtl, observed.Rtl)
+                ? observed.Rtl ? direct.ExplicitlyOff & ~RunToggleOverrides.Rtl : direct.ExplicitlyOff | RunToggleOverrides.Rtl
+                : direct.ExplicitlyOff,
             FontFamily = ChangedText(rendered.FontFamily, observed.FontFamily)
                 ? observed.FontFamily
                 : direct.FontFamily,

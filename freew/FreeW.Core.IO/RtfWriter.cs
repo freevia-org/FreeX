@@ -485,6 +485,8 @@ public static class RtfWriter
             sb.Append(@"\scaps");
         if (f.Rtl)
             sb.Append(@"\rtlch");
+        else if ((f.ExplicitlyOff & RunToggleOverrides.Rtl) != 0)
+            sb.Append(@"\ltrch");
     }
 
     // ---- tables ----------------------------------------------------------------------------------------

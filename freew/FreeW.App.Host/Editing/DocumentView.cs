@@ -13889,6 +13889,10 @@ public sealed partial class DocumentView : RichTextBox
         // Right-to-left run direction (w:rtl): force this run RTL even inside an LTR paragraph.
         if (fmt.Rtl)
             wpf.FlowDirection = System.Windows.FlowDirection.RightToLeft;
+        else if ((fmt.ExplicitlyOff & RunToggleOverrides.Rtl) != 0)
+            // Only a trustworthy resolved off declaration overrides the native paragraph direction.
+            // Omitted false retains native inheritance; style/default off uses the canonical marker.
+            wpf.FlowDirection = System.Windows.FlowDirection.LeftToRight;
         if (fmt.FontFamily is { Length: > 0 } family)
             wpf.FontFamily = DocumentFontFamilies.Create(family);
         var fontSizePx = (fmt.FontSizePt ?? DefaultFontSizePt) * PxPerPoint;

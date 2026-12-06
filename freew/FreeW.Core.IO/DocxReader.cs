@@ -3367,47 +3367,52 @@ public static partial class DocxReader
         value is not null && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer)
         && integer == 0;
 
-    private static RunFormatting OverlayRunFormatting(RunFormatting inherited, RunFormatting direct) => direct with
+    private static RunFormatting OverlayRunFormatting(RunFormatting inherited, RunFormatting direct)
     {
-        Bold = direct.Bold || inherited.Bold,
-        Italic = direct.Italic || inherited.Italic,
-        Underline = direct.Underline || inherited.Underline,
-        Strikethrough = direct.Strikethrough || inherited.Strikethrough,
-        DoubleStrikethrough = direct.DoubleStrikethrough || inherited.DoubleStrikethrough,
-        NoProof = direct.NoProof || inherited.NoProof,
-        Hidden = direct.Hidden || inherited.Hidden,
-        WebHidden = direct.WebHidden || inherited.WebHidden,
-        SmallCaps = direct.SmallCaps || inherited.SmallCaps,
-        AllCaps = direct.AllCaps || inherited.AllCaps,
-        Rtl = direct.Rtl || inherited.Rtl,
-        VerticalAlign = direct.VerticalAlign != VerticalAlign.Baseline ? direct.VerticalAlign : inherited.VerticalAlign,
-        FontFamily = direct.FontFamily ?? inherited.FontFamily,
-        EastAsiaFontFamily = direct.EastAsiaFontFamily ?? inherited.EastAsiaFontFamily,
-        ComplexScriptFontFamily = direct.ComplexScriptFontFamily ?? inherited.ComplexScriptFontFamily,
-        FontSizePt = direct.FontSizePt ?? inherited.FontSizePt,
-        ColorHex = direct.ColorHex ?? inherited.ColorHex,
-        ThemeColor = direct.ColorHex is not null || direct.ThemeColor is not null
-            ? direct.ThemeColor
-            : inherited.ThemeColor,
-        HighlightColorHex = direct.HighlightColorHex ?? inherited.HighlightColorHex,
-        CharacterSpacingPt = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
-            ? direct.CharacterSpacingPt : inherited.CharacterSpacingPt,
-        CharacterSpacingExplicitZero = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
-            ? direct.CharacterSpacingPt == 0 && direct.CharacterSpacingExplicitZero
-            : inherited.CharacterSpacingPt == 0 && inherited.CharacterSpacingExplicitZero,
-        PositionPt = direct.PositionPt != 0 || direct.PositionExplicitZero ? direct.PositionPt : inherited.PositionPt,
-        PositionExplicitZero = direct.PositionPt != 0 || direct.PositionExplicitZero
-            ? direct.PositionPt == 0 && direct.PositionExplicitZero
-            : inherited.PositionPt == 0 && inherited.PositionExplicitZero,
-        CharacterBorder = direct.CharacterBorder ?? inherited.CharacterBorder,
-        CharacterShadingHex = direct.CharacterShadingHex ?? inherited.CharacterShadingHex,
-        CharacterShadingPattern = direct.CharacterShadingHex is not null
-            ? direct.CharacterShadingPattern
-            : inherited.CharacterShadingPattern,
-        LanguageTag = direct.LanguageTag ?? inherited.LanguageTag,
-        EastAsiaLanguageTag = direct.EastAsiaLanguageTag ?? inherited.EastAsiaLanguageTag,
-        BidiLanguageTag = direct.BidiLanguageTag ?? inherited.BidiLanguageTag
-    };
+        var rtl = RunStyleCascade.OverlayAuthored(inherited, direct);
+        return direct with
+        {
+            Bold = direct.Bold || inherited.Bold,
+            Italic = direct.Italic || inherited.Italic,
+            Underline = direct.Underline || inherited.Underline,
+            Strikethrough = direct.Strikethrough || inherited.Strikethrough,
+            DoubleStrikethrough = direct.DoubleStrikethrough || inherited.DoubleStrikethrough,
+            NoProof = direct.NoProof || inherited.NoProof,
+            Hidden = direct.Hidden || inherited.Hidden,
+            WebHidden = direct.WebHidden || inherited.WebHidden,
+            SmallCaps = direct.SmallCaps || inherited.SmallCaps,
+            AllCaps = direct.AllCaps || inherited.AllCaps,
+            Rtl = rtl.Rtl,
+            ExplicitlyOff = (direct.ExplicitlyOff & ~RunToggleOverrides.Rtl) | (rtl.ExplicitlyOff & RunToggleOverrides.Rtl),
+            VerticalAlign = direct.VerticalAlign != VerticalAlign.Baseline ? direct.VerticalAlign : inherited.VerticalAlign,
+            FontFamily = direct.FontFamily ?? inherited.FontFamily,
+            EastAsiaFontFamily = direct.EastAsiaFontFamily ?? inherited.EastAsiaFontFamily,
+            ComplexScriptFontFamily = direct.ComplexScriptFontFamily ?? inherited.ComplexScriptFontFamily,
+            FontSizePt = direct.FontSizePt ?? inherited.FontSizePt,
+            ColorHex = direct.ColorHex ?? inherited.ColorHex,
+            ThemeColor = direct.ColorHex is not null || direct.ThemeColor is not null
+                ? direct.ThemeColor
+                : inherited.ThemeColor,
+            HighlightColorHex = direct.HighlightColorHex ?? inherited.HighlightColorHex,
+            CharacterSpacingPt = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
+                ? direct.CharacterSpacingPt : inherited.CharacterSpacingPt,
+            CharacterSpacingExplicitZero = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
+                ? direct.CharacterSpacingPt == 0 && direct.CharacterSpacingExplicitZero
+                : inherited.CharacterSpacingPt == 0 && inherited.CharacterSpacingExplicitZero,
+            PositionPt = direct.PositionPt != 0 || direct.PositionExplicitZero ? direct.PositionPt : inherited.PositionPt,
+            PositionExplicitZero = direct.PositionPt != 0 || direct.PositionExplicitZero
+                ? direct.PositionPt == 0 && direct.PositionExplicitZero
+                : inherited.PositionPt == 0 && inherited.PositionExplicitZero,
+            CharacterBorder = direct.CharacterBorder ?? inherited.CharacterBorder,
+            CharacterShadingHex = direct.CharacterShadingHex ?? inherited.CharacterShadingHex,
+            CharacterShadingPattern = direct.CharacterShadingHex is not null
+                ? direct.CharacterShadingPattern
+                : inherited.CharacterShadingPattern,
+            LanguageTag = direct.LanguageTag ?? inherited.LanguageTag,
+            EastAsiaLanguageTag = direct.EastAsiaLanguageTag ?? inherited.EastAsiaLanguageTag,
+            BidiLanguageTag = direct.BidiLanguageTag ?? inherited.BidiLanguageTag
+        };
+    }
 
     private static ParagraphFormatting OverlayParagraphFormatting(ParagraphFormatting inherited, ParagraphFormatting direct)
     {
@@ -3704,7 +3709,7 @@ public static partial class DocxReader
             if (string.Equals(child.Attribute(W + "val")?.Value, "rtl", StringComparison.OrdinalIgnoreCase))
             {
                 for (var index = firstRun; index < paragraph.Runs.Count; index++)
-                    paragraph.Runs[index].Formatting = paragraph.Runs[index].Formatting with { Rtl = true };
+                    paragraph.Runs[index].Formatting = paragraph.Runs[index].Formatting with { Rtl = true, ExplicitlyOff = paragraph.Runs[index].Formatting.ExplicitlyOff & ~RunToggleOverrides.Rtl };
             }
         }
         else if (child.Name == W + "ruby")
@@ -9501,6 +9506,7 @@ public static partial class DocxReader
 
         NoteOff("caps", RunToggleOverrides.AllCaps);
         NoteOff("smallCaps", RunToggleOverrides.SmallCaps);
+        NoteOff("rtl", RunToggleOverrides.Rtl);
 
         if (underline is not null && underline.Attribute(W + "val")?.Value == "none")
             explicitlyOff |= RunToggleOverrides.Underline;
@@ -9937,6 +9943,7 @@ public static partial class DocxReader
         {
             document.UseWordApplicationDefaultRunFormatting = false;
             var defaultRun = ReadRunFormatting(ddRPr, themeFonts);
+            var defaultRtl = RunStyleCascade.OverlayAuthored(document.DefaultRun, defaultRun);
             // Merge: keep the existing DefaultRun value for any field that docDefaults does not override.
             document.DefaultRun = document.DefaultRun with
             {
@@ -9972,7 +9979,9 @@ public static partial class DocxReader
                 VerticalAlign = defaultRun.VerticalAlign != VerticalAlign.Baseline
                     ? defaultRun.VerticalAlign
                     : document.DefaultRun.VerticalAlign,
-                Rtl = defaultRun.Rtl || document.DefaultRun.Rtl,
+                Rtl = defaultRtl.Rtl,
+                ExplicitlyOff = (document.DefaultRun.ExplicitlyOff & ~RunToggleOverrides.Rtl)
+                    | (defaultRtl.ExplicitlyOff & RunToggleOverrides.Rtl),
                 CharacterSpacingPt = defaultRun.CharacterSpacingPt != 0 || defaultRun.CharacterSpacingExplicitZero
                     ? defaultRun.CharacterSpacingPt
                     : document.DefaultRun.CharacterSpacingPt,

@@ -18,7 +18,7 @@ public sealed class RunRtlOffTests
         var run = new Run("123", level == "direct" ? Off : RunFormatting.Default) { StyleId = "Character" };
         paragraph.Runs.Add(run); var raw = run.Formatting;
         var result = RunStyleCascade.Resolve(document, paragraph, run);
-        result.Rtl.Should().BeFalse(); result.ExplicitlyOff.Should().Be(RunToggleOverrides.None);
+        result.Rtl.Should().BeFalse(); result.ExplicitlyOff.Should().Be(RunToggleOverrides.Rtl);
         run.Formatting.Should().BeSameAs(raw); document.DefaultRun.Rtl.Should().BeTrue();
     }
 
@@ -42,6 +42,18 @@ public sealed class RunRtlOffTests
         neutral.Rtl.Should().BeFalse(); neutral.ExplicitlyOff.Should().HaveFlag(RunToggleOverrides.Rtl);
         var on = RunStyleCascade.OverlayAuthored(neutral, new RunFormatting { Rtl = true });
         on.Rtl.Should().BeTrue(); on.ExplicitlyOff.Should().NotHaveFlag(RunToggleOverrides.Rtl);
+    }
+
+    [Fact]
+    public void EffectiveResolutionRetainsOnlyRtlOffIntentAndDirectOnClearsIt()
+    {
+        var document = new TextDocument { DefaultRun = new RunFormatting { Rtl = true, Bold = true } };
+        var off = Off with { ExplicitlyOff = RunToggleOverrides.Rtl | RunToggleOverrides.Bold };
+        var resolved = RunStyleCascade.Resolve(document, new Paragraph(), off);
+        resolved.Rtl.Should().BeFalse(); resolved.Bold.Should().BeFalse();
+        resolved.ExplicitlyOff.Should().Be(RunToggleOverrides.Rtl);
+        var on = RunStyleCascade.Resolve(document, new Paragraph(), off with { Rtl = true });
+        on.Rtl.Should().BeTrue(); on.ExplicitlyOff.Should().Be(RunToggleOverrides.None);
     }
 
     [Fact]

@@ -8880,10 +8880,8 @@ public static partial class DocxWriter
         if (f.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript)
             rPr.Add(new XElement(W + "vertAlign",
                 new XAttribute(W + "val", f.VerticalAlign == VerticalAlign.Superscript ? "superscript" : "subscript")));
-        // w:rtl (right-to-left run direction) — a toggle that sits after w:vertAlign in EG_RPrBase, before
-        // the w14 extension region. Emitted only when set so default runs round-trip byte-unchanged.
-        if (f.Rtl)
-            rPr.Add(new XElement(W + "rtl"));
+        // w:rtl is an inherited on/off property; preserve authored false separately from omission.
+        AddRunToggle(rPr, "rtl", f.Rtl, f, RunToggleOverrides.Rtl);
         // w:lang (proofing language) — val/eastAsia/bidi are three independent BCP-47 tags (general/Latin,
         // East Asian, complex-script/RTL). Emit each attribute only from its own model field so a document
         // whose three scripts carry different languages (e.g. val="en-US" bidi="ar-SA") round-trips without
@@ -10937,8 +10935,7 @@ public static partial class DocxWriter
         if (f.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript)
             rPr.Add(new XElement(W + "vertAlign",
                 new XAttribute(W + "val", f.VerticalAlign == VerticalAlign.Superscript ? "superscript" : "subscript")));
-        if (f.Rtl)
-            rPr.Add(new XElement(W + "rtl"));
+        AddRunToggle(rPr, "rtl", f.Rtl, f, RunToggleOverrides.Rtl);
         if (BuildLanguageElement(f) is { } langEl)
             rPr.Add(langEl);
         AddRunTextEffects(rPr, f);

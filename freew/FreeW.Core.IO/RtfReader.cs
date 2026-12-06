@@ -408,11 +408,11 @@ public static class RtfReader
                     break;
                 case "rtlch":
                     FlushRun();
-                    _state.Run = _state.Run with { Rtl = true };
+                    _state.Run = _state.Run with { Rtl = true, ExplicitlyOff = _state.Run.ExplicitlyOff & ~RunToggleOverrides.Rtl };
                     break;
                 case "ltrch":
                     FlushRun();
-                    _state.Run = _state.Run with { Rtl = false };
+                    _state.Run = _state.Run with { Rtl = false, ExplicitlyOff = _state.Run.ExplicitlyOff | RunToggleOverrides.Rtl };
                     break;
 
                 // ---- paragraph formatting ----

@@ -93,7 +93,8 @@ public static class RunStyleCascade
             | (direct.Underline ? RunToggleOverrides.Underline : RunToggleOverrides.None)
             | (direct.Strikethrough ? RunToggleOverrides.Strikethrough : RunToggleOverrides.None)
             | (direct.SmallCaps ? RunToggleOverrides.SmallCaps : RunToggleOverrides.None)
-            | (direct.AllCaps ? RunToggleOverrides.AllCaps : RunToggleOverrides.None);
+            | (direct.AllCaps ? RunToggleOverrides.AllCaps : RunToggleOverrides.None)
+            | (direct.Rtl ? RunToggleOverrides.Rtl : RunToggleOverrides.None);
         return Overlay(inherited, direct) with
         {
             ExplicitlyOff = (inherited.ExplicitlyOff | direct.ExplicitlyOff) & ~enabled,
@@ -126,7 +127,7 @@ public static class RunStyleCascade
         VerticalAlign = direct.VerticalAlign != VerticalAlign.Baseline
             ? direct.VerticalAlign
             : inherited.VerticalAlign,
-        Rtl = inherited.Rtl || direct.Rtl,
+        Rtl = Toggle(inherited.Rtl, direct.Rtl, direct, RunToggleOverrides.Rtl),
         CharacterSpacingPt = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
             ? direct.CharacterSpacingPt
             : inherited.CharacterSpacingPt,
@@ -148,7 +149,11 @@ public static class RunStyleCascade
         TextEffects = RunTextEffects.Merge(direct.TextEffects, inherited.TextEffects),
         // A toggle the overlaying level switches off explicitly (<w:b w:val="0"/>) wins over an inherited
         // "on"; otherwise the non-nullable toggles keep their logical-OR inheritance.
-        ExplicitlyOff = RunToggleOverrides.None,
+        // Retain only resolved RTL-off intent: native text hosts must distinguish an inherited
+        // authored off from omission without a second style walk. Other off flags remain raw-only.
+        ExplicitlyOff = Toggle(inherited.Rtl, direct.Rtl, direct, RunToggleOverrides.Rtl)
+            ? RunToggleOverrides.None
+            : (inherited.ExplicitlyOff | direct.ExplicitlyOff) & RunToggleOverrides.Rtl,
         Bold = Toggle(inherited.Bold, direct.Bold, direct, RunToggleOverrides.Bold),
         // w:bCs bolds complex-script (RTL) text only; it cascades like the other toggles.
         ComplexScriptBold = inherited.ComplexScriptBold || direct.ComplexScriptBold,

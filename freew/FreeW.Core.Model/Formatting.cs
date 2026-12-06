@@ -311,9 +311,9 @@ public sealed record RunFormatting
     public VerticalAlign VerticalAlign { get; init; } = VerticalAlign.Baseline;
 
     /// <summary>
-    /// Right-to-left run direction (rPr/w:rtl). When true the run's characters lay out right-to-left
-    /// (Arabic/Hebrew). Defaults to false so LTR runs are unaffected and round-trip byte-unchanged.
-    /// Mirrors how <see cref="Bold"/> models a docx toggle element.
+    /// Run-level right-to-left characteristics (rPr/w:rtl), independent of paragraph bidi direction.
+    /// Omitted false inherits; <see cref="RunToggleOverrides.Rtl"/> in <see cref="ExplicitlyOff"/>
+    /// records an authored off declaration. True is an ordinary on value, not a style-XOR toggle.
     /// </summary>
     public bool Rtl { get; init; }
 
