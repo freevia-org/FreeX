@@ -57,6 +57,10 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public bool AutoCalculate { get; set; } = true;
     public bool UseR1C1ReferenceStyle { get; set; }
 
+    // Formulas — Excel's "Formula AutoComplete" option controls the function/name suggestion list
+    // while entering a formula. This is separate from Advanced's cell-value autocomplete setting.
+    public bool EnableFormulaAutoComplete { get; set; } = true;
+
     // Formulas — parity with Excel's "Use GetPivotData functions for PivotTable references"
     // (File > Options > Formulas). When off, clicking a pivot cell while building a formula
     // inserts a plain A1-style reference instead of a GETPIVOTDATA(...) call.
@@ -139,6 +143,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         CustomLists = source.CustomLists.Select(list => list.ToList()).ToList();
         AutoCalculate = source.AutoCalculate;
         UseR1C1ReferenceStyle = source.UseR1C1ReferenceStyle;
+        EnableFormulaAutoComplete = source.EnableFormulaAutoComplete;
         GenerateGetPivotData = source.GenerateGetPivotData;
         ErrorCheckingEnabled = source.ErrorCheckingEnabled;
         ProofingIgnoreUppercase = source.ProofingIgnoreUppercase;

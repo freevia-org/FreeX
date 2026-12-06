@@ -37,6 +37,12 @@ public sealed partial class MainWindowFormulaBarSyncTests
 
         public string FormulaBarText => ((TextBox)_window.FindName("FormulaBar")).Text;
 
+        public bool FunctionAutocompleteOpen => _window.FunctionAutocompleteOpenForTest;
+
+        public IReadOnlyList<string> FunctionAutocompleteCandidates => _window.FunctionAutocompleteCandidatesForTest;
+
+        public void RefreshFormulaFunctionAutocomplete() => _window.RefreshFormulaFunctionAutocompleteForTest();
+
         public bool FormulaRangeEntryMode => FormulaRangeEditingSession.PointMode;
 
         private FormulaRangeEditingSession FormulaRangeEditingSession =>
