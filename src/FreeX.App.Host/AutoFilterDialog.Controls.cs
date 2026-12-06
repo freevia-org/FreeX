@@ -466,6 +466,8 @@ public sealed partial class AutoFilterDialog
         var handled = e.Key switch
         {
             Key.Space => ToggleFocusedChecklistItem(),
+            Key.Right => SetFocusedChecklistGroupExpanded(isExpanded: true),
+            Key.Left => SetFocusedChecklistGroupExpanded(isExpanded: false),
             Key.Home => FocusChecklistItem(0),
             Key.End => FocusChecklistItem(_items.Count - 1),
             _ => false
@@ -481,12 +483,83 @@ public sealed partial class AutoFilterDialog
         if (index < 0 || index >= _items.Count)
             return false;
 
-        var item = _items[index];
-        item.IsSelected = !item.IsSelected;
-        _checklistBox.Items.Refresh();
-        UpdateSelectAllBoxState();
+        var row = _items[index];
+        if (row.IsGroup)
+        {
+            ReplaceAllItems(AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
+                _allItems, row.Key, _searchBox.Text, row.IsSelected != true));
+        }
+        else
+        {
+            var item = _allItems.FirstOrDefault(candidate =>
+                string.Equals(candidate.Value, row.Value, StringComparison.OrdinalIgnoreCase));
+            if (item is null)
+                return false;
+            item.IsSelected = !item.IsSelected;
+            RefreshChecklistRows();
+        }
+
         FocusChecklistItem(index);
         return true;
+    }
+
+    private void ChecklistRowCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox checkBox || checkBox.DataContext is not AutoFilterChecklistRow row)
+            return;
+
+        if (row.IsGroup)
+        {
+            ReplaceAllItems(AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
+                _allItems, row.Key, _searchBox.Text, checkBox.IsChecked == true));
+            return;
+        }
+
+        var item = _allItems.FirstOrDefault(candidate =>
+            string.Equals(candidate.Value, row.Value, StringComparison.OrdinalIgnoreCase));
+        if (item is null)
+            return;
+
+        item.IsSelected = checkBox.IsChecked == true;
+        RefreshChecklistRows();
+    }
+
+    private void ChecklistRowExpandButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.DataContext is not AutoFilterChecklistRow row || !row.IsGroup)
+            return;
+
+        SetChecklistGroupExpanded(row, !row.IsExpanded);
+    }
+
+    private bool SetFocusedChecklistGroupExpanded(bool isExpanded)
+    {
+        var index = _checklistBox.SelectedIndex >= 0 ? _checklistBox.SelectedIndex : 0;
+        if (index < 0 || index >= _items.Count || !_items[index].IsGroup)
+            return false;
+
+        var row = _items[index];
+        if (row.IsExpanded != isExpanded)
+            SetChecklistGroupExpanded(row, isExpanded);
+        return true;
+    }
+
+    private void SetChecklistGroupExpanded(AutoFilterChecklistRow row, bool isExpanded)
+    {
+        if (isExpanded)
+        {
+            _expandedChecklistGroups.Add(row.Key);
+            _collapsedChecklistGroups.Remove(row.Key);
+        }
+        else
+        {
+            _expandedChecklistGroups.Remove(row.Key);
+            _collapsedChecklistGroups.Add(row.Key);
+        }
+
+        var index = _items.IndexOf(row);
+        RefreshChecklistRows();
+        FocusChecklistItem(index);
     }
 
     private bool FocusChecklistItem(int index)
@@ -494,11 +567,11 @@ public sealed partial class AutoFilterDialog
         if (_items.Count == 0)
             return false;
 
-        var item = _items[Math.Clamp(index, 0, _items.Count - 1)];
-        _checklistBox.SelectedItem = item;
-        _checklistBox.ScrollIntoView(item);
+        var row = _items[Math.Clamp(index, 0, _items.Count - 1)];
+        _checklistBox.SelectedItem = row;
+        _checklistBox.ScrollIntoView(row);
         _checklistBox.UpdateLayout();
-        if (_checklistBox.ItemContainerGenerator.ContainerFromItem(item) is ListBoxItem container)
+        if (_checklistBox.ItemContainerGenerator.ContainerFromItem(row) is ListBoxItem container)
         {
             container.Focus();
             Keyboard.Focus(container);
@@ -593,7 +666,7 @@ public sealed partial class AutoFilterDialog
     private void ApplySearchTextChange()
     {
         var state = AutoFilterMenuPlanner.PlanChecklistState(_allItems, _searchBox.Text);
-        ReplaceItems(state.VisibleItems);
+        RefreshChecklistRows();
 
         _addCurrentSelectionToFilterBox.Visibility = state.IsAddCurrentSelectionVisible
             ? Visibility.Visible
@@ -628,11 +701,6 @@ public sealed partial class AutoFilterDialog
         }
     }
 
-    private void ChecklistItemSelectionChanged(object sender, RoutedEventArgs e)
-    {
-        UpdateSelectAllBoxState();
-    }
-
     private static Rectangle CreateColorSwatch(AutoFilterColorOption option)
     {
         var fill = option.Color is { } color
@@ -651,15 +719,33 @@ public sealed partial class AutoFilterDialog
 
     private DataTemplate CreateItemTemplate()
     {
-        var checkBox = new FrameworkElementFactory(typeof(CheckBox));
-        checkBox.SetBinding(ContentControl.ContentProperty, new System.Windows.Data.Binding(nameof(AutoFilterDialogItem.DisplayText)));
-        checkBox.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, new System.Windows.Data.Binding(nameof(AutoFilterDialogItem.IsSelected))
+        var rowPanel = new FrameworkElementFactory(typeof(StackPanel));
+        rowPanel.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+        rowPanel.AddHandler(FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
         {
-            Mode = System.Windows.Data.BindingMode.TwoWay,
-            UpdateSourceTrigger = System.Windows.Data.UpdateSourceTrigger.PropertyChanged
+            if (sender is FrameworkElement element && element.DataContext is AutoFilterChecklistRow row)
+                element.Margin = new Thickness(row.IndentLevel * 14, 0, 0, 0);
+        }));
+
+        var expander = new FrameworkElementFactory(typeof(Button));
+        expander.SetValue(FrameworkElement.WidthProperty, 22d);
+        expander.SetValue(FrameworkElement.HeightProperty, 22d);
+        expander.SetValue(Control.PaddingProperty, new Thickness(0));
+        expander.SetBinding(UIElement.IsEnabledProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.IsGroup)));
+        expander.SetBinding(ContentControl.ContentProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.ExpandGlyph)));
+        expander.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.ExpandAutomationName)));
+        expander.AddHandler(Button.ClickEvent, new RoutedEventHandler(ChecklistRowExpandButton_Click));
+        rowPanel.AppendChild(expander);
+
+        var checkBox = new FrameworkElementFactory(typeof(CheckBox));
+        checkBox.SetBinding(ContentControl.ContentProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.DisplayText)));
+        checkBox.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsThreeStateProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.IsGroup)));
+        checkBox.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, new System.Windows.Data.Binding(nameof(AutoFilterChecklistRow.IsSelected))
+        {
+            Mode = System.Windows.Data.BindingMode.OneWay
         });
-        checkBox.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(ChecklistItemSelectionChanged));
-        checkBox.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(ChecklistItemSelectionChanged));
-        return new DataTemplate { VisualTree = checkBox };
+        checkBox.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(ChecklistRowCheckBox_Click));
+        rowPanel.AppendChild(checkBox);
+        return new DataTemplate { VisualTree = rowPanel };
     }
 }

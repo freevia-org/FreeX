@@ -450,5 +450,8 @@ public static class AutoFilterDialogCriteriaPlanner
 
     private static bool MatchesSearch(AutoFilterDialogItem item, string needle) =>
         item.DisplayText.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-        item.Value.Contains(needle, StringComparison.OrdinalIgnoreCase);
+        item.Value.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+        (item.DateYear?.ToString(CultureInfo.InvariantCulture).Contains(needle, StringComparison.OrdinalIgnoreCase) ?? false) ||
+        (item.DateMonth is int month && CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(month)
+            .Contains(needle, StringComparison.OrdinalIgnoreCase));
 }

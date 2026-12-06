@@ -14,7 +14,9 @@ public sealed partial class AutoFilterDialog : Window
     private sealed record FilterChoice(string Label, string Value);
 
     private readonly List<AutoFilterDialogItem> _allItems;
-    private readonly ObservableCollection<AutoFilterDialogItem> _items;
+    private readonly ObservableCollection<AutoFilterChecklistRow> _items;
+    private readonly HashSet<string> _expandedChecklistGroups = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _collapsedChecklistGroups = new(StringComparer.Ordinal);
     private readonly TextBox _searchBox = new();
     private readonly Grid _searchBoxHost = new();
     private readonly TextBlock _searchWatermark = new()
@@ -189,7 +191,7 @@ public sealed partial class AutoFilterDialog : Window
     public AutoFilterDialog(IEnumerable<AutoFilterDialogItem> items)
     {
         _allItems = items.ToList();
-        _items = new ObservableCollection<AutoFilterDialogItem>(_allItems);
+        _items = new ObservableCollection<AutoFilterChecklistRow>();
         Result = AutoFilterDialogCriteriaPlanner.BuildResult(
             AutoFilterSortDirection.None,
             _allItems,
@@ -297,6 +299,7 @@ public sealed partial class AutoFilterDialog : Window
         _checklistBox.Margin = new Thickness(0, 0, 0, 4);
         _checklistBox.ItemTemplate = CreateItemTemplate();
         _checklistBox.PreviewKeyDown += ChecklistBox_PreviewKeyDown;
+        RefreshChecklistRows();
         AutomationProperties.SetName(_checklistBox, UiText.Get("AutoFilter_FilterValues"));
         stack.Children.Add(_checklistBox);
 

@@ -130,6 +130,62 @@ public sealed class R103_AutoFilterFormulaDateClassificationTests
     }
 
     [Fact]
+    public void CreateItems_CarriesYearAndMonthThroughMenuAndDialogPlanning()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Due Date"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), DateTimeValue.FromDateTime(new DateTime(2026, 1, 3)));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(new DateTime(2026, 3, 10).ToOADate()));
+        var dateStyle = CellStyle.Default.Clone();
+        dateStyle.NumberFormat = "m/d/yyyy";
+        sheet.GetCell(3, 1)!.StyleId = workbook.RegisterStyle(dateStyle);
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 1), new TextValue("not a date"));
+
+        var plan = new AutoFilterDropdownPlan(
+            new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 1)),
+            FilterColumnOffset: 0);
+        var checklist = AutoFilterChecklistPlanner.CreateItems(workbook, sheet, plan, "(Blanks)");
+        checklist.Where(item => item.DateYear is not null)
+            .Select(item => (item.DateYear, item.DateMonth))
+            .Should().Equal((2026, 1), (2026, 3));
+        checklist.Single(item => item.Value == "not a date").DateYear.Should().BeNull();
+
+        var menu = AutoFilterDropdownMenuPlanner.CreateMenuPlan(
+            workbook,
+            sheet,
+            plan,
+            InvariantAutoFilterMenuTextProvider.Instance,
+            InvariantAutoFilterMenuTextProvider.BlankDisplayText);
+        var dialogItems = AutoFilterMenuPlanner.CreateDialogItems(menu);
+        dialogItems.Where(item => item.DateYear is not null)
+            .Select(item => (item.DateYear, item.DateMonth))
+            .Should().Equal((2026, 1), (2026, 3));
+    }
+
+    [Fact]
+    public void CreateItems_UsesWorkbook1904DateEpochForHierarchy()
+    {
+        var workbook = new Workbook("Book") { Uses1904DateSystem = true };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Due Date"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new DateTimeValue(0));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(31));
+        var dateStyle = CellStyle.Default.Clone();
+        dateStyle.NumberFormat = "m/d/yyyy";
+        sheet.GetCell(3, 1)!.StyleId = workbook.RegisterStyle(dateStyle);
+        var plan = new AutoFilterDropdownPlan(
+            new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1)),
+            FilterColumnOffset: 0);
+
+        var items = AutoFilterChecklistPlanner.CreateItems(workbook, sheet, plan, "(Blanks)");
+
+        items.Where(item => item.DateYear is not null)
+            .Select(item => (item.DateYear, item.DateMonth))
+            .Should().Equal((1904, 1), (1904, 2));
+    }
+
+    [Fact]
     public void CreateItems_MixedNumberAndLiteralDateColumn_KeepsPriorOrdering_WhenNotDateFormatted()
     {
         // No-regression guard: when the raw-number entries are genuinely NOT date-formatted (an

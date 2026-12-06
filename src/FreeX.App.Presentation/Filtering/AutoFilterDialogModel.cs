@@ -15,9 +15,36 @@ public enum AutoFilterDialogAction
     ClearFilter
 }
 
-public sealed record AutoFilterDialogItem(string DisplayText, string Value, bool IsSelected)
+public sealed record AutoFilterDialogItem(
+    string DisplayText,
+    string Value,
+    bool IsSelected,
+    int? DateYear = null,
+    int? DateMonth = null)
 {
     public bool IsSelected { get; set; } = IsSelected;
+}
+
+public enum AutoFilterChecklistRowKind
+{
+    Value,
+    Year,
+    Month
+}
+
+/// <summary>One rendered row in the AutoFilter value checklist. Group rows never enter filter results.</summary>
+public sealed record AutoFilterChecklistRow(
+    string Key,
+    string DisplayText,
+    AutoFilterChecklistRowKind Kind,
+    int IndentLevel,
+    bool IsExpanded,
+    bool? IsSelected,
+    string? Value = null)
+{
+    public bool IsGroup => Kind != AutoFilterChecklistRowKind.Value;
+    public string ExpandGlyph => !IsGroup ? string.Empty : IsExpanded ? "▾" : "▸";
+    public string ExpandAutomationName => !IsGroup ? string.Empty : $"{(IsExpanded ? "Collapse" : "Expand")} {DisplayText}";
 }
 
 public sealed record AutoFilterDialogResult(

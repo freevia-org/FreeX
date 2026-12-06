@@ -11,11 +11,15 @@ public sealed partial class AutoFilterDialog
     private static IEnumerable<AutoFilterDialogItem> CreateDialogItems(AutoFilterMenuPlan menuPlan) =>
         AutoFilterMenuPlanner.CreateDialogItems(menuPlan);
 
-    private void ReplaceItems(IEnumerable<AutoFilterDialogItem> items)
+    private void RefreshChecklistRows()
     {
         _items.Clear();
-        foreach (var item in items)
-            _items.Add(item);
+        foreach (var row in AutoFilterChecklistHierarchyPlanner.CreateRows(
+                     _allItems,
+                     _searchBox.Text,
+                     _expandedChecklistGroups,
+                     _collapsedChecklistGroups))
+            _items.Add(row);
 
         UpdateSelectAllBoxState();
     }
@@ -24,7 +28,7 @@ public sealed partial class AutoFilterDialog
     {
         _allItems.Clear();
         _allItems.AddRange(items);
-        ReplaceItems(AutoFilterDialogCriteriaPlanner.FilterItems(_allItems, _searchBox.Text));
+        RefreshChecklistRows();
     }
 
     private void UpdateCriteriaTextFromTypedControls()

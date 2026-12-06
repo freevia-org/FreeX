@@ -210,6 +210,8 @@ public sealed partial class MainWindow
         var checklistEdited = false;
         var allItems = AutoFilterMenuPlanner.CreateDialogItems(model).ToList();
         var visibleItems = new List<AutoFilterDialogItem>();
+        var expandedChecklistGroups = new HashSet<string>(StringComparer.Ordinal);
+        var collapsedChecklistGroups = new HashSet<string>(StringComparer.Ordinal);
         var checklistPanel = new StackPanel();
         var updatingSelectAll = false;
         Control? initialFocusTarget = null;
@@ -261,20 +263,83 @@ public sealed partial class MainWindow
             visibleItems = state.VisibleItems.ToList();
             checklistPanel.Children.Clear();
 
-            foreach (var dialogItem in visibleItems)
+            var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(
+                allItems,
+                searchBox.Text,
+                expandedChecklistGroups,
+                collapsedChecklistGroups);
+            foreach (var row in rows)
             {
+                var rowPanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 2,
+                    Margin = new Thickness(row.IndentLevel * 14, 0, 0, 0)
+                };
+                if (row.IsGroup)
+                {
+                    var expandButton = new Button
+                    {
+                        Content = row.IsExpanded ? "▾" : "▸",
+                        Tag = row.Key,
+                        Width = 22,
+                        Height = 22,
+                        Padding = new Thickness(0),
+                        FontSize = 11,
+                        VerticalAlignment = AvaloniaVerticalAlignment.Center
+                    };
+                    AutomationProperties.SetName(expandButton, row.ExpandAutomationName);
+                    expandButton.Click += (_, _) =>
+                    {
+                        if (row.IsExpanded)
+                        {
+                            expandedChecklistGroups.Remove(row.Key);
+                            collapsedChecklistGroups.Add(row.Key);
+                        }
+                        else
+                        {
+                            collapsedChecklistGroups.Remove(row.Key);
+                            expandedChecklistGroups.Add(row.Key);
+                        }
+                        RefreshChecklist();
+                    };
+                    rowPanel.Children.Add(expandButton);
+                }
+                else
+                {
+                    rowPanel.Children.Add(new Border { Width = 22, Height = 22 });
+                }
+
                 var box = new CheckBox
                 {
-                    Content = dialogItem.DisplayText,
-                    IsChecked = dialogItem.IsSelected,
-                    Tag = dialogItem.Value,
+                    Content = row.DisplayText,
+                    IsThreeState = row.IsGroup,
+                    IsChecked = row.IsSelected,
+                    Tag = row.Value ?? row.Key,
                     FontSize = 12,
                     FontFamily = FormulaBarFontFamily,
                 };
+                AutomationProperties.SetName(box, row.DisplayText);
                 box.IsCheckedChanged += (_, _) =>
                 {
                     checklistEdited = true;
-                    dialogItem.IsSelected = box.IsChecked == true;
+                    if (row.IsGroup)
+                    {
+                        var updated = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
+                            allItems,
+                            row.Key,
+                            searchBox.Text,
+                            box.IsChecked == true);
+                        allItems.Clear();
+                        allItems.AddRange(updated);
+                        RefreshChecklist();
+                        return;
+                    }
+
+                    var item = visibleItems.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Value, row.Value, StringComparison.OrdinalIgnoreCase));
+                    if (item is not null)
+                        item.IsSelected = box.IsChecked == true;
                     updatingSelectAll = true;
                     try
                     {
@@ -285,7 +350,8 @@ public sealed partial class MainWindow
                         updatingSelectAll = false;
                     }
                 };
-                checklistPanel.Children.Add(box);
+                rowPanel.Children.Add(box);
+                checklistPanel.Children.Add(rowPanel);
             }
 
             selectAll.IsEnabled = state.IsChecklistEnabled;

@@ -62,7 +62,8 @@ public sealed partial class AutoFilterDialogTests
         var source = ReadAutoFilterDialogSources();
 
         source.Should().Contain("_searchBox.TextChanged");
-        source.Should().Contain("FilterItems(_allItems, _searchBox.Text)");
+        source.Should().Contain("AutoFilterChecklistHierarchyPlanner.CreateRows(");
+        source.Should().Contain("AutoFilterMenuPlanner.PlanChecklistState(_allItems, _searchBox.Text)");
         source.Should().Contain("UpdateSelectAllBoxState()");
         source.Should().Contain("_allItems");
         source.Should().Contain("_addCurrentSelectionToFilterBox.IsChecked == true");
@@ -294,8 +295,9 @@ public sealed partial class AutoFilterDialogTests
                 dialog.UpdateLayout();
                 var listBox = WpfTestTree.FindVisualDescendants<ListBox>(dialog).Single();
                 var items = listBox.Items
-                    .Cast<AutoFilterDialogItem>()
-                    .ToDictionary(item => item.Value, item => item.IsSelected);
+                    .Cast<AutoFilterChecklistRow>()
+                    .Where(item => !item.IsGroup)
+                    .ToDictionary(item => item.Value!, item => item.IsSelected == true);
                 var selectAll = WpfTestTree.FindVisualDescendants<CheckBox>(dialog)
                     .Single(checkBox => checkBox.Content?.ToString() == UiText.Get("AutoFilter_SelectAll"));
 
@@ -305,6 +307,61 @@ public sealed partial class AutoFilterDialogTests
                     ["Closed"] = false
                 });
                 selectAll.IsChecked.Should().BeNull();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void DateChecklistGroupsByYearAndMonthButCommitsOnlySelectedLeaves()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var items = new[]
+            {
+                new AutoFilterDialogItem("2024-01-03", "2024-01-03", true, 2024, 1),
+                new AutoFilterDialogItem("2024-01-10", "2024-01-10", true, 2024, 1),
+                new AutoFilterDialogItem("2024-02-01", "2024-02-01", true, 2024, 2)
+            };
+            var dialog = new AutoFilterDialog(items);
+            AutoFilterDialogResult? committed = null;
+            dialog.ConfigureAsModelessFlyout();
+            dialog.ResultCommitted += (_, result) => committed = result;
+            dialog.Show();
+            try
+            {
+                dialog.UpdateLayout();
+                var list = WpfTestTree.FindVisualDescendants<ListBox>(dialog).Single();
+                var yearRow = list.Items.Cast<AutoFilterChecklistRow>().Single(row => row.Key == AutoFilterChecklistHierarchyPlanner.YearKey(2024));
+                yearRow.IsSelected.Should().BeTrue();
+                var yearBox = WpfTestTree.FindVisualDescendants<CheckBox>(list)
+                    .Single(checkBox => (checkBox.DataContext as AutoFilterChecklistRow)?.Key == yearRow.Key);
+                yearBox.IsChecked = false;
+                yearBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                dialog.UpdateLayout();
+
+                var yearExpander = WpfTestTree.FindVisualDescendants<Button>(list)
+                    .Single(button => (button.DataContext as AutoFilterChecklistRow)?.Key == yearRow.Key);
+                yearExpander.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                dialog.UpdateLayout();
+                var januaryKey = AutoFilterChecklistHierarchyPlanner.MonthKey(2024, 1);
+                WpfTestTree.FindVisualDescendants<Button>(list)
+                    .Single(button => (button.DataContext as AutoFilterChecklistRow)?.Key == januaryKey)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                dialog.UpdateLayout();
+
+                var date = WpfTestTree.FindVisualDescendants<CheckBox>(list)
+                    .Single(checkBox => (checkBox.DataContext as AutoFilterChecklistRow)?.Value == "2024-01-03");
+                date.IsChecked = true;
+                date.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var ok = WpfTestTree.FindVisualDescendants<Button>(dialog).Single(button => button.IsDefault);
+                ok.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                committed.Should().NotBeNull();
+                committed!.SelectedValues.Should().Equal("2024-01-03");
             }
             finally
             {
@@ -446,9 +503,11 @@ public sealed partial class AutoFilterDialogTests
         source.Should().Contain("Key.End => FocusChecklistItem(_items.Count - 1)");
         source.Should().Contain("private bool ToggleFocusedChecklistItem()");
         source.Should().Contain("item.IsSelected = !item.IsSelected;");
-        source.Should().Contain("_checklistBox.Items.Refresh();");
+        source.Should().Contain("AutoFilterChecklistHierarchyPlanner.SetGroupSelection(");
+        source.Should().Contain("Key.Right => SetFocusedChecklistGroupExpanded(isExpanded: true)");
+        source.Should().Contain("Key.Left => SetFocusedChecklistGroupExpanded(isExpanded: false)");
         source.Should().Contain("private bool FocusChecklistItem(int index)");
-        source.Should().Contain("_checklistBox.ScrollIntoView(item);");
+        source.Should().Contain("_checklistBox.ScrollIntoView(row);");
     }
 
     [Fact]
