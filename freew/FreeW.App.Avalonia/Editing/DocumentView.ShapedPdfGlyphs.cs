@@ -112,13 +112,15 @@ public sealed partial class DocumentView
     // Record the same public text drawing operation used by the normal painter. Copy before its
     // owning layout is disposed; no DrawingGroup/GlyphRun/platform object escapes into the PDF.
     internal bool TryRecordPdfGlyphText(Action<DrawingContext> draw, int pageIndex, double pageHeightPt,
-        ShapedPdfExportSource fonts, out IReadOnlyList<PdfDrawOp> operations, bool allowControlShading = false)
+        ShapedPdfExportSource fonts, out IReadOnlyList<PdfDrawOp> operations, bool allowControlShading = false,
+        bool allowGeometryOnly = false)
     {
         var recording = new DrawingGroup();
         using (var context = recording.Open()) draw(context);
         var result = new List<PdfDrawOp>();
         var glyphCount = 0;
-        if (!Append(recording, Matrix.Identity, result) || glyphCount == 0)
+        if (!Append(recording, Matrix.Identity, result)
+            || glyphCount == 0 && (!allowGeometryOnly || !HasVisibleRecordedPdfVectorPaint(result)))
         {
             fonts.ReportFallback("header/footer text");
             operations = [];
@@ -247,6 +249,56 @@ public sealed partial class DocumentView
             var solid = (ISolidColorBrush)brush;
             var opacity = solid.Opacity * solid.Color.A / 255d;
             target.Add(opacity == 1 ? operation : new PdfOpacityGroup(opacity, [operation]));
+        }
+    }
+
+    // The opt-in glyphless math path must contain proven visible ink. An empty group, transparent
+    // paint, an excluded clip, or the flat-cap zero-length no-op is not a successful export.
+    private static bool HasVisibleRecordedPdfVectorPaint(IReadOnlyList<PdfDrawOp> operations,
+        Rect? clip = null, double opacity = 1)
+    {
+        if (!double.IsFinite(opacity) || opacity <= 0 || clip is { Width: <= 0 } or { Height: <= 0 }) return false;
+        foreach (var operation in operations)
+        {
+            switch (operation)
+            {
+                case PdfOpacityGroup faded:
+                    if (HasVisibleRecordedPdfVectorPaint(faded.Ops, clip, opacity * faded.Opacity)) return true;
+                    break;
+                case PdfClipGroup clipped:
+                    if (!double.IsFinite(clipped.Width) || !double.IsFinite(clipped.Height) || clipped.Width <= 0 || clipped.Height <= 0) break;
+                    var bounds = new Rect(clipped.X, clipped.Y, clipped.Width, clipped.Height);
+                    if (HasVisibleRecordedPdfVectorPaint(clipped.Ops, clip is { } parent ? bounds.Intersect(parent) : bounds, opacity)) return true;
+                    break;
+                case PdfFillRect filled:
+                    if (Visible(new Rect(filled.X, filled.Y, filled.Width, filled.Height))) return true;
+                    break;
+                case PdfLine line:
+                    if (VisibleLine(line.X1, line.Y1, line.X2, line.Y2, line.LineWidth)) return true;
+                    break;
+                case PdfStrokeRect stroked:
+                    if (VisibleLine(stroked.X, stroked.Y, stroked.X + stroked.Width, stroked.Y, stroked.LineWidth)
+                        || VisibleLine(stroked.X, stroked.Y + stroked.Height, stroked.X + stroked.Width, stroked.Y + stroked.Height, stroked.LineWidth)
+                        || VisibleLine(stroked.X, stroked.Y, stroked.X, stroked.Y + stroked.Height, stroked.LineWidth)
+                        || VisibleLine(stroked.X + stroked.Width, stroked.Y, stroked.X + stroked.Width, stroked.Y + stroked.Height, stroked.LineWidth)) return true;
+                    break;
+            }
+        }
+        return false;
+
+        bool Visible(Rect bounds)
+        {
+            if (clip is { } current) bounds = bounds.Intersect(current);
+            return bounds.Width > 0 && bounds.Height > 0;
+        }
+        bool VisibleLine(double x1, double y1, double x2, double y2, double width)
+        {
+            if (x1 == x2 && y1 == y2 || !double.IsFinite(width) || width <= 0) return false;
+            if (y1 == y2) return Visible(new Rect(Math.Min(x1, x2), y1 - width / 2, Math.Abs(x2 - x1), width));
+            if (x1 == x2) return Visible(new Rect(x1 - width / 2, Math.Min(y1, y2), width, Math.Abs(y2 - y1)));
+            // Existing math strokes are orthogonal. Unclipped nonzero flat lines are visible;
+            // a diagonal inside a clip needs an exact ink intersection, not its bounding box.
+            return clip is null;
         }
     }
 

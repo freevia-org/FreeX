@@ -3613,10 +3613,14 @@ public sealed partial class DocumentView : Control
     internal Free.Shared.Pdf.PdfContentDocument BuildPdfContentForSave(ShapedPdfExportSource shapedFonts)
     {
         ArgumentNullException.ThrowIfNull(shapedFonts);
-        return BuildPdfContent(shapedFonts);
+        var source = new EquationPdfSaveContext(this);
+        var content = BuildPdfContent(shapedFonts, source);
+        source.EnsureCurrent();
+        return content;
     }
 
-    private Free.Shared.Pdf.PdfContentDocument BuildPdfContent(ShapedPdfExportSource? shapedFonts)
+    private Free.Shared.Pdf.PdfContentDocument BuildPdfContent(ShapedPdfExportSource? shapedFonts,
+        EquationPdfSaveContext? equationSource = null)
     {
         // PDF is a page-oriented artifact. Side-to-Side is a presentation projection of the live
         // editor, so export through a normal print-layout adapter and keep the horizontal strip out
@@ -3628,7 +3632,7 @@ public sealed partial class DocumentView : Control
             using var printView = new DocumentView { ViewMode = DocumentViewMode.PrintLayout };
             printView.LoadDocument(_doc);
             printView._embeddedFonts = EmbeddedFonts?.Share();
-            return printView.BuildPdfContent(shapedFonts);
+            return printView.BuildPdfContent(shapedFonts, equationSource);
         }
 
         // Ensure a layout exists (tests/headless may export before a Render pass).
@@ -3661,7 +3665,7 @@ public sealed partial class DocumentView : Control
         var bodyLinesAtPlacement = _bodyTextLines.ToLookup(item => item.AnchorIndex);
         var cellLinesAtPlacement = _cellLiteralLines.ToLookup(item => item.Anchor);
         var hyphensAtPlacement = _automaticHyphenGlyphs.ToLookup(item => item.AnchorIndex);
-        var equationPdfSources = shapedFonts is null ? null : new EquationPdfSources(this);
+        var equationPdfSources = shapedFonts is null ? null : new EquationPdfSources(this, equationSource);
 
         // Bucket glyphs by page index (continuous column split at page height).
         var pagesOps = new List<List<Free.Shared.Pdf.PdfDrawOp>>();
@@ -3952,7 +3956,7 @@ public sealed partial class DocumentView : Control
             if (!glyph.Sentinel && glyph.ShapedText is null && glyph.Ch != '\0' && !glyph.Fmt.Hidden
                 && reviewPolicy.RevisionDecision(glyph.Revision).IsTextVisible)
             {
-                if (shapedFonts is not null && equationPdfSources!.Contains(glyph))
+                if (shapedFonts is not null && equationPdfSources!.Contains(glyph, placedIndex))
                 {
                     Flush();
                     var page = Math.Max(0, (int)((glyph.Y - _surfacePlan.DeskPaddingDip) / pageStride));
@@ -3960,6 +3964,7 @@ public sealed partial class DocumentView : Control
                         shapedFonts, reviewPolicy, revisionColors);
                     while (pagesOps.Count <= page) pagesOps.Add([]);
                     pagesOps[page].AddRange(equationOps);
+                    AppendEquationPdfLink(pageLinkOverlays, glyph, page);
                 }
                 else EmitScalarGlyph(glyph);
             }
@@ -4818,6 +4823,7 @@ public sealed partial class DocumentView : Control
             Title: string.IsNullOrWhiteSpace(_doc.Properties.Title) ? null : _doc.Properties.Title,
             Author: string.IsNullOrWhiteSpace(_doc.Properties.Author) ? null : _doc.Properties.Author,
             Creator: "FreeW");
+        equationPdfSources?.EnsureCurrent();
         return new Free.Shared.Pdf.PdfContentDocument(pages, properties);
     }
 
