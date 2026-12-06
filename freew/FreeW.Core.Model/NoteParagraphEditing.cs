@@ -251,7 +251,16 @@ public static class NoteLiteralEditPlanner
                     raw = endOffset;
                 }
                 if (!changed && inserted.Length == 0) return null;
-                plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, [.. inserted, .. retained]);
+                Run[] replacement = [.. inserted, .. retained];
+                if (replacement.Length == 0 && prototype.Control is not null)
+                {
+                    // Keep the editable control's empty anchor after withdrawing its text, but
+                    // do not leave a phantom tracked insertion on that derived placeholder.
+                    var anchor = RevisionEditPlanner.CloneRunWithText(prototype, "");
+                    anchor.Revision = RevisionKind.None; anchor.RevisionAuthor = null; anchor.RevisionDateXml = null;
+                    replacement = [anchor];
+                }
+                plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, replacement);
                 if (plan is not null)
                     plan = plan with { CaretOffset = from + (text.Length == 0 && tracked.AdvancePastKeptText
                         ? retained.Sum(run => run.Text.Length) : text.Length) };
@@ -259,7 +268,7 @@ public static class NoteLiteralEditPlanner
         }
         if (plan is null || targets.Any(run => run.MoveRevisionId is not null
             || tracked is null && run.Revision != RevisionKind.None
-            // Existing outer/foreign insertion marks need their own nested-review resolution.
+            // Existing nested/foreign marks need their own review-resolution policy.
             // Do not erase their authors to manufacture an ordinary deletion.
             || tracked is not null && (run.NestedRevision is not null
                 || run.Revision != RevisionKind.None && run.RevisionAuthor != tracked.Author))) return null;
