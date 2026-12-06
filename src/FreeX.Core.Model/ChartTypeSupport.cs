@@ -63,6 +63,27 @@ public static class ChartTypeSupport
             or ChartType.Sunburst
             or ChartType.Funnel;
 
+    /// <summary>
+    /// True for Excel's Stacked Line / 100% Stacked Line subtypes (with or without markers): a 2-D
+    /// <see cref="ChartType.Line"/> chart whose <see cref="ChartModel.LineGrouping"/> is not
+    /// <see cref="ChartLineGrouping.Standard"/>. Each series is drawn at the running total of the
+    /// series before it instead of at its own value.
+    /// </summary>
+    public static bool IsStackedLine(ChartModel chart) =>
+        chart.Type == ChartType.Line && chart.LineGrouping != ChartLineGrouping.Standard;
+
+    /// <summary>True for Excel's 100% Stacked Line subtype (see <see cref="IsStackedLine"/>).</summary>
+    public static bool IsPercentStackedLine(ChartModel chart) =>
+        chart.Type == ChartType.Line && chart.LineGrouping == ChartLineGrouping.PercentStacked;
+
+    /// <summary>
+    /// True when any series of the chart shows a marker (a series format with a marker style other
+    /// than <see cref="ChartMarkerStyle.None"/>): how the chart type pickers tell Excel's "with Markers"
+    /// line subtypes from the plain ones.
+    /// </summary>
+    public static bool HasVisibleSeriesMarkers(ChartModel chart) =>
+        chart.SeriesFormats.Any(format => format.MarkerStyle is { } style && style != ChartMarkerStyle.None);
+
     public static bool SupportsTrendlines(ChartType type) =>
         type is ChartType.Column or ChartType.Line or ChartType.ThreeDLine or ChartType.Bar or ChartType.Scatter or ChartType.Bubble or ChartType.Area or ChartType.ThreeDArea;
 

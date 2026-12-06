@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>Liniowy 3-W</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Liniowy skumulowany</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>Liniowy skumulowany 100%</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Liniowy ze znacznikami</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Liniowy skumulowany ze znacznikami</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>Liniowy skumulowany 100% ze znacznikami</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Kołowy</value>
   </data>

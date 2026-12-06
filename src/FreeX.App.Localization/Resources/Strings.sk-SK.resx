@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>Priestorový čiarový</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Skladaný čiarový</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100 % skladaný čiarový</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Čiarový so značkami</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Skladaný čiarový so značkami</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100 % skladaný čiarový so značkami</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Koláčový</value>
   </data>

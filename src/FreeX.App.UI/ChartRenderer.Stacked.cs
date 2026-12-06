@@ -554,6 +554,65 @@ public static partial class ChartRenderer
         return total == 0 ? 0 : value / total * 100;
     }
 
+    /// <summary>
+    /// Adds one Stacked Line / 100% Stacked Line series: each point is plotted at the running total of
+    /// this series and every series before it (positives and negatives stacked separately, normalized
+    /// per point to 100% when <paramref name="normalizeToPercent"/>), while its data label shows the
+    /// series' own value, as Excel does. A blank or non-numeric cell adds nothing to the stack and
+    /// leaves a gap in this series unless the chart plots blanks as zero.
+    /// </summary>
+    private static void AddStackedLinePoints(
+        PlotModel model,
+        LineSeries series,
+        ChartModel chart,
+        WorkbookTheme theme,
+        ChartPointDataLabelFormatLookup pointDataLabelFormats,
+        string seriesName,
+        int seriesIndex,
+        IReadOnlyList<string> categories,
+        IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellLookup,
+        uint dataStartRow,
+        uint endRow,
+        uint col,
+        double[]? xPositions,
+        double[] positiveBases,
+        double[] negativeBases,
+        bool normalizeToPercent,
+        IReadOnlyList<double> positiveTotals,
+        IReadOnlyList<double> negativeTotals)
+    {
+        var i = 0;
+        for (uint row = dataStartRow; row <= endRow && i < positiveBases.Length; row++, i++)
+        {
+            var x = xPositions is not null && i < xPositions.Length ? xPositions[i] : i;
+            double value;
+            if (TryGetNumericCell(cellLookup, row, col, out var numeric))
+            {
+                value = numeric;
+            }
+            else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+            {
+                value = 0;
+            }
+            else
+            {
+                series.Points.Add(new DataPoint(x, double.NaN));
+                continue;
+            }
+
+            var displayValue = normalizeToPercent ? NormalizeStackedValue(value, i, positiveTotals, negativeTotals) : value;
+            var stacked = (displayValue >= 0 ? positiveBases[i] : negativeBases[i]) + displayValue;
+            if (displayValue >= 0)
+                positiveBases[i] = stacked;
+            else
+                negativeBases[i] = stacked;
+
+            series.Points.Add(new DataPoint(x, stacked));
+            if (ShouldUseAnnotationLabels(chart))
+                AddDataLabelAnnotation(model, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, i, ChartDataLabelTextPlanner.GetCategory(categories, i), x, stacked, GetStackedLabelValue(chart, normalizeToPercent, value, displayValue));
+        }
+    }
+
     private static double GetStackedLabelValue(ChartModel chart, bool normalizeToPercent, double sourceValue, double displayValue) =>
         normalizeToPercent && ChartDataLabelTextPlanner.ShouldRenderPercentageLabels(chart)
             ? displayValue / 100

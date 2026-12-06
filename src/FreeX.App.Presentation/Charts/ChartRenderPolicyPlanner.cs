@@ -206,6 +206,7 @@ public static class ChartRenderPolicyPlanner
         {
             ChartType.PercentStackedColumn or ChartType.PercentStackedArea => !isXAxis,
             ChartType.PercentStackedBar => isXAxis,
+            ChartType.Line when chart.LineGrouping == ChartLineGrouping.PercentStacked => !isXAxis,
             _ => false,
         };
         if (!isValueAxis)

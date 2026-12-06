@@ -22,14 +22,14 @@ public sealed class LegacyXlsSaveRoundTripTests
     private static readonly byte[] ProjectStreamBytes = "ID=\"{00000000-0000-0000-0000-000000000000}\"\r\nDocument=ThisWorkbook/&H00000000\r\n"u8.ToArray();
 
     [Fact]
-    public void Formats_XlsAndXltCanBeSaved_XlsbStaysOpenOnly()
+    public void Formats_XlsAndXltCanBeSaved_XlsbBelongsToTheBinaryWorkbookAdapter()
     {
         var adapter = new LegacyXlsFileAdapter();
 
         adapter.Formats.Single(format => format.Extension == ".xls").CanSave.Should().BeTrue();
         adapter.Formats.Single(format => format.Extension == ".xlt").CanSave.Should().BeTrue();
-        adapter.Formats.Single(format => format.Extension == ".xlsb").CanSave.Should().BeFalse(
-            ".xlsb opens as values only, so saving it in place would destroy its formulas");
+        adapter.Formats.Should().NotContain(format => format.Extension == ".xlsb",
+            ".xlsb files open and save through XlsbFileAdapter, which keeps their formulas");
     }
 
     [Fact]

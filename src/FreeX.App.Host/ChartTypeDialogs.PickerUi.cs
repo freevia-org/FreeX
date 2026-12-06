@@ -37,12 +37,19 @@ public sealed partial class InsertChartDialog
         return grid;
     }
 
+    /// <param name="selectedChart">
+    /// When given, the subtype the chart already is (including its Stacked / 100% Stacked / "with
+    /// Markers" line subtype) is preselected instead of the first entry of <paramref name="selectedType"/>.
+    /// </param>
+    /// <param name="includeLineSubtypes">False hides the line subtypes (PivotChart type picker).</param>
     internal static Grid CreateAllChartsPanel(
         ListBox categoryList,
         ListBox subtypeGallery,
-        ChartType? selectedType = null)
+        ChartType? selectedType = null,
+        ChartModel? selectedChart = null,
+        bool includeLineSubtypes = true)
     {
-        var categories = ChartTypePickerPlanner.GetCategories(WpfResourceKeyTextResolver.Instance);
+        var categories = ChartTypePickerPlanner.GetCategories(WpfResourceKeyTextResolver.Instance, includeLineSubtypes);
         var panel = PresentationChartTypePickerPlanner.GetAllChartsPanel();
         var grid = CreatePickerGrid();
         categoryList.ItemsSource = categories;
@@ -58,7 +65,7 @@ public sealed partial class InsertChartDialog
             if (categoryList.SelectedItem is not ChartTypePickerCategory category)
                 return;
 
-            subtypeGallery.ItemsSource = ChartTypePickerPlanner.GetGalleryChoices(category.Name, WpfResourceKeyTextResolver.Instance);
+            subtypeGallery.ItemsSource = ChartTypePickerPlanner.GetGalleryChoices(category.Name, WpfResourceKeyTextResolver.Instance, includeLineSubtypes);
             subtypeGallery.SelectedIndex = 0;
         };
 
@@ -66,7 +73,7 @@ public sealed partial class InsertChartDialog
         categoryList.SelectedItem = selectedCategory;
         if (selectedType is not null && subtypeGallery.ItemsSource is IEnumerable<ChartTypeGalleryChoice> choices)
         {
-            subtypeGallery.SelectedItem = SelectInitialGalleryChoice(choices, selectedType.Value);
+            subtypeGallery.SelectedItem = SelectInitialGalleryChoice(choices, selectedType.Value, selectedChart);
         }
 
         var heading = new StackPanel();
@@ -106,17 +113,22 @@ public sealed partial class InsertChartDialog
 
     private static ChartTypeGalleryChoice? SelectInitialGalleryChoice(
         IEnumerable<ChartTypeGalleryChoice> choices,
-        ChartType selectedType)
+        ChartType selectedType,
+        ChartModel? selectedChart = null)
     {
         ChartTypeGalleryChoice? fallback = null;
+        ChartTypeGalleryChoice? firstOfType = null;
         foreach (var choice in choices)
         {
             fallback ??= choice;
-            if (choice.Type == selectedType)
+            if (choice.Type != selectedType)
+                continue;
+            if (selectedChart is null || choice.Matches(selectedChart))
                 return choice;
+            firstOfType ??= choice;
         }
 
-        return fallback;
+        return firstOfType ?? fallback;
     }
 
     private static Grid CreatePickerGrid()

@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D-joon</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Virnastatud joon</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% virnastatud joon</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Joon markeritega</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Virnastatud joon markeritega</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% virnastatud joon markeritega</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Sektor</value>
   </data>

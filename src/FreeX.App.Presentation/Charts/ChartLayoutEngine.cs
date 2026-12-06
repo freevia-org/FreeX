@@ -537,10 +537,14 @@ public static class ChartLayoutEngine
 
         // Stacked/100%-stacked column AND area both share the running-stack value range and category
         // axis; the two families differ only in the geometry builder chosen below (bars vs bands).
+        // Stacked Line / 100% Stacked Line (ChartType.Line + LineGrouping) share the same stacked value
+        // range; each series' line rides on the running total of the series below it.
+        var isStackedLine = ChartTypeSupport.IsStackedLine(chart);
         var isStacked = chart.Type is ChartType.StackedColumn or ChartType.PercentStackedColumn
-            or ChartType.StackedArea or ChartType.PercentStackedArea;
+            or ChartType.StackedArea or ChartType.PercentStackedArea || isStackedLine;
         var isStackedArea = chart.Type is ChartType.StackedArea or ChartType.PercentStackedArea;
-        var isPercent = chart.Type is ChartType.PercentStackedColumn or ChartType.PercentStackedArea;
+        var isPercent = chart.Type is ChartType.PercentStackedColumn or ChartType.PercentStackedArea
+            || ChartTypeSupport.IsPercentStackedLine(chart);
 
         // R131-render-chart-date-category-axis (Avalonia/PDF twin of the WPF fix in
         // ChartRenderer.cs/ChartRenderer.Stacked.cs): when the category axis is marked as a date axis
@@ -594,7 +598,9 @@ public static class ChartLayoutEngine
 
         if (isStacked)
         {
-            if (isStackedArea)
+            if (isStackedLine)
+                LayoutStackedLines(request, categoryCount, isPercent, categoryScale, valueScale, seriesLayouts, dataLabels, categoryPositions);
+            else if (isStackedArea)
                 LayoutStackedAreas(request, categoryCount, isPercent, categoryScale, valueScale, seriesLayouts, dataLabels, categoryPositions);
             else
                 LayoutStackedColumns(request, categoryCount, isPercent, categoryScale, valueScale, seriesLayouts, dataLabels, categoryPositions);
@@ -951,6 +957,79 @@ public static class ChartLayoutEngine
                 Points = topPoints,
                 BaselinePoints = bottomPoints,
                 AreaBaseline = baselineY,
+            });
+        }
+    }
+
+    /// <summary>
+    /// Lays out Stacked Line / 100% Stacked Line: each series is a line through the running per-category
+    /// total of itself and every series before it (positives and negatives stacked separately, the
+    /// same totals the stacked column/area paths use), normalized to 100% per category for
+    /// <paramref name="isPercent"/>. Excel labels a stacked line point with the series' own value, not
+    /// the cumulative height, so data labels carry the raw value at the stacked position. A blank cell
+    /// adds nothing to the stack; the series itself shows a gap there unless blanks plot as zero. A
+    /// series promoted to a combo line overlay is drawn unstacked, like the other stacked layouts.
+    /// </summary>
+    private static void LayoutStackedLines(
+        ChartLayoutRequest request,
+        int categoryCount,
+        bool isPercent,
+        AxisScale categoryScale,
+        AxisScale valueScale,
+        List<SeriesLayout> seriesLayouts,
+        List<DataLabelBox> dataLabels,
+        double[]? categoryPositions = null)
+    {
+        var chart = request.Chart;
+        var (posTotals, negTotals) = StackedTotals(request, categoryCount);
+        var posBases = new double[categoryCount];
+        var negBases = new double[categoryCount];
+
+        foreach (var series in request.Series)
+        {
+            if (ChartRenderPolicyPlanner.IsComboLineSeries(chart, series.SeriesIndex))
+            {
+                seriesLayouts.Add(LayoutLineSeries(request, series, categoryScale, valueScale, dataLabels, categoryPositions: categoryPositions));
+                continue;
+            }
+
+            var points = new List<SeriesPoint>(categoryCount);
+            for (var i = 0; i < categoryCount && i < series.Values.Count; i++)
+            {
+                var x = categoryScale.Transform(CategoryX(categoryPositions, i));
+                double raw;
+                if (series.Values[i] is { } actual && !double.IsNaN(actual))
+                {
+                    raw = actual;
+                }
+                else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+                {
+                    raw = 0;
+                }
+                else
+                {
+                    points.Add(new SeriesPoint(i, i, double.NaN, new LayoutPoint(x, valueScale.Transform(double.NaN))));
+                    continue;
+                }
+
+                var display = isPercent ? NormalizePercent(raw, i, posTotals, negTotals) : raw;
+                var stacked = (display >= 0 ? posBases[i] : negBases[i]) + display;
+                if (display >= 0) posBases[i] = stacked; else negBases[i] = stacked;
+
+                var pos = new LayoutPoint(x, valueScale.Transform(stacked));
+                points.Add(new SeriesPoint(i, i, stacked, pos));
+                AddCartesianDataLabel(request, dataLabels, series, i, raw, pos);
+            }
+
+            seriesLayouts.Add(new SeriesLayout
+            {
+                SeriesIndex = series.SeriesIndex,
+                Name = series.Name,
+                Kind = SeriesGeometryKind.Line,
+                Points = points,
+                CurvePoints = ChartStylePlanner.IsSeriesSmooth(chart, series.SeriesIndex)
+                    ? ChartCurveSmoother.Smooth(points)
+                    : [],
             });
         }
     }

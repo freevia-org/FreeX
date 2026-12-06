@@ -105,6 +105,15 @@ public sealed class WorkbookOpenService
                 // dropped embedded charts). ShowXlsxLoadWarningsIfNeeded already displays
                 // loadWarnings unconditionally regardless of extension, so populating it here is
                 // enough to wire the warning through to the user.
+                if (adapter is XlsbFileAdapter xlsbAdapter)
+                {
+                    var xlsbResult = xlsbAdapter.LoadWithWarnings(fileStream, inspectFeaturesDuringLoad);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    loadWarnings = xlsbResult.Warnings;
+                    featureReport ??= xlsbResult.FeatureReport;
+                    return xlsbResult.Workbook;
+                }
+
                 if (adapter is LegacyXlsFileAdapter legacyAdapter)
                 {
                     var legacyResult = legacyAdapter.LoadWithWarnings(fileStream);
@@ -309,7 +318,7 @@ public sealed class WorkbookOpenService
         // legacy) into these same workbook/sheet flags -- real Excel trusts a file's cached
         // formula values unless that flag says otherwise, for either container format.
         var hasTrustedCachedValues = (isOpenXmlExcelPackage && adapter is XlsxFileAdapter) ||
-                                      adapter is LegacyXlsFileAdapter;
+                                      adapter is LegacyXlsFileAdapter or XlsbFileAdapter;
         if (!hasTrustedCachedValues)
             return true;
 

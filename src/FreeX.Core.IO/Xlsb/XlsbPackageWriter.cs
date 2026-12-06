@@ -1,0 +1,572 @@
+using Free.Shared.IO;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Xml;
+using System.Xml.Linq;
+using static FreeX.Core.IO.Xlsb.XlsbXml;
+
+namespace FreeX.Core.IO.Xlsb;
+
+/// <summary>
+/// Turns an Office Open XML workbook package (.xlsx/.xlsm) into an Excel Binary Workbook (.xlsb).
+/// The two formats share the OPC package, relationships, themes, drawings, charts, pictures, VML,
+/// document properties and the VBA project; only the SpreadsheetML parts differ. Those are
+/// re-encoded as BIFF12 record streams -- workbook, worksheets, styles, shared strings and comments
+/// -- and every relationship and content type is updated to match. SpreadsheetML parts this writer
+/// does not encode yet are left out with a warning rather than written in a form Excel would reject.
+/// </summary>
+internal static class XlsbPackageWriter
+{
+    public const string WorkbookContentType = "application/vnd.ms-excel.sheet.binary.macroEnabled.main";
+    public const string WorksheetContentType = "application/vnd.ms-excel.worksheet";
+    public const string StylesContentType = "application/vnd.ms-excel.styles";
+    public const string SharedStringsContentType = "application/vnd.ms-excel.sharedStrings";
+    public const string CommentsContentType = "application/vnd.ms-excel.comments";
+
+    internal const string OfficeDocumentRelType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+    internal const string RelTypeBase = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+
+    public static IReadOnlyList<string> Convert(Stream xlsxPackage, Stream destination)
+    {
+        var warnings = new XlsbWarnings();
+        using var input = new ZipArchive(xlsxPackage, ZipArchiveMode.Read, leaveOpen: true);
+        var package = new OpcPackage(input);
+
+        var workbookPath = package.GetRelationships(string.Empty)
+            .FirstOrDefault(r => r.Type == OfficeDocumentRelType)?.TargetPath
+            ?? throw new InvalidDataException("The workbook package has no main workbook part.");
+        var workbookXml = package.LoadXml(workbookPath)
+            ?? throw new InvalidDataException("The workbook part is missing.");
+        var workbookRels = package.GetRelationships(workbookPath);
+
+        // Parts whose content is re-encoded (old path -> new path) and parts that are left out.
+        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var converted = new Dictionary<string, (byte[] Bytes, string ContentType)>(StringComparer.OrdinalIgnoreCase);
+        var dropped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var newWorkbookPath = ChangeExtension(workbookPath);
+        renamed[workbookPath] = newWorkbookPath;
+
+        // Sheets: keep worksheets, leave out chart sheets and dialog/macro sheets.
+        var sheetsElement = workbookXml.Root?.Element(M("sheets"));
+        var sourceSheets = sheetsElement?.Elements(M("sheet")).ToList() ?? [];
+        var sheets = new List<SheetEntry>();
+        var sourceToKept = new Dictionary<int, int>();
+        for (var i = 0; i < sourceSheets.Count; i++)
+        {
+            var element = sourceSheets[i];
+            var relId = element.Attribute(Rel + "id")?.Value;
+            var rel = workbookRels.FirstOrDefault(r => r.Id == relId);
+            if (rel is null || !rel.Type.EndsWith("/worksheet", StringComparison.Ordinal))
+            {
+                warnings.Add($"[xlsb]: The sheet \"{element.Attr("name")}\" is a chart sheet or another sheet type that FreeX does not write to .xlsb files yet, so it was left out.");
+                if (rel is not null)
+                    dropped.Add(rel.TargetPath);
+                continue;
+            }
+            sourceToKept[i] = sheets.Count;
+            sheets.Add(new SheetEntry(element, rel, element.Attr("name") ?? $"Sheet{sheets.Count + 1}"));
+        }
+        if (sheets.Count == 0)
+            throw new InvalidDataException("An .xlsb workbook needs at least one worksheet.");
+
+        var formulas = new XlsbFormulaWorkbook(sheets.Select(s => s.Name));
+
+        // Defined names first, so their indexes are fixed before any formula refers to them.
+        var definedNames = new List<(XlsbDefinedName Name, string? Formula)>();
+        foreach (var definedName in workbookXml.Root?.Element(M("definedNames"))?.Elements(M("definedName")) ?? [])
+        {
+            var scope = -1;
+            if (definedName.Attribute("localSheetId") is not null)
+            {
+                if (!sourceToKept.TryGetValue(definedName.IntAttr("localSheetId"), out scope))
+                    continue;
+            }
+            var rawName = definedName.Attr("name") ?? string.Empty;
+            var builtIn = rawName.StartsWith("_xlnm.", StringComparison.OrdinalIgnoreCase);
+            var name = new XlsbDefinedName
+            {
+                Name = builtIn ? rawName["_xlnm.".Length..] : rawName,
+                ScopeSheet = scope,
+                IsHidden = definedName.BoolAttr("hidden"),
+                IsFunction = definedName.BoolAttr("function"),
+                IsVbProcedure = definedName.BoolAttr("vbProcedure"),
+                IsXlm = definedName.BoolAttr("xlm"),
+                IsBuiltIn = builtIn,
+                FunctionGroupId = definedName.IntAttr("functionGroupId"),
+                Comment = definedName.Attr("comment"),
+            };
+            formulas.AddName(name);
+            definedNames.Add((name, definedName.Value));
+        }
+
+        // Tables: their geometry lets structured references be stored as plain ranges.
+        foreach (var sheet in sheets)
+        {
+            foreach (var rel in package.GetRelationships(sheet.Rel.TargetPath).Where(r => r.Type == RelTypeBase + "table"))
+            {
+                var table = package.LoadXml(rel.TargetPath)?.Root;
+                if (table is null || !XlsbCellRange.TryParse(table.Attr("ref"), out var range))
+                    continue;
+                var columns = table.Element(M("tableColumns"))?.Elements(M("tableColumn")).Select(c => c.Attr("name") ?? string.Empty).ToList() ?? [];
+                formulas.Tables.Add(new XlsbTableInfo(
+                    table.Attr("name") ?? table.Attr("displayName") ?? string.Empty,
+                    formulas.GetSheetIndex(sheet.Name),
+                    range,
+                    table.Attribute("headerRowCount") is null ? 1 : table.IntAttr("headerRowCount"),
+                    table.IntAttr("totalsRowCount"),
+                    columns));
+            }
+        }
+
+        // Styles and shared strings.
+        var stylesRel = workbookRels.FirstOrDefault(r => r.Type == RelTypeBase + "styles");
+        var styles = new XlsbStylesWriter(stylesRel is null ? null : package.LoadXml(stylesRel.TargetPath));
+        var sstRel = workbookRels.FirstOrDefault(r => r.Type == RelTypeBase + "sharedStrings");
+        var sharedStrings = XlsbSharedStringTable.FromXml(sstRel is null ? null : package.LoadXml(sstRel.TargetPath), styles);
+
+        // Decide which other parts survive, before converting sheets (sheets need the dropped relationship ids).
+        foreach (var entry in package.PartPaths)
+        {
+            if (renamed.ContainsKey(entry) || dropped.Contains(entry))
+                continue;
+            var contentType = package.GetContentType(entry);
+            if (IsDroppedSpreadsheetPart(entry, contentType, out var description))
+            {
+                dropped.Add(entry);
+                if (description is not null)
+                    warnings.Add($"[xlsb]: {description} are not written to .xlsb files yet, so they were left out.");
+            }
+        }
+
+        // Worksheets and their comments.
+        for (var i = 0; i < sheets.Count; i++)
+        {
+            var sheet = sheets[i];
+            var sheetPath = sheet.Rel.TargetPath;
+            var sheetRels = package.GetRelationships(sheetPath);
+            var droppedIds = new HashSet<string>(
+                sheetRels.Where(r => !r.IsExternal && dropped.Contains(r.TargetPath)).Select(r => r.Id),
+                StringComparer.Ordinal);
+
+            var sheetXml = package.LoadXml(sheetPath) ?? new XDocument(new XElement(M("worksheet")));
+            var bytes = new XlsbWorksheetWriter(sheetXml, i, sheet.Name, formulas, sharedStrings, styles, warnings, droppedIds).Write();
+            var newPath = ChangeExtension(sheetPath);
+            renamed[sheetPath] = newPath;
+            converted[newPath] = (bytes, WorksheetContentType);
+
+            foreach (var commentRel in sheetRels.Where(r => r.Type == RelTypeBase + "comments" && !r.IsExternal))
+            {
+                var commentsXml = package.LoadXml(commentRel.TargetPath);
+                if (commentsXml is null)
+                    continue;
+                var commentPath = ChangeExtension(commentRel.TargetPath);
+                renamed[commentRel.TargetPath] = commentPath;
+                converted[commentPath] = (XlsbCommentsWriter.Write(commentsXml, styles), CommentsContentType);
+            }
+        }
+
+        // Defined name formulas (after sheets, which may have added function names).
+        var compiledNames = new Dictionary<XlsbDefinedName, XlsbCompiledFormula?>();
+        foreach (var (name, formula) in definedNames)
+        {
+            if (string.IsNullOrWhiteSpace(formula))
+            {
+                compiledNames[name] = null;
+                continue;
+            }
+            try
+            {
+                compiledNames[name] = XlsbFormulaCompiler.Compile(formula, formulas, XlsbFormulaKind.Name, Math.Max(0, name.ScopeSheet));
+            }
+            catch (XlsbFormulaException ex)
+            {
+                warnings.Add($"[xlsb]: The defined name \"{name.Name}\" could not be stored in .xlsb and has no formula in the saved file ({ex.Message}).");
+                compiledNames[name] = null;
+            }
+        }
+
+        if (stylesRel is not null)
+        {
+            var path = ChangeExtension(stylesRel.TargetPath);
+            renamed[stylesRel.TargetPath] = path;
+            converted[path] = (styles.Write(), StylesContentType);
+        }
+        else
+        {
+            var path = CombinePath(DirectoryOf(newWorkbookPath), "styles.bin");
+            converted[path] = (styles.Write(), StylesContentType);
+        }
+
+        var sstPath = sstRel is not null
+            ? ChangeExtension(sstRel.TargetPath)
+            : CombinePath(DirectoryOf(newWorkbookPath), "sharedStrings.bin");
+        if (sstRel is not null)
+            renamed[sstRel.TargetPath] = sstPath;
+        converted[sstPath] = (sharedStrings.Write(), SharedStringsContentType);
+
+        var workbookBytes = XlsbWorkbookPartWriter.Write(workbookXml, sheets, sourceToKept, formulas, compiledNames, warnings);
+        converted[newWorkbookPath] = (workbookBytes, WorkbookContentType);
+
+        WritePackage(package, destination, renamed, converted, dropped, workbookPath, stylesRel is null, sstRel is null);
+        return warnings.Items;
+    }
+
+    internal sealed record SheetEntry(XElement Element, OpcRelationship Rel, string Name);
+
+    private static bool IsDroppedSpreadsheetPart(string path, string? contentType, out string? description)
+    {
+        description = null;
+        if (contentType is null)
+            return false;
+        var type = contentType.ToLowerInvariant();
+        switch (type)
+        {
+            case var t when t.EndsWith(".calcchain+xml", StringComparison.Ordinal):
+                return true; // Excel rebuilds the calculation chain
+            case var t when t.EndsWith(".table+xml", StringComparison.Ordinal):
+                description = "Tables (formulas that refer to them are kept as cell references)";
+                return true;
+            case var t when t.Contains(".pivottable+xml", StringComparison.Ordinal) ||
+                            t.Contains(".pivotcachedefinition+xml", StringComparison.Ordinal) ||
+                            t.Contains(".pivotcacherecords+xml", StringComparison.Ordinal):
+                description = "PivotTables";
+                return true;
+            case var t when t.Contains(".externallink+xml", StringComparison.Ordinal):
+                description = "Links to other workbooks";
+                return true;
+            case var t when t.Contains(".connections+xml", StringComparison.Ordinal) ||
+                            t.Contains(".querytable+xml", StringComparison.Ordinal):
+                description = "Data connections and query tables";
+                return true;
+            case var t when t.Contains("slicer", StringComparison.Ordinal) || t.Contains("timeline", StringComparison.Ordinal):
+                description = "Slicers and timelines";
+                return true;
+            case var t when t.Contains(".sheetmetadata+xml", StringComparison.Ordinal):
+                return true; // dynamic-array metadata; arrays are written as array formulas
+            case var t when t.Contains(".chartsheet+xml", StringComparison.Ordinal) ||
+                            t.Contains(".dialogsheet+xml", StringComparison.Ordinal) ||
+                            t.Contains("macrosheet", StringComparison.Ordinal):
+                return true;
+            case var t when t.Contains(".volatiledependencies+xml", StringComparison.Ordinal) ||
+                            t.Contains(".tablesinglecells+xml", StringComparison.Ordinal) ||
+                            t.Contains(".revision", StringComparison.Ordinal) ||
+                            t.Contains(".usernames+xml", StringComparison.Ordinal):
+                description = "Shared-workbook revisions and other legacy workbook parts";
+                return true;
+            case var t when t.Contains("richdata", StringComparison.Ordinal) || t.Contains("rdrichvalue", StringComparison.Ordinal) ||
+                            t.Contains("rdarray", StringComparison.Ordinal) || t.Contains("rdsupportingproperty", StringComparison.Ordinal):
+                description = "Pictures in cells and linked data types";
+                return true;
+        }
+        return false;
+    }
+
+    internal static void WritePackage(
+        OpcPackage package,
+        Stream destination,
+        IReadOnlyDictionary<string, string> renamed,
+        IReadOnlyDictionary<string, (byte[] Bytes, string ContentType)> converted,
+        IReadOnlySet<string> dropped,
+        string workbookPath,
+        bool addStylesRelationship,
+        bool addSharedStringsRelationship,
+        string addedPartExtension = ".bin")
+    {
+        using var output = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
+        var overrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (extension, type) in package.DefaultContentTypes)
+        {
+            // A default that names the main workbook type would mislabel every other part with that
+            // extension once the workbook part changes format; the workbook gets an override instead.
+            if (type.Contains(".main", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(extension, "xml", StringComparison.OrdinalIgnoreCase))
+                    defaults[extension] = "application/xml";
+                continue;
+            }
+            defaults[extension] = type;
+        }
+
+        // Parts that are copied unchanged.
+        foreach (var path in package.PartPaths)
+        {
+            if (renamed.ContainsKey(path) || dropped.Contains(path) || converted.ContainsKey(path))
+                continue;
+            if (path.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
+                continue; // rewritten below
+            if (dropped.Any(d => path.StartsWith(DirectoryOf(d) + "_rels/" + FileName(d) + ".rels", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            WriteEntry(output, path, package.ReadBytes(path));
+            if (package.GetOverrideContentType(path) is { } type)
+                overrides[path] = type;
+        }
+
+        foreach (var (path, (bytes, contentType)) in converted)
+        {
+            WriteEntry(output, path, bytes);
+            overrides[path] = contentType;
+        }
+
+        // Relationship parts: renamed with their source part, targets updated, links to dropped parts removed.
+        foreach (var relsPath in package.PartPaths.Where(p => p.EndsWith(".rels", StringComparison.OrdinalIgnoreCase)))
+        {
+            var source = OpcPackage.SourcePartOfRelationships(relsPath);
+            if (source is null || dropped.Contains(source))
+                continue;
+            if (source.Length > 0 && !package.PartPaths.Contains(source, StringComparer.OrdinalIgnoreCase))
+                continue;
+            var newSource = renamed.TryGetValue(source, out var renamedSource) ? renamedSource : source;
+            var document = package.LoadXml(relsPath);
+            if (document?.Root is null)
+                continue;
+
+            foreach (var relationship in document.Root.Elements(PackageRel + "Relationship").ToList())
+            {
+                if (string.Equals(relationship.Attribute("TargetMode")?.Value, "External", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var target = OpcPackage.ResolveTarget(source, relationship.Attribute("Target")?.Value ?? string.Empty);
+                if (dropped.Contains(target))
+                {
+                    relationship.Remove();
+                    continue;
+                }
+                if (renamed.TryGetValue(target, out var newTarget))
+                    relationship.SetAttributeValue("Target", OpcPackage.MakeRelativeTarget(newSource, newTarget));
+                else if (!string.Equals(source, newSource, StringComparison.OrdinalIgnoreCase))
+                    relationship.SetAttributeValue("Target", OpcPackage.MakeRelativeTarget(newSource, target));
+            }
+
+            if (string.Equals(source, workbookPath, StringComparison.OrdinalIgnoreCase))
+            {
+                var root = document.Root;
+                if (addStylesRelationship)
+                    AddRelationship(root, RelTypeBase + "styles", "styles" + addedPartExtension);
+                if (addSharedStringsRelationship)
+                    AddRelationship(root, RelTypeBase + "sharedStrings", "sharedStrings" + addedPartExtension);
+            }
+
+            WriteEntry(output, OpcPackage.RelationshipsPathFor(newSource), Serialize(document));
+        }
+
+        // Content types.
+        var types = new XElement(ContentTypes + "Types");
+        foreach (var (extension, contentType) in defaults.OrderBy(d => d.Key, StringComparer.Ordinal))
+        {
+            types.Add(new XElement(ContentTypes + "Default",
+                new XAttribute("Extension", extension),
+                new XAttribute("ContentType", contentType)));
+        }
+        foreach (var (path, contentType) in overrides.OrderBy(o => o.Key, StringComparer.Ordinal))
+        {
+            types.Add(new XElement(ContentTypes + "Override",
+                new XAttribute("PartName", "/" + path),
+                new XAttribute("ContentType", contentType)));
+        }
+        WriteEntry(output, "[Content_Types].xml", Serialize(new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), types)));
+    }
+
+    private static void AddRelationship(XElement root, string type, string target)
+    {
+        var ids = root.Elements(PackageRel + "Relationship").Select(r => r.Attribute("Id")?.Value).ToHashSet(StringComparer.Ordinal);
+        var n = 1;
+        while (ids.Contains("rId" + n.ToString(CultureInfo.InvariantCulture)))
+            n++;
+        root.Add(new XElement(PackageRel + "Relationship",
+            new XAttribute("Id", "rId" + n.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("Type", type),
+            new XAttribute("Target", target)));
+    }
+
+    private static void WriteEntry(ZipArchive archive, string path, byte[] bytes)
+    {
+        var entry = archive.CreateEntry(path, CompressionLevel.Optimal);
+        using var stream = entry.Open();
+        stream.Write(bytes);
+    }
+
+    private static byte[] Serialize(XDocument document)
+    {
+        // Text decoded from a binary part can hold characters XML cannot carry.
+        XmlTextSanitizer.SanitizeInPlace(document);
+        using var stream = new MemoryStream();
+        using (var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(false), Indent = false }))
+            document.Save(writer);
+        return stream.ToArray();
+    }
+
+    internal static string ChangeExtension(string path, string extension = ".bin")
+    {
+        var dot = path.LastIndexOf('.');
+        var slash = path.LastIndexOf('/');
+        return dot > slash ? path[..dot] + extension : path + extension;
+    }
+
+    internal static string DirectoryOf(string path)
+    {
+        var slash = path.LastIndexOf('/');
+        return slash < 0 ? string.Empty : path[..(slash + 1)];
+    }
+
+    private static string FileName(string path)
+    {
+        var slash = path.LastIndexOf('/');
+        return slash < 0 ? path : path[(slash + 1)..];
+    }
+
+    internal static string CombinePath(string directory, string file) => directory + file;
+}
+
+/// <summary>A relationship with its target resolved to a package part path (no leading slash).</summary>
+internal sealed record OpcRelationship(string Id, string Type, string Target, string TargetPath, bool IsExternal);
+
+/// <summary>Minimal read-only view of an OPC zip package.</summary>
+internal sealed class OpcPackage
+{
+    private readonly ZipArchive _archive;
+    private readonly Dictionary<string, ZipArchiveEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _overrides = new(StringComparer.OrdinalIgnoreCase);
+
+    public OpcPackage(ZipArchive archive)
+    {
+        _archive = archive;
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.FullName.EndsWith('/'))
+                continue;
+            _entries[entry.FullName.TrimStart('/')] = entry;
+        }
+
+        var types = LoadXml("[Content_Types].xml")?.Root;
+        foreach (var element in types?.Elements() ?? [])
+        {
+            if (element.Name.LocalName == "Default" && element.Attr("Extension") is { } extension && element.Attr("ContentType") is { } type)
+                DefaultContentTypes[extension] = type;
+            else if (element.Name.LocalName == "Override" && element.Attr("PartName") is { } part && element.Attr("ContentType") is { } overrideType)
+                _overrides[Uri.UnescapeDataString(part.TrimStart('/'))] = overrideType;
+        }
+    }
+
+    public Dictionary<string, string> DefaultContentTypes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public IEnumerable<string> PartPaths => _entries.Keys.Where(k => !string.Equals(k, "[Content_Types].xml", StringComparison.OrdinalIgnoreCase)).ToList();
+
+    public string? GetOverrideContentType(string path) => _overrides.TryGetValue(path, out var type) ? type : null;
+
+    public string? GetContentType(string path)
+    {
+        if (_overrides.TryGetValue(path, out var type))
+            return type;
+        var dot = path.LastIndexOf('.');
+        return dot >= 0 && DefaultContentTypes.TryGetValue(path[(dot + 1)..], out var defaultType) ? defaultType : null;
+    }
+
+    public byte[] ReadBytes(string path)
+    {
+        if (!_entries.TryGetValue(path, out var entry))
+            return [];
+        using var stream = entry.Open();
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    public bool Exists(string path) => _entries.ContainsKey(path);
+
+    public XDocument? LoadXml(string path)
+    {
+        if (!_entries.TryGetValue(path, out var entry))
+            return null;
+        using var stream = entry.Open();
+        return OpcXml.LoadXml(stream, LoadOptions.PreserveWhitespace);
+    }
+
+    public List<OpcRelationship> GetRelationships(string sourcePart)
+    {
+        var relsPath = RelationshipsPathFor(sourcePart);
+        var document = LoadXml(relsPath);
+        var list = new List<OpcRelationship>();
+        foreach (var rel in document?.Root?.Elements(XlsbXml.PackageRel + "Relationship") ?? [])
+        {
+            var target = rel.Attr("Target") ?? string.Empty;
+            var external = string.Equals(rel.Attr("TargetMode"), "External", StringComparison.OrdinalIgnoreCase);
+            list.Add(new OpcRelationship(
+                rel.Attr("Id") ?? string.Empty,
+                rel.Attr("Type") ?? string.Empty,
+                target,
+                external ? target : ResolveTarget(sourcePart, target),
+                external));
+        }
+        return list;
+    }
+
+    public static string RelationshipsPathFor(string sourcePart)
+    {
+        if (sourcePart.Length == 0)
+            return "_rels/.rels";
+        var slash = sourcePart.LastIndexOf('/');
+        return slash < 0
+            ? "_rels/" + sourcePart + ".rels"
+            : sourcePart[..(slash + 1)] + "_rels/" + sourcePart[(slash + 1)..] + ".rels";
+    }
+
+    /// <summary>The part a .rels file belongs to ("" for the package), or null when the path is not a .rels part.</summary>
+    public static string? SourcePartOfRelationships(string relsPath)
+    {
+        if (string.Equals(relsPath, "_rels/.rels", StringComparison.OrdinalIgnoreCase))
+            return string.Empty;
+        var marker = relsPath.LastIndexOf("_rels/", StringComparison.OrdinalIgnoreCase);
+        if (marker < 0 || !relsPath.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var directory = relsPath[..marker];
+        var file = relsPath[(marker + "_rels/".Length)..^".rels".Length];
+        return directory + file;
+    }
+
+    public static string ResolveTarget(string sourcePart, string target)
+    {
+        target = Uri.UnescapeDataString(target);
+        if (target.StartsWith('/'))
+            return Normalize(target.TrimStart('/'));
+        var slash = sourcePart.LastIndexOf('/');
+        var baseDirectory = slash < 0 ? string.Empty : sourcePart[..(slash + 1)];
+        return Normalize(baseDirectory + target);
+    }
+
+    private static string Normalize(string path)
+    {
+        var parts = new List<string>();
+        foreach (var segment in path.Split('/'))
+        {
+            if (segment is "" or ".")
+                continue;
+            if (segment == "..")
+            {
+                if (parts.Count > 0)
+                    parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            parts.Add(segment);
+        }
+        return string.Join('/', parts);
+    }
+
+    public static string MakeRelativeTarget(string sourcePart, string targetPath)
+    {
+        var sourceDir = sourcePart.Contains('/') ? sourcePart[..sourcePart.LastIndexOf('/')].Split('/') : [];
+        var target = targetPath.Split('/');
+        var common = 0;
+        while (common < sourceDir.Length && common < target.Length - 1 &&
+               string.Equals(sourceDir[common], target[common], StringComparison.OrdinalIgnoreCase))
+        {
+            common++;
+        }
+        var builder = new StringBuilder();
+        for (var i = common; i < sourceDir.Length; i++)
+            builder.Append("../");
+        builder.Append(string.Join('/', target.Skip(common)));
+        return builder.ToString();
+    }
+}

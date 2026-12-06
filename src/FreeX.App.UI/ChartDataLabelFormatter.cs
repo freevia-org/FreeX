@@ -73,6 +73,7 @@ public static class ChartDataLabelFormatter
             && !chart.ShowDataLabelSeriesName
             && !ShouldRenderPercentageLabels(chart)
             && !IsPercentStackedChart(chart)
+            && !ChartTypeSupport.IsStackedLine(chart)
             && !RequiresDataLabelAnnotationFormatting(chart);
 
     public static bool ShouldUseAnnotationLabels(ChartModel chart) =>
@@ -82,6 +83,8 @@ public static class ChartDataLabelFormatter
                 || !chart.ShowDataLabelValue
                 || ShouldRenderPercentageLabels(chart)
                 || IsPercentStackedChart(chart)
+                // A stacked line's OxyPlot Y is the running total; Excel labels the series' own value.
+                || ChartTypeSupport.IsStackedLine(chart)
                 || RequiresDataLabelAnnotationFormatting(chart));
 
     public static string FormatLabelValue(ChartModel chart, double value) =>

@@ -166,6 +166,9 @@ public sealed partial class LegacyXlsFileAdapter : IWarningCollectingFileAdapter
         return XlsxFileAdapter.CreateSourceModelFingerprint(workbook);
     }
 
+    /// <summary>True when the workbook was loaded through the values-only fallback reader.</summary>
+    internal static bool IsValuesOnly(Workbook workbook) => ValuesOnlyWorkbooks.TryGetValue(workbook, out _);
+
     private static void MarkValuesOnly(Workbook workbook) =>
         ValuesOnlyWorkbooks.AddOrUpdate(workbook, new object());
 

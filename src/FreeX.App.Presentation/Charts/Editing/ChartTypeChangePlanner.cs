@@ -7,7 +7,21 @@ namespace FreeX.App.Presentation.Charts.Editing;
 /// A selectable chart type for the "Change Chart Type" picker: the <see cref="ChartType"/> and the
 /// English label a shell shows for it.
 /// </summary>
-public sealed record ChartTypeChoice(ChartType Type, string DisplayName);
+/// <para>
+/// Excel's Line-family subtypes share <see cref="ChartType.Line"/> and differ in
+/// <paramref name="LineGrouping"/> (Line / Stacked Line / 100% Stacked Line) and
+/// <paramref name="LineMarkers"/> ("with Markers" or not); <paramref name="LineMarkers"/> is null for
+/// every non-line choice, meaning "leave the series markers alone".
+/// </para>
+public sealed record ChartTypeChoice(
+    ChartType Type,
+    string DisplayName,
+    ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
+    bool? LineMarkers = null)
+{
+    /// <summary>True when this choice is the subtype a chart already has (type, grouping and markers).</summary>
+    public bool Matches(ChartModel chart) => ChartTypeChangePlanner.MatchesSubtype(chart, Type, LineGrouping, LineMarkers);
+}
 
 /// <summary>
 /// A "Change Chart Type" category for the left-hand category list (Column, Line, Pie, …): the
@@ -23,7 +37,11 @@ public sealed record ChartTypeCategory(string NameKey, IReadOnlyList<ChartTypeCh
 /// <see cref="ChartType"/> (when the type differs from the chart's current type and the renderer
 /// supports authoring it) or an English reason the change was rejected / is a no-op.
 /// </summary>
-public readonly record struct ChartTypeChangePlan(ChartType? AppliedType, string? Message)
+public readonly record struct ChartTypeChangePlan(
+    ChartType? AppliedType,
+    string? Message,
+    ChartLineGrouping? AppliedLineGrouping = null,
+    bool? AppliedLineMarkers = null)
 {
     /// <summary>True when a real type change should be dispatched to <see cref="ChangeChartTypeCommand"/>.</summary>
     public bool HasChange => AppliedType is not null;
@@ -58,6 +76,7 @@ public static class ChartTypeChangePlanner
     public const double PickerButtonWidth = 76;
 
     // English display labels and shell-localization keys for every renderer-authorable family, in a stable gallery-style order.
+    // The first entry for a type is its plain subtype (what DisplayName(type) / DisplayNameKey(type) return).
     private static readonly (ChartType Type, string DisplayName, string DisplayNameKey)[] Catalog =
     [
         (ChartType.Column, "Clustered Column", "ChartType_ClusteredColumn"),
@@ -90,6 +109,18 @@ public static class ChartTypeChangePlanner
         (ChartType.BoxAndWhisker, "Box & Whisker", "MainWindow_TooltipTitle_BoxAndWhiskerChart"),
         (ChartType.Waterfall, "Waterfall", "MainWindow_Content_Waterfall"),
         (ChartType.Funnel, "Funnel", "MainWindow_Content_Funnel"),
+    ];
+
+    // Excel's Line gallery, in its order: Line, Stacked Line, 100% Stacked Line, then the same three
+    // "with Markers", then 3-D Line. All but 3-D Line are ChartType.Line with a grouping / markers.
+    private static readonly (ChartLineGrouping Grouping, bool Markers, string DisplayName, string DisplayNameKey)[] LineSubtypeCatalog =
+    [
+        (ChartLineGrouping.Standard, false, "Line", "ChartType_Line"),
+        (ChartLineGrouping.Stacked, false, "Stacked Line", "ChartType_StackedLine"),
+        (ChartLineGrouping.PercentStacked, false, "100% Stacked Line", "ChartType_PercentStackedLine"),
+        (ChartLineGrouping.Standard, true, "Line with Markers", "ChartType_LineWithMarkers"),
+        (ChartLineGrouping.Stacked, true, "Stacked Line with Markers", "ChartType_StackedLineWithMarkers"),
+        (ChartLineGrouping.PercentStacked, true, "100% Stacked Line with Markers", "ChartType_PercentStackedLineWithMarkers"),
     ];
 
     private static readonly ChartType[] RecommendedTypes =
@@ -153,7 +184,11 @@ public static class ChartTypeChangePlanner
     /// dropped, matching <see cref="GetSupportedChoices"/>. Each category carries a localization
     /// <see cref="ChartTypeCategory.NameKey"/> the shell resolves through its own UiText.
     /// </summary>
-    public static IReadOnlyList<ChartTypeCategory> GetCategories()
+    /// <param name="includeLineSubtypes">
+    /// False lists only the plain Line and 3-D Line in the Line category, for pickers (the PivotChart
+    /// type picker) whose command applies a bare <see cref="ChartType"/> without a line subtype.
+    /// </param>
+    public static IReadOnlyList<ChartTypeCategory> GetCategories(bool includeLineSubtypes = true)
     {
         var categories = new List<ChartTypeCategory>(CategoryCatalog.Length);
         foreach (var (nameKey, types) in CategoryCatalog)
@@ -161,8 +196,17 @@ public static class ChartTypeChangePlanner
             var choices = new List<ChartTypeChoice>(types.Length);
             foreach (var type in types)
             {
-                if (ChartTypeSupport.IsAuthorable(type))
+                if (!ChartTypeSupport.IsAuthorable(type))
+                    continue;
+                if (type == ChartType.Line && includeLineSubtypes)
+                {
+                    foreach (var (grouping, markers, displayName, _) in LineSubtypeCatalog)
+                        choices.Add(new ChartTypeChoice(type, displayName, grouping, markers));
+                }
+                else
+                {
                     choices.Add(new ChartTypeChoice(type, DisplayName(type)));
+                }
             }
 
             if (choices.Count > 0)
@@ -194,6 +238,86 @@ public static class ChartTypeChangePlanner
         }
 
         return type.ToString();
+    }
+
+    /// <summary>
+    /// The English label of a (possibly line-subtype) choice: "Stacked Line with Markers" etc. for
+    /// <see cref="ChartType.Line"/>, otherwise <see cref="DisplayName(ChartType)"/>.
+    /// </summary>
+    public static string DisplayName(ChartType type, ChartLineGrouping lineGrouping, bool? lineMarkers) =>
+        TryFindLineSubtype(type, lineGrouping, lineMarkers, out var entry) ? entry.DisplayName : DisplayName(type);
+
+    /// <summary>The shell localization key of a (possibly line-subtype) choice.</summary>
+    public static string DisplayNameKey(ChartType type, ChartLineGrouping lineGrouping, bool? lineMarkers) =>
+        TryFindLineSubtype(type, lineGrouping, lineMarkers, out var entry) ? entry.DisplayNameKey : DisplayNameKey(type);
+
+    /// <summary>The English label of the subtype <paramref name="chart"/> currently is.</summary>
+    public static string DisplayName(ChartModel chart)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        return DisplayName(chart.Type, chart.LineGrouping, ChartTypeSupport.HasVisibleSeriesMarkers(chart));
+    }
+
+    /// <summary>
+    /// True when <paramref name="chart"/> already is the given subtype. A null
+    /// <paramref name="lineMarkers"/> (every non-line choice) ignores markers; the line grouping only
+    /// matters for a 2-D line chart.
+    /// </summary>
+    public static bool MatchesSubtype(ChartModel chart, ChartType type, ChartLineGrouping lineGrouping, bool? lineMarkers)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (chart.Type != type)
+            return false;
+        if (type == ChartType.Line && chart.LineGrouping != lineGrouping)
+            return false;
+        return lineMarkers is not { } markers || ChartTypeSupport.HasVisibleSeriesMarkers(chart) == markers;
+    }
+
+    /// <summary>
+    /// Validates a requested subtype change against the chart's current subtype: like
+    /// <see cref="Plan(ChartType, ChartType)"/>, but switching between Line, Stacked Line and
+    /// 100% Stacked Line (with or without markers) is a real change even though the type stays
+    /// <see cref="ChartType.Line"/>.
+    /// </summary>
+    public static ChartTypeChangePlan Plan(
+        ChartModel chart,
+        ChartType requestedType,
+        ChartLineGrouping requestedLineGrouping,
+        bool? requestedLineMarkers)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (!ChartTypeSupport.IsAuthorable(requestedType))
+            return new ChartTypeChangePlan(null, ChartAuthoringPlanner.DeferredAuthoringMessage);
+
+        if (MatchesSubtype(chart, requestedType, requestedLineGrouping, requestedLineMarkers))
+            return new ChartTypeChangePlan(null, "The chart is already this type.");
+
+        return new ChartTypeChangePlan(
+            requestedType,
+            null,
+            requestedType == ChartType.Line ? requestedLineGrouping : null,
+            requestedLineMarkers);
+    }
+
+    private static bool TryFindLineSubtype(
+        ChartType type,
+        ChartLineGrouping lineGrouping,
+        bool? lineMarkers,
+        out (ChartLineGrouping Grouping, bool Markers, string DisplayName, string DisplayNameKey) entry)
+    {
+        entry = default;
+        if (type != ChartType.Line)
+            return false;
+        foreach (var candidate in LineSubtypeCatalog)
+        {
+            if (candidate.Grouping == lineGrouping && candidate.Markers == (lineMarkers ?? false))
+            {
+                entry = candidate;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -7,7 +7,10 @@ using FreeX.Core.Model;
 
 namespace FreeX.App.Host;
 
-public sealed record ChangeChartTypeDialogResult(ChartType ChartType);
+public sealed record ChangeChartTypeDialogResult(
+    ChartType ChartType,
+    ChartLineGrouping? LineGrouping = null,
+    bool? LineMarkers = null);
 
 public sealed class ChangeChartTypeDialog : Window
 {
@@ -17,8 +20,25 @@ public sealed class ChangeChartTypeDialog : Window
     public ChartType SelectedChartType { get; private set; }
     public ChangeChartTypeDialogResult Result { get; private set; }
 
-    public ChangeChartTypeDialog(ChartType currentType)
+    private readonly ChartModel? _currentChart;
+
+    /// <summary>
+    /// Opens the picker on <paramref name="currentChart"/>'s own subtype, so a Stacked Line or
+    /// "Line with Markers" chart highlights that entry rather than the plain Line.
+    /// </summary>
+    public ChangeChartTypeDialog(ChartModel currentChart)
+        : this(currentChart.Type, currentChart)
     {
+    }
+
+    public ChangeChartTypeDialog(ChartType currentType)
+        : this(currentType, null)
+    {
+    }
+
+    private ChangeChartTypeDialog(ChartType currentType, ChartModel? currentChart)
+    {
+        _currentChart = currentChart;
         SelectedChartType = currentType;
         Result = CreateResult(currentType);
         Title = UiText.Get("ChangeChartType_Title");
@@ -37,7 +57,7 @@ public sealed class ChangeChartTypeDialog : Window
         };
         DockPanel.SetDock(heading, Dock.Top);
         root.Children.Add(heading);
-        var panel = InsertChartDialog.CreateAllChartsPanel(_categoryList, _subtypeGallery, currentType);
+        var panel = InsertChartDialog.CreateAllChartsPanel(_categoryList, _subtypeGallery, currentType, currentChart);
         panel.Height = ChartTypeChangePlanner.PickerPanelHeight;
         // The "All Charts" grid has three columns: Auto (category list) | Star (subtype gallery) | 180 (preview).
         // The shared InsertChartDialog hosts this grid inside a width-bounded TabControl, so the Star column
@@ -95,7 +115,8 @@ public sealed class ChangeChartTypeDialog : Window
 
         var choices = ChartTypePickerPlanner.GetGalleryChoices(category.Name, WpfResourceKeyTextResolver.Instance);
         _subtypeGallery.ItemsSource = choices;
-        var selected = choices.FirstOrDefault(c => c.Type == currentType)
+        var selected = (_currentChart is null ? null : choices.FirstOrDefault(c => c.Matches(_currentChart)))
+            ?? choices.FirstOrDefault(c => c.Type == currentType)
             ?? (choices.Count > 0 ? choices[0] : null);
         _subtypeGallery.SelectedItem = selected;
     }
@@ -107,8 +128,17 @@ public sealed class ChangeChartTypeDialog : Window
     private void AcceptSelectedChartType()
     {
         if (_subtypeGallery.SelectedItem is ChartTypeGalleryChoice option)
+        {
             SelectedChartType = option.Type;
-        Result = CreateResult(SelectedChartType);
+            Result = new ChangeChartTypeDialogResult(
+                option.Type,
+                option.Type == ChartType.Line ? option.LineGrouping : null,
+                option.LineMarkers);
+        }
+        else
+        {
+            Result = CreateResult(SelectedChartType);
+        }
         DialogResult = true;
     }
 

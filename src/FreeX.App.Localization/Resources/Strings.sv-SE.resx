@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D-linje</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Staplad linje</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100 % staplad linje</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Linje med brytpunkter</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Staplad linje med brytpunkter</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100 % staplad linje med brytpunkter</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Cirkel</value>
   </data>

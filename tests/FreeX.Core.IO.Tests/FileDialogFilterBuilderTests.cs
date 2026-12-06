@@ -201,10 +201,10 @@ public sealed class FileDialogFilterBuilderTests
     public void BuildOpenFilter_RealAdaptersExposeExcelOpenAliases()
     {
         var filter = BuildOpenFilter(
-            [new XlsxFileAdapter(), new LegacyXlsFileAdapter(), new CsvFileAdapter(), new SpreadsheetXmlFileAdapter(), new NativeJsonAdapter()]);
+            [new XlsxFileAdapter(), new XlsbFileAdapter(), new LegacyXlsFileAdapter(), new CsvFileAdapter(), new SpreadsheetXmlFileAdapter(), new NativeJsonAdapter()]);
 
-        filter.Should().Contain("*.xlsx;*.xlsm;*.xltx;*.xltm;*.xls;*.xlsb;*.xlt;*.csv;*.xml;*.fxl");
-        filter.Should().Contain("XLSB Binary Workbook (*.xlsb)|*.xlsb");
+        filter.Should().Contain("*.xlsx;*.xlsm;*.xltx;*.xltm;*.xlsb;*.xls;*.xlt;*.csv;*.xml;*.fxl");
+        filter.Should().Contain("Excel Binary Workbook (*.xlsb)|*.xlsb");
         filter.Should().Contain("XLT 97-2003 Template (*.xlt)|*.xlt");
         filter.Should().Contain("XLTM Macro-Enabled Template (*.xltm)|*.xltm");
         filter.Should().Contain("XML Spreadsheet 2003 (*.xml)|*.xml");
@@ -221,7 +221,13 @@ public sealed class FileDialogFilterBuilderTests
         filter.Should().NotContain("XLSM Macro-Enabled Workbook (*.xlsm)|*.xlsm");
         filter.Should().NotContain("XLTX Template (*.xltx)|*.xltx");
         filter.Should().NotContain("XLTM Macro-Enabled Template (*.xltm)|*.xltm");
-        filter.Should().NotContain("XLSB Binary Workbook (*.xlsb)|*.xlsb");
+    }
+
+    [Fact]
+    public void BuildSaveFilter_XlsbAdapterOffersBinaryWorkbook()
+    {
+        BuildSaveFilter([new XlsxFileAdapter(), new XlsbFileAdapter()])
+            .Should().Be("XLSX Workbook (*.xlsx)|*.xlsx|Excel Binary Workbook (*.xlsb)|*.xlsb");
     }
 
     [Theory]
@@ -301,7 +307,7 @@ public sealed class FileDialogFilterBuilderTests
     [InlineData("XLTX", typeof(XlsxFileAdapter), ".xltx", true)]
     [InlineData(".xltm", typeof(XlsxFileAdapter), ".xltm", true)]
     [InlineData("XLS", typeof(LegacyXlsFileAdapter), ".xls", false)]
-    [InlineData(".xlsb", typeof(LegacyXlsFileAdapter), ".xlsb", false)]
+    [InlineData(".xlsb", typeof(XlsbFileAdapter), ".xlsb", false)]
     [InlineData("XLT", typeof(LegacyXlsFileAdapter), ".xlt", true)]
     [InlineData(".csv", typeof(CsvFileAdapter), ".csv", false)]
     [InlineData(".xml", typeof(SpreadsheetXmlFileAdapter), ".xml", false)]
@@ -312,7 +318,7 @@ public sealed class FileDialogFilterBuilderTests
         string expectedExtension,
         bool opensAsTemplate)
     {
-        var adapters = new IFileAdapter[] { new XlsxFileAdapter(), new LegacyXlsFileAdapter(), new CsvFileAdapter(), new SpreadsheetXmlFileAdapter(), new NativeJsonAdapter() };
+        var adapters = new IFileAdapter[] { new XlsxFileAdapter(), new XlsbFileAdapter(), new LegacyXlsFileAdapter(), new CsvFileAdapter(), new SpreadsheetXmlFileAdapter(), new NativeJsonAdapter() };
 
         var result = FileFormatResolver.FindOpenAdapter(adapters, extension, out var format);
 

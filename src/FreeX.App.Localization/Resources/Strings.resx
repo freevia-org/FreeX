@@ -7249,6 +7249,21 @@ Changing cell value: {2}</value>
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D Line</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Stacked Line</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% Stacked Line</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Line with Markers</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Stacked Line with Markers</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% Stacked Line with Markers</value>
+  </data>
   <data name="ChartAxisFormat_InvalidMaximumMessage" xml:space="preserve">
     <value>Enter a numeric maximum value or leave it blank.</value>
   </data>

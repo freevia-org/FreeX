@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>Γραμμή 3D</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Στοιβαγμένη γραμμή</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% στοιβαγμένη γραμμή</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Γραμμή με δείκτες</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Στοιβαγμένη γραμμή με δείκτες</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% στοιβαγμένη γραμμή με δείκτες</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Πίτα</value>
   </data>

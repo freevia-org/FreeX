@@ -48,9 +48,9 @@ public sealed partial class DocumentationIndexTests
 
         // Macro-enabled workbooks/templates gained save support (XlsmFileAdapter/XltmFileAdapter
         // declare CanSave: true), and so did legacy .xls/.xlt (LegacyXlsFileAdapter), so the
-        // open-only set is now .xlsb plus dBASE and PDF.
-        troubleshooting.Should().Contain(
-            "binary workbooks (`.xlsb`), dBASE (`.dbf`), and PDF (`.pdf`) are open-only imports");
+        // open-only set is now dBASE and PDF (.xlsb gained XlsbFileAdapter).
+        troubleshooting.Should().Contain("dBASE (`.dbf`) and PDF (`.pdf`) are open-only imports");
+        troubleshooting.Should().Contain("Excel Binary Workbooks (`.xlsb`) open **and** save");
         troubleshooting.Should().Contain("(`.xls`, `.xlt`) open **and** save");
         troubleshooting.Should().Contain("(`.xlsm`, `.xltm`) and `.xltx` templates open **and** save");
         troubleshooting.Should().NotContain("It does not open `.xls`");

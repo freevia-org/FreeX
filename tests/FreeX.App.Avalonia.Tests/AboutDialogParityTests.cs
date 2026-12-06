@@ -44,7 +44,7 @@ public sealed class AboutDialogParityTests
                 AboutDialogMetrics.TextPadding));
             text.LineHeight.Should().Be(AboutDialogMetrics.AvaloniaTextLineHeight);
             text.Text.Should().Be(presentation.AboutText);
-            text.Text.Should().Contain("A free spreadsheet app for XLSX and legacy XLS editing, with open-only XLSB import.");
+            text.Text.Should().Contain("A free spreadsheet app for XLSX, XLSB and legacy XLS editing.");
             text.Text.Should().Contain("Help > Legal Notices");
 
             var buttons = dialog.GetLogicalDescendants().OfType<Button>().ToArray();

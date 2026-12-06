@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D линија</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Наслагана линија</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% наслагана линија</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Линија са маркерима</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Наслагана линија са маркерима</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% наслагана линија са маркерима</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Тортни</value>
   </data>

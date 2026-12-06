@@ -118,7 +118,6 @@ public sealed partial class LegacyXlsFileAdapter : IFileAdapter
     public IReadOnlyList<FileFormatDescriptor> Formats { get; } =
     [
         new(".xls", "XLS 97-2003 Workbook", CanOpen: true, CanSave: true),
-        new(".xlsb", "XLSB Binary Workbook", CanOpen: true, CanSave: false),
         new(".xlt", "XLT 97-2003 Template", CanOpen: true, CanSave: true, OpensAsTemplate: true)
     ];
 

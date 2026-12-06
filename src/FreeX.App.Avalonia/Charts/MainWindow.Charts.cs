@@ -275,7 +275,12 @@ public sealed partial class MainWindow
     /// chart lands at the factory's default on-sheet position. Surfaces the Core guard message (e.g.
     /// "must include at least one data series") on failure rather than silently no-opping.
     /// </summary>
-    private void InsertChartFromSelection(ChartType chartType)
+    /// <param name="lineGrouping">For a line chart: Excel's Line / Stacked Line / 100% Stacked Line subtype.</param>
+    /// <param name="lineMarkers">For a line chart: true for the "with Markers" subtype.</param>
+    private void InsertChartFromSelection(
+        ChartType chartType,
+        ChartLineGrouping lineGrouping = ChartLineGrouping.Standard,
+        bool lineMarkers = false)
     {
         if (!TryCommitPendingFormulaEdit())
             return;
@@ -285,6 +290,8 @@ public sealed partial class MainWindow
             _session.ActiveSheet,
             range,
             chartType);
+        if (lineGrouping != ChartLineGrouping.Standard || lineMarkers)
+            command.WithLineSubtype(lineGrouping, lineMarkers);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {

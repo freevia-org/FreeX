@@ -6,7 +6,11 @@ using FreeX.Core.Model;
 
 namespace FreeX.App.Host;
 
-public sealed record InsertChartDialogResult(ChartType ChartType, bool UseRecommendedLayout);
+public sealed record InsertChartDialogResult(
+    ChartType ChartType,
+    bool UseRecommendedLayout,
+    ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
+    bool LineMarkers = false);
 
 public sealed partial class InsertChartDialog : Window
 {
@@ -66,8 +70,12 @@ public sealed partial class InsertChartDialog : Window
 
     private void Accept()
     {
-        var selected = SelectedGalleryChoice(_recommendedGallery, _subtypeGallery)?.Type ?? ChartType.Column;
-        Result = new InsertChartDialogResult(selected, _recommendedBox.IsChecked == true);
+        var choice = SelectedGalleryChoice(_recommendedGallery, _subtypeGallery);
+        Result = new InsertChartDialogResult(
+            choice?.Type ?? ChartType.Column,
+            _recommendedBox.IsChecked == true,
+            choice?.LineGrouping ?? ChartLineGrouping.Standard,
+            choice?.LineMarkers == true);
         DialogResult = true;
     }
 

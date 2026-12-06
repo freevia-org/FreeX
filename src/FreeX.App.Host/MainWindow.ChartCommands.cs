@@ -46,7 +46,10 @@ public partial class MainWindow
         UpdateViewport();
     }
 
-    private void InsertChartOfType(ChartType type)
+    private void InsertChartOfType(
+        ChartType type,
+        ChartLineGrouping lineGrouping = ChartLineGrouping.Standard,
+        bool lineMarkers = false)
     {
         if (!ChartAuthoringPlanner.CanAuthor(type))
         {
@@ -79,6 +82,8 @@ public partial class MainWindow
                                 Math.Max(0, (SheetGrid.ActualHeight - SheetGrid.EffectiveColHeaderHeight) / _zoomLevel)),
                             "Chart");
                     command = plan.Command;
+                    if (lineGrouping != ChartLineGrouping.Standard || lineMarkers)
+                        command.WithLineSubtype(lineGrouping, lineMarkers);
                     return command;
                 }))
             return;
@@ -102,7 +107,7 @@ public partial class MainWindow
         if (dialog.ShowDialog() != true)
             return;
 
-        InsertChartOfType(dialog.Result.ChartType);
+        InsertChartOfType(dialog.Result.ChartType, dialog.Result.LineGrouping, dialog.Result.LineMarkers);
     }
 
     private void ChangeChartTypeBtn_Click(object sender, RoutedEventArgs e)
@@ -111,7 +116,7 @@ public partial class MainWindow
         if (!TryGetActiveNormalChart(command, out var chart))
             return;
 
-        var dialog = new ChangeChartTypeDialog(chart.Type) { Owner = this };
+        var dialog = new ChangeChartTypeDialog(chart) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
@@ -119,7 +124,9 @@ public partial class MainWindow
                 ChartCommandWorkflowPlanner.BuildChangeTypeCommand(
                     _currentSheetId,
                     chart,
-                    dialog.Result.ChartType),
+                    dialog.Result.ChartType,
+                    dialog.Result.LineGrouping,
+                    dialog.Result.LineMarkers),
                 ChartWorkflowCaption(command)))
             return;
 

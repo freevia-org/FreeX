@@ -108,13 +108,14 @@ public sealed partial class MainWindow
         if (!TryGetSelectedChart(command, out var chart))
             return;
 
-        var chosen = await ShowChartTypePickerAsync(chart.Type);
-        if (chosen is not { } type)
+        var chosen = await ShowChartTypePickerAsync(chart);
+        if (chosen is null)
             return;
 
-        // Validate the requested change through the shared planner: it filters out no-ops (same type)
-        // and deferred-authoring families, surfacing an honest message instead of a pointless command.
-        var plan = ChartTypeChangePlanner.Plan(chart.Type, type);
+        // Validate the requested change through the shared planner: it filters out no-ops (same
+        // subtype, line grouping and markers included) and deferred-authoring families, surfacing an
+        // honest message instead of a pointless command.
+        var plan = ChartTypeChangePlanner.Plan(chart, chosen.Type, chosen.LineGrouping, chosen.LineMarkers);
         if (!plan.HasChange)
         {
             RefreshShell(plan.Message ?? UiText.Get("ChartLoc_ChangeChartTypeFailed"));
@@ -130,9 +131,11 @@ public sealed partial class MainWindow
             ChartCommandWorkflowPlanner.BuildChangeTypeCommand(
                 _session.ActiveSheet.Id,
                 chart,
-                plan.AppliedType!.Value));
+                plan.AppliedType!.Value,
+                plan.AppliedLineGrouping,
+                plan.AppliedLineMarkers));
         RefreshShell(result.Success
-            ? UiText.Format("ChartLoc_ChangedChartTypeTo", ChartTypeChangePlanner.DisplayName(plan.AppliedType!.Value))
+            ? UiText.Format("ChartLoc_ChangedChartTypeTo", ChartTypeChangePlanner.DisplayName(plan.AppliedType!.Value, chosen.LineGrouping, chosen.LineMarkers))
             : result.ErrorMessage ?? UiText.Get("ChartLoc_ChangeChartTypeFailed"));
     }
 
@@ -142,15 +145,16 @@ public sealed partial class MainWindow
     /// shows a subtype gallery for the selected category and whose side carries a preview panel. Both the
     /// category grouping and the authorable subtype set come from the shared
     /// <see cref="ChartTypeChangePlanner"/> so the surface stays in lock-step with the renderer's
-    /// authorable families. Returns the chosen <see cref="ChartType"/> or null on cancel.
+    /// authorable families. Returns the chosen subtype (a <see cref="ChartType"/> plus, for Line, its
+    /// grouping and markers) or null on cancel.
     /// </summary>
     private const double ChartPickerRowHeight = 20;
 
-    private async Task<ChartType?> ShowChartTypePickerAsync(ChartType currentType)
+    private async Task<ChartTypePickerOptionPlan?> ShowChartTypePickerAsync(ChartModel currentChart)
     {
         // The category list, subtype gallery and preview are the shared All Charts body, which the
         // Insert Chart dialog hosts on its second tab.
-        var (bodyGrid, categoryList, subtypeGallery) = BuildAllChartsPickerBody(currentType, "ChangeChartType");
+        var (bodyGrid, categoryList, subtypeGallery) = BuildAllChartsPickerBody(currentChart.Type, "ChangeChartType", currentChart);
         // WPF docks the heading and the picker at the top and the button row at the bottom of the
         // 640x390 dialog. Let the picker fill what is left between them (never more than the WPF
         // panel height) and its lists fill the picker's star row, so nothing is pushed past the
@@ -181,13 +185,13 @@ public sealed partial class MainWindow
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons(
             "ChangeChartType",
             ChartTypeChangePlanner.PickerButtonWidth);
-        okButton.Click += (_, _) => dialog.Close(subtypeGallery.SelectedItem is ChartTypePickerOptionPlan picked ? (ChartType?)picked.Type : null);
-        cancelButton.Click += (_, _) => dialog.Close((ChartType?)null);
+        okButton.Click += (_, _) => dialog.Close(subtypeGallery.SelectedItem as ChartTypePickerOptionPlan);
+        cancelButton.Click += (_, _) => dialog.Close((ChartTypePickerOptionPlan?)null);
         // WPF ChangeChartTypeDialog accepts the dialog on a double-click in the subtype gallery.
         subtypeGallery.DoubleTapped += (_, args) =>
         {
             args.Handled = true;
-            dialog.Close(subtypeGallery.SelectedItem is ChartTypePickerOptionPlan picked ? (ChartType?)picked.Type : null);
+            dialog.Close(subtypeGallery.SelectedItem as ChartTypePickerOptionPlan);
         };
         buttonRow.Margin = new Thickness(0, 8, 0, 0);
 
@@ -210,7 +214,7 @@ public sealed partial class MainWindow
         AvaloniaCompactDialogChrome.ApplyWindow(dialog, ChartDialogChromeStyle);
         ConfigureChartDialogKeyboardLifecycle(dialog, subtypeGallery);
 
-        return await dialog.ShowDialog<ChartType?>(this);
+        return await dialog.ShowDialog<ChartTypePickerOptionPlan?>(this);
     }
 
     /// <summary>The All Charts picker body with the two lists the hosting dialog reads and focuses.</summary>
@@ -222,9 +226,13 @@ public sealed partial class MainWindow
     /// list, the subtype gallery for the selected category, and the preview panel. The lists are seeded
     /// from <paramref name="currentType"/> when one is given, otherwise from the first category.
     /// </summary>
-    private ChartTypePickerBody BuildAllChartsPickerBody(ChartType? currentType, string automationIdPrefix)
+    private ChartTypePickerBody BuildAllChartsPickerBody(
+        ChartType? currentType,
+        string automationIdPrefix,
+        ChartModel? currentChart = null,
+        bool includeLineSubtypes = true)
     {
-        var categories = ChartTypePickerPlanner.GetCategories();
+        var categories = ChartTypePickerPlanner.GetCategories(includeLineSubtypes);
         var panel = ChartTypePickerPlanner.GetAllChartsPanel();
 
         // ---- Category list (left) ------------------------------------------------------------------
@@ -283,8 +291,14 @@ public sealed partial class MainWindow
         if (initialCategory is not null)
         {
             subtypeGallery.ItemsSource = initialCategory.Options;
+            // A chart's own line subtype (Stacked Line, Line with Markers, ...) wins over the first
+            // entry of its type.
             subtypeGallery.SelectedItem =
-                initialCategory.Options.FirstOrDefault(o => o.Type == currentType)
+                (currentChart is null
+                    ? null
+                    : initialCategory.Options.FirstOrDefault(o =>
+                        ChartTypeChangePlanner.MatchesSubtype(currentChart, o.Type, o.LineGrouping, o.LineMarkers)))
+                ?? initialCategory.Options.FirstOrDefault(o => o.Type == currentType)
                 ?? (initialCategory.Options.Count > 0 ? initialCategory.Options[0] : null);
         }
 

@@ -15,7 +15,7 @@ using Free.Shared.Theme.Avalonia;
 
 namespace FreeX.App.Avalonia;
 
-public sealed class App : Application
+public sealed partial class App : Application
 {
     private const string ApplicationTitle = "FreeX";
 
@@ -24,6 +24,9 @@ public sealed class App : Application
         // Native backends read the name after application setup, before framework completion.
         // Setting it later leaves macOS's app/quit menu named "Avalonia Application".
         Name = ApplicationTitle;
+        // The macOS native exporter reads the application menu right after setup; without one it
+        // installs Avalonia's own "About Avalonia" item. Other backends ignore this menu.
+        InstallMacOsApplicationMenu();
     }
 
     public static IReadOnlyList<string> StartupArguments { get; set; } = [];

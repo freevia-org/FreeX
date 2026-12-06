@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3B Çizgi</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Yığılmış Çizgi</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>%100 Yığılmış Çizgi</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>İşaretçili Çizgi</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>İşaretçili Yığılmış Çizgi</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>İşaretçili %100 Yığılmış Çizgi</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Pasta</value>
   </data>

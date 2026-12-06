@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>Líne 3D</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Líne Méadaithe</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% Líne Méadaithe</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Líne le Marcóirí</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Líne Méadaithe le Marcóirí</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% Líne Méadaithe le Marcóirí</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Píchairt</value>
   </data>

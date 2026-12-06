@@ -53,7 +53,7 @@ public sealed class LegacyXlsFileAdapterTests
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
     [Fact]
-    public void Formats_XlsAndXltSave_XlsbIsOpenOnly()
+    public void Formats_XlsAndXltSave_XlsbIsHandledByBinaryWorkbookAdapter()
     {
         var adapter = new LegacyXlsFileAdapter();
 
@@ -61,11 +61,7 @@ public sealed class LegacyXlsFileAdapterTests
             format.Extension == ".xls" &&
             format.CanOpen &&
             format.CanSave);
-        adapter.Formats.Should().Contain(format =>
-            format.Extension == ".xlsb" &&
-            format.FormatName == "XLSB Binary Workbook" &&
-            format.CanOpen &&
-            !format.CanSave);
+        adapter.Formats.Should().NotContain(format => format.Extension == ".xlsb");
         adapter.Formats.Should().Contain(format =>
             format.Extension == ".xlt" &&
             format.FormatName == "XLT 97-2003 Template" &&

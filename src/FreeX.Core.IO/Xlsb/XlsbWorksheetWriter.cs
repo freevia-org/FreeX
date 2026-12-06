@@ -1,0 +1,904 @@
+using System.Globalization;
+using System.Xml.Linq;
+using static FreeX.Core.IO.Xlsb.XlsbXml;
+
+namespace FreeX.Core.IO.Xlsb;
+
+/// <summary>Converts one SpreadsheetML worksheet (sheetN.xml) into a BIFF12 worksheet part (sheetN.bin).</summary>
+internal sealed class XlsbWorksheetWriter
+{
+    private readonly XElement _root;
+    private readonly int _sheetIndex;
+    private readonly string _sheetName;
+    private readonly XlsbFormulaWorkbook _formulas;
+    private readonly XlsbSharedStringTable _strings;
+    private readonly XlsbStylesWriter _styles;
+    private readonly XlsbWarnings _warnings;
+    private readonly ISet<string> _droppedRelationshipIds;
+    private readonly XlsbRecordWriter _writer;
+    private readonly MemoryStream _stream = new();
+    private readonly XlsbRecordBuilder _b = new();
+
+    public XlsbWorksheetWriter(
+        XDocument sheet,
+        int sheetIndex,
+        string sheetName,
+        XlsbFormulaWorkbook formulas,
+        XlsbSharedStringTable strings,
+        XlsbStylesWriter styles,
+        XlsbWarnings warnings,
+        ISet<string> droppedRelationshipIds)
+    {
+        _root = sheet.Root ?? throw new InvalidDataException("Worksheet part has no root element.");
+        _sheetIndex = sheetIndex;
+        _sheetName = sheetName;
+        _formulas = formulas;
+        _strings = strings;
+        _styles = styles;
+        _warnings = warnings;
+        _droppedRelationshipIds = droppedRelationshipIds;
+        _writer = new XlsbRecordWriter(_stream);
+    }
+
+    private XlsbRecordBuilder B => _b.Clear();
+
+    public byte[] Write()
+    {
+        _writer.Write(XlsbRecordType.BeginSheet);
+
+        WriteSheetProperties(_root.Element(M("sheetPr")));
+        WriteDimension();
+        WriteSheetViews(_root.Element(M("sheetViews")));
+        WriteSheetFormat(_root.Element(M("sheetFormatPr")));
+        WriteColumns(_root.Element(M("cols")));
+        WriteSheetData(_root.Element(M("sheetData")));
+
+        foreach (var element in _root.Elements())
+        {
+            switch (element.Name.LocalName)
+            {
+                case "sheetPr" or "dimension" or "sheetViews" or "sheetFormatPr" or "cols" or "sheetData":
+                    break; // written above, in the order BIFF12 requires
+                case "sheetProtection":
+                    WriteSheetProtection(element);
+                    break;
+                case "autoFilter":
+                    WriteAutoFilter(element);
+                    break;
+                case "mergeCells":
+                    WriteMergeCells(element);
+                    break;
+                case "conditionalFormatting":
+                    XlsbConditionalFormatWriter.Write(_writer, element, _formulas, _sheetIndex, _warnings);
+                    break;
+                case "dataValidations":
+                    WriteDataValidations(element);
+                    break;
+                case "hyperlinks":
+                    WriteHyperlinks(element);
+                    break;
+                case "printOptions":
+                    WritePrintOptions(element);
+                    break;
+                case "pageMargins":
+                    _writer.Write(XlsbRecordType.Margins, B
+                        .F64(element.DoubleAttr("left", 0.7)).F64(element.DoubleAttr("right", 0.7))
+                        .F64(element.DoubleAttr("top", 0.75)).F64(element.DoubleAttr("bottom", 0.75))
+                        .F64(element.DoubleAttr("header", 0.3)).F64(element.DoubleAttr("footer", 0.3)));
+                    break;
+                case "pageSetup":
+                    WritePageSetup(element);
+                    break;
+                case "headerFooter":
+                    WriteHeaderFooter(element);
+                    break;
+                case "rowBreaks":
+                    WriteBreaks(element, XlsbRecordType.BeginRwBrk, XlsbRecordType.EndRwBrk);
+                    break;
+                case "colBreaks":
+                    WriteBreaks(element, XlsbRecordType.BeginColBrk, XlsbRecordType.EndColBrk);
+                    break;
+                case "drawing":
+                    WriteRelationshipRecord(element, XlsbRecordType.Drawing);
+                    break;
+                case "legacyDrawing":
+                    WriteRelationshipRecord(element, XlsbRecordType.LegacyDrawing);
+                    break;
+                case "legacyDrawingHF":
+                    WriteRelationshipRecord(element, XlsbRecordType.LegacyDrawingHf);
+                    break;
+                case "picture":
+                    WriteRelationshipRecord(element, XlsbRecordType.BkHim);
+                    break;
+                case "tableParts":
+                    WriteTableParts(element);
+                    break;
+                case "ignoredErrors" or "phoneticPr" or "sheetCalcPr":
+                    break; // view-only details Excel rebuilds; nothing is lost from the data
+                case "extLst":
+                    if (element.Elements().Any())
+                        _warnings.Add("[xlsb]: Newer Excel features stored as extensions (for example sparklines, slicers or extended conditional formats) are not written to .xlsb files yet.");
+                    break;
+                default:
+                    _warnings.Add($"[xlsb]: The worksheet element <{element.Name.LocalName}> is not written to .xlsb files yet, so it was left out.");
+                    break;
+            }
+        }
+
+        _writer.Write(XlsbRecordType.EndSheet);
+        return _stream.ToArray();
+    }
+
+    // BrtWsProp
+    private void WriteSheetProperties(XElement? sheetPr)
+    {
+        var outline = sheetPr?.Element(M("outlinePr"));
+        var pageSetup = sheetPr?.Element(M("pageSetUpPr"));
+        var flags = 0x0001 | 0x0400; // fShowAutoBreaks, fShowOutlineSymbols
+        if (outline?.BoolAttr("showOutlineSymbols", true) == false) flags &= ~0x0400;
+        if (sheetPr?.BoolAttr("published", true) ?? true) flags |= 0x0008;
+        if (outline?.BoolAttr("applyStyles") == true) flags |= 0x0020;
+        if (outline?.BoolAttr("summaryBelow", true) ?? true) flags |= 0x0040;
+        if (outline?.BoolAttr("summaryRight", true) ?? true) flags |= 0x0080;
+        if (pageSetup?.BoolAttr("fitToPage") == true) flags |= 0x0100;
+        if (pageSetup?.BoolAttr("autoPageBreaks", true) == false) flags &= ~0x0001;
+        if (sheetPr?.BoolAttr("syncHorizontal") == true) flags |= 0x1000;
+        if (sheetPr?.BoolAttr("syncVertical") == true) flags |= 0x2000;
+        if (sheetPr?.BoolAttr("transitionEvaluation") == true) flags |= 0x4000;
+        if (sheetPr?.BoolAttr("transitionEntry") == true) flags |= 0x8000;
+
+        var flags2 = 0x02; // fCondFmtCalc
+        if (sheetPr?.BoolAttr("filterMode") == true) flags2 |= 0x01;
+        if (sheetPr?.BoolAttr("enableFormatConditionsCalculation", true) == false) flags2 &= ~0x02;
+
+        var b = B.U16(flags).U8(flags2);
+        var tab = sheetPr?.Element(M("tabColor"));
+        if (tab is null)
+            b.U8(0x00).U8(0x40).U16(0).U32(0xFF000000);
+        else
+            WriteColor(b, tab);
+        b.I32(-1).I32(-1).WideString(sheetPr?.Attr("codeName") ?? string.Empty);
+        _writer.Write(XlsbRecordType.WsProp, b);
+    }
+
+    private void WriteDimension()
+    {
+        var range = XlsbCellRange.TryParse(_root.Element(M("dimension"))?.Attr("ref"), out var parsed)
+            ? parsed
+            : new XlsbCellRange(0, 0, 0, 0);
+        _writer.Write(XlsbRecordType.WsDim, B.Range(range));
+    }
+
+    private void WriteSheetViews(XElement? views)
+    {
+        var list = views?.Elements(M("sheetView")).ToList() ?? [];
+        if (list.Count == 0)
+            list.Add(new XElement(M("sheetView"), new XAttribute("workbookViewId", "0")));
+
+        _writer.Write(XlsbRecordType.BeginWsViews);
+        foreach (var view in list)
+        {
+            var flags = 0;
+            if (view.BoolAttr("windowProtection")) flags |= 0x0001;
+            if (view.BoolAttr("showFormulas")) flags |= 0x0002;
+            if (view.BoolAttr("showGridLines", true)) flags |= 0x0004;
+            if (view.BoolAttr("showRowColHeaders", true)) flags |= 0x0008;
+            if (view.BoolAttr("showZeros", true)) flags |= 0x0010;
+            if (view.BoolAttr("rightToLeft")) flags |= 0x0020;
+            if (view.BoolAttr("tabSelected")) flags |= 0x0040;
+            if (view.BoolAttr("showRuler", true)) flags |= 0x0080;
+            if (view.BoolAttr("showOutlineSymbols", true)) flags |= 0x0100;
+            if (view.BoolAttr("defaultGridColor", true)) flags |= 0x0200;
+            if (!view.BoolAttr("showWhiteSpace", true)) flags |= 0x0400;
+
+            var viewType = view.Attr("view") switch
+            {
+                "pageBreakPreview" => 1,
+                "pageLayout" => 2,
+                _ => 0,
+            };
+            XlsbCellRange.TryParse(view.Attr("topLeftCell") ?? "A1", out var topLeft);
+            var zoom = view.IntAttr("zoomScale", 100);
+            _writer.Write(XlsbRecordType.BeginWsView, B
+                .U16(flags)
+                .I32(viewType)
+                .I32(topLeft.FirstRow).I32(topLeft.FirstColumn)
+                .I32(view.IntAttr("colorId", 64))
+                .U16(zoom)
+                .U16(view.IntAttr("zoomScaleNormal", 0))
+                .U16(view.IntAttr("zoomScaleSheetLayoutView", 0))
+                .U16(view.IntAttr("zoomScalePageLayoutView", 0))
+                .I32(view.IntAttr("workbookViewId", 0)));
+
+            if (view.Element(M("pane")) is { } pane)
+            {
+                XlsbCellRange.TryParse(pane.Attr("topLeftCell") ?? "A1", out var paneTopLeft);
+                var paneFlags = pane.Attr("state") switch
+                {
+                    "frozen" => 0x03,
+                    "frozenSplit" => 0x01,
+                    _ => 0x00,
+                };
+                _writer.Write(XlsbRecordType.Pane, B
+                    .F64(pane.DoubleAttr("xSplit"))
+                    .F64(pane.DoubleAttr("ySplit"))
+                    .I32(paneTopLeft.FirstRow).I32(paneTopLeft.FirstColumn)
+                    .I32(PaneId(pane.Attr("activePane") ?? "topLeft"))
+                    .U8(paneFlags));
+            }
+
+            foreach (var selection in view.Elements(M("selection")))
+            {
+                XlsbCellRange.TryParse(selection.Attr("activeCell") ?? "A1", out var active);
+                var sqref = XlsbCellRange.ParseList(selection.Attr("sqref") ?? selection.Attr("activeCell") ?? "A1");
+                if (sqref.Count == 0)
+                    sqref.Add(active);
+                _writer.Write(XlsbRecordType.Sel, B
+                    .I32(PaneId(selection.Attr("pane") ?? "topLeft"))
+                    .I32(active.FirstRow).I32(active.FirstColumn)
+                    .I32(selection.IntAttr("activeCellId", 0))
+                    .RangeList(sqref));
+            }
+
+            _writer.Write(XlsbRecordType.EndWsView);
+        }
+        _writer.Write(XlsbRecordType.EndWsViews);
+    }
+
+    internal static int PaneId(string pane) => pane switch
+    {
+        "bottomRight" => 0,
+        "topRight" => 1,
+        "bottomLeft" => 2,
+        _ => 3,
+    };
+
+    // BrtWsFmtInfo
+    private void WriteSheetFormat(XElement? format)
+    {
+        var defaultWidth = format?.Attribute("defaultColWidth") is null
+            ? -1
+            : (int)Math.Round(format.DoubleAttr("defaultColWidth") * 256);
+        var rowHeight = (int)Math.Round((format?.DoubleAttr("defaultRowHeight", 15) ?? 15) * 20);
+        var flags = 0;
+        if (format?.BoolAttr("customHeight") == true) flags |= 0x1;
+        if (format?.BoolAttr("zeroHeight") == true) flags |= 0x2;
+        if (format?.BoolAttr("thickTop") == true) flags |= 0x4;
+        if (format?.BoolAttr("thickBottom") == true) flags |= 0x8;
+        _writer.Write(XlsbRecordType.WsFmtInfo, B
+            .I32(defaultWidth)
+            .U16(format?.IntAttr("baseColWidth", 8) ?? 8)
+            .U16(rowHeight)
+            .U16(flags)
+            .U8(format?.IntAttr("outlineLevelRow") ?? 0)
+            .U8(format?.IntAttr("outlineLevelCol") ?? 0));
+    }
+
+    private void WriteColumns(XElement? cols)
+    {
+        var columns = cols?.Elements(M("col")).ToList() ?? [];
+        if (columns.Count == 0)
+            return;
+        _writer.Write(XlsbRecordType.BeginColInfos);
+        foreach (var col in columns)
+        {
+            var flags = 0;
+            if (col.BoolAttr("hidden")) flags |= 0x0001;
+            if (col.BoolAttr("customWidth")) flags |= 0x0002;
+            if (col.BoolAttr("bestFit")) flags |= 0x0004;
+            if (col.BoolAttr("phonetic")) flags |= 0x0008;
+            flags |= (col.IntAttr("outlineLevel") & 0x7) << 8;
+            if (col.BoolAttr("collapsed")) flags |= 0x1000;
+            var min = Math.Clamp(col.IntAttr("min", 1), 1, XlsbCellRange.MaxColumn + 1) - 1;
+            var max = Math.Clamp(col.IntAttr("max", min + 1), 1, XlsbCellRange.MaxColumn + 1) - 1;
+            var width = col.Attribute("width") is null ? 0 : (int)Math.Round(col.DoubleAttr("width") * 256);
+            _writer.Write(XlsbRecordType.ColInfo, B.I32(min).I32(max).I32(width).I32(col.IntAttr("style")).U16(flags));
+        }
+        _writer.Write(XlsbRecordType.EndColInfos);
+    }
+
+    private void WriteSheetData(XElement? sheetData)
+    {
+        _writer.Write(XlsbRecordType.BeginSheetData);
+        if (sheetData is not null)
+        {
+            var sharedAnchors = new Dictionary<string, (int Row, int Column)>(StringComparer.Ordinal);
+            var nextRow = 0;
+            foreach (var row in sheetData.Elements(M("row")))
+            {
+                var rowIndex = row.Attribute("r") is null ? nextRow : row.IntAttr("r") - 1;
+                nextRow = rowIndex + 1;
+                WriteRow(row, rowIndex, sharedAnchors);
+            }
+        }
+        _writer.Write(XlsbRecordType.EndSheetData);
+    }
+
+    private void WriteRow(XElement row, int rowIndex, Dictionary<string, (int Row, int Column)> sharedAnchors)
+    {
+        var cells = row.Elements(M("c")).ToList();
+        var columns = new int[cells.Count];
+        var nextColumn = 0;
+        for (var i = 0; i < cells.Count; i++)
+        {
+            columns[i] = XlsbCellRange.TryParse(cells[i].Attr("r"), out var address) ? address.FirstColumn : nextColumn;
+            nextColumn = columns[i] + 1;
+        }
+
+        var flags1 = 0;
+        if (row.BoolAttr("thickTop")) flags1 |= 0x0001;
+        if (row.BoolAttr("thickBot")) flags1 |= 0x0002;
+        flags1 |= (row.IntAttr("outlineLevel") & 0x7) << 8;
+        if (row.BoolAttr("collapsed")) flags1 |= 0x0800;
+        if (row.BoolAttr("hidden")) flags1 |= 0x1000;
+        if (row.BoolAttr("customHeight")) flags1 |= 0x2000;
+        if (row.BoolAttr("customFormat")) flags1 |= 0x4000;
+        var height = row.Attribute("ht") is null ? 0x012C : (int)Math.Round(row.DoubleAttr("ht") * 20);
+        if (row.Attribute("ht") is null)
+        {
+            var defaultHeight = _root.Element(M("sheetFormatPr"))?.DoubleAttr("defaultRowHeight", 15) ?? 15;
+            height = (int)Math.Round(defaultHeight * 20);
+        }
+
+        var b = B.I32(rowIndex).I32(row.BoolAttr("customFormat") ? row.IntAttr("s") : 0).U16(height).U16(flags1)
+            .U8(row.BoolAttr("ph") ? 0x01 : 0x00);
+        if (cells.Count == 0)
+        {
+            b.I32(0);
+        }
+        else
+        {
+            b.I32(1).I32(columns.Min()).I32(columns.Max());
+        }
+        _writer.Write(XlsbRecordType.RowHdr, b);
+
+        for (var i = 0; i < cells.Count; i++)
+            WriteCell(cells[i], rowIndex, columns[i], sharedAnchors);
+    }
+
+    private void WriteCell(XElement cell, int row, int column, Dictionary<string, (int Row, int Column)> sharedAnchors)
+    {
+        var style = cell.IntAttr("s");
+        var type = cell.Attr("t") ?? "n";
+        var valueText = cell.Element(M("v"))?.Value;
+        var formula = cell.Element(M("f"));
+
+        if (formula is not null && TryWriteFormulaCell(cell, formula, type, valueText, style, row, column, sharedAnchors))
+            return;
+
+        switch (type)
+        {
+            case "s":
+                if (int.TryParse(valueText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sst))
+                {
+                    _strings.TotalReferences++;
+                    _writer.Write(XlsbRecordType.CellIsst, CellHeader(column, style).I32(sst));
+                    return;
+                }
+                break;
+            case "inlineStr":
+            {
+                var inline = cell.Element(M("is"));
+                if (inline is not null)
+                {
+                    var index = _strings.Add(XlsbSharedStringTable.ReadRichString(inline, _styles));
+                    _strings.TotalReferences++;
+                    _writer.Write(XlsbRecordType.CellIsst, CellHeader(column, style).I32(index));
+                    return;
+                }
+                break;
+            }
+            case "str":
+                if (valueText is not null)
+                {
+                    _writer.Write(XlsbRecordType.CellSt, CellHeader(column, style).WideString(valueText));
+                    return;
+                }
+                break;
+            case "b":
+                if (valueText is not null)
+                {
+                    _writer.Write(XlsbRecordType.CellBool, CellHeader(column, style).U8(IsTrue(valueText) ? 1 : 0));
+                    return;
+                }
+                break;
+            case "e":
+                if (valueText is not null)
+                {
+                    _writer.Write(XlsbRecordType.CellError, CellHeader(column, style).U8(ErrorCode(valueText)));
+                    return;
+                }
+                break;
+            case "d":
+                if (DateTime.TryParse(valueText, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date))
+                {
+                    WriteNumberCell(column, style, date.ToOADate());
+                    return;
+                }
+                break;
+            default:
+                if (valueText is not null && double.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                {
+                    WriteNumberCell(column, style, number);
+                    return;
+                }
+                break;
+        }
+
+        _writer.Write(XlsbRecordType.CellBlank, CellHeader(column, style));
+    }
+
+    private static bool IsTrue(string? text) => text is "1" or "true" or "TRUE";
+
+    private static byte ErrorCode(string? text) =>
+        text is not null && XlsbErrorCodes.TryGetCode(text.Trim(), out var code) ? code : (byte)0x2A;
+
+    // Cell: column (int32), then iStyleRef (24 bits) with flags in the top byte.
+    private XlsbRecordBuilder CellHeader(int column, int style) => B.I32(column).I32(style & 0xFFFFFF);
+
+    private void WriteNumberCell(int column, int style, double value)
+    {
+        if (TryEncodeRk(value, out var rk))
+            _writer.Write(XlsbRecordType.CellRk, CellHeader(column, style).U32(rk));
+        else
+            _writer.Write(XlsbRecordType.CellReal, CellHeader(column, style).F64(value));
+    }
+
+    /// <summary>RkNumber: a 30-bit integer or the top 30 bits of a double, optionally divided by 100.</summary>
+    internal static bool TryEncodeRk(double value, out uint rk)
+    {
+        rk = 0;
+        if (double.IsNaN(value) || double.IsInfinity(value))
+            return false;
+
+        if (value == Math.Floor(value) && value >= -(1 << 29) && value < (1 << 29) && !(value == 0 && double.IsNegative(value)))
+        {
+            rk = ((uint)(int)value << 2) | 0x2;
+            return true;
+        }
+
+        var bits = (ulong)BitConverter.DoubleToInt64Bits(value);
+        if ((bits & 0x3_FFFF_FFFFUL) == 0)
+        {
+            rk = (uint)(bits >> 32);
+            return true;
+        }
+
+        var scaled = value * 100;
+        if (scaled == Math.Floor(scaled) && scaled >= -(1 << 29) && scaled < (1 << 29) && (int)scaled / 100.0 == value)
+        {
+            rk = ((uint)(int)scaled << 2) | 0x3;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryWriteFormulaCell(
+        XElement cell,
+        XElement formula,
+        string type,
+        string? valueText,
+        int style,
+        int row,
+        int column,
+        Dictionary<string, (int Row, int Column)> sharedAnchors)
+    {
+        var formulaType = formula.Attr("t") ?? "normal";
+        var text = formula.Value;
+        byte[] tokens;
+        byte[] extra;
+        XlsbCompiledFormula? arrayFormula = null;
+        XlsbCompiledFormula? sharedFormula = null;
+        XlsbCellRange formulaRange = default;
+
+        try
+        {
+            switch (formulaType)
+            {
+                case "array":
+                {
+                    if (!XlsbCellRange.TryParse(formula.Attr("ref"), out formulaRange))
+                        formulaRange = XlsbCellRange.Cell(row, column);
+                    arrayFormula = XlsbFormulaCompiler.Compile(text, _formulas, XlsbFormulaKind.Array, _sheetIndex, row, column);
+                    (tokens, extra) = ExpToken(row, column);
+                    break;
+                }
+                case "shared":
+                {
+                    var id = formula.Attr("si") ?? string.Empty;
+                    if (!string.IsNullOrEmpty(text) && formula.Attribute("ref") is not null)
+                    {
+                        if (!XlsbCellRange.TryParse(formula.Attr("ref"), out formulaRange))
+                            formulaRange = XlsbCellRange.Cell(row, column);
+                        sharedFormula = XlsbFormulaCompiler.Compile(text, _formulas, XlsbFormulaKind.Shared, _sheetIndex, row, column);
+                        sharedAnchors[id] = (row, column);
+                        (tokens, extra) = ExpToken(row, column);
+                    }
+                    else if (sharedAnchors.TryGetValue(id, out var anchor))
+                    {
+                        (tokens, extra) = ExpToken(anchor.Row, anchor.Column);
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                    break;
+                }
+                case "dataTable":
+                    _warnings.Add("[xlsb]: What-if data tables are written to .xlsb as their current values only.");
+                    return false;
+                default:
+                {
+                    if (string.IsNullOrWhiteSpace(text))
+                        return false;
+                    var compiled = XlsbFormulaCompiler.Compile(text, _formulas, XlsbFormulaKind.Cell, _sheetIndex, row, column);
+                    (tokens, extra) = (compiled.Tokens, compiled.ExtraData);
+                    break;
+                }
+            }
+        }
+        catch (XlsbFormulaException ex)
+        {
+            _warnings.Add($"[xlsb]: Some formulas could not be stored in the .xlsb format and were saved as their current values (for example {_sheetName}!{XlsbCellRange.CellName(row, column)}: {ex.Message})");
+            return false;
+        }
+
+        const int flags = 0;
+        var header = CellHeader(column, style);
+        int recordType;
+        switch (type)
+        {
+            case "str":
+                recordType = XlsbRecordType.FmlaString;
+                header.WideString(valueText ?? string.Empty);
+                break;
+            case "b":
+                recordType = XlsbRecordType.FmlaBool;
+                header.U8(IsTrue(valueText) ? 1 : 0);
+                break;
+            case "e":
+                recordType = XlsbRecordType.FmlaError;
+                header.U8(ErrorCode(valueText));
+                break;
+            default:
+                recordType = XlsbRecordType.FmlaNum;
+                header.F64(double.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : 0);
+                break;
+        }
+        header.U16(flags).I32(tokens.Length).Bytes(tokens).I32(extra.Length).Bytes(extra);
+        _writer.Write(recordType, header);
+
+        if (arrayFormula is not null)
+        {
+            // BrtArrFmla: range, flags (fAlwaysCalc), then the array's formula.
+            _writer.Write(XlsbRecordType.ArrFmla, B
+                .Range(formulaRange)
+                .U8(0)
+                .I32(arrayFormula.Tokens.Length).Bytes(arrayFormula.Tokens)
+                .I32(arrayFormula.ExtraData.Length).Bytes(arrayFormula.ExtraData));
+        }
+        if (sharedFormula is not null)
+        {
+            _writer.Write(XlsbRecordType.ShrFmla, B
+                .Range(formulaRange)
+                .I32(sharedFormula.Tokens.Length).Bytes(sharedFormula.Tokens)
+                .I32(sharedFormula.ExtraData.Length).Bytes(sharedFormula.ExtraData));
+        }
+        return true;
+    }
+
+    // PtgExp points at the anchor cell of a shared or array formula: row in the token, column in the extra data.
+    private static (byte[] Tokens, byte[] Extra) ExpToken(int row, int column)
+    {
+        var tokens = new XlsbRecordBuilder().U8(0x01).I32(row).ToArray();
+        var extra = new XlsbRecordBuilder().I32(column).ToArray();
+        return (tokens, extra);
+    }
+
+    private void WriteSheetProtection(XElement protection)
+    {
+        if (protection.Attribute("hashValue") is not null && protection.Attribute("password") is null)
+            _warnings.Add("[xlsb]: A sheet protection password stored with a modern hash cannot be written to .xlsb; the sheet stays protected without a password.");
+
+        var password = protection.Attr("password") is { } hex && ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hash)
+            ? hash
+            : (ushort)0;
+        var b = B.U16(password).I32(protection.BoolAttr("sheet") ? 1 : 0);
+        // Each permission is stored as 1 = allowed / not protected (the inverse of the SpreadsheetML attributes).
+        (string Name, bool Default)[] permissions =
+        [
+            ("objects", false), ("scenarios", false), ("formatCells", true), ("formatColumns", true),
+            ("formatRows", true), ("insertColumns", true), ("insertRows", true), ("insertHyperlinks", true),
+            ("deleteColumns", true), ("deleteRows", true), ("selectLockedCells", false), ("sort", true),
+            ("autoFilter", true), ("pivotTables", true), ("selectUnlockedCells", false),
+        ];
+        foreach (var (name, fallback) in permissions)
+            b.I32(protection.BoolAttr(name, fallback) ? 0 : 1);
+        _writer.Write(XlsbRecordType.SheetProtection, b);
+    }
+
+    private void WriteAutoFilter(XElement autoFilter)
+    {
+        if (!XlsbCellRange.TryParse(autoFilter.Attr("ref"), out var range))
+            return;
+        _writer.Write(XlsbRecordType.BeginAFilter, B.Range(range));
+        foreach (var column in autoFilter.Elements(M("filterColumn")))
+        {
+            var flags = (column.BoolAttr("hiddenButton") ? 0x1 : 0) | (column.BoolAttr("showButton", true) ? 0 : 0x2);
+            _writer.Write(XlsbRecordType.BeginFilterColumn, B.I32(column.IntAttr("colId")).U16(flags));
+            if (column.Element(M("filters")) is { } filters)
+            {
+                _writer.Write(XlsbRecordType.BeginFilters, B.I32(filters.BoolAttr("blank") ? 1 : 0).I32(0));
+                foreach (var filter in filters.Elements(M("filter")))
+                    _writer.Write(XlsbRecordType.Filter, B.WideString(filter.Attr("val") ?? string.Empty));
+                if (filters.Elements(M("dateGroupItem")).Any())
+                    _warnings.Add("[xlsb]: AutoFilter date-group selections are not written to .xlsb files yet.");
+                _writer.Write(XlsbRecordType.EndFilters);
+            }
+            else if (column.Element(M("customFilters")) is { } customFilters)
+            {
+                _writer.Write(XlsbRecordType.BeginCustomFilters, B.I32(customFilters.BoolAttr("and") ? 1 : 0));
+                foreach (var filter in customFilters.Elements(M("customFilter")))
+                    _writer.Write(XlsbRecordType.CustomFilter, BuildCustomFilter(filter));
+                _writer.Write(XlsbRecordType.EndCustomFilters);
+            }
+            else if (column.Elements().Any())
+            {
+                _warnings.Add("[xlsb]: Top 10, color, icon and dynamic AutoFilter criteria are not written to .xlsb files yet.");
+            }
+            _writer.Write(XlsbRecordType.EndFilterColumn);
+        }
+        if (autoFilter.Element(M("sortState")) is not null)
+            _warnings.Add("[xlsb]: AutoFilter sort state is not written to .xlsb files yet.");
+        _writer.Write(XlsbRecordType.EndAFilter);
+    }
+
+    private XlsbRecordBuilder BuildCustomFilter(XElement filter)
+    {
+        var op = filter.Attr("operator") switch
+        {
+            "lessThan" => 1,
+            "lessThanOrEqual" => 3,
+            "greaterThan" => 4,
+            "notEqual" => 5,
+            "greaterThanOrEqual" => 6,
+            _ => 2,
+        };
+        var value = filter.Attr("val") ?? string.Empty;
+        var b = B;
+        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            return b.U8(0x04).U8(op).F64(number);
+        if (value.Length == 0 && op == 2)
+            return b.U8(0x0C).U8(op).Zeros(8);
+        if (value.Length == 0 && op == 5)
+            return b.U8(0x0E).U8(op).Zeros(8);
+        return b.U8(0x06).U8(op).Zeros(8).WideString(value);
+    }
+
+    private void WriteMergeCells(XElement merges)
+    {
+        var ranges = merges.Elements(M("mergeCell"))
+            .Select(m => XlsbCellRange.TryParse(m.Attr("ref"), out var r) ? r : (XlsbCellRange?)null)
+            .Where(r => r is not null)
+            .Select(r => r!.Value)
+            .ToList();
+        if (ranges.Count == 0)
+            return;
+        _writer.Write(XlsbRecordType.BeginMergeCells, B.I32(ranges.Count));
+        foreach (var range in ranges)
+            _writer.Write(XlsbRecordType.MergeCell, B.Range(range));
+        _writer.Write(XlsbRecordType.EndMergeCells);
+    }
+
+    private static readonly string[] ValidationTypes = ["none", "whole", "decimal", "list", "date", "time", "textLength", "custom"];
+
+    private static readonly string[] ValidationOperators =
+        ["between", "notBetween", "equal", "notEqual", "greaterThan", "lessThan", "greaterThanOrEqual", "lessThanOrEqual"];
+
+    private void WriteDataValidations(XElement validations)
+    {
+        var records = new List<byte[]>();
+        foreach (var validation in validations.Elements(M("dataValidation")))
+        {
+            var ranges = XlsbCellRange.ParseList(validation.Attr("sqref"));
+            if (ranges.Count == 0)
+                continue;
+            var baseRow = ranges.Min(r => r.FirstRow);
+            var baseColumn = ranges.Min(r => r.FirstColumn);
+
+            var type = Math.Max(0, Array.IndexOf(ValidationTypes, validation.Attr("type") ?? "none"));
+            var op = Math.Max(0, Array.IndexOf(ValidationOperators, validation.Attr("operator") ?? "between"));
+            var errorStyle = validation.Attr("errorStyle") switch
+            {
+                "warning" => 1,
+                "information" => 2,
+                _ => 0,
+            };
+            var ime = validation.Attr("imeMode") switch
+            {
+                "off" => 1, "on" => 2, "disabled" => 3, "hiragana" => 4, "fullKatakana" => 5,
+                "halfKatakana" => 6, "fullAlpha" => 7, "halfAlpha" => 8, "fullHangul" => 9, "halfHangul" => 10,
+                _ => 0,
+            };
+
+            byte[] formula1, formula2;
+            try
+            {
+                var text1 = validation.Element(M("formula1"))?.Value;
+                var text2 = validation.Element(M("formula2"))?.Value;
+                formula1 = CompileValidationFormula(text1, baseRow, baseColumn);
+                formula2 = CompileValidationFormula(text2, baseRow, baseColumn);
+            }
+            catch (XlsbFormulaException ex)
+            {
+                _warnings.Add($"[xlsb]: A data validation rule on {_sheetName} could not be stored in .xlsb and was left out ({ex.Message}).");
+                continue;
+            }
+
+            var flags = (uint)(type & 0xF)
+                        | (uint)(errorStyle & 0x7) << 4
+                        | (validation.BoolAttr("allowBlank") ? 0x100u : 0)
+                        | (validation.BoolAttr("showDropDown") ? 0x200u : 0)
+                        | (uint)(ime & 0xFF) << 10
+                        | (validation.BoolAttr("showInputMessage") ? 0x40000u : 0)
+                        | (validation.BoolAttr("showErrorMessage") ? 0x80000u : 0)
+                        | (uint)(op & 0xF) << 20;
+            var b = new XlsbRecordBuilder()
+                .U32(flags)
+                .RangeList(ranges)
+                .NullableWideString(validation.Attr("errorTitle"))
+                .NullableWideString(validation.Attr("error"))
+                .NullableWideString(validation.Attr("promptTitle"))
+                .NullableWideString(validation.Attr("prompt"))
+                .Bytes(formula1)
+                .Bytes(formula2);
+            records.Add(b.ToArray());
+        }
+
+        if (records.Count == 0)
+            return;
+        _writer.Write(XlsbRecordType.BeginDVals, B.U16(0).I32(0).I32(0).I32(0).I32(records.Count));
+        foreach (var record in records)
+            _writer.Write(XlsbRecordType.DVal, record);
+        _writer.Write(XlsbRecordType.EndDVals);
+    }
+
+    private byte[] CompileValidationFormula(string? text, int baseRow, int baseColumn)
+    {
+        var b = new XlsbRecordBuilder();
+        if (string.IsNullOrWhiteSpace(text))
+            return b.I32(0).I32(0).ToArray();
+        var compiled = XlsbFormulaCompiler.Compile(text, _formulas, XlsbFormulaKind.DataValidation, _sheetIndex, baseRow, baseColumn);
+        return b.I32(compiled.Tokens.Length).Bytes(compiled.Tokens).I32(compiled.ExtraData.Length).Bytes(compiled.ExtraData).ToArray();
+    }
+
+    private void WriteHyperlinks(XElement hyperlinks)
+    {
+        foreach (var link in hyperlinks.Elements(M("hyperlink")))
+        {
+            if (!XlsbCellRange.TryParse(link.Attr("ref"), out var range))
+                continue;
+            _writer.Write(XlsbRecordType.HLink, B
+                .Range(range)
+                .NullableWideString(link.Attribute(Rel + "id")?.Value ?? string.Empty)
+                .WideString(link.Attr("location"))
+                .WideString(link.Attr("tooltip"))
+                .WideString(link.Attr("display")));
+        }
+    }
+
+    private void WritePrintOptions(XElement options)
+    {
+        var flags = (options.BoolAttr("horizontalCentered") ? 0x1 : 0)
+                    | (options.BoolAttr("verticalCentered") ? 0x2 : 0)
+                    | (options.BoolAttr("headings") ? 0x4 : 0)
+                    | (options.BoolAttr("gridLines") ? 0x8 : 0);
+        _writer.Write(XlsbRecordType.PrintOptions, B.U16(flags));
+    }
+
+    private void WritePageSetup(XElement setup)
+    {
+        var flags = 0;
+        if (setup.Attr("pageOrder") == "overThenDown") flags |= 0x0001;
+        var orientation = setup.Attr("orientation");
+        if (orientation == "landscape") flags |= 0x0002;
+        if (setup.BoolAttr("blackAndWhite")) flags |= 0x0008;
+        if (setup.BoolAttr("draft")) flags |= 0x0010;
+        var comments = setup.Attr("cellComments");
+        if (comments is "asDisplayed" or "atEnd") flags |= 0x0020;
+        if (orientation is null or "default") flags |= 0x0040;
+        if (setup.BoolAttr("useFirstPageNumber")) flags |= 0x0080;
+        if (comments == "atEnd") flags |= 0x0100;
+        var errors = setup.Attr("errors") switch
+        {
+            "blank" => 1,
+            "dash" => 2,
+            "NA" => 3,
+            _ => 0,
+        };
+        flags |= errors << 9;
+
+        _writer.Write(XlsbRecordType.PageSetup, B
+            .I32(setup.IntAttr("paperSize", 1))
+            .I32(setup.IntAttr("scale", 100))
+            .I32(setup.IntAttr("horizontalDpi", 600))
+            .I32(setup.IntAttr("verticalDpi", 600))
+            .I32(setup.IntAttr("copies", 1))
+            .I32(setup.IntAttr("firstPageNumber", 1))
+            .I32(setup.IntAttr("fitToWidth", 1))
+            .I32(setup.IntAttr("fitToHeight", 1))
+            .U16(flags)
+            .NullableWideString(setup.Attribute(Rel + "id")?.Value ?? string.Empty));
+    }
+
+    private void WriteHeaderFooter(XElement headerFooter)
+    {
+        var flags = (headerFooter.BoolAttr("differentOddEven") ? 0x1 : 0)
+                    | (headerFooter.BoolAttr("differentFirst") ? 0x2 : 0)
+                    | (headerFooter.BoolAttr("scaleWithDoc", true) ? 0x4 : 0)
+                    | (headerFooter.BoolAttr("alignWithMargins", true) ? 0x8 : 0);
+        var b = B.U16(flags);
+        foreach (var part in new[] { "oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter" })
+            b.NullableWideString(headerFooter.Element(M(part))?.Value);
+        _writer.Write(XlsbRecordType.BeginHeaderFooter, b);
+        _writer.Write(XlsbRecordType.EndHeaderFooter);
+    }
+
+    private void WriteBreaks(XElement breaks, int begin, int end)
+    {
+        var items = breaks.Elements(M("brk")).ToList();
+        _writer.Write(begin, B.I32(items.Count).I32(items.Count(i => i.BoolAttr("man"))));
+        foreach (var item in items)
+        {
+            _writer.Write(XlsbRecordType.Brk, B
+                .U32(item.UIntAttr("id"))
+                .U32(item.UIntAttr("min"))
+                .U32(item.UIntAttr("max"))
+                .U32(item.BoolAttr("man") ? 1u : 0u)
+                .U32(item.BoolAttr("pt") ? 1u : 0u));
+        }
+        _writer.Write(end);
+    }
+
+    private void WriteRelationshipRecord(XElement element, int recordType)
+    {
+        var id = element.Attribute(Rel + "id")?.Value;
+        if (string.IsNullOrEmpty(id) || _droppedRelationshipIds.Contains(id))
+            return;
+        _writer.Write(recordType, B.WideString(id));
+    }
+
+    private void WriteTableParts(XElement tableParts)
+    {
+        var ids = tableParts.Elements(M("tablePart"))
+            .Select(p => p.Attribute(Rel + "id")?.Value)
+            .Where(id => !string.IsNullOrEmpty(id) && !_droppedRelationshipIds.Contains(id!))
+            .ToList();
+        if (ids.Count == 0)
+            return;
+        _writer.Write(XlsbRecordType.BeginListParts, B.I32(ids.Count));
+        foreach (var id in ids)
+            _writer.Write(XlsbRecordType.ListPart, B.WideString(id));
+        _writer.Write(XlsbRecordType.EndListParts);
+    }
+}
+
+/// <summary>Collects save/load warnings once each.</summary>
+internal sealed class XlsbWarnings
+{
+    private readonly List<string> _items = [];
+    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+
+    public IReadOnlyList<string> Items => _items;
+
+    public void Add(string warning)
+    {
+        // Formula warnings carry an example cell; keep only the first of each kind.
+        var key = warning.Contains("(for example", StringComparison.Ordinal)
+            ? warning[..warning.IndexOf("(for example", StringComparison.Ordinal)]
+            : warning;
+        if (_keys.Add(key))
+            _items.Add(warning);
+    }
+}

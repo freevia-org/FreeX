@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D līnija</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Līniju grēda</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% līniju grēda</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Līniju ar marķieriem</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Līniju grēda ar marķieriem</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% līniju grēda ar marķieriem</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Sektoru</value>
   </data>

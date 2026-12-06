@@ -48,7 +48,7 @@ public static class AppHelpInfo
         {ProductName}
         {versionText}
 
-        A free spreadsheet app for XLSX and legacy XLS editing, with open-only XLSB import.
+        A free spreadsheet app for XLSX, XLSB and legacy XLS editing.
 
         {platformSummary}
 
@@ -64,5 +64,5 @@ public static class AppHelpInfo
         """;
 
     public static string BuildWpfAboutText(string versionText, string thirdPartyRuntimeNotice) =>
-        $"FreeX\n{versionText}\n\nA free spreadsheet app for XLSX and legacy XLS editing, with open-only XLSB import.\n\n{WpfPlatformSummary}\n\n{TrademarkNotice}\n\n{CompatibilityNotice}\n\n{ProjectLicenseNotice}\n\n{PrivacyNotice}\n\n{thirdPartyRuntimeNotice}\n\n{SourceNotice}";
+        $"FreeX\n{versionText}\n\nA free spreadsheet app for XLSX, XLSB and legacy XLS editing.\n\n{WpfPlatformSummary}\n\n{TrademarkNotice}\n\n{CompatibilityNotice}\n\n{ProjectLicenseNotice}\n\n{PrivacyNotice}\n\n{thirdPartyRuntimeNotice}\n\n{SourceNotice}";
 }

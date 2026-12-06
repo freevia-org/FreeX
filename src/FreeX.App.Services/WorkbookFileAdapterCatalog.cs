@@ -10,6 +10,7 @@ public static class WorkbookFileAdapterCatalog
         new XltxFileAdapter(),
         new XlsmFileAdapter(),
         new XltmFileAdapter(),
+        new XlsbFileAdapter(),
         new LegacyXlsFileAdapter(),
         new CsvFileAdapter(),
         new CsvUtf8FileAdapter(),
