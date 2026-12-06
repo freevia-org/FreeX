@@ -204,9 +204,7 @@ public sealed class ReadAloudWordHighlightTests
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); var shared = new Paragraph("SAME WORD");
         var table = Table.Create(1, 2); if (spannedNeighbor) { table.Rows[0].GridBefore = 1; table.Rows[0].Cells[0].GridSpan = 2; }
         foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs.Clear(); cell.Paragraphs.Add(shared); }
-        // Establish the physical four-column grid used by the normal table renderer. The
-        // first row still has omitted leading grid1 and a two-column neighboring cell.
-        if (spannedNeighbor) table.Rows.Add(Table.Create(1, 4).Rows[0]);
+        // The single row's logical grid includes its leading gap and the neighboring span.
         table.ColumnWidthsPt.Clear(); for (var index = 0; index < (spannedNeighbor ? 4 : 2); index++) table.ColumnWidthsPt.Add(80);
         document.Blocks.Add(table); window.Editor.LoadDocument(document); Pump(window); window.Editor.Focus();
         window.Editor.PlaceCaretInCell(0, 0, spannedNeighbor ? 1 : 0, 0, 5);
