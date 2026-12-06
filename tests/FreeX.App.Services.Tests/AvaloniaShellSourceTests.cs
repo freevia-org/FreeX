@@ -2708,7 +2708,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(errorText, \"GoalSeekErrorText\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(okButton, \"GoalSeekOkButton\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(cancelButton, \"GoalSeekCancelButton\");");
-        source.Should().Contain("FocusGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox);");
+        source.Should().Contain("GetGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox));");
 
         source.Should().Contain("private async Task<GoalSeekStatusDialogChoice> ShowGoalSeekStatusDialogAsync(WorkbookGoalSeekProposal proposal)");
         source.Should().Contain("AutomationProperties.SetAutomationId(dialog, \"GoalSeekStatusDialog\");");
@@ -3220,10 +3220,10 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("rowInputBox.Text");
         source.Should().Contain("columnInputBox.Text");
         source.Should().Contain("sheetName => _session.Workbook.GetSheet(sheetName)?.Id");
-        source.Should().Contain("FocusDataTableErrorField(planResult.Status, rowInputBox, columnInputBox);");
+        source.Should().Contain("GetDataTableErrorField(planResult.Status, rowInputBox, columnInputBox));");
         source.Should().Contain("private static string FormatDataTableMode(DataTablePlan plan)");
         source.Should().Contain("private static string FormatDataTablePlanError(DataTablePlanResult result)");
-        source.Should().Contain("private static void FocusDataTableErrorField(");
+        source.Should().Contain("private static TextBox GetDataTableErrorField(");
         source.Should().Contain("private static void AddDataTableReferenceRow(");
         source.Should().Contain("CreateDialogRangePickerButton(");
         source.Should().Contain("BuildDialogRangePickerRow(input, picker)");

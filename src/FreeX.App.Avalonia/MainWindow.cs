@@ -22462,7 +22462,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 var validation = GoalSeekStatusDialogPlanner.DescribeValidationError(parseResult);
                 errorText.Text = validation.Message.Resolve(UiText.Get, UiText.Format);
                 errorText.IsVisible = true;
-                FocusGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox);
+                ShowEditIssue(errorText.Text,
+                    GetGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox));
                 return;
             }
 
@@ -22739,21 +22740,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             seekResult.ActualResultError).Resolve(UiText.Get, UiText.Format);
     }
 
-    private static void FocusGoalSeekErrorField(
+    private static TextBox GetGoalSeekErrorField(
         GoalSeekValidationFocusTarget focusTarget,
         TextBox setCellBox,
         TextBox targetValueBox,
-        TextBox changingCellBox)
-    {
-        var target = focusTarget switch
+        TextBox changingCellBox) =>
+        focusTarget switch
         {
             GoalSeekValidationFocusTarget.TargetValue => targetValueBox,
             GoalSeekValidationFocusTarget.ChangingCell => changingCellBox,
             _ => setCellBox
         };
-        target.Focus();
-        target.SelectAll();
-    }
 
     private static Button CreateGoalSeekPickerButton(TextBox target, string automationId)
     {
@@ -24289,7 +24286,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _session.Workbook.Sheets.FirstOrDefault(
                 sheet => string.Equals(sheet.Name, sheetName, StringComparison.OrdinalIgnoreCase))?.Id;
 
-        Control ValidationTarget(ScenarioManagerDialogValidationField field) =>
+        TextBox ValidationTarget(ScenarioManagerDialogValidationField field) =>
             field switch
             {
                 ScenarioManagerDialogValidationField.ScenarioName => nameBox,
@@ -24314,11 +24311,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
             errorText.Text = message;
             errorText.IsVisible = true;
-            ShowEditIssue(message);
-            var target = ValidationTarget(presentation.FocusTarget);
-            target.Focus();
-            if (target is TextBox textBox)
-                textBox.SelectAll();
+            ShowEditIssue(message, ValidationTarget(presentation.FocusTarget));
             return false;
         }
 
@@ -24377,9 +24370,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     .Resolve(UiText.Get, UiText.Format);
                 errorText.Text = message;
                 errorText.IsVisible = true;
-                ShowEditIssue(message);
-                changingCellsBox.Focus();
-                changingCellsBox.SelectAll();
+                ShowEditIssue(message, changingCellsBox);
                 return;
             }
 
@@ -24479,9 +24470,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     var message = UiText.Get("ScenarioManager_EnterValidResultCellsReference");
                     errorText.Text = message;
                     errorText.IsVisible = true;
-                    ShowEditIssue(message);
-                    resultCellsBox.Focus();
-                    resultCellsBox.SelectAll();
+                    ShowEditIssue(message, resultCellsBox);
                     return;
                 }
 
@@ -24873,7 +24862,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 errorText.Text = FormatDataTablePlanError(planResult);
                 errorText.IsVisible = true;
-                FocusDataTableErrorField(planResult.Status, rowInputBox, columnInputBox);
+                ShowEditIssue(errorText.Text,
+                    GetDataTableErrorField(planResult.Status, rowInputBox, columnInputBox));
                 return;
             }
 
@@ -24958,16 +24948,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 : "one-variable column-input";
 
     private static string FormatDataTablePlanError(DataTablePlanResult result) =>
-        string.IsNullOrWhiteSpace(result.InvalidText)
-            ? result.StatusText
-            : $"{result.StatusText} ({result.InvalidText})";
+        result.Status switch
+        {
+            DataTablePlanStatus.InvalidRowInputCell => UiText.Get("DataTable_InvalidRowInputMessage"),
+            DataTablePlanStatus.InvalidColumnInputCell => UiText.Get("DataTable_InvalidColumnInputMessage"),
+            DataTablePlanStatus.MissingInputCell => UiText.Get("DataTable_MissingInputMessage"),
+            DataTablePlanStatus.RowInputCellInsideTableRange => UiText.Get("DataTable_RowInputInsideRangeMessage"),
+            DataTablePlanStatus.ColumnInputCellInsideTableRange => UiText.Get("DataTable_ColumnInputInsideRangeMessage"),
+            DataTablePlanStatus.InputCellsMustBeDifferent => UiText.Get("DataTable_SameInputCellMessage"),
+            _ => string.IsNullOrWhiteSpace(result.InvalidText)
+                ? result.StatusText
+                : $"{result.StatusText} ({result.InvalidText})"
+        };
 
-    private static void FocusDataTableErrorField(
+    private static TextBox GetDataTableErrorField(
         DataTablePlanStatus status,
         TextBox rowInputBox,
-        TextBox columnInputBox)
-    {
-        var target = status switch
+        TextBox columnInputBox) =>
+        status switch
         {
             DataTablePlanStatus.InvalidRowInputCell or
             DataTablePlanStatus.RowInputCellInsideTableRange => rowInputBox,
@@ -24976,9 +24974,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             DataTablePlanStatus.InputCellsMustBeDifferent => columnInputBox,
             _ => rowInputBox
         };
-        target.Focus();
-        target.SelectAll();
-    }
 
     private static void AddDataTableReferenceRow(
         Grid fields,
