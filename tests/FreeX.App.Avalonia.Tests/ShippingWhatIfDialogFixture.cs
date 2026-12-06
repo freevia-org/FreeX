@@ -83,6 +83,8 @@ internal sealed class ShippingWhatIfDialogFixture
                 window.Arrange(new Rect(0, 0, 1120, 720));
                 window.UpdateLayout();
                 await DrainAsync();
+                CultureInfo.CurrentCulture.Name.Should().Be(culture);
+                CultureInfo.CurrentUICulture.Name.Should().Be(culture);
                 fixture = new ShippingWhatIfDialogFixture(window);
                 await test(fixture);
             }

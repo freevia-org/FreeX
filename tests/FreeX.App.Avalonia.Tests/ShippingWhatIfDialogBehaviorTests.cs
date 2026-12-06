@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Free.Shared.AppServices;
@@ -40,7 +41,7 @@ public sealed class ShippingWhatIfDialogBehaviorTests
             Click(dialog, "GoalSeekOkButton");
             await DrainAsync();
             fixture.AssertUnchanged(before);
-            await AssertWarningAsync(dialog, invalid, argument is null ? UiText.Get(messageKey) : UiText.Format(messageKey, argument));
+            await AssertWarningAsync(dialog, invalid, argument is null ? ExpectedWarning(culture, messageKey) : ExpectedWarning(culture, messageKey, argument));
             fixture.PendingOpener!.IsCompleted.Should().BeFalse();
             fixture.AssertUnchanged(before);
             Click(dialog, "GoalSeekCancelButton");
@@ -128,7 +129,7 @@ public sealed class ShippingWhatIfDialogBehaviorTests
         Click(dialog, "DataTableOkButton");
         await DrainAsync();
         fixture.AssertUnchanged(before);
-        await AssertWarningAsync(dialog, invalid, UiText.Get(messageKey));
+        await AssertWarningAsync(dialog, invalid, ExpectedWarning(culture, messageKey));
         fixture.PendingOpener!.IsCompleted.Should().BeFalse();
         fixture.AssertUnchanged(before);
         Click(dialog, "DataTableCancelButton");
@@ -190,7 +191,7 @@ public sealed class ShippingWhatIfDialogBehaviorTests
             "name" => "ScenarioManager_EnterScenarioName", "changing" => "ScenarioManager_EnterValidChangingCellsReference",
             _ => "ScenarioManager_EnterValidResultCellsReference",
         };
-        await AssertWarningAsync(dialog, invalid, UiText.Get(key));
+        await AssertWarningAsync(dialog, invalid, ExpectedWarning(culture, key));
         fixture.PendingOpener!.IsCompleted.Should().BeFalse();
         fixture.AssertUnchanged(before);
         Click(dialog, "ScenarioManagerCloseButton");
@@ -290,7 +291,7 @@ public sealed class ShippingWhatIfDialogBehaviorTests
         var target = Find<TextBox>(editor, "GoalSeekTargetValueBox");
         Find<TextBox>(editor, "GoalSeekSetCellBox").Focus().Should().BeTrue();
         Click(editor, "GoalSeekOkButton");
-        await AssertWarningAsync(editor, target, UiText.Format("GoalSeek_InvalidNumberMessage", "not-a-number"));
+        await AssertWarningAsync(editor, target, ExpectedWarning(culture, "GoalSeek_InvalidNumberMessage", "not-a-number"));
         fixture.CurrentDialog("GoalSeekCompactDialog").Should().BeSameAs(editor);
         fixture.AssertUnchanged(before);
 
@@ -331,7 +332,7 @@ public sealed class ShippingWhatIfDialogBehaviorTests
         column.Text = "";
         column.Focus().Should().BeTrue();
         Click(editor, "DataTableOkButton");
-        await AssertWarningAsync(editor, row, UiText.Get("DataTable_InvalidRowInputMessage"));
+        await AssertWarningAsync(editor, row, ExpectedWarning(culture, "DataTable_InvalidRowInputMessage"));
         fixture.CurrentDialog("DataTableCompactDialog").Should().BeSameAs(editor);
         fixture.AssertUnchanged(before);
 
@@ -366,7 +367,7 @@ public sealed class ShippingWhatIfDialogBehaviorTests
         changing.Text = "B1";
         changing.Focus().Should().BeTrue();
         Click(editor, "ScenarioManagerSaveButton");
-        await AssertWarningAsync(editor, name, UiText.Get("ScenarioManager_EnterScenarioName"));
+        await AssertWarningAsync(editor, name, ExpectedWarning(culture, "ScenarioManager_EnterScenarioName"));
         fixture.CurrentDialog("ScenarioManagerCompactDialog").Should().BeSameAs(editor);
         fixture.AssertUnchanged(before);
 
@@ -383,6 +384,35 @@ public sealed class ShippingWhatIfDialogBehaviorTests
         Click(editor, "ScenarioManagerCloseButton");
         await fixture.AwaitClosedAsync();
     }, culture);
+
+    // Independent French warning goldens from the app-owned fr-FR catalog. Do not resolve
+    // French expectations through UiText: actual and expected text could otherwise share
+    // the same neutral-resource fallback and still pass these localization assertions.
+    private static string ExpectedWarning(string culture, string key, params object?[] arguments)
+    {
+        if (culture != "fr-FR")
+            return arguments.Length == 0 ? UiText.Get(key) : UiText.Format(key, arguments);
+
+        var template = key switch
+        {
+            "DataTable_ColumnInputInsideRangeMessage" => "La cellule d'entrée de colonne ne peut pas se trouver à l'intérieur de la plage du tableau de données.",
+            "DataTable_InvalidColumnInputMessage" => "Entrez une cellule de saisie de colonne valide.",
+            "DataTable_InvalidRowInputMessage" => "Entrez une cellule de saisie de ligne valide.",
+            "DataTable_MissingInputMessage" => "Saisissez une cellule d'entrée de ligne ou une cellule d'entrée de colonne.",
+            "DataTable_RowInputInsideRangeMessage" => "La cellule d'entrée de ligne ne peut pas se trouver à l'intérieur de la plage du tableau de données.",
+            "DataTable_SameInputCellMessage" => "Les cellules d'entrée de ligne et de colonne doivent être différentes.",
+            "GoalSeek_ByChangingCellRequiredMessage" => "Veuillez saisir l'adresse En changeant l'adresse de cellule.",
+            "GoalSeek_CellsMustDifferMessage" => "La cellule Set et la cellule By change doivent être différentes.",
+            "GoalSeek_InvalidCellAddressMessage" => "'{0}' n'est pas une adresse de cellule valide.",
+            "GoalSeek_InvalidNumberMessage" => "'{0}' n'est pas un numéro valide.",
+            "GoalSeek_SetCellRequiredMessage" => "Veuillez saisir l'adresse de cellule définie.",
+            "ScenarioManager_EnterScenarioName" => "Saisissez un nom de scénario.",
+            "ScenarioManager_EnterValidChangingCellsReference" => "Entrez une référence de cellule changeante valide.",
+            "ScenarioManager_EnterValidResultCellsReference" => "Entrez une référence de cellule de résultat valide.",
+            _ => throw new InvalidOperationException($"Missing independent French what-if warning golden: {key}"),
+        };
+        return string.Format(CultureInfo.GetCultureInfo("fr-FR"), template, arguments);
+    }
 
     private static void SetGoalSeek(Window dialog, string setCell, string target, string changing)
     {
