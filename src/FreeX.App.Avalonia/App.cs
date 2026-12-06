@@ -15,7 +15,7 @@ using Free.Shared.Theme.Avalonia;
 
 namespace FreeX.App.Avalonia;
 
-public sealed class App : Application
+public sealed partial class App : Application
 {
     private const string ApplicationTitle = "FreeX";
 
@@ -24,6 +24,9 @@ public sealed class App : Application
         // Native backends read the name after application setup, before framework completion.
         // Setting it later leaves macOS's app/quit menu named "Avalonia Application".
         Name = ApplicationTitle;
+        // The macOS native exporter reads the application menu right after setup; without one it
+        // installs Avalonia's own "About Avalonia" item. Other backends ignore this menu.
+        InstallMacOsApplicationMenu();
     }
 
     public static IReadOnlyList<string> StartupArguments { get; set; } = [];
@@ -325,7 +328,7 @@ public sealed class App : Application
     /// R74-services-autosave-recovery-4-1 fix). The first accepted candidate
     /// is restored into <paramref name="mainWindow"/>; any further accepted candidates are restored
     /// into freshly opened windows so accepting more than one recovery never overwrites another.
-    /// Declined or unreadable candidates are deleted so they are never re-offered. Must never throw —
+    /// Declined candidates are retired; a failed restore keeps its snapshot. Must never throw —
     /// startup recovery is best-effort and must not affect normal startup.
     /// </summary>
     private static async Task<bool> OfferStartupRecoveryAsync(MainWindow mainWindow, AutosaveSnapshotStore snapshotStore)
@@ -336,9 +339,7 @@ public sealed class App : Application
                 UiText.Format(offer.PromptKey, offer.PromptArguments),
                 UiText.Get(offer.TitleKey)),
             CreateAdditionalTargetAsync: _ => ValueTask.FromResult(OpenRecoveryWindow()),
-            RestoreAsync: (target, candidate, _) => target.LoadRecoverySnapshotAsync(
-                candidate.SnapshotPath,
-                candidate.Sidecar.OriginalFilePath),
+            RestoreAsync: (target, candidate, _) => target.LoadRecoveryCandidateAsync(candidate),
             ExecuteRestoreAsync: (operation, _) => new ValueTask(operation()),
             DeleteCandidate: AutosaveSnapshotStore.DeleteCandidate);
 

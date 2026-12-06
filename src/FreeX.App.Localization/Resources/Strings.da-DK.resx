@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D-kurvediagram</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Stablet kurvediagram</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100 % stablet kurvediagram</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Kurvediagram med datamærker</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Stablet kurvediagram med datamærker</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100 % stablet kurvediagram med datamærker</value>
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">
     <value>Cirkeldiagram</value>
   </data>

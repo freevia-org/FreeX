@@ -148,6 +148,7 @@ public sealed class AppOptionsStoreTests
         options.SpellCheckCustomDictionaryWords.Should().BeEmpty();
         options.AutoCalculate.Should().BeTrue();
         options.UseR1C1ReferenceStyle.Should().BeFalse();
+        options.EnableFormulaAutoComplete.Should().BeTrue();
         options.ShowFormulaBar.Should().BeTrue();
         options.FormulaBarExpanded.Should().BeFalse();
         options.MoveSelectionAfterEnter.Should().BeTrue();
@@ -174,6 +175,18 @@ public sealed class AppOptionsStoreTests
 
         AppOptionsStore.SaveToPath(options, path).Should().BeTrue();
         AppOptionsStore.LoadFromPath(path).EnableFillHandleAndCellDragAndDrop.Should().BeFalse();
+    }
+
+    [Fact]
+    public void FormulaAutoComplete_RoundTripsThroughSharedStore()
+    {
+        using var temp = new TestTemporaryDirectory();
+        var path = Path.Combine(temp.Path, "options.json");
+        var options = new AppOptions { EnableFormulaAutoComplete = false };
+
+        AppOptionsStore.SaveToPath(options, path).Should().BeTrue();
+
+        AppOptionsStore.LoadFromPath(path).EnableFormulaAutoComplete.Should().BeFalse();
     }
 
     private sealed class TestApplicationDataPathProvider(string path) : IApplicationDataPathProvider

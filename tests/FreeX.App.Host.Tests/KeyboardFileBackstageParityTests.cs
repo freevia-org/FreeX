@@ -1,4 +1,6 @@
+using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using FluentAssertions;
 using FreeX.Core.Model;
 
@@ -79,7 +81,13 @@ public sealed class KeyboardFileBackstageParityTests
             harness.CurrentEntryId.Should().Be("freex.backstage.pane.open");
             harness.HasAutomationId("BackstageOpenBrowseButton").Should().BeTrue();
             harness.HasAutomationId("BackstageOpenRecentLocation").Should().BeTrue();
+            harness.BackstageContentButton("BackstageOpenWorkbooksTab").Should().NotBeNull();
+            harness.BackstageContentButton("BackstageOpenFoldersTab").Should().NotBeNull();
             sheet.GetCell(address)!.Value.Should().Be(new TextValue("keep"));
+
+            harness.Click(harness.BackstageContentButton("BackstageOpenFoldersTab")!);
+            harness.BackstageContentButton("BackstageOpenFoldersTab")!.FontWeight.Should().Be(FontWeights.SemiBold);
+            harness.BackstageContentButton("BackstageOpenWorkbooksTab")!.FontWeight.Should().Be(FontWeights.Normal);
 
             harness.PressKeyOnFrame(Key.Escape);
 

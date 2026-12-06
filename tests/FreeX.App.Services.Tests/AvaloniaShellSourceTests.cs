@@ -95,22 +95,18 @@ public sealed class AvaloniaShellSourceTests
         appSource.Should().Contain("await OpenNativeActivatedFilesAsync(fileArgs.Files);");
         appSource.Should().Contain("args.Kind == ActivationKind.Reopen");
         appSource.Should().Contain("MainWindow.ActivateRegisteredWorkbookWindow() ?? OpenIndependentWindow()");
-        // Resolve a target without activating it until the selected paths have been validated,
-        // then reserve each destination while opening all Finder-selected files.
+        // Resolve a live window at activation time and preserve each storage item/bookmark while
+        // opening all Finder-selected files, rather than retaining the original startup window.
         appSource.Should().Contain("var target = MainWindow.FindRegisteredWorkbookWindow() ?? CreateIndependentWindow(show: false);");
         appSource.Should().Contain("var openableFiles = target.ResolveNativeActivatedFiles(files);");
         appSource.Should().Contain("for (var index = 0; index < openableFiles.Count; index++)");
         appSource.Should().Contain("var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;");
         appSource.Should().Contain("var window = reusePlaceholder ? target : CreateIndependentWindow(show: false);");
-        appSource.Should().Contain("window.BeginNativeFileActivation();");
-        appSource.Should().Contain("window.EndNativeFileActivation();");
-        appSource.Should().Contain("window.ActivateForNativeWorkbookOpen();");
         appSource.Should().Contain("await window.OpenActivatedFilesAsync([openableFiles[index]]);");
         appSource.Should().Contain("await target.OpenActivatedFilesAsync(files);");
         activationSource.Should().Contain("window.IsActive");
         activationSource.Should().Contain("WindowRegistry.HiddenWindows.FirstOrDefault()");
         activationSource.Should().Contain("target?.ActivateForNativeWorkbookOpen();");
-        activationSource.Should().Contain("internal void ActivateForNativeWorkbookOpen()");
         activationSource.Should().Contain("files.Where(file => TryResolveOpenableLocalWorkbookPath([file], out _, out _, out _)).ToArray()");
         windowManagementSource.Should().Contain("internal void ActivateWorkbookWindow()");
         windowManagementSource.Should().Contain("Show();");
@@ -458,6 +454,7 @@ public sealed class AvaloniaShellSourceTests
         printSource.Should().Contain("IPlatformPrintService");
         printSource.Should().NotContain("IPlatformPrinter");
         mainSource.Should().Contain("PlatformPrintServiceSelector.Select(");
+        mainSource.Should().Contain("windowsFactory: static () => new Free.Shared.AppServices.Windows.WindowsPrintService()");
         mainSource.Should().Contain("cupsFactory: static () => new CupsPrintService(");
         mainSource.Should().Contain("discoveryMode: CupsPrinterDiscoveryMode.DestinationNames");
     }
@@ -676,6 +673,10 @@ public sealed class AvaloniaShellSourceTests
         optionsSource.Should().Contain("?? _optionsRuntimeSession.Reload();");
         optionsSource.Should().Contain("var optionsDialogSession = _optionsRuntimeSession.BeginDialog(current);");
         optionsSource.Should().Contain("OptionsDialogPlanner.TryBuildInput(");
+        optionsSource.Should().Contain("UiText.Get(\"Options_FormulaAutoComplete\")");
+        optionsSource.Should().Contain("IsChecked = current.EnableFormulaAutoComplete");
+        optionsSource.Should().Contain("formulaAutoComplete: formulaAutoCompleteBox.IsChecked == true");
+        menuSource.Should().Contain("_optionsRuntimeSession.LiveOptions.EnableFormulaAutoComplete");
         optionsSource.Should().Contain("var saveResult = optionsDialogSession.Commit(");
         optionsSource.Should().Contain("enableAutoCompleteForCellValues: advancedAutoCompleteBox.IsChecked == true");
         // R124-avalonia-options-multiwindow-lastwriter: the OK handler reloads the freshest on-disk
@@ -3851,7 +3852,8 @@ public sealed class AvaloniaShellSourceTests
         catalogSource.Should().Contain("new(NativeMenuItemId.PreviousComment, context.IsIdle)");
 
         source.Should().Contain("private async Task ShowReviewSummaryDialogAsync(bool focusAccessibility = false)");
-        source.Should().Contain("var plan = _session.GetReviewWorkflowPlan();");
+        source.Should().Contain("var plan = _session.GetReviewWorkflowPlan(");
+        source.Should().Contain("ignoreUppercase: _optionsRuntimeSession.LiveOptions.ProofingIgnoreUppercase");
         source.Should().Contain("AutomationProperties.SetAutomationId(dialog, \"ReviewSummaryDialog\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(summaryBlock, \"ReviewSummaryText\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(list, automationId);");
@@ -3889,7 +3891,7 @@ public sealed class AvaloniaShellSourceTests
         plannerSource.Should().Contain("public static ReviewWorkflowDisplayModel CreateDisplayModel(");
         plannerSource.Should().Contain("WorkbookStatisticsService.GetStatistics(workbook)");
         plannerSource.Should().Contain("AccessibilityCheckerService.FindIssues(workbook)");
-        plannerSource.Should().Contain("SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary)");
+        plannerSource.Should().Contain("SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary, ignoreUppercase)");
         plannerSource.Should().Contain("SpellCheckWorkflowPlanner.FilterIssues(");
         plannerSource.Should().Contain("CommentNavigationPlanner.FindNext(");
         plannerSource.Should().Contain("public static ReviewNavigationPlan FindNextNote(");

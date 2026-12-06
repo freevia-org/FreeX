@@ -3,10 +3,11 @@ using FreeX.Ribbon.Definitions;
 
 namespace FreeX.App.Avalonia.Tests;
 
+[Collection("AvaloniaHeadless")]
 public sealed class DataFilterCommandKeyTipCatalogTests
 {
     [Fact]
-    public void SharedDataFilterCommand_StaysOnDataTabAndAvaloniaBound()
+    public async Task SharedDataFilterCommand_StaysOnDataTabAndAvaloniaBound()
     {
         var command = SurfaceCatalog.RibbonCommands
             .Single(entry => entry.CommandId == FreeXRibbonCommandIds.DataFilter && !entry.IsMenuItem);
@@ -15,6 +16,6 @@ public sealed class DataFilterCommandKeyTipCatalogTests
         command.GroupHeader.Should().Be("Sort Filter");
         command.Display.Should().Be("Filter");
         command.KeyTip.Should().Be("T");
-        SurfaceCatalog.AvaloniaBoundCanonicalIds.Should().Contain(FreeXRibbonCommandIds.DataFilter);
+        (await ShippingRibbonBindingInventory.ReadRegisteredIdsAsync()).Should().Contain(FreeXRibbonCommandIds.DataFilter);
     }
 }

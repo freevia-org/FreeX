@@ -18,6 +18,7 @@
     <ProjectReference Include="../../shared/Free.Shared.Drawing/Free.Shared.Drawing.csproj" />
     <ProjectReference Include="../../shared/Free.Shared.Drawing.Avalonia/Free.Shared.Drawing.Avalonia.csproj" />
     <ProjectReference Include="../../shared/Free.Shared.Localization/Free.Shared.Localization.csproj" />
+    <ProjectReference Include="../../shared/Free.Shared.AppServices.Windows/Free.Shared.AppServices.Windows.csproj" />
     <ProjectReference Include="../../shared/Free.Shared.Pdf/Free.Shared.Pdf.csproj" />
     <ProjectReference Include="../../shared/Free.Shared.Pdf.Skia/Free.Shared.Pdf.Skia.csproj" />
     <ProjectReference Include="../../shared/Free.Shared.Ribbon/Free.Shared.Ribbon.csproj" />
@@ -100,4 +101,18 @@
     <Using Include="Free.Shared.AppServices.Printing" />
     <Using Include="FreeX.App.Presentation.FormulaBar" />
   </ItemGroup>
+
+  <!-- Localization discovery requires physical culture directories, including in an optional single-file publish. -->
+  <Target Name="PreserveLocalizationSatellitesForSingleFile"
+          AfterTargets="PrepareForBundle"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <_FreeXLocalizationSatellites Include="@(FilesToBundle)"
+                                   Condition="$([System.String]::Copy('%(FilesToBundle.RelativePath)').EndsWith('.resources.dll'))" />
+      <FilesToBundle Remove="@(_FreeXLocalizationSatellites)" />
+      <ResolvedFileToPublish Include="@(_FreeXLocalizationSatellites)">
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

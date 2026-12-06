@@ -1223,6 +1223,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 <ProjectReference Include="..\FreeX.Core.Commands\FreeX.Core.Commands.csproj" />
                 <ProjectReference Include="..\FreeX.Core.IO\FreeX.Core.IO.csproj" />
                 <ProjectReference Include="..\FreeX.Core.Model\FreeX.Core.Model.csproj" />
+                <ProjectReference Include="..\..\shared\Free.Shared.AppServices.Windows\Free.Shared.AppServices.Windows.csproj" />
                 <ProjectReference Include="..\..\shared\Free.Shared.Ribbon\Free.Shared.Ribbon.csproj" />
                 <ProjectReference Include="..\..\shared\Free.Shared.Ribbon.Avalonia\Free.Shared.Ribbon.Avalonia.csproj" />
               </ItemGroup>
@@ -2069,7 +2070,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     if (args is FileActivatedEventArgs { Kind: ActivationKind.File } fileArgs)
                         await OpenNativeActivatedFilesAsync(fileArgs.Files);
                     else if (args.Kind == ActivationKind.Reopen)
-                        MainWindow.ActivateRegisteredWorkbookWindow() ?? OpenIndependentWindow();
+                        ActivateNativeWorkbookWindow();
                     ExternalStartupCoordinator?.Invoke(mainWindow, Diagnostics);
                 }
 
@@ -2085,42 +2086,19 @@ public sealed class MacOsAppReadinessPreflightTests
                         var reusePlaceholder = index == 0 && target.CanReuseStartupPlaceholderForNativeActivation;
                         var window = reusePlaceholder ? target : CreateIndependentWindow(show: false);
                         window.BeginNativeFileActivation();
-                        window.ActivateForNativeWorkbookOpen();
-                        await window.OpenActivatedFilesAsync([openableFiles[index]]);
-                        window.EndNativeFileActivation();
+                        try
+                        {
+                            window.ActivateForNativeWorkbookOpen();
+                            await window.OpenActivatedFilesAsync([openableFiles[index]]);
+                        }
+                        finally
+                        {
+                            window.EndNativeFileActivation();
+                        }
                     }
                 }
 
-                private static MainWindow OpenIndependentWindow() => CreateIndependentWindow(show: true);
                 private static MainWindow CreateIndependentWindow(bool show) => new();
-            }
-            """);
-
-        WriteFile(
-            root,
-            "src/FreeX.App.Avalonia/MainWindow.NativeActivation.cs",
-            """
-            using System.Runtime.CompilerServices;
-            using Avalonia.Controls;
-            using FreeX.Core.Model;
-
-            namespace FreeX.App.Avalonia;
-
-            public sealed partial class MainWindow
-            {
-                private static readonly ConditionalWeakTable<Workbook, object> NativeStartupPlaceholders = new();
-                private bool _nativeFileActivationPending;
-
-                private void TrackNativeStartupPlaceholder(StartupWorkbookLoadResult? source)
-                {
-                    if (source is { SourcePath: null, OpenedAsTemplate: false, IsFallback: false })
-                        NativeStartupPlaceholders.GetValue(_session.Workbook, static _ => new object());
-                }
-
-                internal bool CanReuseStartupPlaceholderForNativeActivation =>
-                    NativeStartupPlaceholders.TryGetValue(_session.Workbook, out _) &&
-                    _session.DirtyGeneration == 0 && _session.FormulaEditAddress is null &&
-                    !_nativeFileActivationPending && !WindowRegistry.HasOtherWindowForDocument(this);
             }
             """);
 
@@ -5168,6 +5146,31 @@ public sealed class MacOsAppReadinessPreflightTests
         {
             WriteFile(root, extraAvaloniaSourcePath, extraAvaloniaSource);
         }
+
+        WriteFile(
+            root,
+            "src/FreeX.App.Avalonia/MainWindow.NativeActivation.cs",
+            """
+            using System.Runtime.CompilerServices;
+            using FreeX.Core.Model;
+
+            namespace FreeX.App.Avalonia;
+
+            internal sealed class MainWindow
+            {
+                private static readonly ConditionalWeakTable<Workbook, object> NativeStartupPlaceholders = new();
+                private readonly NativeFileSource _source;
+                private readonly WorkbookSession _session;
+                private bool _nativeFileActivationPending;
+
+                private bool CanReuseStartupPlaceholderForNativeActivation =>
+                    _source is { SourcePath: null, OpenedAsTemplate: false, IsFallback: false } &&
+                    _session.DirtyGeneration == 0 &&
+                    _session.FormulaEditAddress is null &&
+                    !_nativeFileActivationPending &&
+                    !WindowRegistry.HasOtherWindowForDocument(this);
+            }
+            """);
     }
 
     private static void CreatePortableSourceRoots(string root)
@@ -5191,6 +5194,11 @@ public sealed class MacOsAppReadinessPreflightTests
         {
             Directory.CreateDirectory(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         }
+
+        WriteFile(
+            root,
+            "shared/Free.Shared.AppServices.Windows/Free.Shared.AppServices.Windows.csproj",
+            "<Project><PropertyGroup><TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks></PropertyGroup></Project>");
     }
 
     private static string FormatWorkflowRuntimeEntry(string runtime)

@@ -9,8 +9,8 @@ namespace FreeX.Core.Formula.Tests;
 ///  - R34-formula-text-modern-2-2: REGEXEXTRACT(range, pattern, return_mode 1/2) over a MULTI-cell
 ///    text range must not nest a RangeValue inside a RangeValue cell; it must surface #CALC!
 ///    (matching real Excel), while single-cell + return_mode 0 keep working exactly as before.
-///  - R34-formula-text-modern-2-1: named-group syntax translation ((?P&lt;name&gt;...) -> (?&lt;name&gt;...))
-///    and rejection of RE2-unsupported backreferences/lookaround with #VALUE!.
+///  - Excel's PCRE2-compatible pattern syntax includes named groups, backreferences, and
+///    lookaround; these constructs must not be rejected as if Excel used RE2.
 /// </summary>
 public sealed class RegexFunctionsRe2CompatAndArrayGuardTests
 {
@@ -86,23 +86,36 @@ public sealed class RegexFunctionsRe2CompatAndArrayGuardTests
             .Should().Be(new BoolValue(true));
     }
 
-    [Theory]
-    [InlineData("=REGEXTEST(\"abcabc\",\"(abc)\\1\")")]
-    [InlineData("=REGEXEXTRACT(\"abcabc\",\"(abc)\\1\")")]
-    [InlineData("=REGEXREPLACE(\"abcabc\",\"(abc)\\1\",\"x\")")]
-    public void RegexFunctions_Backreference_ReturnsValueLikeRe2(string formula)
+    [Fact]
+    public void RegexTest_Backreference_MatchesRepeatedCapture()
     {
-        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=REGEXTEST(\"abcabc\",\"(abc)\\1\")", Sheet())
+            .Should().Be(new BoolValue(true));
+    }
+
+    [Fact]
+    public void RegexExtract_Backreference_ReturnsWholeRepeatedCapture()
+    {
+        _eval.Evaluate("=REGEXEXTRACT(\"abcabc\",\"(abc)\\1\")", Sheet())
+            .Should().Be(new TextValue("abcabc"));
+    }
+
+    [Fact]
+    public void RegexReplace_Backreference_ReplacesRepeatedCapture()
+    {
+        _eval.Evaluate("=REGEXREPLACE(\"abcabc\",\"(abc)\\1\",\"x\")", Sheet())
+            .Should().Be(new TextValue("x"));
     }
 
     [Theory]
-    [InlineData("=REGEXTEST(\"foobar\",\"foo(?=bar)\")")]
-    [InlineData("=REGEXTEST(\"foobar\",\"foo(?!baz)\")")]
-    [InlineData("=REGEXTEST(\"foobar\",\"(?<=foo)bar\")")]
-    [InlineData("=REGEXTEST(\"foobar\",\"(?<!baz)bar\")")]
-    public void RegexFunctions_Lookaround_ReturnsValueLikeRe2(string formula)
+    [InlineData("=REGEXTEST(\"foobar\",\"foo(?=bar)\")", true)]
+    [InlineData("=REGEXTEST(\"foobar\",\"foo(?!baz)\")", true)]
+    [InlineData("=REGEXTEST(\"foobar\",\"(?<=foo)bar\")", true)]
+    [InlineData("=REGEXTEST(\"foobar\",\"(?<!baz)bar\")", true)]
+    [InlineData("=REGEXTEST(\"foobar\",\"foo(?!bar)\")", false)]
+    public void RegexTest_Lookaround_UsesPCRE2SupportedAssertions(string formula, bool expected)
     {
-        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+        _eval.Evaluate(formula, Sheet()).Should().Be(new BoolValue(expected));
     }
 
     [Fact]

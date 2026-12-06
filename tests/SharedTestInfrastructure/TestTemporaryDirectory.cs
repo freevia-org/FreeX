@@ -7,9 +7,9 @@ internal sealed class TestTemporaryDirectory : IDisposable
     private const int MaximumAttempts = 60;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
 
-    public TestTemporaryDirectory(string? prefix = null)
+    public TestTemporaryDirectory(string? prefix = null, string? rootDirectory = null)
     {
-        Path = Create(prefix);
+        Path = Create(prefix, rootDirectory);
     }
 
     public string Path { get; }
@@ -38,19 +38,25 @@ internal sealed class TestTemporaryDirectory : IDisposable
         }
     }
 
-    private static string Create(string? prefix)
+    private static string Create(string? prefix, string? rootDirectory)
     {
         if (prefix?.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
         {
             throw new ArgumentException("The temporary-directory prefix must be a valid file-name prefix.", nameof(prefix));
         }
 
+        var parentDirectory = string.IsNullOrWhiteSpace(rootDirectory)
+            ? System.IO.Path.GetTempPath()
+            : rootDirectory;
+        if (!Directory.Exists(parentDirectory))
+        {
+            throw new DirectoryNotFoundException("The configured temporary test root does not exist.");
+        }
+
         Exception? lastException = null;
         for (var attempt = 1; attempt <= MaximumAttempts; attempt++)
         {
-            var path = System.IO.Path.Combine(
-                System.IO.Path.GetTempPath(),
-                string.Concat(prefix, System.IO.Path.GetRandomFileName()));
+            var path = System.IO.Path.Combine(parentDirectory, string.Concat(prefix, System.IO.Path.GetRandomFileName()));
 
             try
             {

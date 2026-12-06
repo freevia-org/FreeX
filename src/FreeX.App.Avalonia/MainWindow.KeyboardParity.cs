@@ -133,6 +133,21 @@ public sealed partial class MainWindow
         return false;
     }
 
+    private void WorkbookWindowSwitch_KeyDown(object? sender, KeyEventArgs args)
+    {
+        // TopLevel's default Tab traversal runs before our bubbling window handler. Workbook
+        // cycling must win even when a text box or toolbar control currently has focus.
+        if (args.Handled || args.Key != Key.Tab ||
+            args.KeyModifiers is not (KeyModifiers.Control or (KeyModifiers.Control | KeyModifiers.Shift)) ||
+            IsKeyForOpenBackstage())
+        {
+            return;
+        }
+
+        MainWindow_KeyDown(this, args);
+        args.Handled = true;
+    }
+
     private bool TryHandleWorkbookWindowSwitchShortcut(KeyEventArgs args)
     {
         if (args.Key is not (Key.F6 or Key.Tab) ||

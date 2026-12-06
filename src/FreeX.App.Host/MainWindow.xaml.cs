@@ -389,6 +389,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         ConfigureWorkbookSessionRendererAdapters();
         _optionsRuntimeSession = optionsRuntimeSession ?? new FreeXOptionsRuntimeSession(options);
         _options = _optionsRuntimeSession.LiveOptions;
+        ConfigureSessionFormulaReferenceStyle();
         _windowRegistry = windowRegistry;
         // A window handed a workbook that a registered window already views is a secondary view
         // of that document (View > New Window passed the originating window's context); it must

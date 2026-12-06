@@ -5,23 +5,23 @@ namespace FreeX.App.Avalonia.Tests;
 
 /// <summary>
 /// Guards that "View Side by Side" and "Synchronous Scrolling" are correctly wired in the Avalonia
-/// shell — present in the extra-command catalog, no longer on the IntentionalLinuxOmissions allowlist,
-/// and covered by the functional parity matrix.
+/// shipping shell registry. Registration is distinct from enabled-state and behavior coverage.
 /// </summary>
+[Collection("AvaloniaHeadless")]
 public sealed class SideBySideCommandCatalogTests
 {
     [Fact]
-    public void ViewSideBySide_IsCanonicalAndBound()
+    public async Task ViewSideBySide_IsCanonicalAndBound()
     {
         FreeXRibbonCommandCatalog.TryGet("View Side by Side", out _).Should().BeTrue();
-        SurfaceCatalog.AvaloniaBoundCanonicalIds.Should().Contain("View Side by Side");
+        (await ShippingRibbonBindingInventory.ReadRegisteredIdsAsync()).Should().Contain("View Side by Side");
     }
 
     [Fact]
-    public void SynchronousScrolling_IsCanonicalAndBound()
+    public async Task SynchronousScrolling_IsCanonicalAndBound()
     {
         FreeXRibbonCommandCatalog.TryGet("Synchronous Scrolling", out _).Should().BeTrue();
-        SurfaceCatalog.AvaloniaBoundCanonicalIds.Should().Contain("Synchronous Scrolling");
+        (await ShippingRibbonBindingInventory.ReadRegisteredIdsAsync()).Should().Contain("Synchronous Scrolling");
     }
 
 
@@ -30,10 +30,10 @@ public sealed class SideBySideCommandCatalogTests
     [Theory]
     [InlineData(FreeXRibbonCommandIds.PageLayoutPaperSizeB4Jis)]
     [InlineData(FreeXRibbonCommandIds.PageLayoutPaperSizeB5Jis)]
-    public void JisPaperSize_IsCanonicalAndBound(string commandId)
+    public async Task JisPaperSize_IsCanonicalAndBound(string commandId)
     {
         FreeXRibbonCommandCatalog.TryGet(commandId, out _).Should().BeTrue();
-        SurfaceCatalog.AvaloniaBoundCanonicalIds.Should().Contain(commandId);
+        (await ShippingRibbonBindingInventory.ReadRegisteredIdsAsync()).Should().Contain(commandId);
     }
 
 

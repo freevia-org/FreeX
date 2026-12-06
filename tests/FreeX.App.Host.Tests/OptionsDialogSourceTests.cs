@@ -221,11 +221,7 @@ public sealed partial class OptionsDialogSourceTests
 
     [
 
-        "OptFormulasAutocomplete",
-
         "OptProofingCheckSpellingAsYouType",
-
-        "OptProofingIgnoreUppercase",
 
         "OptProofingFlagRepeatedWords",
 

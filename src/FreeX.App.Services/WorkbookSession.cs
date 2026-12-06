@@ -166,6 +166,7 @@ public sealed partial class WorkbookSession : IDisposable
     private bool _formatPainterPersistent;
     private double _viewportHeight;
     private double _viewportWidth;
+    private Func<bool> _useR1C1ReferenceStyleProvider = static () => false;
     /// <summary>
     /// Per-sheet Window ▸ Split (<see cref="Sheet.SplitRow"/>/<see cref="Sheet.SplitColumn"/>,
     /// distinct from Freeze Panes) independent-scroll offsets for the TopRight/BottomLeft
@@ -322,6 +323,10 @@ public sealed partial class WorkbookSession : IDisposable
         _sharedDocumentStateOwner = sharedDocumentStateOwner;
         _documentState = sharedDocumentStateOwner?._documentState ?? documentState ?? new WorkbookDocumentState();
         _workbookClipboardSession = sharedDocumentStateOwner?._workbookClipboardSession ?? new WorkbookClipboardSession();
+        _cellEditService.SetFormulaEvaluationOptionsProvider(() => new FormulaEvaluationOptions(
+            GetViewTopRow(),
+            GetViewLeftCol(),
+            _useR1C1ReferenceStyleProvider()));
 
         Workbook = source.Workbook;
         if (sharedDocumentStateOwner is null)
@@ -370,7 +375,7 @@ public sealed partial class WorkbookSession : IDisposable
             var sibling = new WorkbookSession(
                 _source,
                 _adapters,
-                _cellEditService,
+                _cellEditService.CreateSiblingView(),
                 new WorkbookSheetSelectionService(),
                 new ViewportService(),
                 viewportHeight,
@@ -378,6 +383,7 @@ public sealed partial class WorkbookSession : IDisposable
                 _includeObjects,
                 sharedDocumentStateOwner: documentOwner,
                 findReplacePolicyText: _findReplacePolicyText);
+            sibling.SetUseR1C1ReferenceStyleProvider(_useR1C1ReferenceStyleProvider);
             sibling.InitializeSiblingView(this);
             return sibling;
         }
@@ -646,6 +652,16 @@ public sealed partial class WorkbookSession : IDisposable
     }
 
     public Workbook Workbook { get; }
+
+    /// <summary>
+    /// Supplies the app-wide reference-style preference for formula evaluation without persisting
+    /// a user-interface setting in the workbook. Sibling views inherit the same provider.
+    /// </summary>
+    public void SetUseR1C1ReferenceStyleProvider(Func<bool> provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        _useR1C1ReferenceStyleProvider = provider;
+    }
 
     /// <summary>
     /// Raised after a workbook or its document metadata changes. Hosts with multiple views can
@@ -1427,13 +1443,15 @@ public sealed partial class WorkbookSession : IDisposable
     public ReviewWorkflowPlan GetReviewWorkflowPlan(
         IReadOnlySet<string>? customDictionary = null,
         ISet<string>? ignoredWords = null,
-        ISet<SpellingIssueKey>? ignoredIssues = null) =>
+        ISet<SpellingIssueKey>? ignoredIssues = null,
+        bool ignoreUppercase = false) =>
         ReviewWorkflowPlanner.CreatePlan(
             Workbook,
             ActiveSheet.Id,
             customDictionary,
             ignoredWords,
-            ignoredIssues);
+            ignoredIssues,
+            ignoreUppercase);
 
     public WorkbookNavigationResult GoToNextNote(bool previous = false) =>
         GoToReviewNavigationPlan(ReviewWorkflowPlanner.FindNextNote(ActiveSheet, ActiveCell, previous));

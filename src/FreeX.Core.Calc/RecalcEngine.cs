@@ -195,8 +195,20 @@ public sealed class RecalcEngine
     /// instant the user typed an unrelated brand-new formula anywhere else on the sheet, even
     /// though Manual mode defers all other recalculation until the next F9.
     /// </param>
-    public RecalcReport Recalculate(Workbook workbook, IReadOnlyList<CellAddress> changedCells, bool skipDataTableBodyCells = false, bool includeVolatileCells = true) =>
-        Recalculate(workbook, changedCells, resolveSpillDependents: true, skipDataTableBodyCells: skipDataTableBodyCells, includeVolatileCells: includeVolatileCells);
+    /// <param name="evaluationOptions">Optional per-call viewport and reference-style context for view-dependent formulas.</param>
+    public RecalcReport Recalculate(
+        Workbook workbook,
+        IReadOnlyList<CellAddress> changedCells,
+        bool skipDataTableBodyCells = false,
+        bool includeVolatileCells = true,
+        FormulaEvaluationOptions? evaluationOptions = null) =>
+        Recalculate(
+            workbook,
+            changedCells,
+            resolveSpillDependents: true,
+            skipDataTableBodyCells: skipDataTableBodyCells,
+            includeVolatileCells: includeVolatileCells,
+            evaluationOptions: evaluationOptions);
 
     private RecalcReport Recalculate(
         Workbook workbook,
@@ -206,7 +218,8 @@ public sealed class RecalcEngine
         bool skipDataTableBodyCells = false,
         bool includeVolatileCells = true,
         CancellationToken cancellationToken = default,
-        IProgress<RecalcProgress>? progress = null)
+        IProgress<RecalcProgress>? progress = null,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         // See the includeVolatileCells parameter doc above. Every reference to the workbook's
         // registered volatile-cell set within this pass goes through this local instead of the
@@ -309,7 +322,7 @@ public sealed class RecalcEngine
             if (workbook.IterativeCalculation)
             {
                 seenIterativeCells = [.. plan.CyclicCells];
-                RunIterativeCalc(workbook, plan.CyclicCells, ref recalculatedCount, ref singleRecalculated, ref recalculated, ref errors, ref spillTargetsMayHaveChanged, ref vacatedSpillCells, restrictWritesToSheet);
+                RunIterativeCalc(workbook, plan.CyclicCells, ref recalculatedCount, ref singleRecalculated, ref recalculated, ref errors, ref spillTargetsMayHaveChanged, ref vacatedSpillCells, restrictWritesToSheet, evaluationOptions);
                 foreach (var cyclic in plan.CyclicCells)
                     _activeIterativeCyclicCells.Add(cyclic);
             }
@@ -397,7 +410,7 @@ public sealed class RecalcEngine
                         }
                         if (newCyclicCells is not null)
                         {
-                            RunIterativeCalc(workbook, newCyclicCells, ref recalculatedCount, ref singleRecalculated, ref recalculated, ref errors, ref spillTargetsMayHaveChanged, ref vacatedSpillCells, restrictWritesToSheet);
+                            RunIterativeCalc(workbook, newCyclicCells, ref recalculatedCount, ref singleRecalculated, ref recalculated, ref errors, ref spillTargetsMayHaveChanged, ref vacatedSpillCells, restrictWritesToSheet, evaluationOptions);
                             foreach (var cyclic in newCyclicCells)
                                 _activeIterativeCyclicCells.Add(cyclic);
                         }
@@ -503,8 +516,8 @@ public sealed class RecalcEngine
                 // return the whole range so it spills, rather than collapsing to its top-left cell
                 // via implicit intersection (which is the legacy/Implicit mode behaviour).
                 var result = cell.ArrayMode == FormulaArrayMode.Dynamic
-                    ? _evaluator.EvaluateSpilling(cachedAst, sheet, workbook, addr)
-                    : _evaluator.Evaluate(cachedAst, sheet, workbook, addr);
+                    ? _evaluator.EvaluateSpilling(cachedAst, sheet, workbook, addr, evaluationOptions: evaluationOptions)
+                    : _evaluator.Evaluate(cachedAst, sheet, workbook, addr, evaluationOptions: evaluationOptions);
 
                 if (result is RangeValue implicitRange && cell.ArrayMode == FormulaArrayMode.Implicit)
                 {
@@ -643,7 +656,7 @@ public sealed class RecalcEngine
                         // cell is, mirroring the plan.CyclicCells routing above.
                         if (workbook.IterativeCalculation)
                         {
-                            RunIterativeCalc(workbook, [addr], ref recalculatedCount, ref singleRecalculated, ref recalculated, ref errors, ref spillTargetsMayHaveChanged, ref vacatedSpillCells, restrictWritesToSheet);
+                            RunIterativeCalc(workbook, [addr], ref recalculatedCount, ref singleRecalculated, ref recalculated, ref errors, ref spillTargetsMayHaveChanged, ref vacatedSpillCells, restrictWritesToSheet, evaluationOptions);
                             _activeIterativeCyclicCells.Add(addr);
                         }
                         else
@@ -771,7 +784,7 @@ public sealed class RecalcEngine
         // (bounded by MaxSpillDependentPasses as a sane guard against runaway chains).
         if (resolveSpillDependents && spillTargetsMayHaveChanged)
         {
-            ResolveSpillTargetDependentsFixpoint(workbook, ref report, restrictWritesToSheet, vacatedSpillCells, skipDataTableBodyCells);
+            ResolveSpillTargetDependentsFixpoint(workbook, ref report, restrictWritesToSheet, vacatedSpillCells, skipDataTableBodyCells, evaluationOptions);
         }
 
         // Retry anchors that were showing #SPILL! as of some earlier pass. Excel re-spills the
@@ -820,7 +833,7 @@ public sealed class RecalcEngine
 
             if (retryAnchors is not null)
             {
-                var retryReport = Recalculate(workbook, retryAnchors, resolveSpillDependents: false, restrictWritesToSheet: restrictWritesToSheet, skipDataTableBodyCells: skipDataTableBodyCells);
+                var retryReport = Recalculate(workbook, retryAnchors, resolveSpillDependents: false, restrictWritesToSheet: restrictWritesToSheet, skipDataTableBodyCells: skipDataTableBodyCells, evaluationOptions: evaluationOptions);
                 report = MergeRecalcReports(report, retryReport);
 
                 // If a retried anchor actually re-spilled (its #SPILL! cleared because the blocker
@@ -836,7 +849,7 @@ public sealed class RecalcEngine
                 });
 
                 if (anyReSpilled)
-                    ResolveSpillTargetDependentsFixpoint(workbook, ref report, restrictWritesToSheet, skipDataTableBodyCells: skipDataTableBodyCells);
+                    ResolveSpillTargetDependentsFixpoint(workbook, ref report, restrictWritesToSheet, skipDataTableBodyCells: skipDataTableBodyCells, evaluationOptions: evaluationOptions);
             }
         }
 
@@ -1248,7 +1261,8 @@ public sealed class RecalcEngine
         ref List<(CellAddress Cell, string Error)>? errors,
         ref bool spillTargetsMayHaveChanged,
         ref List<CellAddress>? vacatedSpillCells,
-        SheetId? restrictWritesToSheet = null)
+        SheetId? restrictWritesToSheet = null,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         const int DefaultMaxIterations = 100;
         const double DefaultMaxChange = 0.001;
@@ -1327,8 +1341,8 @@ public sealed class RecalcEngine
                     // routing in the main evaluation loop below) reads its own previous-iterate
                     // value like Excel does, instead of re-emitting the sentinel and getting stuck.
                     var result = cell.ArrayMode == FormulaArrayMode.Dynamic
-                        ? _evaluator.EvaluateSpilling(cachedAst, sheet, workbook, addr, isIterativeCalculationPass: true)
-                        : _evaluator.Evaluate(cachedAst, sheet, workbook, addr, isIterativeCalculationPass: true);
+                        ? _evaluator.EvaluateSpilling(cachedAst, sheet, workbook, addr, isIterativeCalculationPass: true, evaluationOptions: evaluationOptions)
+                        : _evaluator.Evaluate(cachedAst, sheet, workbook, addr, isIterativeCalculationPass: true, evaluationOptions: evaluationOptions);
 
                     if (cell.ArrayMode == FormulaArrayMode.Dynamic && result is RangeValue rv)
                     {
@@ -2160,7 +2174,12 @@ public sealed class RecalcEngine
     /// cells) so a caller can drive a status-bar percentage the same way Open/Save/Print/Export
     /// already do via WorkbookProgressStageRunner. Defaults to null, which reports nothing.
     /// </param>
-    public RecalcReport RecalculateAllFormulas(Workbook workbook, CancellationToken cancellationToken = default, IProgress<RecalcProgress>? progress = null)
+    /// <param name="evaluationOptions">Optional per-call viewport and reference-style context for view-dependent formulas.</param>
+    public RecalcReport RecalculateAllFormulas(
+        Workbook workbook,
+        CancellationToken cancellationToken = default,
+        IProgress<RecalcProgress>? progress = null,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         RebuildFormulaDependencies(workbook);
         cancellationToken.ThrowIfCancellationRequested();
@@ -2171,7 +2190,7 @@ public sealed class RecalcEngine
         // private overload directly (rather than the public 4-arg Recalculate wrapper) so
         // cancellationToken/progress reach the per-cell loop; resolveSpillDependents: true and the
         // other defaults below match exactly what the public wrapper would have passed.
-        var report = Recalculate(workbook, formulaCells, resolveSpillDependents: true, cancellationToken: cancellationToken, progress: progress);
+        var report = Recalculate(workbook, formulaCells, resolveSpillDependents: true, cancellationToken: cancellationToken, progress: progress, evaluationOptions: evaluationOptions);
 
         NotifyAllSheetsRecalculated(workbook);
 
@@ -2226,7 +2245,8 @@ public sealed class RecalcEngine
         ref RecalcReport report,
         SheetId? restrictWritesToSheet = null,
         IReadOnlyList<CellAddress>? vacatedSpillCells = null,
-        bool skipDataTableBodyCells = false)
+        bool skipDataTableBodyCells = false,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         // Track, per dependent cell, how many distinct spill-target precedents it read the
         // last time it was scheduled. A cell must only be skipped as "already handled" if its
@@ -2274,7 +2294,7 @@ public sealed class RecalcEngine
             if (spillDependents.Count == 0)
                 break;
 
-            var spillReport = Recalculate(workbook, spillDependents, resolveSpillDependents: false, restrictWritesToSheet: restrictWritesToSheet, skipDataTableBodyCells: skipDataTableBodyCells);
+            var spillReport = Recalculate(workbook, spillDependents, resolveSpillDependents: false, restrictWritesToSheet: restrictWritesToSheet, skipDataTableBodyCells: skipDataTableBodyCells, evaluationOptions: evaluationOptions);
             report = MergeRecalcReports(report, spillReport);
         }
     }
@@ -2445,7 +2465,13 @@ public sealed class RecalcEngine
     /// See <see cref="RecalculateAllFormulas"/>'s matching parameter doc. Defaults to null, which
     /// reports nothing.
     /// </param>
-    public RecalcReport RecalculateSheetFormulas(Workbook workbook, SheetId sheetId, CancellationToken cancellationToken = default, IProgress<RecalcProgress>? progress = null)
+    /// <param name="evaluationOptions">Optional per-call viewport and reference-style context for view-dependent formulas.</param>
+    public RecalcReport RecalculateSheetFormulas(
+        Workbook workbook,
+        SheetId sheetId,
+        CancellationToken cancellationToken = default,
+        IProgress<RecalcProgress>? progress = null,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         RebuildFormulaDependencies(workbook);
         cancellationToken.ThrowIfCancellationRequested();
@@ -2486,7 +2512,7 @@ public sealed class RecalcEngine
             // re-evaluates every formula cell in the workbook regardless of this pass). See the
             // matching restriction checks throughout Recalculate/AddCyclicCell/RunIterativeCalc/
             // ResolveSpillTargetDependentsFixpoint.
-            var report = Recalculate(workbook, formulaCells, resolveSpillDependents: true, restrictWritesToSheet: sheetId, cancellationToken: cancellationToken, progress: progress);
+            var report = Recalculate(workbook, formulaCells, resolveSpillDependents: true, restrictWritesToSheet: sheetId, cancellationToken: cancellationToken, progress: progress, evaluationOptions: evaluationOptions);
 
             // Shift+F9 "Calculate Sheet" is a genuine "Calculate Now"-shaped gesture for sheetId --
             // see NotifyAllSheetsRecalculated's doc comment for why a real recalc pass must

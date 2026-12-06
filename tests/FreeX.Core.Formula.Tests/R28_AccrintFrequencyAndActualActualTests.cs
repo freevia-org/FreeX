@@ -13,10 +13,8 @@ namespace FreeX.Core.Formula.Tests;
 ///         day-count fraction over the whole span instead of Excel's documented
 ///         Sum(Ai/NLi) over the bond's own quasi-coupon periods, so a leap day inside the
 ///         span threw off an accrual that should land on an exact whole number of coupon
-///         periods. The fix only applies the coupon-period fraction for the regular
-///         (non-odd) first-coupon case -- an odd first coupon (first_interest not exactly
-///         one period after issue, e.g. the existing R20 cross-year-boundary regression)
-///         keeps the pre-existing whole-span fraction unchanged.
+///         periods. Regular first coupons use issue-anchored coupon periods; odd first coupons use
+///         quasi-coupon periods while settlement remains in that initial odd period.
 /// </summary>
 public sealed class R28_AccrintFrequencyAndActualActualTests
 {
@@ -82,33 +80,71 @@ public sealed class R28_AccrintFrequencyAndActualActualTests
     }
 
     [Fact]
-    public void Accrint_Basis1_OddFirstCoupon_CrossYearBoundary_UnaffectedByFix()
+    public void Accrint_Basis1_OddLongFirstCoupon_UsesQuasiCouponPeriods()
     {
-        // Sibling no-regression case: same scenario as R20_FinancialDayCountTests'
-        // Accrint_Basis1_AcrossYearBoundary_UsesTrueActualActualFraction. first_interest
-        // (2024-07-15) is NOT exactly one 6-month period after issue (2023-12-15), so this is an
-        // odd first coupon; the coupon-period fraction is deliberately not applied here and the
-        // existing whole-span Actual/Actual fraction must still hold.
-        double accrued = Calc("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,1,15),0.05,1000,2,1)");
-        double expectedDcf = 17.0 / 365.0 + 14.0 / 366.0;
+        // The odd one-year first coupon is divided into two semiannual quasi-periods. Settlement is
+        // exactly at the first quasi-coupon boundary, so one full period has accrued: par*rate/2 = 25.
+        // Excel 16.0 (en-US) returns 25; the old calendar-year fraction returned 24.8633879781.
+        double accrued = Calc("ACCRINT(DATE(2024,1,1),DATE(2025,1,1),DATE(2024,7,1),0.05,1000,2,1,TRUE)");
 
-        accrued.Should().BeApproximately(1000 * 0.05 * expectedDcf, 1e-6);
+        accrued.Should().BeApproximately(25.0, 1e-9);
     }
 
     [Fact]
-    public void Accrint_CalcMethodFalse_StillAccruesFromFirstInterest_NotIssue()
+    public void Accrint_Basis1_OddShortFirstCoupon_AfterFirstInterest_UsesWholeSpanActualActual()
     {
-        // Sibling no-regression test for the R21 ACCRINT calc_method fix: with calc_method=FALSE
-        // and settlement past first_interest, accrual must start at first_interest, not issue.
+        // Excel returns the whole-span Actual/Actual fraction after first_interest.
+        double accrued = Calc("ACCRINT(DATE(2024,1,1),DATE(2024,4,1),DATE(2024,7,1),0.05,1000,2,1,TRUE)");
+
+        accrued.Should().BeApproximately(1000 * 0.05 * (182.0 / 366.0), 1e-9);
+    }
+
+    [Fact]
+    public void Accrint_CalcMethodFalse_RegularFirstCoupon_MatchesIssueBasedAccrual()
+    {
+        // Measured in Excel 16.0 (en-US): calc_method=FALSE matches TRUE and accrues from issue
+        // to settlement for this regular first-coupon schedule.
         // basis=0 (30/360): issue 2020-01-01, first_interest 2020-07-01 (regular period),
         // settlement 2021-01-01, rate=6%, frequency=2.
-        //   From first_interest: 30/360 days(2020-07-01,2021-01-01) = 180 -> dcf=0.5 -> 1000*0.06*0.5=30.
-        //   From issue (the pre-R21-fix bug): 30/360 days(2020-01-01,2021-01-01) = 360 -> dcf=1 -> 60.
+        //   30/360 days(issue,settlement)=360 -> dcf=1 -> 1000*0.06=60.
         double accrued = Calc("ACCRINT(DATE(2020,1,1),DATE(2020,7,1),DATE(2021,1,1),0.06,1000,2,0,FALSE)");
 
-        // Measured against Excel 16.0 (en-US): FALSE accrues from the coupon date one period BEFORE
-        // first_interest (here 2020-01-01, never earlier than issue), not from first_interest itself, so the
-        // documented 30 is really 60 -- see ExcelParityRound8FinancialTests for the cases where the two differ.
         accrued.Should().BeApproximately(60.0, 1e-9);
+    }
+
+    [Fact]
+    public void Accrint_CalcMethodFalse_Basis1SettlementBeforePrecedingCoupon_UsesNegativeCouponFraction()
+    {
+        // Measured in Excel 16.0 (en-US). FALSE starts at the preceding quarterly coupon date
+        // (2020-04-01), even though settlement (2020-03-15) is earlier, so the accrual is negative.
+        double accrued = Calc("ACCRINT(DATE(2020,1,1),DATE(2020,7,1),DATE(2020,3,15),0.05,1000,4,1,FALSE)");
+
+        accrued.Should().BeApproximately(-2.3351648351648353, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(0, 3.8888888888888884)]
+    [InlineData(2, 3.8888888888888897)]
+    [InlineData(3, 3.8356164383561655)]
+    [InlineData(4, 3.8888888888888884)]
+    public void Accrint_CalcMethodFalse_LongFirstCouponSettlingBeforeQuasiCouponDate_AccruesFromIssue(int basis, double expected)
+    {
+        // Measured in Excel 16.0 (en-US). The first coupon is a long odd period: issue is
+        // 2024-02-01, first_interest is 2024-09-01, and the preceding quasi-coupon date is
+        // 2024-03-01. A settlement before that quasi-coupon date still accrues from issue;
+        // it must not produce a negative amount from 2024-03-01 to settlement.
+        double accrued = Calc($"ACCRINT(DATE(2024,2,1),DATE(2024,9,1),DATE(2024,2,15),0.1,1000,2,{basis},FALSE)");
+
+        accrued.Should().BeApproximately(expected, 1e-9);
+    }
+
+    [Fact]
+    public void Accrint_CalcMethodFalse_LongFirstCouponSettlingAfterFirstInterest_StillAccruesFromIssue()
+    {
+        // Excel 16.0 (en-US) returns the same issue-to-settlement accrual as calc_method=TRUE
+        // for this odd long first coupon, even after settlement passes first_interest.
+        double accrued = Calc("ACCRINT(DATE(2024,2,1),DATE(2024,9,1),DATE(2024,9,15),0.1,1000,2,0,FALSE)");
+
+        accrued.Should().BeApproximately(62.22222222222222, 1e-9);
     }
 }
