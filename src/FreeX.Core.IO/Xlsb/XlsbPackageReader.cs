@@ -65,10 +65,81 @@ internal static class XlsbPackageReader
         var workbookXml = workbookReader.Read(package.ReadBytes(workbookPath));
         var formulas = workbookReader.Formulas;
 
+        // PivotCaches, then the PivotTables on each sheet. One that cannot be read is left out with a warning.
+        var keptCacheParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pivotCaches = workbookXml.Root!.Element(M("pivotCaches"));
+        foreach (var (cacheId, relId) in workbookReader.PivotCaches)
+        {
+            var rel = workbookRels.FirstOrDefault(r => r.Id == relId && !r.IsExternal);
+            if (rel is null || !package.Exists(rel.TargetPath))
+                continue;
+            var recordsRel = package.GetRelationships(rel.TargetPath).FirstOrDefault(r => r.Type == RelTypeBase + "pivotCacheRecords" && !r.IsExternal);
+            try
+            {
+                var definition = XlsbPivotCachePart.ReadDefinition(package.ReadBytes(rel.TargetPath), out var recordsRelId);
+                if (recordsRel is not null && recordsRel.Id == recordsRelId && package.Exists(recordsRel.TargetPath))
+                {
+                    var records = XlsbPivotCachePart.ReadRecords(package.ReadBytes(recordsRel.TargetPath), definition.Root!);
+                    var recordsPath = XlsbPackageWriter.ChangeExtension(recordsRel.TargetPath, ".xml");
+                    renamed[recordsRel.TargetPath] = recordsPath;
+                    converted[recordsPath] = (Serialize(records), XlsbPivotCachePart.RecordsXmlContentType);
+                }
+                else if (recordsRel is not null)
+                {
+                    dropped.Add(recordsRel.TargetPath);
+                }
+                var path = XlsbPackageWriter.ChangeExtension(rel.TargetPath, ".xml");
+                renamed[rel.TargetPath] = path;
+                converted[path] = (Serialize(definition), XlsbPivotCachePart.DefinitionXmlContentType);
+                keptCacheParts.Add(rel.TargetPath);
+            }
+            catch (Exception ex) when (ex is XlsbPivotNotSupportedException or InvalidDataException or ArgumentException or IndexOutOfRangeException or FormatException)
+            {
+                warnings.Add($"[xlsb]: A PivotTable data cache could not be read from the .xlsb file ({ex.Message}), so the PivotTables that use it were left out.");
+                renamed.Remove(rel.TargetPath);
+                dropped.Add(rel.TargetPath);
+                if (recordsRel is not null)
+                {
+                    renamed.Remove(recordsRel.TargetPath);
+                    dropped.Add(recordsRel.TargetPath);
+                }
+                pivotCaches?.Elements(M("pivotCache")).Where(c => c.Attribute(Rel + "id")?.Value == relId).Remove();
+            }
+        }
+        if (pivotCaches is not null && !pivotCaches.HasElements)
+            pivotCaches.Remove();
+        for (var i = 0; i < workbookReader.Sheets.Count; i++)
+        {
+            var sheetRel = workbookRels.FirstOrDefault(r => r.Id == workbookReader.Sheets[i].RelId);
+            if (sheetRel is null || !package.Exists(sheetRel.TargetPath))
+                continue;
+            foreach (var pivotRel in package.GetRelationships(sheetRel.TargetPath).Where(r => r.Type == RelTypeBase + "pivotTable" && !r.IsExternal && package.Exists(r.TargetPath)))
+            {
+                var cacheRel = package.GetRelationships(pivotRel.TargetPath).FirstOrDefault(r => r.Type == RelTypeBase + "pivotCacheDefinition" && !r.IsExternal);
+                if (cacheRel is null || !keptCacheParts.Contains(cacheRel.TargetPath))
+                {
+                    dropped.Add(pivotRel.TargetPath);
+                    continue;
+                }
+                try
+                {
+                    var pivot = XlsbPivotTablePart.Read(package.ReadBytes(pivotRel.TargetPath));
+                    var path = XlsbPackageWriter.ChangeExtension(pivotRel.TargetPath, ".xml");
+                    renamed[pivotRel.TargetPath] = path;
+                    converted[path] = (Serialize(pivot), XlsbPivotTablePart.XmlContentType);
+                }
+                catch (Exception ex) when (ex is XlsbPivotNotSupportedException or InvalidDataException or ArgumentException or IndexOutOfRangeException or FormatException)
+                {
+                    warnings.Add($"[xlsb]: A PivotTable on sheet \"{workbookReader.Sheets[i].Name}\" could not be read from the .xlsb file ({ex.Message}), so it was left out.");
+                    dropped.Add(pivotRel.TargetPath);
+                }
+            }
+        }
+
         // Binary parts this reader does not decode.
         foreach (var path in package.PartPaths)
         {
-            if (renamed.ContainsKey(path))
+            if (renamed.ContainsKey(path) || dropped.Contains(path))
                 continue;
             if (IsUndecodedPart(package.GetContentType(path), out var description))
             {
