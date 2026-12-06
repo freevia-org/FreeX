@@ -193,6 +193,7 @@ public enum RunToggleOverrides
     Strikethrough = 1 << 3,
     AllCaps = 1 << 4,
     SmallCaps = 1 << 5,
+    Rtl = 1 << 6,
 }
 
 public sealed record RunFormatting
