@@ -83,6 +83,19 @@ public sealed class ReadAloudCellOrderTests
         JsonSerializer.Serialize(document).Should().Be(before);
     }
 
+    [Fact]
+    public void RepeatedParagraphInstanceIsNotDeduplicatedAcrossPhysicalCellLocations()
+    {
+        var document = TextDocument.CreateEmpty(); document.Blocks.Clear();
+        var shared = new Paragraph("SAME_SOURCE"); var table = Table.Create(1, 2);
+        table.Rows[0].Cells[0].Paragraphs[0] = shared; table.Rows[0].Cells[1].Paragraphs[0] = shared;
+        document.Blocks.Add(table);
+        ReadAloudController.ExtractSegments(document).Select(segment => segment.Text).Should().Equal("SAME_SOURCE", "SAME_SOURCE");
+        ReadAloudController.MapCaretBlockToSegmentIndex(document, 1).Should().Be(2);
+        table.Rows[0].Cells[0].Paragraphs[0].Should().BeSameAs(shared);
+        table.Rows[0].Cells[1].Paragraphs[0].Should().BeSameAs(shared);
+    }
+
     private static TextDocument NestedDocument(int depth)
     {
         var document = TextDocument.CreateEmpty(); document.Blocks.Clear();

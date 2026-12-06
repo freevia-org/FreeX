@@ -89,8 +89,9 @@ public interface ISpeechEngine
 /// (text-extraction order + the state transitions) without audio. Construction never touches a voice, so a
 /// machine with no TTS voice installed cannot crash here — robustness lives in the host engine.
 ///
-/// <para><b>Text extraction</b> walks the body in reading order: top-level paragraphs, then every paragraph
-/// inside a table (row by row, cell by cell) — the same walk the document inspector/track-changes use.
+/// <para><b>Text extraction</b> walks body blocks in reading order. Tables follow logical grid cells,
+/// placing nested tables at their authored positions among the cell paragraphs. Absorbed vertical-merge
+/// continuations do not contribute a second reading of their preserved payload.
 /// Empty / whitespace-only paragraphs are skipped (nothing to read), so the spoken sequence matches what a
 /// listener expects.</para>
 ///
@@ -145,8 +146,8 @@ public sealed class ReadAloudController
     public int CurrentSegmentIndex => _current;
 
     /// <summary>
-    /// Flattens <paramref name="document"/> into ordered, non-empty speakable segments: top-level
-    /// paragraphs first, then every table-cell paragraph (row by row, cell by cell). Whitespace-only
+    /// Flattens <paramref name="document"/> into ordered, non-empty speakable segments, retaining authored
+    /// paragraph/nested-table interleaving within each active logical cell. Whitespace-only
     /// paragraphs are omitted. The returned <see cref="ReadAloudSegment.ParagraphIndex"/> is the segment's
     /// position in this list, so it is stable for highlighting.
     /// </summary>
@@ -155,10 +156,7 @@ public sealed class ReadAloudController
         ArgumentNullException.ThrowIfNull(document);
 
         var segments = new List<ReadAloudSegment>();
-        foreach (var paragraph in TextDocumentStoryTraversal.EnumerateBlockParagraphs(
-                     document.Blocks,
-                     TextDocumentStoryTraversalOptions.IncludeNestedTables
-                     | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs))
+        foreach (var paragraph in EnumerateReadingOrder(document.Blocks))
         {
             var text = paragraph.PlainText;
             if (string.IsNullOrWhiteSpace(text))
@@ -181,18 +179,27 @@ public sealed class ReadAloudController
         if (caretBlockIndex <= 0 || document.Blocks.Count == 0)
             return 0;
 
-        var segmentIndex = 0;
         var blocksBeforeCaret = Math.Min(caretBlockIndex, document.Blocks.Count);
-        for (var blockIndex = 0; blockIndex < blocksBeforeCaret; blockIndex++)
-        {
-            segmentIndex += TextDocumentStoryTraversal.EnumerateBlockParagraphs(
-                    [document.Blocks[blockIndex]],
-                    TextDocumentStoryTraversalOptions.IncludeNestedTables
-                    | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
-                .Count(IsSpeakable);
-        }
+        return EnumerateReadingOrder(document.Blocks.Take(blocksBeforeCaret)).Count(IsSpeakable);
+    }
 
-        return segmentIndex;
+    private static IEnumerable<Paragraph> EnumerateReadingOrder(IEnumerable<Block> blocks, int depth = 0)
+    {
+        foreach (var block in blocks)
+        {
+            if (block is Paragraph paragraph) { yield return paragraph; continue; }
+            if (block is not Table table) continue;
+            if (depth > 64) throw new InvalidOperationException("Nested body tables are too deep.");
+            foreach (var row in table.Rows)
+                foreach (var projected in TableGridProjection.ProjectRow(row))
+                {
+                    if (projected.Cell.VerticalMerge == VerticalMergeState.Continue) continue;
+                    // This is the same model ordering primitive used by the native cell renderer and
+                    // DOCX writer. Do not normalize missing hints or deduplicate source locations.
+                    foreach (var nested in EnumerateReadingOrder(BodyTableCellOrder.Blocks(projected.Cell), depth + 1))
+                        yield return nested;
+                }
+        }
     }
 
     private static bool IsSpeakable(Paragraph paragraph) =>
