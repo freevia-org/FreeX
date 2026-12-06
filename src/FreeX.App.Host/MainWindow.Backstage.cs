@@ -20,7 +20,9 @@ public partial class MainWindow
     private WorkbookFileWorkflow CreateWorkbookFileWorkflow() =>
         new(
             _fileAdapters,
-            new WorkbookOpenService(openedWorkbook => _recalcEngine.RecalculateAllFormulas(openedWorkbook)),
+            new WorkbookOpenService(openedWorkbook => _recalcEngine.RecalculateAllFormulas(
+                openedWorkbook,
+                evaluationOptions: CreateFormulaEvaluationOptions(openedWorkbook))),
             request => RecentFileRegistrationService.RegisterIfNeeded(ReloadRecentFilesStore, request));
 
     private static readonly FreeXBackstageHomePanePlan BackstageHomePanePlan = FreeXBackstageHomePanePlanner.Build();
@@ -1145,6 +1147,8 @@ public partial class MainWindow
         if (ShowOwnedDialog(dlg) == true)
         {
             _options = dlg.Result;
+            if (!_options.EnableFormulaAutoComplete)
+                HideFormulaFunctionAutocomplete();
             var appLanguageChanged = !StringComparer.OrdinalIgnoreCase.Equals(
                 previousAppLanguage,
                 AppLanguageCatalog.NormalizeCultureName(_options.AppLanguage));

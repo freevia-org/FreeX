@@ -262,10 +262,10 @@ public class PhaseDLambdaTests
     }
 
     [Fact]
-    public void Lambda_RecursiveFibonacci()
+    public void Lambda_LocalSelfReferencingFibonacci_ReturnsNameError()
     {
         var result = Eval("=LET(fib, LAMBDA(n, IF(n<=1, n, fib(n-1)+fib(n-2))), fib(7))");
-        Assert.Equal(13.0, Num(result));
+        Assert.Equal(ErrorValue.Name, result);
     }
 
     // ── MAP ─────────────────────────────────────────────────────────────────

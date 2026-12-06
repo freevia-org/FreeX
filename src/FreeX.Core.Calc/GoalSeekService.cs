@@ -1,4 +1,5 @@
 using FreeX.Core.Model;
+using FreeX.Core.Formula;
 
 namespace FreeX.Core.Calc;
 
@@ -20,16 +21,17 @@ public static class GoalSeekService
         double targetValue,
         CellAddress changingCell,
         int maxIterations = 1000,
-        double tolerance = 1e-6)
+        double tolerance = 1e-6,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
-        var secant = SeekSecant(workbook, engine, setCell, targetValue, changingCell, maxIterations, tolerance);
+        var secant = SeekSecant(workbook, engine, setCell, targetValue, changingCell, maxIterations, tolerance, evaluationOptions);
         if (secant.Converged || secant.ActualResultError is not null)
             return secant;
 
         // A bare secant iteration overshoots on steep curves (e.g. EXP(x) = 100 from x = 1 jumps to
         // x = 36 and never returns) and cannot cross a step discontinuity, both of which Excel's
         // Goal Seek solves. Fall back to a bracket-and-bisect search from the same start value.
-        var bracketed = SeekBracketed(workbook, engine, setCell, targetValue, changingCell, tolerance, maxIterations);
+        var bracketed = SeekBracketed(workbook, engine, setCell, targetValue, changingCell, tolerance, maxIterations, evaluationOptions);
         return bracketed is { Converged: true } ? bracketed : secant;
     }
 
@@ -40,7 +42,8 @@ public static class GoalSeekService
         double targetValue,
         CellAddress changingCell,
         double tolerance,
-        int maxIterations)
+        int maxIterations,
+        FormulaEvaluationOptions? evaluationOptions)
     {
         var originalCell = workbook.GetSheet(changingCell.Sheet)?.GetCell(changingCell)?.Clone();
         // The caller's iteration cap (Workbook.MaxCalculationIterations) also bounds this fallback:
@@ -50,7 +53,7 @@ public static class GoalSeekService
         {
             if (++evaluations > maxIterations)
                 return double.NaN;
-            return EvaluateF(workbook, engine, changingCell, setCell, x, targetValue);
+            return EvaluateF(workbook, engine, changingCell, setCell, x, targetValue, evaluationOptions);
         }
 
         try
@@ -120,7 +123,7 @@ public static class GoalSeekService
         }
         finally
         {
-            RestoreChangingCell(workbook, engine, changingCell, originalCell);
+            RestoreChangingCell(workbook, engine, changingCell, originalCell, evaluationOptions);
         }
     }
 
@@ -131,7 +134,8 @@ public static class GoalSeekService
         double targetValue,
         CellAddress changingCell,
         int maxIterations,
-        double tolerance)
+        double tolerance,
+        FormulaEvaluationOptions? evaluationOptions)
     {
         // Save original value
         var originalCell = workbook.GetSheet(changingCell.Sheet)?.GetCell(changingCell)?.Clone();
@@ -142,7 +146,7 @@ public static class GoalSeekService
             double x0 = ReadInitialChangingValue(workbook, changingCell);
 
             // Evaluate f(x) = formula(x) - target
-            double fx0 = EvaluateF(workbook, engine, changingCell, setCell, x0, targetValue);
+            double fx0 = EvaluateF(workbook, engine, changingCell, setCell, x0, targetValue, evaluationOptions);
             if (IsInvalidNumber(fx0))
             {
                 // No valid prior point exists yet to fall back to (unlike the branches below,
@@ -162,7 +166,7 @@ public static class GoalSeekService
             double step = x0 != 0.0 ? 0.001 * x0 : 0.001;
             double x1 = x0 + step;
 
-            double fx1 = EvaluateF(workbook, engine, changingCell, setCell, x1, targetValue);
+            double fx1 = EvaluateF(workbook, engine, changingCell, setCell, x1, targetValue, evaluationOptions);
             if (IsInvalidNumber(fx1))
                 return new GoalSeekResult(false, x0, fx0 + targetValue, 0);
 
@@ -180,7 +184,7 @@ public static class GoalSeekService
                 if (IsInvalidNumber(x2))
                     return new GoalSeekResult(false, x1, fx1 + targetValue, i + 1);
 
-                double fx2 = EvaluateF(workbook, engine, changingCell, setCell, x2, targetValue);
+                double fx2 = EvaluateF(workbook, engine, changingCell, setCell, x2, targetValue, evaluationOptions);
                 if (IsInvalidNumber(fx2))
                     return new GoalSeekResult(false, x1, fx1 + targetValue, i + 1);
 
@@ -196,7 +200,7 @@ public static class GoalSeekService
         finally
         {
             // Always restore original value
-            RestoreChangingCell(workbook, engine, changingCell, originalCell);
+            RestoreChangingCell(workbook, engine, changingCell, originalCell, evaluationOptions);
         }
     }
 
@@ -210,7 +214,8 @@ public static class GoalSeekService
         Workbook workbook,
         RecalcEngine engine,
         CellAddress changingCell,
-        Cell? originalCell)
+        Cell? originalCell,
+        FormulaEvaluationOptions? evaluationOptions)
     {
         var sheet = workbook.GetSheet(changingCell.Sheet);
         if (sheet is null)
@@ -221,7 +226,7 @@ public static class GoalSeekService
         else
             sheet.ClearCell(changingCell);
 
-        engine.Recalculate(workbook, [changingCell]);
+        engine.Recalculate(workbook, [changingCell], evaluationOptions: evaluationOptions);
     }
 
     private static bool IsInvalidNumber(double value) =>
@@ -251,13 +256,14 @@ public static class GoalSeekService
         CellAddress changingCell,
         CellAddress setCell,
         double x,
-        double targetValue)
+        double targetValue,
+        FormulaEvaluationOptions? evaluationOptions)
     {
         var sheet = workbook.GetSheet(changingCell.Sheet);
         if (sheet is null) return double.NaN;
 
         sheet.SetCell(changingCell, new NumberValue(x));
-        engine.Recalculate(workbook, [changingCell]);
+        engine.Recalculate(workbook, [changingCell], evaluationOptions: evaluationOptions);
 
         var resultSheet = workbook.GetSheet(setCell.Sheet);
         if (resultSheet is null) return double.NaN;

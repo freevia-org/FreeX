@@ -1065,6 +1065,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         TrackNativeStartupPlaceholder(source);
+        ConfigureSessionFormulaReferenceStyle();
 
         _fileWorkflow = new WorkbookFileWorkflow(
             _session.FileAdapters,
@@ -11722,7 +11723,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             editor.CaretIndex,
             BuiltInFunctions.Names,
             _session.Workbook.NamedRanges.Keys,
-            _session.Workbook.Sheets.SelectMany(s => s.StructuredTables).Select(t => t.Name));
+            _session.Workbook.Sheets.SelectMany(s => s.StructuredTables).Select(t => t.Name),
+            _optionsRuntimeSession.LiveOptions.EnableFormulaAutoComplete);
 
         if (candidates.Count == 0)
         {

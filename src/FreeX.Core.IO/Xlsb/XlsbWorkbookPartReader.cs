@@ -212,6 +212,8 @@ internal sealed class XlsbWorkbookPartReader
             }
             catch (InvalidDataException)
             {
+                // The comment is optional trailing data; a truncated one only loses the comment,
+                // never the name or its formula.
             }
             var element = new XElement(M("definedName"),
                 new XAttribute("name", name.IsBuiltIn ? "_xlnm." + name.Name : name.Name), formula);

@@ -320,12 +320,12 @@ public sealed class AvaloniaChartFormatDialogSourceTests
         source.Should().Contain("\"InsertChart_RecommendedChartsTab\"");
         source.Should().Contain("\"InsertChart_AllChartsTab\"");
         source.Should().Contain("UiText.Get(\"InsertChart_UseRecommendedLayout\")");
-        source.Should().Contain("BuildAllChartsPickerBody(currentType: pivotCurrentType, \"InsertChart\")");
+        source.Should().Contain("BuildAllChartsPickerBody(currentType: pivotCurrentType, \"InsertChart\", includeLineSubtypes: !isPivotPicker)");
         source.Should().Contain("ConfigureChartDialogKeyboardLifecycle(dialog, recommendedGallery);");
-        source.Should().Contain("InsertChartFromSelection(choice.ChartType);");
+        source.Should().Contain("InsertChartFromSelection(choice.ChartType, choice.LineGrouping, choice.LineMarkers);");
 
         // The All Charts body is the one the Change Chart Type dialog shows.
-        chartTabsSource.Should().Contain("BuildAllChartsPickerBody(currentType, \"ChangeChartType\")");
+        chartTabsSource.Should().Contain("BuildAllChartsPickerBody(currentChart.Type, \"ChangeChartType\", currentChart)");
         contextual.Should().Contain("[\"Recommended Charts\"] = () => RunGuarded(ShowInsertChartDialog)");
     }
 
