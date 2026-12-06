@@ -23727,34 +23727,52 @@ public sealed partial class DocumentView : Control
         return true;
     }
 
-    // Shared footnote/endnote insert: retain an active cell owner; otherwise keep the existing body
-    // host-paragraph fallback and its grouped note insertion.
+    // Reference commands consume source offsets, while the native caret is in displayed glyph
+    // coordinates (including resolved fields and note labels). Only exact atomic boundaries may
+    // cross that projection. BodyTextLength intentionally rejects rich mutation and is not a
+    // length/clamping policy for this source-bound reference command.
     private void InsertNote(string text, bool footnote)
     {
         if (_cellCaret is { } cell)
         {
-            var cellResult = TableEdits.InsertNote(
-                new DocumentTableCellAddress(cell.TableBlock, cell.Row, cell.Col),
-                cell.ParaIdx, cell.Offset, text, footnote);
-            if (!cellResult.Applied)
+            if (!TryMapCellFindBoundary(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx,
+                    cell.Offset, sourceToDisplay: false, out var sourceOffset))
                 return;
-
-            PlaceCaretInCell(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx,
-                cellResult.TextOffset);
+            RunTextGesture(footnote ? "Insert Footnote" : "Insert Endnote", () =>
+            {
+                var cellResult = TableEdits.InsertNote(
+                    new DocumentTableCellAddress(cell.TableBlock, cell.Row, cell.Col),
+                    cell.ParaIdx, sourceOffset, text, footnote);
+                if (!cellResult.Applied) return;
+                if (!TryMapCellFindBoundary(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx,
+                        cellResult.TextOffset, sourceToDisplay: true, out var displayOffset))
+                    throw new InvalidOperationException("The inserted note reference has no exact display boundary.");
+                PlaceCaretInCell(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, displayOffset);
+            });
             return;
         }
 
         var hostIndex = ResolveReferenceHostBlock(createIfMissing: false);
-        var offset = hostIndex >= 0
-            ? Math.Clamp(ReferenceInsertionOffset(hostIndex), 0, BlockLength(hostIndex))
-            : 0;
-        var result = ReferenceEdits.InsertNote(hostIndex, offset, text, footnote);
-        if (!result.Applied)
-            return;
-
-        _cellCaret = null;
-        _caret = new DocPosition(result.HostBlockIndex, result.TextOffset);
-        _selectionAnchor = _caret;
+        var offset = 0;
+        if (hostIndex >= 0)
+        {
+            var displayOffset = hostIndex == _caret.Block ? ReferenceInsertionOffset(hostIndex)
+                : KeyboardParagraphText(new((Paragraph)_doc.Blocks[hostIndex], hostIndex)).Length;
+            if (!TryMapBodyFindBoundary(hostIndex, displayOffset, sourceToDisplay: false, out offset))
+                return;
+        }
+        RunTextGesture(footnote ? "Insert Footnote" : "Insert Endnote", () =>
+        {
+            var result = ReferenceEdits.InsertNote(hostIndex, offset, text, footnote);
+            if (!result.Applied) return;
+            if (!TryMapBodyFindBoundary(result.HostBlockIndex, result.TextOffset,
+                    sourceToDisplay: true, out var displayOffset))
+                throw new InvalidOperationException("The inserted note reference has no exact display boundary.");
+            _cellCaret = null;
+            _caret = new DocPosition(result.HostBlockIndex, displayOffset);
+            _selectionAnchor = _caret;
+            InvalidateLayoutAndVisual();
+        });
     }
 
     /// <summary>
