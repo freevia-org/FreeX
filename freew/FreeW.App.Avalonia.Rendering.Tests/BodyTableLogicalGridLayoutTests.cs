@@ -1,4 +1,5 @@
 using Avalonia.Headless;
+using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
