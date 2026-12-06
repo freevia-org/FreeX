@@ -1678,9 +1678,9 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// AV-VIEW: Window → New Window. Opens a second top-level window showing the same document content.
-    /// The document is round-tripped through the in-memory docx serializer so the second window edits an
-    /// independent copy (TextDocument has no deep-clone), matching the spirit of Word's "new window on the
-    /// same document". Wired to <c>freew.new-window</c>.
+    /// The second window currently edits an independent DOCX snapshot with the same file identity,
+    /// so its own overwrite-conflict baseline must be initialized. Shared live document views remain
+    /// separate work. Wired to <c>freew.new-window</c>.
     /// </summary>
     private void OpenNewWindow()
     {
@@ -1700,6 +1700,7 @@ public sealed partial class MainWindow : Window
                 createAutosaveSession: _createAutosaveSession);
             second.LoadDocumentContent(plan.Document);
             second._fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty);
+            second._documentFileWorkflow.ApplyWindowState(plan.CurrentPath);
             second.Show();
         }
         catch (Exception ex)
