@@ -8,6 +8,12 @@ public enum TextDocumentStoryTraversalOptions
     PreserveDuplicateParagraphs = 2,
     IncludeShapeTextBoxes = 4,
     IncludeNestedTables = 8,
+    /// <summary>
+    /// For block-based table walks, visit active logical grid cells and retain authored paragraph/
+    /// nested-table interleaving. The default continues to visit preserved physical cell payloads.
+    /// Header/footer and note ordered-story expansion keeps its separate existing contract.
+    /// </summary>
+    LogicalTableReadingOrder = 16,
 }
 
 [Flags]
@@ -147,7 +153,8 @@ public static class TextDocumentStoryTraversal
 
     private static IEnumerable<Paragraph> EnumerateBlockParagraphsCore(
         Block block,
-        TextDocumentStoryTraversalOptions options)
+        TextDocumentStoryTraversalOptions options,
+        int depth = 0)
     {
         if (block is Paragraph paragraph)
         {
@@ -158,6 +165,30 @@ public static class TextDocumentStoryTraversal
         if (block is not Table table)
             yield break;
 
+        if (options.HasFlag(TextDocumentStoryTraversalOptions.LogicalTableReadingOrder))
+        {
+            if (depth > 64)
+                throw new InvalidOperationException("Nested body tables are too deep.");
+            foreach (var row in table.Rows)
+                foreach (var projected in TableGridProjection.ProjectRow(row))
+                {
+                    if (projected.Cell.VerticalMerge == VerticalMergeState.Continue)
+                        continue;
+                    if (!options.HasFlag(TextDocumentStoryTraversalOptions.IncludeNestedTables))
+                    {
+                        foreach (var cellParagraph in projected.Cell.Paragraphs)
+                            yield return cellParagraph;
+                        continue;
+                    }
+                    foreach (var child in BodyTableCellOrder.Blocks(projected.Cell))
+                    {
+                        foreach (var logicalParagraph in EnumerateBlockParagraphsCore(child, options, depth + 1))
+                            yield return logicalParagraph;
+                    }
+                }
+            yield break;
+        }
+
         foreach (var row in table.Rows)
             foreach (var cell in row.Cells)
             {
@@ -167,7 +198,7 @@ public static class TextDocumentStoryTraversal
                 if (options.HasFlag(TextDocumentStoryTraversalOptions.IncludeNestedTables))
                 {
                     foreach (var nestedTable in cell.NestedTables)
-                        foreach (var nestedParagraph in EnumerateBlockParagraphsCore(nestedTable, options))
+                        foreach (var nestedParagraph in EnumerateBlockParagraphsCore(nestedTable, options, depth + 1))
                             yield return nestedParagraph;
                 }
             }

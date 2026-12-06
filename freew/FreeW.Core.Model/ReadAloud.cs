@@ -188,24 +188,11 @@ public sealed class ReadAloudController
         return EnumerateReadingOrder(document.Blocks.Take(blocksBeforeCaret)).Count(IsSpeakable);
     }
 
-    private static IEnumerable<Paragraph> EnumerateReadingOrder(IEnumerable<Block> blocks, int depth = 0)
-    {
-        foreach (var block in blocks)
-        {
-            if (block is Paragraph paragraph) { yield return paragraph; continue; }
-            if (block is not Table table) continue;
-            if (depth > 64) throw new InvalidOperationException("Nested body tables are too deep.");
-            foreach (var row in table.Rows)
-                foreach (var projected in TableGridProjection.ProjectRow(row))
-                {
-                    if (projected.Cell.VerticalMerge == VerticalMergeState.Continue) continue;
-                    // This is the same model ordering primitive used by the native cell renderer and
-                    // DOCX writer. Do not normalize missing hints or deduplicate source locations.
-                    foreach (var nested in EnumerateReadingOrder(BodyTableCellOrder.Blocks(projected.Cell), depth + 1))
-                        yield return nested;
-                }
-        }
-    }
+    private static IEnumerable<Paragraph> EnumerateReadingOrder(IEnumerable<Block> blocks) =>
+        TextDocumentStoryTraversal.EnumerateBlockParagraphs(blocks,
+            TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs
+            | TextDocumentStoryTraversalOptions.IncludeNestedTables
+            | TextDocumentStoryTraversalOptions.LogicalTableReadingOrder);
 
     private static bool IsSpeakable(Paragraph paragraph) =>
         !string.IsNullOrWhiteSpace(paragraph.PlainText);

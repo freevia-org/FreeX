@@ -23,6 +23,7 @@ public sealed class TextDocumentStoryTraversalAdoptionTests
         }
 
         readAloud.Should().Contain("TextDocumentStoryTraversalOptions.IncludeNestedTables");
+        readAloud.Should().Contain("TextDocumentStoryTraversalOptions.LogicalTableReadingOrder");
         crossReferences.Should().Contain("TextDocumentStoryTraversalOptions.IncludeNestedTables");
         revisions.Should().Contain("TextDocumentStorySubset.All")
             .And.Contain("TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes")
