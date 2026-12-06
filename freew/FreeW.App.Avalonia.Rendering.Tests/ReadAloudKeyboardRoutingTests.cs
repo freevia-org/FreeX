@@ -34,14 +34,27 @@ public sealed class ReadAloudKeyboardRoutingTests
         session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
         engine.Spoken.Should().Equal("First");
         Window target = floatingFocus ? controls : window;
-        if (floatingFocus)
-            controls.GetVisualDescendants().OfType<Button>().Single(button =>
-                AutomationProperties.GetAutomationId(button) == "ReadAloudPlayPause").Focus().Should().BeTrue();
-        else window.Editor.Focus().Should().BeTrue();
         target.Activate(); Dispatcher.UIThread.RunJobs();
+        IInputElement focused;
+        if (floatingFocus)
+            focused = controls.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "ReadAloudPlayPause");
+        else focused = window.Editor;
+        focused.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
+        target.IsActive.Should().BeTrue();
+        target.FocusManager!.GetFocusedElement().Should().BeSameAs(focused);
+        var route = new List<string>();
+        target.AddHandler(InputElement.KeyDownEvent, (_, args) =>
+            route.Add($"down {args.Key} {args.KeyModifiers} handled={args.Handled} source={args.Source?.GetType().Name}"),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        target.AddHandler(InputElement.KeyUpEvent, (_, args) =>
+            route.Add($"up {args.Key} {args.KeyModifiers} handled={args.Handled} source={args.Source?.GetType().Name}"),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        session.StateChanged += () => route.Add($"state={session.CommandAvailability.State}");
 
         Press(target, Key.Space, RawInputModifiers.Alt);
-        session.CommandAvailability.State.Should().Be(ReadAloudState.Paused);
+        session.CommandAvailability.State.Should().Be(ReadAloudState.Paused,
+            "routing: {0}; engine: {1}", string.Join("; ", route), string.Join(", ", engine.Actions));
         Press(target, Key.Space, RawInputModifiers.Alt);
         session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
         Press(target, Key.Down, RawInputModifiers.Alt);
