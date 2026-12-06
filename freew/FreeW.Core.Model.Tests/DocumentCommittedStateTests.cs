@@ -291,6 +291,26 @@ public sealed class DocumentCommittedStateTests
         context.Document.Blocks.Should().BeEmpty(); Available(bus).Should().Be(initial);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompensationOnAReplacedContextCannotCertifyTheChangedOriginalSource(bool composite)
+    {
+        var (context, bus) = New(); var original = context.Document; var before = Available(bus);
+        var replacement = Empty(); var command = new SwapContextAfterWrite(context, replacement);
+        using var edit = composite ? null : bus.BeginCommandScope();
+        Action execute = () => bus.Execute(composite ? new CompositeDocumentCommand("swap", [command]) : command);
+        execute.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(command.Failure);
+        command.Reverts.Should().Be(1, "metadata must not add another compensation call");
+        original.PlainText.Should().Be("residue");
+        edit?.Rollback().Should().BeEmpty();
+        context.Document = original;
+        var state = bus.GetCommittedState();
+        state.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
+        state.Identity.Should().BeNull(); state.ChangeSequence.Should().BeGreaterThan(before.ChangeSequence);
+        bus.CanUndo.Should().BeFalse();
+    }
+
     [Fact]
     public void ACompositeWhoseOwnCompensationSucceededRetainsTheOriginalKnownState()
     {
@@ -539,5 +559,23 @@ public sealed class DocumentCommittedStateTests
         public void Apply(IDocumentCommandContext context) { OnApply?.Invoke(); inner.Apply(context); if (FailApply) throw Failure; }
         public void Revert(IDocumentCommandContext context)
         { Reverts++; if (FailRevertBefore) throw Failure; inner.Revert(context); if (FailRevert) throw Failure; }
+    }
+    private sealed class SwapContextAfterWrite(Context context, TextDocument replacement) : IDocumentCommand
+    {
+        public InvalidOperationException Failure { get; } = new("source changed then context replaced");
+        public int Reverts { get; private set; }
+        public string Label => "Swap after source write";
+        public void Apply(IDocumentCommandContext unused)
+        {
+            new InsertParagraphCommand(context.Document.Blocks.Count, new Paragraph("residue")).Apply(context);
+            context.Document = replacement;
+            throw Failure;
+        }
+        public void Revert(IDocumentCommandContext target)
+        {
+            Reverts++;
+            target.Document.Should().BeSameAs(replacement);
+            // Legacy compensation can return normally on B without restoring its earlier write to A.
+        }
     }
 }

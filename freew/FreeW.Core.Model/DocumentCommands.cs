@@ -55,6 +55,7 @@ internal interface IDocumentCommandAvailabilityPreflight
 internal interface IDocumentCommandFailureProof
 {
     bool LastFailureLeftSourceUnchanged { get; }
+    bool LastFailureWasCompensated => false;
 }
 
 public enum DocumentCommandMutationKind
@@ -78,7 +79,9 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
     private readonly IReadOnlyList<IDocumentCommand> _commands;
     private RecordedDocumentReplayGroup? _recordedReplay;
     private bool _lastFailureLeftSourceUnchanged;
+    private bool _lastFailureWasCompensated;
     bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
+    bool IDocumentCommandFailureProof.LastFailureWasCompensated => _lastFailureWasCompensated;
     IReadOnlyList<RecordedDocumentReplayStep>? IRecordedDocumentReplay.ReplaySteps => _recordedReplay?.Steps;
 
     // Tracks which children are currently applied and therefore must be reverted.
@@ -118,6 +121,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     public void Apply(IDocumentCommandContext context)
     {
+        _lastFailureWasCompensated = false;
         _lastFailureLeftSourceUnchanged = true;
         if (_recordedReplay is not null) _recordedReplay.Validate(context, apply: true);
         else { ValidateApplyOwnership(context); ValidateApplyAvailability(context); }
@@ -129,6 +133,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     private void ApplyChildren(IDocumentCommandContext context)
     {
+        _lastFailureWasCompensated = false;
         _lastFailureLeftSourceUnchanged = false;
         _applied.Clear();
         foreach (var cmd in _commands)
@@ -150,6 +155,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
                     catch (Exception rollback) { failures.Add(rollback); }
                 _applied.Clear();
                 _lastFailureLeftSourceUnchanged = failures.Count == 1;
+                _lastFailureWasCompensated = failures.Count == 1;
                 if (failures.Count > 1) throw new AggregateException("Apply and compensation failed.", failures);
                 throw;
             }
@@ -160,6 +166,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     public void Revert(IDocumentCommandContext context)
     {
+        _lastFailureWasCompensated = false;
         _lastFailureLeftSourceUnchanged = true;
         ValidateRevertOwnership(context);
         _lastFailureLeftSourceUnchanged = false;
@@ -315,6 +322,8 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
             // through Apply. Recording after a successful Apply is part of that same mutation
             // region, including in an ordinary batch; no wrapper may hide the rollback source.
             var applyWasUnchanged = FailureProvesNoSourceWork(sourceCommand);
+            if (sourceCommand is IDocumentCommandFailureProof { LastFailureWasCompensated: true })
+                operation.CheckAcceptedSource(historyTransition: false);
             if (_commandScope is not null || applied)
             {
                 try { sourceCommand.Revert(_context); }
@@ -323,6 +332,9 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
                     if (!applyWasUnchanged || !FailureProvesNoSourceWork(sourceCommand)) InvalidateCommittedSource();
                     throw new AggregateException(exception, rollbackFailure);
                 }
+                // A successful inverse on another context is not proof that the original source
+                // was restored. Read source identity only; do not repeat owner admission callbacks.
+                operation.CheckAcceptedSource(historyTransition: false);
             }
             else if (!applyWasUnchanged) InvalidateCommittedSource();
             throw;
