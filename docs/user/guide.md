@@ -441,9 +441,9 @@ The primary format. FreeX reads and writes standard OOXML `.xlsx` files. When op
 
 FreeX opens and saves legacy `.xls` workbooks and `.xlt` templates (templates open as a new untitled workbook). Saving back to `.xls` or `.xlt` keeps the file's VBA macro project, charts, comments, hyperlinks, conditional formatting, data validation and print settings as they were in the file, and writes your changes to sheets, cell values, formulas, cell formatting, merged cells, row heights, column widths and new defined names. This first version does not yet write changes you make to comments, hyperlinks, conditional formatting, data validation, pictures, shapes or charts; FreeX warns when a save leaves such a change out, so use Save As `.xlsx` or `.xlsm` if you need them. Content the format cannot hold (cells beyond row 65,536 or column IV, and formulas using newer functions, which are saved as their values) is reported when you save.
 
-### Other Excel formats (open-only)
+### Excel Binary Workbook (`.xlsb`)
 
-FreeX opens but cannot save back to `.xlsb` (binary) workbooks, because it reads them as values only; use Save As to write an editable `.xlsx` or `.fxl` copy.
+FreeX opens and saves `.xlsb` workbooks. Formulas, cell formatting, defined names, merged cells, row heights, column widths, freeze panes, data validation, hyperlinks, comments, page setup, pictures, charts on sheets and the VBA macro project are kept. Tables, PivotTables, slicers, conditional formatting, chart sheets and newer formulas Excel stores only in `.xlsx` form (such as `LAMBDA` and `LET`) are not written to `.xlsb` yet: tables keep their cells, unsupported formulas are saved as their current values, and FreeX warns you when a save leaves something out. When an `.xlsb` file holds content FreeX cannot read yet (for example conditional formatting, tables or PivotTables), FreeX says so when it opens the file and will not save it back to `.xlsb`, so the original keeps that content; use Save As to save a copy in another format. A `.xlsb` file FreeX cannot decode at all opens as values only, with the same protection.
 
 ### CSV, TSV, and delimited text (`.csv`, `.tsv`, `.tab`, `.txt`)
 
