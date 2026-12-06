@@ -1,0 +1,52 @@
+<Project>
+  <!-- Exec uses a shell-generated temporary script, whose path can be split when TMPDIR has
+       spaces. Pass every native-build argument directly to ProcessStartInfo instead. -->
+  <UsingTask TaskName="FreeWBuildMacSpeech" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Script ParameterType="System.String" Required="true" />
+      <Output ParameterType="System.String" Required="true" />
+      <Scratch ParameterType="System.String" Required="true" />
+      <Architecture ParameterType="System.String" />
+    </ParameterGroup>
+    <Task>
+      <Reference Include="System.Diagnostics.Process" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var start = new System.Diagnostics.ProcessStartInfo("python3");
+        start.UseShellExecute = false;
+        start.ArgumentList.Add(Script);
+        start.ArgumentList.Add("--output"); start.ArgumentList.Add(Output);
+        start.ArgumentList.Add("--scratch-root"); start.ArgumentList.Add(Scratch);
+        if (!string.IsNullOrEmpty(Architecture)) {
+          start.ArgumentList.Add("--arch"); start.ArgumentList.Add(Architecture);
+        }
+        using (var process = System.Diagnostics.Process.Start(start)) {
+          if (!process.WaitForExit(90000)) {
+            process.Kill(entireProcessTree: true); process.WaitForExit(5000);
+            Log.LogError("Native macOS speech build timed out."); return false;
+          }
+          if (process.ExitCode != 0) {
+            Log.LogError("Native macOS speech build exited {0}.", process.ExitCode); return false;
+          }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <PropertyGroup>
+    <FreeWMacSpeechHelper>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'native', '$(Configuration)', '$(RuntimeIdentifier)', 'FreeWMacSpeech'))</FreeWMacSpeechHelper>
+    <FreeWMacSpeechArch Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">arm64</FreeWMacSpeechArch>
+    <FreeWMacSpeechArch Condition="'$(RuntimeIdentifier)' == 'osx-x64'">x86_64</FreeWMacSpeechArch>
+  </PropertyGroup>
+  <Target Name="BuildFreeWMacSpeech" BeforeTargets="PrepareForBuild;GetCopyToOutputDirectoryItems"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(MSBuildThisFileDirectory)main.m;$(MSBuildThisFileDirectory)build.py;$(MSBuildThisFileFullPath)"
+          Outputs="$(FreeWMacSpeechHelper)">
+    <FreeWBuildMacSpeech Script="$(MSBuildThisFileDirectory)build.py" Output="$(FreeWMacSpeechHelper)"
+                         Scratch="$([System.IO.Path]::GetDirectoryName('$(FreeWMacSpeechHelper)'))"
+                         Architecture="$(FreeWMacSpeechArch)" />
+  </Target>
+  <ItemGroup>
+    <Content Include="$(FreeWMacSpeechHelper)" Link="FreeWMacSpeech"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
