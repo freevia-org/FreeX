@@ -111,6 +111,7 @@ public sealed class ReadAloudSession : IDisposable
     private ReadAloudScope? _activeScope;
     private Action? _controllerStateChanged;
     private Action<ReadAloudSegment>? _controllerSegmentStarted;
+    private Action<ReadAloudProgress>? _controllerSegmentProgress;
     private long _generation;
     private bool _disposed;
 
@@ -129,6 +130,7 @@ public sealed class ReadAloudSession : IDisposable
 
     public event Action? StateChanged;
     public event Action<ReadAloudSegment>? SegmentStarted;
+    public event Action<ReadAloudProgress>? SegmentProgress;
 
     public bool IsActive => _controller?.IsActive == true;
 
@@ -292,8 +294,13 @@ public sealed class ReadAloudSession : IDisposable
         {
             if (ReferenceEquals(_controller, controller)) SegmentStarted?.Invoke(segment);
         };
+        _controllerSegmentProgress = progress =>
+        {
+            if (ReferenceEquals(_controller, controller)) SegmentProgress?.Invoke(progress);
+        };
         controller.StateChanged += _controllerStateChanged;
         controller.SegmentStarted += _controllerSegmentStarted;
+        controller.SegmentProgress += _controllerSegmentProgress;
         return _controller;
     }
 
@@ -309,6 +316,7 @@ public sealed class ReadAloudSession : IDisposable
         {
             controller.StateChanged -= _controllerStateChanged;
             controller.SegmentStarted -= _controllerSegmentStarted;
+            controller.SegmentProgress -= _controllerSegmentProgress;
             controller.Stop();
         }
 

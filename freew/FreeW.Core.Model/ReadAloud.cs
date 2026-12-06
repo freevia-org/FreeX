@@ -117,6 +117,9 @@ public sealed class ReadAloudController
     /// <see cref="ReadAloudSegment.ParagraphIndex"/> to highlight or scroll to the matching paragraph.
     /// </summary>
     public event Action<ReadAloudSegment>? SegmentStarted;
+    public event Action<ReadAloudProgress>? SegmentProgress;
+
+    private void OnSegmentProgress(ReadAloudProgress progress) => SegmentProgress?.Invoke(progress);
 
     public ReadAloudController(ISpeechEngine engine)
     {

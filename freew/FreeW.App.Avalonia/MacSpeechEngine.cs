@@ -15,7 +15,7 @@ public sealed record MacSpeechVoice(string Identifier, string Name, string Langu
 /// <summary>Owns one native AVSpeechSynthesizer helper per segment. Native finish events, rather
 /// than process exit or initial native idle, identify natural completion.</summary>
 [SupportedOSPlatform("macos")]
-public sealed class MacSpeechEngine : ISpeechEngine, IDisposable
+public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
 {
     private readonly object _gate = new();
     private readonly ReadAloudSettings _settings;
@@ -29,7 +29,8 @@ public sealed class MacSpeechEngine : ISpeechEngine, IDisposable
     public MacSpeechEngine(ReadAloudSettings settings)
         : this(settings, Path.Combine(AppContext.BaseDirectory, "FreeWMacSpeech")) { }
 
-    internal MacSpeechEngine(ReadAloudSettings settings, string helper, Action<int, JsonElement>? observe = null)
+    internal MacSpeechEngine(ReadAloudSettings settings, string helper, Action<int, JsonElement>? observe = null,
+        Action<Action>? postProgress = null)
     {
         _settings = ReadAloudSettingsNormalizer.Normalize(settings);
         _helper = helper;
@@ -121,6 +122,20 @@ public sealed class MacSpeechEngine : ISpeechEngine, IDisposable
             if (process is not null) { StopOwned(process); process.Dispose(); }
             Fail(generation, "Unable to start Read Aloud.");
         }
+    }
+
+    public void SpeakAsync(string text, Action<SpeechProgressRange> onProgress, Action onCompleted)
+    {
+        ArgumentNullException.ThrowIfNull(onProgress);
+        SpeakAsync(text, onCompleted);
+    }
+
+    internal static bool TryParseProgressRange(JsonElement message, string text,
+        out long sequence, out SpeechProgressRange range)
+    {
+        sequence = 0;
+        range = default;
+        return false;
     }
 
     private async Task RunAsync(Process process, string text, long generation)
