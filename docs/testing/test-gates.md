@@ -287,6 +287,31 @@ mentions `-ScopeBaseRef`. A bare `Test-RepositoryPreflight.ps1` is also always f
 only shortens the pre-merge wait; a missed trigger is caught by the first CI run after the push, and
 `-Full` is the escape hatch before it.
 
+## Local Linux Git Provenance
+
+`tools/Run-LinuxTestGate.ps1` accepts ordinary checkouts, linked worktrees, modified
+working sources and source archives. Git-backed runs stage a self-contained shallow
+metadata clone, preserving the upstream URL for SourceLink. The container copies that
+metadata into its private repository volume; it does not follow a host worktree's
+absolute `.git` pointer or reuse metadata left by an earlier volume user.
+
+For immutable verification, pass the full commit SHA with `-ExpectedCommit`:
+
+```powershell
+pwsh -NoProfile -File tools/Run-LinuxTestGate.ps1 -GateId freew-core-portable -ExpectedCommit <full-commit-sha>
+```
+
+This mode requires a clean Git worktree, checks the host source again before and after
+the container run, and checks the copied commit, tree and working files inside the
+container before building. It never resets or replaces working source files. Runs
+without `-ExpectedCommit` retain modified/non-Git source support and explicitly make
+no exact committed-snapshot claim. `git-source-provenance.json` in the results directory
+records the selected mode and observed source identity. Git checks cover tracked files
+and nonignored untracked files, including new source files admitted by SDK compile globs.
+Ignored dependency caches, generated inputs and native assets still need their own pins
+and checks. These checks complement actual test results and DLL/PDB source binding;
+they do not replace them.
+
 ## Cross-Session Throttle
 
 Many agent sessions share one machine, so per-session parallelism cannot bound the aggregate load: a

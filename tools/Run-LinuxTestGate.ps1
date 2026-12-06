@@ -33,6 +33,11 @@ Optional CPU limit for this container only. Zero retains the engine default.
 .PARAMETER ContainerMemoryGiB
 Optional memory limit for this container only. Zero retains the engine default.
 
+.PARAMETER ExpectedCommit
+Optional full commit SHA for immutable verification. Requires a clean Git worktree and
+rejects source changes before, during, or after the container run. Ordinary runs still
+accept modified or non-Git source, without claiming an exact committed snapshot.
+
 .EXAMPLE
 pwsh -NoProfile -File tools/Run-LinuxTestGate.ps1
 
@@ -69,12 +74,82 @@ param(
     [int]$ContainerCpuCount = 0,
 
     [ValidateRange(0, 512)]
-    [int]$ContainerMemoryGiB = 0
+    [int]$ContainerMemoryGiB = 0,
+
+    [ValidatePattern("^(?:[0-9a-fA-F]{40})?$")]
+    [string]$ExpectedCommit = ""
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot "ToolScriptSupport.ps1")
+
+function Invoke-LinuxGateGit {
+    param([string]$Directory, [string[]]$GitArguments)
+    $output = @(& git --no-optional-locks -C $Directory @GitArguments 2>&1)
+    if ($LASTEXITCODE -ne 0) {
+        throw "Git metadata operation failed ($($GitArguments[0])): $($output -join ' ')"
+    }
+    return ($output | ForEach-Object { [string]$_ }) -join "`n"
+}
+
+function Get-LinuxGateSourceState {
+    param([string]$Directory)
+    if (-not (Test-Path -LiteralPath (Join-Path $Directory '.git'))) { return $null }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw 'Git is required to preserve metadata for a Git-backed Linux gate source.'
+    }
+    $head = Invoke-LinuxGateGit $Directory @('rev-parse', 'HEAD')
+    $tree = Invoke-LinuxGateGit $Directory @('rev-parse', 'HEAD^{tree}')
+    $status = Invoke-LinuxGateGit $Directory @('status', '--porcelain', '--untracked-files=normal')
+    $origin = @(& git --no-optional-locks -C $Directory remote get-url origin 2>$null)
+    if ($LASTEXITCODE -ne 0) { $origin = @() }
+    $settings = @{}
+    foreach ($key in @('core.autocrlf', 'core.eol', 'core.filemode', 'core.ignorecase', 'core.symlinks')) {
+        $value = @(& git --no-optional-locks -C $Directory config --get $key 2>$null)
+        if ($LASTEXITCODE -eq 0) { $settings[$key] = $value -join "`n" }
+    }
+    return [pscustomobject]@{
+        Head = [string]$head; Tree = [string]$tree
+        IsClean = [string]::IsNullOrWhiteSpace([string]$status)
+        Origin = $origin -join "`n"; Settings = $settings
+    }
+}
+
+function Assert-LinuxGateExpectedSource {
+    param([AllowNull()][object]$State, [string]$Commit)
+    if ([string]::IsNullOrWhiteSpace($Commit)) { return }
+    if ($null -eq $State) { throw 'ExpectedCommit requires a Git source worktree.' }
+    if ($State.Head -ne $Commit) { throw 'ExpectedCommit does not match source HEAD.' }
+    if (-not $State.IsClean) { throw 'ExpectedCommit requires a clean source worktree.' }
+}
+
+function New-LinuxGateGitMetadata {
+    param([string]$Directory, [string]$Destination, [object]$State)
+    # file:// forces a real shallow transfer, including for a linked/detached worktree.
+    # No alternates, commondir, host metadata mounts, checkout, or source reset are used.
+    $sourceUri = [uri]::new([System.IO.Path]::GetFullPath($Directory), [System.UriKind]::Absolute).AbsoluteUri
+    $null = Invoke-LinuxGateGit $Directory @('clone', '--quiet', '--no-local', '--depth', '1', '--single-branch', '--no-checkout', $sourceUri, $Destination)
+    $head = Invoke-LinuxGateGit $Destination @('rev-parse', 'HEAD')
+    if ($head -ne $State.Head) { throw 'Source HEAD changed while staging Linux gate Git metadata.' }
+    if ([string]::IsNullOrWhiteSpace($State.Origin)) {
+        $null = Invoke-LinuxGateGit $Destination @('remote', 'remove', 'origin')
+    }
+    else {
+        # Preserve the real upstream for SourceLink, not the file:// transport URL.
+        $null = Invoke-LinuxGateGit $Destination @('remote', 'set-url', 'origin', $State.Origin)
+    }
+    foreach ($key in $State.Settings.Keys) {
+        $null = Invoke-LinuxGateGit $Destination @('config', $key, [string]$State.Settings[$key])
+    }
+    $null = Invoke-LinuxGateGit $Destination @('read-tree', $State.Head)
+    $metadata = Join-Path $Destination '.git'
+    if ((Test-Path -LiteralPath (Join-Path $metadata 'commondir')) -or
+        (Test-Path -LiteralPath (Join-Path $metadata 'objects/info/alternates'))) {
+        throw 'Linux gate metadata must be self-contained.'
+    }
+    return $metadata
+}
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($ResultsDirectory) -or (Test-ToolPathRooted -Path $ResultsDirectory)) {
@@ -123,6 +198,19 @@ if ($resolvedGateIds.Count -eq 0) {
 }
 
 Write-Host "Linux commit gates to run: $($resolvedGateIds -join ', ')"
+
+$sourceState = Get-LinuxGateSourceState $repoRoot
+Assert-LinuxGateExpectedSource $sourceState $ExpectedCommit
+$scratchDir = Join-Path ([System.IO.Path]::GetTempPath()) ("freex-linux-testgate-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $scratchDir -Force | Out-Null
+try {
+    $metadataPath = $null
+    if ($null -ne $sourceState) {
+        $metadataPath = New-LinuxGateGitMetadata $repoRoot (Join-Path $scratchDir 'git-source') $sourceState
+    }
+    if ([string]::IsNullOrWhiteSpace($ExpectedCommit)) {
+        Write-Warning 'Source is not an exact committed snapshot verification; use -ExpectedCommit to require one.'
+    }
 
 # --- Build (or reuse) the lean test image. Tag = content hash of the Dockerfile, so an -------------
 # --- unchanged Dockerfile never triggers a rebuild, and a changed one always gets a fresh tag. -----
@@ -189,13 +277,16 @@ if ($NoRestore) { $extraArgLines += "    args+=(-NoRestore)`n" }
 $innerScriptTemplate = @'
 set -euo pipefail
 echo 'Syncing repository into container-local volume (bin/obj excluded and preserved across runs)...'
+# Remove stale metadata from a prior volume user, including when this source has no Git.
+rm -rf /repo/.git
 rsync -a --delete \
-    --exclude='.git/' \
+    --exclude='.git' \
     --exclude='bin/' \
     --exclude='obj/' \
     --exclude='.worktrees/' \
     --exclude='artifacts/' \
     /repo-src/ /repo/
+__COPY_GIT_METADATA__
 resultsRelativePath=__RESULTS_PATH_LITERAL__
 resultsSource="/repo/$resultsRelativePath"
 rm -rf "$resultsSource"
@@ -209,6 +300,7 @@ id app
 chown -R app:app /repo /nuget-cache
 
 cd /repo
+__VALIDATE_GIT_SOURCE__
 export NUGET_PACKAGES=/nuget-cache
 status=0
 for gate in __GATE_IDS__; do
@@ -217,6 +309,7 @@ for gate in __GATE_IDS__; do
     args=(-Gate commit -App all -Platform linux -GateId "$gate" -PartitionIndex __PARTITION_INDEX__ -PartitionCount __PARTITION_COUNT__ -Configuration "__CONFIGURATION__" -HangTimeout "__HANG_TIMEOUT__" -ResultsDirectory "$resultsRelativePath")
 __EXTRA_ARG_LINES__    runuser -u app -- pwsh -NoProfile -File tools/Invoke-TestGate.ps1 "${args[@]}" || status=$?
 done
+__VALIDATE_GIT_SOURCE_AFTER__
 # Match the bind mount's owner rather than copying the container-only app UID to the host.
 # This also respects the UID mapping used by Docker Desktop and Colima.
 resultsOwner=$(stat -c '%u:%g' /results)
@@ -233,9 +326,68 @@ $innerScript = $innerScriptTemplate.
     Replace("__HANG_TIMEOUT__", $HangTimeout).
     Replace("__EXTRA_ARG_LINES__", $extraArgLines)
 
-$scratchDir = Join-Path ([System.IO.Path]::GetTempPath()) ("freex-linux-testgate-" + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $scratchDir -Force | Out-Null
-try {
+$copyMetadata = ''
+$validateSource = ''
+$validateAfter = ''
+if ($null -ne $sourceState) {
+    $copyMetadata = "mkdir -p /repo/.git`nrsync -a --delete /repo-git-src/ /repo/.git/"
+    $validateSource = @'
+validate_git_source() {
+    local actualHead actualTree
+    # Metadata was copied into the private volume and chowned to app. Keep any Git
+    # ownership exception process-local and restricted to that same owned repository.
+    actualHead=$(runuser -u app -- git -c safe.directory=/repo -C /repo rev-parse HEAD) || return 1
+    actualTree=$(runuser -u app -- git -c safe.directory=/repo -C /repo rev-parse 'HEAD^{tree}') || return 1
+    test "$actualHead" = '__HEAD__' || return 1
+    test "$actualTree" = '__TREE__' || return 1
+'@.Replace('__HEAD__', $sourceState.Head).Replace('__TREE__', $sourceState.Tree)
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedCommit)) {
+        $validateSource += @'
+
+    local untracked
+    # read-tree has no working-file stat cache. Refresh verifies the existing blob
+    # identities without staging changed bytes; real modifications still return nonzero.
+    runuser -u app -- git -c safe.directory=/repo -C /repo update-index -q --refresh || return 1
+    runuser -u app -- git -c safe.directory=/repo -C /repo diff-index --quiet HEAD -- || return 1
+    untracked=$(runuser -u app -- git -c safe.directory=/repo -C /repo ls-files --others --exclude-standard) || return 1
+    test -z "$untracked" || return 1
+'@
+    }
+    $validateSource += @'
+
+    return 0
+}
+if ! validate_git_source; then
+    printf '%s\n' 'Linux gate Git/source validation failed before build.' >&2
+    exit 1
+fi
+'@
+    $validateAfter = @'
+if ! validate_git_source; then
+    printf '%s\n' 'Linux gate Git/source validation failed after tests.' >&2
+    status=1
+fi
+'@
+}
+$innerScript = $innerScript.Replace('__COPY_GIT_METADATA__', $copyMetadata).
+    Replace('__VALIDATE_GIT_SOURCE__', $validateSource).
+    Replace('__VALIDATE_GIT_SOURCE_AFTER__', $validateAfter)
+
+    $beforeRun = Get-LinuxGateSourceState $repoRoot
+    Assert-LinuxGateExpectedSource $beforeRun $ExpectedCommit
+    if ($null -ne $sourceState -and ($null -eq $beforeRun -or $beforeRun.Head -ne $sourceState.Head)) {
+        throw 'Source HEAD changed during Linux gate preparation.'
+    }
+    $sourceReceipt = [pscustomobject]@{
+        Head = $(if ($null -ne $sourceState) { $sourceState.Head } else { $null })
+        Tree = $(if ($null -ne $sourceState) { $sourceState.Tree } else { $null })
+        ExpectedCommit = $ExpectedCommit
+        StrictCommittedSourceRequested = -not [string]::IsNullOrWhiteSpace($ExpectedCommit)
+        CleanBeforeContainer = $null -ne $beforeRun -and $beforeRun.IsClean
+        SourceValidation = $(if ([string]::IsNullOrWhiteSpace($ExpectedCommit)) { 'not_requested' } else { 'pending' })
+        GitInputScope = 'Tracked files and nonignored source; ignored dependencies and generated/native assets need independent verification.'
+    }
+    $sourceReceipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $resultsFullPath 'git-source-provenance.json')
     $innerScriptPath = Join-Path $scratchDir "run-gates.sh"
     [System.IO.File]::WriteAllText($innerScriptPath, $innerScript.Replace("`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
 
@@ -250,6 +402,9 @@ try {
     if ($ContainerMemoryGiB -gt 0) {
         $runArguments += @("--memory", "${ContainerMemoryGiB}g")
     }
+    if ($null -ne $metadataPath) {
+        $runArguments += @('-v', "${metadataPath}:/repo-git-src:ro")
+    }
     $runArguments += @(
         "-v", "${repoRoot}:/repo-src:ro",
         "-v", "${repoVolume}:/repo",
@@ -261,6 +416,11 @@ try {
     & docker @runArguments
     $exitCode = $LASTEXITCODE
     $runStopwatch.Stop()
+    Assert-LinuxGateExpectedSource (Get-LinuxGateSourceState $repoRoot) $ExpectedCommit
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedCommit)) {
+        $sourceReceipt.SourceValidation = $(if ($exitCode -eq 0) { 'passed' } else { 'container_failed' })
+    }
+    $sourceReceipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $resultsFullPath 'git-source-provenance.json')
 }
 finally {
     Remove-Item -LiteralPath $scratchDir -Recurse -Force

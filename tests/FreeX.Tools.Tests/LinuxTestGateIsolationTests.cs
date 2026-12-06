@@ -1,10 +1,225 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Xunit.Abstractions;
 
 namespace FreeX.App.Host.Tests;
 
-public sealed class LinuxTestGateIsolationTests
+public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
 {
+    [RequiresGitValidatorShellFact]
+    public void StrictGeneratedValidatorAcceptsFreshStatcacheWithoutMaskingModifiedOrUntrackedInputs()
+    {
+        using var fixture = new Fixture();
+        fixture.InitializeGit(linked: false);
+        var result = fixture.Run("-ExpectedCommit " + fixture.Head);
+        result.ExitCode.Should().Be(0, result.CombinedOutput);
+        // Do not call status or build here: either can refresh the fresh read-tree index.
+        fixture.Git("ls-files --debug Probe.cs", fixture.CapturedSource)
+            .Should().Contain("ctime: 0:0").And.Contain("mtime: 0:0");
+        var before = TestProcessRunner.Run("git", "diff-index --quiet HEAD --", fixture.CapturedSource);
+        before.ExitCode.Should().Be(1, "an unrefreshed read-tree index reports changes even for identical source bytes");
+        fixture.RunGeneratedValidator(ValidatorShell.Value!).ExitCode.Should().Be(0,
+            "the actual emitted strict validator must refresh only file stat data before comparing bytes");
+
+        var probe = Path.Combine(fixture.CapturedSource, "Probe.cs");
+        var committed = File.ReadAllText(probe);
+        File.AppendAllText(probe, "// modified after initial validation\n");
+        fixture.RunGeneratedValidator(ValidatorShell.Value!).ExitCode.Should().NotBe(0);
+        File.ReadAllText(probe).Should().Contain("modified after initial validation");
+        File.WriteAllText(probe, committed);
+        fixture.RunGeneratedValidator(ValidatorShell.Value!).ExitCode.Should().Be(0);
+        var untracked = Path.Combine(fixture.CapturedSource, "NewInput.cs");
+        File.WriteAllText(untracked, "public static class UntrackedInput { }");
+        fixture.RunGeneratedValidator(ValidatorShell.Value!).ExitCode.Should().NotBe(0);
+        File.ReadAllText(untracked).Should().Be("public static class UntrackedInput { }");
+    }
+
+    private static readonly Lazy<string?> ValidatorShell = new(FindValidatorShell);
+
+    private static string? FindValidatorShell()
+    {
+        if (!OperatingSystem.IsWindows())
+            return new[] { "/bin/bash", "/usr/bin/bash" }.FirstOrDefault(File.Exists);
+        // Use the Git installation's shell, never the Windows/WSL bash launcher.
+        try
+        {
+            var result = TestProcessRunner.Run("git", "--exec-path", Path.GetTempPath(), TimeSpan.FromSeconds(15));
+            if (result.ExitCode != 0) return null;
+            for (var parent = new DirectoryInfo(result.Output.Trim()); parent != null; parent = parent.Parent)
+            {
+                foreach (var relative in new[] { "bin/bash.exe", "usr/bin/bash.exe" })
+                {
+                    var shell = Path.Combine(parent.FullName, relative);
+                    if (File.Exists(shell)) return shell;
+                }
+            }
+        }
+        catch (Exception) { return null; }
+        return null;
+    }
+
+    private sealed class RequiresGitValidatorShellFactAttribute : FactAttribute
+    {
+        public RequiresGitValidatorShellFactAttribute()
+        {
+            foreach (var tool in new[] { ExternalToolPreconditions.PowerShell7, "git" })
+            {
+                if (!ExternalToolPreconditions.IsAvailable(tool))
+                {
+                    Skip = ExternalToolPreconditions.SkipReason(tool);
+                    return;
+                }
+            }
+            if (ValidatorShell.Value == null)
+                Skip = "The emitted validator control requires host Bash or Git Bash (not WSL).";
+        }
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git", "dotnet")]
+    public void OrdinaryGitSourceSuppliesIndependentMetadataAndActualSourceLink() => AssertGitSource(linked: false);
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git", "dotnet")]
+    public void DetachedLinkedWorktreeSuppliesIndependentMetadataAndActualSourceLink() => AssertGitSource(linked: true);
+
+    private void AssertGitSource(bool linked)
+    {
+        using var fixture = new Fixture();
+        fixture.InitializeGit(linked);
+        var result = fixture.Run("");
+        result.ExitCode.Should().Be(0, result.CombinedOutput);
+        fixture.MetadataMountPath.Should().NotBeNull("Git-backed runs must supply actual self-contained repository metadata");
+        Directory.Exists(fixture.MetadataMountPath!).Should().BeFalse("the wrapper must remove its own metadata staging directory");
+        fixture.Git("rev-parse HEAD", fixture.CapturedSource).Should().Be(fixture.Head);
+        fixture.Git("rev-list --count HEAD", fixture.CapturedSource).Should().Be("1");
+        fixture.Git("remote get-url origin", fixture.CapturedSource).Should().Be(Fixture.Upstream);
+        File.Exists(Path.Combine(fixture.CapturedSource, ".git", "commondir")).Should().BeFalse();
+        File.Exists(Path.Combine(fixture.CapturedSource, ".git", "objects", "info", "alternates")).Should().BeFalse();
+        fixture.Git("status --porcelain --untracked-files=no", fixture.CapturedSource).Should().BeEmpty();
+        fixture.InnerScript.Should().Contain("--exclude='.git'");
+        fixture.InnerScript.Should().Contain("/repo-git-src/").And.Contain("/repo/.git/");
+        fixture.InnerScript.Should().NotContain("SourceRevisionId=");
+
+        var build = TestProcessRunner.Run("dotnet",
+            "build Probe.csproj --configuration Release --disable-build-servers -p:UseSharedCompilation=false -p:NodeReuse=false",
+            fixture.CapturedSource, timeout: TimeSpan.FromMinutes(2));
+        build.ExitCode.Should().Be(0, build.CombinedOutput);
+        var binary = Path.Combine(fixture.CapturedSource, "bin", "Release", "net10.0", fixture.AssemblyName + ".dll");
+        var pdb = Path.ChangeExtension(binary, ".pdb");
+        Assembly.LoadFile(binary).GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+            .InformationalVersion.Should().Be("1.0.0+" + fixture.Head);
+        using var stream = File.OpenRead(pdb);
+        using var provider = MetadataReaderProvider.FromPortablePdbStream(stream);
+        var reader = provider.GetMetadataReader();
+        using var binaryStream = File.OpenRead(binary);
+        using var pe = new PEReader(binaryStream);
+        var codeViewEntry = pe.ReadDebugDirectory().Single(entry => entry.Type == DebugDirectoryEntryType.CodeView);
+        var codeView = pe.ReadCodeViewDebugDirectoryData(codeViewEntry);
+        var pdbId = new BlobContentId(reader.DebugMetadataHeader!.Id);
+        codeView.Guid.Should().Be(pdbId.Guid);
+        codeViewEntry.Stamp.Should().Be(pdbId.Stamp);
+        var sourceDocument = reader.Documents.Select(handle => reader.GetDocument(handle))
+            .Single(item => reader.GetString(item.Name).Replace('\\', '/').EndsWith("/Probe.cs", StringComparison.Ordinal));
+        reader.GetGuid(sourceDocument.HashAlgorithm).Should().Be(new Guid("8829D00F-11B8-4213-878B-770E8597AC16"));
+        reader.GetBlobBytes(sourceDocument.Hash).Should().Equal(
+            SHA256.HashData(File.ReadAllBytes(Path.Combine(fixture.CapturedSource, "Probe.cs"))));
+        var link = reader.CustomDebugInformation.Select(handle => reader.GetCustomDebugInformation(handle))
+            .Single(info => reader.GetGuid(info.Kind) == new Guid("CC110556-A091-4D38-9FEC-25AB9A351A6A"));
+        using var document = JsonDocument.Parse(Encoding.UTF8.GetString(reader.GetBlobBytes(link.Value)));
+        var urls = document.RootElement.GetProperty("documents").EnumerateObject().Select(pair => pair.Value.GetString()).ToArray();
+        urls.Should().NotBeEmpty();
+        urls.Should().OnlyContain(url => url != null && url.Contains("githubusercontent.com/example/freew-probe/" + fixture.Head, StringComparison.Ordinal));
+        output.WriteLine($"Actual metadata build linked={linked}, commit={fixture.Head}, DLL={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(binary)))}, PDB={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(pdb)))}");
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void DefaultGitRunPreservesDirtyWorkingBytesWithoutClaimingAnExactSnapshot()
+    {
+        using var fixture = new Fixture();
+        fixture.InitializeGit(linked: false);
+        fixture.ChangeTrackedSource();
+        File.WriteAllText(Path.Combine(fixture.RootPath, "NewInput.cs"), "public static class UntrackedInput { }");
+        var before = File.ReadAllText(Path.Combine(fixture.RootPath, "Probe.cs"));
+        var result = fixture.Run("");
+        result.ExitCode.Should().Be(0, result.CombinedOutput);
+        File.ReadAllText(Path.Combine(fixture.RootPath, "Probe.cs")).Should().Be(before);
+        File.ReadAllText(Path.Combine(fixture.CapturedSource, "Probe.cs")).Should().Be(before);
+        File.ReadAllText(Path.Combine(fixture.CapturedSource, "NewInput.cs")).Should().Be("public static class UntrackedInput { }");
+        result.CombinedOutput.Should().Contain("not an exact committed snapshot");
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void StrictExpectedCommitAcceptsCleanGitAndRejectsDirtyOrWrongSourceBeforeDocker()
+    {
+        using (var clean = new Fixture())
+        {
+            clean.InitializeGit(linked: false);
+            Directory.CreateDirectory(Path.Combine(clean.RootPath, ".dependencies"));
+            File.WriteAllText(Path.Combine(clean.RootPath, ".dependencies", "ignored-cache.txt"), "independently pinned dependency bytes");
+            var result = clean.Run("-ExpectedCommit " + clean.Head);
+            result.ExitCode.Should().Be(0, result.CombinedOutput);
+            clean.MetadataMountPath.Should().NotBeNull();
+        }
+        using (var dirty = new Fixture())
+        {
+            dirty.InitializeGit(linked: false);
+            dirty.ChangeTrackedSource();
+            var result = dirty.Run("-ExpectedCommit " + dirty.Head);
+            result.ExitCode.Should().NotBe(0);
+            result.NormalizedCombinedOutput.Should().Contain("ExpectedCommit requires a clean source worktree");
+            dirty.Calls.Should().BeEmpty();
+        }
+        using (var wrong = new Fixture())
+        {
+            wrong.InitializeGit(linked: false);
+            var result = wrong.Run("-ExpectedCommit " + new string('0', 40));
+            result.ExitCode.Should().NotBe(0);
+            result.NormalizedCombinedOutput.Should().Contain("ExpectedCommit does not match source HEAD");
+            wrong.Calls.Should().BeEmpty();
+        }
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void StrictExpectedCommitRejectsUntrackedCompileInputBeforeDocker()
+    {
+        using var fixture = new Fixture();
+        fixture.InitializeGit(linked: false);
+        var source = Path.Combine(fixture.RootPath, "NewInput.cs");
+        File.WriteAllText(source, "public static class UntrackedInput { }");
+        var result = fixture.Run("-ExpectedCommit " + fixture.Head);
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain("ExpectedCommit requires a clean source worktree");
+        fixture.Calls.Should().BeEmpty();
+        File.ReadAllText(source).Should().Be("public static class UntrackedInput { }", "refusal must not reset working source");
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7)]
+    public void StrictExpectedCommitRejectsNonGitSourceBeforeDocker()
+    {
+        using var fixture = new Fixture();
+        var result = fixture.Run("-ExpectedCommit " + new string('0', 40));
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain("ExpectedCommit requires a Git source worktree");
+        fixture.Calls.Should().BeEmpty();
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void StrictExpectedCommitRejectsAWorkingSourceRaceBeforeRunningTheContainer()
+    {
+        using var fixture = new Fixture();
+        fixture.InitializeGit(linked: false);
+        fixture.MutateDuringImageInspection = true;
+        var result = fixture.Run("-ExpectedCommit " + fixture.Head);
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain("ExpectedCommit requires a clean source worktree");
+        fixture.Calls.Should().NotContain(args => args[0] == "run");
+        File.ReadAllText(Path.Combine(fixture.RootPath, "Probe.cs")).Should().Contain("raced source");
+    }
+
     [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7)]
     public void IsolatedRunKeepsTheCanonicalGatesAndOrdinaryUserWhileBoundingOnlyItsContainer()
     {
@@ -62,7 +277,16 @@ public sealed class LinuxTestGateIsolationTests
     private sealed class Fixture : IDisposable
     {
         private readonly TestTemporaryDirectory _temporary = new("linux-gate-cli-");
-        private string Root => _temporary.Path;
+        private string? _linkedRoot;
+        private string Root => _linkedRoot ?? _temporary.Path;
+        public string RootPath => Root;
+        public string Head { get; private set; } = "";
+        public const string Upstream = "https://github.com/example/freew-probe.git";
+        public string AssemblyName { get; } = "ProvenanceProbe" + Guid.NewGuid().ToString("N");
+        public bool MutateDuringImageInspection { get; set; }
+        public string CapturedSource => Path.Combine(_temporary.Path, "captured-source");
+        public string? MetadataMountPath => File.Exists(Path.Combine(Root, "captured-mount.txt"))
+            ? File.ReadAllText(Path.Combine(Root, "captured-mount.txt")) : null;
         private string CallsPath => Path.Combine(Root, "docker-calls.jsonl");
         public string InnerScript => File.ReadAllText(Path.Combine(Root, "captured-inner.sh"));
         public string[][] Calls => File.Exists(CallsPath)
@@ -86,6 +310,57 @@ public sealed class LinuxTestGateIsolationTests
                 """);
         }
 
+        public void InitializeGit(bool linked)
+        {
+            File.WriteAllText(Path.Combine(Root, ".gitignore"), "invoke.ps1\ndocker-calls.jsonl\ncaptured-*\nlinked-source/\nartifacts/\nbin/\nobj/\n.dependencies/\n");
+            File.WriteAllText(Path.Combine(Root, ".gitattributes"), "*.cs text eol=lf\n*.ps1 text eol=lf\n");
+            File.WriteAllText(Path.Combine(Root, "Probe.cs"), "public static class Probe { public static int Value => 1; }\n");
+            File.WriteAllText(Path.Combine(Root, "Probe.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><AssemblyName>" + AssemblyName + "</AssemblyName><ContinuousIntegrationBuild>true</ContinuousIntegrationBuild><DebugType>portable</DebugType></PropertyGroup></Project>");
+            File.WriteAllText(Path.Combine(Root, "NuGet.Config"), "<configuration><packageSources><clear /></packageSources></configuration>");
+            Git("init --initial-branch main");
+            Git("remote add origin " + Upstream);
+            Git("add .");
+            Git("-c user.name=Fixture -c user.email=fixture@example.invalid commit -m initial");
+            File.AppendAllText(Path.Combine(Root, "Probe.cs"), "// second committed source\n");
+            Git("add Probe.cs");
+            Git("-c user.name=Fixture -c user.email=fixture@example.invalid commit -m second");
+            Head = Git("rev-parse HEAD");
+            if (linked)
+            {
+                var path = Path.Combine(_temporary.Path, "linked-source");
+                Git("worktree add --detach \"" + path + "\" HEAD");
+                _linkedRoot = path;
+            }
+        }
+
+        public void ChangeTrackedSource() => File.AppendAllText(Path.Combine(Root, "Probe.cs"), "// changed working source\n");
+
+        public string Git(string arguments, string? directory = null)
+        {
+            var result = TestProcessRunner.Run("git", arguments, directory ?? Root);
+            result.ExitCode.Should().Be(0, result.CombinedOutput);
+            return result.Output.Trim();
+        }
+
+        public PowerShellResult RunGeneratedValidator(string shell)
+        {
+            var inner = InnerScript;
+            var start = inner.IndexOf("validate_git_source() {", StringComparison.Ordinal);
+            start.Should().BeGreaterThanOrEqualTo(0);
+            var end = inner.IndexOf("\n}\n", start, StringComparison.Ordinal);
+            end.Should().BeGreaterThan(start);
+            static string Literal(string value) => "'" + value.Replace("'", "'\\''") + "'";
+            var function = inner[start..(end + 2)].Replace("/repo", Literal(CapturedSource), StringComparison.Ordinal);
+            var script = "set -euo pipefail\n" +
+                // Host adapter only: execute actual Git commands as this test's user.
+                // Container app UID/chown behavior remains a separate runtime obligation.
+                "runuser() { test \"$1\" = '-u'; test \"$2\" = 'app'; test \"$3\" = '--'; shift 3; \"$@\"; }\n" +
+                function + "\nvalidate_git_source\n";
+            var path = Path.Combine(Root, "captured-validator.sh");
+            File.WriteAllText(path, script);
+            return TestProcessRunner.Run(shell, "\"" + path + "\"", CapturedSource, TimeSpan.FromSeconds(30));
+        }
+
         public PowerShellResult Run(string arguments)
         {
             var bootstrap = Path.Combine(Root, "invoke.ps1");
@@ -94,11 +369,32 @@ public sealed class LinuxTestGateIsolationTests
                 function docker {
                     $callArgs = @($args | ForEach-Object { [string]$_ })
                     Add-Content -LiteralPath __CALLS__ -Value (ConvertTo-Json -Compress -InputObject $callArgs)
+                    if (__MUTATE__ -and $callArgs[0] -eq 'image' -and $callArgs[1] -eq 'inspect') {
+                        Add-Content -LiteralPath __PROBE__ -Value '// raced source'
+                    }
                     if ($callArgs[0] -eq 'run') {
                         $suffix = ':/run-gates.sh:ro'
                         $mount = $callArgs | Where-Object { $_.EndsWith($suffix) } | Select-Object -First 1
                         $innerPath = $mount.Substring(0, $mount.Length - $suffix.Length)
                         [System.IO.File]::WriteAllText(__INNER__, [System.IO.File]::ReadAllText($innerPath))
+                        $gitSuffix = ':/repo-git-src:ro'
+                        $gitMount = @($callArgs | Where-Object { $_.EndsWith($gitSuffix) })
+                        if ($gitMount.Count -eq 1) {
+                            $metadataPath = $gitMount[0].Substring(0, $gitMount[0].Length - $gitSuffix.Length)
+                            [System.IO.File]::WriteAllText(__MOUNT__, $metadataPath)
+                            New-Item -ItemType Directory -Path __CAPTURE__ -Force | Out-Null
+                            Copy-Item -LiteralPath $metadataPath -Destination (Join-Path __CAPTURE__ '.git') -Recurse
+                            $sourceSuffix = ':/repo-src:ro'
+                            $sourceMount = @($callArgs | Where-Object { $_.EndsWith($sourceSuffix) })
+                            if ($sourceMount.Count -ne 1) { throw 'Expected one source mount.' }
+                            $actualSource = $sourceMount[0].Substring(0, $sourceMount[0].Length - $sourceSuffix.Length)
+                            $files = @(& git --git-dir $metadataPath --work-tree $actualSource ls-files --cached --others --exclude-standard)
+                            foreach ($file in $files) {
+                                $target = Join-Path __CAPTURE__ $file
+                                New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                                Copy-Item -LiteralPath (Join-Path $actualSource $file) -Destination $target
+                            }
+                        }
                     }
                     $global:LASTEXITCODE = 0
                 }
@@ -107,12 +403,23 @@ public sealed class LinuxTestGateIsolationTests
             static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
             script = script.Replace("__CALLS__", Literal(CallsPath))
                 .Replace("__INNER__", Literal(Path.Combine(Root, "captured-inner.sh")))
+                .Replace("__MOUNT__", Literal(Path.Combine(Root, "captured-mount.txt")))
+                .Replace("__CAPTURE__", Literal(CapturedSource))
+                .Replace("__PROBE__", Literal(Path.Combine(Root, "Probe.cs")))
+                .Replace("__MUTATE__", MutateDuringImageInspection ? "$true" : "$false")
                 .Replace("__SCRIPT__", Literal(Path.Combine(Root, "tools", "Run-LinuxTestGate.ps1")))
                 .Replace("__ARGUMENTS__", arguments);
             File.WriteAllText(bootstrap, script);
             return TestProcessRunner.Run("pwsh", $"-NoProfile -File \"{bootstrap}\"", Root);
         }
 
-        public void Dispose() => _temporary.Dispose();
+        public void Dispose()
+        {
+            if (_linkedRoot != null)
+                Git("worktree remove --force \"" + _linkedRoot + "\"", _temporary.Path);
+            foreach (var file in Directory.EnumerateFiles(_temporary.Path, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
+            _temporary.Dispose();
+        }
     }
 }
