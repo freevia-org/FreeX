@@ -209,6 +209,38 @@ public sealed class XlsbRoundTripTests
     }
 
     [Fact]
+    public void Open_FileWithUnreadParts_WarnsAndRefusesToSaveBackOverIt()
+    {
+        var bytes = AddPart(Save(BuildWorkbook(), out _), "xl/pivotTables/pivotTable1.bin", "application/vnd.ms-excel.pivotTable");
+
+        var adapter = new XlsbFileAdapter();
+        var result = adapter.LoadWithWarnings(new MemoryStream(bytes));
+
+        result.Warnings.Should().Contain(w => w.Contains("PivotTables", StringComparison.Ordinal));
+        result.Warnings.Should().Contain(w => w.Contains("cannot be saved back to .xlsb", StringComparison.Ordinal));
+        XlsbFileAdapter.HasUnreadSourceContent(result.Workbook).Should().BeTrue();
+        result.Workbook.Sheets[0].GetCell(1, 2)!.FormulaText.Should().Be("SUM(A1:A2)*2", "the rest of the file still opens");
+
+        var act = () => adapter.Save(result.Workbook, new MemoryStream());
+        act.Should().Throw<NotSupportedException>().WithMessage("*PivotTables*Save As*");
+
+        // A copy in another format is still allowed: the original file is not touched by it.
+        using var xlsx = new MemoryStream();
+        new XlsxFileAdapter().Save(result.Workbook, xlsx);
+        xlsx.Length.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void Open_FullyReadFile_CanBeSavedBack()
+    {
+        var workbook = new XlsbFileAdapter().Load(new MemoryStream(Save(BuildWorkbook(), out _)));
+
+        XlsbFileAdapter.HasUnreadSourceContent(workbook).Should().BeFalse();
+        var act = () => new XlsbFileAdapter().Save(workbook, new MemoryStream());
+        act.Should().NotThrow();
+    }
+
+    [Fact]
     public void Save_ValuesOnlyFallbackWorkbook_IsRefused()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Simple.xlsb");
@@ -299,6 +331,23 @@ public sealed class XlsbRoundTripTests
         var result = new XlsbFileAdapter().LoadWithWarnings(new MemoryStream(bytes));
         loadWarnings = result.Warnings;
         return result.Workbook;
+    }
+
+    private static byte[] AddPart(byte[] package, string path, string contentType)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(package);
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            archive.CreateEntry(path).Open().Write([0x00]);
+            var types = archive.GetEntry("[Content_Types].xml")!;
+            string xml;
+            using (var reader = new StreamReader(types.Open()))
+                xml = reader.ReadToEnd();
+            types.Delete();
+            Write(archive, "[Content_Types].xml", xml.Replace("</Types>", $"<Override PartName=\"/{path}\" ContentType=\"{contentType}\"/></Types>", StringComparison.Ordinal));
+        }
+        return stream.ToArray();
     }
 
     private static void Write(ZipArchive archive, string path, string text)
