@@ -45,7 +45,6 @@ internal sealed class XlsbWorksheetReader
         XElement? merges = null, validations = null, hyperlinks = null, autoFilter = null, filterColumn = null, filters = null;
         XElement? rowBreaks = null, colBreaks = null, currentBreaks = null, tableParts = null;
         var row = -1;
-        var unsupportedCf = false;
 
         for (var i = 0; i < records.Count; i++)
         {
@@ -140,7 +139,8 @@ internal sealed class XlsbWorksheetReader
                     merges?.Add(new XElement(M("mergeCell"), new XAttribute("ref", r.Range().ToString())));
                     break;
                 case XlsbRecordType.BeginConditionalFormatting:
-                    unsupportedCf = true;
+                    if (XlsbConditionalFormatReader.Read(records, ref i, _formulas, _sheetName, _warnings) is { } conditionalFormatting)
+                        _elements.Add(conditionalFormatting);
                     break;
                 case XlsbRecordType.BeginDVals:
                     validations = new XElement(M("dataValidations"));
@@ -231,9 +231,6 @@ internal sealed class XlsbWorksheetReader
                     break;
             }
         }
-
-        if (unsupportedCf)
-            _warnings.Add("[xlsb]: Conditional formatting is not read from .xlsb files yet, so it was left out.");
 
         foreach (var element in new[] { merges, validations, tableParts, rowBreaks, colBreaks })
         {

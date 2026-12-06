@@ -69,7 +69,10 @@ internal sealed class XlsbWorksheetWriter
                     WriteMergeCells(element);
                     break;
                 case "conditionalFormatting":
-                    XlsbConditionalFormatWriter.Write(_writer, element, _formulas, _sheetIndex, _warnings);
+                    // BIFF12 wants every block together, with sheet-unique priorities: write them all at the first.
+                    if (element.ElementsBeforeSelf(M("conditionalFormatting")).Any())
+                        break;
+                    XlsbConditionalFormatWriter.WriteAll(_writer, _root.Elements(M("conditionalFormatting")).ToList(), _formulas, _sheetIndex, _sheetName, _warnings);
                     break;
                 case "dataValidations":
                     WriteDataValidations(element);

@@ -443,7 +443,7 @@ FreeX opens and saves legacy `.xls` workbooks and `.xlt` templates (templates op
 
 ### Excel Binary Workbook (`.xlsb`)
 
-FreeX opens and saves `.xlsb` workbooks. Formulas, cell formatting, defined names, merged cells, row heights, column widths, freeze panes, data validation, hyperlinks, comments, page setup, pictures, charts on sheets and the VBA macro project are kept. Tables, PivotTables, slicers, conditional formatting, chart sheets and newer formulas Excel stores only in `.xlsx` form (such as `LAMBDA` and `LET`) are not written to `.xlsb` yet: tables keep their cells, unsupported formulas are saved as their current values, and FreeX warns you when a save leaves something out. A `.xlsb` file FreeX cannot decode opens as values only and cannot be saved back over the original.
+FreeX opens and saves `.xlsb` workbooks. Formulas, cell formatting, defined names, merged cells, row heights, column widths, freeze panes, conditional formatting, data validation, hyperlinks, comments, page setup, pictures, charts on sheets and the VBA macro project are kept. Tables, PivotTables, slicers, chart sheets, the Excel 2010 data bar options (fill, border and negative-value colors), the newer icon sets (3 Stars, 3 Triangles, 5 Boxes) and newer formulas Excel stores only in `.xlsx` form (such as `LAMBDA` and `LET`) are not written to `.xlsb` yet: tables keep their cells, unsupported formulas are saved as their current values, and FreeX warns you when a save leaves something out. A `.xlsb` file FreeX cannot decode opens as values only and cannot be saved back over the original.
 
 ### CSV, TSV, and delimited text (`.csv`, `.tsv`, `.tab`, `.txt`)
 
