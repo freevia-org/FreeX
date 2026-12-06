@@ -28818,20 +28818,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private async Task<bool> TryHandleWorkbookShortcutRouteAsync(KeyEventArgs e)
     {
         var effectiveShortcut = GetEffectiveWorkbookShortcut(e);
+        var commandArgs = e;
         if (effectiveShortcut.Key != e.Key || effectiveShortcut.Modifiers != e.KeyModifiers)
         {
-            var normalizedArgs = new KeyEventArgs
+            // Preserve the normalized callback payload used by the existing recursive route.
+            commandArgs = new KeyEventArgs
             {
                 Key = effectiveShortcut.Key,
                 PhysicalKey = e.PhysicalKey,
                 KeyModifiers = effectiveShortcut.Modifiers,
             };
-            var handled = await TryHandleWorkbookShortcutRouteAsync(normalizedArgs);
-            e.Handled = normalizedArgs.Handled;
-            return handled;
         }
 
-        if (!TryGetWorkbookShortcutRoute(e.Key, e.KeyModifiers, out var route))
+        if (!TryGetWorkbookShortcutRoute(commandArgs.Key, commandArgs.KeyModifiers, out var route))
             return false;
 
         if (!WorkbookApplicationCommandRouter.TryRouteShortcut(route, out var applicationRoute))
@@ -28839,11 +28838,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var execution = await WorkbookApplicationCommands.TryExecuteAsync(
             applicationRoute,
-            nativeSource: e.Source,
-            nativeEventArgs: e);
+            nativeSource: commandArgs.Source,
+            nativeEventArgs: commandArgs,
+            onBound: () =>
+            {
+                commandArgs.Handled = true;
+                e.Handled = true;
+            });
         if (!execution.IsBound)
             return false;
 
+        commandArgs.Handled = execution.Handled;
         e.Handled = execution.Handled;
         return true;
     }
@@ -29395,6 +29400,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (e.Source is TextBox or TextPresenter ||
             string.IsNullOrEmpty(e.Text))
             return;
+
+        // A worksheet text packet must not begin an edit while a file operation owns the workbook.
+        // TextBox-origin packets retain their existing local handling above.
+        if (_isOpening || _isSaving)
+        {
+            e.Handled = true;
+            return;
+        }
 
         // X11 can source the first post-F2 TextInput from the worksheet while Avalonia is handing
         // focus to the attached editor. The packet can arrive after the editor claims focus, so
