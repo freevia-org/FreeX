@@ -165,7 +165,8 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
 
     private Button Transport(string id, string glyph, Action action)
     {
-        var button = new Button { Content = glyph, Width = 38, Height = 34, HorizontalContentAlignment = HorizontalAlignment.Center };
+        // Compact transport controls must override the dialog theme's minimum button width.
+        var button = new Button { Content = glyph, Width = 38, MinWidth = 0, Height = 34, HorizontalContentAlignment = HorizontalAlignment.Center };
         AutomationProperties.SetAutomationId(button, "ReadAloud" + id);
         if (id is not ("PlayPause" or "Settings"))
         {

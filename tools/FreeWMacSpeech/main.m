@@ -87,6 +87,9 @@ int main(int argc, const char **argv) { @autoreleasepool {
             // Listing ordinary installed voices must never request Personal Voice authorization.
             if (@available(macOS 14.0, *))
                 if (voice.voiceTraits & AVSpeechSynthesisVoiceTraitIsPersonalVoice) continue;
+            // macOS may enumerate asset entries that cannot be instantiated on this machine.
+            // Offer only identifiers the playback lookup can actually resolve.
+            if (![AVSpeechSynthesisVoice voiceWithIdentifier:voice.identifier]) continue;
             [voices addObject:@{@"identifier": voice.identifier, @"name": voice.name,
                 @"language": voice.language, @"quality": @(voice.quality)}];
         }

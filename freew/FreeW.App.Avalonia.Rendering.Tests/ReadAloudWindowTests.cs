@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using FreeW.App.Presentation.Speech;
 using FreeW.Core.Model;
@@ -14,6 +15,33 @@ public sealed class ReadAloudWindowTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+
+    [Fact]
+    public Task TransportAndSettingsRemainInsideTheWindowWithDialogButtonSizing() => Session.Dispatch(() =>
+    {
+        using var fixture = new Fixture();
+        var view = fixture.Show();
+        try
+        {
+            // The shipping dialog theme uses full-size buttons; compact controls must still fit.
+            view.Styles.Add(new Style(selector => selector.OfType<Button>())
+            {
+                Setters = { new Setter(Button.MinWidthProperty, 80d) },
+            });
+            view.UpdateLayout();
+            foreach (var id in new[] { "Previous", "PlayPause", "Next", "Stop", "Settings" })
+            {
+                var button = Find<Button>(view, id);
+                var origin = button.TranslatePoint(default, view)!.Value;
+                origin.X.Should().BeGreaterThanOrEqualTo(0);
+                (origin.X + button.Bounds.Width).Should().BeLessThanOrEqualTo(view.ClientSize.Width);
+            }
+            var status = Find<TextBlock>(view, "Status");
+            (status.TranslatePoint(default, view)!.Value.X + status.Bounds.Width)
+                .Should().BeLessThanOrEqualTo(view.ClientSize.Width);
+        }
+        finally { view.Close(); }
+    }, CancellationToken.None);
 
     [Fact]
     public Task TransportButtonsFollowPauseAndAutomaticParagraphAdvance() => Session.Dispatch(() =>
