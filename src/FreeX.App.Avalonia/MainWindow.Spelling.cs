@@ -46,7 +46,7 @@ public sealed partial class MainWindow
                 fresh.SpellCheckCustomDictionaryWords = fresh.SpellCheckCustomDictionaryWords
                     .Concat(options.SpellCheckCustomDictionaryWords)
                     .ToList();
-            })));
+            })), ignoreUppercase: options.ProofingIgnoreUppercase);
         var transition = controller.Start();
 
         if (transition.Status == SpellCheckSessionStatus.Complete)

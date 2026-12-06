@@ -17198,7 +17198,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var plan = _session.GetReviewWorkflowPlan();
+        var plan = _session.GetReviewWorkflowPlan(
+            ignoreUppercase: _optionsRuntimeSession.LiveOptions.ProofingIgnoreUppercase);
         var display = ReviewWorkflowPlanner.CreateDisplayModel(plan);
         var dialog = new Window
         {
