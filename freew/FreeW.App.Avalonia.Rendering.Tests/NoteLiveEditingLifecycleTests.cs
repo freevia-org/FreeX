@@ -29,6 +29,30 @@ public sealed class NoteLiveEditingLifecycleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task TrackedNoteTypingChangesTheCanonicalNoteAndKeepsTheReferenceMark(bool endnote) => InWindow(window =>
+    {
+        var fixture = CreateNotes(endnote); fixture.Document.TrackRevisions = true; Load(window, fixture.Document);
+        window.Editor.RevisionAuthor = "Review User";
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); Focus(window, draft);
+        draft.TrackChangesEnabled.Should().BeTrue();
+        draft.InsertText("TRACKED_NOTE"); Pump();
+
+        var paragraph = Content(window.Editor.Document, endnote, 47);
+        paragraph.PlainText.Should().Be("TRACKED_NOTE", "typing into a focused note must work while Track Changes is enabled");
+        AssertMarker(paragraph, fixture);
+        paragraph.Runs[0].Revision.Should().Be(RevisionKind.None);
+        var insertion = paragraph.Runs.Single(run => run.Text == "TRACKED_NOTE");
+        insertion.Revision.Should().Be(RevisionKind.Inserted);
+        insertion.RevisionAuthor.Should().Be("Review User");
+        insertion.RevisionDateXml.Should().NotBeNullOrWhiteSpace();
+        Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail4748");
+        window.Editor.CanUndo.Should().BeTrue();
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task NoteTypingWithoutApplyIsAlreadyInTheOwnedDocumentPersistenceProjection(bool endnote) => InWindow(window =>
     {
         var fixture = CreateNotes(endnote); Load(window, fixture.Document);
