@@ -7,8 +7,10 @@ using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Graphics.Colors;
 using UglyToad.PdfPig.Graphics.Core;
+using UglyToad.PdfPig.Tokens;
 using DrawingGroup = global::Avalonia.Media.DrawingGroup;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
 
@@ -75,8 +77,8 @@ public sealed class EquationPdfNativePaintTests
         var drawing = Record(view); var paper = Paper(drawing);
         var native = NativeStrokes(drawing, Paint.TextColor, paper, 792);
         native.Should().HaveCountGreaterThanOrEqualTo(2);
-        Nodes(drawing, Matrix.Identity).Should().Contain(item => item.Drawing is GeometryDrawing
-        { Brush: ISolidColorBrush { Color: var color } } && color == Color.Parse("#55AA33"));
+        Nodes(drawing, Matrix.Identity).Any(item => item.Drawing is GeometryDrawing
+        { Brush: ISolidColorBrush { Color: var color } } && color == Color.Parse("#55AA33")).Should().BeTrue();
         var bytes = SaveUnchanged(view, document, paragraph, run);
         using var pdf = PdfDocument.Open(bytes); var page = pdf.GetPage(1);
         string.Concat(page.Letters.Select(letter => letter.Value)).Should().Be("12");
@@ -114,6 +116,51 @@ public sealed class EquationPdfNativePaintTests
         var bytes = SaveUnchanged(view, document, paragraph, run);
         using var pdf = PdfDocument.Open(bytes); pdf.GetPage(1).Letters.Should().BeEmpty();
         AssertStrokes(PdfStrokes(pdf.GetPage(1), "#000000"), native);
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData("body", false)]
+    [InlineData("cell", false)]
+    [InlineData("body", true)]
+    [InlineData("cell", true)]
+    public Task HyperlinkedEquationRetainsThePublicPdfClickTargetAndTooltip(string surface, bool fraction) => Session.Dispatch(() =>
+    {
+        var equation = fraction ? new Equation([MathRun.Fraction("12", "34")]) : Equation.FromText("12");
+        var (document, paragraph, run) = Document(surface, equation);
+        run.HyperlinkUrl = "https://example.invalid/math"; run.HyperlinkTooltip = "Math destination";
+        using var view = Paint.Layout(document);
+        var bytes = SaveUnchanged(view, document, paragraph, run);
+        using var pdf = PdfDocument.Open(bytes); var links = pdf.GetPage(1).GetHyperlinks();
+        links.Should().NotBeEmpty().And.OnlyContain(link => link.Uri == "https://example.invalid/math");
+        links.Should().OnlyContain(link => link.Annotation.Content == "Math destination");
+        links.Should().OnlyContain(link => link.Bounds.Width > 0 && link.Bounds.Height > 0);
+        run.HyperlinkUrl.Should().Be("https://example.invalid/math"); run.HyperlinkTooltip.Should().Be("Math destination");
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData("body")]
+    [InlineData("cell")]
+    public Task InternalEquationLinkRetainsTheNamedTargetAndPublicGoToAnnotation(string surface) => Session.Dispatch(() =>
+    {
+        var (document, paragraph, run) = Document(surface, Equation.FromText("12"));
+        paragraph.BookmarkName = "math-destination";
+        run.HyperlinkAnchor = "#math-destination"; run.HyperlinkTooltip = "Internal math destination";
+        using var view = Paint.Layout(document);
+        using (var legacy = view.AcquireEmbeddedFontExport())
+        using (var fonts = new DocumentView.ShapedPdfExportSource(legacy.Open))
+        {
+            var content = view.BuildPdfContentForSave(fonts);
+            content.Pages[0].LinkOverlays.Should().NotBeNull().And.NotBeEmpty();
+            content.Pages[0].LinkOverlays.Should().OnlyContain(link => link.DestinationName == "math-destination"
+                && link.Tooltip == "Internal math destination" && link.Uri == null);
+        }
+        var bytes = SaveUnchanged(view, document, paragraph, run);
+        using var pdf = PdfDocument.Open(bytes); var page = pdf.GetPage(1);
+        page.Dictionary.TryGet(NameToken.Create("Annots"), out IToken annotations).Should().BeTrue();
+        var entries = Resolve(pdf, annotations).Should().BeOfType<ArrayToken>().Which.Data;
+        entries.Select(entry => Resolve(pdf, entry)).OfType<DictionaryToken>().Should().Contain(annotation =>
+            IsGoTo(pdf, annotation));
+        run.HyperlinkAnchor.Should().Be("#math-destination");
     }, CancellationToken.None);
 
     [Fact]
@@ -214,7 +261,7 @@ public sealed class EquationPdfNativePaintTests
         .SelectMany(path => path.SelectMany(subpath => subpath.Commands.OfType<PdfSubpath.Line>()).Select(line =>
         {
             ((double)line.From.Y).Should().BeApproximately(line.To.Y, 0.002);
-            return new Stroke(Math.Min(line.From.X, line.To.X), Math.Max(line.From.X, line.To.X), line.From.Y, path.LineWidth);
+            return new Stroke(Math.Min(line.From.X, line.To.X), Math.Max(line.From.X, line.To.X), line.From.Y, (double)path.LineWidth);
         })).ToArray();
     private static Stroke[] Merge(IEnumerable<Stroke> source)
     {
@@ -242,5 +289,20 @@ public sealed class EquationPdfNativePaintTests
         if (color is null) return null;
         var (r, g, b) = color.ToRGBValues();
         return $"#{(int)Math.Round(r * 255):X2}{(int)Math.Round(g * 255):X2}{(int)Math.Round(b * 255):X2}";
+    }
+    private static IToken Resolve(PdfDocument document, IToken token)
+    {
+        for (var depth = 0; depth < 16; depth++)
+            if (token is IndirectReferenceToken reference) token = document.Structure.GetObject(reference.Data).Data;
+            else return token;
+        throw new InvalidDataException("Unbounded annotation reference.");
+    }
+    private static bool IsGoTo(PdfDocument document, DictionaryToken annotation)
+    {
+        if (annotation.TryGet(NameToken.Create("Dest"), out IToken _)) return true;
+        return annotation.TryGet(NameToken.Create("A"), out IToken action)
+            && Resolve(document, action) is DictionaryToken dictionary
+            && dictionary.TryGet(NameToken.Create("S"), out IToken kind)
+            && Resolve(document, kind) is NameToken { Data: "GoTo" };
     }
 }
