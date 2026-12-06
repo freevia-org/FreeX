@@ -131,6 +131,26 @@ public sealed class DocumentCommittedStateTests
         context.Document.PlainText.Should().Be("B"); Available(bus).Identity.Should().Be(savedB.Identity);
     }
 
+    [Fact]
+    public void SaturatedSequenceCannotCertifyAChangedPositionWhenAnInitiallyEmptyGroupRollsBack()
+    {
+        var (context, bus) = New(); context.Document.Blocks.Add(new Paragraph("A"));
+        var rebuilds = new List<string>(); var raw = 0; bus.Changed += () => raw++;
+        IDocumentCommand Replace(string text) => new ReplaceParagraphRunsCommand(0, paragraph =>
+        { rebuilds.Add(text); paragraph.Runs.Clear(); paragraph.Runs.Add(new Run(text)); });
+        bus.Execute(Replace("B"));
+        typeof(DocumentCommandBus).GetField("_committedChangeSequence", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(bus, long.MaxValue);
+        var savedB = Available(bus);
+        bus.BeginUndoGroup(); bus.Undo(); context.Document.PlainText.Should().Be("A");
+        bus.Execute(Replace("C")); bus.RollbackUndoGroup().Should().BeEmpty();
+        context.Document.PlainText.Should().Be("A"); rebuilds.Should().Equal("B", "C"); raw.Should().Be(2);
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeTrue();
+        var final = bus.GetCommittedState();
+        final.Identity.Should().NotBe(savedB.Identity, "A is not the saved B position even when both sequence counters saturate");
+        final.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain); final.ChangeSequence.Should().Be(long.MaxValue);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

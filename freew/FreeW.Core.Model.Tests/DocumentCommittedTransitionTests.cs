@@ -167,6 +167,35 @@ public sealed class DocumentCommittedTransitionTests
         receipt.After.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASubscriberAddedByARollbackRawRefreshCannotJoinItsAlreadySettledUncertainty(bool scope)
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var lateReceipts = new List<DocumentCommittedTransition>();
+        IDisposable? late = null; var queried = new List<DocumentCommittedStateSnapshot>(); var raw = 0;
+        f.Bus.Changed += () =>
+        { raw++; queried.Add(f.Bus.GetCommittedState()); late = f.Bus.ObserveCommittedTransitions(lateReceipts.Add, _ => { }); };
+        var command = new FailingInsert(0) { FailRevert = true };
+        if (scope)
+        { using var edit = f.Bus.BeginCommandScope(); f.Bus.Execute(command); edit.Rollback().Should().ContainSingle().Which.Should().BeSameAs(command.RevertFailure); }
+        else
+        { f.Bus.BeginUndoGroup(); f.Bus.Execute(command); f.Bus.RollbackUndoGroup().Should().ContainSingle().Which.Should().BeSameAs(command.RevertFailure); }
+        raw.Should().Be(1); f.Transitions.Should().ContainSingle().Which.After.Should().Be(queried.Single());
+        queried[0].Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain); lateReceipts.Should().BeEmpty(); late!.Dispose();
+    }
+
+    [Fact]
+    public void ASubscriberAddedByTheRollbackCacheCallbackAlsoMissesTheSettledUncertainty()
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var lateReceipts = new List<DocumentCommittedTransition>();
+        IDisposable? late = null; var cacheCalls = 0;
+        using var edit = f.Bus.BeginCommandScope(() =>
+        { if (++cacheCalls == 2) { f.Bus.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain); late = f.Bus.ObserveCommittedTransitions(lateReceipts.Add, _ => { }); } });
+        f.Bus.Execute(new FailingInsert(0) { FailRevert = true }); edit.Rollback().Should().ContainSingle();
+        cacheCalls.Should().Be(2); f.Transitions.Should().ContainSingle(); lateReceipts.Should().BeEmpty(); late!.Dispose();
+    }
+
     [Fact]
     public void UncertaintyInsideAnInnerScopeWaitsForTheEmptyOuterScopeBoundary()
     {
