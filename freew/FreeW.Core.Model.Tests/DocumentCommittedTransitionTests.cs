@@ -57,6 +57,30 @@ public sealed class DocumentCommittedTransitionTests
     }
 
     [Fact]
+    public void TheNextOrdinaryCommandStartsFromTheStableStateAfterAnEmptyGroupsHistoricalPendingReceipt()
+    {
+        var f = new Fixture(); using var observe = f.Observe(); Insert(f, "A");
+        f.Bus.BeginUndoGroup(); f.Bus.Undo(); f.Bus.CommitUndoGroup("empty");
+        f.Transitions[^1].After.Availability.Should().Be(DocumentCommittedStateAvailability.PendingMutation);
+        var settled = f.Bus.GetCommittedState(); settled.Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+        f.Transitions.Clear(); Insert(f, "B");
+        f.Transitions.Should().ContainSingle().Which.Before.Should().Be(settled);
+    }
+
+    [Fact]
+    public void ARefusedInvalidOwnerCallCannotSeedAStaleBeforeSnapshotAfterTheOriginalContextReturns()
+    {
+        var original = Empty(); var context = new Context(original); var bus = new DocumentCommandBus(context);
+        var before = bus.GetCommittedState(); var transitions = new List<DocumentCommittedTransition>();
+        using var observe = bus.ObserveCommittedTransitions(transitions.Add, _ => { });
+        context.Document = Empty(); Action refuse = bus.RecordExternalMutation;
+        refuse.Should().Throw<InvalidOperationException>(); transitions.Should().BeEmpty();
+        context.Document = original; bus.GetCommittedState().Should().Be(before);
+        bus.Execute(new InsertParagraphCommand(0, new Paragraph("A")));
+        transitions.Should().ContainSingle().Which.Before.Should().Be(before);
+    }
+
+    [Fact]
     public void NestedQuietScopesPublishOnlyTheirGenuineOuterCommit()
     {
         var f = new Fixture(); using var observe = f.Observe();

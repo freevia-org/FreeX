@@ -73,7 +73,14 @@ public sealed partial class DocumentCommandBus
         internal CommittedTransitionBoundary(DocumentCommandBus owner)
         {
             _owner = owner;
-            owner._lastQueuedCommittedState ??= owner.GetCommittedState();
+            // A prior receipt can legitimately contain Pending/InvalidOwner. At a new stable root
+            // call, capture its actual starting boundary rather than treating historical After as
+            // the live state. This reads no command properties or binding admission predicates.
+            if (owner._committedTransitionCallDepth == 0 && owner.HasStableCommittedBoundary
+                && !owner._committedUncertaintyPending)
+                owner._lastQueuedCommittedState = owner.GetCommittedState();
+            else
+                owner._lastQueuedCommittedState ??= owner.GetCommittedState();
             owner._committedTransitionCallDepth++;
         }
         public void Dispose()
