@@ -13491,6 +13491,15 @@ Hodnota menenej bunky: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Zoskupte podľa číselného rozsahu alebo podľa jednej či viacerých úrovní dátumu a času.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Vybrať viacero položiek</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Všetko)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Vyberte aspoň jednu položku.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Rozsah</value>
   </data>

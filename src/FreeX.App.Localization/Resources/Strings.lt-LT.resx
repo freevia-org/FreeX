@@ -13479,6 +13479,15 @@ Keičiamo langelio reikšmė: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Grupuokite pagal skaičių diapazoną arba pagal vieną ar kelis datos ir laiko lygius.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Pasirinkti kelis elementus</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Visi)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Pasirinkite bent vieną elementą.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Diapazonas</value>
   </data>

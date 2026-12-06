@@ -12633,6 +12633,15 @@ Hücre değerini değiştirme: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Bir sayı aralığına veya bir ya da daha fazla tarih ve saat düzeyine göre gruplandırın.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Birden Çok Öğe Seç</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Tümü)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>En az bir öğe seçin.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Aralık</value>
   </data>

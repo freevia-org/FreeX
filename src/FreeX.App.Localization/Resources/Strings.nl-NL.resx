@@ -13463,6 +13463,15 @@
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Groepeer op een getallenbereik, of op een of meer datum- en tijdniveaus.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Meerdere items selecteren</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Alle)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Selecteer ten minste één item.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Bereik</value>
   </data>

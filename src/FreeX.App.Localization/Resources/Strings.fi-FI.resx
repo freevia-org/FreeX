@@ -13479,6 +13479,15 @@ Solun arvon muuttaminen: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Ryhmittele lukualueen tai yhden tai useamman päivämäärä- ja aikatason mukaan.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Valitse useita kohteita</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Kaikki)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Valitse vähintään yksi kohde.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Alue</value>
   </data>

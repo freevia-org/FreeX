@@ -13497,6 +13497,15 @@
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Групуйте за діапазоном чисел або за одним чи кількома рівнями дати й часу.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Вибрати кілька елементів</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Усі)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Виберіть принаймні один елемент.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Діапазон</value>
   </data>

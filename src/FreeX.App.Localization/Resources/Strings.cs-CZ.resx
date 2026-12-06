@@ -13463,6 +13463,15 @@
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Seskupte podle číselného rozsahu nebo podle jedné či více úrovní data a času.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Vybrat více položek</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Vše)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Vyberte alespoň jednu položku.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Oblast</value>
   </data>

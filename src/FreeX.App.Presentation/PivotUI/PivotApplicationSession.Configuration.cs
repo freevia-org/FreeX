@@ -47,6 +47,21 @@ public sealed partial class PivotApplicationSession
                 sorts ?? target.PivotTable.Sorts.ToList()));
     }
 
+    /// <summary>Applies Excel's report filter dropdown result to the page field it was opened on.</summary>
+    public PivotApplicationPlan PlanReportFilter(PivotApplicationTarget target, PivotFieldModel updatedPageField)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(updatedPageField);
+        var pivot = target.PivotTable;
+        return PlanFieldFilters(
+            target,
+            pivot.RowFields.ToList(),
+            pivot.ColumnFields.ToList(),
+            PivotReportFilterPlanner.ReplacePageField(pivot, updatedPageField),
+            pivot.LabelFilters.ToList(),
+            pivot.ValueFilters.ToList());
+    }
+
     public PivotApplicationPlan PlanFieldItemSelection(
         PivotApplicationTarget target,
         PivotHeaderArea area,

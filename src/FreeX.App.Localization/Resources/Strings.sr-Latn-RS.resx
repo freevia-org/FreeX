@@ -13491,6 +13491,15 @@
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Grupišite po opsegu brojeva ili po jednom ili više nivoa datuma i vremena.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Izaberi više stavki</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Sve)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Izaberite bar jednu stavku.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Opseg</value>
   </data>

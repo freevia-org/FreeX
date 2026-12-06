@@ -12571,6 +12571,15 @@
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Групирайте по числов диапазон или по едно или повече нива за дата и час.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Избор на няколко елемента</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Всички)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Изберете поне един елемент.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Обхват</value>
   </data>

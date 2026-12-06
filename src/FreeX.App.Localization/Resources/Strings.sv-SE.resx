@@ -13479,6 +13479,15 @@ Värde i variabelcell: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Gruppera efter ett talområde eller efter en eller flera datum- och tidsnivåer.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Markera flera objekt</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Alla)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Markera minst ett objekt.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Område</value>
   </data>

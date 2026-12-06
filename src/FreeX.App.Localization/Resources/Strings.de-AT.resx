@@ -13463,6 +13463,15 @@
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Gruppieren Sie nach einem Zahlenbereich oder nach einer oder mehreren Datums- und Zeitebenen.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Mehrere Elemente auswählen</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Alle)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Wählen Sie mindestens ein Element aus.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Bereich</value>
   </data>

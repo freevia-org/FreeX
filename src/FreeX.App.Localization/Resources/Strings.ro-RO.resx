@@ -13479,6 +13479,15 @@ Modificarea valorii celulei: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Grupați după un interval de numere sau după unul sau mai multe niveluri de dată și oră.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Selectare elemente multiple</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Toate)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Selectați cel puțin un element.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Zonă</value>
   </data>

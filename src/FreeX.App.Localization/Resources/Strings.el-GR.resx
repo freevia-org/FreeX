@@ -13479,6 +13479,15 @@ ZX
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Ομαδοποιήστε κατά περιοχή αριθμών ή κατά ένα ή περισσότερα επίπεδα ημερομηνίας και ώρας.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Επιλογή πολλών στοιχείων</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Όλα)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Επιλέξτε τουλάχιστον ένα στοιχείο.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Περιοχή</value>
   </data>

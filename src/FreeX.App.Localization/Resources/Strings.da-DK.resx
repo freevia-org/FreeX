@@ -13479,6 +13479,15 @@ Nuværende værdi: {1}
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Grupper efter et talområde eller efter et eller flere dato- og tidsniveauer.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Vælg flere elementer</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Alle)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Vælg mindst ét element.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Område</value>
   </data>

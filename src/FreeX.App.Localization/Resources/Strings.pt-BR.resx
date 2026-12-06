@@ -13479,6 +13479,15 @@ Valor da c?lula vari?vel: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Agrupe por um intervalo de números ou por um ou mais níveis de data e hora.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Selecionar Vários Itens</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Tudo)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Selecione pelo menos um item.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Intervalo</value>
   </data>

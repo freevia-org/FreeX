@@ -12633,6 +12633,15 @@ Endre celleverdi: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Grupper etter et tallområde, eller etter ett eller flere dato- og tidsnivåer.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Velg flere elementer</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Alle)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Velg minst ett element.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Område</value>
   </data>

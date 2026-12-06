@@ -13479,6 +13479,15 @@ Vrednost spreminjajoče se celice: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Združite po številskem obsegu ali po eni ali več ravneh datuma in časa.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Izberi več elementov</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Vse)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Izberite vsaj en element.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Obseg</value>
   </data>

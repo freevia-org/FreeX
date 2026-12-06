@@ -12612,6 +12612,15 @@ Nibdel il-valur taċ-ċellula: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Iggruppa skont medda ta' numri, jew skont livell wieħed jew aktar ta' data u ħin.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Agħżel Diversi Oġġetti</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Kollha)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Agħżel mill-inqas oġġett wieħed.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Medda</value>
   </data>

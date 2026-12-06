@@ -12604,6 +12604,15 @@ Valeur de la cellule variable : {2}</value>&#xD;
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">&#xD;
     <value>Groupez par plage de nombres, ou par un ou plusieurs niveaux de date et d'heure.</value>&#xD;
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">&#xD;
+    <value>Sélectionner plusieurs éléments</value>&#xD;
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">&#xD;
+    <value>(Tous)</value>&#xD;
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">&#xD;
+    <value>Sélectionnez au moins un élément.</value>&#xD;
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">&#xD;
     <value>Plage</value>&#xD;
   </data>

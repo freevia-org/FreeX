@@ -18854,6 +18854,15 @@ and {0} more.</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Group by a number range, or by one or more date and time levels.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Select Multiple Items</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(All)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Select at least one item.</value>
+  </data>
   <data name="MainWindow_Text_DataTypes" xml:space="preserve">
     <value>Data Types</value>
   </data>

@@ -13454,6 +13454,15 @@ Changing cell value: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Group by a number range, or by one or more date and time levels.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Select Multiple Items</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(All)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Select at least one item.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Range</value>
   </data>

@@ -13479,6 +13479,15 @@ Maināmās šūnas vērtība: {2}</value>
   <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
     <value>Grupējiet pēc skaitļu diapazona vai pēc viena vai vairākiem datuma un laika līmeņiem.</value>
   </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Atlasīt vairākus vienumus</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Visi)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Atlasiet vismaz vienu vienumu.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Diapazons</value>
   </data>
