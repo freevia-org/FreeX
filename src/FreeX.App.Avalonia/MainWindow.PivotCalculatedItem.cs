@@ -55,6 +55,8 @@ public sealed partial class MainWindow
 
         var workflowText = PivotCalculatedItemSessionText.Default with
         {
+            EmptyNameMessage = UiText.Get("PivotCalculated_EnterCalculatedItemName"),
+            EmptyFormulaMessage = UiText.Get("PivotCalculated_EnterCalculatedItemFormula"),
             NoSourceFieldMessage = UiText.Get("PivotCalcItem_NoField"),
             SavedStatusFormat = UiText.Get("PivotCalcItem_Saved"),
             DeletedStatusFormat = UiText.Get("PivotCalcItem_Deleted")
@@ -231,7 +233,9 @@ public sealed partial class MainWindow
             var plan = calculatedItemSession.PlanSave(nameBox.Text, formulaBox.Text);
             if (!plan.Success)
             {
-                ShowEditIssue(plan.Issue!.Message);
+                var issue = plan.Issue!;
+                ShowEditIssue(issue.Message,
+                    issue.Target == PivotCalculatedInputTarget.Formula ? formulaBox : nameBox);
                 return;
             }
 
@@ -243,7 +247,7 @@ public sealed partial class MainWindow
             var plan = calculatedItemSession.PlanDelete(nameBox.Text);
             if (!plan.Success)
             {
-                ShowEditIssue(plan.Issue!.Message);
+                ShowEditIssue(plan.Issue!.Message, nameBox);
                 return;
             }
 
