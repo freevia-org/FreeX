@@ -141,7 +141,7 @@ public sealed partial class MainWindow
         addButton.Click += (_, _) => RunGuarded(async () =>
         {
             warningText.IsVisible = false;
-            var added = await ShowAddCustomViewDialogAsync();
+            var added = await ShowAddCustomViewDialogAsync(dialog);
             if (added is not null)
                 RefreshRows(added);
         });
@@ -285,11 +285,12 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// The Add View dialog: a name box (defaulted to the next "View N"), the two Excel-parity inclusion
-    /// checkboxes, and OK/Cancel. The name is validated through <see cref="CustomViewsPlanner.ValidateName"/>;
+    /// checkboxes, and OK/Cancel. Capture names retain portable blank/length validation and explicitly allow existing-name re-capture;
     /// OK captures the current view state via the Core Save command. Returns the saved view name (so the
     /// manager can reselect it) or null when cancelled / failed.
     /// </summary>
-    private async Task<string?> ShowAddCustomViewDialogAsync()
+    // The shipping manager supplies itself; standalone parity capture omits the owner.
+    private async Task<string?> ShowAddCustomViewDialogAsync(Window? owner = null)
     {
         var dialog = new Window
         {
@@ -350,7 +351,7 @@ public sealed partial class MainWindow
 
         void ValidateLive()
         {
-            var validation = CustomViewsPlanner.ValidateName(_session.Workbook, nameBox.Text);
+            var validation = ValidateCustomViewCaptureName(nameBox.Text);
             if (validation.IsValid)
             {
                 warningText.IsVisible = false;
@@ -369,7 +370,7 @@ public sealed partial class MainWindow
         okButton.Click += (_, _) =>
         {
             var name = nameBox.Text?.Trim() ?? string.Empty;
-            var validation = CustomViewsPlanner.ValidateName(_session.Workbook, name);
+            var validation = ValidateCustomViewCaptureName(name);
             if (!validation.IsValid)
             {
                 warningText.Text = DescribeCustomViewNameError(validation.Error);
@@ -431,8 +432,19 @@ public sealed partial class MainWindow
             nameBox.SelectAll();
         };
 
-        await dialog.ShowDialog(this);
+        await dialog.ShowDialog(owner ?? this);
         return savedName;
+    }
+
+    // Add captures the current workbook state. WPF submits an existing name to the
+    // save command to re-capture it; its content comparer also preserves no-op redo.
+    // Keep the portable new-name policy strict and opt into replacement only here.
+    private CustomViewsPlanner.NameValidation ValidateCustomViewCaptureName(string? name)
+    {
+        var validation = CustomViewsPlanner.ValidateName(_session.Workbook, name);
+        return validation.Error == CustomViewsPlanner.NameError.Duplicate
+            ? CustomViewsPlanner.NameValidation.Ok
+            : validation;
     }
 
     private static string DescribeCustomViewNameError(CustomViewsPlanner.NameError error) => error switch
