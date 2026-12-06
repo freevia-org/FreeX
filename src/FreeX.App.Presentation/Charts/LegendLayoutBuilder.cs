@@ -172,6 +172,8 @@ internal static class LegendLayoutBuilder
         var entries = BuildEntries(measured, bounds, isVertical, entryHeight);
         if (chart.Type == ChartType.Stock)
             entries = entries.Select(e => e with { HideSwatch = true }).ToList();
+        if (SurfaceChartPlanner.IsSurface(chart.Type))
+            entries = entries.Select(e => e with { IsSurfaceBand = true }).ToList();
         if (chart.Type == ChartType.Waterfall)
         {
             // Index 0/1/2 of the synthetic waterfall labels map to Increase / Decrease / Total.
@@ -241,6 +243,16 @@ internal static class LegendLayoutBuilder
                 labels.Add((i, request.Categories[i], null));
             }
             return labels;
+        }
+
+        // A surface legend lists the value bands the surface is coloured by (Excel: "0-10", "10-20", ...).
+        if (SurfaceChartPlanner.IsSurface(chart.Type))
+        {
+            var bands = SurfaceChartPlanner.BuildBands(chart, request.Series);
+            var bandLabels = new List<(int, string, ChartModel?)>(bands.Count);
+            for (var i = 0; i < bands.Count; i++)
+                bandLabels.Add((i, bands[i].Label, null));
+            return bandLabels;
         }
 
         // A waterfall legend lists the column roles, not the series (Excel: Increase, Decrease, Total).

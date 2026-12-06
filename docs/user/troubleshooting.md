@@ -293,7 +293,7 @@ These are documented product decisions, not bugs. They will not be fixed unless 
 | **No Microsoft 365 cloud sync or co-authoring** | Requires Microsoft identity, OneDrive/SharePoint infrastructure, and real-time conflict resolution. |
 | **No external linked-data types** (Stocks, Geography) | Requires live Microsoft data service connectivity. |
 | **Filled Map charts are not authorable** | Map charts are recognized as deferred scope and preserved when possible; they are not yet modeled for FreeX authoring/rendering. |
-| **True 3D mesh surface rendering is partial** | 3D surface charts render as a value-colored matrix; full 3D mesh graphics remain a deferred renderer enhancement. |
+| **Surface charts use a parallel projection** | 3-D Surface, Wireframe 3-D Surface, Contour and Wireframe Contour charts are drawn as band-coloured surfaces with the chart's X/Y rotation, but without Excel's perspective distortion, lighting, or custom band formats (`c:bandFmts`). Cylinder, cone and pyramid columns follow the same projection. |
 | **Theme-color effects are partial** | Full OOXML theme-effect chains (reflection, bevel, 3D, etc.) are not interpreted; base theme colors plus bounded non-chart theme outer-shadow, inner-shadow, glow, and soft-edge defaults are applied. |
 | **Advanced multi-window workbook view** | New Window, Switch Windows, Hide/Unhide, View Side by Side, Synchronous Scrolling, and Reset Window Position are registry-backed. Arrange All stores the workbook arrangement choice; automatic tiling for every Arrange All layout remains partial. |
 | **OLE embedded objects are not interactive** | Embedded Word documents, images, or other OLE objects are preserved as package bytes but not rendered or editable. |

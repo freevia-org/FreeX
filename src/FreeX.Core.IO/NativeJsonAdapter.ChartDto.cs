@@ -80,6 +80,9 @@ public sealed partial class NativeJsonAdapter
         public bool? ChartTitleBold { get; set; }
         public bool? RadarFilled { get; set; }
         public ChartLineGrouping LineGrouping { get; set; }
+        public ChartBarShape BarShape { get; set; }
+        public Dictionary<int, ChartBarShape>? SeriesBarShapes { get; set; }
+        public bool SurfaceWireframe { get; set; }
         public CellColor? AxisTitleTextColor { get; set; }
         public ThemeColorReferenceDto? AxisTitleTextThemeColor { get; set; }
         public double AxisTitleFontSize { get; set; } = 12;

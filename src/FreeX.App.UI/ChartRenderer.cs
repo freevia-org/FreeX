@@ -347,7 +347,7 @@ public static partial class ChartRenderer
 
         if (chart.Type is ChartType.Surface or ChartType.ThreeDSurface)
         {
-            var surfaceModel = BuildSurfaceModel(chart, model, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, theme);
+            var surfaceModel = BuildSurfaceModel(chart, model, ChartViewportCellAccessorBuilder.BuildValueAccessor(resolvedCells), theme);
             AddChartDataTableAnnotations(surfaceModel, chart, cellLookup, categories, dataStartRow, endRow, dataStartCol, endCol, startRow, theme);
             return surfaceModel;
         }
@@ -527,8 +527,9 @@ public static partial class ChartRenderer
                     continue;
                 }
 
-                var series = new RectangleBarSeries
+                var series = new ShapedRectangleBarSeries
                 {
+                    Shape = ResolveThreeDBarShape(chart, seriesIndex),
                     // When the chart XML marks this series' legend entry as deleted
                     // (e.g. bullet-chart helper series "Max Invisible", "Max Outline"),
                     // suppress the legend entry by leaving the title blank.
@@ -606,8 +607,9 @@ public static partial class ChartRenderer
                     model.Axes.Add(new LinearAxis { Position = AxisPosition.Bottom, Title = chart.XAxisTitle });
                 }
 
-                var series = new BarSeries
+                var series = new ShapedBarSeries
                 {
+                    Shape = ResolveThreeDBarShape(chart, seriesIndex),
                     Title = IsLegendEntryDeleted(chart, seriesIndex) ? "" : seriesName,
                     LabelFormatString = ChartDataLabelFormatter.GetNativeValueLabelFormat(chart, 0),
                     LabelPlacement = ToOxyLabelPlacement(chart.DataLabelPosition)
