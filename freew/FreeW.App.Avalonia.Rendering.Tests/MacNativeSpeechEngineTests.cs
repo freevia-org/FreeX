@@ -123,7 +123,7 @@ public sealed class MacNativeSpeechEngineTests
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
         using var cancellation = new CancellationTokenSource();
         var pid = 0;
-        Func<Task> load = async () => await MacSpeechEngine.DiscoverVoicesAsync(Helper, cancellation.Token,
+        Func<Task> load = () => MacSpeechEngine.DiscoverVoicesAsync(Helper, cancellation.Token,
             ownedPid => { pid = ownedPid; cancellation.Cancel(); });
         await load.Should().ThrowAsync<OperationCanceledException>();
         pid.Should().BeGreaterThan(0);
@@ -138,7 +138,7 @@ public sealed class MacNativeSpeechEngineTests
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         var pid = 0;
-        Func<Task> load = async () => await MacSpeechEngine.DiscoverVoicesAsync(Helper, cancellation.Token, ownedPid => pid = ownedPid);
+        Func<Task> load = () => MacSpeechEngine.DiscoverVoicesAsync(Helper, cancellation.Token, ownedPid => pid = ownedPid);
         await load.Should().ThrowAsync<OperationCanceledException>();
         pid.Should().Be(0);
         return true;
