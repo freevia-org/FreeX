@@ -1,0 +1,108 @@
+using FluentAssertions;
+using FreeX.App.Presentation.Filtering;
+
+namespace FreeX.App.Presentation.Tests;
+
+public sealed class AutoFilterChecklistHierarchyPlannerTests
+{
+    private static readonly AutoFilterDialogItem[] Items =
+    [
+        new("2024-01-03", "2024-01-03", true, 2024, 1),
+        new("2024-01-10", "2024-01-10", false, 2024, 1),
+        new("2024-02-01", "2024-02-01", true, 2024, 2),
+        new("2025-01-01", "2025-01-01", true, 2025, 1),
+        new("note", "note", true)
+    ];
+
+    [Fact]
+    public void CreateRows_CollapsesYearsAndMonths_AndKeepsNonDateLeavesFlat()
+    {
+        var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(Items, null);
+
+        rows.Select(row => (row.Kind, row.DisplayText, row.IsSelected)).Should().Equal(
+            (AutoFilterChecklistRowKind.Year, "2024", (bool?)null),
+            (AutoFilterChecklistRowKind.Year, "2025", (bool?)true),
+            (AutoFilterChecklistRowKind.Value, "note", (bool?)true));
+    }
+
+    [Fact]
+    public void CreateRows_ExpandsToMonthsThenLeaves_WithTriStateGroupChecks()
+    {
+        var expandedYears = new HashSet<string> { AutoFilterChecklistHierarchyPlanner.YearKey(2024) };
+        var monthRows = AutoFilterChecklistHierarchyPlanner.CreateRows(Items, null, expandedYears);
+        monthRows.Where(row => row.Kind == AutoFilterChecklistRowKind.Month)
+            .Select(row => (row.DisplayText, row.IsSelected))
+            .Should().Equal(("January", (bool?)null), ("February", (bool?)true));
+
+        expandedYears.Add(AutoFilterChecklistHierarchyPlanner.MonthKey(2024, 1));
+        var leafRows = AutoFilterChecklistHierarchyPlanner.CreateRows(Items, null, expandedYears);
+        leafRows.Where(row => row.Kind == AutoFilterChecklistRowKind.Value && row.IndentLevel == 2)
+            .Select(row => (row.DisplayText, row.IsSelected))
+            .Should().Equal(("2024-01-03", (bool?)true), ("2024-01-10", (bool?)false));
+    }
+
+    [Fact]
+    public void SearchByMonthCaption_ExpandsAncestorsAndLimitsRowsToMatchingMonth()
+    {
+        var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(Items, "January");
+
+        rows.Select(row => (row.Kind, row.DisplayText)).Should().Equal(
+            (AutoFilterChecklistRowKind.Year, "2024"),
+            (AutoFilterChecklistRowKind.Month, "January"),
+            (AutoFilterChecklistRowKind.Value, "2024-01-03"),
+            (AutoFilterChecklistRowKind.Value, "2024-01-10"),
+            (AutoFilterChecklistRowKind.Year, "2025"),
+            (AutoFilterChecklistRowKind.Month, "January"),
+            (AutoFilterChecklistRowKind.Value, "2025-01-01"));
+    }
+
+    [Fact]
+    public void SearchResultsCanCollapseAndReopenMatchingDateGroups()
+    {
+        var year = AutoFilterChecklistHierarchyPlanner.YearKey(2024);
+        var collapsed = new HashSet<string> { year };
+        var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(
+            Items,
+            "January",
+            collapsedGroups: collapsed);
+
+        rows.Where(row => row.Key == year).Single().IsExpanded.Should().BeFalse();
+        rows.Any(row => row.Kind == AutoFilterChecklistRowKind.Value && row.Value == "2024-01-03").Should().BeFalse();
+
+        collapsed.Clear();
+        rows = AutoFilterChecklistHierarchyPlanner.CreateRows(Items, "January", collapsedGroups: collapsed);
+        rows.Any(row => row.Kind == AutoFilterChecklistRowKind.Value && row.Value == "2024-01-03").Should().BeTrue();
+    }
+
+    [Fact]
+    public void SetGroupSelection_UnderSearchChangesOnlyVisibleDescendantLeaves()
+    {
+        var items = new[]
+        {
+            Items[0] with { IsSelected = false },
+            Items[1],
+            Items[2] with { IsSelected = false },
+            Items[3] with { IsSelected = false },
+            Items[4] with { IsSelected = false }
+        };
+        var updated = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
+            items,
+            AutoFilterChecklistHierarchyPlanner.YearKey(2024),
+            "January",
+            isSelected: true);
+
+        updated.Select(item => item.IsSelected).Should().Equal(true, true, false, false, false);
+    }
+
+    [Fact]
+    public void SetGroupSelection_PreservesSelectionsOutsideTargetGroup()
+    {
+        var updated = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
+            Items,
+            AutoFilterChecklistHierarchyPlanner.MonthKey(2024, 1),
+            searchText: null,
+            isSelected: false);
+
+        updated.Select(item => item.IsSelected).Should().Equal(false, false, true, true, true);
+    }
+}
