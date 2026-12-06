@@ -21,10 +21,19 @@ public sealed record DocumentCommittedObserverFault(DocumentCommittedTransition 
 public sealed partial class DocumentCommandBus
 {
     private readonly List<CommittedObserver> _committedObservers = [];
+    private readonly Queue<QueuedCommittedTransition> _committedTransitions = new();
+    private sealed record QueuedCommittedTransition(DocumentCommittedTransition Transition, CommittedObserver[] Observers);
+    private DocumentCommittedStateSnapshot? _lastQueuedCommittedState;
+    private int _committedTransitionCallDepth;
+    private bool _drainingCommittedTransitions;
+    private bool _committedUncertaintyPending;
 
     /// <summary>Observes the canonical authority chosen at successful subscription, including
     /// when called through a valid bound view. It never follows a later view binding. Dispose
     /// explicitly to stop future callbacks (including remaining callbacks in the current drain).
+    /// A callback already executing may finish, including its captured fault reporter. Both new
+    /// observer and reporter exceptions are isolated; they never replace legacy command failures.
+    /// Membership is captured when a receipt is queued; later subscribers never receive it.
     /// Hosts serialize access. No initial notification is manufactured.</summary>
     public IDisposable ObserveCommittedTransitions(Action<DocumentCommittedTransition> onTransition,
         Action<DocumentCommittedObserverFault> onObserverFault)
@@ -51,5 +60,72 @@ public sealed partial class DocumentCommandBus
             _owner = null;
             registeredOwner?._committedObservers.Remove(this);
         }
+    }
+
+    private CommittedTransitionBoundary BeginCommittedTransitionBoundary() => new(this);
+
+    private sealed class CommittedTransitionBoundary : IDisposable
+    {
+        private DocumentCommandBus? _owner;
+        internal CommittedTransitionBoundary(DocumentCommandBus owner)
+        {
+            _owner = owner;
+            owner._lastQueuedCommittedState ??= owner.GetCommittedState();
+            owner._committedTransitionCallDepth++;
+        }
+        public void Dispose()
+        {
+            if (_owner is not { } owner) return;
+            _owner = null;
+            if (--owner._committedTransitionCallDepth != 0) return;
+            owner.FlushCommittedUncertainty();
+            owner.DrainCommittedTransitions();
+        }
+    }
+
+    private bool HasStableCommittedBoundary =>
+        _committedMutationDepth == 0 && _batch is null && _commandScope is null;
+
+    private void QueueCommittedTransition(DocumentCommittedTransitionKind kind)
+    {
+        var after = GetCommittedState();
+        var before = _lastQueuedCommittedState ?? after;
+        _committedTransitions.Enqueue(new(new(kind, before, after), _committedObservers.ToArray()));
+        _lastQueuedCommittedState = after;
+        if (HasStableCommittedBoundary) _committedUncertaintyPending = false;
+    }
+
+    private void FlushCommittedUncertainty()
+    {
+        // A failed Apply may never have entered the scope's recorded command list. Its empty
+        // outer rollback still closes a genuine unstable-source interval and must notify once.
+        if (_committedUncertaintyPending && HasStableCommittedBoundary)
+            QueueCommittedTransition(DocumentCommittedTransitionKind.UncertainMutation);
+    }
+
+    private void DrainCommittedTransitions()
+    {
+        if (_drainingCommittedTransitions || !HasStableCommittedBoundary) return;
+        _drainingCommittedTransitions = true;
+        try
+        {
+            while (_committedTransitions.Count > 0)
+            {
+                var queued = _committedTransitions.Dequeue();
+                var transition = queued.Transition;
+                foreach (var observer in queued.Observers)
+                {
+                    // Disposal before this observer's turn revokes even an already queued receipt.
+                    if (observer.OnTransition is not { } notify || observer.OnObserverFault is not { } fault) continue;
+                    try { notify(transition); }
+                    catch (Exception exception)
+                    {
+                        try { fault(new(transition, exception)); }
+                        catch (Exception) { /* A diagnostic observer cannot alter accepted source work. */ }
+                    }
+                }
+            }
+        }
+        finally { _drainingCommittedTransitions = false; }
     }
 }

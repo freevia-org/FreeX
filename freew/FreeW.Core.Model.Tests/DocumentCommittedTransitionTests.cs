@@ -181,6 +181,58 @@ public sealed class DocumentCommittedTransitionTests
         trace.Should().Equal("a1", "b1", "a2", "b2"); laterLiveSource.Should().BeTrue();
     }
 
+    [Fact]
+    public void ASubscriberAddedDuringRawChangedDoesNotReceiveTheAlreadyAcceptedReceipt()
+    {
+        var f = new Fixture(); var early = new List<DocumentCommittedTransition>(); var late = new List<DocumentCommittedTransition>();
+        using var first = f.Bus.ObserveCommittedTransitions(early.Add, _ => { }); IDisposable? added = null;
+        DocumentCommittedStateSnapshot subscribedAt = default; var raw = 0;
+        f.Bus.Changed += () =>
+        {
+            if (++raw != 1) return;
+            added = f.Bus.ObserveCommittedTransitions(late.Add, _ => { }); subscribedAt = f.Bus.GetCommittedState(); Insert(f, "B");
+        };
+        Insert(f, "A");
+        early.Count.Should().Be(2); late.Should().ContainSingle().Which.Should().BeSameAs(early[1]);
+        early[0].After.Should().Be(subscribedAt); late[0].Before.Should().Be(subscribedAt); added!.Dispose();
+    }
+
+    [Fact]
+    public void SubscribersAddedDuringDeliveryReceiveOnlyBoundariesAcceptedAfterTheirSubscription()
+    {
+        var f = new Fixture(); var beforeB = new List<DocumentCommittedTransition>(); var afterB = new List<DocumentCommittedTransition>();
+        IDisposable? beforeToken = null, afterToken = null;
+        using var first = f.Bus.ObserveCommittedTransitions(t =>
+        {
+            if (t.After.ChangeSequence != 1) return;
+            beforeToken = f.Bus.ObserveCommittedTransitions(beforeB.Add, _ => { }); Insert(f, "B");
+        }, _ => { });
+        using var second = f.Bus.ObserveCommittedTransitions(t =>
+        { if (t.After.ChangeSequence == 1) afterToken = f.Bus.ObserveCommittedTransitions(afterB.Add, _ => { }); }, _ => { });
+        Insert(f, "A");
+        beforeB.Should().ContainSingle().Which.After.ChangeSequence.Should().Be(2); afterB.Should().BeEmpty();
+        beforeToken!.Dispose(); afterToken!.Dispose();
+    }
+
+    [Fact]
+    public void SaturatedChangeSequenceDoesNotHideAcceptedOrUncertainBoundaries()
+    {
+        var f = new Fixture();
+        typeof(DocumentCommandBus).GetField("_committedChangeSequence", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(f.Bus, long.MaxValue);
+        using var observe = f.Observe(); var initial = f.Bus.GetCommittedState();
+        Insert(f, "A"); Insert(f, "B");
+        var failed = new FailingInsert(2) { FailApply = true };
+        Action apply = () => f.Bus.Execute(failed); apply.Should().Throw<InvalidOperationException>();
+        f.Transitions.Count.Should().Be(3);
+        f.Transitions.Should().OnlyContain(t => t.Before.ChangeSequence == long.MaxValue && t.After.ChangeSequence == long.MaxValue);
+        f.Transitions[0].Before.Should().Be(initial);
+        f.Transitions[0].After.Identity.Should().NotBe(f.Transitions[1].After.Identity);
+        f.Transitions[2].Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+        f.Transitions[2].Before.Should().Be(f.Transitions[1].After); f.Transitions[2].After.Identity.Should().BeNull();
+        f.Transitions[2].After.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

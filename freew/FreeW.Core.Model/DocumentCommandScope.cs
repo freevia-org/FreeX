@@ -14,6 +14,7 @@ public sealed partial class DocumentCommandBus
     public CommandScope BeginCommandScope(Action? commandApplied = null)
     {
         if (HasOwnerBinding) return RequireOwner().BeginCommandScope(commandApplied);
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureOutsideCommandScopeCallback();
         return new(this, commandApplied);
     }
@@ -91,6 +92,7 @@ public sealed partial class DocumentCommandBus
         /// </summary>
         public bool Commit(string label, Func<IDocumentCommand, IDocumentCommand>? decorate = null)
         {
+            using var transitionBoundary = _owner.BeginCommittedTransitionBoundary();
             _owner.EnsureOutsideCommandScopeCallback();
             EnsureCurrent();
             IDocumentCommand command;
@@ -179,6 +181,7 @@ public sealed partial class DocumentCommandBus
         /// <summary>Reverts only this scope's commands, retaining preceding outer-group edits.</summary>
         public IReadOnlyList<Exception> Rollback()
         {
+            using var transitionBoundary = _owner.BeginCommittedTransitionBoundary();
             _owner.EnsureOutsideCommandScopeCallback();
             EnsureCurrent();
             var commands = Gather(requireBalancedGroup: false);

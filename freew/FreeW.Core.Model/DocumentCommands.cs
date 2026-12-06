@@ -294,6 +294,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
             RequireOwner().Execute(_ownerBinding!.Capture(command, _context));
             return;
         }
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureOutsideCommandScopeCallback();
         // Skip no-op commands entirely so they don't create an empty undo entry or clear
         // a pending redo (Push() below always invalidates redo — see UndoRedoStack.Push).
@@ -379,6 +380,8 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         }
         // Existing Changed observers may synchronously start a genuine independent edit.
         operation.Dispose();
+        if (_batch is null && _commandScope is null)
+            QueueCommittedTransition(DocumentCommittedTransitionKind.HistoryCommit);
         if (notify) Changed?.Invoke();
     }
 
@@ -398,6 +401,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     public void BeginUndoGroup(bool notifyOnEachExecute = false)
     {
         if (HasOwnerBinding) { RequireOwner().BeginUndoGroup(notifyOnEachExecute); return; }
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureOutsideCommandScopeCallback();
         if (_batch is not null)
             throw new InvalidOperationException("An undo group is already open.");
@@ -414,6 +418,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     public void CommitUndoGroup(string label)
     {
         if (HasOwnerBinding) { RequireOwner().CommitUndoGroup(label); return; }
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureOutsideCommandScopeCallback();
         var batch = _batch ?? throw new InvalidOperationException("No undo group is open.");
         _batch = null;
@@ -434,6 +439,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     public void AbortUndoGroup()
     {
         if (HasOwnerBinding) { RequireOwner().AbortUndoGroup(); return; }
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureOutsideCommandScopeCallback();
         if (_batch is { Count: > 0 } && _commandScope is not null)
             _commandScope.PreserveAbortedGroup(_batch);
@@ -456,6 +462,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     public IReadOnlyList<Exception> RollbackUndoGroup()
     {
         if (HasOwnerBinding) return RequireOwner().RollbackUndoGroup();
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureOutsideCommandScopeCallback();
         var batch = _batch ?? throw new InvalidOperationException("No undo group is open.");
         var checkpoint = _batchCommittedCheckpoint;
@@ -505,6 +512,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     public bool Undo()
     {
         if (HasOwnerBinding) return RequireOwner().Undo();
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanUndo)
             return false;
@@ -534,6 +542,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         if (entry.Payload is CommittedHistoryPosition position) AcceptCommittedHistoryPosition(position, apply: false);
         else { InvalidateCommittedSource(advanceSequence: false); AdvanceCommittedSequence(); }
         operation.Dispose();
+        QueueCommittedTransition(DocumentCommittedTransitionKind.Undo);
         Changed?.Invoke();
         return true;
     }
@@ -541,6 +550,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
     public bool Redo()
     {
         if (HasOwnerBinding) return RequireOwner().Redo();
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanRedo)
             return false;
@@ -568,6 +578,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         if (entry.Payload is CommittedHistoryPosition position) AcceptCommittedHistoryPosition(position, apply: true);
         else { InvalidateCommittedSource(advanceSequence: false); AdvanceCommittedSequence(); }
         operation.Dispose();
+        QueueCommittedTransition(DocumentCommittedTransitionKind.Redo);
         Changed?.Invoke();
         return true;
     }

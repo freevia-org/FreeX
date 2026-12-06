@@ -78,6 +78,7 @@ public sealed partial class DocumentCommandBus
     public void RecordExternalMutation()
     {
         if (HasOwnerBinding) { RequireOwner().RecordExternalMutation(); return; }
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
         EnsureOutsideCommandScopeCallback();
         if (_batch is not null || _commandScope is not null || _committedMutationDepth != 0)
             throw new InvalidOperationException("External mutations require a stable command boundary.");
@@ -88,6 +89,7 @@ public sealed partial class DocumentCommandBus
         _committedPositionId = Guid.NewGuid();
         _committedSourceKnown = true;
         AdvanceCommittedSequence();
+        QueueCommittedTransition(DocumentCommittedTransitionKind.ExternalMutation);
     }
 
     private bool TryReadCommittedSource(out TextDocument? source)
@@ -162,6 +164,7 @@ public sealed partial class DocumentCommandBus
 
     private void InvalidateCommittedSource(bool advanceSequence = true)
     {
+        _committedUncertaintyPending = true;
         _committedSourceKnown = false;
         _committedBarrierId = Guid.NewGuid();
         if (_committedUnprovenMutationSequence != long.MaxValue) _committedUnprovenMutationSequence++;
