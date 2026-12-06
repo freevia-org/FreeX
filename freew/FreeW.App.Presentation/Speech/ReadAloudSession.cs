@@ -111,7 +111,9 @@ public sealed class ReadAloudSession : IDisposable
     private ReadAloudScope? _activeScope;
     private Action? _controllerStateChanged;
     private Action<ReadAloudSegment>? _controllerSegmentStarted;
+    private Action<ReadAloudProgress>? _controllerSegmentProgress;
     private long _generation;
+    private long _progressEpoch;
     private bool _disposed;
 
     public ReadAloudSession(
@@ -129,6 +131,7 @@ public sealed class ReadAloudSession : IDisposable
 
     public event Action? StateChanged;
     public event Action<ReadAloudSegment>? SegmentStarted;
+    public event Action<ReadAloudProgress>? SegmentProgress;
 
     public bool IsActive => _controller?.IsActive == true;
 
@@ -285,16 +288,41 @@ public sealed class ReadAloudSession : IDisposable
         _controllerStateChanged = () =>
         {
             if (!ReferenceEquals(_controller, controller)) return;
+            ++_progressEpoch;
             if (!controller.IsActive) _activeScope = null;
             StateChanged?.Invoke();
         };
         _controllerSegmentStarted = segment =>
         {
-            if (ReferenceEquals(_controller, controller)) SegmentStarted?.Invoke(segment);
+            if (!ReferenceEquals(_controller, controller)) return;
+            ++_progressEpoch;
+            SegmentStarted?.Invoke(segment);
         };
+        _controllerSegmentProgress = progress => ForwardProgress(controller, progress);
         controller.StateChanged += _controllerStateChanged;
         controller.SegmentStarted += _controllerSegmentStarted;
+        controller.SegmentProgress += _controllerSegmentProgress;
         return _controller;
+    }
+
+    private void ForwardProgress(ReadAloudController controller, ReadAloudProgress progress)
+    {
+        var generation = _generation;
+        var epoch = _progressEpoch;
+        bool IsCurrent() => !_disposed && generation == _generation && epoch == _progressEpoch
+            && ReferenceEquals(_controller, controller) && ReferenceEquals(_activeScope, progress.Scope)
+            && controller.State == ReadAloudState.Playing && controller.CurrentSegmentIndex == progress.SegmentIndex;
+        if (!IsCurrent() || SegmentProgress is not { } handlers) return;
+        var subscribers = handlers.GetInvocationList();
+        for (var index = 0; index < subscribers.Length; index++)
+        {
+            if (!IsCurrent()) return;
+            ((Action<ReadAloudProgress>)subscribers[index])(progress);
+            if (!IsCurrent()) return;
+            // The controller brackets this entire forwarding callback with its source guard. Only
+            // an intervening session subscriber requires another full guard before the next one.
+            if (index + 1 < subscribers.Length && !CheckSource(progress.Scope, generation)) return;
+        }
     }
 
     private bool ReleaseController()
@@ -309,6 +337,7 @@ public sealed class ReadAloudSession : IDisposable
         {
             controller.StateChanged -= _controllerStateChanged;
             controller.SegmentStarted -= _controllerSegmentStarted;
+            controller.SegmentProgress -= _controllerSegmentProgress;
             controller.Stop();
         }
 
