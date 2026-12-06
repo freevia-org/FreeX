@@ -43,8 +43,20 @@ internal interface IXlsbFormulaWorkbook
     /// <summary>1-based index of the hidden name a named function call goes through.</summary>
     int GetOrAddFunctionNameIndex(string functionName);
 
+    /// <summary>1-based index of the hidden name a LET/LAMBDA parameter ("_xlpm.x") is stored as.</summary>
+    int GetOrAddParameterNameIndex(string parameterName);
+
+    /// <summary>1-based index of an existing (non-function) defined name visible from the sheet, or null.</summary>
+    int? FindDefinedName(string name, int sheetIndex);
+
     /// <summary>The name for a 1-based name index.</summary>
     bool TryGetName(int nameIndex, out string name, out int scopeSheet, out bool isFunction);
+
+    /// <summary>A table by name (display name), or null.</summary>
+    XlsbTableInfo? FindTable(string tableName);
+
+    /// <summary>A table by its idList, or null.</summary>
+    XlsbTableInfo? FindTable(int id);
 
     /// <summary>Resolves a structured reference to its cells when the table cannot be referenced natively.</summary>
     bool TryResolveStructuredReference(string tableName, string specifier, int formulaRow, out int sheetIndex, out XlsbCellRange range);
@@ -71,6 +83,9 @@ internal sealed class XlsbFormulaCompiler
     private readonly XlsbRecordBuilder _tokens = new();
     private readonly XlsbRecordBuilder _extra = new();
     private bool _isVolatile;
+
+    // LET / LAMBDA parameter names in scope, innermost last.
+    private readonly List<HashSet<string>> _parameterScopes = [];
 
     private XlsbFormulaCompiler(IXlsbFormulaWorkbook workbook, XlsbFormulaKind kind, int sheetIndex, int baseRow, int baseColumn)
     {
@@ -306,8 +321,13 @@ internal sealed class XlsbFormulaCompiler
 
     private void EmitName(XlsbNameExpr name, byte cls)
     {
-        if (name.Name.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase))
-            throw new XlsbFormulaException("LAMBDA and LET formulas cannot be stored in .xlsb by FreeX yet.");
+        if (name.Sheet is null && IsParameter(name.Name))
+        {
+            EmitParameter(name.Name, cls);
+            return;
+        }
+        if (name.Name.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new XlsbFormulaException($"The LET/LAMBDA parameter {name.Name[ParameterPrefix.Length..]} is used outside its LET or LAMBDA.");
 
         if (name.Sheet is not null)
         {
@@ -325,6 +345,27 @@ internal sealed class XlsbFormulaCompiler
 
     private void EmitStructuredReference(XlsbStructuredRefExpr structured, byte cls)
     {
+        // A table stored in the file is referred to natively (PtgList), so the reference keeps
+        // following the table as it grows.
+        if (_workbook.FindTable(structured.TableName) is { IsNative: true } table &&
+            XlsbStructuredReference.TryParseList(table, structured.Specifier, out var list))
+        {
+            var dataType = cls switch
+            {
+                ClassRef => 0,
+                ClassArray => 2,
+                _ => 1,
+            };
+            var flags = list.Columns | list.RowType << 2 | dataType << 10;
+            _tokens.U8(0x18).U8(0x19)
+                .U16(_workbook.GetExternSheetIndex(table.SheetIndex, table.SheetIndex))
+                .U16(flags)
+                .I32(table.Id)
+                .U16(list.FirstColumn)
+                .U16(list.LastColumn);
+            return;
+        }
+
         var formulaRow = _kind == XlsbFormulaKind.Cell || _kind == XlsbFormulaKind.Array ? _baseRow : -1;
         if (!_workbook.TryResolveStructuredReference(structured.TableName, structured.Specifier, formulaRow, out var sheet, out var range))
             throw new XlsbFormulaException($"The table reference {structured.TableName}{structured.Specifier} cannot be stored in .xlsb.");
@@ -346,7 +387,8 @@ internal sealed class XlsbFormulaCompiler
         if (bareName.Equals("LAMBDA", StringComparison.OrdinalIgnoreCase) ||
             bareName.Equals("LET", StringComparison.OrdinalIgnoreCase))
         {
-            throw new XlsbFormulaException("LAMBDA and LET formulas cannot be stored in .xlsb by FreeX yet.");
+            EmitLetOrLambda(function, bareName.ToUpperInvariant(), cls, forceArray);
+            return;
         }
 
         if (XlsbFunctionTable.TryGetByName(bareName, out var info))
@@ -366,12 +408,88 @@ internal sealed class XlsbFormulaCompiler
         if (bareName.Length == name.Length && FreeX.Core.Formula.BuiltInFunctions.Exists(name))
             name = XlsbFunctionTable.FuturePrefix + name.ToUpperInvariant();
 
-        var nameIndex = _workbook.GetOrAddFunctionNameIndex(name);
+        // A LAMBDA kept in a defined name is called through that name.
+        var nameIndex = bareName.Length == name.Length && _workbook.FindDefinedName(name, _sheetIndex) is { } definedIndex
+            ? definedIndex
+            : _workbook.GetOrAddFunctionNameIndex(name);
         _tokens.U8(0x23).I32(nameIndex);
         foreach (var argument in function.Arguments)
             Emit(argument, forceArray ? ClassArray : ClassRef, forceArray);
         var resultClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
         _tokens.U8(0x02 | resultClass).U8(argumentCount).U16(XlsbFunctionTable.NamedCallIndex);
+    }
+
+    private const string ParameterPrefix = "_xlpm.";
+
+    private static string ParameterName(string name) =>
+        name.StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase) ? name[ParameterPrefix.Length..] : name;
+
+    private bool IsParameter(string name)
+    {
+        var bare = ParameterName(name);
+        for (var i = _parameterScopes.Count - 1; i >= 0; i--)
+        {
+            if (_parameterScopes[i].Contains(bare))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>A LET/LAMBDA parameter is a PtgName to a hidden "_xlpm." name, as Excel stores it.</summary>
+    private void EmitParameter(string name, byte cls) =>
+        _tokens.U8(0x03 | cls).I32(_workbook.GetOrAddParameterNameIndex(ParameterPrefix + ParameterName(name)));
+
+    /// <summary>
+    /// LET(name1, value1, ..., body) and LAMBDA(param1, ..., body): stored like any newer function
+    /// (a call through the hidden "_xlfn." name), with every parameter -- where it is declared and
+    /// where it is used -- written as a reference to a hidden "_xlpm." name.
+    /// </summary>
+    private void EmitLetOrLambda(XlsbFunctionExpr function, string kind, byte cls, bool forceArray)
+    {
+        var args = function.Arguments;
+        if (kind == "LET" ? args.Count < 3 || args.Count % 2 == 0 : args.Count < 1)
+            throw new XlsbFormulaException($"{kind} has the wrong number of arguments.");
+        if (args.Count + 1 > 255)
+            throw new XlsbFormulaException("Too many function arguments.");
+
+        static string DeclaredName(XlsbExpr expr) => expr is XlsbNameExpr { Sheet: null } name
+            ? ParameterName(name.Name)
+            : throw new XlsbFormulaException("A LET or LAMBDA parameter must be a plain name.");
+
+        _tokens.U8(0x23).I32(_workbook.GetOrAddFunctionNameIndex(XlsbFunctionTable.FuturePrefix + kind));
+        var scope = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _parameterScopes.Add(scope);
+        try
+        {
+            var argumentClass = forceArray ? ClassArray : ClassRef;
+            if (kind == "LET")
+            {
+                // Each name is visible to the values after it and to the body.
+                for (var i = 0; i + 1 < args.Count; i += 2)
+                {
+                    var declared = DeclaredName(args[i]);
+                    EmitParameter(declared, ClassRef);
+                    Emit(args[i + 1], argumentClass, forceArray);
+                    scope.Add(declared);
+                }
+            }
+            else
+            {
+                for (var i = 0; i < args.Count - 1; i++)
+                {
+                    var declared = DeclaredName(args[i]);
+                    EmitParameter(declared, ClassRef);
+                    scope.Add(declared);
+                }
+            }
+            Emit(args[^1], argumentClass, forceArray);
+        }
+        finally
+        {
+            _parameterScopes.RemoveAt(_parameterScopes.Count - 1);
+        }
+        var resultClass = forceArray ? ClassArray : cls == ClassRef ? ClassValue : cls;
+        _tokens.U8(0x02 | resultClass).U8(args.Count + 1).U16(XlsbFunctionTable.NamedCallIndex);
     }
 
     private static string StripPrefix(string name)

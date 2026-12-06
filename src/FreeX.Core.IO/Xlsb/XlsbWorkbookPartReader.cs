@@ -188,11 +188,17 @@ internal sealed class XlsbWorkbookPartReader
         {
             if (name.IsFunction && !name.IsVbProcedure && !name.IsXlm)
                 continue; // hidden entries for future/add-in functions are rebuilt on save
+            if (name.IsParameter)
+                continue; // LET/LAMBDA parameter entries, likewise
             var r = new XlsbPayloadReader(payload) { Position = offset };
             string formula;
             try
             {
                 formula = XlsbFormulaDecompiler.Decompile(r, Formulas, XlsbFormulaKind.Name, 0, 0);
+                // Cell formulas lose their storage prefixes on load; names get the same treatment,
+                // so a LAMBDA kept in a name reads like one typed in FreeX.
+                if (formula.Contains("_xl", StringComparison.OrdinalIgnoreCase))
+                    formula = XlsxClosedXmlCellMapper.NormalizeFormulaText(formula);
             }
             catch (Exception ex) when (ex is XlsbFormulaException or XlsbFormulaDecompiler.SharedFormulaReference or InvalidDataException)
             {

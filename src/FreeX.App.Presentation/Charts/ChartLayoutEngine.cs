@@ -580,8 +580,10 @@ public static class ChartLayoutEngine
             ? series => !ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex)
             : null;
 
+        // Excel stacks line and area series as ONE running total (a negative value pulls the stack
+        // down from the series below it); only columns and bars keep separate positive/negative stacks.
         var (dataMin, dataMax) = isStacked
-            ? StackedValueRange(request, categoryCount, isPercent)
+            ? StackedValueRange(request, categoryCount, isPercent, singleRunningTotal: isStackedLine || isStackedArea)
             : PlainValueRange(request, primarySeries, categoryPositions: categoryPositions);
 
         // Excel scales line and area value axes with the same rule as columns (see ExcelAxisAutoScale).
@@ -909,8 +911,7 @@ public static class ChartLayoutEngine
     {
         var chart = request.Chart;
         var (posTotals, negTotals) = StackedTotals(request, categoryCount);
-        var posBases = new double[categoryCount];
-        var negBases = new double[categoryCount];
+        var bases = new double[categoryCount];
         // Fallback zero-line baseline (only consulted if a consumer ignores BaselinePoints); the real
         // per-category bottom is carried in each band's BaselinePoints.
         var baselineY = valueScale.Transform(Clamp0(valueScale));
@@ -934,8 +935,10 @@ public static class ChartLayoutEngine
             {
                 // Blank/non-numeric ⇒ 0 so the band is continuous and higher layers keep a defined base.
                 var raw = i < series.Values.Count && series.Values[i] is { } v ? v : 0;
-                var display = isPercent ? NormalizePercent(raw, i, posTotals, negTotals) : raw;
-                var start = display >= 0 ? posBases[i] : negBases[i];
+                var display = isPercent ? NormalizeRunningPercent(raw, i, posTotals, negTotals) : raw;
+                // Excel stacks areas as one running total: a negative value pulls the band's top
+                // below the band underneath instead of starting a separate negative stack.
+                var start = bases[i];
                 var end = start + display;
 
                 // R131-render-chart-date-category-axis (WPF-family gap): the band's top/bottom X
@@ -946,7 +949,7 @@ public static class ChartLayoutEngine
                 topPoints.Add(new SeriesPoint(i, i, end, new LayoutPoint(x, valueScale.Transform(end))));
                 bottomPoints.Add(new SeriesPoint(i, i, start, new LayoutPoint(x, valueScale.Transform(start))));
 
-                if (display >= 0) posBases[i] = end; else negBases[i] = end;
+                bases[i] = end;
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -982,8 +985,7 @@ public static class ChartLayoutEngine
     {
         var chart = request.Chart;
         var (posTotals, negTotals) = StackedTotals(request, categoryCount);
-        var posBases = new double[categoryCount];
-        var negBases = new double[categoryCount];
+        var bases = new double[categoryCount];
 
         foreach (var series in request.Series)
         {
@@ -1012,9 +1014,9 @@ public static class ChartLayoutEngine
                     continue;
                 }
 
-                var display = isPercent ? NormalizePercent(raw, i, posTotals, negTotals) : raw;
-                var stacked = (display >= 0 ? posBases[i] : negBases[i]) + display;
-                if (display >= 0) posBases[i] = stacked; else negBases[i] = stacked;
+                var display = isPercent ? NormalizeRunningPercent(raw, i, posTotals, negTotals) : raw;
+                var stacked = bases[i] + display;
+                bases[i] = stacked;
 
                 var pos = new LayoutPoint(x, valueScale.Transform(stacked));
                 points.Add(new SeriesPoint(i, i, stacked, pos));
@@ -1934,8 +1936,15 @@ public static class ChartLayoutEngine
         return slots;
     }
 
-    private static (double Min, double Max) StackedValueRange(ChartLayoutRequest request, int categoryCount, bool isPercent)
+    private static (double Min, double Max) StackedValueRange(
+        ChartLayoutRequest request,
+        int categoryCount,
+        bool isPercent,
+        bool singleRunningTotal = false)
     {
+        if (singleRunningTotal)
+            return RunningTotalValueRange(request, categoryCount, isPercent);
+
         if (isPercent)
         {
             var (posTotals, negTotals) = StackedTotals(request, categoryCount);
@@ -1968,6 +1977,48 @@ public static class ChartLayoutEngine
 
         ExtendRangeForErrorBars(request, null, scatter: false, useX: false, ref min, ref max);
         return (min, max);
+    }
+
+    /// <summary>
+    /// Value range of a stacked line/area chart, which Excel stacks as one running total per category:
+    /// every cumulative point counts. 100% stacks use the same fixed percent axis as columns.
+    /// </summary>
+    private static (double Min, double Max) RunningTotalValueRange(ChartLayoutRequest request, int categoryCount, bool isPercent)
+    {
+        // 100% stacks keep the shared 0..100 axis (-100 once any value is negative), like the WPF host.
+        if (isPercent)
+            return StackedValueRange(request, categoryCount, isPercent: true);
+
+        var run = new double[categoryCount];
+        var min = double.PositiveInfinity;
+        var max = double.NegativeInfinity;
+        foreach (var series in request.Series)
+        {
+            for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
+            {
+                if (series.Values[i] is not { } v || double.IsNaN(v))
+                    continue;
+                run[i] += v;
+                min = Math.Min(min, run[i]);
+                max = Math.Max(max, run[i]);
+            }
+        }
+
+        if (double.IsInfinity(min) || double.IsInfinity(max))
+            return (0, 0);
+
+        ExtendRangeForErrorBars(request, null, scatter: false, useX: false, ref min, ref max);
+        return (min, max);
+    }
+
+    /// <summary>
+    /// A 100% stacked line/area value as a percentage of the category's total magnitude (positives plus
+    /// the absolute negatives), so an all-positive stack still tops out at exactly 100.
+    /// </summary>
+    private static double NormalizeRunningPercent(double value, int index, double[] posTotals, double[] negTotals)
+    {
+        var total = posTotals[index] + negTotals[index];
+        return total == 0 ? 0 : value / total * 100;
     }
 
     private static (double[] Positive, double[] Negative) StackedTotals(ChartLayoutRequest request, int categoryCount)

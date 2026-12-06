@@ -151,4 +151,18 @@ public sealed class StackedAreaLayoutTests
         layout.Series[0].BaselinePoints.Should().BeEmpty();
         layout.Series[0].AreaBaseline.Should().BeApproximately(layout.ValueAxis!.Scale.Transform(0), 1e-6);
     }
+
+    [Fact]
+    public void StackedArea_negative_value_stacks_on_the_single_running_total()
+    {
+        // Excel stacks areas as one running total, so South's -4 band runs from 10 down to 6
+        // instead of starting a separate negative stack at zero.
+        var request = Request(Chart(ChartType.StackedArea), ["Q1", "Q2"], [Series(0, "North", 10, 20), Series(1, "South", -4, 5)]);
+
+        var layout = ChartLayoutEngine.Layout(request);
+
+        var south = layout.Series[1];
+        south.BaselinePoints.Select(p => p.DataY).Should().Equal(10, 20);
+        south.Points.Select(p => p.DataY).Should().Equal(6, 25);
+    }
 }

@@ -95,4 +95,36 @@ public sealed class StackedLineLayoutTests
         // Excel's 3-D Line has no stacked subtype.
         ChartTypeSupport.IsStackedLine(Chart(ChartType.ThreeDLine, c => c.LineGrouping = ChartLineGrouping.Stacked)).Should().BeFalse();
     }
+
+    [Fact]
+    public void StackedLine_negative_value_pulls_the_line_below_the_series_underneath()
+    {
+        // Excel stacks lines as one running total: North 10, South -4 plots South at 6, not at -4.
+        var request = Request(
+            Chart(ChartType.Line, chart => chart.LineGrouping = ChartLineGrouping.Stacked),
+            ["Q1", "Q2"],
+            [Series(0, "North", 10, 20), Series(1, "South", -4, 5), Series(2, "West", 3, -30)]);
+
+        var layout = ChartLayoutEngine.Layout(request);
+
+        layout.Series[1].Points.Select(p => p.DataY).Should().Equal(6, 25);
+        layout.Series[2].Points.Select(p => p.DataY).Should().Equal(9, -5);
+        layout.ValueAxis!.Scale.Minimum.Should().BeLessThanOrEqualTo(-5);
+        layout.ValueAxis.Scale.Maximum.Should().BeGreaterThanOrEqualTo(25);
+    }
+
+    [Fact]
+    public void PercentStackedLine_with_a_negative_value_uses_the_total_magnitude()
+    {
+        var request = Request(
+            Chart(ChartType.Line, chart => chart.LineGrouping = ChartLineGrouping.PercentStacked),
+            ["Q1"],
+            [Series(0, "North", 15), Series(1, "South", -5)]);
+
+        var layout = ChartLayoutEngine.Layout(request);
+
+        // Magnitude 20: North 75%, then South -25% brings the running total to 50%.
+        layout.Series[0].Points[0].DataY.Should().BeApproximately(75, 1e-9);
+        layout.Series[1].Points[0].DataY.Should().BeApproximately(50, 1e-9);
+    }
 }

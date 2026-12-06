@@ -428,8 +428,7 @@ public static partial class ChartRenderer
         var isStackedLine = ChartTypeSupport.IsStackedLine(chart);
         var isPercentStackedLine = ChartTypeSupport.IsPercentStackedLine(chart);
         var stackedLinePointCount = isStackedLine ? GetDataPointCapacity(dataStartRow, endRow) : 0;
-        var stackedLinePositiveBases = new double[stackedLinePointCount];
-        var stackedLineNegativeBases = new double[stackedLinePointCount];
+        var stackedLineBases = new double[stackedLinePointCount];
         var (stackedLinePositiveTotals, stackedLineNegativeTotals) = isPercentStackedLine
             ? CalculateStackedPercentTotals(cellLookup, stackedLinePointCount, dataStartRow, endRow, dataStartCol, endCol)
             : ([], []);
@@ -786,7 +785,7 @@ public static partial class ChartRenderer
                     AddStackedLinePoints(
                         model, series, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, categories,
                         cellLookup, dataStartRow, endRow, col, dateCategoryPositions,
-                        stackedLinePositiveBases, stackedLineNegativeBases,
+                        stackedLineBases,
                         isPercentStackedLine, stackedLinePositiveTotals, stackedLineNegativeTotals);
                     model.Series.Add(series);
                     continue;

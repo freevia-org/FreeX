@@ -184,7 +184,7 @@ public sealed class XlsbRoundTripTests
     {
         var workbook = new Workbook("Book1");
         var sheet = workbook.AddSheet("Sheet1");
-        var cell = Cell.FromFormula("LET(x,2,x*3)");
+        var cell = Cell.FromFormula("SUM(NoSuchTable[Amount])");
         cell.Value = new NumberValue(6);
         sheet.SetCell(new ModelCellAddress(sheet.Id, 1, 1), cell);
 
