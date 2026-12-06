@@ -20,7 +20,8 @@ internal static class XlsbWorkbookPartWriter
         IReadOnlyDictionary<int, int> sourceToKept,
         XlsbFormulaWorkbook formulas,
         IReadOnlyDictionary<XlsbDefinedName, XlsbCompiledFormula?> compiledNames,
-        XlsbWarnings warnings)
+        XlsbWarnings warnings,
+        IReadOnlyList<(int CacheId, string RelId)>? pivotCaches = null)
     {
         using var stream = new MemoryStream();
         var writer = new XlsbRecordWriter(stream);
@@ -163,6 +164,18 @@ internal static class XlsbWorkbookPartWriter
             .F64(calc?.DoubleAttr("iterateDelta", 0.001) ?? 0.001)
             .I32(calc?.Attribute("concurrentManualCount") is not null ? calc.IntAttr("concurrentManualCount") : 1)
             .U16(calcFlags));
+
+        // PIVOTCACHEIDS
+        if (pivotCaches is { Count: > 0 })
+        {
+            writer.Write(XlsbRecordType.BeginPivotCacheIds);
+            foreach (var (cacheId, relId) in pivotCaches)
+            {
+                writer.Write(XlsbRecordType.BeginPivotCacheId, b.Clear().I32(cacheId).WideString(relId));
+                writer.Write(XlsbRecordType.EndPivotCacheId);
+            }
+            writer.Write(XlsbRecordType.EndPivotCacheIds);
+        }
 
         writer.Write(XlsbRecordType.EndBook);
         return stream.ToArray();
