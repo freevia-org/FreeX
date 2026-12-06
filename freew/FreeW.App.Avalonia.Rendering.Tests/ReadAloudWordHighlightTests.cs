@@ -204,6 +204,9 @@ public sealed class ReadAloudWordHighlightTests
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); var shared = new Paragraph("SAME WORD");
         var table = Table.Create(1, 2); if (spannedNeighbor) { table.Rows[0].GridBefore = 1; table.Rows[0].Cells[0].GridSpan = 2; }
         foreach (var cell in table.Rows[0].Cells) { cell.Paragraphs.Clear(); cell.Paragraphs.Add(shared); }
+        // Establish the physical four-column grid used by the normal table renderer. The
+        // first row still has omitted leading grid1 and a two-column neighboring cell.
+        if (spannedNeighbor) table.Rows.Add(Table.Create(1, 4).Rows[0]);
         table.ColumnWidthsPt.Clear(); for (var index = 0; index < (spannedNeighbor ? 4 : 2); index++) table.ColumnWidthsPt.Add(80);
         document.Blocks.Add(table); window.Editor.LoadDocument(document); Pump(window); window.Editor.Focus();
         window.Editor.PlaceCaretInCell(0, 0, spannedNeighbor ? 1 : 0, 0, 5);
@@ -249,7 +252,7 @@ public sealed class ReadAloudWordHighlightTests
         window.Editor.TryCaptureReadAloudSource(out var capture).Should().BeTrue();
         var guard = System.Diagnostics.Stopwatch.StartNew(); for (var index = 0; index < 20; index++) capture.Scope.IsCurrent.Should().BeTrue(); guard.Stop();
         var progress = System.Diagnostics.Stopwatch.StartNew(); for (var index = 0; index < 20; index++) engine.Progress(new SpeechProgressRange(6, 6)); progress.Stop();
-        window.Editor.ReadAloudHighlightRectangles.Should().NotBeEmpty();
+        var geometry = System.Diagnostics.Stopwatch.StartNew(); for (var index = 0; index < 20; index++) window.Editor.ReadAloudHighlightRectangles.Should().NotBeEmpty(); geometry.Stop();
         // A direct unnotified mutation still invalidates the complete admitted source; no epoch-only cache may hide it.
         ((Paragraph)document.Blocks[^1]).Runs[0] = new Run("FIRST SECOND short phrase for retained source validation.");
         capture.Scope.IsCurrent.Should().BeFalse(); engine.Progress(new SpeechProgressRange(0, 5)); window.Editor.ReadAloudHighlightRectangles.Should().BeEmpty();
@@ -257,7 +260,8 @@ public sealed class ReadAloudWordHighlightTests
         {
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "long-document-cost.json"), System.Text.Json.JsonSerializer.Serialize(new
-            { paragraphs = 600, iterations = 20, guardTotalMilliseconds = guard.Elapsed.TotalMilliseconds, progressTotalMilliseconds = progress.Elapsed.TotalMilliseconds }));
+            { paragraphs = 600, iterations = 20, guardTotalMilliseconds = guard.Elapsed.TotalMilliseconds,
+                progressTotalMilliseconds = progress.Elapsed.TotalMilliseconds, geometryTotalMilliseconds = geometry.Elapsed.TotalMilliseconds }));
         }
     });
 
