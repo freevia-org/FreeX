@@ -106,6 +106,38 @@ public sealed class AutoFilterCriteriaFlyoutTests
     }
 
     [Fact]
+    public async Task DateChecklistGroupsByYearAndMonthButAppliesOnlySelectedDateLeaves()
+    {
+        await Session.Dispatch(() =>
+        {
+            using var fixture = new FilterFixture(
+            [
+                DateTimeValue.FromDateTime(new DateTime(2024, 1, 3)),
+                DateTimeValue.FromDateTime(new DateTime(2024, 1, 10)),
+                DateTimeValue.FromDateTime(new DateTime(2024, 2, 1))
+            ]);
+            var panel = fixture.Open();
+            var yearKey = AutoFilterChecklistHierarchyPlanner.YearKey(2024);
+            var year = panel.GetLogicalDescendants().OfType<CheckBox>().Single(box => Equals(box.Tag, yearKey));
+            Assert.True(year.IsChecked);
+            year.IsChecked = false;
+
+            panel.GetLogicalDescendants().OfType<Button>().First(button => Equals(button.Tag, yearKey))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var januaryKey = AutoFilterChecklistHierarchyPlanner.MonthKey(2024, 1);
+            panel.GetLogicalDescendants().OfType<Button>().First(button => Equals(button.Tag, januaryKey))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            var dateValue = AutoFilterChecklistPlanner.ToFilterText(DateTimeValue.FromDateTime(new DateTime(2024, 1, 3)));
+            var leaf = panel.GetLogicalDescendants().OfType<CheckBox>().Single(box => Equals(box.Tag, dateValue));
+            leaf.IsChecked = true;
+            Click(panel, "AutoFilterOkButton");
+
+            Assert.Equal([3u, 4u], fixture.Sheet.FilterHiddenRows.Order());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SecondOperatorHasNoNoneRowAndNeedsAValueLikeWpf()
     {
         await Session.Dispatch(() =>
