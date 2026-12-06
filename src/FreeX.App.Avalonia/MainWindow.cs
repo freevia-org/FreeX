@@ -30247,7 +30247,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 var fileAccessIdentity = await _workbookFileAccessService.CreateIdentityAsync(
                     path,
                     pickedStorageFile.StorageFile);
-                return await SaveWorkbookToTargetAsync(target!, fileAccessIdentity);
+                return await SaveWorkbookToTargetAsync(
+                    target!,
+                    fileAccessIdentity,
+                    // The save panel can return a bookmark before this file exists. Refresh it
+                    // after the atomic write, while the original picker grant is still alive.
+                    resolveCommittedFileAccessIdentityAsync: async () =>
+                        await _workbookFileAccessService.CreateIdentityAsync(
+                            path,
+                            pickedStorageFile.StorageFile,
+                            existingIdentity: fileAccessIdentity));
             }
         }
         finally
@@ -30658,7 +30667,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task<bool> SaveWorkbookToTargetAsync(
         FileSaveTarget target,
-        WorkbookFileAccessIdentity? fileAccessIdentity = null)
+        WorkbookFileAccessIdentity? fileAccessIdentity = null,
+        Func<Task<WorkbookFileAccessIdentity?>>? resolveCommittedFileAccessIdentityAsync = null)
     {
         if (_fileWorkflow.ShouldSkipSaveTargetWrite(_session.IsDirty, _session.CurrentFilePath, target))
         {
@@ -30712,7 +30722,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     var fileAccess = await _workbookFileAccessService.BeginAccessAsync(
                         StorageProvider,
                         fileAccessIdentity);
-                    return new WorkbookSaveExecutionPreparation(fileAccessIdentity, fileAccess);
+                    return new WorkbookSaveExecutionPreparation(
+                        fileAccessIdentity,
+                        fileAccess,
+                        resolveCommittedFileAccessIdentityAsync);
                 },
                 ApplyCompletion: plan => _session.ApplySaveCompletion(plan),
                 CancellationToken: operationCancellation.Token,

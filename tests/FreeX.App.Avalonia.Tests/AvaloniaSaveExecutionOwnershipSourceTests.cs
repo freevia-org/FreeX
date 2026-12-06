@@ -16,7 +16,9 @@ public sealed class AvaloniaSaveExecutionOwnershipSourceTests
 
         source.Should().Contain("ResolveExternallyModifiedFileOverwriteConfirm(path)");
         source.Should().Contain("_workbookFileAccessService.BeginAccessAsync(");
-        source.Should().Contain("new WorkbookSaveExecutionPreparation(fileAccessIdentity, fileAccess)");
+        source.Should().Contain("new WorkbookSaveExecutionPreparation(");
+        source.Should().Contain("resolveCommittedFileAccessIdentityAsync);");
+        source.Should().Contain("pickedStorageFile.StorageFile,");
         source.Should().Contain("_saveService.SaveAsync(");
         source.Should().Contain("UpdateSaveButton()");
     }
