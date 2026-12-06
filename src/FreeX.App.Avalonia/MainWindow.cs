@@ -29891,11 +29891,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// a normal open, the snapshot path itself is never recorded in the recent-files list (it is a
     /// temporary file under the app-data recovery folder, not a document the user opened).
     /// </summary>
-    internal Task<bool> LoadRecoverySnapshotAsync(string snapshotPath, string? originalFilePath)
+    internal Task<bool> LoadRecoverySnapshotAsync(string snapshotPath, string? originalFilePath) =>
+        ApplyRecoverySnapshotAsync(() => RecoverySnapshotLoader.Load(snapshotPath, originalFilePath));
+
+    internal Task<bool> LoadRecoveryCandidateAsync(AutosaveRecoveryCandidate candidate) =>
+        ApplyRecoverySnapshotAsync(() => RecoverySnapshotLoader.LoadCandidate(candidate));
+
+    private Task<bool> ApplyRecoverySnapshotAsync(Func<StartupWorkbookLoadResult> load)
     {
         try
         {
-            var source = RecoverySnapshotLoader.Load(snapshotPath, originalFilePath);
+            var source = load();
+            var originalFilePath = source.SourcePath;
 
             var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
             ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));

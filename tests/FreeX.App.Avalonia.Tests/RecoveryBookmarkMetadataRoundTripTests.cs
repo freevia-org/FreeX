@@ -2,6 +2,7 @@ extern alias ProductionAvalonia;
 
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using Avalonia.Headless;
 using Free.Shared.AppServices;
@@ -22,7 +23,7 @@ public sealed class RecoveryBookmarkMetadataRoundTripTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
-    public Task ActualShippingAutosave_RetainsOpaqueOriginalGrantInRoundTrippedMetadata() => Run(context =>
+    public Task ActualShippingAutosave_RetainsOpaqueOriginalGrantInRoundTrippedMetadata() => Run(async context =>
     {
         var snapshot = Snapshot(context);
         AssertRecoveredContent(context, snapshot.Candidate);
@@ -39,13 +40,18 @@ public sealed class RecoveryBookmarkMetadataRoundTripTests
         parsed.Should().NotBeNull();
         var roundTrip = AutosaveSnapshotStore.SerializeSidecar(parsed!);
         JsonStringValues(roundTrip).Should().Contain(SyntheticKind).And.Contain(SyntheticPayload);
-        return Task.CompletedTask;
+        var recovered = await LoadShippingCandidate(context, new AutosaveRecoveryCandidate(
+            snapshot.Candidate.SnapshotPath, snapshot.Candidate.SidecarPath, parsed!));
+        recovered.CurrentFileAccessIdentity.Should().Be(context.ExpectedIdentity);
     }, withBookmark: true);
 
     [Fact]
     public Task LegacyPathOnlySidecar_StillLoadsRealSnapshotWithOriginalPathAndName() => Run(context =>
     {
         var snapshot = Snapshot(context);
+        using (var json = JsonDocument.Parse(snapshot.Json))
+            json.RootElement.TryGetProperty("originalFileAccessIdentity", out _).Should().BeFalse(
+                "path-only autosave metadata must retain its legacy JSON shape");
         var legacy = new AutosaveSidecar
         {
             OriginalFilePath = context.OriginalPath,
@@ -82,6 +88,136 @@ public sealed class RecoveryBookmarkMetadataRoundTripTests
         return Task.CompletedTask;
     }, untitled: true);
 
+    [Theory]
+    [InlineData("42")]
+    [InlineData("\"not-an-identity\"")]
+    [InlineData("[]")]
+    [InlineData("{\"LocalPath\":null,\"BookmarkKind\":\"scope\",\"BookmarkPayload\":\"token\"}")]
+    [InlineData("{\"LocalPath\":7,\"BookmarkKind\":\"scope\",\"BookmarkPayload\":\"token\"}")]
+    [InlineData("{\"LocalPath\":\"\",\"BookmarkKind\":\"scope\",\"BookmarkPayload\":\"token\"}")]
+    public Task MalformedOptionalIdentity_KeepsRecoverableCandidateAndContent(string identityJson) => Run(async context =>
+    {
+        var snapshot = Snapshot(context);
+        var candidate = RewriteIdentity(context, snapshot, JsonNode.Parse(identityJson));
+        candidate.Sidecar.OriginalFileAccessIdentity.Should().BeNull();
+        var recovered = await LoadShippingCandidate(context, candidate);
+        recovered.CurrentFileAccessIdentity!.HasBookmark.Should().BeFalse();
+    }, withBookmark: true);
+
+    [Theory]
+    [InlineData("BookmarkKind")]
+    [InlineData("BookmarkPayload")]
+    public Task MalformedOptionalGrantMember_DoesNotInvalidateTheSidecar(string member) => Run(async context =>
+    {
+        var snapshot = Snapshot(context);
+        var identity = JsonSerializer.SerializeToNode(context.ExpectedIdentity)!.AsObject();
+        identity[member] = JsonNode.Parse("[7]");
+        var candidate = RewriteIdentity(context, snapshot, identity);
+        candidate.Sidecar.OriginalFileAccessIdentity.Should().BeNull();
+        var recovered = await LoadShippingCandidate(context, candidate);
+        recovered.CurrentFileAccessIdentity!.HasBookmark.Should().BeFalse();
+    }, withBookmark: true);
+
+    [Fact]
+    public Task MismatchedIdentity_IsNotRetargetedToTheRecoveredOriginal() => Run(async context =>
+    {
+        var snapshot = Snapshot(context);
+        var otherPath = Path.Combine(Path.GetDirectoryName(context.OriginalPath)!, "different.fxl");
+        var mismatched = new WorkbookFileAccessIdentity(otherPath, SyntheticKind, SyntheticPayload);
+        var candidate = RewriteIdentity(context, snapshot, JsonSerializer.SerializeToNode(mismatched));
+        candidate.Sidecar.OriginalFileAccessIdentity.Should().BeNull();
+        AutosaveSnapshotStore.SerializeSidecar(candidate.Sidecar).Should().NotContain(SyntheticPayload);
+        var recovered = await LoadShippingCandidate(context, candidate);
+        recovered.CurrentFileAccessIdentity!.LocalPath.Should().Be(context.OriginalPath);
+        recovered.CurrentFileAccessIdentity.HasBookmark.Should().BeFalse();
+    }, withBookmark: true);
+
+    [Fact]
+    public Task FileUriOriginal_MatchesLocalIdentityAndLoadsThroughTheShippingRoute() => Run(async context =>
+    {
+        var snapshot = Snapshot(context);
+        var json = JsonNode.Parse(snapshot.Json)!.AsObject();
+        json["originalFilePath"] = new Uri(context.OriginalPath!).AbsoluteUri;
+        // Hydrate the optional identity first to cover JSON property-order independence.
+        var reordered = new JsonObject
+        {
+            ["originalFileAccessIdentity"] = json["originalFileAccessIdentity"]!.DeepClone()
+        };
+        foreach (var property in json)
+            if (property.Key != "originalFileAccessIdentity")
+                reordered[property.Key] = property.Value?.DeepClone();
+        File.WriteAllText(snapshot.Candidate.SidecarPath, reordered.ToJsonString());
+        var candidate = SingleCandidate(context);
+        candidate.Sidecar.OriginalFileAccessIdentity.Should().Be(context.ExpectedIdentity);
+        var recovered = await LoadShippingCandidate(context, candidate);
+        recovered.CurrentFileAccessIdentity.Should().Be(context.ExpectedIdentity);
+    }, withBookmark: true);
+
+    [Fact]
+    public Task UntitledMetadata_WithAnUnrelatedGrant_DoesNotAdoptIt() => Run(async context =>
+    {
+        var snapshot = Snapshot(context);
+        var unrelated = new WorkbookFileAccessIdentity(Path.Combine(Path.GetDirectoryName(snapshot.Candidate.SnapshotPath)!, "unrelated.fxl"),
+            SyntheticKind, SyntheticPayload);
+        var candidate = RewriteIdentity(context, snapshot, JsonSerializer.SerializeToNode(unrelated));
+        candidate.Sidecar.OriginalFileAccessIdentity.Should().BeNull();
+        var recovered = await LoadShippingCandidate(context, candidate);
+        recovered.CurrentFilePath.Should().BeNull();
+        recovered.CurrentFileAccessIdentity.Should().BeNull();
+    }, untitled: true);
+
+    [Fact]
+    public Task LegacyTwoArgumentShippingMethod_IsUnambiguousAndRemainsPathOnly() => Run(async context =>
+    {
+        var snapshot = Snapshot(context);
+        var method = typeof(ShippingMainWindow).GetMethod("LoadRecoverySnapshotAsync", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The legacy recovery method was not found.");
+        var loaded = (Task<bool>)method.Invoke(context.Window, [snapshot.Candidate.SnapshotPath, context.OriginalPath])!;
+        (await loaded).Should().BeTrue();
+        var recovered = ReadSession(context.Window);
+        recovered.CurrentFilePath.Should().Be(context.OriginalPath);
+        recovered.CurrentFileAccessIdentity!.HasBookmark.Should().BeFalse();
+        recovered.IsDirty.Should().BeTrue();
+    }, withBookmark: true);
+
+    private static AutosaveRecoveryCandidate RewriteIdentity(Context context,
+        (AutosaveRecoveryCandidate Candidate, string Json) snapshot, JsonNode? identity)
+    {
+        var json = JsonNode.Parse(snapshot.Json)!.AsObject();
+        json["originalFileAccessIdentity"] = identity;
+        File.WriteAllText(snapshot.Candidate.SidecarPath, json.ToJsonString());
+        return SingleCandidate(context);
+    }
+
+    private static AutosaveRecoveryCandidate SingleCandidate(Context context)
+    {
+        var candidates = context.Store.EnumerateCandidates();
+        candidates.Should().ContainSingle("a bad optional grant must not discard the workbook snapshot");
+        return candidates[0];
+    }
+
+    private static async Task<WorkbookSession> LoadShippingCandidate(Context context, AutosaveRecoveryCandidate candidate)
+    {
+        AssertRecoveredContent(context, candidate);
+        var sheetName = context.WorkbookSession.ActiveSheet.Name;
+        var expectedName = context.OriginalPath is null ? context.WorkbookSession.DisplayName : Path.GetFileName(context.OriginalPath);
+        var method = typeof(ShippingMainWindow).GetMethod("LoadRecoveryCandidateAsync", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The shipping recovery-candidate method was not found.");
+        var loaded = (Task<bool>)method.Invoke(context.Window, [candidate])!;
+        (await loaded).Should().BeTrue();
+        var recovered = ReadSession(context.Window);
+        recovered.CurrentFilePath.Should().Be(context.OriginalPath);
+        recovered.DisplayName.Should().Be(expectedName);
+        recovered.IsDirty.Should().BeTrue();
+        var sheet = recovered.Workbook.Sheets.Single(item => item.Name == sheetName);
+        sheet.GetValue(new CellAddress(sheet.Id, 1, 1)).Should().Be(new TextValue(RecoveredText));
+        return recovered;
+    }
+
+    private static WorkbookSession ReadSession(ShippingMainWindow window) =>
+        (WorkbookSession)(typeof(ShippingMainWindow).GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(window)
+            ?? throw new InvalidOperationException("The shipping workbook session was not found."));
+
     private static (AutosaveRecoveryCandidate Candidate, string Json) Snapshot(Context context)
     {
         var source = Assert.IsAssignableFrom<IAutosaveWorkbookSource>(context.Window);
@@ -101,7 +237,7 @@ public sealed class RecoveryBookmarkMetadataRoundTripTests
 
     private static StartupWorkbookLoadResult AssertRecoveredContent(Context context, AutosaveRecoveryCandidate candidate)
     {
-        var recovered = RecoverySnapshotLoader.Load(candidate.SnapshotPath, candidate.Sidecar.OriginalFilePath);
+        var recovered = RecoverySnapshotLoader.LoadCandidate(candidate);
         recovered.IsFallback.Should().BeFalse();
         recovered.SourcePath.Should().Be(context.OriginalPath);
         var expectedName = context.OriginalPath is null ? context.WorkbookSession.DisplayName : Path.GetFileName(context.OriginalPath);
