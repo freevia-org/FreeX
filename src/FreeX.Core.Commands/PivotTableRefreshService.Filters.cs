@@ -451,6 +451,9 @@ public static partial class PivotTableRefreshService
                 field.GroupEnd,
                 field.GroupInterval ?? 1,
                 CultureInfo.InvariantCulture),
+            // Date levels show Excel's labels ("Qtr1", "Jan"); selections saved by older FreeX builds used
+            // self-contained keys ("2024-Q1", "2024-01") and still match.
+            _ when value is DateTimeValue date => PivotDateGroupKey.FormatLegacy(date.ToDateTime(), field.Grouping),
             _ => null
         };
 
@@ -647,6 +650,14 @@ public static partial class PivotTableRefreshService
                 return -1;
             if (rightIsNumber)
                 return 1;
+
+            // Excel's date-group labels (Qtr1, Jan, 5-Jan, 1 AM, :05) sort in calendar order.
+            if (PivotDateGroupKey.TryGetSortRank(left, out var leftRank) &&
+                PivotDateGroupKey.TryGetSortRank(right, out var rightRank) &&
+                leftRank != rightRank)
+            {
+                return leftRank.CompareTo(rightRank);
+            }
 
             return StringComparer.CurrentCultureIgnoreCase.Compare(left, right);
         }

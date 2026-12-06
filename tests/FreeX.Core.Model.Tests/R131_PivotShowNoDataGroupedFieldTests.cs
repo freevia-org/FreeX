@@ -7,7 +7,7 @@ namespace FreeX.Core.Model.Tests;
 /// <summary>
 /// R131-commands-pivot-shownodata-grouped: "Show items with no data" injected the pivot cache field's
 /// raw, UNGROUPED shared items (e.g. a raw ISO date string like "2026-01-05T00:00:00") straight into
-/// the candidate label set alongside the real, correctly-grouped labels (e.g. "2026-01" for a
+/// the candidate label set alongside the real, correctly-grouped labels (e.g. "Jan" for a
 /// month-grouped date field). Because the raw string never matches the grouped label textually, the
 /// no-data injection created a brand-new PHANTOM group for every raw cache value instead of
 /// recognizing it belongs to an existing (or otherwise legitimate) group -- so the rendered pivot
@@ -77,7 +77,7 @@ public sealed class R131_PivotShowNoDataGroupedFieldTests
     /// <summary>
     /// THE anchor test (row-key path, date grouping): the cache field's raw ISO shared items
     /// ("2026-01-05T00:00:00" etc.) must NOT show up verbatim as row labels once the field is grouped
-    /// by Month -- only the grouped labels ("2026-01", "2026-02", "2026-03") may appear. The extra
+    /// by Month -- only the grouped labels ("Jan", "Feb", "Mar") may appear. The extra
     /// "2026-03-10T00:00:00" shared item (present in the cache but with no matching row) proves the
     /// no-data injection still legitimately surfaces a group with zero rows -- just correctly grouped,
     /// not as its own raw phantom label.
@@ -126,14 +126,14 @@ public sealed class R131_PivotShowNoDataGroupedFieldTests
 
         var labels = CollectColumnTexts(sheet, 'D', 3, 20);
         // Exactly the 3 grouped labels plus the grand total -- no raw ISO date string anywhere.
-        labels.Should().BeEquivalentTo(["2026-01", "2026-02", "2026-03", "Grand Total"]);
+        labels.Should().BeEquivalentTo(["Jan", "Feb", "Mar", "Grand Total"]);
         labels.Should().NotContain(label => label.Contains("T00:00:00"));
 
-        Text(sheet, "D3").Should().Be("2026-01");
+        Text(sheet, "D3").Should().Be("Jan");
         Number(sheet, "E3").Should().Be(30);
-        Text(sheet, "D4").Should().Be("2026-02");
+        Text(sheet, "D4").Should().Be("Feb");
         Number(sheet, "E4").Should().Be(70);
-        Text(sheet, "D5").Should().Be("2026-03");
+        Text(sheet, "D5").Should().Be("Mar");
         Text(sheet, "E5").Should().Be("N/A");
         Text(sheet, "D6").Should().Be("Grand Total");
         Number(sheet, "E6").Should().Be(100);
@@ -187,7 +187,7 @@ public sealed class R131_PivotShowNoDataGroupedFieldTests
             .Select(col => Text(sheet, $"{col}2"))
             .Where(text => !string.IsNullOrEmpty(text))
             .ToList();
-        labels.Should().BeEquivalentTo(["2026-01", "2026-02", "2026-03", "Grand Total"]);
+        labels.Should().BeEquivalentTo(["Jan", "Feb", "Mar", "Grand Total"]);
         labels.Should().NotContain(label => label.Contains("T00:00:00"));
     }
 

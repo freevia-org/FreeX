@@ -34,10 +34,10 @@ public sealed class PivotMultiLevelGroupingTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         RowLabels(sheet, pivot).Should().Equal(
-            ("2025", "2025-11", 5d),
-            ("2026", "2026-01", 30d),
-            ("2026", "2026-02", 30d),
-            ("2026", "2026-04", 40d));
+            ("2025", "Nov", 5d),
+            ("2026", "Jan", 30d),
+            ("2026", "Feb", 30d),
+            ("2026", "Apr", 40d));
     }
 
     [Fact]
@@ -70,15 +70,32 @@ public sealed class PivotMultiLevelGroupingTests
             (4, PivotFieldGrouping.Quarter),
             (0, PivotFieldGrouping.Month));
         RowLabels(sheet, pivot).Should().Equal(
-            ("2025", "2025-Q4", "2025-11", 5d),
-            ("2026", "2026-Q1", "2026-01", 30d),
-            ("2026", "2026-Q1", "2026-02", 30d),
-            ("2026", "2026-Q2", "2026-04", 40d));
+            ("2025", "Qtr4", "Nov", 5d),
+            ("2026", "Qtr1", "Jan", 30d),
+            ("2026", "Qtr1", "Feb", 30d),
+            ("2026", "Qtr2", "Apr", 40d));
 
         command.Revert(ctx);
 
         cache.Fields.Should().Equal(fieldsBefore);
         pivot.RowFields.Should().ContainSingle().Which.SourceFieldIndex.Should().Be(0);
+    }
+
+    [Fact]
+    public void Refresh_MonthsAlone_UseExcelLabels_MergeYears_AndSortByCalendar()
+    {
+        var (workbook, sheet, pivot) = CreateDatePivot();
+        Set(sheet, "A8", DateTimeValue.FromDateTime(new DateTime(2025, 1, 31)));
+
+        new GroupPivotFieldCommand(sheet.Id, pivot.Name, 0, [PivotFieldGrouping.Month])
+            .Apply(new Context(workbook)).Success.Should().BeTrue();
+
+        // Like Excel: "Jan" covers January 2025 and 2026, and months sort Jan, Feb, Apr, Nov (not Apr first).
+        RowLabels(sheet, pivot).Should().Equal(
+            ("Jan", 60d),
+            ("Feb", 30d),
+            ("Apr", 10d),
+            ("Nov", 5d));
     }
 
     [Fact]
@@ -127,8 +144,8 @@ public sealed class PivotMultiLevelGroupingTests
             .Apply(ctx).Success.Should().BeTrue();
 
         RowLabels(sheet, pivot).Should().Equal(
-            ("2026-03-01", "2026-03-01 09:00", 3d),
-            ("2026-03-01", "2026-03-01 14:00", 4d));
+            ("1-Mar", "9 AM", 3d),
+            ("1-Mar", "2 PM", 4d));
     }
 
     [Fact]

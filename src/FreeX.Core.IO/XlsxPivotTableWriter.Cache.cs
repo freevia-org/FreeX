@@ -198,7 +198,7 @@ internal static partial class XlsxPivotTableWriter
                 payload));
     }
 
-    private static XElement ToPivotCacheFieldXml(
+    internal static XElement ToPivotCacheFieldXml(
         PivotCacheFieldModel field,
         int fieldIndex,
         XNamespace workbookNs,
@@ -235,7 +235,7 @@ internal static partial class XlsxPivotTableWriter
     // and any other OOXML consumer ignores. Emit the native CT_FieldGroup/CT_RangePr element the reader
     // (XlsxPivotCacheReader.ReadPivotCacheFieldGroup) already parses back in, so a fresh workbook's first
     // save keeps the grouping visible in real Excel.
-    private static XElement? ToPivotCacheFieldGroupXml(PivotCacheFieldModel field, int fieldIndex, XNamespace workbookNs)
+    internal static XElement? ToPivotCacheFieldGroupXml(PivotCacheFieldModel field, int fieldIndex, XNamespace workbookNs)
     {
         // Multi-level date grouping / manual groups (CT_FieldGroup par/base, ECMA-376 18.10.1.37): a source
         // field points at its next coarser grouping field with "par", and each extra grouping field names

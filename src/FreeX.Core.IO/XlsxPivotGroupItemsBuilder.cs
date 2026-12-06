@@ -97,25 +97,25 @@ internal static class XlsxPivotGroupItemsBuilder
                 break;
             case PivotFieldGrouping.Quarter:
                 for (var quarter = 1; quarter <= 4; quarter++)
-                    items.Add("Qtr" + quarter.ToString(CultureInfo.InvariantCulture));
+                    items.Add(PivotDateGroupKey.QuarterLabel(quarter));
                 break;
             case PivotFieldGrouping.Month:
                 for (var month = 1; month <= 12; month++)
-                    items.Add(new DateTime(2000, month, 1).ToString("MMM", Excel));
+                    items.Add(PivotDateGroupKey.MonthLabel(month));
                 break;
             case PivotFieldGrouping.Day:
                 // Excel lists all 366 days of a leap year.
                 for (var day = new DateTime(2000, 1, 1); day.Year == 2000; day = day.AddDays(1))
-                    items.Add(day.ToString("d-MMM", Excel));
+                    items.Add(PivotDateGroupKey.DayLabel(day));
                 break;
             case PivotFieldGrouping.Hour:
                 for (var hour = 0; hour < 24; hour++)
-                    items.Add(new DateTime(2000, 1, 1, hour, 0, 0).ToString("h tt", Excel));
+                    items.Add(PivotDateGroupKey.HourLabel(hour));
                 break;
             case PivotFieldGrouping.Minute:
             case PivotFieldGrouping.Second:
                 for (var value = 0; value < 60; value++)
-                    items.Add(":" + value.ToString("00", CultureInfo.InvariantCulture));
+                    items.Add(PivotDateGroupKey.MinuteLabel(value));
                 break;
         }
 

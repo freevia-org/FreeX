@@ -72,7 +72,11 @@ internal static class PivotTimelineSelectionPlanner
     private static string TimelineKeyText(DateTimeValue dateValue, PivotFieldModel field)
     {
         var date = dateValue.ToDateTime();
-        return PivotDateGroupKey.Format(date, field.Grouping) ?? date.ToShortDateString();
+        // A timeline filters a date span. Excel's group labels ("Jan") merge years, so select by the
+        // self-contained keys ("2026-01"), which the refresh still matches exactly.
+        return PivotDateGroupKey.FormatLegacy(date, field.Grouping)
+            ?? PivotDateGroupKey.Format(date, field.Grouping)
+            ?? date.ToShortDateString();
     }
 
     private static PivotFieldModel? FindPivotField(PivotTableModel pivotTable, int sourceFieldIndex)

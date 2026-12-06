@@ -12,46 +12,14 @@ namespace FreeX.Core.IO.Tests;
 public sealed class PivotMultiLevelGroupingIoTests
 {
     private static readonly XNamespace Ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-    private const string CachePart = "xl/pivotCache/pivotCacheDefinition1.xml";
-    private const string RecordsPart = "xl/pivotCache/pivotCacheRecords1.xml";
-    private const string TablePart = "xl/pivotTables/pivotTable1.xml";
+    internal const string CachePart = "xl/pivotCache/pivotCacheDefinition1.xml";
+    internal const string RecordsPart = "xl/pivotCache/pivotCacheRecords1.xml";
+    internal const string TablePart = "xl/pivotTables/pivotTable1.xml";
 
     [Fact]
     public void Load_ExcelYearsFieldOverMonthGroupedDate_ReadsGroupingFieldNotCalculatedField()
     {
-        using var package = XlsxPackageTestHelper.SaveWorkbook(CreateWorkbook(withGrouping: false));
-        XlsxPackageTestHelper.PatchPackageXml(package, CachePart, document =>
-        {
-            var cacheFields = document.Root!.Element(Ns + "cacheFields")!;
-            var date = cacheFields.Elements(Ns + "cacheField").First();
-            date.Elements(Ns + "fieldGroup").Remove();
-            date.Add(new XElement(Ns + "fieldGroup",
-                new XAttribute("par", "2"),
-                new XAttribute("base", "0"),
-                new XElement(Ns + "rangePr", new XAttribute("groupBy", "months"),
-                    new XAttribute("startDate", "2025-11-10T00:00:00"), new XAttribute("endDate", "2026-04-29T00:00:00")),
-                GroupItems("<11/10/2025", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", ">4/29/2026")));
-            cacheFields.Add(new XElement(Ns + "cacheField",
-                new XAttribute("name", "Years"),
-                new XAttribute("numFmtId", "0"),
-                new XAttribute("databaseField", "0"),
-                new XElement(Ns + "fieldGroup",
-                    new XAttribute("base", "0"),
-                    new XElement(Ns + "rangePr", new XAttribute("groupBy", "years"),
-                        new XAttribute("startDate", "2025-11-10T00:00:00"), new XAttribute("endDate", "2026-04-29T00:00:00")),
-                    GroupItems("<11/10/2025", "2025", "2026", ">4/29/2026"))));
-            cacheFields.SetAttributeValue("count", "3");
-        });
-        XlsxPackageTestHelper.PatchPackageXml(package, TablePart, document =>
-        {
-            var pivotFields = document.Root!.Element(Ns + "pivotFields")!;
-            pivotFields.Add(new XElement(Ns + "pivotField", new XAttribute("axis", "axisRow"), new XAttribute("showAll", "0")));
-            pivotFields.SetAttributeValue("count", pivotFields.Elements().Count().ToString());
-            var rowFields = document.Root.Element(Ns + "rowFields")!;
-            rowFields.RemoveNodes();
-            rowFields.Add(new XElement(Ns + "field", new XAttribute("x", "2")), new XElement(Ns + "field", new XAttribute("x", "0")));
-            rowFields.SetAttributeValue("count", "2");
-        });
+        using var package = CreateExcelShapedPackage();
 
         var workbook = new XlsxFileAdapter().Load(package);
 
@@ -167,12 +135,53 @@ public sealed class PivotMultiLevelGroupingIoTests
     private static IEnumerable<string> GroupItemValues(XElement fieldGroup) =>
         fieldGroup.Element(Ns + "groupItems")!.Elements().Select(item => item.Attribute("v")!.Value);
 
-    private static XElement GroupItems(params string[] values) =>
+    internal static XElement GroupItems(params string[] values) =>
         new(Ns + "groupItems",
             new XAttribute("count", values.Length.ToString()),
             values.Select(value => new XElement(Ns + "s", new XAttribute("v", value))));
 
-    private static Workbook CreateWorkbook(bool withGrouping)
+    /// <summary>A FreeX-saved date pivot patched into Excel's shape for Years over Months.</summary>
+    internal static MemoryStream CreateExcelShapedPackage()
+    {
+        var package = XlsxPackageTestHelper.SaveWorkbook(CreateWorkbook(withGrouping: false));
+        XlsxPackageTestHelper.PatchPackageXml(package, CachePart, document =>
+        {
+            var cacheFields = document.Root!.Element(Ns + "cacheFields")!;
+            var date = cacheFields.Elements(Ns + "cacheField").First();
+            date.Elements(Ns + "fieldGroup").Remove();
+            date.Add(new XElement(Ns + "fieldGroup",
+                new XAttribute("par", "2"),
+                new XAttribute("base", "0"),
+                new XElement(Ns + "rangePr", new XAttribute("groupBy", "months"),
+                    new XAttribute("startDate", "2025-11-10T00:00:00"), new XAttribute("endDate", "2026-04-29T00:00:00")),
+                GroupItems("<11/10/2025", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", ">4/29/2026")));
+            cacheFields.Add(new XElement(Ns + "cacheField",
+                new XAttribute("name", "Years"),
+                new XAttribute("numFmtId", "0"),
+                new XAttribute("databaseField", "0"),
+                new XElement(Ns + "fieldGroup",
+                    new XAttribute("base", "0"),
+                    new XElement(Ns + "rangePr", new XAttribute("groupBy", "years"),
+                        new XAttribute("startDate", "2025-11-10T00:00:00"), new XAttribute("endDate", "2026-04-29T00:00:00")),
+                    GroupItems("<11/10/2025", "2025", "2026", ">4/29/2026"))));
+            cacheFields.SetAttributeValue("count", "3");
+        });
+        XlsxPackageTestHelper.PatchPackageXml(package, TablePart, document =>
+        {
+            var pivotFields = document.Root!.Element(Ns + "pivotFields")!;
+            pivotFields.Add(new XElement(Ns + "pivotField", new XAttribute("axis", "axisRow"), new XAttribute("showAll", "0")));
+            pivotFields.SetAttributeValue("count", pivotFields.Elements().Count().ToString());
+            var rowFields = document.Root.Element(Ns + "rowFields")!;
+            rowFields.RemoveNodes();
+            rowFields.Add(new XElement(Ns + "field", new XAttribute("x", "2")), new XElement(Ns + "field", new XAttribute("x", "0")));
+            rowFields.SetAttributeValue("count", "2");
+        });
+
+        package.Position = 0;
+        return package;
+    }
+
+    internal static Workbook CreateWorkbook(bool withGrouping)
     {
         var workbook = new Workbook("MultiLevelGrouping");
         var sheet = workbook.AddSheet("Data");
@@ -222,7 +231,7 @@ public sealed class PivotMultiLevelGroupingIoTests
         return workbook;
     }
 
-    private static Workbook CreateRegionWorkbook()
+    internal static Workbook CreateRegionWorkbook()
     {
         var workbook = new Workbook("ManualGroup");
         var sheet = workbook.AddSheet("Data");

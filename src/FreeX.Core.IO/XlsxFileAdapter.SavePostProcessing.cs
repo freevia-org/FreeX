@@ -723,6 +723,10 @@ public sealed partial class XlsxFileAdapter
                 cachesById[cache.CacheId] = cache;
         }
 
+        // Grouping changed in FreeX (levels, Group Selection) goes back into the preserved cache first, so the
+        // pivotFields below can be lined up with the cache's new field list.
+        var regroupedCaches = XlsxPreservedPivotGroupingRewriter.RewriteCaches(archive, workbook);
+
         foreach (var sheet in workbook.Sheets)
         {
             foreach (var pivot in sheet.PivotTables)
@@ -743,7 +747,9 @@ public sealed partial class XlsxFileAdapter
                 cachesById.TryGetValue(pivot.CacheId, out var cache);
                 var fieldMetadata = PreservedPivotFieldMetadata.Create(pivot);
 
-                var changed = RewritePreservedPivotFieldAxes(root, pivot, cache, fieldMetadata, workbookNs);
+                var changed = cache is not null && regroupedCaches.TryGetValue(pivot.CacheId, out var regrouped) &&
+                    XlsxPreservedPivotGroupingRewriter.RewritePivotFields(root, pivot, cache, regrouped);
+                changed |= RewritePreservedPivotFieldAxes(root, pivot, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotFieldItemFilters(root, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotFieldItemExpansion(root, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotPageFieldSelections(root, cache, fieldMetadata, workbookNs);
@@ -1445,6 +1451,10 @@ public sealed partial class XlsxFileAdapter
 
             var cacheField = cache.Fields[fieldIndex];
             if (cacheField.SharedItems is not { Count: > 0 } sharedItems)
+                continue;
+
+            // A grouped field's items index its group labels, not its shared items.
+            if (cacheField.Grouping != PivotFieldGrouping.None || cacheField.IsGroupingField)
                 continue;
 
             // A single report-filter pick (no "Select Multiple Items") hides nothing: pageField@item selects it.
