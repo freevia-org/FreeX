@@ -10843,7 +10843,7 @@ public sealed partial class DocumentView : Control
         }
         colOffsets[cols] = running;
 
-        var rowBorderBands = BodyTableRowBorderBands(table, colOffsets);
+        var rowBorderBands = BodyTableRowBorderBands(table, cols);
 
         // AV-TBL-ALIGN: an inline (non-floating) table's authored w:jc/w:tblInd position -- WPF applies
         // this via ResolveTableBlockMargin's Thickness(indent [+ slack], ...); this offset is the

@@ -14,7 +14,7 @@ public sealed partial class DocumentView
     /// edge: the reference's second-row double bottom loses to a following wave, but its 6pt
     /// extent still separates the content. Paint ownership therefore cannot measure these bands.
     /// </summary>
-    private double[] BodyTableRowBorderBands(Table table, double[] columnOffsets)
+    private double[] BodyTableRowBorderBands(Table table, int columnCount)
     {
         var bands = new double[table.Rows.Count + 1];
         // Authored heights, vertical merges, independent spaced cells and recursive/floating
@@ -30,7 +30,7 @@ public sealed partial class DocumentView
         {
             foreach (var projected in TableGridProjection.ProjectRow(table.Rows[rowIndex]))
             {
-                if (projected.StartColumn >= columnOffsets.Length - 1) break;
+                if (projected.StartColumn >= columnCount) break;
                 var borders = projected.Cell.Borders;
                 var plan = TableCellBorderVisualPlanner.Build(borders, PxPerPoint);
                 if (borders?.NoTop != true)

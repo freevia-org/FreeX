@@ -16,7 +16,7 @@ public sealed class BodyTableWordRowFlowTests
     // Independent Word 365 PDF measurements for this sanitized DOCX, in points from the
     // top of its Letter page. These are physical text baselines, not glyph bounding boxes.
     // Word: Calibri 12; the shipping fallback is Carlito 12. The title differs by <0.01pt.
-    // Content bands are separated by the winning shared horizontal border's full extent;
+    // Content bands are separated by the largest authored shared horizontal border extent;
     // neither the cells nor the table author a top/bottom margin or a row height.
     [Fact]
     public Task CustomBordersReserveTheWordMeasuredRowFlow() => Session.Dispatch(() =>
