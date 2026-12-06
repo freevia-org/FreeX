@@ -216,6 +216,59 @@ public sealed partial class ViewportService : IViewportService
     }
 
     /// <summary>
+    /// Resolves one occupied cell through the same display projection used by <see cref="GetViewport"/>.
+    /// The Avalonia grid uses this for a merged anchor that is outside the viewport while a visible
+    /// part of its merge still needs to render. Keeping the projection here preserves the sheet's
+    /// formula-display setting, number format, conditional formatting, zero-display preference and
+    /// other viewport display rules instead of rebuilding a partial DisplayCell in the host.
+    /// </summary>
+    public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address)
+    {
+        var sheet = workbook.GetSheet(address.Sheet);
+        if (sheet is null || sheet.GetCell(address) is null)
+            return null;
+
+        var cfContext = BuildConditionalFormatContext(sheet, workbook);
+        var hasAnyCellComments = HasAnyCellComments(sheet);
+        var hasAnyStyleOnlyCells = sheet.HasStyleOnlyCells || sheet.ColumnStyles.Count != 0 || sheet.RowStyles.Count != 0;
+        var styleCache = new ViewportStyleCache();
+        var cells = new List<DisplayCell>(1);
+        HashSet<(uint Row, uint Col)>? seen = null;
+        var hasConditionalStyles = HasConditionalStyleRules(cfContext);
+        var hasConditionalIcons = cfContext.IconRulesByPriority.Count != 0;
+        var hasConditionalDataBars = HasConditionalDataBarRules(cfContext);
+        var targetWidthCharacters = EstimateCharacterWidth(
+            GetMergeAwareTargetWidthPixels(
+                sheet,
+                address.Sheet,
+                address.Row,
+                address.Col,
+                GetColumnWidthPixels(sheet, address.Col)));
+
+        AddDisplayCell(
+            cells,
+            ref seen,
+            dedupeCells: false,
+            workbook,
+            sheet,
+            address.Sheet,
+            address.Row,
+            address.Col,
+            targetWidthCharacters,
+            includeFormulas: true,
+            showFormulasOverride: null,
+            cfContext,
+            hasAnyCellComments,
+            hasAnyStyleOnlyCells,
+            hasConditionalStyles,
+            hasConditionalIcons,
+            hasConditionalDataBars,
+            ref styleCache);
+
+        return cells.Count == 0 ? null : cells[0];
+    }
+
+    /// <summary>
     /// Collects borders authored on cells that sit just OUTSIDE the rendered viewport window
     /// (<paramref name="rowMetrics"/>/<paramref name="colMetrics"/>) but whose facing edge is
     /// shared with a still-visible boundary cell -- e.g. scrolling down by one row moves the
