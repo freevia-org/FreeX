@@ -224,6 +224,28 @@ public sealed class DocumentCommittedTransitionTests
     }
 
     [Fact]
+    public void NoteAndBodyEditsPublishThroughOneCanonicalAuthorityWithoutVisualEchoes()
+    {
+        var f = new Fixture(); f.Document.Footnotes[47] = new Footnote(47);
+        var projection = Empty(); var note = DocumentCommandBus.CreateNoteBound(f.Bus, f.Document, 47, true, new Context(projection));
+        using var observe = f.Observe();
+        note.Execute(new InsertParagraphCommand(projection.Blocks.Count, new Paragraph("note")));
+        f.Transitions.Should().ContainSingle(); Insert(f, "body");
+        f.Transitions.Count.Should().Be(2); note.DetachBinding(); f.Bus.Undo();
+        f.Transitions.Count.Should().Be(3);
+        f.Transitions.Select(t => t.After.Identity!.Value.AuthorityId).Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void ReceiptProductionDoesNotQueryAdditionalCommandPropertiesOrChangeTheirExistingCounts()
+    {
+        var f = new Fixture(); using var observe = f.Observe(); var command = new PropertySensitiveInsert();
+        Action apply = () => f.Bus.Execute(command); apply.Should().NotThrow();
+        command.LabelReads.Should().Be(1); command.SizeReads.Should().Be(1); command.KindReads.Should().Be(0);
+        f.Transitions.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
+    }
+
+    [Fact]
     public void SubscriptionAndPureQueriesNeverPublishOrChangeTheCurrentIdentity()
     {
         var f = new Fixture(); var before = f.Bus.GetCommittedState(); using var observe = f.Observe();
@@ -261,5 +283,17 @@ public sealed class DocumentCommittedTransitionTests
         public string Label => "insert";
         public void Apply(IDocumentCommandContext context) { _insert.Apply(context); if (FailApply) throw ApplyFailure; }
         public void Revert(IDocumentCommandContext context) { Reverts++; if (FailRevert) throw RevertFailure; _insert.Revert(context); }
+    }
+    private sealed class PropertySensitiveInsert : IDocumentCommand
+    {
+        private readonly InsertParagraphCommand _insert = new(0, new Paragraph("A"));
+        public int LabelReads { get; private set; }
+        public int SizeReads { get; private set; }
+        public int KindReads { get; private set; }
+        public string Label { get { LabelReads++; return "insert"; } }
+        public int EstimatedBytes { get { SizeReads++; return 256; } }
+        public DocumentCommandMutationKind MutationKind { get { KindReads++; throw new InvalidOperationException("not a publication getter"); } }
+        public void Apply(IDocumentCommandContext context) => _insert.Apply(context);
+        public void Revert(IDocumentCommandContext context) => _insert.Revert(context);
     }
 }
