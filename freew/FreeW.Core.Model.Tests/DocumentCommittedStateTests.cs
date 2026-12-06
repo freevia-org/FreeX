@@ -76,6 +76,30 @@ public sealed class DocumentCommittedStateTests
         Position(bus).Should().NotBe(saved);
     }
 
+    [Fact]
+    public void HistoryInterleavedWithANonemptyGroupCannotReuseAnUnrelatedKnownPosition()
+    {
+        var (context, bus) = New(); context.Document.Blocks.Add(new Paragraph("A"));
+        var original = Available(bus); var redraws = 0; bus.Changed += () => redraws++;
+        var rebuilds = new List<string>();
+        IDocumentCommand Replace(string text) => new ReplaceParagraphRunsCommand(0, paragraph =>
+        { rebuilds.Add(text); paragraph.Runs.Clear(); paragraph.Runs.Add(new Run(text)); });
+        bus.Execute(Replace("B")); var savedB = Available(bus);
+        bus.BeginUndoGroup(); bus.Execute(Replace("C"));
+        bus.Undo().Should().BeTrue(); context.Document.PlainText.Should().Be("A");
+        bus.CommitUndoGroup("C captured B");
+        bus.Undo().Should().BeTrue(); context.Document.PlainText.Should().Be("B");
+        rebuilds.Should().Equal("B", "C"); redraws.Should().Be(4);
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeTrue();
+        var state = bus.GetCommittedState();
+        state.Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain,
+            "the group inverse restored B, so the prior A position is not proof of this source");
+        state.Identity.Should().BeNull();
+        bus.Redo().Should().BeTrue(); context.Document.PlainText.Should().Be("C");
+        bus.GetCommittedState().Identity.Should().BeNull();
+        original.Identity.Should().NotBe(savedB.Identity);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
