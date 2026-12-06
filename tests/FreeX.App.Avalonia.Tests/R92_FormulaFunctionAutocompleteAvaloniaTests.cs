@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia.Headless;
 using Avalonia.Input;
 using FluentAssertions;
+using FreeX.App.Services;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -167,12 +168,51 @@ public sealed class R92_FormulaFunctionAutocompleteAvaloniaTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task FormulaBar_DisabledFormulaAutoCompleteDoesNotShowSuggestions()
+    {
+        await Session.Dispatch(() =>
+        {
+            var storedOptions = new AppOptions { EnableFormulaAutoComplete = false };
+            var runtimeSession = new FreeXOptionsRuntimeSession(
+                initialOptions: storedOptions,
+                load: () => storedOptions.Clone(),
+                save: next =>
+                {
+                    storedOptions.CopyFrom(next);
+                    return true;
+                });
+            runtimeSession.LiveOptions.EnableFormulaAutoComplete.Should().BeFalse();
+            var window = CreateWindowWithCleanSheet(out var sheet, runtimeSession);
+            var actualRuntimeSession = (FreeXOptionsRuntimeSession)typeof(MainWindow)
+                .GetField("_optionsRuntimeSession", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            actualRuntimeSession.Should().BeSameAs(runtimeSession);
+            var start = new CellAddress(sheet.Id, 2, 2);
+            window.Session.SelectCell(start);
+            window.BeginFormulaEditForTest(start);
+            actualRuntimeSession.LiveOptions.EnableFormulaAutoComplete.Should().BeFalse(
+                "starting a formula edit must not reset the user's AutoComplete option");
+            TypeIntoFormulaBar(window, "=XNP");
+            actualRuntimeSession.LiveOptions.EnableFormulaAutoComplete.Should().BeFalse();
+
+            window.FunctionAutocompleteCandidatesForTest.Should().BeEmpty();
+            window.FunctionAutocompleteOpenForTest.Should().BeFalse(
+                "Excel's Formula AutoComplete option suppresses the function/name suggestion list");
+            window.FormulaBoxTextForTest.Should().Be("=XNP");
+            sheet.GetCell(start).Should().BeNull("disabled suggestions must not commit or alter the formula");
+
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
+
     private static void TypeIntoFormulaBar(MainWindow window, string text) =>
         window.SimulateFormulaBoxTypedTextForTest(text, text.Length);
 
-    private static MainWindow CreateWindowWithCleanSheet(out Sheet sheet)
+    private static MainWindow CreateWindowWithCleanSheet(out Sheet sheet, FreeXOptionsRuntimeSession? runtimeSession = null)
     {
-        var window = new MainWindow([]);
+        var window = new MainWindow([], null!, runtimeSession);
         sheet = window.Session.Workbook.AddSheet("CleanFixture");
         window.Session.SelectSheet(sheet.Id);
         return window;

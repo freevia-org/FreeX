@@ -79,4 +79,20 @@ public sealed class AutomaticallyFlashFillOptionTests
         OptionsDialogPlanner.MergeOntoFreshLoad(new AppOptions { AutomaticallyFlashFill = false }, snapshot, untouched)
             .AutomaticallyFlashFill.Should().BeFalse();
     }
+
+    [Fact]
+    public void MergeOntoFreshLoad_FormulaAutoCompleteHonorsEditAndFreshUnchangedValue()
+    {
+        var snapshot = new AppOptions { EnableFormulaAutoComplete = true };
+        var edited = snapshot.Clone();
+        edited.EnableFormulaAutoComplete = false;
+
+        OptionsDialogPlanner.MergeOntoFreshLoad(new AppOptions { EnableFormulaAutoComplete = true }, snapshot, edited)
+            .EnableFormulaAutoComplete.Should().BeFalse();
+
+        var untouched = snapshot.Clone();
+        OptionsDialogPlanner.MergeOntoFreshLoad(new AppOptions { EnableFormulaAutoComplete = false }, snapshot, untouched)
+            .EnableFormulaAutoComplete.Should().BeFalse(
+                "an unrelated dialog must preserve a concurrent formula AutoComplete preference change");
+    }
 }

@@ -16,6 +16,37 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class MainWindowFormulaBarSyncTests
 {
     [Fact]
+    public void FormulaFunctionAutocomplete_OptionControlsExistingSuggestionPopup()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using (var enabled = MainWindowHarness.Create(new FreeX.App.Services.AppOptions()))
+            {
+                enabled.EditActiveCellInFormulaBar();
+                enabled.FocusFormulaBar();
+                enabled.SetFormulaBarText("=XNP");
+                enabled.SetFormulaBarCaretIndex("=XNP".Length);
+                enabled.RefreshFormulaFunctionAutocomplete();
+                enabled.FunctionAutocompleteOpen.Should().BeTrue();
+                enabled.FunctionAutocompleteCandidates.Should().Contain("XNPV");
+            }
+
+            using (var disabled = MainWindowHarness.Create(
+                       new FreeX.App.Services.AppOptions { EnableFormulaAutoComplete = false }))
+            {
+                disabled.EditActiveCellInFormulaBar();
+                disabled.FocusFormulaBar();
+                disabled.SetFormulaBarText("=XNP");
+                disabled.SetFormulaBarCaretIndex("=XNP".Length);
+                disabled.RefreshFormulaFunctionAutocomplete();
+                disabled.FunctionAutocompleteOpen.Should().BeFalse();
+                disabled.FunctionAutocompleteCandidates.Should().BeEmpty();
+                disabled.FormulaBarText.Should().Be("=XNP");
+            }
+        });
+    }
+
+    [Fact]
     public void FunctionMenuInsertion_SeedsFormulaBarWithoutInlineEditorOverwrite()
     {
         StaTestRunner.Run(() =>

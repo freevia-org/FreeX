@@ -399,6 +399,21 @@ public sealed class FormulaRangeEditingSessionTests
         session.FunctionAutocompleteCandidates.Should().BeEmpty();
     }
 
+    [Fact]
+    public void FunctionAutocompletePreference_DisabledClearsSuggestionsAndStopsOfferingCandidates()
+    {
+        var session = new FormulaRangeEditingSession();
+        session.RefreshFunctionAutocomplete(
+            "=SU", 3, ["SUM"], definedNames: null, tableNames: null)
+            .Should().ContainSingle().Which.Should().Be("SUM");
+
+        var candidates = session.RefreshFunctionAutocomplete(
+            "=SU", 3, ["SUM"], definedNames: null, tableNames: null, enabled: false);
+
+        candidates.Should().BeEmpty();
+        session.FunctionAutocompleteCandidates.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(FormulaEditorKey.Down, FormulaFunctionAutocompleteKeyAction.MoveSelection, 1, true)]
     [InlineData(FormulaEditorKey.Up, FormulaFunctionAutocompleteKeyAction.MoveSelection, 2, true)]

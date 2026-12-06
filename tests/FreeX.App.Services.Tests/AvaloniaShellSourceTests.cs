@@ -673,6 +673,10 @@ public sealed class AvaloniaShellSourceTests
         optionsSource.Should().Contain("?? _optionsRuntimeSession.Reload();");
         optionsSource.Should().Contain("var optionsDialogSession = _optionsRuntimeSession.BeginDialog(current);");
         optionsSource.Should().Contain("OptionsDialogPlanner.TryBuildInput(");
+        optionsSource.Should().Contain("UiText.Get(\"Options_FormulaAutoComplete\")");
+        optionsSource.Should().Contain("IsChecked = current.EnableFormulaAutoComplete");
+        optionsSource.Should().Contain("formulaAutoComplete: formulaAutoCompleteBox.IsChecked == true");
+        menuSource.Should().Contain("_optionsRuntimeSession.LiveOptions.EnableFormulaAutoComplete");
         optionsSource.Should().Contain("var saveResult = optionsDialogSession.Commit(");
         optionsSource.Should().Contain("enableAutoCompleteForCellValues: advancedAutoCompleteBox.IsChecked == true");
         // R124-avalonia-options-multiwindow-lastwriter: the OK handler reloads the freshest on-disk
