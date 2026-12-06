@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Avalonia.Headless;
 using Avalonia.Threading;
 
@@ -18,13 +19,13 @@ public sealed class MacReadAloudLiteralTransportTests
     [InlineData("--help")]
     [InlineData("Καλημέρα — café\nsecond \"quoted\" line \\ end.")]
     public Task ActualMacBackendPreservesLiteralInputUnderSayProtocol(string text) =>
-        Session.Dispatch(() =>
+        Session.Dispatch<bool>(async () =>
         {
             if (!OperatingSystem.IsMacOS())
                 throw new PlatformNotSupportedException("Requires the macOS speech backend selection.");
 
-            // This assembly references the normal shipping app. Its existing serialized test
-            // session permits a scoped PATH replacement without another test observing it.
+            // This assembly references the normal shipping app. The nonparallel collection
+            // isolates this process-global PATH replacement from every other test collection.
             using var temporary = new TestTemporaryDirectory("freew-mac-speech-literal-");
             var executable = Path.Combine(temporary.Path, "say");
             var argumentsFile = Path.Combine(temporary.Path, "arguments.bin");
@@ -65,19 +66,41 @@ public sealed class MacReadAloudLiteralTransportTests
             var previousPath = Environment.GetEnvironmentVariable("PATH");
             using var engine = new AvaloniaSpeechEngine(); // Actual platform/backend factory and process runner.
             var completions = 0;
+            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var elapsed = Stopwatch.StartNew();
             try
             {
                 Environment.SetEnvironmentVariable("PATH", temporary.Path);
                 engine.IsBackendAvailable.Should().BeTrue();
                 engine.SupportsPause.Should().BeTrue();
-                engine.SpeakAsync(text, () => completions++);
-                var elapsed = Stopwatch.StartNew();
-                while (completions == 0 && elapsed.Elapsed < TimeSpan.FromSeconds(10))
+                engine.SpeakAsync(text, () => { completions++; completed.TrySetResult(); });
+                try
                 {
-                    Dispatcher.UIThread.RunJobs();
-                    Thread.Sleep(10);
+                    // Yield to the same UI loop that delivers the shipping engine's completion.
+                    // RunJobs can drain unrelated render work for longer than a stopwatch loop's
+                    // deadline, leaving a newly posted completion unpumped at its final assertion.
+                    await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 }
-                completions.Should().Be(1, "the actual owned capture process must exit and complete exactly once");
+                catch (TimeoutException) { /* Keep the completion assertion and wire diagnostics below. */ }
+                Dispatcher.UIThread.CheckAccess().Should().BeTrue();
+                var observation = new
+                {
+                    ElapsedMilliseconds = elapsed.Elapsed.TotalMilliseconds,
+                    Completions = completions,
+                    Operation = ReadObservation(operationFile),
+                    ArgumentsBytes = File.Exists(argumentsFile) ? new FileInfo(argumentsFile).Length : -1,
+                    InputBytes = File.Exists(inputFile) ? new FileInfo(inputFile).Length : -1,
+                    SpokenBytes = File.Exists(spokenFile) ? new FileInfo(spokenFile).Length : -1,
+                    Child = ObserveChild(pidFile),
+                };
+                var diagnostic = JsonSerializer.Serialize(observation);
+                if (Environment.GetEnvironmentVariable("FREEX_MAC_SPEECH_EVIDENCE_DIRECTORY") is { Length: > 0 } directory)
+                {
+                    Directory.CreateDirectory(directory);
+                    var name = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+                    File.WriteAllText(Path.Combine(directory, name + ".json"), diagnostic);
+                }
+                completions.Should().Be(1, "the actual owned capture process must exit and complete exactly once: {0}", diagnostic);
                 File.Exists(pidFile).Should().BeTrue("the macOS backend must launch the PATH-selected say executable");
                 int.Parse(File.ReadAllText(pidFile), CultureInfo.InvariantCulture).Should().BeGreaterThan(0);
                 File.Exists(argumentsFile).Should().BeTrue();
@@ -109,6 +132,7 @@ public sealed class MacReadAloudLiteralTransportTests
                     if (count == 2) arguments.Should().Equal("-f", "-");
                 }
 
+                return true;
             }
             finally
             {
@@ -119,6 +143,20 @@ public sealed class MacReadAloudLiteralTransportTests
         }, CancellationToken.None);
 
     private static string Quote(string value) => "'" + value.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'";
+
+    private static string ReadObservation(string path) => File.Exists(path) ? File.ReadAllText(path) : "missing";
+
+    private static string ObserveChild(string pidFile)
+    {
+        if (!File.Exists(pidFile)) return "not recorded";
+        var pid = int.Parse(File.ReadAllText(pidFile), CultureInfo.InvariantCulture);
+        try
+        {
+            using var child = Process.GetProcessById(pid);
+            return child.HasExited ? "exited" : "running";
+        }
+        catch (ArgumentException) { return "reaped"; }
+    }
 }
 
 [AttributeUsage(AttributeTargets.Method)]
