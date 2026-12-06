@@ -305,7 +305,7 @@ public sealed class DocumentCommittedStateTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void IncompleteSourceRollbackIsUncertainEvenWhenOtherCallbacksAlsoFail(bool scope)
+    public void IncompleteSourceRollbackIsUncertain(bool scope)
     {
         var (_, bus) = New(); var before = Available(bus);
         var command = new FaultCommand(new InsertParagraphCommand(0, new Paragraph("A"))) { FailRevertBefore = true };
@@ -415,6 +415,73 @@ public sealed class DocumentCommittedStateTests
         view.DetachBinding();
         view.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.InvalidOwner);
         Available(owner).Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void BoundHistoryAdmissionRefusalPreservesItsKnownPositionAndCanReplayWhenOwnerReturns(bool note, bool redo)
+    {
+        var (context, owner) = New(); var current = true;
+        Context viewContext;
+        DocumentCommandBus view;
+        if (note)
+        {
+            context.Document.Footnotes[47] = new Footnote(47);
+            viewContext = new Context();
+            view = DocumentCommandBus.CreateNoteBound(owner, context.Document, 47, true, viewContext, () => current);
+        }
+        else
+        {
+            viewContext = context;
+            view = DocumentCommandBus.CreateDocumentBound(owner, context.Document, viewContext, () => current);
+        }
+        var initial = Position(owner);
+        Insert(viewContext, view, "accepted");
+        var accepted = Position(owner);
+        if (redo) owner.Undo();
+        var before = Available(owner);
+        current = false;
+        Action transition = () => { if (redo) owner.Redo(); else owner.Undo(); };
+        transition.Should().Throw<InvalidOperationException>();
+        Available(owner).Should().Be(before, "this wrapper's own admission guard refused before source delegation");
+        owner.CanUndo.Should().Be(!redo); owner.CanRedo.Should().Be(redo);
+        current = true;
+        if (redo) owner.Redo().Should().BeTrue(); else owner.Undo().Should().BeTrue();
+        Position(owner).Should().Be(redo ? accepted : initial);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BoundInnerPartialFailureDoesNotInheritAnEarlierAdmissionRefusalProof(bool note)
+    {
+        var (context, owner) = New(); var current = true;
+        Context viewContext;
+        DocumentCommandBus view;
+        if (note)
+        {
+            context.Document.Footnotes[47] = new Footnote(47);
+            viewContext = new Context();
+            view = DocumentCommandBus.CreateNoteBound(owner, context.Document, 47, true, viewContext, () => current);
+        }
+        else
+        {
+            viewContext = context;
+            view = DocumentCommandBus.CreateDocumentBound(owner, context.Document, viewContext, () => current);
+        }
+        var command = new FaultCommand(new InsertParagraphCommand(viewContext.Document.Blocks.Count, new Paragraph("A")));
+        view.Execute(command);
+        current = false;
+        Action refuse = () => owner.Undo(); refuse.Should().Throw<InvalidOperationException>();
+        current = true; command.FailRevert = true;
+        Action partiallyRevert = () => owner.Undo();
+        partiallyRevert.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(command.Failure);
+        owner.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain,
+            "same exception type and a prior refusal do not prove this invocation made no source writes");
+        owner.CanUndo.Should().BeTrue(); owner.CanRedo.Should().BeFalse();
     }
 
     private static DocumentCommittedStateSnapshot Available(DocumentCommandBus bus)
