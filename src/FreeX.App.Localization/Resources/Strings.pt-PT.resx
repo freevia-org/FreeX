@@ -10595,6 +10595,12 @@ Enviar relat?rios de falhas para esta compila??o de teste?</value>
 <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Total acumulado em</value>
   </data>
+<data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% de</value>
+  </data>
+<data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% do total acumulado em</value>
+  </data>
 
 <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Diferença de</value>

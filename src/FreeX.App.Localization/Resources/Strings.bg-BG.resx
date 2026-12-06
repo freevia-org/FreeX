@@ -9763,6 +9763,12 @@
   <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Текущ общ вход</value>
   </data>
+  <data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% от</value>
+  </data>
+  <data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% текущ сбор в</value>
+  </data>
   <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Разлика от</value>
   </data>
