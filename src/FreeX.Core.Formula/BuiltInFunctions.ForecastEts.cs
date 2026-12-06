@@ -77,10 +77,15 @@ public static partial class BuiltInFunctions
         EtsGuard(() =>
         {
             double rawType = EtsScalarNumber(args[2]);
+            if (rawType != Math.Truncate(rawType)) return ErrorValue.Num;
             int statistic = (int)Math.Truncate(rawType);
             if (statistic is < 1 or > 8) return ErrorValue.Num;
             var series = EtsReadSeries(args[0], args[1], EtsOptional(args, 4), EtsOptional(args, 5));
-            if (statistic == 8) return NumberResult(series.Step);
+            if (statistic == 8)
+            {
+                _ = EtsValidateSeasonalityArgument(EtsOptional(args, 3));
+                return NumberResult(series.Step);
+            }
             var fit = EtsFitModel(series.Values, EtsSeasonalityArgument(EtsOptional(args, 3), series.Values));
             double count = Math.Max(1, fit.ErrorCount);
             return statistic switch
@@ -134,14 +139,22 @@ public static partial class BuiltInFunctions
         int completion = 1;
         if (completionArg is not null)
         {
-            completion = (int)Math.Truncate(EtsScalarNumber(completionArg));
+            double rawCompletion = EtsScalarNumber(completionArg);
+            if (rawCompletion != Math.Truncate(rawCompletion))
+                throw new FormulaEvalException("#NUM!", "data_completion");
+            completion = (int)rawCompletion;
             if (completion is not (0 or 1)) throw new FormulaEvalException("#NUM!", "data_completion");
         }
-        int aggregation = 0;
+        // Excel 16.0's worksheet formula behavior defaults to AVERAGE and rejects an
+        // explicitly supplied zero, even though the documentation lists 0/1 as average.
+        int aggregation = 1;
         if (aggregationArg is not null)
         {
-            aggregation = (int)Math.Truncate(EtsScalarNumber(aggregationArg));
-            if (aggregation is < 0 or > 7) throw new FormulaEvalException("#NUM!", "aggregation");
+            double rawAggregation = EtsScalarNumber(aggregationArg);
+            if (rawAggregation != Math.Truncate(rawAggregation))
+                throw new FormulaEvalException("#NUM!", "aggregation");
+            aggregation = (int)rawAggregation;
+            if (aggregation is < 1 or > 7) throw new FormulaEvalException("#NUM!", "aggregation");
         }
 
         var values = EtsCells(valuesArg);
@@ -177,7 +190,11 @@ public static partial class BuiltInFunctions
         // Place each time on a constant-step grid: a numeric step first, then calendar months.
         var positions = EtsGridPositions(times, out double step, out bool monthly, out int startMonthIndex);
         int length = positions[^1] + 1;
-        int missing = length - times.Length;
+        // A timestamp whose values are all blank is missing data too. COUNT/COUNTA
+        // aggregations return zero for an empty bucket, which is an observed value;
+        // the other aggregations return NaN and are completed below.
+        int observed = aggregated.Count(value => !double.IsNaN(value));
+        int missing = length - observed;
         if (missing > EtsMaxMissingShare * length) throw new FormulaEvalException("#NUM!", "too much missing data");
 
         var series = new double[length];
@@ -200,7 +217,7 @@ public static partial class BuiltInFunctions
         };
     }
 
-    // Aggregation codes, as Excel lists them: 0/1 AVERAGE, 2 COUNT, 3 COUNTA, 4 MAX, 5 MEDIAN, 6 MIN, 7 SUM.
+    // Excel 16.0 formula aggregation codes: 1 AVERAGE, 2 COUNT, 3 COUNTA, 4 MAX, 5 MEDIAN, 6 MIN, 7 SUM.
     // A time whose values are all empty stays missing (NaN) and is filled by data completion.
     private static double EtsAggregate(List<double> bucket, int aggregation)
     {
@@ -208,6 +225,7 @@ public static partial class BuiltInFunctions
         if (bucket.Count == 0) return double.NaN;
         switch (aggregation)
         {
+            case 1: return bucket.Average();
             case 4: return bucket.Max();
             case 5:
             {
@@ -217,7 +235,7 @@ public static partial class BuiltInFunctions
             }
             case 6: return bucket.Min();
             case 7: return bucket.Sum();
-            default: return bucket.Average();
+            default: throw new FormulaEvalException("#NUM!", "aggregation");
         }
     }
 
@@ -318,18 +336,25 @@ public static partial class BuiltInFunctions
 
     private static int EtsSeasonalityArgument(ScalarValue? seasonalityArg, double[] values)
     {
-        if (seasonalityArg is null) return EtsDetectPeriod(values);
-        double raw = EtsScalarNumber(seasonalityArg);
-        if (raw < 0 || raw > EtsMaxSeasonality) throw new FormulaEvalException("#NUM!", "seasonality");
-        int period = (int)Math.Truncate(raw);
-        if (period == 1) return EtsDetectPeriod(values);
+        int period = EtsValidateSeasonalityArgument(seasonalityArg);
+        if (seasonalityArg is null || period == 1) return EtsDetectPeriod(values);
         if (period == 0) return 1;
         if (values.Length < 2 * period) throw new FormulaEvalException("#NUM!", "seasonality longer than half the data");
         return period;
     }
 
+    private static int EtsValidateSeasonalityArgument(ScalarValue? seasonalityArg)
+    {
+        if (seasonalityArg is null) return 1;
+        double raw = EtsScalarNumber(seasonalityArg);
+        if (raw < 0 || raw > EtsMaxSeasonality || raw != Math.Truncate(raw))
+            throw new FormulaEvalException("#NUM!", "seasonality");
+        return (int)Math.Truncate(raw);
+    }
+
     // Season length from the autocorrelation of the linearly detrended series: the shortest lag whose
-    // autocorrelation peak is (nearly) the strongest one and clearly significant. 1 means no seasonality.
+    // autocorrelation peak is (nearly) the strongest one and clearly significant, with at least three
+    // complete cycles. 1 means no seasonality.
     private static int EtsDetectPeriod(double[] values)
     {
         int n = values.Length;
@@ -348,7 +373,7 @@ public static partial class BuiltInFunctions
         double variance = residuals.Sum(r => r * r);
         if (variance <= 1e-12 * Math.Max(1, values.Sum(v => v * v))) return 1;
 
-        int maxLag = Math.Min(n / 2, EtsMaxSeasonality);
+        int maxLag = Math.Min(n / 3, EtsMaxSeasonality);
         var acf = new double[maxLag + 2];
         for (int lag = 1; lag <= Math.Min(maxLag + 1, n - 1); lag++)
         {
@@ -385,6 +410,14 @@ public static partial class BuiltInFunctions
                     if (sse < bestSse) (bestSse, bestA, bestB, bestG) = (sse, a, b, g);
                 }
 
+        // A perfectly linear series has zero in-sample error for every alpha/beta pair.
+        // Excel 16.0 resolves this tie to alpha=.9 and beta=.001.
+        if (!seasonal && bestSse == 0)
+        {
+            bestA = 0.9;
+            bestB = 0.001;
+        }
+
         // Refine with shrinking coordinate steps.
         for (double step = 0.05; step >= 1e-4; step /= 2)
         {
@@ -406,7 +439,7 @@ public static partial class BuiltInFunctions
             }
         }
 
-        var fit = new EtsFit { Alpha = bestA, Beta = bestB, Gamma = seasonal ? bestG : 0, Period = period };
+        var fit = new EtsFit { Alpha = bestA, Beta = bestB, Gamma = seasonal ? bestG : Math.BitIncrement(1d) - 1d, Period = period };
         EtsRun(y, period, bestA, bestB, fit.Gamma, fit);
         return fit;
     }

@@ -36,6 +36,18 @@ public sealed class SpellCheckSessionControllerTests
     }
 
     [Fact]
+    public void Start_UsesFlagRepeatedWordsPreferenceForFreshScans()
+    {
+        var disabled = new SpellCheckSessionController(
+            CreateAdapter("the the and teh"),
+            flagRepeatedWords: false).Start();
+        var enabled = new SpellCheckSessionController(CreateAdapter("the the and teh")).Start();
+
+        disabled.Issue!.Word.Should().Be("teh");
+        enabled.Issue!.Word.Should().Be("the the");
+    }
+
+    [Fact]
     public void IgnoreOnceThenIgnoreAll_AdvancesThroughFreshSharedScans()
     {
         var adapter = CreateAdapter("teh", "teh");

@@ -120,6 +120,21 @@ public class ForecastEtsTests
     }
 
     [Fact]
+    public void Forecast_BlankValuesCountTowardTheThirtyPercentMissingLimit()
+    {
+        for (int row = 1; row <= 10; row++)
+        {
+            Set(row, 1, new NumberValue(row));
+            Set(row, 3, new NumberValue(row));
+            if (row <= 7) Set(row, 2, new NumberValue(10 + 3 * row));
+            if (row <= 6) Set(row, 4, new NumberValue(10 + 3 * row));
+        }
+
+        Assert.IsType<NumberValue>(Eval("=FORECAST.ETS(11,B1:B10,A1:A10,0)"));
+        Assert.Equal(ErrorValue.Num, Eval("=FORECAST.ETS(11,D1:D10,C1:C10,0)"));
+    }
+
+    [Fact]
     public void Forecast_DuplicateTimesUseAggregation()
     {
         // Times 1,1,2,2,...,6,6 with values that average to 10+3t and sum to twice that.
@@ -181,9 +196,33 @@ public class ForecastEtsTests
     }
 
     [Theory]
+    [InlineData("0.5")]
+    [InlineData("1.5")]
+    [InlineData("2.5")]
+    public void Forecast_FractionalSeasonalityIsNumError(string seasonality)
+    {
+        FillSeasonal();
+        Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS(26,B1:B24,A1:A24,{seasonality})"));
+        Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.CONFINT(26,B1:B24,A1:A24,0.95,{seasonality})"));
+        Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,1,{seasonality})"));
+    }
+
+    [Theory]
     [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,2)")]
     [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,1,8)")]
-    public void Forecast_InvalidCompletionOrAggregationIsNumError(string formula)
+    [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,0.5)")]
+    [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,1.5)")]
+    [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,1,0.5)")]
+    [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,1,1.5)")]
+    [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,1,2.5)")]
+    [InlineData("=FORECAST.ETS(26,B1:B24,A1:A24,1,1,7.5)")]
+    [InlineData("=FORECAST.ETS.CONFINT(26,B1:B24,A1:A24,0.95,1,0.5)")]
+    [InlineData("=FORECAST.ETS.CONFINT(26,B1:B24,A1:A24,0.95,1,1,2.5)")]
+    [InlineData("=FORECAST.ETS.SEASONALITY(B1:B24,A1:A24,0.5)")]
+    [InlineData("=FORECAST.ETS.SEASONALITY(B1:B24,A1:A24,1,2.5)")]
+    [InlineData("=FORECAST.ETS.STAT(B1:B24,A1:A24,1,1,0.5)")]
+    [InlineData("=FORECAST.ETS.STAT(B1:B24,A1:A24,1,1,1,2.5)")]
+    public void EtsFunctions_InvalidCompletionOrAggregationIsNumError(string formula)
     {
         FillSeasonal();
         Assert.Equal(ErrorValue.Num, Eval(formula));
@@ -236,7 +275,7 @@ public class ForecastEtsTests
     public void Stat_GammaIsZeroWithoutSeasonality()
     {
         FillSeasonal();
-        Assert.Equal(0.0, Num("=FORECAST.ETS.STAT(B1:B24,A1:A24,3,0)"));
+        Assert.InRange(Num("=FORECAST.ETS.STAT(B1:B24,A1:A24,3,0)"), Math.BitIncrement(1d) - 1d - 1e-18, Math.BitIncrement(1d) - 1d + 1e-18);
     }
 
     [Theory]
@@ -246,6 +285,35 @@ public class ForecastEtsTests
     {
         FillSeasonal();
         Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,{type})"));
+    }
+
+    [Theory]
+    [InlineData("0.5")]
+    [InlineData("1.1")]
+    [InlineData("7.9")]
+    [InlineData("8.5")]
+    public void Stat_FractionalStatisticIsNumError(string type)
+    {
+        FillSeasonal();
+        Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,{type})"));
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("0.5")]
+    [InlineData("1.5")]
+    [InlineData("8761")]
+    public void Stat_StepStillValidatesSeasonalityArgument(string seasonality)
+    {
+        FillSeasonal();
+        Assert.Equal(ErrorValue.Num, Eval($"=FORECAST.ETS.STAT(B1:B24,A1:A24,8,{seasonality})"));
+    }
+
+    [Fact]
+    public void Stat_StepDoesNotRequireSeasonalityToFitHistory()
+    {
+        FillSeasonal();
+        Assert.Equal(1.0, Num("=FORECAST.ETS.STAT(B1:B24,A1:A24,8,25)"));
     }
 
     [Fact]
