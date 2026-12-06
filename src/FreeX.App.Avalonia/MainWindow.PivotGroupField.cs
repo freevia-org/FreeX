@@ -183,7 +183,15 @@ public sealed partial class MainWindow
                     grouping, ungroupBox.IsChecked == true, startBox.Text, endBox.Text, intervalBox.Text,
                     out _, out _, out _, out var error))
             {
-                ShowEditIssue(error ?? PivotGroupFieldPlanner.InvalidStartMessage);
+                var (message, target) = error switch
+                {
+                    PivotGroupFieldPlanner.InvalidEndMessage =>
+                        (UiText.Get("PivotFieldGrouping_EnterValidEndingValue"), endBox),
+                    PivotGroupFieldPlanner.InvalidIntervalMessage =>
+                        (UiText.Get("PivotFieldGrouping_EnterPositiveGroupingInterval"), intervalBox),
+                    _ => (UiText.Get("PivotFieldGrouping_EnterValidStartingValue"), startBox),
+                };
+                ShowEditIssue(message, target);
                 return;
             }
 
