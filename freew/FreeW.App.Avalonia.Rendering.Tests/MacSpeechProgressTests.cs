@@ -121,9 +121,51 @@ public sealed class MacNativeSpeechProgressTests
         }
     }, CancellationToken.None);
 
+    [MacSpeechTheory]
+    [InlineData(true)]
+    public Task PausedAndOldGenerationProgressCannotOverwriteTheReplacementUtterance(bool _) => Session.Dispatch<bool>(async () =>
+    {
+        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
+        var observed = new ConcurrentQueue<(int Pid, JsonElement Message)>(); var posted = new ConcurrentQueue<Action>();
+        using var engine = new MacSpeechEngine(new ReadAloudSettings(Rate: 7, Volume: 0), Helper,
+            (pid, message) => observed.Enqueue((pid, message)), postProgress: posted.Enqueue);
+        var oldProgress = 0; var newProgress = 0; var completions = 0;
+        var text = string.Concat(Enumerable.Repeat("A synthetic long sentence keeps queued progress within its own source. ", 12));
+        try
+        {
+            engine.SpeakAsync(text, _ => oldProgress++, () => completions++);
+            await WaitFor(() => !posted.IsEmpty, TimeSpan.FromSeconds(10));
+            posted.TryDequeue(out var oldCallback).Should().BeTrue();
+            engine.TryPause().Should().BeTrue();
+            await WaitFor(() => observed.Any(item => Event(item.Message) == "paused"), TimeSpan.FromSeconds(5));
+            oldCallback!(); oldProgress.Should().Be(0);
+            engine.Stop();
+            engine.SpeakAsync(text, _ => newProgress++, () => completions++);
+            await WaitFor(() => !posted.IsEmpty, TimeSpan.FromSeconds(10));
+            oldCallback(); // Must not clear the new generation's pending range or posted flag.
+            while (posted.TryDequeue(out var callback)) callback();
+            oldProgress.Should().Be(0); newProgress.Should().BeGreaterThan(0); completions.Should().Be(0);
+            return true;
+        }
+        finally
+        {
+            engine.Stop();
+            foreach (var pid in observed.Select(item => item.Pid).Distinct()) AssertReaped(pid);
+        }
+    }, CancellationToken.None);
+
     private static string Helper => Path.Combine(AppContext.BaseDirectory, "FreeWMacSpeech");
     private static string? Event(JsonElement message) => message.GetProperty("event").GetString();
     private static TaskCompletionSource Completion() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private static async Task WaitFor(Func<bool> condition, TimeSpan timeout)
+    {
+        var end = DateTime.UtcNow + timeout;
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= end) throw new TimeoutException("The bounded native progress condition was not observed.");
+            await Task.Delay(10);
+        }
+    }
     private static void AssertReaped(int pid)
     {
         try { using var process = Process.GetProcessById(pid); process.HasExited.Should().BeTrue("the exact speech helper must be reaped"); }
