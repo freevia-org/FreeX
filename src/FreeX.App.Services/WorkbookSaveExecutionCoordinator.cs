@@ -155,12 +155,17 @@ public sealed class WorkbookSaveExecution
             // WorkbookSaveExecutionOutcome.Canceled to the caller (which skips ApplyCompletion and recent-file
             // registration, leaving the dirty flag set) even though the file on disk already holds the new
             // content, misleading the user into re-saving or discarding a save that already succeeded.
+            // A new Save As target can acquire a different persistent identity once its file exists.
+            // Resolve it while the preparation's grant is still alive and before producing the one
+            // completion plan used for both session context and Recent registration.
+            var committedIdentity = await preparation.ResolveCommittedFileAccessIdentityAsync(_target.Path)
+                .ConfigureAwait(true);
             var completionPlan = SaveCompletionPlanner.Plan(
                 _generationAtStart,
                 _getDirtyGeneration(),
                 sameWorkbook: ReferenceEquals(_getCurrentWorkbook(), _workbookAtStart),
                 _target.Path,
-                preparation.FileAccessIdentity,
+                committedIdentity,
                 _completionDisplayName);
             DateTime? savedLastWriteTimeUtc = _fileExists(_target.Path)
                 ? _getLastWriteTimeUtc(_target.Path)
@@ -201,19 +206,46 @@ public sealed record WorkbookSaveInvocation(
 public sealed class WorkbookSaveExecutionPreparation : IDisposable
 {
     private readonly IDisposable? _lifetime;
+    private readonly Func<Task<WorkbookFileAccessIdentity?>>? _resolveCommittedFileAccessIdentityAsync;
     private int _disposed;
 
     public WorkbookSaveExecutionPreparation(
         WorkbookFileAccessIdentity? fileAccessIdentity = null,
-        IDisposable? lifetime = null)
+        IDisposable? lifetime = null,
+        Func<Task<WorkbookFileAccessIdentity?>>? resolveCommittedFileAccessIdentityAsync = null)
     {
         FileAccessIdentity = fileAccessIdentity;
         _lifetime = lifetime;
+        _resolveCommittedFileAccessIdentityAsync = resolveCommittedFileAccessIdentityAsync;
     }
 
     public WorkbookFileAccessIdentity? FileAccessIdentity { get; }
 
     public static WorkbookSaveExecutionPreparation None() => new();
+
+    internal async Task<WorkbookFileAccessIdentity?> ResolveCommittedFileAccessIdentityAsync(string targetPath)
+    {
+        if (_resolveCommittedFileAccessIdentityAsync is null)
+            return FileAccessIdentity;
+
+        try
+        {
+            var identity = await _resolveCommittedFileAccessIdentityAsync().ConfigureAwait(true);
+            if (identity is not null &&
+                LocalFilePath.TryNormalize(targetPath, out var localPath) &&
+                PlatformPathIdentityComparer.Current.Equals(identity.LocalPath, localPath))
+            {
+                return identity;
+            }
+        }
+        catch (Exception)
+        {
+            // The write has committed. Even cancellation or a failed bookmark refresh must not
+            // turn that durable success into a failed save or discard its previous access identity.
+        }
+
+        return FileAccessIdentity;
+    }
 
     public void Dispose()
     {
