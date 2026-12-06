@@ -89,4 +89,11 @@ public sealed class R576_TextToNumberCoercionIsFiniteTests
 
         value.Should().Be(ErrorValue.Value);
     }
+
+    [Fact]
+    public void NaN_literal_is_a_value_error()
+    {
+        // Measured against Excel 16.0 (en-US): =VALUE("NaN") also returns #VALUE!.
+        Evaluate("=VALUE(\"NaN\")").Should().Be(ErrorValue.Value);
+    }
 }
