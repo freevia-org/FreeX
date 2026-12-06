@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Resources;
 
@@ -71,6 +72,13 @@ public sealed class LocalizedResourceFacade
             sharedSatelliteAssemblyName);
     }
 
-    private static string GetAssemblyDirectory(Assembly assembly) =>
-        Path.GetDirectoryName(assembly.Location) ?? AppContext.BaseDirectory;
+    [UnconditionalSuppressMessage("SingleFile", "IL3000",
+        Justification = "Bundled assemblies have an empty Location and use the executable directory; file-backed assemblies retain their own satellite directory.")]
+    private static string GetAssemblyDirectory(Assembly assembly)
+    {
+        var location = assembly.Location;
+        return string.IsNullOrEmpty(location)
+            ? AppContext.BaseDirectory
+            : Path.GetDirectoryName(location) ?? AppContext.BaseDirectory;
+    }
 }
