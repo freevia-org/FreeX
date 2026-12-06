@@ -95,6 +95,77 @@ public sealed class NoteLiveEditingLifecycleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public Task ProtectionForcesTrackedNoteEditsWithoutAnAuthoredTrackRevisionsFlag(bool endnote) => InWindow(window =>
+    {
+        var fixture = CreateNotes(endnote); fixture.Document.Protection = new(ProtectionMode.TrackChangesOnly);
+        Content(fixture.Document, endnote, 47).Runs.Add(new Run("pre needle post", fixture.Typing));
+        Load(window, fixture.Document); window.Editor.RevisionAuthor = "Review User";
+        fixture.Document.TrackRevisions.Should().BeFalse(); window.Editor.TrackChangesEnabled.Should().BeTrue();
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); Focus(window, draft);
+        draft.TrackChangesEnabled.Should().BeTrue(); draft.IsEditingLocked.Should().BeFalse();
+        draft.FindNext("needle").Should().BeTrue(); draft.InsertText("NEW"); Pump();
+        var paragraph = Content(window.Editor.Document, endnote, 47);
+        paragraph.Runs.Single(run => run.Revision == RevisionKind.Inserted).Text.Should().Be("NEW");
+        paragraph.Runs.Single(run => run.Revision == RevisionKind.Deleted).Text.Should().Be("needle");
+        paragraph.Runs.Where(run => run.Revision != RevisionKind.None).Should().OnlyContain(run => run.RevisionAuthor == "Review User"
+            && !string.IsNullOrWhiteSpace(run.RevisionDateXml));
+        fixture.Document.TrackRevisions.Should().BeFalse("protection enforces the edit policy without authoring a different setting");
+        fixture.Document.Protection.Mode.Should().Be(ProtectionMode.TrackChangesOnly);
+        AssertMarker(paragraph, fixture); Body(fixture.Document).PlainText.Should().Be("BODY_TOKEN tail4748");
+        window.Editor.Undo(); Pump(); Content(fixture.Document, endnote, 47).PlainText.Should().Be("pre needle post");
+        window.Editor.Redo(); Pump(); Content(fixture.Document, endnote, 47).Runs.Should().Contain(run => run.Revision == RevisionKind.Inserted);
+    });
+
+    public static IEnumerable<object[]> TrackedProtectionCases() =>
+        from endnote in new[] { false, true }
+        from policy in new[]
+        {
+            (ProtectionMode.ReadOnly, false, ContentControlLockMode.NotSpecified, false),
+            (ProtectionMode.ReadOnly, true, ContentControlLockMode.ControlLocked, false),
+            (ProtectionMode.CommentsOnly, true, ContentControlLockMode.ControlLocked, false),
+            (ProtectionMode.FillingForms, false, ContentControlLockMode.NotSpecified, false),
+            (ProtectionMode.FillingForms, true, ContentControlLockMode.ControlLocked, true),
+            (ProtectionMode.FillingForms, true, ContentControlLockMode.ContentLocked, false),
+            (ProtectionMode.None, true, ContentControlLockMode.ContentLocked, false),
+            (ProtectionMode.None, true, ContentControlLockMode.ControlAndContentLocked, false),
+        }
+        select new object[] { endnote, policy.Item1, policy.Item2, policy.Item3, policy.Item4 };
+
+    [Theory]
+    [MemberData(nameof(TrackedProtectionCases))]
+    public Task TrackedNoteInputHonorsTheCanonicalProtectionAndContentLocks(bool endnote, ProtectionMode mode,
+        bool controlled, ContentControlLockMode lockMode, bool allowed) => InWindow(window =>
+    {
+        var fixture = CreateNotes(endnote); fixture.Document.TrackRevisions = true; fixture.Document.Protection = new(mode);
+        var control = controlled ? new ContentControl(ContentControlKind.RichText, LockMode: lockMode) : null;
+        Content(fixture.Document, endnote, 47).Runs.Add(new Run("needle", fixture.Typing) { Control = control });
+        Load(window, fixture.Document); window.Editor.RevisionAuthor = "Review User";
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); Focus(window, draft);
+        draft.TrackChangesEnabled.Should().BeTrue(); draft.RestrictEditingPolicy.Should().Be(window.Editor.RestrictEditingPolicy);
+        draft.FindNext("needle").Should().BeTrue(); draft.SelectedText.Should().Be("needle");
+        var before = JsonSerializer.Serialize(Content(fixture.Document, endnote, 47));
+        draft.InsertText("NEW"); Pump();
+        var paragraph = Content(fixture.Document, endnote, 47);
+        if (allowed)
+        {
+            paragraph.Runs.Single(run => run.Revision == RevisionKind.Inserted).Text.Should().Be("NEW");
+            paragraph.Runs.Single(run => run.Revision == RevisionKind.Inserted).Control.Should().BeSameAs(control);
+            paragraph.Runs.Single(run => run.Revision == RevisionKind.Deleted).Text.Should().Be("needle");
+            window.Editor.CanUndo.Should().BeTrue();
+        }
+        else
+        {
+            JsonSerializer.Serialize(paragraph).Should().Be(before);
+            window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeFalse();
+        }
+        AssertMarker(paragraph, fixture); Body(fixture.Document).PlainText.Should().Be("BODY_TOKEN tail4748");
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task NoteTypingWithoutApplyIsAlreadyInTheOwnedDocumentPersistenceProjection(bool endnote) => InWindow(window =>
     {
         var fixture = CreateNotes(endnote); Load(window, fixture.Document);
