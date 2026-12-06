@@ -175,8 +175,10 @@ public sealed class ReadAloudOwnedWindowActivationTests
         global::Avalonia.Input.IInputElement focused, ProgressEngine engine, bool paused, int cycle)
     {
         Pump(window, controls);
-        window.IsActive.Should().Be(focused is DocumentView);
-        controls.IsActive.Should().Be(focused is not DocumentView);
+        // The pinned headless backend raises the target's Activated callback but does not
+        // deactivate other windows. Require actual target activation without pretending this
+        // simulates native exclusive activation or a macOS window-cycle event.
+        (focused is DocumentView ? window.IsActive : controls.IsActive).Should().BeTrue();
         focused.Should().BeSameAs(window.FocusManager!.GetFocusedElement());
         var rectangles = window.Editor.ReadAloudHighlightRectangles.ToArray();
         var heartbeat = false;
