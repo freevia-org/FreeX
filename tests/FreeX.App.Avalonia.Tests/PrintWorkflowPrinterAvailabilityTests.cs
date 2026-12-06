@@ -1,3 +1,5 @@
+extern alias ProductionAvalonia;
+
 using System.Reflection;
 
 using Avalonia.Automation;
@@ -44,6 +46,23 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
         "cancelled",
         "throws",
     };
+
+    [Fact]
+    public void ProductionPrintServiceFactorySelectsTheWindowsBackendOnWindows()
+    {
+        var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+        var factory = mainWindowType.GetMethod(
+            "CreatePlatformPrintService",
+            BindingFlags.Static | BindingFlags.NonPublic);
+
+        factory.Should().NotBeNull("the shipping shell owns platform print-service selection");
+        var service = factory!.Invoke(null, null);
+        service.Should().NotBeNull();
+
+        var expectedType = OperatingSystem.IsWindows() ? "WindowsPrintService" : "CupsPrintService";
+        service!.GetType().Name.Should().Be(expectedType,
+            "Windows must expose printer discovery instead of falling back to the unsupported CUPS backend");
+    }
 
     [Theory]
     [MemberData(nameof(Shapes))]

@@ -20,7 +20,9 @@ public partial class MainWindow
     private WorkbookFileWorkflow CreateWorkbookFileWorkflow() =>
         new(
             _fileAdapters,
-            new WorkbookOpenService(openedWorkbook => _recalcEngine.RecalculateAllFormulas(openedWorkbook)),
+            new WorkbookOpenService(openedWorkbook => _recalcEngine.RecalculateAllFormulas(
+                openedWorkbook,
+                evaluationOptions: CreateFormulaEvaluationOptions(openedWorkbook))),
             request => RecentFileRegistrationService.RegisterIfNeeded(ReloadRecentFilesStore, request));
 
     private static readonly FreeXBackstageHomePanePlan BackstageHomePanePlan = FreeXBackstageHomePanePlanner.Build();
@@ -31,6 +33,7 @@ public partial class MainWindow
     {
         StartScreenOverlay.Visibility = Visibility.Visible;
         _backstageOpenRecentFilter = string.Empty;
+        _backstageOpenTab = FreeXBackstageOpenTabId.Workbooks;
         // The shared frame builds the Home pane (greeting + recent list refresh runs in its ContentFactory)
         // and lands focus on the Home rail entry. The overlay/frame become visible on the next layout pass,
         // so post the focus at Loaded priority (the rail buttons aren't focusable until they are visible) —
@@ -1144,6 +1147,8 @@ public partial class MainWindow
         if (ShowOwnedDialog(dlg) == true)
         {
             _options = dlg.Result;
+            if (!_options.EnableFormulaAutoComplete)
+                HideFormulaFunctionAutocomplete();
             var appLanguageChanged = !StringComparer.OrdinalIgnoreCase.Equals(
                 previousAppLanguage,
                 AppLanguageCatalog.NormalizeCultureName(_options.AppLanguage));
@@ -1301,7 +1306,9 @@ public partial class MainWindow
     private void OpenButton_Click(object sender, RoutedEventArgs e) =>
         RunGuardedUiCommand("Backstage Open", OpenFromBackstageAsync);
 
-    private async Task OpenFromBackstageAsync()
+    private Task OpenFromBackstageAsync() => OpenFromBackstageAsync(initialDirectory: null);
+
+    private async Task OpenFromBackstageAsync(string? initialDirectory)
     {
         var plan = WorkbookFilePickerPlanner.BuildOpenDialogPlan(_fileAdapters);
         var result = WpfFileDialogService.ShowOpenDialog(
@@ -1309,7 +1316,8 @@ public partial class MainWindow
             plan.Filter,
             plan.DefaultExtensionWithDot,
             checkFileExists: true,
-            multiselect: false);
+            multiselect: false,
+            initialDirectory: initialDirectory);
 
         if (result.Chosen)
             await OpenFileAsync(result.FileName!);

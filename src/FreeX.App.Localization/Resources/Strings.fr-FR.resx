@@ -234,6 +234,21 @@
   <data name="ChartType_ThreeDLine" xml:space="preserve">&#xD;
     <value>Ligne 3D</value>&#xD;
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">&#xD;
+    <value>Ligne empilée</value>&#xD;
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">&#xD;
+    <value>Ligne empilée à 100 %</value>&#xD;
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">&#xD;
+    <value>Ligne avec marques</value>&#xD;
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">&#xD;
+    <value>Ligne empilée avec marques</value>&#xD;
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">&#xD;
+    <value>Ligne empilée à 100 % avec marques</value>&#xD;
+  </data>
   <data name="ChartType_Pie" xml:space="preserve">&#xD;
     <value>Secteurs</value>&#xD;
   </data>

@@ -7,6 +7,7 @@ public sealed class AddChartCommand : IWorkbookCommand
 {
     private readonly SheetId _sheetId;
     private readonly ChartModel _chart;
+    private bool _lineMarkers;
     private bool _added;
 
     public string Label => "Insert Chart";
@@ -40,6 +41,18 @@ public sealed class AddChartCommand : IWorkbookCommand
         };
     }
 
+    /// <summary>
+    /// Picks one of Excel's Line-family subtypes for a new line chart: Line, Stacked Line or
+    /// 100% Stacked Line (<paramref name="lineGrouping"/>), with or without markers. No effect on
+    /// any other chart type. Call before the command is first applied.
+    /// </summary>
+    public AddChartCommand WithLineSubtype(ChartLineGrouping lineGrouping, bool lineMarkers)
+    {
+        _chart.LineGrouping = ChartLineSubtypeApplier.ResolveGrouping(_chart.Type, _chart.Type, ChartLineGrouping.Standard, lineGrouping);
+        _lineMarkers = lineMarkers && _chart.Type is ChartType.Line or ChartType.ThreeDLine;
+        return this;
+    }
+
     public CommandOutcome Apply(ICommandContext ctx)
     {
         if (ChartAuthoringPlanner.RejectIfUnsupported(_chart.Type) is { } unsupportedOutcome)
@@ -57,6 +70,8 @@ public sealed class AddChartCommand : IWorkbookCommand
         if (ChartCommandGuards.RejectIfEditObjectsBlocked(sheet) is { } protectedOutcome)
             return protectedOutcome;
 
+        if (_lineMarkers && ChartLineSubtypeApplier.WithSeriesMarkers(_chart, showMarkers: true) is { } markerFormats)
+            _chart.SeriesFormats = markerFormats;
         sheet.Charts.Add(_chart);
         _added = true;
         return new CommandOutcome(true, AffectedCells: [_chart.DataRange.Start]);

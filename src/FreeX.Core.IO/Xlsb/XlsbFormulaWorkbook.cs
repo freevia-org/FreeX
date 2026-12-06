@@ -1,0 +1,370 @@
+namespace FreeX.Core.IO.Xlsb;
+
+/// <summary>A defined name as BrtName stores it.</summary>
+internal sealed class XlsbDefinedName
+{
+    public required string Name { get; init; }
+
+    /// <summary>Tab index the name is local to, or -1 for a workbook-level name.</summary>
+    public int ScopeSheet { get; init; } = -1;
+
+    public bool IsHidden { get; set; }
+
+    /// <summary>The name stands for a function (add-in, VBA or "_xlfn." function) rather than a formula.</summary>
+    public bool IsFunction { get; set; }
+
+    public bool IsFutureFunction { get; set; }
+
+    public bool IsBuiltIn { get; set; }
+
+    public bool IsVbProcedure { get; set; }
+
+    public bool IsXlm { get; set; }
+
+    public int FunctionGroupId { get; set; }
+
+    public string? Comment { get; set; }
+
+    /// <summary>Formula text (OOXML form, no "="); null when the name has no formula.</summary>
+    public string? Formula { get; set; }
+}
+
+/// <summary>A table's geometry, used to turn structured references into cell ranges.</summary>
+internal sealed record XlsbTableInfo(
+    string Name,
+    int SheetIndex,
+    XlsbCellRange Range,
+    int HeaderRowCount,
+    int TotalsRowCount,
+    IReadOnlyList<string> Columns);
+
+/// <summary>
+/// The workbook-wide tables BIFF12 formulas index into: sheets, the BrtExternSheet (XTI) list and
+/// the BrtName list. Shared by the .xlsb writer and reader.
+/// </summary>
+internal sealed class XlsbFormulaWorkbook : IXlsbFormulaWorkbook
+{
+    private readonly List<string> _sheets;
+    private readonly List<(int First, int Last)> _externSheets = [];
+    private readonly List<XlsbDefinedName> _names = [];
+    private readonly List<XlsbTableInfo> _tables = [];
+
+    public XlsbFormulaWorkbook(IEnumerable<string> sheetNames)
+    {
+        _sheets = sheetNames.ToList();
+    }
+
+    public IReadOnlyList<string> Sheets => _sheets;
+
+    public IReadOnlyList<(int First, int Last)> ExternSheets => _externSheets;
+
+    public IReadOnlyList<XlsbDefinedName> Names => _names;
+
+    public List<XlsbTableInfo> Tables => _tables;
+
+    public void AddName(XlsbDefinedName name) => _names.Add(name);
+
+    /// <summary>Extern-sheet entries read from a file, in file order.</summary>
+    public void AddExternSheet(int first, int last) => _externSheets.Add((first, last));
+
+    public int GetSheetIndex(string sheetName)
+    {
+        for (var i = 0; i < _sheets.Count; i++)
+        {
+            if (string.Equals(_sheets[i], sheetName, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return -1;
+    }
+
+    public string GetSheetName(int sheetIndex) =>
+        sheetIndex >= 0 && sheetIndex < _sheets.Count ? _sheets[sheetIndex] : "#REF";
+
+    public int GetExternSheetIndex(int firstSheet, int lastSheet)
+    {
+        var index = _externSheets.IndexOf((firstSheet, lastSheet));
+        if (index >= 0)
+            return index;
+        _externSheets.Add((firstSheet, lastSheet));
+        return _externSheets.Count - 1;
+    }
+
+    public bool TryGetExternSheet(int externSheetIndex, out int firstSheet, out int lastSheet)
+    {
+        if (externSheetIndex >= 0 && externSheetIndex < _externSheets.Count)
+        {
+            (firstSheet, lastSheet) = _externSheets[externSheetIndex];
+            // -2 marks a reference to another workbook, which this reader does not resolve.
+            return firstSheet >= 0 && lastSheet >= 0 && firstSheet < _sheets.Count && lastSheet < _sheets.Count;
+        }
+        firstSheet = lastSheet = -1;
+        return false;
+    }
+
+    public int GetOrAddNameIndex(string name, int scopeSheet)
+    {
+        var local = _names.FindIndex(n => !n.IsFunction && n.ScopeSheet == scopeSheet && scopeSheet >= 0 &&
+                                          string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (local >= 0)
+            return local + 1;
+        var global = _names.FindIndex(n => !n.IsFunction && n.ScopeSheet < 0 &&
+                                           string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (global >= 0)
+            return global + 1;
+
+        // Excel keeps an entry for a name a formula uses before it is defined.
+        _names.Add(new XlsbDefinedName { Name = name, ScopeSheet = -1 });
+        return _names.Count;
+    }
+
+    public int GetOrAddFunctionNameIndex(string functionName)
+    {
+        var existing = _names.FindIndex(n => n.IsFunction && string.Equals(n.Name, functionName, StringComparison.OrdinalIgnoreCase));
+        if (existing >= 0)
+            return existing + 1;
+
+        var isFuture = functionName.StartsWith(XlsbFunctionTable.FuturePrefix, StringComparison.OrdinalIgnoreCase);
+        _names.Add(new XlsbDefinedName
+        {
+            Name = functionName,
+            IsFunction = true,
+            IsFutureFunction = isFuture,
+            IsHidden = isFuture,
+        });
+        return _names.Count;
+    }
+
+    public bool TryGetName(int nameIndex, out string name, out int scopeSheet, out bool isFunction)
+    {
+        if (nameIndex >= 1 && nameIndex <= _names.Count)
+        {
+            var entry = _names[nameIndex - 1];
+            name = entry.Name;
+            scopeSheet = entry.ScopeSheet;
+            isFunction = entry.IsFunction;
+            return true;
+        }
+        name = string.Empty;
+        scopeSheet = -1;
+        isFunction = false;
+        return false;
+    }
+
+    public bool TryResolveStructuredReference(string tableName, string specifier, int formulaRow, out int sheetIndex, out XlsbCellRange range)
+    {
+        sheetIndex = -1;
+        range = default;
+        var table = _tables.FirstOrDefault(t => string.Equals(t.Name, tableName, StringComparison.OrdinalIgnoreCase));
+        if (table is null)
+            return false;
+        if (!XlsbStructuredReference.TryResolve(table, specifier, formulaRow, out range))
+            return false;
+        sheetIndex = table.SheetIndex;
+        return true;
+    }
+}
+
+/// <summary>Resolves the bracketed part of a structured reference against a table's geometry.</summary>
+internal static class XlsbStructuredReference
+{
+    public static bool TryResolve(XlsbTableInfo table, string specifier, int formulaRow, out XlsbCellRange range)
+    {
+        range = default;
+        var items = SplitItems(specifier);
+        if (items is null)
+            return false;
+
+        var headerFirst = table.Range.FirstRow;
+        var dataFirst = headerFirst + table.HeaderRowCount;
+        var dataLast = table.Range.LastRow - table.TotalsRowCount;
+        int firstRow = dataFirst, lastRow = dataLast;
+        int firstColumn = table.Range.FirstColumn, lastColumn = table.Range.LastColumn;
+        var rowsSet = false;
+        var columnsSet = false;
+
+        void AddRows(int first, int last)
+        {
+            if (!rowsSet)
+            {
+                firstRow = first;
+                lastRow = last;
+                rowsSet = true;
+            }
+            else
+            {
+                firstRow = Math.Min(firstRow, first);
+                lastRow = Math.Max(lastRow, last);
+            }
+        }
+
+        foreach (var raw in items)
+        {
+            var item = raw.Trim();
+            if (item.Length == 0)
+                continue;
+            if (item.StartsWith('@'))
+            {
+                if (formulaRow < dataFirst || formulaRow > dataLast)
+                    return false;
+                AddRows(formulaRow, formulaRow);
+                item = item[1..].Trim();
+                if (item.StartsWith('[') && item.EndsWith(']'))
+                    item = item[1..^1];
+                if (item.Length == 0)
+                    continue;
+            }
+
+            switch (item.ToUpperInvariant())
+            {
+                case "#ALL":
+                    AddRows(headerFirst, table.Range.LastRow);
+                    continue;
+                case "#DATA":
+                    AddRows(dataFirst, dataLast);
+                    continue;
+                case "#HEADERS":
+                    if (table.HeaderRowCount == 0)
+                        return false;
+                    AddRows(headerFirst, headerFirst);
+                    continue;
+                case "#TOTALS":
+                    if (table.TotalsRowCount == 0)
+                        return false;
+                    AddRows(table.Range.LastRow, table.Range.LastRow);
+                    continue;
+                case "#THIS ROW":
+                    if (formulaRow < dataFirst || formulaRow > dataLast)
+                        return false;
+                    AddRows(formulaRow, formulaRow);
+                    continue;
+            }
+
+            // Column or column range: Col, or [Col1]:[Col2]
+            var parts = SplitColumnRange(item);
+            var start = FindColumn(table, parts.Start);
+            var end = parts.End is null ? start : FindColumn(table, parts.End);
+            if (start < 0 || end < 0 || columnsSet)
+                return false;
+            firstColumn = table.Range.FirstColumn + Math.Min(start, end);
+            lastColumn = table.Range.FirstColumn + Math.Max(start, end);
+            columnsSet = true;
+        }
+
+        if (lastRow < firstRow)
+            return false;
+        range = new XlsbCellRange(firstRow, lastRow, firstColumn, lastColumn);
+        return true;
+    }
+
+    private static int FindColumn(XlsbTableInfo table, string name)
+    {
+        var unescaped = Unescape(name.Trim());
+        for (var i = 0; i < table.Columns.Count; i++)
+        {
+            if (string.Equals(table.Columns[i], unescaped, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return -1;
+    }
+
+    private static string Unescape(string name)
+    {
+        var builder = new System.Text.StringBuilder(name.Length);
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (name[i] == '\'' && i + 1 < name.Length)
+                i++;
+            builder.Append(name[i]);
+        }
+        return builder.ToString();
+    }
+
+    private static (string Start, string? End) SplitColumnRange(string item)
+    {
+        if (item.StartsWith('['))
+        {
+            var close = FindClose(item, 0);
+            if (close > 0)
+            {
+                var first = item[1..close];
+                var rest = item[(close + 1)..].Trim();
+                if (rest.StartsWith(':'))
+                {
+                    var second = rest[1..].Trim();
+                    if (second.StartsWith('[') && second.EndsWith(']'))
+                        second = second[1..^1];
+                    return (first, second);
+                }
+                return (first, null);
+            }
+        }
+        return (item, null);
+    }
+
+    private static int FindClose(string text, int open)
+    {
+        for (var i = open + 1; i < text.Length; i++)
+        {
+            if (text[i] == '\'')
+            {
+                i++;
+                continue;
+            }
+            if (text[i] == ']')
+                return i;
+        }
+        return -1;
+    }
+
+    // "[Col]" -> ["Col"]; "[[#Headers],[Col]]" -> ["#Headers", "Col"]; "[]" -> []
+    private static List<string>? SplitItems(string specifier)
+    {
+        var text = specifier.Trim();
+        if (!text.StartsWith('[') || !text.EndsWith(']'))
+            return null;
+        var inner = text[1..^1];
+        if (!inner.TrimStart().StartsWith('['))
+            return [inner];
+
+        var items = new List<string>();
+        var i = 0;
+        while (i < inner.Length)
+        {
+            while (i < inner.Length && (inner[i] == ',' || inner[i] == ' '))
+                i++;
+            if (i >= inner.Length)
+                break;
+            if (inner[i] != '[')
+                return null;
+            var close = FindClose(inner, i);
+            if (close < 0)
+                return null;
+            var item = inner[(i + 1)..close];
+            i = close + 1;
+            // Column range: [A]:[B]
+            var save = i;
+            while (i < inner.Length && inner[i] == ' ')
+                i++;
+            if (i < inner.Length && inner[i] == ':')
+            {
+                i++;
+                while (i < inner.Length && inner[i] == ' ')
+                    i++;
+                if (i < inner.Length && inner[i] == '[')
+                {
+                    var close2 = FindClose(inner, i);
+                    if (close2 < 0)
+                        return null;
+                    item = "[" + item + "]:[" + inner[(i + 1)..close2] + "]";
+                    i = close2 + 1;
+                }
+            }
+            else
+            {
+                i = save;
+            }
+            items.Add(item);
+        }
+        return items;
+    }
+}

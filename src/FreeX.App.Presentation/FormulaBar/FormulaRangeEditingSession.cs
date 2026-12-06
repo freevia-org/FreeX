@@ -750,8 +750,15 @@ public sealed class FormulaRangeEditingSession
         int caretIndex,
         IEnumerable<string>? functionNames,
         IEnumerable<string>? definedNames,
-        IEnumerable<string>? tableNames)
+        IEnumerable<string>? tableNames,
+        bool enabled = true)
     {
+        if (!enabled)
+        {
+            ClearFunctionAutocomplete();
+            return FunctionAutocompleteCandidates;
+        }
+
         if (!FormulaFunctionAutocompletePlanner.ShouldShowAutocomplete(
                 text,
                 caretIndex,

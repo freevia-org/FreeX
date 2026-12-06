@@ -20,6 +20,7 @@ public sealed class AvaloniaProjectPortabilityGuardTests
         "Free.Shared.Drawing",
         "Free.Shared.Drawing.Avalonia",
         "Free.Shared.Localization",
+        "Free.Shared.AppServices.Windows",
         "Free.Shared.Pdf",
         "Free.Shared.Pdf.Skia",
         "Free.Shared.Ribbon",
@@ -91,7 +92,16 @@ public sealed class AvaloniaProjectPortabilityGuardTests
 
         projectReferences.Should().Equal(
             AllowedProjectReferences,
-            "the Avalonia app path must stay explicitly bounded to app services and core projects, not the Windows/WPF host projects");
+            "the Avalonia app may use the shared Windows print adapter through its portable net10.0 target, but must not reference Windows/WPF host projects");
+
+        var windowsPrintServiceProject = XDocument.Load(RepositoryFileLocator.Find(
+            "shared", "Free.Shared.AppServices.Windows", "Free.Shared.AppServices.Windows.csproj"));
+        PortableBoundaryGuard.ProjectPropertyValues(windowsPrintServiceProject, "TargetFrameworks")
+            .Should()
+            .ContainSingle()
+            .Which.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Should()
+            .Contain("net10.0", "the Avalonia host must resolve the Windows print adapter's portable target");
 
         var dependencyViolations = PortableBoundaryGuard.ProjectDependencyMarkers(project)
             .SelectMany(marker => PortableForbiddenPatterns

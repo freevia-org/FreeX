@@ -224,8 +224,7 @@
                         <CheckBox x:Name="OptR1C1" Content="{local:Loc Key=Options_UseR1C1ReferenceStyle}"
                                   FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptFormulasAutocomplete"
-                                  Content="{local:Loc Key=Options_EnableAutoCompleteForCellValues}"
-                                  IsEnabled="False"
+                                  Content="{local:Loc Key=Options_FormulaAutoComplete}"
                                   FontSize="12" Margin="0,0,0,4"/>
 
                         <TextBlock Text="{local:Loc Key=Options_ErrorCheckingRules}"
@@ -248,7 +247,6 @@
                                   FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptProofingIgnoreUppercase"
                                   Content="{local:Loc Key=Options_IgnoreWordsInUPPERCASE}"
-                                  IsEnabled="False"
                                   FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptProofingFlagRepeatedWords"
                                   Content="{local:Loc Key=Options_FlagRepeatedWords}"

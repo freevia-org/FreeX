@@ -207,6 +207,13 @@ public sealed partial class MainWindow
         var r1c1Box = new CheckBox { Content = StripDisplayMnemonic(UiText.Get("Options_UseR1C1ReferenceStyle")), IsChecked = current.UseR1C1ReferenceStyle };
         ApplyOptionsCheckBoxChrome(r1c1Box);
         AutomationProperties.SetAutomationId(r1c1Box, "OptionsR1C1ReferenceStyleCheckBox");
+        var formulaAutoCompleteBox = new CheckBox
+        {
+            Content = StripDisplayMnemonic(UiText.Get("Options_FormulaAutoComplete")),
+            IsChecked = current.EnableFormulaAutoComplete,
+        };
+        ApplyOptionsCheckBoxChrome(formulaAutoCompleteBox);
+        AutomationProperties.SetAutomationId(formulaAutoCompleteBox, "OptionsFormulaAutoCompleteCheckBox");
 
         var errorRuleBoxes = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         var errorRulesPanel = new StackPanel { Spacing = 0 };
@@ -272,9 +279,7 @@ public sealed partial class MainWindow
             iterationLimitsRow,
             OptionsSectionHeader(OptionsText("Options_WorkingWithFormulas"), topMargin: 18),
             OptionsToggleRow(r1c1Box, new Thickness(0, 0, 0, 6)),
-            OptionsToggleRow(
-                OptionsCheckBox(OptionsText("Options_EnableAutoCompleteForCellValues"), isChecked: true, isEnabled: false),
-                new Thickness(0, 0, 0, 4)),
+            OptionsToggleRow(formulaAutoCompleteBox, new Thickness(0, 0, 0, 4)),
             OptionsSectionHeader(OptionsText("Options_ErrorCheckingRules"), topMargin: 18),
             OptionsDescription(OptionsText("Options_EnableBackgroundErrorChecksFor"), bottomMargin: 8),
             errorRulesPanel);
@@ -439,7 +444,7 @@ public sealed partial class MainWindow
                     OptionsCheckBox(OptionsText("Options_CheckSpellingAsYouType"), isChecked: true, isEnabled: false),
                     new Thickness(0)),
                 OptionsToggleRow(
-                    OptionsCheckBox(OptionsText("Options_IgnoreWordsInUPPERCASE"), isChecked: current.ProofingIgnoreUppercase, isEnabled: false),
+                    OptionsCheckBox(OptionsText("Options_IgnoreWordsInUPPERCASE"), isChecked: current.ProofingIgnoreUppercase),
                     new Thickness(0)),
                 OptionsToggleRow(
                     OptionsCheckBox(OptionsText("Options_FlagRepeatedWords"), isEnabled: false),
@@ -1290,7 +1295,8 @@ public sealed partial class MainWindow
                     appLanguage: languageOptions.Count > 0 && languageBox.SelectedIndex >= 0 && languageBox.SelectedIndex < languageOptions.Count
                         ? AppLanguageCatalog.NormalizeCultureName(languageOptions[languageBox.SelectedIndex].CultureName)
                         : current.AppLanguage,
-                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true))
+                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
+                    formulaAutoComplete: formulaAutoCompleteBox.IsChecked == true))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(
@@ -1344,6 +1350,8 @@ public sealed partial class MainWindow
             }
 
             current = saveResult.Options;
+            if (!current.EnableFormulaAutoComplete)
+                HideFormulaFunctionAutocomplete();
             _avaloniaQuickAccessOptions = current;
             RebuildAvaloniaQuickAccessToolbar();
 

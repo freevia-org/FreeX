@@ -130,17 +130,36 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly Guid _chartId;
     private readonly ChartType _chartType;
+    private readonly ChartLineGrouping? _lineGrouping;
+    private readonly bool? _lineMarkers;
     private ChartType? _previousType;
     private bool? _previousFirstColIsCategories;
     private bool? _previousShowSeriesLines;
+    private ChartLineGrouping? _previousLineGrouping;
+    private List<ChartSeriesFormat>? _previousSeriesFormats;
 
     public string Label => "Change Chart Type";
 
-    public ChangeChartTypeCommand(SheetId sheetId, Guid chartId, ChartType chartType)
+    /// <param name="lineGrouping">
+    /// Excel's Line / Stacked Line / 100% Stacked Line subtype for a 2-D line target; null keeps the
+    /// grouping of a chart that already is a line chart (see <see cref="ChartLineSubtypeApplier"/>).
+    /// </param>
+    /// <param name="lineMarkers">
+    /// For a line target: true picks a "with Markers" subtype, false the plain one, null leaves the
+    /// series markers as they are.
+    /// </param>
+    public ChangeChartTypeCommand(
+        SheetId sheetId,
+        Guid chartId,
+        ChartType chartType,
+        ChartLineGrouping? lineGrouping = null,
+        bool? lineMarkers = null)
     {
         _sheetId = sheetId;
         _chartId = chartId;
         _chartType = Enum.IsDefined(chartType) ? chartType : ChartType.Column;
+        _lineGrouping = lineGrouping;
+        _lineMarkers = _chartType is ChartType.Line or ChartType.ThreeDLine ? lineMarkers : null;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -167,12 +186,24 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
         // decoration: FirstColIsCategories is derived from the requested type, so a chart whose flag
         // was set by hand can differ from what this type implies, and that is a real edit even
         // though the type matches.
-        if (chart.Type == _chartType && chart.FirstColIsCategories == firstColIsCategories)
+        var lineGrouping = ChartLineSubtypeApplier.ResolveGrouping(_chartType, chart.Type, chart.LineGrouping, _lineGrouping);
+        var seriesFormats = _lineMarkers is { } showMarkers
+            ? ChartLineSubtypeApplier.WithSeriesMarkers(chart, showMarkers)
+            : null;
+        if (chart.Type == _chartType
+            && chart.FirstColIsCategories == firstColIsCategories
+            && chart.LineGrouping == lineGrouping
+            && seriesFormats is null)
             return new CommandOutcome(true, IsNoOp: true);
 
         _previousType = chart.Type;
         _previousFirstColIsCategories = chart.FirstColIsCategories;
         _previousShowSeriesLines = chart.ShowSeriesLines;
+        _previousLineGrouping = chart.LineGrouping;
+        _previousSeriesFormats = seriesFormats is null ? null : chart.SeriesFormats;
+        chart.LineGrouping = lineGrouping;
+        if (seriesFormats is not null)
+            chart.SeriesFormats = seriesFormats;
         // Excel draws the series lines joining the main pie to the secondary plot on a new Pie of Pie
         // / Bar of Pie, and the series lines of a stacked chart do not carry over to it.
         if (ChartTypeSupport.IsOfPie(_chartType) && !ChartTypeSupport.IsOfPie(chart.Type))
@@ -193,9 +224,14 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
         chart.Type = _previousType.Value;
         chart.FirstColIsCategories = _previousFirstColIsCategories.Value;
         chart.ShowSeriesLines = _previousShowSeriesLines ?? chart.ShowSeriesLines;
+        chart.LineGrouping = _previousLineGrouping ?? chart.LineGrouping;
+        if (_previousSeriesFormats is not null)
+            chart.SeriesFormats = _previousSeriesFormats;
         _previousType = null;
         _previousFirstColIsCategories = null;
         _previousShowSeriesLines = null;
+        _previousLineGrouping = null;
+        _previousSeriesFormats = null;
     }
 
     internal static bool HasUsableChartData(

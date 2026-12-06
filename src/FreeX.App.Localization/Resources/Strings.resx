@@ -7249,6 +7249,21 @@ Changing cell value: {2}</value>
   <data name="ChartType_ThreeDLine" xml:space="preserve">
     <value>3D Line</value>
   </data>
+  <data name="ChartType_StackedLine" xml:space="preserve">
+    <value>Stacked Line</value>
+  </data>
+  <data name="ChartType_PercentStackedLine" xml:space="preserve">
+    <value>100% Stacked Line</value>
+  </data>
+  <data name="ChartType_LineWithMarkers" xml:space="preserve">
+    <value>Line with Markers</value>
+  </data>
+  <data name="ChartType_StackedLineWithMarkers" xml:space="preserve">
+    <value>Stacked Line with Markers</value>
+  </data>
+  <data name="ChartType_PercentStackedLineWithMarkers" xml:space="preserve">
+    <value>100% Stacked Line with Markers</value>
+  </data>
   <data name="ChartAxisFormat_InvalidMaximumMessage" xml:space="preserve">
     <value>Enter a numeric maximum value or leave it blank.</value>
   </data>
@@ -8981,6 +8996,9 @@ Do you want to expand the selection to include the adjacent data, or continue wi
   </data>
   <data name="Options_EnableAutoCompleteForCellValues" xml:space="preserve">
     <value>Enable _AutoComplete for cell values</value>
+  </data>
+  <data name="Options_FormulaAutoComplete" xml:space="preserve">
+    <value>Formula AutoComplete</value>
   </data>
   <data name="Options_AutomaticallyFlashFill" xml:space="preserve">
     <value>Automatically Flash Fi_ll</value>
@@ -20392,6 +20410,21 @@ and {0} more.</value>
   </data>
   <data name="Backstage_Home_NoRecentWorkbooks" xml:space="preserve">
     <value>(No recent workbooks)</value>
+  </data>
+  <data name="Backstage_Open_Workbooks" xml:space="preserve">
+    <value>Workbooks</value>
+  </data>
+  <data name="Backstage_Open_SearchFolders" xml:space="preserve">
+    <value>Search recent folders</value>
+  </data>
+  <data name="Backstage_Open_Folders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="Backstage_Open_NoRecentFolders" xml:space="preserve">
+    <value>(No recent folders)</value>
+  </data>
+  <data name="Backstage_Open_NoMatchingFolders" xml:space="preserve">
+    <value>(No matching folders)</value>
   </data>
   <data name="Backstage_Home_NoMatchingWorkbooks" xml:space="preserve">
     <value>(No matching workbooks)</value>

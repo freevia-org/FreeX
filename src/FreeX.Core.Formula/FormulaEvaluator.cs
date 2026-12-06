@@ -83,18 +83,20 @@ public sealed partial class FormulaEvaluator
     /// <summary>
     /// Parse and evaluate a formula string against a sheet.
     /// </summary>
+    /// <param name="evaluationOptions">Optional application context for view-dependent formula results.</param>
     public ScalarValue Evaluate(
         string formulaText,
         Sheet sheet,
         FreeX.Core.Model.Workbook? workbook = null,
-        FreeX.Core.Model.CellAddress? currentCell = null)
+        FreeX.Core.Model.CellAddress? currentCell = null,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         try
         {
             var ast = GetOrParseFormulaForInstance(formulaText);
-            var context = workbook is null && currentCell is null
+            var context = workbook is null && currentCell is null && evaluationOptions is null
                 ? GetSingleSheetEvalContext(sheet)
-                : new SheetEvalContext(sheet, workbook, this, currentCell);
+                : new SheetEvalContext(sheet, workbook, this, currentCell, evaluationOptions: evaluationOptions);
             _effectiveMaxEvalDepth = MaxEvalDepth;
             _evalDepth = 0;
             s_lastAddSubNode = null;
@@ -115,18 +117,20 @@ public sealed partial class FormulaEvaluator
     /// <summary>
     /// Evaluate a pre-parsed AST against a sheet.
     /// </summary>
+    /// <param name="evaluationOptions">Optional application context for view-dependent formula results.</param>
     public ScalarValue Evaluate(
         FormulaNode ast,
         Sheet sheet,
         FreeX.Core.Model.Workbook? workbook = null,
         FreeX.Core.Model.CellAddress? currentCell = null,
-        bool isIterativeCalculationPass = false)
+        bool isIterativeCalculationPass = false,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         try
         {
-            var context = workbook is null && currentCell is null && !isIterativeCalculationPass
+            var context = workbook is null && currentCell is null && !isIterativeCalculationPass && evaluationOptions is null
                 ? GetSingleSheetEvalContext(sheet)
-                : new SheetEvalContext(sheet, workbook, this, currentCell, isIterativeCalculationPass);
+                : new SheetEvalContext(sheet, workbook, this, currentCell, isIterativeCalculationPass, evaluationOptions);
             _effectiveMaxEvalDepth = MaxEvalDepth;
             _evalDepth = 0;
             s_lastAddSubNode = null;
@@ -146,18 +150,20 @@ public sealed partial class FormulaEvaluator
     /// spills, instead of collapsing to its top-left cell via implicit intersection. This matches
     /// Excel's behaviour for a modern dynamic-array formula whose body is a bare range (e.g. =A1:C3).
     /// </summary>
+    /// <param name="evaluationOptions">Optional application context for view-dependent formula results.</param>
     public ScalarValue EvaluateSpilling(
         FormulaNode ast,
         Sheet sheet,
         FreeX.Core.Model.Workbook? workbook = null,
         FreeX.Core.Model.CellAddress? currentCell = null,
-        bool isIterativeCalculationPass = false)
+        bool isIterativeCalculationPass = false,
+        FormulaEvaluationOptions? evaluationOptions = null)
     {
         try
         {
-            var context = workbook is null && currentCell is null && !isIterativeCalculationPass
+            var context = workbook is null && currentCell is null && !isIterativeCalculationPass && evaluationOptions is null
                 ? GetSingleSheetEvalContext(sheet)
-                : new SheetEvalContext(sheet, workbook, this, currentCell, isIterativeCalculationPass);
+                : new SheetEvalContext(sheet, workbook, this, currentCell, isIterativeCalculationPass, evaluationOptions);
 
             _effectiveMaxEvalDepth = MaxEvalDepth;
             _evalDepth = 0;

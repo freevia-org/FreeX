@@ -106,6 +106,37 @@ public sealed partial class OptionsDialogSourceTests
     }
 
     [Fact]
+    public void OptionsDialog_IgnoreUppercasePreferenceIsEnabledAndPersists()
+    {
+        using var temp = new TestTemporaryDirectory();
+        var path = Path.Combine(temp.Path, "options.json");
+        using var optionsPath = TestEnvironmentVariableScope.Set(AppOptionsStore.OptionsPathEnvironmentVariable, path);
+        var initial = new AppOptions { ProofingIgnoreUppercase = false };
+        AppOptionsStore.SaveToPath(initial, path).Should().BeTrue();
+
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new OptionsDialog(initial);
+            dialog.Show();
+            try
+            {
+                var ignoreUppercase = GetControl<CheckBox>(dialog, "OptProofingIgnoreUppercase");
+                ignoreUppercase.IsEnabled.Should().BeTrue();
+                ignoreUppercase.IsChecked.Should().BeFalse();
+                ignoreUppercase.IsChecked = true;
+                ClickOkAllowingNonModalDialogResult(dialog);
+                dialog.Result.ProofingIgnoreUppercase.Should().BeTrue();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+
+        AppOptionsStore.LoadFromPath(path).ProofingIgnoreUppercase.Should().BeTrue();
+    }
+
+    [Fact]
     public void OptionsDialog_CancelDoesNotMutateOriginalProofingCustomDictionaryWords()
     {
         var options = new AppOptions
