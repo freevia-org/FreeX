@@ -44,6 +44,30 @@ public sealed partial class MainWindowFormulaBarSyncTests
     }
 
     [Fact]
+    public void HidingFormulaBarWhileFocused_ReturnsFocusToTheWorksheet()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.FocusFormulaBar();
+            harness.FormulaBarFocused.Should().BeTrue();
+
+            var toggle = new CheckBox { IsChecked = false };
+            var handler = typeof(MainWindow).GetMethod(
+                "ViewFormulaBarChk_Changed",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            handler.Should().NotBeNull();
+            handler!.Invoke(harness.Window, [toggle, new RoutedEventArgs()]);
+
+            Keyboard.FocusedElement.Should().BeSameAs(
+                (SheetGridView)harness.Window.FindName("SheetGrid"),
+                "the collapsed Formula Bar must no longer receive keyboard input");
+            harness.SheetGridFocused.Should().BeTrue(
+                "hiding a focused Formula Bar should return keyboard input to the selected worksheet cell");
+        });
+    }
+
+    [Fact]
     public void FormulaBarSelectionSync_LongWrappedTextLeavesHeightUnderChevronControl()
     {
         StaTestRunner.Run(() =>

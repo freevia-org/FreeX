@@ -436,7 +436,7 @@ foreach ($workflow in $workflows) {
         }
     }
 
-    if ($workflow.Name -in @("ci.yml", "release-readiness.yml") -and $content.Contains("freex-i5-windows")) {
+    if ($workflow.Name -in @("ci.yml", "release-readiness.yml", "freew-release.yml") -and $content.Contains("freex-i5-windows")) {
         $workflowDispatchBlock = Get-IndentedYamlBlock `
             -Lines $lines `
             -Pattern "^(?<indent>\s*)workflow_dispatch\s*:\s*(?:#.*)?$"

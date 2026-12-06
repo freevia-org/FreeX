@@ -828,6 +828,9 @@ public interface IEvalContext
     /// <summary>Returns the current evaluation sheet (the formula's host sheet), or null when no sheet context.</summary>
     Model.Sheet? CurrentSheet { get; }
 
+    /// <summary>Optional per-call application context for view-dependent formula results.</summary>
+    FormulaEvaluationOptions? EvaluationOptions => null;
+
     /// <summary>Returns the current workbook, or null when no workbook context.</summary>
     Model.Workbook? CurrentWorkbook { get; }
 

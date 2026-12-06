@@ -39,6 +39,34 @@ public class GoalSeekServiceTests
     }
 
     [Fact]
+    public void GoalSeek_PassesEvaluationOptionsThroughTrialsAndRestore()
+    {
+        var (engine, wb) = MakeEngine();
+        var sheet = wb.Sheets.First();
+        var changingCell = new CellAddress(sheet.Id, 1, 1);
+        var setCell = new CellAddress(sheet.Id, 1, 2);
+
+        sheet.SetCell(changingCell, new NumberValue(1));
+        sheet.SetFormula(setCell, "IF(INFO(\"origin\")=\"$A:R9C4\",A1*2,A1*3)");
+        engine.RebuildFormulaDependencies(wb);
+        engine.Recalculate(wb, [changingCell]);
+
+        var result = GoalSeekService.Seek(
+            wb,
+            engine,
+            setCell,
+            targetValue: 10,
+            changingCell: changingCell,
+            evaluationOptions: new FormulaEvaluationOptions(9, 4, UseR1C1ReferenceStyle: true));
+
+        result.Converged.Should().BeTrue();
+        result.FoundValue.Should().BeApproximately(5, 1e-4);
+        result.ActualResult.Should().BeApproximately(10, 1e-4);
+        sheet.GetValue(setCell).Should().Be(new NumberValue(2),
+            "the original changing value is restored and recalculated with the same view/style context");
+    }
+
+    [Fact]
     public void GoalSeek_QuadraticFormula_Converges()
     {
         // A1=1 (changing), B1=A1*A1 (formula), target=25 → A1 should become 5

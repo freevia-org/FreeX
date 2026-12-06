@@ -75,8 +75,13 @@ public sealed partial class FormulaEvaluator
 
         // Capture the definition-site environment (e.g. an enclosing LET's bindings) so free
         // variables in the body resolve lexically, not against whatever context happens to be
-        // active when the lambda is later invoked (Excel LAMBDA is a lexical closure).
-        return new LambdaValue(paramNames, node.Arguments[^1], context);
+        // active when the lambda is later invoked. Snapshot scoped bindings: LET's live dictionary
+        // continues to fill in subsequent name/value pairs, but Excel lambdas cannot see names
+        // that are defined after the lambda itself.
+        var closure = context is ScopedEvalContext scoped
+            ? scoped.CaptureLambdaClosure()
+            : context;
+        return new LambdaValue(paramNames, node.Arguments[^1], closure);
     }
 
     private static bool IsValidLocalFunctionName(string? name)

@@ -79,7 +79,7 @@ public partial class MainWindow
         if (sender is not System.Windows.Controls.CheckBox chk || FormulaBarBorder is null) return;
 
         MutateRuntimeOptions(options => options.ShowFormulaBar = chk.IsChecked == true);
-        FormulaBarBorder.Visibility = _options.ShowFormulaBar ? Visibility.Visible : Visibility.Collapsed;
+        ApplyFormulaBarVisibility(_options.ShowFormulaBar);
 
         // Show Formula Bar is an Excel-instance-wide display preference, not scoped to this
         // window's own document -- every other open window (any document) must reflect it

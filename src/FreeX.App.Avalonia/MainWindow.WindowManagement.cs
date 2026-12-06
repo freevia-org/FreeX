@@ -30,6 +30,10 @@ namespace FreeX.App.Avalonia;
 //    WPF; Arrange All tiles visible workbook windows only and never changes hidden state.
 public sealed partial class MainWindow : Window
 {
+    private void ConfigureSessionFormulaReferenceStyle() =>
+        _session.SetUseR1C1ReferenceStyleProvider(
+            () => _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle);
+
     private IClassicDesktopStyleApplicationLifetime? DesktopLifetime =>
         Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
 
@@ -116,6 +120,7 @@ public sealed partial class MainWindow : Window
         previousSession.WorkbookChanged -= Session_WorkbookChanged;
         _drawingObjectClipboard.Clear();
         _session = replacement;
+        ConfigureSessionFormulaReferenceStyle();
         // Every session replacement (New, Open, recovery-snapshot load) starts a fresh document
         // identity -- any external-modification write-time snapshot captured for the PREVIOUS
         // document must not leak into this one (R116-avalonia-external-modification-detection).

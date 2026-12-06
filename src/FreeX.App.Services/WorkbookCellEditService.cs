@@ -11,12 +11,26 @@ public sealed class WorkbookCellEditService
 {
     private readonly ICommandBus _commandBus;
     private readonly RecalcEngine _recalcEngine;
+    private Func<FormulaEvaluationOptions?>? _formulaEvaluationOptionsProvider;
 
     public WorkbookCellEditService(ICommandBus commandBus, RecalcEngine recalcEngine)
     {
         _commandBus = commandBus;
         _recalcEngine = recalcEngine;
     }
+
+    /// <summary>
+    /// Creates a view-scoped facade over the same command history and calculation engine. New
+    /// windows share document mutations and formula caches, but must supply the view that initiated
+    /// any calculation so INFO("origin") uses that window's viewport.
+    /// </summary>
+    internal WorkbookCellEditService CreateSiblingView() => new(_commandBus, _recalcEngine);
+
+    internal void SetFormulaEvaluationOptionsProvider(Func<FormulaEvaluationOptions?> provider) =>
+        _formulaEvaluationOptionsProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+
+    private FormulaEvaluationOptions? CurrentFormulaEvaluationOptions =>
+        _formulaEvaluationOptionsProvider?.Invoke();
 
     public bool CanUndo(WorkbookId workbookId) =>
         _commandBus.CanUndo(workbookId);
@@ -129,9 +143,13 @@ public sealed class WorkbookCellEditService
         // comment).
         return workbook.CalculationMode switch
         {
-            WorkbookCalculationMode.Automatic => _recalcEngine.Recalculate(workbook, affectedCells),
+            WorkbookCalculationMode.Automatic => _recalcEngine.Recalculate(
+                workbook, affectedCells, evaluationOptions: CurrentFormulaEvaluationOptions),
             WorkbookCalculationMode.AutomaticExceptDataTables =>
-                _recalcEngine.Recalculate(workbook, affectedCells, skipDataTableBodyCells: true),
+                _recalcEngine.Recalculate(
+                    workbook, affectedCells,
+                    skipDataTableBodyCells: true,
+                    evaluationOptions: CurrentFormulaEvaluationOptions),
             _ => null
         };
     }
@@ -169,7 +187,8 @@ public sealed class WorkbookCellEditService
                 (refreshedCells ??= []).AddRange(refreshed);
         }
 
-        var report = _recalcEngine.Recalculate(workbook, refreshedCells ?? []);
+        var report = _recalcEngine.Recalculate(
+            workbook, refreshedCells ?? [], evaluationOptions: CurrentFormulaEvaluationOptions);
 
         // Plain F9 (WPF's RecalculateDirtyCells / Avalonia's MainWindow.CalculateNow) reaches this
         // Automatic-mode branch directly, without ever going through RecalculateAll ->
@@ -198,7 +217,8 @@ public sealed class WorkbookCellEditService
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(affectedCells);
 
-        return _recalcEngine.Recalculate(workbook, affectedCells);
+        return _recalcEngine.Recalculate(
+            workbook, affectedCells, evaluationOptions: CurrentFormulaEvaluationOptions);
     }
 
     /// <summary>Forces a full recalculation of every formula in the workbook (F9 / Calculate Now).</summary>
@@ -217,7 +237,8 @@ public sealed class WorkbookCellEditService
         foreach (var sheet in workbook.Sheets)
             DataTableAutoRefreshEffects.RefreshAllTables(ctx, sheet);
 
-        var report = _recalcEngine.RecalculateAllFormulas(workbook);
+        var report = _recalcEngine.RecalculateAllFormulas(
+            workbook, evaluationOptions: CurrentFormulaEvaluationOptions);
 
         // R128-status-bar-calculate-indicator: F9 / Calculate Now is exactly the action Excel's
         // "Calculate" cell-mode indicator is warning the user to take -- once it has run, nothing is
@@ -239,7 +260,8 @@ public sealed class WorkbookCellEditService
         if (workbook.GetSheet(sheetId) is { } sheet)
             DataTableAutoRefreshEffects.RefreshAllTables(new WorkbookCommandContext(workbook), sheet);
 
-        var report = _recalcEngine.RecalculateSheetFormulas(workbook, sheetId);
+        var report = _recalcEngine.RecalculateSheetFormulas(
+            workbook, sheetId, evaluationOptions: CurrentFormulaEvaluationOptions);
 
         // R128-status-bar-calculate-indicator: see RecalculateAll's matching comment. The pending flag
         // is workbook-scoped (matching Excel's own workbook-level "Calculate" indicator), so Shift+F9
@@ -315,7 +337,8 @@ public sealed class WorkbookCellEditService
         // its pre-seek value until the user manually recalculates.
         if (workbook.CalculationMode != WorkbookCalculationMode.Automatic)
         {
-            var manualRecalcReport = _recalcEngine.Recalculate(workbook, [request.ChangingCell]);
+            var manualRecalcReport = _recalcEngine.Recalculate(
+                workbook, [request.ChangingCell], evaluationOptions: CurrentFormulaEvaluationOptions);
             editResult = editResult with { RecalcReport = manualRecalcReport };
         }
 
@@ -474,7 +497,11 @@ public sealed class WorkbookCellEditService
 
         return enteredFormulaCells is null
             ? null
-            : _recalcEngine.Recalculate(workbook, enteredFormulaCells, includeVolatileCells: false);
+            : _recalcEngine.Recalculate(
+                workbook,
+                enteredFormulaCells,
+                includeVolatileCells: false,
+                evaluationOptions: CurrentFormulaEvaluationOptions);
     }
 
     private static bool TryValidateGoalSeekRequest(

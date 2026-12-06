@@ -4,7 +4,7 @@ name: FreeW Release
 # Linux Avalonia release lane. Produces a self-contained win-x64 build, zips it,
 # and uploads the artifact. This lane is intentionally NOT run on push/PR.
 # Dispatch with:
-#   gh workflow run freew-release.yml --ref <branch> -f release_version=0.1.0
+#   gh workflow run freew-release.yml --ref <branch> -f release_version=0.1.0 -f runner_pool=self-hosted
 on:
   workflow_dispatch:
     inputs:
@@ -13,6 +13,14 @@ on:
         required: true
         default: "0.1.0"
         type: string
+      runner_pool:
+        description: Use the FreeX I5 Windows runner, or GitHub-hosted Windows if local capacity is unavailable.
+        required: true
+        type: choice
+        options:
+          - self-hosted
+          - hosted
+        default: self-hosted
 
 permissions:
   contents: read
@@ -24,7 +32,7 @@ concurrency:
 jobs:
   build:
     name: FreeW release build (win-x64)
-    runs-on: windows-latest
+    runs-on: ${{ inputs.runner_pool == 'self-hosted' && 'freex-i5-windows' || 'windows-latest' }}
     timeout-minutes: 45
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
