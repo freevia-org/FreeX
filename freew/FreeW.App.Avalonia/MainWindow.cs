@@ -115,6 +115,7 @@ public sealed partial class MainWindow : Window
     private readonly FreeWDocumentWindowPlanner _documentWindowPlanner;
     private readonly int _documentWindowNumber;
     private readonly AutosaveAdapter _autosave;
+    private readonly Func<AutosaveDocumentPorts<TextDocument>, FreeWAutosaveSession>? _createAutosaveSession;
     private readonly NavigationPane _navPane;
     private readonly SelectionPane _selectionPane;
     private readonly ReviewingPane _reviewingPane;
@@ -216,13 +217,15 @@ public sealed partial class MainWindow : Window
         // answer. Matches the WPF host, which already takes an IUserMessageService. Null keeps the
         // production AvaloniaUserMessageService owned by this window.
         IUserMessageService? messageService = null,
-        Func<ReadAloudSettings, ISpeechEngine>? createReadAloudEngine = null)
+        Func<ReadAloudSettings, ISpeechEngine>? createReadAloudEngine = null,
+        Func<AutosaveDocumentPorts<TextDocument>, FreeWAutosaveSession>? createAutosaveSession = null)
     {
         if (documentWindowNumber < 1)
             throw new ArgumentOutOfRangeException(nameof(documentWindowNumber));
 
         _optionsStore = optionsStore;
         _createSpeechEngine = createReadAloudEngine ?? CreateReadAloudEngine;
+        _createAutosaveSession = createAutosaveSession;
         _documentWindowPlanner = documentWindowPlanner ?? new FreeWDocumentWindowPlanner();
         _documentWindowNumber = documentWindowNumber;
         _documentPersistence = documentPersistence ?? new DocumentPersistenceWorkflow();
@@ -368,6 +371,7 @@ public sealed partial class MainWindow : Window
         _autosave = new AutosaveAdapter(
             _editor,
             _fileWorkflow.Workflow,
+            sessionFactory: _createAutosaveSession,
             recoverInNewWindowAsync: OpenNewWindowWithRecoveredSnapshotAsync,
             confirmDiscardOrSaveAsync: () => _fileWorkflow.ConfirmCloseAllowedAsync(
                 FreeWAutosaveProfile.Recovery.ResolveText(UiText.Get).DirtyGateAction),
@@ -1691,7 +1695,9 @@ public sealed partial class MainWindow : Window
                 _options,
                 _optionsStore,
                 documentWindowPlanner: _documentWindowPlanner,
-                documentWindowNumber: plan.WindowNumber);
+                documentWindowNumber: plan.WindowNumber,
+                suppressStartupRecoveryOffer: true,
+                createAutosaveSession: _createAutosaveSession);
             second.LoadDocumentContent(plan.Document);
             second._fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty);
             second.Show();
