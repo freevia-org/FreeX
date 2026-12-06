@@ -176,6 +176,24 @@ public sealed class AppOptionsStoreTests
         AppOptionsStore.LoadFromPath(path).EnableFillHandleAndCellDragAndDrop.Should().BeFalse();
     }
 
+    [Fact]
+    public void ProofingFlagRepeatedWords_DefaultsOnAndRoundTripsThroughSharedStore()
+    {
+        new AppOptions().ProofingFlagRepeatedWords.Should().BeTrue();
+
+        using var temp = new TestTemporaryDirectory();
+        var path = Path.Combine(temp.Path, "options.json");
+        var options = new AppOptions { ProofingFlagRepeatedWords = false };
+
+        AppOptionsStore.SaveToPath(options, path).Should().BeTrue();
+        var reloaded = AppOptionsStore.LoadFromPath(path);
+        reloaded.ProofingFlagRepeatedWords.Should().BeFalse();
+
+        var copied = new AppOptions();
+        copied.CopyFrom(reloaded);
+        copied.ProofingFlagRepeatedWords.Should().BeFalse();
+    }
+
     private sealed class TestApplicationDataPathProvider(string path) : IApplicationDataPathProvider
     {
         public string GetApplicationDataDirectory() => path;

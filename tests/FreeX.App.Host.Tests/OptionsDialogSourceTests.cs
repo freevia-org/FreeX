@@ -14,6 +14,67 @@ namespace FreeX.App.Host.Tests;
 public sealed partial class OptionsDialogSourceTests
 {
     [Fact]
+    public void ProofingFlagRepeatedWords_OptionIsEnabledAndSeededFromAppOptions()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new OptionsDialog(new AppOptions { ProofingFlagRepeatedWords = false });
+            try
+            {
+                var checkbox = GetControl<CheckBox>(dialog, "OptProofingFlagRepeatedWords");
+                checkbox.IsEnabled.Should().BeTrue();
+                checkbox.IsChecked.Should().BeFalse();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void ProofingFlagRepeatedWords_DefaultsCheckedAndSubmitsTheEditedValue()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var stored = new AppOptions();
+            var runtime = new FreeXOptionsRuntimeSession(
+                new AppOptions(),
+                load: () => stored.Clone(),
+                save: options =>
+                {
+                    stored = options.Clone();
+                    return true;
+                });
+            var dialog = new OptionsDialog(new AppOptions(), runtimeSession: runtime)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000,
+            };
+
+            dialog.Show();
+            try
+            {
+                var checkbox = GetControl<CheckBox>(dialog, "OptProofingFlagRepeatedWords");
+                checkbox.IsChecked.Should().BeTrue();
+                checkbox.IsChecked = false;
+                ClickOkAllowingNonModalDialogResult(dialog);
+
+                dialog.Result.ProofingFlagRepeatedWords.Should().BeFalse();
+                runtime.LiveOptions.ProofingFlagRepeatedWords.Should().BeFalse();
+                stored.ProofingFlagRepeatedWords.Should().BeFalse();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void OptionsDialog_UsesSharedFrameSizingContract()
     {
         StaTestRunner.Run(() =>
@@ -224,8 +285,6 @@ public sealed partial class OptionsDialogSourceTests
         "OptFormulasAutocomplete",
 
         "OptProofingCheckSpellingAsYouType",
-
-        "OptProofingFlagRepeatedWords",
 
         "OptEaseFeedbackSound",
 

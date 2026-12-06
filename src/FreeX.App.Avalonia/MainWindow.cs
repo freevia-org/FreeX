@@ -17199,7 +17199,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var plan = _session.GetReviewWorkflowPlan(
-            ignoreUppercase: _optionsRuntimeSession.LiveOptions.ProofingIgnoreUppercase);
+            ignoreUppercase: _optionsRuntimeSession.LiveOptions.ProofingIgnoreUppercase,
+            flagRepeatedWords: _optionsRuntimeSession.LiveOptions.ProofingFlagRepeatedWords);
         var display = ReviewWorkflowPlanner.CreateDisplayModel(plan);
         var dialog = new Window
         {

@@ -427,6 +427,10 @@ public sealed partial class MainWindow
             DeferredCommandMessagePlanner.AutoCorrectOptions(),
             AvaloniaPlannerTextResources.Text);
         autoCorrectButton.Click += (_, _) => ShowOptionsWarning(autoCorrectMessage.Body);
+        var flagRepeatedWordsBox = OptionsCheckBox(
+            OptionsText("Options_FlagRepeatedWords"),
+            isChecked: current.ProofingFlagRepeatedWords);
+        AutomationProperties.SetAutomationId(flagRepeatedWordsBox, "OptionsFlagRepeatedWordsCheckBox");
 
         // Three 15 px WPF check boxes 6 px apart; the last one's 12 px bottom margin is folded into
         // the next section header's top margin below.
@@ -442,7 +446,7 @@ public sealed partial class MainWindow
                     OptionsCheckBox(OptionsText("Options_IgnoreWordsInUPPERCASE"), isChecked: current.ProofingIgnoreUppercase),
                     new Thickness(0)),
                 OptionsToggleRow(
-                    OptionsCheckBox(OptionsText("Options_FlagRepeatedWords"), isEnabled: false),
+                    flagRepeatedWordsBox,
                     new Thickness(0)),
             },
         };
@@ -1290,7 +1294,8 @@ public sealed partial class MainWindow
                     appLanguage: languageOptions.Count > 0 && languageBox.SelectedIndex >= 0 && languageBox.SelectedIndex < languageOptions.Count
                         ? AppLanguageCatalog.NormalizeCultureName(languageOptions[languageBox.SelectedIndex].CultureName)
                         : current.AppLanguage,
-                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true))
+                    crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
+                    proofingFlagRepeatedWords: flagRepeatedWordsBox.IsChecked == true))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(

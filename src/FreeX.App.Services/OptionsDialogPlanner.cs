@@ -156,7 +156,8 @@ public static class OptionsDialogPlanner
         AppOptionsObjectDisplay? ObjectsDisplay = null,
         bool? CollapseRibbonAutomatically = null,
         string? AppLanguage = null,
-        bool? CrashAnalyticsEnabled = null);
+        bool? CrashAnalyticsEnabled = null,
+        bool? ProofingFlagRepeatedWords = null);
 
     public sealed record OptionsDialogSupplementalInput(
         bool EnableFillHandleAndCellDragAndDrop,
@@ -232,7 +233,8 @@ public static class OptionsDialogPlanner
         AppOptionsObjectDisplay? objectsDisplay = null,
         bool? collapseRibbonAutomatically = null,
         string? appLanguage = null,
-        bool? crashAnalyticsEnabled = null)
+        bool? crashAnalyticsEnabled = null,
+        bool? proofingFlagRepeatedWords = null)
     {
         input = null!;
 
@@ -269,7 +271,8 @@ public static class OptionsDialogPlanner
             objectsDisplay,
             collapseRibbonAutomatically,
             appLanguage,
-            crashAnalyticsEnabled);
+            crashAnalyticsEnabled,
+            proofingFlagRepeatedWords);
         return true;
     }
 
@@ -298,6 +301,7 @@ public static class OptionsDialogPlanner
             ErrorCheckingEnabled = input.ErrorCheckingEnabled,
             ProofingIgnoreUppercase = input.ProofingIgnoreUppercase,
             ProofingIgnoreNumbers = input.ProofingIgnoreNumbers,
+            ProofingFlagRepeatedWords = input.ProofingFlagRepeatedWords ?? existing.ProofingFlagRepeatedWords,
             ShowFormulaBar = input.ShowFormulaBar,
             ShowGridlines = input.ShowGridlines,
             ShowHeadings = input.ShowHeadings,
@@ -400,6 +404,7 @@ public static class OptionsDialogPlanner
         if (edited.ErrorCheckingEnabled != openTimeSnapshot.ErrorCheckingEnabled) merged.ErrorCheckingEnabled = edited.ErrorCheckingEnabled;
         if (edited.ProofingIgnoreUppercase != openTimeSnapshot.ProofingIgnoreUppercase) merged.ProofingIgnoreUppercase = edited.ProofingIgnoreUppercase;
         if (edited.ProofingIgnoreNumbers != openTimeSnapshot.ProofingIgnoreNumbers) merged.ProofingIgnoreNumbers = edited.ProofingIgnoreNumbers;
+        if (edited.ProofingFlagRepeatedWords != openTimeSnapshot.ProofingFlagRepeatedWords) merged.ProofingFlagRepeatedWords = edited.ProofingFlagRepeatedWords;
         if (edited.ShowFormulaBar != openTimeSnapshot.ShowFormulaBar) merged.ShowFormulaBar = edited.ShowFormulaBar;
         if (edited.FormulaBarExpanded != openTimeSnapshot.FormulaBarExpanded) merged.FormulaBarExpanded = edited.FormulaBarExpanded;
         if (edited.MoveSelectionAfterEnter != openTimeSnapshot.MoveSelectionAfterEnter) merged.MoveSelectionAfterEnter = edited.MoveSelectionAfterEnter;

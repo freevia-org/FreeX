@@ -1428,14 +1428,16 @@ public sealed partial class WorkbookSession : IDisposable
         IReadOnlySet<string>? customDictionary = null,
         ISet<string>? ignoredWords = null,
         ISet<SpellingIssueKey>? ignoredIssues = null,
-        bool ignoreUppercase = false) =>
+        bool ignoreUppercase = false,
+        bool flagRepeatedWords = true) =>
         ReviewWorkflowPlanner.CreatePlan(
             Workbook,
             ActiveSheet.Id,
             customDictionary,
             ignoredWords,
             ignoredIssues,
-            ignoreUppercase);
+            ignoreUppercase,
+            flagRepeatedWords);
 
     public WorkbookNavigationResult GoToNextNote(bool previous = false) =>
         GoToReviewNavigationPlan(ReviewWorkflowPlanner.FindNextNote(ActiveSheet, ActiveCell, previous));

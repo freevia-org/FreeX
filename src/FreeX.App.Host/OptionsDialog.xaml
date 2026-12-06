@@ -251,7 +251,6 @@
                                   FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptProofingFlagRepeatedWords"
                                   Content="{local:Loc Key=Options_FlagRepeatedWords}"
-                                  IsEnabled="False"
                                   FontSize="12" Margin="0,0,0,12"/>
                         <TextBlock Text="{local:Loc Key=Options_CustomDictionary}"
                                    FontWeight="SemiBold" FontSize="13" Margin="0,18,0,5"/>
