@@ -1,7 +1,8 @@
 # macOS speech helper
 
 This AVSpeechSynthesizer helper is the native component for voice, rate, volume,
-pause, resume and cancellation. App-host and packaging integration are still pending.
+pause, resume and cancellation. macOS app builds copy it to the app's output and
+publish folders. Voice/reading-speed UI integration is still pending.
 
 Build using the installed Apple SDK, with explicit output and scratch locations:
 
@@ -9,6 +10,9 @@ Build using the installed Apple SDK, with explicit output and scratch locations:
 python3 tools/FreeWMacSpeech/build.py --output "$OUTPUT/FreeWMacSpeech" --scratch-root "$SCRATCH"
 python3 tools/FreeWMacSpeech/test_native.py --helper "$OUTPUT/FreeWMacSpeech" --evidence "$OUTPUT/native-speech-tests.json"
 ```
+
+The helper targets macOS 12 or later. Pass `--arch arm64` or `--arch x86_64` when
+cross-publishing; ordinary builds use the host architecture.
 
 Run heavy work through `tools/Invoke-Throttled.ps1`. The integration checks use
 per-utterance volume zero. They never alter system volume or request microphone,
@@ -33,6 +37,10 @@ speech and exit 143; the caller must close input if it has not done so already.
 Only `didFinishSpeechUtterance` emits natural `completed`, exactly once. Native
 initial `isSpeaking == false` is not completion. Cancellation emits `cancelled`
 and must not complete the segment. Empty input completes without speaking.
+
+The managed adapter serializes pause/resume signals against native delegate
+acknowledgements. A new requested state replaces the desired state while a previous
+transition is in flight, then is applied after that transition's acknowledgement.
 
 The caller owns and reaps this exact child, waits for graceful native cancellation,
 and uses a bounded exact-PID kill only if cancellation fails. No process-wide or

@@ -4816,9 +4816,21 @@ public sealed partial class MainWindow : Window
         _readAloudSession = new ReadAloudSession(new ReadAloudSessionPorts(
             GetDocument: () => _editor.Document,
             GetStartSegmentIndex: _editor.ReadAloudStartSegmentIndex,
-            CreateEngine: _ => new AvaloniaSpeechEngine()));
+            CreateEngine: CreateReadAloudEngine));
         _readAloudSession.StateChanged += OnReadAloudStateChanged;
         return _readAloudSession;
+    }
+
+    private ISpeechEngine CreateReadAloudEngine(ReadAloudSettings settings)
+    {
+        if (!OperatingSystem.IsMacOS()) return new AvaloniaSpeechEngine();
+        var engine = new MacSpeechEngine(settings);
+        engine.BackendFailed += reason =>
+        {
+            StopReadAloud();
+            _status.Text = reason;
+        };
+        return engine;
     }
 
     private void OnReadAloudStateChanged()

@@ -17,6 +17,22 @@
 
   <Import Project="../FreeW.Ribbon.Definitions/FreeW.Ribbon.Assets.props" />
 
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <FreeWMacSpeechHelper>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'native', '$(Configuration)', '$(RuntimeIdentifier)', 'FreeWMacSpeech'))</FreeWMacSpeechHelper>
+    <FreeWMacSpeechArchArg Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">--arch arm64</FreeWMacSpeechArchArg>
+    <FreeWMacSpeechArchArg Condition="'$(RuntimeIdentifier)' == 'osx-x64'">--arch x86_64</FreeWMacSpeechArchArg>
+  </PropertyGroup>
+  <Target Name="BuildFreeWMacSpeech" BeforeTargets="PrepareForBuild;GetCopyToOutputDirectoryItems"
+          Condition="$([MSBuild]::IsOSPlatform('OSX')) And '$(DesignTimeBuild)' != 'true'"
+          Inputs="../../tools/FreeWMacSpeech/main.m;../../tools/FreeWMacSpeech/build.py"
+          Outputs="$(FreeWMacSpeechHelper)">
+    <Exec Command="python3 &quot;$(MSBuildProjectDirectory)/../../tools/FreeWMacSpeech/build.py&quot; --output &quot;$(FreeWMacSpeechHelper)&quot; --scratch-root &quot;$([System.IO.Path]::GetDirectoryName('$(FreeWMacSpeechHelper)'))&quot; $(FreeWMacSpeechArchArg)" />
+  </Target>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <Content Include="$(FreeWMacSpeechHelper)" Link="FreeWMacSpeech"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup Condition="'$(FreeWValidationHost)' == 'true'">
     <OutputPath>bin/Validation/$(Configuration)/</OutputPath>
     <IntermediateOutputPath>obj/Validation/$(Configuration)/$(TargetFramework)/</IntermediateOutputPath>
