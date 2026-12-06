@@ -310,6 +310,45 @@ public sealed class OptionsDialogPlannerTests
     }
 
     [Fact]
+    public void ProofingFlagRepeatedWords_ProjectsAndMergesOnlyWhenChanged()
+    {
+        var openSnapshot = new AppOptions { ProofingFlagRepeatedWords = true };
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Tester",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: true,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var input, out _, proofingFlagRepeatedWords: false).Should().BeTrue();
+
+        var edited = OptionsDialogPlanner.Project(openSnapshot, input);
+        edited.ProofingFlagRepeatedWords.Should().BeFalse();
+
+        var userEditWins = OptionsDialogPlanner.MergeOntoFreshLoad(
+            new AppOptions { ProofingFlagRepeatedWords = true },
+            openSnapshot,
+            edited);
+        userEditWins.ProofingFlagRepeatedWords.Should().BeFalse();
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Tester",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: true,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var legacyInput, out _).Should().BeTrue();
+
+        var unedited = OptionsDialogPlanner.Project(openSnapshot, legacyInput);
+        var anotherWindowEditWins = OptionsDialogPlanner.MergeOntoFreshLoad(
+            new AppOptions { ProofingFlagRepeatedWords = false },
+            openSnapshot,
+            unedited);
+        anotherWindowEditWins.ProofingFlagRepeatedWords.Should().BeFalse();
+    }
+
+    [Fact]
     public void Project_FormulaAutoCompleteIsDialogManagedAndLegacyInputsCarryItForward()
     {
         var existing = new AppOptions { EnableFormulaAutoComplete = true };

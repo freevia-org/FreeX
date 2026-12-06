@@ -128,9 +128,10 @@ public static class SpellCheckWorkflowPlanner
         IReadOnlySet<string>? customDictionary,
         ISet<string> ignoredWords,
         ISet<SpellingIssueKey> ignoredIssues,
-        bool ignoreUppercase = false) =>
+        bool ignoreUppercase = false,
+        bool flagRepeatedWords = true) =>
         new(FilterIssues(
-            SpellCheckService.FindIssues(workbook, sheetId, customDictionary, ignoreUppercase),
+            SpellCheckService.FindIssues(workbook, sheetId, customDictionary, ignoreUppercase, flagRepeatedWords),
             ignoredWords,
             ignoredIssues));
 

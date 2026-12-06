@@ -43,7 +43,9 @@ public sealed partial class FormatCellsDialogXamlTests
 
         source.Should().Contain("_lastSelectedTab");
         source.Should().Contain("initialTab == FormatCellsDialogTab.Number ? _lastSelectedTab : initialTab");
-        xaml.Should().Contain("x:Name=\"DlgTextRotationSlider\"");
+        xaml.Should().Contain("x:Name=\"DlgOrientationDial\"");
+        xaml.Should().Contain("AngleChanged=\"DlgOrientationDial_AngleChanged\"");
+        xaml.Should().Contain("x:Name=\"DlgTextRotationBox\"");
         xaml.Should().Contain("x:Name=\"DlgReadingOrderBox\"");
     }
 
@@ -207,7 +209,7 @@ public sealed partial class FormatCellsDialogXamlTests
         {
             "NumberFormatCombo",
             "DlgHAlignBox", "DlgVAlignBox", "DlgWrapTextCheck", "DlgShrinkToFitCheck", "DlgMergeCellsCheck",
-            "DlgIndentLevelBox", "DlgTextRotationBox",
+            "DlgIndentLevelBox", "DlgOrientationDial", "DlgTextRotationBox",
             "DlgFontNameBox", "DlgFontSizeBox", "DlgFontStyleList",
             "DlgUnderlineStyleBox", "DlgNormalFontCheck", "DlgDoubleUnderlineCheck", "DlgStrikeCheck", "DlgFontColorBox",
             "DlgSuperscriptCheck", "DlgSubscriptCheck",
@@ -292,7 +294,7 @@ public sealed partial class FormatCellsDialogXamlTests
             "Content=\"_Horizontal alignment:\" Target=\"{Binding ElementName=DlgHAlignBox}\"",
             "Content=\"_Vertical alignment:\" Target=\"{Binding ElementName=DlgVAlignBox}\"",
             "Content=\"_Indent level (0-15):\" Target=\"{Binding ElementName=DlgIndentLevelBox}\"",
-            "Content=\"Text _rotation (-90 to 90, or 255):\" Target=\"{Binding ElementName=DlgTextRotationBox}\""
+            "Content=\"_Degrees:\" Target=\"{Binding ElementName=DlgTextRotationBox}\""
         })
             xaml.Should().Contain(content);
     }

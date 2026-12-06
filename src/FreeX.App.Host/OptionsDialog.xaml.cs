@@ -141,6 +141,7 @@ public partial class OptionsDialog : Window
         OptR1C1.IsChecked = _opts.UseR1C1ReferenceStyle;
         OptFormulasAutocomplete.IsChecked = _opts.EnableFormulaAutoComplete;
         OptProofingIgnoreUppercase.IsChecked = _opts.ProofingIgnoreUppercase;
+        OptProofingFlagRepeatedWords.IsChecked = _opts.ProofingFlagRepeatedWords;
         PopulateErrorCheckingRules();
         PopulateProofingCustomDictionaryWords();
 
@@ -514,7 +515,8 @@ public partial class OptionsDialog : Window
                 collapseRibbonAutomatically: OptCollapseRibbon.IsChecked == true,
                 appLanguage: AppLanguageCatalog.NormalizeCultureName(OptAppLanguage.SelectedValue as string),
                 crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true,
-                formulaAutoComplete: OptFormulasAutocomplete.IsChecked == true))
+                formulaAutoComplete: OptFormulasAutocomplete.IsChecked == true,
+                proofingFlagRepeatedWords: OptProofingFlagRepeatedWords.IsChecked == true))
         {
             var presentation = OptionsDialogPlanner.DescribeInputError(inputError);
             ShowInvalidInputWarning(

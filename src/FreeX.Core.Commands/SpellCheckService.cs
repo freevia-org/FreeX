@@ -40,7 +40,8 @@ public static partial class SpellCheckService
         Workbook workbook,
         SheetId? sheetId = null,
         IReadOnlySet<string>? customDictionary = null,
-        bool ignoreUppercase = false)
+        bool ignoreUppercase = false,
+        bool flagRepeatedWords = true)
     {
         List<SpellingIssue>? result = null;
 
@@ -58,7 +59,8 @@ public static partial class SpellCheckService
                     textValue.Value,
                     customDictionary,
                     SpellingIssueSource.CellText,
-                    ignoreUppercase: ignoreUppercase);
+                    ignoreUppercase: ignoreUppercase,
+                    flagRepeatedWords: flagRepeatedWords);
             }
 
             foreach (var (address, noteText) in sheet.Comments)
@@ -69,7 +71,8 @@ public static partial class SpellCheckService
                     noteText,
                     customDictionary,
                     SpellingIssueSource.Note,
-                    ignoreUppercase: ignoreUppercase);
+                    ignoreUppercase: ignoreUppercase,
+                    flagRepeatedWords: flagRepeatedWords);
             }
 
             foreach (var (address, threadedComment) in sheet.ThreadedComments)
@@ -80,7 +83,8 @@ public static partial class SpellCheckService
                     threadedComment.Text,
                     customDictionary,
                     SpellingIssueSource.ThreadedComment,
-                    ignoreUppercase: ignoreUppercase);
+                    ignoreUppercase: ignoreUppercase,
+                    flagRepeatedWords: flagRepeatedWords);
 
                 for (var replyIndex = 0; replyIndex < threadedComment.Replies.Count; replyIndex++)
                 {
@@ -91,7 +95,8 @@ public static partial class SpellCheckService
                         customDictionary,
                         SpellingIssueSource.ThreadedCommentReply,
                         replyIndex,
-                        ignoreUppercase: ignoreUppercase);
+                        ignoreUppercase: ignoreUppercase,
+                        flagRepeatedWords: flagRepeatedWords);
                 }
             }
 
@@ -104,7 +109,8 @@ public static partial class SpellCheckService
                     customDictionary,
                     SpellingIssueSource.TextBox,
                     textBoxId: textBox.Id,
-                    ignoreUppercase: ignoreUppercase);
+                    ignoreUppercase: ignoreUppercase,
+                    flagRepeatedWords: flagRepeatedWords);
             }
 
             if (sheetIssues is null)
@@ -126,8 +132,12 @@ public static partial class SpellCheckService
         CellAddress address,
         string text,
         IReadOnlySet<string>? customDictionary = null,
-        bool ignoreUppercase = false) =>
-        FindIssuesInText(address, text, customDictionary, SpellingIssueSource.CellText, ignoreUppercase: ignoreUppercase);
+        bool ignoreUppercase = false,
+        bool flagRepeatedWords = true) =>
+        FindIssuesInText(
+            address, text, customDictionary, SpellingIssueSource.CellText,
+            ignoreUppercase: ignoreUppercase,
+            flagRepeatedWords: flagRepeatedWords);
 
     private static IReadOnlyList<SpellingIssue> FindIssuesInText(
         CellAddress address,
@@ -136,7 +146,8 @@ public static partial class SpellCheckService
         SpellingIssueSource source,
         int replyIndex = -1,
         Guid? textBoxId = null,
-        bool ignoreUppercase = false)
+        bool ignoreUppercase = false,
+        bool flagRepeatedWords = true)
     {
         List<SpellingIssue>? issues = null;
         var ignoredSpans = FindIgnoredSpans(text);
@@ -170,7 +181,7 @@ public static partial class SpellCheckService
                     textBoxId));
             }
 
-            if (previousWord is { } previous &&
+            if (flagRepeatedWords && previousWord is { } previous &&
                 previous.Length >= 2 &&
                 word.Length >= 2 &&
                 IsWhitespaceOnly(text, previous.End, word.Start) &&
@@ -205,12 +216,14 @@ public static partial class SpellCheckService
         SpellingIssueSource source,
         int replyIndex = -1,
         Guid? textBoxId = null,
-        bool ignoreUppercase = false)
+        bool ignoreUppercase = false,
+        bool flagRepeatedWords = true)
     {
         if (!HasSpellCheckIssueCandidate(text, customDictionary))
             return;
 
-        var textIssues = FindIssuesInText(address, text, customDictionary, source, replyIndex, textBoxId, ignoreUppercase);
+        var textIssues = FindIssuesInText(
+            address, text, customDictionary, source, replyIndex, textBoxId, ignoreUppercase, flagRepeatedWords);
         if (textIssues.Count == 0)
             return;
 

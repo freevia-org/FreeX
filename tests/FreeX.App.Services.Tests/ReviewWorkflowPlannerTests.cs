@@ -75,6 +75,18 @@ public sealed class ReviewWorkflowPlannerTests
     }
 
     [Fact]
+    public void CreatePlan_UsesFlagRepeatedWordsPreference()
+    {
+        var workbook = WorkbookFactory.Create();
+        var sheet = workbook.Sheets.Single();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("the the and adn"));
+
+        var plan = ReviewWorkflowPlanner.CreatePlan(workbook, sheet.Id, flagRepeatedWords: false);
+
+        plan.SpellingIssues.Select(issue => issue.Word).Should().Equal("adn");
+    }
+
+    [Fact]
     public void FindNextNote_WrapsThroughOrderedNoteAddresses()
     {
         var workbook = WorkbookFactory.Create();

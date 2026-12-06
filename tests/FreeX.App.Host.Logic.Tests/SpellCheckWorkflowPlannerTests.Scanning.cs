@@ -50,6 +50,24 @@ public sealed partial class SpellCheckWorkflowPlannerTests
     }
 
     [Fact]
+    public void ScanWorksheet_UsesFlagRepeatedWordsPreferenceAndKeepsOrdinaryMisspellings()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("the the and adn"));
+
+        var result = SpellCheckWorkflowPlanner.ScanWorksheet(
+            workbook,
+            sheet.Id,
+            customDictionary: null,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new HashSet<SpellingIssueKey>(),
+            flagRepeatedWords: false);
+
+        result.Issues.Select(issue => issue.Word).Should().Equal("adn");
+    }
+
+    [Fact]
     public void ScanWorksheet_DoesNotReportCompleteForCommonUserTestingMisspellings()
     {
         var workbook = new Workbook("test");

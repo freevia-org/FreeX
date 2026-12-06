@@ -299,6 +299,49 @@ public sealed class SpellCheckServiceTests
     }
 
     [Fact]
+    public void FindIssuesInCell_CanSuppressRepeatedWordsWithoutSuppressingOtherSpellingIssues()
+    {
+        var address = new CellAddress(SheetId.New(), 1, 1);
+        var customDictionary = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "recieve" };
+
+        var issues = SpellCheckService.FindIssuesInCell(
+            address,
+            "Please recieve the the file adn.",
+            customDictionary,
+            flagRepeatedWords: false);
+
+        issues.Select(issue => issue.Word).Should().Equal("adn");
+    }
+
+    [Fact]
+    public void FindIssues_CanSuppressRepeatedWordsAcrossWorksheetProofingSources()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var cell = new CellAddress(sheet.Id, 1, 1);
+        var note = new CellAddress(sheet.Id, 1, 2);
+        var threadedComment = new CellAddress(sheet.Id, 1, 3);
+        var textBoxAnchor = new CellAddress(sheet.Id, 1, 4);
+        sheet.SetCell(cell, new TextValue("the the and adn"));
+        sheet.Comments[note] = "the the and recieve";
+        sheet.ThreadedComments[threadedComment] = new ThreadedComment("the the")
+        {
+            Replies = [new CommentReply("the the")]
+        };
+        sheet.TextBoxes.Add(new TextBoxModel { Anchor = textBoxAnchor, Text = "the the" });
+        var customDictionary = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "recieve" };
+
+        var issues = SpellCheckService.FindIssues(
+            workbook,
+            sheet.Id,
+            customDictionary,
+            flagRepeatedWords: false);
+
+        issues.Select(issue => (issue.Address, issue.Word, issue.Source)).Should().Equal(
+            (cell, "adn", SpellingIssueSource.CellText));
+    }
+
+    [Fact]
     public void FindIssuesInCell_ReturnsCasingAwareKnownCorrectionSuggestions()
     {
         var address = new CellAddress(SheetId.New(), 1, 1);
