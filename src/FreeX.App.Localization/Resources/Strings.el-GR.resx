@@ -10595,6 +10595,12 @@ ZX
 <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Συνολική είσοδος</value>
   </data>
+<data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% του</value>
+  </data>
+<data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% τρέχοντος συνόλου σε</value>
+  </data>
 
 <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Διαφορά από</value>

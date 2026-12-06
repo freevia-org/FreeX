@@ -10595,6 +10595,12 @@ Opciones: {1}</value>
 <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Total acumulado</value>
   </data>
+<data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% de</value>
+  </data>
+<data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% del total en</value>
+  </data>
 
 <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Diferencia con</value>

@@ -189,6 +189,7 @@ internal static partial class XlsxPivotTableReader
             "percentofparentrowtotal" or "percent-parent-row-total" => PivotShowValuesAs.PercentOfParentRowTotal,
             "percentofparentcolumntotal" or "percentofparentcoltotal" or "percent-parent-column-total" or "percent-parent-col-total" => PivotShowValuesAs.PercentOfParentColumnTotal,
             "percentofparenttotal" or "percent-parent-total" => PivotShowValuesAs.PercentOfParentTotal,
+            "percentofrunningtotalin" or "percent-running-total-in" => PivotShowValuesAs.PercentOfRunningTotalIn,
             _ => PivotShowValuesAs.None
         };
 

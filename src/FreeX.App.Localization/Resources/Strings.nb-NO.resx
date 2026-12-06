@@ -9825,6 +9825,12 @@ Sende krasjrapporter for dette testbygget?</value>
   <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Kjører totalt i</value>
   </data>
+  <data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% av</value>
+  </data>
+  <data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% løpende total i</value>
+  </data>
   <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Forskjell fra</value>
   </data>

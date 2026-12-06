@@ -175,6 +175,16 @@ public static partial class PivotTableRefreshService
             return ReferenceEquals(rows, runningTotalScopeRows)
                 ? null
                 : RunningTotal(rows, runningTotalScopeRows, dataField, pivotTable, headers);
+        if (dataField.ShowValuesAs == PivotShowValuesAs.PercentOfRunningTotalIn)
+        {
+            // Excel's "% Running Total In": the running total divided by the base field's full total in
+            // the same scope, so the last base item reaches 100%. Grand totals stay blank, as above.
+            if (ReferenceEquals(rows, runningTotalScopeRows))
+                return null;
+            var runningTotal = RunningTotal(rows, runningTotalScopeRows, dataField, pivotTable, headers);
+            var scopeTotal = AggregateDouble(runningTotalScopeRows, dataField with { ShowValuesAs = PivotShowValuesAs.None }, pivotTable, headers);
+            return Math.Abs(scopeTotal) < 0.0000001 ? 0 : runningTotal / scopeTotal;
+        }
         if (dataField.ShowValuesAs is PivotShowValuesAs.DifferenceFrom or PivotShowValuesAs.PercentDifferenceFrom or PivotShowValuesAs.PercentOf)
         {
             // Excel blanks the grand totals, and (for Difference / % Difference) the base item itself;

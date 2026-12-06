@@ -37,9 +37,12 @@ internal static partial class XlsxPivotTableReader
                     // first as the primary (real-Excel) attribute; when absent we fall back to the legacy
                     // FreeX-only showValuesAs attribute so pivots saved by pre-r36 FreeX builds still load
                     // their Show-Values-As setting (R37-meta-1).
-                    field.Attribute("showDataAs") is { } showDataAsAttribute
+                    // Excel 2010+ modes (% of Parent, % Running Total In, Rank) live in the x14 dataField
+                    // extension and win over the base attribute, which Excel omits for them.
+                    ReadX14PivotShowAs(field, workbookNs) ??
+                    (field.Attribute("showDataAs") is { } showDataAsAttribute
                         ? ReadPivotShowDataAs(showDataAsAttribute.Value)
-                        : ReadPivotShowValuesAs(field.Attribute("showValuesAs")?.Value),
+                        : ReadPivotShowValuesAs(field.Attribute("showValuesAs")?.Value)),
                     XlsxXmlAttributeReader.ReadIntAttribute(field, "baseField"),
                     field.Attribute("baseItem")?.Value,
                     numberFormatId is not null && numberFormatCatalog.TryGetValue(numberFormatId.Value, out var formatCode)
@@ -48,6 +51,25 @@ internal static partial class XlsxPivotTableReader
             })
             .Where(field => field.SourceFieldIndex >= 0 || field.CalculatedFieldName is not null)
             .ToList();
+    }
+
+    private static PivotShowValuesAs? ReadX14PivotShowAs(XElement dataField, XNamespace workbookNs)
+    {
+        var pivotShowAs = dataField.Element(workbookNs + "extLst")?
+            .Elements(workbookNs + "ext")
+            .Where(ext => string.Equals(ext.Attribute("uri")?.Value, XlsxPivotTableWriter.X14DataFieldExtensionUri, StringComparison.OrdinalIgnoreCase))
+            .Select(ext => ext.Element(XlsxPivotTableWriter.X14Namespace + "dataField")?.Attribute("pivotShowAs")?.Value)
+            .FirstOrDefault(value => value is not null);
+        return pivotShowAs?.Trim().ToLowerInvariant() switch
+        {
+            "percentofparent" => PivotShowValuesAs.PercentOfParentTotal,
+            "percentofparentrow" => PivotShowValuesAs.PercentOfParentRowTotal,
+            "percentofparentcol" => PivotShowValuesAs.PercentOfParentColumnTotal,
+            "percentofrunningtotal" => PivotShowValuesAs.PercentOfRunningTotalIn,
+            "rankascending" => PivotShowValuesAs.RankSmallest,
+            "rankdescending" => PivotShowValuesAs.RankLargest,
+            _ => null
+        };
     }
 
     // Maps CT_DataField's real ST_ShowDataAs tokens (ECMA-376 18.18.72) to PivotShowValuesAs.
@@ -67,6 +89,8 @@ internal static partial class XlsxPivotTableReader
             "percentofparentcol" => PivotShowValuesAs.PercentOfParentColumnTotal,
             "rankascending" => PivotShowValuesAs.RankSmallest,
             "rankdescending" => PivotShowValuesAs.RankLargest,
+            // Older FreeX builds wrote this x14-only token into showDataAs; keep reading it.
+            "percentofrunningtotal" => PivotShowValuesAs.PercentOfRunningTotalIn,
             _ => PivotShowValuesAs.None
         };
 

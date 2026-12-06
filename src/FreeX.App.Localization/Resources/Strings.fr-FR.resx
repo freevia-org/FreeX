@@ -9792,6 +9792,12 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
   </data>
   <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">&#xD;
     <value>Total cumulé en entrée</value>&#xD;
+  </data>&#xD;
+  <data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">&#xD;
+    <value>% de</value>&#xD;
+  </data>&#xD;
+  <data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">&#xD;
+    <value>% résultat cumulé dans</value>&#xD;
   </data>
   <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">&#xD;
     <value>Différence avec</value>&#xD;
