@@ -1,5 +1,9 @@
 using Avalonia;
 using Avalonia.Input;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using FreeW.App.Avalonia.Editing;
+using FreeW.Core.Model;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -8,11 +12,20 @@ namespace FreeW.App.Avalonia;
 public sealed partial class MainWindow
 {
     private ReadAloudWindow? _readAloudWindow;
+    private DocumentView? _readAloudSourceEditor;
+    private DocumentView.ReadAloudUiCapture? _readAloudSourceCapture;
+    private DocumentView? _readAloudObservedEditor;
+    private bool _readAloudSourceRetired;
+    private bool _readAloudRibbonExecuted;
+    private DocumentView? _readAloudRibbonTarget;
     private readonly HashSet<Key> _readAloudHeldKeys = [];
 
     private void ShowReadAloudControls()
     {
         if (!OperatingSystem.IsMacOS()) return;
+        var source = ResolveReadAloudEditor();
+        if (source is not null) RememberReadAloudEditor(source);
+        else { _readAloudSourceEditor = null; _readAloudSourceRetired = true; }
         if (_readAloudWindow is { } existing) { existing.Activate(); return; }
         var controls = new ReadAloudWindow(EnsureReadAloudSession(), MacSpeechEngine.GetInstalledVoicesAsync);
         controls.AddHandler(InputElement.KeyDownEvent, OnReadAloudKeyDown, RoutingStrategies.Tunnel);
@@ -72,4 +85,82 @@ public sealed partial class MainWindow
         // Leaving both windows discards keys whose release may be delivered to another app.
         if (!IsActive && _readAloudWindow?.IsActive != true) _readAloudHeldKeys.Clear();
     });
+
+    private DocumentView? ResolveReadAloudEditor()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) return null;
+        var focused = FocusManager?.GetFocusedElement();
+        if (focused is DocumentView editor) return IsLiveReadAloudEditor(editor) ? editor : null;
+        // A focused child of an editor is not permission to read the outer body's stale caret.
+        if (focused is Visual visual && visual.GetVisualAncestors().OfType<DocumentView>().Any()) return null;
+        if (_readAloudSourceRetired) return null;
+        var candidate = _readAloudSourceEditor ?? _lastFontEditor ?? _lastFocusedDocumentEditor ?? _editor;
+        return IsLiveReadAloudEditor(candidate) ? candidate : null;
+    }
+
+    private bool IsLiveReadAloudEditor(DocumentView editor) =>
+        (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor) && editor.IsSharedDocumentBindingCurrent
+            || ReferenceEquals(editor, _notesPane.CurrentEditor))
+        && editor.IsVisible && editor.IsEnabled && ReferenceEquals(TopLevel.GetTopLevel(editor), this);
+
+    private ReadAloudScope? CaptureReadAloudScope()
+    {
+        var editor = ResolveReadAloudEditor();
+        if (editor is null || !editor.TryCaptureReadAloudSource(out var capture)) return null;
+        RememberReadAloudEditor(editor);
+        _readAloudSourceCapture = capture;
+        if (!ReferenceEquals(_readAloudObservedEditor, editor))
+        {
+            if (_readAloudObservedEditor is { } previous)
+            { previous.DocumentChanged -= StopReadAloudIfSourceInvalid; previous.DetachedFromVisualTree -= OnReadAloudSourceDetached; previous.ViewModeChanged -= StopReadAloudIfSourceInvalid; }
+            _readAloudObservedEditor = editor;
+            editor.DocumentChanged += StopReadAloudIfSourceInvalid;
+            editor.DetachedFromVisualTree += OnReadAloudSourceDetached;
+            editor.ViewModeChanged += StopReadAloudIfSourceInvalid;
+        }
+        return new ReadAloudScope(capture.Scope.Segments,
+            () => capture.Scope.IsCurrent && IsLiveReadAloudEditor(editor));
+    }
+
+    private void OnReadAloudSourceDetached(object? sender, VisualTreeAttachmentEventArgs args) => StopReadAloudIfSourceInvalid();
+
+    private void RestoreReadAloudRibbonSource()
+    {
+        var target = _readAloudRibbonTarget;
+        _readAloudRibbonExecuted = false;
+        _readAloudRibbonTarget = null;
+        if (target is not null && IsLiveReadAloudEditor(target)) target.Focus();
+    }
+
+    private void RememberReadAloudEditor(DocumentView editor)
+    {
+        _readAloudSourceEditor = editor;
+        _readAloudSourceRetired = false;
+    }
+
+    private void StopReadAloudIfSourceInvalid()
+    {
+        if (!Dispatcher.UIThread.CheckAccess() || _readAloudSourceCapture is not { } capture) return;
+        if (capture.Scope.IsCurrent && _readAloudObservedEditor is { } editor && IsLiveReadAloudEditor(editor)) return;
+        // Release invalid graphs even after natural completion. A transient Stop for voice changes
+        // keeps a valid capture; source invalidation, not playback state, owns these subscriptions.
+        ReleaseReadAloudSource(retainCurrentEditor: true);
+        _readAloudSession?.Stop();
+    }
+
+    private void ReleaseReadAloudSource(bool retainCurrentEditor = false)
+    {
+        var retained = retainCurrentEditor && _readAloudSourceEditor is { } current
+            && IsLiveReadAloudEditor(current) ? current : null;
+        if (_readAloudObservedEditor is { } editor)
+        {
+            editor.DocumentChanged -= StopReadAloudIfSourceInvalid;
+            editor.DetachedFromVisualTree -= OnReadAloudSourceDetached;
+            editor.ViewModeChanged -= StopReadAloudIfSourceInvalid;
+        }
+        _readAloudObservedEditor = null;
+        _readAloudSourceCapture = null;
+        _readAloudSourceEditor = retained;
+        _readAloudSourceRetired = retained is null;
+    }
 }

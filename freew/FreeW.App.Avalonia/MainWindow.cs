@@ -173,6 +173,7 @@ public sealed partial class MainWindow : Window
     private IBrush _workspaceBackgroundBeforeReadMode = Brushes.Transparent;
     private bool _suppressEditorDirty;
     private ReadAloudSession? _readAloudSession;
+    private readonly Func<ReadAloudSettings, ISpeechEngine> _createSpeechEngine;
     private CancellationTokenSource? _printCancellation;
     private PrinterDiscoveryResult? _latestPrinterDiscovery;
 
@@ -214,12 +215,14 @@ public sealed partial class MainWindow : Window
         // externally-modified-file overwrite prompt) instead of a real Avalonia dialog nothing can
         // answer. Matches the WPF host, which already takes an IUserMessageService. Null keeps the
         // production AvaloniaUserMessageService owned by this window.
-        IUserMessageService? messageService = null)
+        IUserMessageService? messageService = null,
+        Func<ReadAloudSettings, ISpeechEngine>? createReadAloudEngine = null)
     {
         if (documentWindowNumber < 1)
             throw new ArgumentOutOfRangeException(nameof(documentWindowNumber));
 
         _optionsStore = optionsStore;
+        _createSpeechEngine = createReadAloudEngine ?? CreateReadAloudEngine;
         _documentWindowPlanner = documentWindowPlanner ?? new FreeWDocumentWindowPlanner();
         _documentWindowNumber = documentWindowNumber;
         _documentPersistence = documentPersistence ?? new DocumentPersistenceWorkflow();
@@ -399,9 +402,12 @@ public sealed partial class MainWindow : Window
         _notesPane.FontEditorFocused += editor =>
         {
             _lastFontEditor = editor;
+            RememberReadAloudEditor(editor);
             RefreshRibbonCommandStates();
         };
         _notesPane.FontEditorStateChanged += RefreshRibbonCommandStates;
+        _notesPane.PropertyChanged += (_, args) =>
+        { if (args.Property == IsVisibleProperty) StopReadAloudIfSourceInvalid(); };
         _thesaurusPane = new ThesaurusPane(
             _editor,
             async text => (await _platformClipboard.WriteAsync(
@@ -459,6 +465,7 @@ public sealed partial class MainWindow : Window
         _editor.GotFocus += (_, _) =>
         {
             _lastFocusedDocumentEditor = _editor;
+            RememberReadAloudEditor(_editor);
             _lastFontEditor = _editor;
             UpdateStatus(_editor);
             RefreshRibbonCommandStates();
@@ -2005,6 +2012,7 @@ public sealed partial class MainWindow : Window
         splitEditor.GotFocus += (_, _) =>
         {
             _lastFocusedDocumentEditor = splitEditor;
+            RememberReadAloudEditor(splitEditor);
             _lastFontEditor = splitEditor;
             UpdateStatus(splitEditor);
             RefreshRibbonCommandStates();
@@ -2581,6 +2589,7 @@ public sealed partial class MainWindow : Window
                     if (target is not null && IsLiveFontEditor(target)) target.Focus();
                     // A refused/stale Font owner must not silently become the body on retry.
                 }
+                else if (_readAloudRibbonExecuted) RestoreReadAloudRibbonSource();
                 else _editor.Focus();
             },
             palette: RibbonVisualPalette.FromTheme(App.ActiveTheme),
@@ -4805,6 +4814,8 @@ public sealed partial class MainWindow : Window
 
     private void ToggleReadAloud()
     {
+        _readAloudRibbonTarget = ResolveReadAloudEditor();
+        _readAloudRibbonExecuted = true;
         if (OperatingSystem.IsMacOS())
         {
             if (_readAloudWindow is { IsVisible: true } controls) controls.Close();
@@ -4826,7 +4837,8 @@ public sealed partial class MainWindow : Window
         _readAloudSession = new ReadAloudSession(new ReadAloudSessionPorts(
             GetDocument: () => _editor.Document,
             GetStartSegmentIndex: _editor.ReadAloudStartSegmentIndex,
-            CreateEngine: CreateReadAloudEngine));
+            CreateEngine: _createSpeechEngine,
+            CaptureScope: CaptureReadAloudScope));
         _readAloudSession.StateChanged += OnReadAloudStateChanged;
         return _readAloudSession;
     }
@@ -4864,6 +4876,7 @@ public sealed partial class MainWindow : Window
 
     private void RefreshRibbonCommandStates()
     {
+        StopReadAloudIfSourceInvalid();
         if (_ribbonControl is null || _ribbonRegistry is null)
             return;
 
@@ -4889,6 +4902,7 @@ public sealed partial class MainWindow : Window
 
     private void DisposeReadAloud()
     {
+        ReleaseReadAloudSource();
         var controls = _readAloudWindow;
         _readAloudWindow = null;
         controls?.Close();
