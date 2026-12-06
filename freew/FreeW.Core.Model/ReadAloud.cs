@@ -13,9 +13,9 @@ public enum ReadAloudState
 }
 
 /// <summary>
-/// A single speakable unit of the document — one body paragraph's text (table-cell paragraphs included),
-/// in reading order. <see cref="ParagraphIndex"/> is the position of this segment within the ordered list
-/// the controller speaks, so the host can highlight or scroll to the matching paragraph as it advances.
+/// A single speakable paragraph or captured paragraph slice, in reading order.
+/// <see cref="ParagraphIndex"/> is the host's source-location identifier; legacy extraction supplies
+/// the nonempty paragraph ordinal, while captured planners retain their own location mapping.
 /// </summary>
 public readonly record struct ReadAloudSegment(int ParagraphIndex, string Text);
 
@@ -95,9 +95,9 @@ public interface ISpeechEngine
 /// Empty / whitespace-only paragraphs are skipped (nothing to read), so the spoken sequence matches what a
 /// listener expects.</para>
 ///
-/// <para><b>Start position</b> is a paragraph index into the <em>ordered, non-empty</em> segment list (Word
-/// reads from the caret, or the selection, to the end). The host maps the caret/selection to that index;
-/// the controller clamps it into range.</para>
+/// <para><b>Start position</b> for the legacy document adapter is an index into the ordered, non-empty
+/// segment list. Exact caret suffixes and finite selections are supplied through an admitted
+/// <see cref="ReadAloudScope"/>; the controller preserves that scope's text and source guard.</para>
 /// </summary>
 public sealed class ReadAloudController
 {
@@ -210,8 +210,8 @@ public sealed class ReadAloudController
         !string.IsNullOrWhiteSpace(paragraph.PlainText);
 
     /// <summary>
-    /// Starts reading <paramref name="document"/> aloud from <paramref name="startParagraphIndex"/> (a
-    /// segment index; Word reads from the caret/selection to the end). The index is clamped into range.
+    /// Starts the legacy document adapter from <paramref name="startParagraphIndex"/> (a segment index).
+    /// The index is clamped into range; exact UI ranges use the captured-scope overload instead.
     /// Any in-progress read-through is stopped first. A no-op (stays <see cref="ReadAloudState.Stopped"/>)
     /// when the document has no speakable text.
     /// </summary>
@@ -338,7 +338,12 @@ public sealed class ReadAloudController
     public bool MoveNext()
     {
         if (!CanMoveNext)
+        {
+            // A disabled endpoint must not keep an invalid source alive when a transport request
+            // arrives through a keyboard command or another caller rather than an enabled button.
+            if (IsActive) CheckSource(_generation);
             return false;
+        }
 
         return MoveTo(_current + 1);
     }
