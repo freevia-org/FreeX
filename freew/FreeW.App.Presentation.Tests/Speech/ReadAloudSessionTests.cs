@@ -178,10 +178,15 @@ public sealed class ReadAloudSessionTests
         if (paused) session.Pause();
         session.ApplySettingsAndContinue(new ReadAloudSettings("  Voice  ", 3, 25)).Should().BeTrue();
         first.DisposeCount.Should().Be(1);
-        replacement.Spoken.Should().ContainSingle().Which.Should().Be("Current",
-            "changing settings must not restart at the original caret");
         session.CommandAvailability.State.Should().Be(paused ? ReadAloudState.Paused : ReadAloudState.Playing);
-        replacement.Calls.Contains("pause").Should().Be(paused);
+        if (paused)
+        {
+            replacement.Spoken.Should().BeEmpty("paused settings must not enqueue even a brief utterance");
+            session.Resume().Should().BeTrue();
+        }
+        replacement.Spoken.Should().ContainSingle().Which.Should().Be("Current",
+            "changing settings must retain its admitted scope and current slice");
+        replacement.Calls.Should().NotContain("pause");
         settingsSeen.Should().Equal(ReadAloudSettings.Default, new ReadAloudSettings("Voice", 3, 25));
         document.Blocks.OfType<Paragraph>().Select(p => p.PlainText).Should().Equal("First", "Current", "Last");
     }

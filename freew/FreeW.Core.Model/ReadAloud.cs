@@ -3,7 +3,7 @@ namespace FreeW.Core.Model;
 /// <summary>
 /// The play/pause/stop state of a <see cref="ReadAloudController"/>. Mirrors Word's Read Aloud toolbar
 /// states: <see cref="Stopped"/> (nothing speaking), <see cref="Playing"/> (actively speaking), and
-/// <see cref="Paused"/> (mid-utterance, resumable).
+/// <see cref="Paused"/> (a suspended utterance or an admitted slice awaiting explicit Resume).
 /// </summary>
 public enum ReadAloudState
 {
@@ -104,6 +104,10 @@ public sealed class ReadAloudController
     private readonly ISpeechEngine _engine;
     private IReadOnlyList<ReadAloudSegment> _segments = [];
     private int _current = -1;
+    private ReadAloudScope? _scope;
+    private long _generation;
+    private long _utterance;
+    private bool _completionAccepted, _completionPending, _staged, _pauseRequested;
 
     /// <summary>Raised after the state changes (host updates the ribbon toggle / status indicator).</summary>
     public event Action? StateChanged;
@@ -129,9 +133,9 @@ public sealed class ReadAloudController
     /// <summary>True when the current engine can suspend and continue an utterance.</summary>
     public bool SupportsPause => _engine.SupportsPause;
 
-    public bool CanPause => State == ReadAloudState.Playing && SupportsPause;
+    public bool CanPause => State == ReadAloudState.Playing && (_staged || SupportsPause);
 
-    public bool CanResume => State == ReadAloudState.Paused && SupportsPause;
+    public bool CanResume => State == ReadAloudState.Paused && (_staged || _completionPending || SupportsPause);
 
     public bool CanStop => IsActive;
 
@@ -225,36 +229,80 @@ public sealed class ReadAloudController
     public void Start(IReadOnlyList<ReadAloudSegment> segments, int startParagraphIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(segments);
+        Start(new ReadAloudScope(segments, () => true), startParagraphIndex);
+    }
 
-        Stop();
-
-        if (segments.Count == 0)
+    /// <summary>Starts an admitted scope without extracting or normalizing its supplied text.</summary>
+    public void Start(ReadAloudScope scope, int startSegmentIndex = 0, bool initiallyPaused = false)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var generation = ++_generation;
+        ClearAndStop(generation);
+        if (generation != _generation || scope.Segments.Count == 0 || !CheckSource(scope, generation))
             return;
 
-        _segments = [.. segments];
-        _current = Math.Clamp(startParagraphIndex, 0, _segments.Count - 1);
-        SetState(ReadAloudState.Playing);
-        SpeakCurrent();
+        _scope = scope;
+        _segments = scope.Segments;
+        _current = Math.Clamp(startSegmentIndex, 0, _segments.Count - 1);
+        _staged = true;
+        SetState(initiallyPaused ? ReadAloudState.Paused : ReadAloudState.Playing);
+        if (generation != _generation || !CheckSource(generation)) return;
+        if (!initiallyPaused) SpeakCurrent(generation);
     }
 
     /// <summary>Pauses the active utterance when the engine supports it.</summary>
     public bool Pause()
     {
-        if (!CanPause || !_engine.TryPause())
+        var generation = _generation;
+        if (State != ReadAloudState.Playing || !CheckSource(generation))
             return false;
 
-        SetState(ReadAloudState.Paused);
-        return true;
+        if (_staged)
+        {
+            SetState(ReadAloudState.Paused);
+            return generation == _generation && State == ReadAloudState.Paused && CheckSource(generation);
+        }
+        if (!SupportsPause) return false;
+        var utterance = _utterance;
+        _pauseRequested = true;
+        var paused = _engine.TryPause();
+        if (!IsCurrent(generation, utterance)) return false;
+        _pauseRequested = false;
+        if (paused) SetState(ReadAloudState.Paused);
+        else if (_completionPending) Advance(generation);
+        return paused && IsCurrent(generation, utterance) && State == ReadAloudState.Paused && CheckSource(generation);
     }
 
     /// <summary>Resumes a paused utterance when the engine supports it.</summary>
     public bool Resume()
     {
-        if (!CanResume || !_engine.TryResume())
+        var generation = _generation;
+        if (State != ReadAloudState.Paused || !CheckSource(generation))
             return false;
 
+        var utterance = _utterance;
+        if (_staged || _completionPending)
+        {
+            var completed = _completionPending;
+            // No utterance exists yet (or it has completed). Keep that fact through the state
+            // notification so a reentrant Pause stages silence instead of touching a native engine.
+            _staged = true;
+            SetState(ReadAloudState.Playing);
+            if (!IsCurrent(generation, utterance) || State != ReadAloudState.Playing) return false;
+            if (completed) { _staged = false; Advance(generation); }
+            else return SpeakCurrent(generation);
+            return true;
+        }
+        if (!SupportsPause || !_engine.TryResume() || !IsCurrent(generation, utterance)) return false;
+        _staged = _completionPending; // A backend may complete synchronously while resuming.
         SetState(ReadAloudState.Playing);
-        return true;
+        if (!IsCurrent(generation, utterance) || State != ReadAloudState.Playing || !CheckSource(generation)) return false;
+        if (IsCurrent(generation, utterance) && _completionPending && State == ReadAloudState.Playing)
+        {
+            _staged = false;
+            Advance(generation);
+        }
+        return generation == _generation && State != ReadAloudState.Paused;
     }
 
     /// <summary>
@@ -298,45 +346,86 @@ public sealed class ReadAloudController
     /// <summary>Stops the read-through, cancelling any speech and clearing the queue. Idempotent.</summary>
     public void Stop()
     {
-        if (State == ReadAloudState.Stopped)
-            return;
-
-        _engine.Stop();
-        _segments = [];
-        _current = -1;
-        SetState(ReadAloudState.Stopped);
+        var generation = ++_generation;
+        ClearAndStop(generation);
     }
 
-    private void SpeakCurrent()
+    private void ClearAndStop(long generation)
     {
-        if (_current < 0 || _current >= _segments.Count)
+        var changed = State != ReadAloudState.Stopped;
+        ++_utterance;
+        _scope = null;
+        _segments = [];
+        _current = -1;
+        _completionAccepted = true;
+        _completionPending = _staged = _pauseRequested = false;
+        State = ReadAloudState.Stopped;
+        // Invalidate state and callbacks before calling a potentially reentrant backend.
+        if (changed) _engine.Stop();
+        if (changed && generation == _generation) StateChanged?.Invoke();
+    }
+
+    private bool SpeakCurrent(long generation)
+    {
+        if (generation != _generation || State != ReadAloudState.Playing) return false;
+        if (_current < 0 || _current >= _segments.Count || !CheckSource(generation))
         {
-            Stop();
-            return;
+            if (generation == _generation) Stop();
+            return false;
         }
 
+        var utterance = ++_utterance;
+        _completionAccepted = false;
+        _completionPending = false;
+        _staged = true;
         var segment = _segments[_current];
         SegmentStarted?.Invoke(segment);
-        _engine.SpeakAsync(segment.Text, OnSegmentCompleted);
+        if (!IsCurrent(generation, utterance) || State != ReadAloudState.Playing || !CheckSource(generation))
+            return false;
+        _staged = false;
+        _engine.SpeakAsync(segment.Text, () => OnSegmentCompleted(generation, utterance));
+        return true;
     }
 
     private bool MoveTo(int segmentIndex)
     {
-        _engine.Stop();
+        if (!CheckSource(_generation)) return false;
+        var generation = ++_generation;
+        ++_utterance;
+        _completionAccepted = true;
+        _completionPending = _pauseRequested = false;
+        _staged = true;
         _current = segmentIndex;
+        _engine.Stop();
+        if (generation != _generation) return false;
         if (State == ReadAloudState.Paused)
             SetState(ReadAloudState.Playing);
-        SpeakCurrent();
-        return true;
+        return SpeakCurrent(generation);
     }
 
     // Invoked by the engine when a segment finishes naturally. Advance to the next segment (if still
     // playing — a Stop in between clears the queue and we must not resurrect it); otherwise we are done.
-    private void OnSegmentCompleted()
+    private void OnSegmentCompleted(long generation, long utterance)
     {
-        if (State != ReadAloudState.Playing)
+        // Hosts serialize transport and engine callbacks (Mac uses the UI dispatcher). Tokens also
+        // reject queued, duplicate and reentrant callbacks; this is not a general concurrent lock.
+        // Check identity/state before a source guard, which can be UI-affine in a renderer.
+        if (!IsCurrent(generation, utterance) || _completionAccepted || !IsActive)
             return;
 
+        _completionAccepted = true;
+        if (State == ReadAloudState.Paused || _pauseRequested)
+        {
+            _completionPending = true;
+            return;
+        }
+        Advance(generation);
+    }
+
+    private void Advance(long generation)
+    {
+        if (generation != _generation || State != ReadAloudState.Playing || !CheckSource(generation)) return;
+        _completionPending = false;
         _current++;
         if (_current >= _segments.Count)
         {
@@ -344,7 +433,21 @@ public sealed class ReadAloudController
             return;
         }
 
-        SpeakCurrent();
+        SpeakCurrent(generation);
+    }
+
+    private bool IsCurrent(long generation, long utterance) => generation == _generation && utterance == _utterance;
+
+    private bool CheckSource(long generation) =>
+        generation == _generation && IsActive && _scope is { } scope && CheckSource(scope, generation);
+
+    private bool CheckSource(ReadAloudScope scope, long generation)
+    {
+        if (generation != _generation) return false;
+        var current = scope.IsCurrent;
+        if (generation != _generation) return false;
+        if (!current) Stop();
+        return current;
     }
 
     private void SetState(ReadAloudState state)

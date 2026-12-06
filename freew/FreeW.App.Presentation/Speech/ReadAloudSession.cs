@@ -95,7 +95,8 @@ public sealed record ReadAloudSessionPorts(
     Func<TextDocument> GetDocument,
     Func<int> GetStartSegmentIndex,
     Func<ReadAloudSettings, ISpeechEngine> CreateEngine,
-    Action? PrepareStart = null);
+    Action? PrepareStart = null,
+    Func<ReadAloudScope?>? CaptureScope = null);
 
 /// <summary>
 /// Owns renderer-independent Read Aloud command and lifecycle policy. Renderers provide the current
@@ -107,6 +108,10 @@ public sealed class ReadAloudSession : IDisposable
     private ReadAloudSettings _settings;
     private ISpeechEngine? _engine;
     private ReadAloudController? _controller;
+    private ReadAloudScope? _activeScope;
+    private Action? _controllerStateChanged;
+    private Action<ReadAloudSegment>? _controllerSegmentStarted;
+    private long _generation;
     private bool _disposed;
 
     public ReadAloudSession(
@@ -145,16 +150,45 @@ public sealed class ReadAloudSession : IDisposable
 
     public bool Start()
     {
-        var controller = EnsureController();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var generation = ++_generation;
+        // Preserve the established WPF adapter ordering. Captured targets instead prepare/capture
+        // atomically before an engine is needed, and a configured refusal never retries the body.
+        if (_ports.CaptureScope is { } capture)
+        {
+            _activeScope = null;
+            _controller?.Stop();
+            if (generation != _generation) return false;
+            _ports.PrepareStart?.Invoke();
+            if (generation != _generation) return false;
+            var scope = capture();
+            if (generation != _generation || scope is null || scope.Segments.Count == 0 || !CheckSource(scope, generation))
+                return false;
+            var controller = EnsureController();
+            if (generation != _generation || !CheckSource(scope, generation)) return false;
+            _activeScope = scope;
+            controller.Start(scope);
+            return generation == _generation && ReferenceEquals(controller, _controller) && controller.IsActive;
+        }
+
+        var legacyController = EnsureController();
+        if (generation != _generation) return false;
+        _activeScope = null;
+        legacyController.Stop();
+        if (generation != _generation) return false;
         _ports.PrepareStart?.Invoke();
+        if (generation != _generation) return false;
         var startSegmentIndex = _ports.GetStartSegmentIndex();
+        if (generation != _generation) return false;
         var document = _ports.GetDocument();
+        if (generation != _generation) return false;
         var plan = ReadAloudStartPlanner.Plan(
             document,
             startSegmentIndex,
             _settings);
-        controller.Start(plan.Segments, plan.StartSegmentIndex);
-        return controller.IsActive;
+        _activeScope = new ReadAloudScope(plan.Segments, () => true);
+        legacyController.Start(_activeScope, plan.StartSegmentIndex);
+        return generation == _generation && ReferenceEquals(legacyController, _controller) && legacyController.IsActive;
     }
 
     public bool Pause() => _controller?.Pause() == true;
@@ -167,7 +201,12 @@ public sealed class ReadAloudSession : IDisposable
 
     public bool MoveNext() => _controller?.MoveNext() == true;
 
-    public void Stop() => _controller?.Stop();
+    public void Stop()
+    {
+        ++_generation;
+        _activeScope = null;
+        _controller?.Stop();
+    }
 
     public bool HandleDocumentChanged()
     {
@@ -184,10 +223,11 @@ public sealed class ReadAloudSession : IDisposable
         if (normalized == _settings)
             return false;
 
-        if (IsActive)
-            Stop();
-        ReleaseController();
+        var generation = ++_generation;
         _settings = normalized;
+        _activeScope = null;
+        var wasActive = ReleaseController();
+        if (wasActive && generation == _generation) StateChanged?.Invoke();
         return true;
     }
 
@@ -195,14 +235,22 @@ public sealed class ReadAloudSession : IDisposable
     /// session continues at its current paragraph, preserving a paused state.</summary>
     public bool ApplySettingsAndContinue(ReadAloudSettings? settings)
     {
+        var normalized = ReadAloudSettingsNormalizer.Normalize(settings);
+        if (normalized == _settings) return false;
         var state = CommandAvailability.State;
+        var scope = _activeScope;
         var segmentIndex = _controller?.CurrentSegmentIndex ?? 0;
-        if (!ApplySettings(settings)) return false;
-        if (state == ReadAloudState.Stopped) return true;
-        var plan = ReadAloudStartPlanner.Plan(_ports.GetDocument(), segmentIndex, _settings);
+        var generation = ++_generation;
+        _settings = normalized;
+        _activeScope = null;
+        var wasActive = ReleaseController();
+        if (wasActive && generation == _generation) StateChanged?.Invoke();
+        if (generation != _generation || state == ReadAloudState.Stopped || scope is null
+            || !CheckSource(scope, generation)) return true;
         var controller = EnsureController();
-        controller.Start(plan.Segments, plan.StartSegmentIndex);
-        if (state == ReadAloudState.Paused) controller.Pause();
+        if (generation != _generation || !CheckSource(scope, generation)) return true;
+        _activeScope = scope;
+        controller.Start(scope, segmentIndex, initiallyPaused: state == ReadAloudState.Paused);
         return true;
     }
 
@@ -212,6 +260,8 @@ public sealed class ReadAloudSession : IDisposable
             return;
 
         _disposed = true;
+        ++_generation;
+        _activeScope = null;
         ReleaseController();
     }
 
@@ -221,32 +271,60 @@ public sealed class ReadAloudSession : IDisposable
         if (_controller is not null)
             return _controller;
 
-        _engine = _ports.CreateEngine(_settings)
+        var engine = _ports.CreateEngine(_settings)
             ?? throw new InvalidOperationException("The Read Aloud engine factory returned null.");
-        _controller = new ReadAloudController(_engine);
-        _controller.StateChanged += OnControllerStateChanged;
-        _controller.SegmentStarted += OnSegmentStarted;
+        if (_disposed || _controller is not null)
+        {
+            if (!ReferenceEquals(engine, _engine) && engine is IDisposable unused) unused.Dispose();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _controller!;
+        }
+        var controller = new ReadAloudController(engine);
+        _engine = engine;
+        _controller = controller;
+        _controllerStateChanged = () =>
+        {
+            if (!ReferenceEquals(_controller, controller)) return;
+            if (!controller.IsActive) _activeScope = null;
+            StateChanged?.Invoke();
+        };
+        _controllerSegmentStarted = segment =>
+        {
+            if (ReferenceEquals(_controller, controller)) SegmentStarted?.Invoke(segment);
+        };
+        controller.StateChanged += _controllerStateChanged;
+        controller.SegmentStarted += _controllerSegmentStarted;
         return _controller;
     }
 
-    private void ReleaseController()
+    private bool ReleaseController()
     {
         var controller = _controller;
+        var engine = _engine;
+        var wasActive = controller?.IsActive == true;
         _controller = null;
+        _engine = null;
+        _activeScope = null;
         if (controller is not null)
         {
-            controller.StateChanged -= OnControllerStateChanged;
-            controller.SegmentStarted -= OnSegmentStarted;
+            controller.StateChanged -= _controllerStateChanged;
+            controller.SegmentStarted -= _controllerSegmentStarted;
             controller.Stop();
         }
 
-        if (_engine is IDisposable disposable)
+        if (engine is IDisposable disposable)
             disposable.Dispose();
-        _engine = null;
+        return wasActive;
     }
 
-    private void OnControllerStateChanged() => StateChanged?.Invoke();
-    private void OnSegmentStarted(ReadAloudSegment segment) => SegmentStarted?.Invoke(segment);
+    private bool CheckSource(ReadAloudScope scope, long generation)
+    {
+        if (generation != _generation || _disposed) return false;
+        var current = scope.IsCurrent;
+        if (generation != _generation || _disposed) return false;
+        if (!current) Stop();
+        return current;
+    }
 }
 
 /// <summary>Shared ribbon projection over the portable Read Aloud session.</summary>
