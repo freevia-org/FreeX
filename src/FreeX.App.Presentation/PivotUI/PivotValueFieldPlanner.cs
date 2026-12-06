@@ -80,19 +80,22 @@ public static class PivotValueFieldPlanner
     /// <summary>Show-values-as options in display order.</summary>
     public static readonly IReadOnlyList<PivotValueFieldOption<PivotShowValuesAs>> ShowValuesAsOptions =
     [
+        // Excel's own order (Value Field Settings > Show Values As).
         new("PivotValueFieldSettings_ShowNoCalculation", "No Calculation", PivotShowValuesAs.None),
         new("PivotValueFieldSettings_ShowPercentOfGrandTotal", "% of Grand Total", PivotShowValuesAs.PercentOfGrandTotal),
-        new("PivotValueFieldSettings_ShowPercentOfRowTotal", "% of Row Total", PivotShowValuesAs.PercentOfRowTotal),
         new("PivotValueFieldSettings_ShowPercentOfColumnTotal", "% of Column Total", PivotShowValuesAs.PercentOfColumnTotal),
-        new("PivotValueFieldSettings_ShowRunningTotalIn", "Running Total In", PivotShowValuesAs.RunningTotalIn),
-        new("PivotValueFieldSettings_ShowDifferenceFrom", "Difference From", PivotShowValuesAs.DifferenceFrom),
-        new("PivotValueFieldSettings_ShowPercentDifferenceFrom", "% Difference From", PivotShowValuesAs.PercentDifferenceFrom),
-        new("PivotValueFieldSettings_ShowRankSmallest", "Rank Smallest to Largest", PivotShowValuesAs.RankSmallest),
-        new("PivotValueFieldSettings_ShowRankLargest", "Rank Largest to Smallest", PivotShowValuesAs.RankLargest),
-        new("PivotValueFieldSettings_ShowIndex", "Index", PivotShowValuesAs.Index),
+        new("PivotValueFieldSettings_ShowPercentOfRowTotal", "% of Row Total", PivotShowValuesAs.PercentOfRowTotal),
+        new("PivotValueFieldSettings_ShowPercentOf", "% Of", PivotShowValuesAs.PercentOf),
         new("PivotValueFieldSettings_ShowPercentOfParentRowTotal", "% of Parent Row Total", PivotShowValuesAs.PercentOfParentRowTotal),
         new("PivotValueFieldSettings_ShowPercentOfParentColumnTotal", "% of Parent Column Total", PivotShowValuesAs.PercentOfParentColumnTotal),
         new("PivotValueFieldSettings_ShowPercentOfParentTotal", "% of Parent Total", PivotShowValuesAs.PercentOfParentTotal),
+        new("PivotValueFieldSettings_ShowDifferenceFrom", "Difference From", PivotShowValuesAs.DifferenceFrom),
+        new("PivotValueFieldSettings_ShowPercentDifferenceFrom", "% Difference From", PivotShowValuesAs.PercentDifferenceFrom),
+        new("PivotValueFieldSettings_ShowRunningTotalIn", "Running Total In", PivotShowValuesAs.RunningTotalIn),
+        new("PivotValueFieldSettings_ShowPercentRunningTotalIn", "% Running Total In", PivotShowValuesAs.PercentOfRunningTotalIn),
+        new("PivotValueFieldSettings_ShowRankSmallest", "Rank Smallest to Largest", PivotShowValuesAs.RankSmallest),
+        new("PivotValueFieldSettings_ShowRankLargest", "Rank Largest to Smallest", PivotShowValuesAs.RankLargest),
+        new("PivotValueFieldSettings_ShowIndex", "Index", PivotShowValuesAs.Index),
     ];
 
     public static readonly IReadOnlyList<PivotValueFieldValidationErrorPlan> ValidationErrors =
@@ -243,6 +246,7 @@ public static class PivotValueFieldPlanner
 
     public static bool ShowValuesAsRequiresBaseField(PivotShowValuesAs showValuesAs) =>
         showValuesAs is PivotShowValuesAs.RunningTotalIn
+            or PivotShowValuesAs.PercentOfRunningTotalIn
             or PivotShowValuesAs.DifferenceFrom
             or PivotShowValuesAs.PercentDifferenceFrom
             or PivotShowValuesAs.RankSmallest

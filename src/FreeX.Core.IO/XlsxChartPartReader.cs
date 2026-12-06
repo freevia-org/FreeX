@@ -97,6 +97,13 @@ public static partial class XlsxChartPartReader
             // plain and 3-D line charts and to the line part of a combo chart alike.
             if (lineChart is not null || threeDLineChart is not null)
                 chart.LineGrouping = ReadLineGrouping(lineChart ?? threeDLineChart);
+            if (threeDBarChart is not null && chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar)
+                ApplyBarShapes(threeDBarChart, chart);
+            if (deferredAdvancedChart is { Type: ChartType.Surface or ChartType.ThreeDSurface } surface &&
+                chart.Type == surface.Type)
+            {
+                ApplySurfaceWireframe(surface.Element, chart);
+            }
             XlsxChartMetadataReader.ApplyPackageMetadata(chartXml, chart);
             ApplyChartBehaviorMetadata(chartXml, chart);
             ApplyPivotSourceMetadata(chartXml, chart);

@@ -9825,6 +9825,12 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
   <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Toplam Giriş</value>
   </data>
+  <data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% Yüzdesi</value>
+  </data>
+  <data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% Değişen Toplam</value>
+  </data>
   <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Farkı</value>
   </data>

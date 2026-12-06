@@ -10585,6 +10585,12 @@
 <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Průběh celkem In</value>
   </data>
+<data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% z</value>
+  </data>
+<data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% mezisoučtu v</value>
+  </data>
 
 <data name="PivotValueFieldSettings_ShowDifferenceFrom" xml:space="preserve">
     <value>Rozdíl od</value>

@@ -1139,10 +1139,15 @@ public sealed partial class XlsxFileAdapter
             if (SetPreservedStringAttribute(element, "subtotal", desiredSubtotal, defaultValue: "sum"))
                 changed = true;
 
-            var desiredShowDataAs = model.ShowValuesAs == PivotShowValuesAs.None
-                ? null
-                : XlsxPivotTableWriter.ToPivotShowValuesAsText(model.ShowValuesAs);
+            var desiredShowDataAs = XlsxPivotTableWriter.ToPivotShowDataAsAttributeText(model.ShowValuesAs);
             if (SetPreservedOptionalAttribute(element, "showDataAs", desiredShowDataAs))
+                changed = true;
+            if (SetPreservedX14PivotShowAs(element, workbookNs, XlsxPivotTableWriter.ToX14PivotShowAsText(model.ShowValuesAs)))
+                changed = true;
+            if (SetPreservedOptionalAttribute(
+                    element,
+                    "baseField",
+                    XlsxPivotTableWriter.ToPivotBaseFieldAttribute(model)?.Value))
                 changed = true;
 
             string? desiredNumFmtId = null;
@@ -1160,6 +1165,60 @@ public sealed partial class XlsxFileAdapter
         }
 
         return changed;
+    }
+
+    // Keeps a preserved <dataField>'s x14 extension (<x14:dataField pivotShowAs="..."/>) in step with the
+    // model: Excel stores % of Parent / % Running Total In / Rank there, never in showDataAs. Other x14
+    // dataField attributes (sourceField, uniqueName) and unrelated ext blocks are left alone.
+    private static bool SetPreservedX14PivotShowAs(XElement dataField, XNamespace workbookNs, string? pivotShowAs)
+    {
+        var ext = dataField.Element(workbookNs + "extLst")?
+            .Elements(workbookNs + "ext")
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.Attribute("uri")?.Value,
+                XlsxPivotTableWriter.X14DataFieldExtensionUri,
+                StringComparison.OrdinalIgnoreCase));
+        var x14DataField = ext?.Element(XlsxPivotTableWriter.X14Namespace + "dataField");
+        var existing = x14DataField?.Attribute("pivotShowAs")?.Value;
+        if (string.Equals(existing, pivotShowAs, StringComparison.Ordinal))
+            return false;
+
+        if (pivotShowAs is null)
+        {
+            x14DataField!.Attribute("pivotShowAs")!.Remove();
+            if (!x14DataField.HasAttributes && !x14DataField.HasElements)
+            {
+                ext!.Remove();
+                var extLst = dataField.Element(workbookNs + "extLst");
+                if (extLst is not null && !extLst.HasElements)
+                    extLst.Remove();
+            }
+
+            return true;
+        }
+
+        if (x14DataField is null)
+        {
+            var extension = XlsxPivotTableWriter.ToX14DataFieldExtension(
+                pivotShowAs switch
+                {
+                    "percentOfParent" => PivotShowValuesAs.PercentOfParentTotal,
+                    "percentOfParentRow" => PivotShowValuesAs.PercentOfParentRowTotal,
+                    "percentOfParentCol" => PivotShowValuesAs.PercentOfParentColumnTotal,
+                    "percentOfRunningTotal" => PivotShowValuesAs.PercentOfRunningTotalIn,
+                    "rankAscending" => PivotShowValuesAs.RankSmallest,
+                    _ => PivotShowValuesAs.RankLargest
+                },
+                workbookNs)!;
+            if (dataField.Element(workbookNs + "extLst") is { } existingExtLst)
+                existingExtLst.Add(extension.Elements());
+            else
+                dataField.Add(extension);
+            return true;
+        }
+
+        x14DataField.SetAttributeValue("pivotShowAs", pivotShowAs);
+        return true;
     }
 
     // Sets attributeName to value when non-null, or removes it when null; returns true only when the XML

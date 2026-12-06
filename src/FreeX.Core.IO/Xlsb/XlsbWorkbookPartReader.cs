@@ -16,6 +16,9 @@ internal sealed class XlsbWorkbookPartReader
 
     public XlsbFormulaWorkbook Formulas { get; private set; } = new([]);
 
+    /// <summary>The PivotCaches (BrtBeginPivotCacheID): cache id and relationship id.</summary>
+    public List<(int CacheId, string RelId)> PivotCaches { get; } = [];
+
     public XDocument Read(byte[] bytes)
     {
         var records = XlsbRecordReader.ReadAll(bytes).ToList();
@@ -146,6 +149,9 @@ internal sealed class XlsbWorkbookPartReader
                     nameRecords.Add((name, record.Data.ToArray(), r.Position));
                     break;
                 }
+                case XlsbRecordType.BeginPivotCacheId:
+                    PivotCaches.Add((r.I32(), r.WideString()));
+                    break;
                 case XlsbRecordType.CalcProp:
                 {
                     var calcId = r.I32();
@@ -233,6 +239,11 @@ internal sealed class XlsbWorkbookPartReader
         root.Add(bookViews, sheets);
         if (definedNames.HasElements) root.Add(definedNames);
         root.Add(calcPr ?? new XElement(M("calcPr"), new XAttribute("calcId", 191029)));
+        if (PivotCaches.Count > 0)
+        {
+            root.Add(new XElement(M("pivotCaches"), PivotCaches.Select(c =>
+                new XElement(M("pivotCache"), new XAttribute("cacheId", c.CacheId), new XAttribute(Rel + "id", c.RelId)))));
+        }
         return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
     }
 }

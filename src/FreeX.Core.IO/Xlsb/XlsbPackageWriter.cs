@@ -129,6 +129,81 @@ internal static class XlsbPackageWriter
             tableParts[path] = (table, info);
         }
 
+        // PivotCaches and PivotTables. One the writer cannot encode is left out with its PivotTables.
+        var pivotCaches = new List<(int CacheId, string RelId)>();
+        var keptCacheParts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cache in workbookXml.Root?.Element(M("pivotCaches"))?.Elements(M("pivotCache")) ?? [])
+        {
+            var relId = cache.Attribute(Rel + "id")?.Value;
+            var rel = workbookRels.FirstOrDefault(r => r.Id == relId && !r.IsExternal);
+            if (rel is null)
+                continue;
+            var definition = package.LoadXml(rel.TargetPath)?.Root;
+            var recordsRel = package.GetRelationships(rel.TargetPath).FirstOrDefault(r => r.Type == RelTypeBase + "pivotCacheRecords" && !r.IsExternal);
+            try
+            {
+                if (definition is null)
+                    throw new XlsbPivotNotSupportedException("its cache definition is missing");
+                var records = recordsRel is null ? null : package.LoadXml(recordsRel.TargetPath)?.Root;
+                var recordBytes = records is null ? null : XlsbPivotCachePart.WriteRecords(records, definition);
+                var definitionBytes = XlsbPivotCachePart.WriteDefinition(definition, recordBytes is null ? null : recordsRel!.Id);
+                var path = ChangeExtension(rel.TargetPath);
+                renamed[rel.TargetPath] = path;
+                converted[path] = (definitionBytes, XlsbPivotCachePart.DefinitionContentType);
+                if (recordsRel is not null)
+                {
+                    if (recordBytes is null)
+                    {
+                        // Excel rebuilds the records from the source range when the file opens.
+                        dropped.Add(recordsRel.TargetPath);
+                    }
+                    else
+                    {
+                        var recordsPath = ChangeExtension(recordsRel.TargetPath);
+                        renamed[recordsRel.TargetPath] = recordsPath;
+                        converted[recordsPath] = (recordBytes, XlsbPivotCachePart.RecordsContentType);
+                    }
+                }
+                keptCacheParts.Add(rel.TargetPath);
+                pivotCaches.Add((cache.IntAttr("cacheId"), rel.Id));
+            }
+            catch (XlsbPivotNotSupportedException ex)
+            {
+                warnings.Add($"[xlsb]: A PivotTable data cache could not be written to .xlsb because {ex.Message}, so the PivotTables that use it were left out.");
+                dropped.Add(rel.TargetPath);
+                if (recordsRel is not null)
+                    dropped.Add(recordsRel.TargetPath);
+            }
+        }
+        foreach (var sheet in sheets.Where(s => !s.IsChartsheet))
+        {
+            foreach (var rel in package.GetRelationships(sheet.Rel.TargetPath).Where(r => r.Type == RelTypeBase + "pivotTable" && !r.IsExternal))
+            {
+                var pivot = package.LoadXml(rel.TargetPath)?.Root;
+                var cacheRel = package.GetRelationships(rel.TargetPath).FirstOrDefault(r => r.Type == RelTypeBase + "pivotCacheDefinition" && !r.IsExternal);
+                try
+                {
+                    if (pivot is null)
+                        throw new XlsbPivotNotSupportedException("its definition is missing");
+                    if (cacheRel is null || !keptCacheParts.Contains(cacheRel.TargetPath))
+                        continue; // its cache was left out (and warned about) above
+                    var path = ChangeExtension(rel.TargetPath);
+                    converted[path] = (XlsbPivotTablePart.Write(pivot, sheet.Name, warnings), XlsbPivotTablePart.ContentType);
+                    renamed[rel.TargetPath] = path;
+                }
+                catch (XlsbPivotNotSupportedException ex)
+                {
+                    warnings.Add($"[xlsb]: The PivotTable \"{pivot?.Attr("name")}\" on sheet \"{sheet.Name}\" could not be written to .xlsb because {ex.Message}, so it was left out.");
+                    dropped.Add(rel.TargetPath);
+                }
+                finally
+                {
+                    if (!renamed.ContainsKey(rel.TargetPath))
+                        dropped.Add(rel.TargetPath);
+                }
+            }
+        }
+
         // Styles and shared strings.
         var stylesRel = workbookRels.FirstOrDefault(r => r.Type == RelTypeBase + "styles");
         var styles = new XlsbStylesWriter(stylesRel is null ? null : package.LoadXml(stylesRel.TargetPath));
@@ -230,7 +305,7 @@ internal static class XlsbPackageWriter
             renamed[sstRel.TargetPath] = sstPath;
         converted[sstPath] = (sharedStrings.Write(), SharedStringsContentType);
 
-        var workbookBytes = XlsbWorkbookPartWriter.Write(workbookXml, sheets, sourceToKept, formulas, compiledNames, warnings);
+        var workbookBytes = XlsbWorkbookPartWriter.Write(workbookXml, sheets, sourceToKept, formulas, compiledNames, warnings, pivotCaches);
         converted[newWorkbookPath] = (workbookBytes, WorkbookContentType);
 
         WritePackage(package, destination, renamed, converted, dropped, workbookPath, stylesRel is null, sstRel is null);

@@ -109,6 +109,13 @@ public enum SeriesGeometryKind
     /// itself.
     /// </summary>
     ErrorBarWhiskers,
+    /// <summary>
+    /// Excel surface charts (3-D Surface, Wireframe 3-D Surface, Contour, Wireframe Contour): the
+    /// band-coloured pieces of the surface plus the box walls and gridlines, in painting order, on
+    /// <see cref="SeriesLayout.SurfacePrimitives"/>. Paint each with
+    /// <see cref="SurfaceChartPlanner.ResolvePaint"/>; the axis labels are on <see cref="ChartLayout.FreeLabels"/>.
+    /// </summary>
+    SurfacePolygons,
 }
 
 /// <summary>The fit a trendline overlay was computed with, so consumers can label/style it.</summary>
@@ -279,6 +286,9 @@ public sealed record SeriesLayout
     /// <summary>For surface/heatmap series, the laid-out grid cells (row × col, each pre-colored). Empty otherwise.</summary>
     public IReadOnlyList<SurfaceCell> SurfaceCells { get; init; } = [];
 
+    /// <summary>For <see cref="SeriesGeometryKind.SurfacePolygons"/>, the surface pieces in painting order.</summary>
+    public IReadOnlyList<SurfacePrimitive> SurfacePrimitives { get; init; } = [];
+
     /// <summary>
     /// The trendline overlay for this series, when the chart requests one and the fit is defined;
     /// otherwise null. Additive: existing series have no trendline.
@@ -371,6 +381,12 @@ public readonly record struct LegendEntry(int SeriesIndex, string Label, LayoutR
 
     /// <summary>The per-series trendline projection (line colour / dash / thickness) for a trendline row.</summary>
     public ChartModel? TrendlineStyle { get; init; }
+
+    /// <summary>
+    /// True for a surface chart's value-band row: <see cref="SeriesIndex"/> is then the band index and
+    /// the swatch takes that band's colour (<see cref="SurfaceChartPlanner.ResolveBandColor"/>).
+    /// </summary>
+    public bool IsSurfaceBand { get; init; }
 }
 
 /// <summary>The laid-out legend: its bounding box and per-series entries (empty when no legend).</summary>
@@ -422,6 +438,15 @@ public sealed class ChartLayout
     public required IReadOnlyList<SeriesLayout> Series { get; init; }
     public LegendLayout Legend { get; init; } = LegendLayout.None;
     public IReadOnlyList<DataLabelBox> DataLabels { get; init; } = [];
+
+    /// <summary>
+    /// Text placed freely in the chart that no <see cref="AxisLayout"/> carries: the axis labels along
+    /// the edges of a projected 3-D surface box and of a contour plot. Draw in the axis label colour.
+    /// </summary>
+    public IReadOnlyList<ChartFreeLabel> FreeLabels { get; init; } = [];
+
+    /// <summary>For surface charts, the value bands the surface is coloured by (legend order).</summary>
+    public IReadOnlyList<SurfaceBand> SurfaceBands { get; init; } = [];
 }
 
 /// <summary>

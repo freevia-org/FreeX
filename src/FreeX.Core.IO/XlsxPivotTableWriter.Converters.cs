@@ -73,8 +73,50 @@ internal static partial class XlsxPivotTableWriter
             PivotShowValuesAs.PercentOfParentRowTotal => "percentOfParentRow",
             PivotShowValuesAs.PercentOfParentColumnTotal => "percentOfParentCol",
             PivotShowValuesAs.PercentOfParentTotal => "percentOfParent",
+            PivotShowValuesAs.PercentOfRunningTotalIn => "percentOfRunningTotal",
             _ => "normal"
         };
+
+    // Excel 2010+ "Show Values As" modes that have no ST_ShowDataAs token. Excel stores them in the data
+    // field's x14 extension (<x14:dataField pivotShowAs="..."/>, MS-XLSX 2.6.25 / 2.7.6) and then MUST NOT
+    // write showDataAs on the base dataField, so the tokens below never go into showDataAs.
+    internal const string X14DataFieldExtensionUri = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
+
+    internal static readonly XNamespace X14Namespace = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+
+    /// <summary>The x14 ST_PivotShowAs token for <paramref name="showValuesAs"/>, or null for base-schema modes.</summary>
+    internal static string? ToX14PivotShowAsText(PivotShowValuesAs showValuesAs) =>
+        showValuesAs switch
+        {
+            PivotShowValuesAs.PercentOfParentTotal => "percentOfParent",
+            PivotShowValuesAs.PercentOfParentRowTotal => "percentOfParentRow",
+            PivotShowValuesAs.PercentOfParentColumnTotal => "percentOfParentCol",
+            PivotShowValuesAs.PercentOfRunningTotalIn => "percentOfRunningTotal",
+            PivotShowValuesAs.RankSmallest => "rankAscending",
+            PivotShowValuesAs.RankLargest => "rankDescending",
+            _ => null
+        };
+
+    /// <summary>
+    /// The base-schema showDataAs token for <paramref name="showValuesAs"/>, or null when the attribute
+    /// must be omitted (no calculation, or an x14-only mode carried by <see cref="ToX14DataFieldExtension"/>).
+    /// </summary>
+    internal static string? ToPivotShowDataAsAttributeText(PivotShowValuesAs showValuesAs) =>
+        showValuesAs == PivotShowValuesAs.None || ToX14PivotShowAsText(showValuesAs) is not null
+            ? null
+            : ToPivotShowValuesAsText(showValuesAs);
+
+    /// <summary>The dataField extLst carrying an x14-only Show Values As mode, or null when none is needed.</summary>
+    internal static XElement? ToX14DataFieldExtension(PivotShowValuesAs showValuesAs, XNamespace workbookNs) =>
+        ToX14PivotShowAsText(showValuesAs) is { } pivotShowAs
+            ? new XElement(
+                workbookNs + "extLst",
+                new XElement(
+                    workbookNs + "ext",
+                    new XAttribute("uri", X14DataFieldExtensionUri),
+                    new XAttribute(XNamespace.Xmlns + "x14", X14Namespace),
+                    new XElement(X14Namespace + "dataField", new XAttribute("pivotShowAs", pivotShowAs))))
+            : null;
 
     private static string ToPivotValueFilterKindText(PivotValueFilterKind kind) =>
         kind switch

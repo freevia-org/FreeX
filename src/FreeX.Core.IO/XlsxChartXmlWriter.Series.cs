@@ -237,6 +237,7 @@ internal static partial class XlsxChartXmlWriter
                 forceLineShapeProperties && chart.Type is not ChartType.Radar
                     ? ToSeriesSmoothXml(formatLookup, seriesIndex, chartNs)
                     : null,
+                ToSeriesBarShapeXml(chart, seriesIndex, chartNs),
                 ToRangeDataLabelsExtXml(metadataLookup, seriesIndex, chartNs));
         }
     }
@@ -732,6 +733,14 @@ internal static partial class XlsxChartXmlWriter
 
         return new XElement(chartNs + "cat", refElement);
     }
+
+    // CT_BarSer <c:shape> (after <c:val>, before extLst): a 3-D column series whose Format Data
+    // Series "Column shape" differs from the chart-wide <c:shape> on <c:bar3DChart>.
+    private static XElement? ToSeriesBarShapeXml(ChartModel chart, int seriesIndex, XNamespace chartNs) =>
+        chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar &&
+        chart.SeriesBarShapes.TryGetValue(seriesIndex, out var shape)
+            ? new XElement(chartNs + "shape", new XAttribute("val", ToXlsxBarShape(shape)))
+            : null;
 
     private static XElement? ToSeriesSmoothXml(ChartSeriesFormatLookup? formatLookup, int seriesIndex, XNamespace chartNs) =>
         GetSeriesFormat(formatLookup, seriesIndex)?.Smooth is { } smooth

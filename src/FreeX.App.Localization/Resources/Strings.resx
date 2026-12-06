@@ -9781,6 +9781,12 @@ Do you want to expand the selection to include the adjacent data, or continue wi
   <data name="PivotValueFieldSettings_ShowRunningTotalIn" xml:space="preserve">
     <value>Running Total In</value>
   </data>
+  <data name="PivotValueFieldSettings_ShowPercentOf" xml:space="preserve">
+    <value>% Of</value>
+  </data>
+  <data name="PivotValueFieldSettings_ShowPercentRunningTotalIn" xml:space="preserve">
+    <value>% Running Total In</value>
+  </data>
   <data name="Options_IncludeThisManySheets" xml:space="preserve">
     <value>Include this many _sheets:</value>
   </data>

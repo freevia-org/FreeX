@@ -808,10 +808,29 @@ internal static partial class XlsxPivotTableWriter
                     new XAttribute("subtotal", string.IsNullOrWhiteSpace(field.SummaryFunction) ? "sum" : field.SummaryFunction),
                     // CT_DataField's real OOXML attribute is showDataAs (ST_ShowDataAs), not showValuesAs --
                     // see ToPivotShowValuesAsText (R36-io-pivot-cache-2-1).
-                    field.ShowValuesAs == PivotShowValuesAs.None ? null : new XAttribute("showDataAs", ToPivotShowValuesAsText(field.ShowValuesAs)),
-                    field.BaseFieldIndex is { } baseField ? new XAttribute("baseField", baseField.ToString(CultureInfo.InvariantCulture)) : null,
+                    // Excel 2010+ modes (% of Parent, % Running Total In, Rank) have no ST_ShowDataAs token:
+                    // they go in the x14 dataField extension below and showDataAs is omitted.
+                    ToPivotShowDataAsAttributeText(field.ShowValuesAs) is { } showDataAs ? new XAttribute("showDataAs", showDataAs) : null,
+                    ToPivotBaseFieldAttribute(field),
                     string.IsNullOrWhiteSpace(field.BaseItem) ? null : new XAttribute("baseItem", field.BaseItem),
-                    ToPivotNumberFormatAttribute(field, numberFormatIdMap))));
+                    ToPivotNumberFormatAttribute(field, numberFormatIdMap),
+                    ToX14DataFieldExtension(field.ShowValuesAs, workbookNs))));
+
+    // MS-XLSX 2.6.25: percentOfParent / percentOfRunningTotal / rankAscending / rankDescending require
+    // baseField >= 0, so an unset base falls back to the first source field rather than leaving it out.
+    internal static XAttribute? ToPivotBaseFieldAttribute(PivotDataFieldModel field)
+    {
+        var baseField = field.BaseFieldIndex;
+        if (baseField is null && field.ShowValuesAs is PivotShowValuesAs.PercentOfParentTotal
+                or PivotShowValuesAs.PercentOfRunningTotalIn
+                or PivotShowValuesAs.RankSmallest
+                or PivotShowValuesAs.RankLargest)
+        {
+            baseField = 0;
+        }
+
+        return baseField is { } value ? new XAttribute("baseField", value.ToString(CultureInfo.InvariantCulture)) : null;
+    }
 
     private static XAttribute? ToPivotNumberFormatAttribute(
         PivotDataFieldModel field,
