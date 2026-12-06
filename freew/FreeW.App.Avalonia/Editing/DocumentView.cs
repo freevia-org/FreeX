@@ -13248,6 +13248,8 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        DrawReadAloudHighlight(context);
+
         // In-front pass: same merged ZOrder logic for all six types (UU1 + XX1 fix).
         foreach (var snapshot in DocumentViewLayoutPlanner.BuildFloatingObjectDrawOrder(_floatingSnapshots, behindText: false))
             DrawFloatingObjectSnapshot(context, snapshot);

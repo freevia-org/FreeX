@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Media;
+using Avalonia.Threading;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Avalonia.Editing;
@@ -21,7 +23,9 @@ public sealed partial class DocumentView
     private IReadOnlyList<ReadAloudMappedRange> MapAdmittedReadAloudRange(
         ReadAloudUiCapture capture, int segmentIndex, SpeechProgressRange range)
     {
-        if (capture.SourceMetadata is not IReadOnlyList<SpeechSlice> slices || segmentIndex < 0
+        if (capture.SourceMetadata is not SpeechCaptureMetadata metadata) return [];
+        var slices = metadata.Slices;
+        if (segmentIndex < 0
             || segmentIndex >= slices.Count || segmentIndex >= capture.Scope.Segments.Count
             || !range.IsValidFor(capture.Scope.Segments[segmentIndex].Text)) return [];
         var slice = slices[segmentIndex]; var address = slice.Location.Address;
@@ -53,6 +57,123 @@ public sealed partial class DocumentView
         return Array.AsReadOnly(mapped.ToArray());
     }
 
-    // Painting remains pending an actual end-to-end RED at the verified progress-delivery boundary.
-    internal IReadOnlyList<Rect> ReadAloudHighlightRectangles => [];
+    private ReadAloudUiCapture? _speechHighlightCapture;
+    private IReadOnlyList<ReadAloudMappedRange> _speechHighlightRanges = [];
+    private static readonly IBrush SpeechHighlightBrush = new SolidColorBrush(Color.FromArgb(95, 255, 195, 40));
+
+    // The controller brackets each subscriber with the complete captured-scope witness. Here we
+    // validate only the admitted occurrence and its frozen runs, avoiding another document scan
+    // for every word. The full source-currentness predicate above remains unchanged.
+    internal void ShowReadAloudProgress(ReadAloudUiCapture capture, int segmentIndex, SpeechProgressRange range)
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) return;
+        var mapped = MapAdmittedReadAloudRange(capture, segmentIndex, range);
+        if (mapped.Count == 0 || !SpeechPaintAdmissionCurrent(capture, mapped)) { ClearReadAloudHighlight(); return; }
+        _speechHighlightCapture = capture;
+        _speechHighlightRanges = mapped;
+        InvalidateVisual();
+    }
+
+    internal void ClearReadAloudHighlight()
+    {
+        if (_speechHighlightCapture is null && _speechHighlightRanges.Count == 0) return;
+        _speechHighlightCapture = null; _speechHighlightRanges = []; InvalidateVisual();
+    }
+
+    private bool SpeechPaintAdmissionCurrent(ReadAloudUiCapture capture, IReadOnlyList<ReadAloudMappedRange> ranges)
+    {
+        if (!Dispatcher.UIThread.CheckAccess() || capture.SourceMetadata is not SpeechCaptureMetadata metadata
+            || !metadata.IsContextCurrent()) return false;
+        foreach (var range in ranges)
+        {
+            if (range.Occurrence is not SpeechLocation location || !SpeechPhysicalSlotCurrent(location)
+                || !SpeechLocationCurrent(location, location.Address)
+                || range.SourceRunIndex < 0 || range.SourceRunIndex >= range.Paragraph.Runs.Count
+                || !ReferenceEquals(range.Paragraph.Runs[range.SourceRunIndex], range.SourceRun)) return false;
+        }
+        return true;
+    }
+
+    private bool SpeechPhysicalSlotCurrent(SpeechLocation location)
+    {
+        var a = location.Address;
+        if (a.BlockIndex < 0 || a.BlockIndex >= _doc.Blocks.Count) return false;
+        if (a.BodyTarget is { } body) return BodyNestedCurrent(body);
+        if (a.NoteTarget is { } note)
+        {
+            if (!NativeNoteTargetIsCurrent(note) || note.Row < 0 || note.Row >= note.Table.Rows.Count) return false;
+            return TableGridProjection.ProjectRow(note.Table.Rows[note.Row]).Any(cell => cell.StartColumn == note.Column
+                && ReferenceEquals(cell.Cell, note.Cell)) && note.ParagraphIndex >= 0 && note.ParagraphIndex < note.Cell.Paragraphs.Count
+                && ReferenceEquals(note.Cell.Paragraphs[note.ParagraphIndex], a.Model);
+        }
+        return a.RowIndex < 0 ? ReferenceEquals(_doc.Blocks[a.BlockIndex], a.Model)
+            : ReferenceEquals(GetCellParagraph(a.BlockIndex, a.RowIndex, a.GridColumnIndex, a.ParagraphIndex), a.Model);
+    }
+
+    private static bool SpeechPhysicalOccurrenceMatches(SpeechLocation location, int block, int row, int column,
+        int paragraph, BodyNestedParagraph? body, NativeNoteParagraph? note)
+    {
+        var a = location.Address;
+        if (a.BlockIndex != block || a.RowIndex != row || a.GridColumnIndex != column || a.ParagraphIndex != paragraph) return false;
+        if (a.BodyTarget is { } expectedBody)
+            return body is not null && ReferenceEquals(expectedBody.Source, body.Source)
+                && ReferenceEquals(expectedBody.Table, body.Table) && ReferenceEquals(expectedBody.Cell, body.Cell)
+                && expectedBody.Ancestors.SequenceEqual(body.Ancestors);
+        if (a.NoteTarget is { } expectedNote)
+            return note is not null && ReferenceEquals(expectedNote.Address.Paragraph, note.Address.Paragraph)
+                && ReferenceEquals(expectedNote.Table, note.Table) && ReferenceEquals(expectedNote.Cell, note.Cell);
+        return body is null && note is null;
+    }
+
+    internal IReadOnlyList<Rect> ReadAloudHighlightRectangles
+    {
+        get
+        {
+            if (_speechHighlightCapture is not { } capture || !SpeechPaintAdmissionCurrent(capture, _speechHighlightRanges))
+            { ClearReadAloudHighlight(); return []; }
+            var rectangles = new List<Rect>();
+            foreach (var range in _speechHighlightRanges)
+            {
+                var location = (SpeechLocation)range.Occurrence;
+                var end = range.DisplayStart + range.DisplayLength;
+                if (range.Row < 0)
+                    foreach (var line in _bodyTextLines.Where(line => line.Block == range.RootBlock))
+                    {
+                        var from = Math.Max(range.DisplayStart, line.Line.FirstTextSourceIndex);
+                        var to = Math.Min(end, Math.Min(line.Text.Length, line.Line.FirstTextSourceIndex + line.Line.Length));
+                        if (to <= from) continue;
+                        var origin = BodyTextOrigin(line);
+                        foreach (var bounds in line.Line.GetTextBounds(from, to - from))
+                            if (bounds.Rectangle.Width > 0) rectangles.Add(bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+                    }
+                else
+                    foreach (var line in _cellLiteralLines.Where(line => SpeechPhysicalOccurrenceMatches(location,
+                        line.Owner.Table, line.Owner.Row, line.Owner.Column, line.Owner.Paragraph, line.BodyTarget, line.NoteTarget)))
+                    {
+                        var from = Math.Max(range.DisplayStart, line.Prepared.Line.FirstTextSourceIndex);
+                        var to = Math.Min(end, Math.Min(line.Plan.Text.Length, line.Prepared.Line.FirstTextSourceIndex + line.Prepared.Line.Length));
+                        if (to <= from) continue;
+                        var origin = CellLiteralOrigin(line);
+                        foreach (var bounds in line.Prepared.Line.GetTextBounds(from, to - from))
+                            if (bounds.Rectangle.Width > 0) rectangles.Add(bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+                    }
+                foreach (var pc in _placed)
+                {
+                    if (pc.Sentinel || pc.ShapedText is not null || pc.Ch is '\r' or '\n' or '\0'
+                        || IsTextHiddenInCurrentView(pc.Fmt) || !CurrentReviewDisplayPolicy.RevisionDecision(pc.Revision).IsTextVisible
+                        || !SpeechPhysicalOccurrenceMatches(location, pc.Block, pc.CellRow, pc.CellCol, pc.CellParaIdx, pc.BodyTarget, pc.NoteTarget)) continue;
+                    var offset = pc.IsCell ? pc.CellParaOffset : pc.Offset;
+                    if (offset >= range.DisplayStart && offset < end)
+                        rectangles.Add(new Rect(pc.X, pc.Y, Math.Max(2, pc.W), pc.LineHeight));
+                }
+            }
+            if (!SpeechPaintAdmissionCurrent(capture, _speechHighlightRanges)) { ClearReadAloudHighlight(); return []; }
+            return Array.AsReadOnly(rectangles.ToArray());
+        }
+    }
+
+    private void DrawReadAloudHighlight(DrawingContext context)
+    {
+        foreach (var rectangle in ReadAloudHighlightRectangles) context.FillRectangle(SpeechHighlightBrush, rectangle);
+    }
 }

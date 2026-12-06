@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
+using FreeW.App.Presentation.Speech;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -15,6 +16,8 @@ public sealed partial class MainWindow
     private DocumentView? _readAloudSourceEditor;
     private DocumentView.ReadAloudUiCapture? _readAloudSourceCapture;
     private DocumentView? _readAloudObservedEditor;
+    private ReadAloudScope? _readAloudAdmittedScope;
+    private ReadAloudSession? _readAloudProgressSession;
     private bool _readAloudSourceRetired;
     private bool _readAloudRibbonExecuted;
     private DocumentView? _readAloudRibbonTarget;
@@ -107,6 +110,7 @@ public sealed partial class MainWindow
     {
         var editor = ResolveReadAloudEditor();
         if (editor is null || !editor.TryCaptureReadAloudSource(out var capture)) return null;
+        _readAloudObservedEditor?.ClearReadAloudHighlight();
         RememberReadAloudEditor(editor);
         _readAloudSourceCapture = capture;
         if (!ReferenceEquals(_readAloudObservedEditor, editor))
@@ -118,8 +122,49 @@ public sealed partial class MainWindow
             editor.DetachedFromVisualTree += OnReadAloudSourceDetached;
             editor.ViewModeChanged += StopReadAloudIfSourceInvalid;
         }
-        return new ReadAloudScope(capture.Scope.Segments,
+        ObserveReadAloudProgress();
+        _readAloudAdmittedScope = new ReadAloudScope(capture.Scope.Segments,
             () => capture.Scope.IsCurrent && IsLiveReadAloudEditor(editor));
+        return _readAloudAdmittedScope;
+    }
+
+    private void ObserveReadAloudProgress()
+    {
+        if (ReferenceEquals(_readAloudProgressSession, _readAloudSession)) return;
+        DetachReadAloudProgress();
+        _readAloudProgressSession = _readAloudSession;
+        if (_readAloudProgressSession is not { } session) return;
+        session.SegmentProgress += OnReadAloudSegmentProgress;
+        session.SegmentStarted += OnReadAloudSegmentStarted;
+        session.StateChanged += OnReadAloudProgressStateChanged;
+    }
+
+    private void DetachReadAloudProgress()
+    {
+        if (_readAloudProgressSession is not { } session) return;
+        session.SegmentProgress -= OnReadAloudSegmentProgress;
+        session.SegmentStarted -= OnReadAloudSegmentStarted;
+        session.StateChanged -= OnReadAloudProgressStateChanged;
+        _readAloudProgressSession = null;
+    }
+
+    private void OnReadAloudSegmentProgress(ReadAloudProgress progress)
+    {
+        // Identity checks precede any visual access. Ordinal/text equality cannot authorize a
+        // payload from a retired utterance or a same-text scope on another live editor.
+        if (!ReferenceEquals(progress.Scope, _readAloudAdmittedScope) || _readAloudAdmittedScope is null
+            || !ReferenceEquals(_readAloudProgressSession, _readAloudSession)
+            || !Dispatcher.UIThread.CheckAccess() || _readAloudSourceCapture is not { } capture
+            || _readAloudObservedEditor is not { } editor || !IsLiveReadAloudEditor(editor)
+            || progress.SegmentIndex < 0 || progress.SegmentIndex >= capture.Scope.Segments.Count
+            || capture.Scope.Segments[progress.SegmentIndex] != progress.Segment) return;
+        editor.ShowReadAloudProgress(capture, progress.SegmentIndex, progress.Range);
+    }
+
+    private void OnReadAloudSegmentStarted(ReadAloudSegment segment) => _readAloudObservedEditor?.ClearReadAloudHighlight();
+    private void OnReadAloudProgressStateChanged()
+    {
+        if (_readAloudProgressSession?.IsActive != true) _readAloudObservedEditor?.ClearReadAloudHighlight();
     }
 
     private void OnReadAloudSourceDetached(object? sender, VisualTreeAttachmentEventArgs args) => StopReadAloudIfSourceInvalid();
@@ -150,6 +195,9 @@ public sealed partial class MainWindow
 
     private void ReleaseReadAloudSource(bool retainCurrentEditor = false)
     {
+        _readAloudObservedEditor?.ClearReadAloudHighlight();
+        _readAloudAdmittedScope = null;
+        DetachReadAloudProgress();
         var retained = retainCurrentEditor && _readAloudSourceEditor is { } current
             && IsLiveReadAloudEditor(current) ? current : null;
         if (_readAloudObservedEditor is { } editor)

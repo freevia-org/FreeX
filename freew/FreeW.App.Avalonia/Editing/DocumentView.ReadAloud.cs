@@ -15,6 +15,7 @@ public sealed partial class DocumentView
         RevisionKind Revision, RunDisplayProjection Projection);
     private sealed record SpeechFragment(SpeechRun Run, int SpokenStart, int DisplayStart, int RunDisplayStart, int Length);
     private sealed record SpeechSlice(SpeechLocation Location, int DisplayStart, int DisplayEnd, IReadOnlyList<SpeechFragment> Fragments);
+    private sealed record SpeechCaptureMetadata(IReadOnlyList<SpeechSlice> Slices, Func<bool> IsContextCurrent);
     private sealed record SpeechEndpoint(int Location, int Offset);
     internal sealed record ReadAloudUiCapture(ReadAloudScope Scope, object SourceMetadata);
 
@@ -76,7 +77,7 @@ public sealed partial class DocumentView
                 slices.Add(new(location, from, to, Array.AsReadOnly(fragments.ToArray()))); segments.Add(new(segments.Count, spoken));
             }
             var frozenSlices = Array.AsReadOnly(slices.ToArray());
-            bool IsCurrent()
+            bool IsContextCurrent()
             {
                 // Native Mac completion is UI-dispatched. Other backends must fail closed rather
                 // than inspect Avalonia visual properties from an arbitrary engine callback thread.
@@ -94,6 +95,15 @@ public sealed partial class DocumentView
                         if (roots.Count != canonicalRoots.Length
                             || roots.Where((root, index) => !ReferenceEquals(root, canonicalRoots[index])).Any()) return false;
                     }
+                    return true;
+                }
+                catch (InvalidOperationException) { return false; }
+            }
+            bool IsCurrent()
+            {
+                if (!IsContextCurrent()) return false;
+                try
+                {
                     var now = BuildKeyboardParagraphs();
                     if (now.Count != locations.Length) return false;
                     for (var index = 0; index < locations.Length; index++)
@@ -103,7 +113,7 @@ public sealed partial class DocumentView
                 catch (InvalidOperationException) { return false; }
             }
             if (!IsCurrent()) return false;
-            capture = new(new ReadAloudScope(segments, IsCurrent), frozenSlices);
+            capture = new(new ReadAloudScope(segments, IsCurrent), new SpeechCaptureMetadata(frozenSlices, IsContextCurrent));
             return true;
         }
         catch (InvalidOperationException) { return false; }
