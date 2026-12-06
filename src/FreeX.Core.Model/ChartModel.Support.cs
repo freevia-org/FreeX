@@ -47,6 +47,13 @@ public enum ChartOfPieSplitType { Auto, Position, Value, Percent, Custom }
 /// </summary>
 public enum ChartLineGrouping { Standard, Stacked, PercentStacked }
 
+/// <summary>
+/// The solid a 3-D column/bar is drawn as, mirroring OOXML ST_Shape (<c>&lt;c:shape&gt;</c> on
+/// <c>&lt;c:bar3DChart&gt;</c> and on each of its <c>&lt;c:ser&gt;</c>). The "ToMax" variants are
+/// cones/pyramids whose apex sits at the value-axis maximum, so each bar is a truncated solid.
+/// </summary>
+public enum ChartBarShape { Box, Cylinder, Cone, ConeToMax, Pyramid, PyramidToMax }
+
 // R62-io-chart-legend-datalabels-6-2: TopRight added (at the end, preserving the existing members'
 // ordinal values) so a legend explicitly placed at the top-right corner (<c:legendPos val="tr"/>,
 // a real ST_LegendPos value reachable from Excel's Format Legend pane, most commonly on pie charts)
