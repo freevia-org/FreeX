@@ -104,7 +104,7 @@ public sealed class WorkbookOpenIngressPlannerTests
                 tempDirectory,
                 TempPath("Book.xlsb")
             ],
-            [new XlsxFileAdapter(), new LegacyXlsFileAdapter()]);
+            [new XlsxFileAdapter(), new XlsbFileAdapter(), new LegacyXlsFileAdapter()]);
 
         selected.Should().Be(TempPath("Book.xlsb"));
     }
