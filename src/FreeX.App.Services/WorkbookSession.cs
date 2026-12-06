@@ -1427,13 +1427,15 @@ public sealed partial class WorkbookSession : IDisposable
     public ReviewWorkflowPlan GetReviewWorkflowPlan(
         IReadOnlySet<string>? customDictionary = null,
         ISet<string>? ignoredWords = null,
-        ISet<SpellingIssueKey>? ignoredIssues = null) =>
+        ISet<SpellingIssueKey>? ignoredIssues = null,
+        bool ignoreUppercase = false) =>
         ReviewWorkflowPlanner.CreatePlan(
             Workbook,
             ActiveSheet.Id,
             customDictionary,
             ignoredWords,
-            ignoredIssues);
+            ignoredIssues,
+            ignoreUppercase);
 
     public WorkbookNavigationResult GoToNextNote(bool previous = false) =>
         GoToReviewNavigationPlan(ReviewWorkflowPlanner.FindNextNote(ActiveSheet, ActiveCell, previous));
