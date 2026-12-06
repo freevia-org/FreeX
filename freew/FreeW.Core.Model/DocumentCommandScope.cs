@@ -199,6 +199,7 @@ public sealed partial class DocumentCommandBus
             if (failures.Count > 0) _owner.InvalidateCommittedSource();
             else _owner.RestoreCommittedCheckpoint(_committedCheckpoint, commands.Count > 0);
             operation.Dispose();
+            _owner.FlushCommittedUncertainty();
             if (commands.Count > 0)
             {
                 for (CommandScope? scope = this; scope is not null; scope = scope.ParentScope)

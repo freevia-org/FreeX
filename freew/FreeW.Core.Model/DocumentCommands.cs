@@ -484,6 +484,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         if (failures.Count > 0) InvalidateCommittedSource();
         else if (checkpoint is { } original) RestoreCommittedCheckpoint(original, batch.Count > 0);
         operation.Dispose();
+        FlushCommittedUncertainty();
 
         if (failures.Count > 0)
             NotifyChangedBestEffort(failures);

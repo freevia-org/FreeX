@@ -121,7 +121,9 @@ public sealed partial class DocumentCommandBus
     {
         if (!hadCommands) return;
         if (checkpoint.UnprovenMutationSequence != _committedUnprovenMutationSequence
-            || checkpoint.ChangeSequence != _committedChangeSequence || !IsOriginalCommittedSource())
+            || checkpoint.ChangeSequence != _committedChangeSequence
+            || checkpoint.Position != _committedPositionId || checkpoint.Barrier != _committedBarrierId
+            || checkpoint.Known != _committedSourceKnown || !IsOriginalCommittedSource())
         {
             InvalidateCommittedSource();
             return;
