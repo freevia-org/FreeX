@@ -4802,12 +4802,18 @@ public sealed partial class MainWindow : Window
 
     private void ToggleReadAloud()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            if (_readAloudWindow is { IsVisible: true } controls) controls.Close();
+            else ShowReadAloudControls();
+            RefreshRibbonCommandStates();
+            return;
+        }
         EnsureReadAloudSession().ToggleStartStop();
-        ShowReadAloudControls();
         RefreshRibbonCommandStates();
     }
 
-    private bool IsReadAloudActive() => _readAloudSession?.IsActive == true;
+    private bool IsReadAloudActive() => _readAloudWindow is { IsVisible: true } || _readAloudSession?.IsActive == true;
 
     private ReadAloudSession EnsureReadAloudSession()
     {
