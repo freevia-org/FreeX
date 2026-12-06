@@ -119,8 +119,6 @@ public sealed class ReadAloudController
     public event Action<ReadAloudSegment>? SegmentStarted;
     public event Action<ReadAloudProgress>? SegmentProgress;
 
-    private void OnSegmentProgress(ReadAloudProgress progress) => SegmentProgress?.Invoke(progress);
-
     public ReadAloudController(ISpeechEngine engine)
     {
         ArgumentNullException.ThrowIfNull(engine);
@@ -391,9 +389,39 @@ public sealed class ReadAloudController
         if (!IsCurrent(generation, utterance) || State != ReadAloudState.Playing || !CheckSource(generation))
             return false;
         _staged = false;
-        _engine.SpeakAsync(segment.Text, () => OnSegmentCompleted(generation, utterance));
+        if (_engine is ISpeechProgressEngine progressEngine)
+        {
+            var scope = _scope!;
+            var index = _current;
+            progressEngine.SpeakAsync(segment.Text,
+                range => OnSegmentProgress(generation, utterance, scope, index, segment, range),
+                () => OnSegmentCompleted(generation, utterance));
+        }
+        else _engine.SpeakAsync(segment.Text, () => OnSegmentCompleted(generation, utterance));
         return true;
     }
+
+    private void OnSegmentProgress(long generation, long utterance, ReadAloudScope scope,
+        int index, ReadAloudSegment segment, SpeechProgressRange range)
+    {
+        // Reject stale/paused/malformed reports before consulting a potentially UI-affine witness.
+        if (!CanReportProgress(generation, utterance, scope, index) || !range.IsValidFor(segment.Text)
+            || !CheckSource(generation) || !CanReportProgress(generation, utterance, scope, index)) return;
+        var handlers = SegmentProgress;
+        if (handlers is null) return;
+        var progress = new ReadAloudProgress(scope, index, segment, range);
+        foreach (Action<ReadAloudProgress> subscriber in handlers.GetInvocationList())
+        {
+            if (!CanReportProgress(generation, utterance, scope, index)) return;
+            subscriber(progress);
+            // An earlier observer may restart an identical scope or change its source in-place.
+            if (!CanReportProgress(generation, utterance, scope, index) || !CheckSource(generation)) return;
+        }
+    }
+
+    private bool CanReportProgress(long generation, long utterance, ReadAloudScope scope, int index) =>
+        IsCurrent(generation, utterance) && State == ReadAloudState.Playing && !_staged && !_pauseRequested
+        && !_completionAccepted && ReferenceEquals(_scope, scope) && _current == index;
 
     private bool MoveTo(int segmentIndex)
     {
