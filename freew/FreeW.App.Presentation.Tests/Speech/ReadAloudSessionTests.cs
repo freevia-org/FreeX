@@ -178,7 +178,8 @@ public sealed class ReadAloudSessionTests
         if (paused) session.Pause();
         session.ApplySettingsAndContinue(new ReadAloudSettings("  Voice  ", 3, 25)).Should().BeTrue();
         first.DisposeCount.Should().Be(1);
-        replacement.Spoken.Should().Equal("Current", "changing settings must not restart at the original caret");
+        replacement.Spoken.Should().ContainSingle().Which.Should().Be("Current",
+            "changing settings must not restart at the original caret");
         session.CommandAvailability.State.Should().Be(paused ? ReadAloudState.Paused : ReadAloudState.Playing);
         replacement.Calls.Contains("pause").Should().Be(paused);
         settingsSeen.Should().Equal(ReadAloudSettings.Default, new ReadAloudSettings("Voice", 3, 25));
