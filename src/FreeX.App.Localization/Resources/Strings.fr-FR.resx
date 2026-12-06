@@ -12577,6 +12577,33 @@ Valeur de la cellule variable : {2}</value>&#xD;
   <data name="PivotFieldGrouping_GroupByLabel" xml:space="preserve">&#xD;
     <value>_Regrouper par</value>&#xD;
   </data>
+  <data name="PivotFieldGrouping_Seconds" xml:space="preserve">&#xD;
+    <value>Secondes</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_Minutes" xml:space="preserve">&#xD;
+    <value>Minutes</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_Hours" xml:space="preserve">&#xD;
+    <value>Heures</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_Days" xml:space="preserve">&#xD;
+    <value>Jours</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_Months" xml:space="preserve">&#xD;
+    <value>Mois</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_Quarters" xml:space="preserve">&#xD;
+    <value>Trimestres</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_Years" xml:space="preserve">&#xD;
+    <value>Années</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_NumberRange" xml:space="preserve">&#xD;
+    <value>Plage de nombres</value>&#xD;
+  </data>
+  <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">&#xD;
+    <value>Groupez par plage de nombres, ou par un ou plusieurs niveaux de date et d'heure.</value>&#xD;
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">&#xD;
     <value>Plage</value>&#xD;
   </data>

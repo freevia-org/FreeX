@@ -13436,6 +13436,33 @@
   <data name="PivotFieldGrouping_GroupByLabel" xml:space="preserve">
     <value>_Seskupit podle</value>
   </data>
+  <data name="PivotFieldGrouping_Seconds" xml:space="preserve">
+    <value>Sekundy</value>
+  </data>
+  <data name="PivotFieldGrouping_Minutes" xml:space="preserve">
+    <value>Minuty</value>
+  </data>
+  <data name="PivotFieldGrouping_Hours" xml:space="preserve">
+    <value>Hodiny</value>
+  </data>
+  <data name="PivotFieldGrouping_Days" xml:space="preserve">
+    <value>Dny</value>
+  </data>
+  <data name="PivotFieldGrouping_Months" xml:space="preserve">
+    <value>Měsíce</value>
+  </data>
+  <data name="PivotFieldGrouping_Quarters" xml:space="preserve">
+    <value>Čtvrtletí</value>
+  </data>
+  <data name="PivotFieldGrouping_Years" xml:space="preserve">
+    <value>Roky</value>
+  </data>
+  <data name="PivotFieldGrouping_NumberRange" xml:space="preserve">
+    <value>Číselný rozsah</value>
+  </data>
+  <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
+    <value>Seskupte podle číselného rozsahu nebo podle jedné či více úrovní data a času.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Oblast</value>
   </data>

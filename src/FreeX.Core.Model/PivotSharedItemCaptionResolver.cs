@@ -17,14 +17,7 @@ public static class PivotSharedItemCaptionResolver
             if (!DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                 return raw;
 
-            return field.Grouping switch
-            {
-                PivotFieldGrouping.Year => date.Year.ToString(CultureInfo.InvariantCulture),
-                PivotFieldGrouping.Quarter => $"{date.Year}-Q{((date.Month - 1) / 3) + 1}",
-                PivotFieldGrouping.Month => date.ToString("yyyy-MM", CultureInfo.InvariantCulture),
-                PivotFieldGrouping.Day => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                _ => date.ToShortDateString()
-            };
+            return PivotDateGroupKey.Format(date, field.Grouping) ?? date.ToShortDateString();
         }
 
         if (kind == 'n' || (kind is null && field.ContainsNumber && !field.ContainsString && !field.ContainsDate))

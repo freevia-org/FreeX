@@ -77,7 +77,11 @@ internal static partial class XlsxPivotTableWriter
             new XElement(
                 workbookNs + "cacheFields",
                 new XAttribute("count", cacheFields.Count.ToString(CultureInfo.InvariantCulture)),
-                cacheFields.Select(field => ToPivotCacheFieldXml(field, workbookNs, numberFormatIdMap))),
+                cacheFields.Select((field, index) => ToPivotCacheFieldXml(
+                    XlsxPivotGroupItemsBuilder.Normalize(cacheFields, index),
+                    index,
+                    workbookNs,
+                    numberFormatIdMap))),
             // R116-io-pivot-calcitem-part: per CT_PivotCacheDefinition's real child sequence (ECMA-376
             // 18.10.1.3: cacheSource, cacheFields, cacheHierarchies, kpis, tupleCache, calculatedItems,
             // calculatedMembers, dimensions, measureGroups, maps, extLst), calculatedItems comes after
@@ -196,6 +200,7 @@ internal static partial class XlsxPivotTableWriter
 
     private static XElement ToPivotCacheFieldXml(
         PivotCacheFieldModel field,
+        int fieldIndex,
         XNamespace workbookNs,
         IReadOnlyDictionary<int, int> numberFormatIdMap) =>
         new(
@@ -205,7 +210,7 @@ internal static partial class XlsxPivotTableWriter
             field.IsDatabaseField ? null : new XAttribute("databaseField", "0"),
             string.IsNullOrWhiteSpace(field.Formula) ? null : new XAttribute("formula", field.Formula),
             ToPivotCacheSharedItemsXml(field, workbookNs),
-            ToPivotCacheFieldGroupXml(field, workbookNs));
+            ToPivotCacheFieldGroupXml(field, fieldIndex, workbookNs));
 
     // Mirrors ToPivotNumberFormatAttribute (XlsxPivotTableWriter.cs, used by sibling pivotTable
     // dataFields): when the workbook's style/numFmt catalog write remaps a custom numFmtId to avoid an
@@ -230,30 +235,64 @@ internal static partial class XlsxPivotTableWriter
     // and any other OOXML consumer ignores. Emit the native CT_FieldGroup/CT_RangePr element the reader
     // (XlsxPivotCacheReader.ReadPivotCacheFieldGroup) already parses back in, so a fresh workbook's first
     // save keeps the grouping visible in real Excel.
-    private static XElement? ToPivotCacheFieldGroupXml(PivotCacheFieldModel field, XNamespace workbookNs)
+    private static XElement? ToPivotCacheFieldGroupXml(PivotCacheFieldModel field, int fieldIndex, XNamespace workbookNs)
     {
+        // Multi-level date grouping / manual groups (CT_FieldGroup par/base, ECMA-376 18.10.1.37): a source
+        // field points at its next coarser grouping field with "par", and each extra grouping field names
+        // the source field it groups with "base".
+        var parAttribute = field.GroupParentFieldIndex is { } parent
+            ? new XAttribute("par", parent.ToString(CultureInfo.InvariantCulture))
+            : null;
+        // Excel also writes base = its own index on a grouped source field.
+        var baseIndexValue = field.GroupBaseFieldIndex ??
+            (field.IsDatabaseField && (field.Grouping != PivotFieldGrouping.None || field.GroupParentFieldIndex is not null) ? fieldIndex : null);
+        var baseAttribute = baseIndexValue is { } baseIndex
+            ? new XAttribute("base", baseIndex.ToString(CultureInfo.InvariantCulture))
+            : null;
+
+        if (field.Grouping == PivotFieldGrouping.Discrete)
+        {
+            return new XElement(
+                workbookNs + "fieldGroup",
+                parAttribute,
+                baseAttribute,
+                new XElement(
+                    workbookNs + "discretePr",
+                    new XAttribute("count", (field.DiscreteGroupMap?.Count ?? 0).ToString(CultureInfo.InvariantCulture)),
+                    (field.DiscreteGroupMap ?? []).Select(groupIndex =>
+                        new XElement(workbookNs + "x", new XAttribute("v", Math.Max(0, groupIndex).ToString(CultureInfo.InvariantCulture))))),
+                ToPivotCacheGroupItemsXml(field.GroupItems, workbookNs));
+        }
+
         var groupBy = field.Grouping switch
         {
             PivotFieldGrouping.Year => "years",
             PivotFieldGrouping.Quarter => "quarters",
             PivotFieldGrouping.Month => "months",
             PivotFieldGrouping.Day => "days",
+            PivotFieldGrouping.Hour => "hours",
+            PivotFieldGrouping.Minute => "minutes",
+            PivotFieldGrouping.Second => "seconds",
             PivotFieldGrouping.NumberRange => "range",
             _ => null
         };
         if (groupBy is null)
-            return null;
+        {
+            // A source field whose own values are not grouped can still be the base of a manual group.
+            return parAttribute is null ? null : new XElement(workbookNs + "fieldGroup", parAttribute, baseAttribute);
+        }
 
         // R36-io-pivot-cache-2-2: a date-type groupBy (years/quarters/months/days) serializes its bounds
         // as dateTime startDate/endDate attributes, never startNum/endNum (CT_RangePr, ECMA-376
         // 18.10.1.60). Prefer the preserved date-string bounds when present; fall back to the numeric
         // startNum/endNum otherwise so number-range grouping (and any date field that only carries the
         // legacy numeric bounds) keeps round-tripping exactly as before.
-        var isDateGrouping = field.Grouping is PivotFieldGrouping.Year or PivotFieldGrouping.Quarter
-            or PivotFieldGrouping.Month or PivotFieldGrouping.Day;
+        var isDateGrouping = PivotDateGroupKey.IsDateGrouping(field.Grouping);
 
         return new XElement(
             workbookNs + "fieldGroup",
+            parAttribute,
+            baseAttribute,
             new XElement(
                 workbookNs + "rangePr",
                 new XAttribute("groupBy", groupBy),
@@ -392,6 +431,11 @@ internal static partial class XlsxPivotTableWriter
                 var values = new List<XElement>(fieldCount);
                 for (var index = 0; index < fieldCount; index++)
                 {
+                    // Per CT_Record, only database fields carry a record value: grouping fields (Excel's
+                    // databaseField="0" "Years"/"Quarters"/manual groups) and calculated fields get none.
+                    if (!cache.Fields[index].IsDatabaseField)
+                        continue;
+
                     if (index < sourceColCount)
                     {
                         var col = sourceRange.Start.Col + (uint)index;

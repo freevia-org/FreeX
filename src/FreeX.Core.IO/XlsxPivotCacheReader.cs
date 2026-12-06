@@ -118,7 +118,11 @@ internal static class XlsxPivotCacheReader
                     fieldGroup.GroupInterval,
                     fieldGroup.GroupStartDate,
                     fieldGroup.GroupEndDate,
-                    fieldGroup.GroupItems));
+                    fieldGroup.GroupItems,
+                    // Multi-level date grouping / manual groups: CT_FieldGroup base and par (ECMA-376 18.10.1.37).
+                    ReadOptionalFieldGroupIndex(field, workbookNs, "base"),
+                    ReadOptionalFieldGroupIndex(field, workbookNs, "par"),
+                    ReadDiscreteGroupMap(field, workbookNs)));
             }
 
             result.Add(cache);
@@ -207,12 +211,40 @@ internal static class XlsxPivotCacheReader
         return kinds.Count > 0 ? kinds : null;
     }
 
+    private static int? ReadOptionalFieldGroupIndex(XElement cacheField, XNamespace workbookNs, string attributeName) =>
+        cacheField.Element(workbookNs + "fieldGroup") is { } fieldGroup &&
+        XlsxXmlAttributeReader.ReadIntAttribute(fieldGroup, attributeName) is >= 0 and var index
+            ? index
+            : null;
+
+    // CT_DiscretePr: one <x v="groupItemIndex"/> per base-field shared item, in shared-item order.
+    private static IReadOnlyList<int>? ReadDiscreteGroupMap(XElement cacheField, XNamespace workbookNs)
+    {
+        var discretePr = cacheField.Element(workbookNs + "fieldGroup")?.Element(workbookNs + "discretePr");
+        if (discretePr is null)
+            return null;
+
+        var map = discretePr
+            .Elements(workbookNs + "x")
+            .Select(x => XlsxXmlAttributeReader.ReadIntAttribute(x, "v") ?? -1)
+            .ToList();
+        return map.Count > 0 ? map : null;
+    }
+
     private static PivotFieldModel ReadPivotCacheFieldGroup(XElement cacheField, XNamespace workbookNs)
     {
         var fieldGroup = cacheField.Element(workbookNs + "fieldGroup");
         var rangePr = fieldGroup?.Element(workbookNs + "rangePr");
         if (rangePr is null)
-            return new PivotFieldModel(-1);
+        {
+            // Manual "Group Selection" (CT_DiscretePr): the group labels are in groupItems.
+            return fieldGroup?.Element(workbookNs + "discretePr") is not null
+                ? new PivotFieldModel(
+                    -1,
+                    Grouping: PivotFieldGrouping.Discrete,
+                    GroupItems: ReadGroupItemValues(fieldGroup.Element(workbookNs + "groupItems"), workbookNs))
+                : new PivotFieldModel(-1);
+        }
 
         var grouping = XlsxPivotTableReader.ReadPivotFieldGrouping(rangePr.Attribute("groupBy")?.Value);
         if (grouping == PivotFieldGrouping.None && rangePr.Attribute("groupInterval") is not null)

@@ -856,6 +856,7 @@ internal static partial class XlsxPivotTableWriter
         {
             var field = fields[index];
             if ((field.IsDatabaseField && string.IsNullOrWhiteSpace(field.Formula)) ||
+                field.IsGroupingField ||
                 string.IsNullOrWhiteSpace(field.Name))
             {
                 continue;

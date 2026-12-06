@@ -489,15 +489,7 @@ public static partial class PivotTableRefreshService
         if (value is not DateTimeValue dateValue)
             return KeyText(value);
 
-        var date = dateValue.ToDateTime();
-        return grouping switch
-        {
-            PivotFieldGrouping.Year => date.Year.ToString(CultureInfo.InvariantCulture),
-            PivotFieldGrouping.Quarter => $"{date.Year}-Q{((date.Month - 1) / 3) + 1}",
-            PivotFieldGrouping.Month => date.ToString("yyyy-MM", CultureInfo.InvariantCulture),
-            PivotFieldGrouping.Day => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            _ => KeyText(value)
-        };
+        return PivotDateGroupKey.Format(dateValue.ToDateTime(), grouping) ?? KeyText(value);
     }
 
     /// <summary>

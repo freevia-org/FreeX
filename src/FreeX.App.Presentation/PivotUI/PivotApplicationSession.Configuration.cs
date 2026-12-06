@@ -193,6 +193,60 @@ public sealed partial class PivotApplicationSession
                 calculatedItems));
     }
 
+    /// <summary>Excel's Grouping dialog result: groups a field by several date levels, a number range, or ungroups it.</summary>
+    public PivotApplicationPlan PlanGroupLevels(
+        PivotApplicationTarget target,
+        PivotGroupLevelsSubmission submission)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(submission);
+        return PlanMutation(
+            target,
+            new GroupPivotFieldCommand(
+                target.Sheet.Id,
+                target.PivotTable.Name,
+                submission.SourceFieldIndex,
+                submission.Levels,
+                submission.Start,
+                submission.End,
+                submission.Interval));
+    }
+
+    /// <summary>Excel's "Group Selection" on items, or "Ungroup" of manual groups.</summary>
+    public PivotApplicationPlan PlanGroupItems(
+        PivotApplicationTarget target,
+        PivotGroupSelectionTarget selection,
+        bool ungroup)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(selection);
+        return PlanMutation(
+            target,
+            new GroupPivotItemsCommand(
+                target.Sheet.Id,
+                target.PivotTable.Name,
+                selection.SourceFieldIndex,
+                selection.Items,
+                ungroup));
+    }
+
+    /// <summary>The pivot items under <paramref name="selectedRange"/>, for Group Selection / Ungroup.</summary>
+    public PivotGroupSelectionTarget? ResolveGroupSelection(PivotApplicationTarget target, GridRange? selectedRange)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return PivotGroupSelectionPlanner.Resolve(_workbook, target.Sheet, target.PivotTable, selectedRange);
+    }
+
+    /// <summary>The levels the source field is grouped by now, for seeding the Grouping dialog.</summary>
+    public IReadOnlyList<PivotFieldGrouping> ReadGroupLevels(PivotApplicationTarget target, int sourceFieldIndex)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return PivotGroupFieldPlanner.CaptureLevels(
+            target.PivotTable,
+            CommandGuards.FindPivotCache(_workbook, target.PivotTable),
+            sourceFieldIndex);
+    }
+
     public PivotApplicationPlan PlanDesignOptions(
         PivotApplicationTarget target,
         PivotDesignOptionsValues values,

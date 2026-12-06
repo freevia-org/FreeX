@@ -139,6 +139,7 @@ internal static partial class XlsxPivotTableReader
         {
             var field = pivotCache.Fields[index];
             if ((field.IsDatabaseField && string.IsNullOrWhiteSpace(field.Formula)) ||
+                field.IsGroupingField ||
                 string.IsNullOrWhiteSpace(field.Name))
             {
                 continue;
@@ -178,6 +179,7 @@ internal static partial class XlsxPivotTableReader
 
         return pivotCache.Fields
             .Where(field => (!field.IsDatabaseField || !string.IsNullOrWhiteSpace(field.Formula)) &&
+                            !field.IsGroupingField &&
                             !string.IsNullOrWhiteSpace(field.Name))
             .Select(field => new PivotCalculatedFieldModel(field.Name, field.Formula ?? ""))
             .ToList();
