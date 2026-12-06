@@ -40,21 +40,31 @@ public sealed class MacSpeechEngine : ISpeechEngine, IDisposable
     public bool SupportsPause => IsBackendAvailable;
     public event Action<string>? BackendFailed;
 
-    public static async Task<IReadOnlyList<MacSpeechVoice>> GetInstalledVoicesAsync()
+    public static Task<IReadOnlyList<MacSpeechVoice>> GetInstalledVoicesAsync(CancellationToken cancellationToken = default) =>
+        DiscoverVoicesAsync(Path.Combine(AppContext.BaseDirectory, "FreeWMacSpeech"), cancellationToken);
+
+    internal static async Task<IReadOnlyList<MacSpeechVoice>> DiscoverVoicesAsync(
+        string helper, CancellationToken cancellationToken, Action<int>? started = null)
     {
-        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "FreeWMacSpeech"))
+        cancellationToken.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(helper)
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
         };
         start.ArgumentList.Add("--list-voices");
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Unable to load installed voices.");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        using var cancellation = timeout.Token.Register(() => StopOwned(process));
         try
         {
-            var output = process.StandardOutput.ReadToEndAsync();
-            var errors = process.StandardError.ReadToEndAsync();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            started?.Invoke(process.Id);
+            timeout.Token.ThrowIfCancellationRequested();
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            timeout.Token.ThrowIfCancellationRequested();
             await errors.ConfigureAwait(false);
             if (process.ExitCode != 0) throw new InvalidOperationException("Unable to load installed voices.");
             using var document = JsonDocument.Parse(await output.ConfigureAwait(false));
@@ -63,7 +73,11 @@ public sealed class MacSpeechEngine : ISpeechEngine, IDisposable
                 voice.GetProperty("language").GetString()!,
                 voice.TryGetProperty("quality", out var quality) ? quality.GetInt32() : 1)).ToArray();
         }
-        finally { StopOwned(process); }
+        finally
+        {
+            StopOwned(process);
+            try { await Task.WhenAll(output, errors).ConfigureAwait(false); } catch (Exception) { }
+        }
     }
 
     public void SpeakAsync(string text, Action onCompleted)
@@ -244,14 +258,23 @@ public sealed class MacSpeechEngine : ISpeechEngine, IDisposable
 
     private static void StopOwned(Process process)
     {
-        try
+        lock (process)
         {
-            if (process.HasExited) return;
-            SendSignal(process.Id, 15); // Graceful native cancellation; never kill a system voice service.
-            try { process.StandardInput.Close(); } catch (Exception) { }
-            if (!process.WaitForExit(2000)) { process.Kill(entireProcessTree: false); process.WaitForExit(2000); }
+            try
+            {
+                if (process.HasExited) return;
+                SendSignal(process.Id, 15); // Graceful native cancellation; never kill a system voice service.
+                try { process.StandardInput.Close(); } catch (Exception) { }
+                if (!process.WaitForExit(2000)) { process.Kill(entireProcessTree: false); process.WaitForExit(2000); }
+            }
+            catch (InvalidOperationException) { } // Another owner operation already reaped/disposed this child.
+            catch (System.ComponentModel.Win32Exception) when (Exited(process)) { }
         }
-        catch (InvalidOperationException) { } // Another owner operation already reaped/disposed this child.
+    }
+
+    private static bool Exited(Process process)
+    {
+        try { return process.HasExited; } catch (InvalidOperationException) { return true; }
     }
 
     public void Dispose()

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using FreeW.App.Presentation.Speech;
 using FreeW.Core.Model;
@@ -11,9 +12,10 @@ namespace FreeW.App.Avalonia;
 internal sealed class ReadAloudWindow : FreeWDialogWindow
 {
     private readonly ReadAloudSession _session;
-    private readonly Func<Task<IReadOnlyList<MacSpeechVoice>>> _loadVoices;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<MacSpeechVoice>>> _loadVoices;
+    private readonly CancellationTokenSource _voiceLoadCancellation = new();
     private readonly Button _previous, _play, _next, _stop;
-    private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, Width = 120, TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _voice = new() { HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = false };
     private readonly Slider _rate = new() { Minimum = -10, Maximum = 10, TickFrequency = 1, IsSnapToTickEnabled = true };
     private readonly Slider _volume = new() { Minimum = 0, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true };
@@ -28,7 +30,7 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
         public override string ToString() => Label;
     }
 
-    public ReadAloudWindow(ReadAloudSession session, Func<Task<IReadOnlyList<MacSpeechVoice>>> loadVoices)
+    public ReadAloudWindow(ReadAloudSession session, Func<CancellationToken, Task<IReadOnlyList<MacSpeechVoice>>> loadVoices)
     {
         _session = session; _loadVoices = loadVoices;
         Title = UiText.Get("ReadAloud_Title"); Width = 380; CanResize = false;
@@ -71,9 +73,7 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
         {
             _settingsTimer.Stop();
             if (!_closed)
-                _session.ApplySettingsAndContinue(new ReadAloudSettings(
-                    (_voice.SelectedItem as Choice)?.Identifier,
-                    (int)Math.Round(_rate.Value), (int)Math.Round(_volume.Value)));
+                _session.ApplySettingsAndContinue(SelectedSettings());
         };
         _voice.SelectionChanged += (_, _) => ScheduleSettings();
         _rate.ValueChanged += (_, _) => ScheduleSettings();
@@ -83,10 +83,14 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
         Opened += async (_, _) => await LoadVoicesAsync();
         Closed += (_, _) =>
         {
+            var pendingSettings = _settingsTimer.IsEnabled;
             _closed = true; _settingsTimer.Stop();
+            _voiceLoadCancellation.Cancel(); _voiceLoadCancellation.Dispose();
             _session.StateChanged -= RefreshControls;
             _session.SegmentStarted -= OnSegmentStarted;
             _session.Stop();
+            // Keep the user's last slider choice, but never restart speech after closing.
+            if (pendingSettings) _session.ApplySettings(SelectedSettings());
         };
         UpdateSettingLabels(); RefreshControls();
     }
@@ -97,7 +101,7 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
     {
         try
         {
-            var voices = await _loadVoices();
+            var voices = await _loadVoices(_voiceLoadCancellation.Token);
             if (_closed) return;
             var choices = new List<Choice> { new(null, UiText.Get("ReadAloud_DefaultVoice")) };
             foreach (var voice in voices.OrderBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -124,6 +128,10 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
         UpdateSettingLabels();
         _settingsTimer.Stop(); _settingsTimer.Start();
     }
+
+    private ReadAloudSettings SelectedSettings() => new(
+        _voice.IsEnabled ? (_voice.SelectedItem as Choice)?.Identifier : _session.Settings.VoiceName,
+        (int)Math.Round(_rate.Value), (int)Math.Round(_volume.Value));
 
     private void UpdateSettingLabels()
     {

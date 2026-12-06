@@ -25,10 +25,12 @@ public sealed class ReadAloudWindowTests
             Find<Button>(view, "Stop").IsEnabled.Should().BeFalse();
             Click(view, "PlayPause");
             fixture.Session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
-            Find<Button>(view, "Previous").IsEnabled.Should().BeFalse();
+            Find<Button>(view, "Previous").IsEnabled.Should().BeTrue();
+            Click(view, "Previous");
+            fixture.Engines.Single().Spoken.Should().Equal("First", "First");
             Find<Button>(view, "Next").IsEnabled.Should().BeTrue();
             fixture.Engines.Single().Complete();
-            fixture.Engines.Single().Spoken.Should().Equal("First", "Second");
+            fixture.Engines.Single().Spoken.Should().Equal("First", "First", "Second");
             Find<Button>(view, "Previous").IsEnabled.Should().BeTrue();
             Find<Button>(view, "Next").IsEnabled.Should().BeFalse();
             Click(view, "PlayPause");
@@ -86,7 +88,7 @@ public sealed class ReadAloudWindowTests
     }, CancellationToken.None);
 
     [Fact]
-    public Task ClosingStopsSpeechAndCancelsPendingSettingsChanges() => Session.Dispatch<bool>(async () =>
+    public Task ClosingStopsSpeechAndKeepsSettingsWithoutRestarting() => Session.Dispatch<bool>(async () =>
     {
         using var fixture = new Fixture();
         var view = fixture.Show();
@@ -97,7 +99,7 @@ public sealed class ReadAloudWindowTests
             view.Close();
             await Task.Delay(350);
             fixture.Session.CommandAvailability.State.Should().Be(ReadAloudState.Stopped);
-            fixture.Session.Settings.Rate.Should().Be(0);
+            fixture.Session.Settings.Rate.Should().Be(5);
             fixture.Engines.Should().ContainSingle();
             fixture.Engines[0].Actions.Should().Contain("stop");
             return true;
@@ -109,15 +111,40 @@ public sealed class ReadAloudWindowTests
     public Task FailedVoiceDiscoveryLeavesAUsableStoppedToolbar() => Session.Dispatch(() =>
     {
         using var fixture = new Fixture();
-        var view = fixture.Show(() => Task.FromException<IReadOnlyList<MacSpeechVoice>>(new IOException("Unavailable")));
+        var view = fixture.Show(_ => Task.FromException<IReadOnlyList<MacSpeechVoice>>(new IOException("Unavailable")));
         try
         {
             Find<ComboBox>(view, "Voice").IsEnabled.Should().BeFalse();
-            Find<TextBlock>(view, "Status").Text.Should().NotBeNullOrWhiteSpace();
+            Find<TextBlock>(view, "Status").Text.Should().Be(
+                global::FreeW.App.Localization.LocalizedUiText.Get("ReadAloud_VoicesUnavailable"));
             Find<Button>(view, "PlayPause").IsEnabled.Should().BeTrue();
             fixture.Engines.Should().BeEmpty();
         }
         finally { view.Close(); }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ClosingCancelsPendingVoiceDiscovery() => Session.Dispatch<bool>(async () =>
+    {
+        using var fixture = new Fixture();
+        CancellationToken observed = default;
+        var result = new TaskCompletionSource<IReadOnlyList<MacSpeechVoice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var view = fixture.Show(token =>
+        {
+            observed = token;
+            token.Register(() => result.TrySetCanceled(token));
+            return result.Task;
+        });
+        try
+        {
+            observed.CanBeCanceled.Should().BeTrue();
+            view.Close();
+            observed.IsCancellationRequested.Should().BeTrue();
+            await Task.Yield();
+            fixture.Engines.Should().BeEmpty();
+            return true;
+        }
+        finally { if (view.IsVisible) view.Close(); }
     }, CancellationToken.None);
 
     private static T Find<T>(Window view, string id) where T : Control => view.GetVisualDescendants().OfType<T>()
@@ -143,9 +170,9 @@ public sealed class ReadAloudWindowTests
                 SettingsSeen.Add(settings); var engine = new Engine(); Engines.Add(engine); return engine;
             }));
         }
-        public ReadAloudWindow Show(Func<Task<IReadOnlyList<MacSpeechVoice>>>? voices = null)
+        public ReadAloudWindow Show(Func<CancellationToken, Task<IReadOnlyList<MacSpeechVoice>>>? voices = null)
         {
-            var view = new ReadAloudWindow(Session, voices ?? (() => Task.FromResult<IReadOnlyList<MacSpeechVoice>>(
+            var view = new ReadAloudWindow(Session, voices ?? (_ => Task.FromResult<IReadOnlyList<MacSpeechVoice>>(
                 [new("voice-a", "Voice A", "en-US"), new("voice-b", "Voice B", "fr-FR", 2)])));
             view.Show(); view.Measure(new Size(380, 600)); view.Arrange(new Rect(0, 0, 380, 600)); return view;
         }

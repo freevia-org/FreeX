@@ -116,6 +116,34 @@ public sealed class MacNativeSpeechEngineTests
         return true;
     }, CancellationToken.None);
 
+    [MacSpeechTheory]
+    [InlineData(true)]
+    public Task CancellingVoiceDiscoveryReapsItsActualOwnedChild(bool _) => Session.Dispatch<bool>(async () =>
+    {
+        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
+        using var cancellation = new CancellationTokenSource();
+        var pid = 0;
+        Func<Task> load = async () => await MacSpeechEngine.DiscoverVoicesAsync(Helper, cancellation.Token,
+            ownedPid => { pid = ownedPid; cancellation.Cancel(); });
+        await load.Should().ThrowAsync<OperationCanceledException>();
+        pid.Should().BeGreaterThan(0);
+        AssertReaped(pid);
+        return true;
+    }, CancellationToken.None);
+
+    [MacSpeechTheory]
+    [InlineData(true)]
+    public Task AlreadyCancelledDiscoveryDoesNotSpawnAChild(bool _) => Session.Dispatch<bool>(async () =>
+    {
+        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
+        using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
+        var pid = 0;
+        Func<Task> load = async () => await MacSpeechEngine.DiscoverVoicesAsync(Helper, cancellation.Token, ownedPid => pid = ownedPid);
+        await load.Should().ThrowAsync<OperationCanceledException>();
+        pid.Should().Be(0);
+        return true;
+    }, CancellationToken.None);
+
     private static string Helper => Path.Combine(AppContext.BaseDirectory, "FreeWMacSpeech");
     private static string? Event(JsonElement message) => message.GetProperty("event").GetString();
     private static TaskCompletionSource Completion() => new(TaskCreationOptions.RunContinuationsAsynchronously);
