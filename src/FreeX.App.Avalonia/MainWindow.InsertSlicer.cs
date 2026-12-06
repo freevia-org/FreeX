@@ -136,8 +136,8 @@ public sealed partial class MainWindow
     /// The WPF InsertSlicerDialog / InsertTimelineDialog shape: one captioned group box holding an editable
     /// field combo (first field preselected) above a caption box seeded with the default control name for
     /// that field, then the shared pivot button row. Accepting requires a non-blank field and caption (the
-    /// WPF validation order and messages, shown inline with focus moved to the offending input) and keeps
-    /// the dialog open when the Core command rejects the insert.
+    /// WPF validation order and messages, shown in an owned modal warning with an inline copy and focus
+    /// moved to the offending input) and keeps the dialog open when the Core command rejects the insert.
     /// </summary>
     private async Task ShowInsertPivotControlDialogAsync(
         IReadOnlyList<string> fields,
@@ -222,7 +222,7 @@ public sealed partial class MainWindow
             warningText.IsVisible = true;
         }
 
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             warningText.IsVisible = false;
 
@@ -230,15 +230,19 @@ public sealed partial class MainWindow
             var caption = (captionBox.Text ?? string.Empty).Trim();
             if (fieldName.Length == 0)
             {
-                ShowWarning(UiText.Get(text.MissingFieldKey));
+                var message = UiText.Get(text.MissingFieldKey);
+                ShowWarning(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
                 FocusFieldBox();
                 return;
             }
 
             if (caption.Length == 0)
             {
-                ShowWarning(UiText.Get(text.MissingCaptionKey));
-                captionBox.Focus();
+                var message = UiText.Get(text.MissingCaptionKey);
+                ShowWarning(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(captionBox);
                 return;
             }
 
@@ -249,7 +253,7 @@ public sealed partial class MainWindow
             }
 
             dialog.Close();
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close();
 
         var buttonRow = CreatePivotDialogButtonRow(okButton, cancelButton);
