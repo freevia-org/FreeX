@@ -459,7 +459,25 @@ public static partial class BuiltInFunctions
             case "numfile":
                 return new NumberValue(ctx.CurrentWorkbook?.SheetCount ?? 1);
             case "origin":
-                return new TextValue("$A:$A$1");
+            {
+                // Excel's legacy-compatible origin result follows the active worksheet window's
+                // current top-left visible cell. UI callers supply view-local coordinates because
+                // sibling windows over one workbook may scroll independently; model-only callers
+                // fall back to the sheet's saved view, then A1.
+                var options = ctx.EvaluationOptions;
+                var topRow = options?.OriginTopRow ?? ctx.CurrentSheet?.ViewTopRow ?? 1;
+                var leftColumn = options?.OriginLeftColumn ?? ctx.CurrentSheet?.ViewLeftCol ?? 1;
+                if (options?.UseR1C1ReferenceStyle == true)
+                {
+                    return new TextValue(
+                        "$A:R" + topRow.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                        "C" + leftColumn.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+
+                return new TextValue(
+                    "$A:$" + CellAddress.NumberToColumnName(leftColumn) + "$" +
+                    topRow.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
             case "osversion":
                 return new TextValue("Windows (32-bit) NT 10.00");
             case "recalc":

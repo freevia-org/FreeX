@@ -3,16 +3,40 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Ribbon;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Host;
 
 public partial class MainWindow
 {
+    private void ConfigureSessionFormulaReferenceStyle() =>
+        _session.SetUseR1C1ReferenceStyleProvider(
+            () => _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle);
+
+    private FormulaEvaluationOptions CreateFormulaEvaluationOptions(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        Sheet? activeSheet = null;
+        if (workbook.SheetCount > 0)
+        {
+            var activeIndex = workbook.ActiveSheetIndex.GetValueOrDefault();
+            if ((uint)activeIndex >= workbook.SheetCount)
+                activeIndex = 0;
+            activeSheet = workbook.GetSheetAt(activeIndex);
+        }
+
+        return new FormulaEvaluationOptions(
+            activeSheet?.ViewTopRow ?? 1,
+            activeSheet?.ViewLeftCol ?? 1,
+            _optionsRuntimeSession.LiveOptions.UseR1C1ReferenceStyle);
+    }
+
     private void ApplyOptionsToView()
     {
         SheetGrid.UseR1C1ReferenceStyle = _options.UseR1C1ReferenceStyle;
@@ -47,6 +71,15 @@ public partial class MainWindow
     /// </summary>
     public void ApplyFormulaBarVisibility(bool visible)
     {
+        var formulaBarHasKeyboardFocus = Keyboard.FocusedElement is DependencyObject keyboardFocused
+            && FormulaBarBorder is not null
+            && IsDescendantOf(keyboardFocused, FormulaBarBorder);
+        var formulaBarHasWindowFocus = IsActive
+            && FocusManager.GetFocusedElement(this) is DependencyObject windowFocused
+            && FormulaBarBorder is not null
+            && IsDescendantOf(windowFocused, FormulaBarBorder);
+        var returnFocusToWorksheet = !visible && (formulaBarHasKeyboardFocus || formulaBarHasWindowFocus);
+
         _suppressAppViewOptionSync = true;
         try
         {
@@ -55,6 +88,12 @@ public partial class MainWindow
             _ribbonState.SetChecked("Formula Bar", visible);
             if (FormulaBarBorder is not null)
                 FormulaBarBorder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+            if (returnFocusToWorksheet)
+            {
+                SheetGrid.Focus();
+                Keyboard.Focus(SheetGrid);
+            }
         }
         finally
         {
