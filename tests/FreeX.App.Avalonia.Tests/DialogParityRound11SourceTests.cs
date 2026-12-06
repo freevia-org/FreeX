@@ -14,7 +14,7 @@ public sealed class DialogParityRound11SourceTests
         var main = Read("MainWindow.cs");
         var warnings = Read("MainWindow.DialogWarnings.cs");
 
-        main.Should().Contain("ShowWarningOverOpenModalDialog(message);");
+        main.Should().Contain("ShowWarningOverOpenModalDialog(message, focusTarget);");
         warnings.Should().Contain("FindTopmostOpenModalDialog");
         warnings.Should().Contain("AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title");
         warnings.Should().Contain("_modelessOwnedWindows");
