@@ -106,7 +106,7 @@ public static class TableColumnLayoutPlanner
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(measurements);
-        var columnCount = table.ColumnCount;
+        var columnCount = Math.Clamp(TableGridProjection.TableWidth(table), 0, MaximumLaidOutColumns);
         if (table.AutoFit != AutoFitMode.Contents
             || columnCount == 0
             || table.Rows.SelectMany(row => row.Cells).Any(cell =>

@@ -10830,7 +10830,7 @@ public sealed partial class DocumentView : Control
         { LayoutRecursiveBodyTable(blockIndex, table, textWidth); return; }
         var tableBorderSources = new List<BodyTableBorderSource>();
         var importedTableCellSpacing = UsesImportedOrdinaryTableCellSpacing(table);
-        var cols = Math.Max(1, table.ColumnCount);
+        var cols = Math.Clamp(TableGridProjection.TableWidth(table), 1, TableColumnLayoutPlanner.MaximumLaidOutColumns);
         var colWidths = ComputeColumnWidths(blockIndex, table, cols, textWidth);
         // AV-COL-NONTXT AG1: build columnLeft[] as offsets from _contentLeft (column-0 base).
         // Each row re-applies the per-row column shift after reserving its Y slot.
