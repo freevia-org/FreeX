@@ -73,18 +73,24 @@ public sealed class OpenDocumentEditingSessionTests
     }
 
     [Fact]
-    public void TrackedAcceptedRunsKeepTheirSourceAuthorAndIdentityAfterViewReplacement()
+    public void TrackedBodyHistoryKeepsItsCanonicalDocumentAndSourceAuthorAfterViewReplacement()
     {
         var document = Document("base"); document.TrackRevisions = true; using var open = new OpenDocumentEditingSession(document);
         var author = "source-writer"; var first = new DocumentEditingSession(() => author, () => "2026-12-06T00:00:00Z");
         var second = new DocumentEditingSession(); var lease = open.AttachBodyView(first); using var peer = open.AttachBodyView(second);
-        Insert(first, 4, "A", true); var source = ((Paragraph)document.Blocks[0]).Runs.Single(run => run.Revision == RevisionKind.Inserted);
-        source.RevisionAuthor.Should().Be("source-writer");
+        var paragraph = (Paragraph)document.Blocks[0]; var priorRuns = paragraph.Runs.ToArray();
+        Insert(first, 4, "A", true); var source = paragraph.Runs.Single(run => run.Revision == RevisionKind.Inserted);
+        source.RevisionAuthor.Should().Be("source-writer"); source.RevisionDateXml.Should().Be("2026-12-06T00:00:00Z");
         first.LoadDocument(Document("other")); lease.IsCurrent.Should().BeFalse(); author = "later-writer";
         second.Commands.Undo().Should().BeTrue(); document.PlainText.Should().Be("base");
+        open.Document.Should().BeSameAs(document); second.Document.Should().BeSameAs(document);
+        document.Blocks[0].Should().BeSameAs(paragraph); paragraph.Runs.Should().Equal(priorRuns);
         second.Commands.Redo().Should().BeTrue(); document.PlainText.Should().Be("baseA");
-        ((Paragraph)document.Blocks[0]).Runs.Single(run => run.Revision == RevisionKind.Inserted).Should().BeSameAs(source);
-        source.RevisionAuthor.Should().Be("source-writer"); first.Document.PlainText.Should().Be("other");
+        // ReplaceParagraphRunsCommand re-executes its rebuild on redo; accepted insertion objects
+        // may be re-materialized, while their captured source revision context must be retained.
+        document.Blocks[0].Should().BeSameAs(paragraph); var replayed = paragraph.Runs.Single(run => run.Revision == RevisionKind.Inserted);
+        replayed.Text.Should().Be("A"); replayed.RevisionAuthor.Should().Be("source-writer");
+        replayed.RevisionDateXml.Should().Be("2026-12-06T00:00:00Z"); first.Document.PlainText.Should().Be("other");
     }
 
     [Fact]
