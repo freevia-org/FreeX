@@ -169,8 +169,7 @@ public partial class FormatCellsDialog : Window
         DlgShrinkToFitCheck.IsChecked = s.ShrinkToFit;
         DlgMergeCellsCheck.IsChecked = _initialMergeCells;
         DlgIndentLevelBox.Text = s.IndentLevel.ToString();
-        DlgTextRotationBox.Text = s.TextRotation.ToString();
-        DlgTextRotationSlider.Value = s.TextRotation == 255 ? 0 : s.TextRotation;
+        SetRotationControls(s.TextRotation);
         DlgReadingOrderBox.ItemsSource = Enum.GetNames(typeof(CellReadingOrder));
         DlgReadingOrderBox.SelectedItem = s.ReadingOrder.ToString();
 
@@ -223,25 +222,33 @@ public partial class FormatCellsDialog : Window
         UpdateNumberPreview();
     }
 
-    private void DlgTextRotationSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void DlgOrientationDial_AngleChanged(object sender, int angle)
     {
         if (_syncingRotationControls || DlgTextRotationBox is null)
             return;
 
         _syncingRotationControls = true;
-        DlgTextRotationBox.Text = ((int)Math.Round(e.NewValue)).ToString();
+        DlgTextRotationBox.Text = angle.ToString();
         _syncingRotationControls = false;
     }
 
     private void DlgTextRotationBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_syncingRotationControls || DlgTextRotationSlider is null
+        if (_syncingRotationControls || DlgOrientationDial is null
             || !int.TryParse(DlgTextRotationBox.Text, out var rotation)
-            || rotation is < -90 or > 90)
+            || (!(rotation is >= -90 and <= 90) && rotation != 255))
             return;
 
         _syncingRotationControls = true;
-        DlgTextRotationSlider.Value = rotation;
+        DlgOrientationDial.Angle = rotation;
+        _syncingRotationControls = false;
+    }
+
+    private void SetRotationControls(int rotation)
+    {
+        _syncingRotationControls = true;
+        DlgTextRotationBox.Text = rotation.ToString();
+        DlgOrientationDial.Angle = rotation;
         _syncingRotationControls = false;
     }
 
