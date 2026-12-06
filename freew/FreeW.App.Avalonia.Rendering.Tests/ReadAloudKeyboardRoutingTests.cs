@@ -52,7 +52,7 @@ public sealed class ReadAloudKeyboardRoutingTests
             RoutingStrategies.Tunnel, handledEventsToo: true);
         session.StateChanged += () => route.Add($"state={session.CommandAvailability.State}");
 
-        Press(target, Key.Space, RawInputModifiers.Alt);
+        Press(target, Key.Space, RawInputModifiers.Alt, repeat: true);
         session.CommandAvailability.State.Should().Be(ReadAloudState.Paused,
             "routing: {0}; engine: {1}", string.Join("; ", route), string.Join(", ", engine.Actions));
         Press(target, Key.Space, RawInputModifiers.Alt);
@@ -131,7 +131,7 @@ public sealed class ReadAloudKeyboardRoutingTests
         }
     }, CancellationToken.None);
 
-    private static void Press(Window window, Key key, RawInputModifiers modifiers)
+    private static void Press(Window window, Key key, RawInputModifiers modifiers, bool repeat = false)
     {
         var physical = key switch
         {
@@ -141,6 +141,7 @@ public sealed class ReadAloudKeyboardRoutingTests
             _ => throw new ArgumentOutOfRangeException(nameof(key)),
         };
         window.KeyPress(key, modifiers, physical, null);
+        if (repeat) window.KeyPress(key, modifiers, physical, null);
         window.KeyRelease(key, RawInputModifiers.None, physical, null);
         Dispatcher.UIThread.RunJobs();
     }

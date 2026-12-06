@@ -519,6 +519,8 @@ public sealed partial class MainWindow : Window
             RoutingStrategies.Tunnel,
             handledEventsToo: true);
         AddHandler(InputElement.KeyDownEvent, OnReadAloudKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(InputElement.KeyUpEvent, OnReadAloudKeyUp, RoutingStrategies.Tunnel);
+        Deactivated += OnReadAloudWindowDeactivated;
         KeyDown += MainWindow_KeyDown;
         AddHandler(
             InputElement.PointerPressedEvent,
