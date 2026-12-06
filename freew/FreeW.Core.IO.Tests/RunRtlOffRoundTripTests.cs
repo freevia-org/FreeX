@@ -80,7 +80,9 @@ public sealed class RunRtlOffRoundTripTests
             ? $"<w:styles xmlns:w=\"{W}\"><w:docDefaults><w:rPrDefault><w:rPr>{OffXml}</w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:styleId=\"Child\"><w:name w:val=\"Child\"/><w:rPr><w:b/></w:rPr></w:style></w:styles>"
             : Styles("paragraph");
         var nested = Package($"<w:document xmlns:w=\"{W}\"><w:body><w:p><w:pPr><w:pStyle w:val=\"Child\"/></w:pPr><w:r><w:t>123</w:t></w:r></w:p></w:body></w:document>", nestedStyle);
-        var bytes = Package($"<w:document xmlns:w=\"{W}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body><w:altChunk r:id=\"chunk\"/></w:body></w:document>", Styles("positive"), nested);
+        // Host style names must not collide: this fixture isolates RTL flattening rather than the
+        // reader's separate, deliberate source-name reuse policy for imported Word styles.
+        var bytes = Package($"<w:document xmlns:w=\"{W}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body><w:altChunk r:id=\"chunk\"/></w:body></w:document>", $"<w:styles xmlns:w=\"{W}\"><w:docDefaults><w:rPrDefault><w:rPr><w:rtl/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>", nested);
         for (var cycle = 0; cycle <= 2; cycle++)
         {
             var document = Read(bytes); document.DefaultRun.Rtl.Should().BeTrue();
