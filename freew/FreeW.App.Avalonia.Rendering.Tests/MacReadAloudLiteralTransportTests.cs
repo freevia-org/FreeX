@@ -6,6 +6,7 @@ using Avalonia.Threading;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
+[Collection("Mac speech process environment")]
 public sealed class MacReadAloudLiteralTransportTests
 {
     private static readonly HeadlessUnitTestSession Session =
@@ -129,3 +130,6 @@ public sealed class MacSpeechTheoryAttribute : TheoryAttribute
             Skip = "Requires the macOS speech backend selection.";
     }
 }
+
+[CollectionDefinition("Mac speech process environment", DisableParallelization = true)]
+public sealed class MacSpeechProcessEnvironmentCollection;
