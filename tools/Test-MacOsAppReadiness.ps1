@@ -3263,13 +3263,15 @@ function Test-SourceWiring {
                 "AtomicFileWriter.CreateTempLease",
                 "public async Task<OperationOutcome<TArtifact, AtomicExportValidationIssue, AtomicExportFailure>>",
                 "ExecuteAsync<TArtifact>(",
-                "_replaceDestination(temporaryFile.Path, fullDestinationPath!);",
-                "temporaryFile.Commit();"
+                "_transactionFactory.Create(fullDestinationPath!, extension)",
+                "temporaryFile.Commit(cancellationToken.ThrowIfCancellationRequested);",
+                "replaceDestination(file.Path, destinationPath);",
+                "file.Commit();"
             )
             OrderedPairs = @(
                 @{
-                    First = "_replaceDestination(temporaryFile.Path, fullDestinationPath!);"
-                    Second = "temporaryFile.Commit();"
+                    First = "replaceDestination(file.Path, destinationPath);"
+                    Second = "file.Commit();"
                 }
             )
         },

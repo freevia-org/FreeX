@@ -181,7 +181,10 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("shared/Free.Shared.AppServices/AtomicExportExecutor.cs");
         script.Should().Contain("public sealed class AtomicExportExecutor");
         script.Should().Contain("AtomicFileWriter.CreateTempLease");
-        script.Should().Contain("_replaceDestination(temporaryFile.Path, fullDestinationPath!);");
+        script.Should().Contain("_transactionFactory.Create(fullDestinationPath!, extension)");
+        script.Should().Contain("temporaryFile.Commit(cancellationToken.ThrowIfCancellationRequested);");
+        script.Should().Contain("replaceDestination(file.Path, destinationPath);");
+        script.Should().Contain("file.Commit();");
         script.Should().NotContain("var exportExecution = await new AtomicExportExecutor()");
         script.Should().Contain("private async Task<bool> ConfirmNormalizedOverwriteAsync(");
         script.Should().Contain("NormalizedOverwriteTargetKind.Pdf");
@@ -5085,8 +5088,13 @@ public sealed class MacOsAppReadinessPreflightTests
                 public async Task<OperationOutcome<TArtifact, AtomicExportValidationIssue, AtomicExportFailure>>
                     ExecuteAsync<TArtifact>(string destinationPath)
                 {
-                    _replaceDestination(temporaryFile.Path, fullDestinationPath!);
-                    temporaryFile.Commit();
+                    var transaction = _transactionFactory.Create(fullDestinationPath!, extension);
+                    temporaryFile.Commit(cancellationToken.ThrowIfCancellationRequested);
+                }
+                private void CommitDefault()
+                {
+                    replaceDestination(file.Path, destinationPath);
+                    file.Commit();
                 }
             }
             """);

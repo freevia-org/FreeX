@@ -58,6 +58,7 @@ public sealed partial class MainWindow
         private readonly ConditionalFormat? _existingRule;
         private readonly StackPanel _descriptionHost;
         private readonly ListBox _shellList;
+        private readonly Action _completeInitialFocus;
 
         private string _ruleType;
         private bool _ignoreShellChange;
@@ -158,7 +159,7 @@ public sealed partial class MainWindow
 
             Control root = BuildRoot();
             ConfigureDialogTabCycle(_dialog, root);
-            ConfigureNativeDialogInitialFocus(_dialog, root, ResolveInitialFocusTarget());
+            _completeInitialFocus = ConfigureNativeDialogInitialFocus(_dialog, root, ResolveInitialFocusTarget());
             _dialog.Content = root;
 
             _owner.AttachOptionalConditionalFormatRuleDialogObservation(
@@ -1421,6 +1422,8 @@ public sealed partial class MainWindow
                 _ => ("ConditionalFormatDialog_InvalidValueMessage", null),
             };
 
+            // Validation has chosen the next field; startup retries must no longer move focus.
+            _completeInitialFocus();
             await AvaloniaUserMessageDialog.ShowWarningAsync(_dialog, UiText.Get(messageKey), _dialog.Title ?? string.Empty);
             if (target is not null)
                 AvaloniaCompactDialogChrome.FocusAndSelect(target);

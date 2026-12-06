@@ -18,15 +18,30 @@ public sealed class WorkbookSaveService
     private static readonly TimeSpan OrphanedTemporaryFileMaxAge = TimeSpan.FromHours(1);
 
     private readonly IWorkbookSaveFileOperations _fileOperations;
+    private readonly IWorkbookSaveTransactionFactory? _transactionFactory;
 
     public WorkbookSaveService()
-        : this(DefaultWorkbookSaveFileOperations.Instance)
+        : this(DefaultWorkbookSaveFileOperations.Instance, null)
+    {
+    }
+
+    public WorkbookSaveService(IWorkbookSaveTransactionFactory transactionFactory)
+        : this(DefaultWorkbookSaveFileOperations.Instance,
+            transactionFactory ?? throw new ArgumentNullException(nameof(transactionFactory)))
     {
     }
 
     internal WorkbookSaveService(IWorkbookSaveFileOperations fileOperations)
+        : this(fileOperations, null)
+    {
+    }
+
+    internal WorkbookSaveService(
+        IWorkbookSaveFileOperations fileOperations,
+        IWorkbookSaveTransactionFactory? transactionFactory)
     {
         _fileOperations = fileOperations ?? throw new ArgumentNullException(nameof(fileOperations));
+        _transactionFactory = transactionFactory;
     }
 
     public async Task<IReadOnlyList<string>> SaveAsync(
@@ -42,18 +57,22 @@ public sealed class WorkbookSaveService
         ArgumentNullException.ThrowIfNull(workbook);
         cancellationToken.ThrowIfCancellationRequested();
 
+        using var transaction = _transactionFactory?.Create(path);
+
         // Self-heal any orphaned fallback backup left next to `path` by a previous save that
         // was interrupted (power loss, OS crash, forced task-kill) inside
         // ReplaceExistingFileWithFallback's vacate-then-place window -- see the recovery method
         // for why this must run before anything else in this call.
-        RecoverOrphanedFallbackBackup(path);
+        if (transaction is null)
+            RecoverOrphanedFallbackBackup(path);
 
         // r158-appservices-save-orphaned-temp-cleanup: sweep any `.tmp` siblings left by a
         // previous save of this same path that never reached the `finally` below (killed mid-
         // Writing by a crash, forced task-kill, or power loss) -- see the method for why this is
         // safe. Must run before CreateTemporaryPath below allocates THIS call's own tempPath, so
         // it can never see (and therefore can never race) its own in-flight file.
-        CleanupOrphanedTemporaryFiles(path);
+        if (transaction is null)
+            CleanupOrphanedTemporaryFiles(path);
 
         ExternalFileWriteConflictPolicy.ThrowIfChangedSince(
             path,
@@ -63,7 +82,11 @@ public sealed class WorkbookSaveService
             _fileOperations.GetLastWriteTimeUtc);
 
         ReportProgress(progress, WorkbookSavePhase.Preparing, TimeSpan.Zero, 1);
-        var tempPath = CreateTemporaryPath(path, ".tmp");
+        var tempPath = transaction?.TemporaryPath ?? CreateTemporaryPath(path, ".tmp");
+        ArgumentException.ThrowIfNullOrWhiteSpace(tempPath);
+        if (transaction is not null &&
+            PlatformPathIdentityComparer.Current.Equals(Path.GetFullPath(tempPath), Path.GetFullPath(path)))
+            throw new InvalidOperationException("A save transaction must stage output separately from the destination.");
         var estimatedBytes = EstimateWorkbookByteSize(workbook);
         IReadOnlyList<string> saveWarnings = [];
 
@@ -153,11 +176,29 @@ public sealed class WorkbookSaveService
                 CreateProgressUpdate).ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
-            ReplaceTargetFile(tempPath, path);
+            if (transaction is null)
+            {
+                ReplaceTargetFile(tempPath, path);
+            }
+            else
+            {
+                transaction.Commit(() =>
+                {
+                    // Coordination can wait for another writer. Recheck both cancellation and
+                    // the observed version after access is granted, before publishing any bytes.
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ExternalFileWriteConflictPolicy.ThrowIfChangedSince(
+                        path,
+                        expectedLastWriteTimeUtc,
+                        static conflictingPath => new WorkbookExternallyModifiedException(conflictingPath),
+                        _fileOperations.FileExists,
+                        _fileOperations.GetLastWriteTimeUtc);
+                });
+            }
         }
         finally
         {
-            if (_fileOperations.FileExists(tempPath))
+            if (transaction is null && _fileOperations.FileExists(tempPath))
                 _fileOperations.DeleteFile(tempPath);
         }
 

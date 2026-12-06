@@ -7,7 +7,7 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
-    private static void ConfigureNativeDialogInitialFocus(
+    private static Action ConfigureNativeDialogInitialFocus(
         Window dialog,
         Control root,
         Control initialFocus)
@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         dialog.Focusable = true;
         KeyboardNavigation.SetTabNavigation(root, KeyboardNavigationMode.Cycle);
 
-        var focusEstablished = false;
+        var initialFocusComplete = false;
         var focusAttemptInProgress = false;
         var timedRetryCount = 0;
         var timedRetries = new DispatcherTimer(DispatcherPriority.Input)
@@ -23,10 +23,19 @@ public sealed partial class MainWindow
             Interval = TimeSpan.FromMilliseconds(25),
         };
 
+        EventHandler? layoutUpdated = null;
+
+        void CompleteInitialFocus()
+        {
+            initialFocusComplete = true;
+            timedRetries.Stop();
+            dialog.LayoutUpdated -= layoutUpdated;
+        }
+
         bool EstablishInitialFocus()
         {
-            if (focusEstablished || focusAttemptInProgress || !dialog.IsVisible)
-                return focusEstablished;
+            if (initialFocusComplete || focusAttemptInProgress || !dialog.IsVisible)
+                return initialFocusComplete;
 
             focusAttemptInProgress = true;
             try
@@ -37,7 +46,7 @@ public sealed partial class MainWindow
                     if (initialFocus.Focus() &&
                         ReferenceEquals(dialog.FocusManager?.GetFocusedElement(), initialFocus))
                     {
-                        focusEstablished = true;
+                        CompleteInitialFocus();
                         return true;
                     }
                 }
@@ -54,7 +63,7 @@ public sealed partial class MainWindow
         {
             Dispatcher.UIThread.Post(() => EstablishInitialFocus(), DispatcherPriority.Input);
             Dispatcher.UIThread.Post(() => EstablishInitialFocus(), DispatcherPriority.Background);
-            if (!focusEstablished && !timedRetries.IsEnabled)
+            if (!initialFocusComplete && !timedRetries.IsEnabled)
                 timedRetries.Start();
         }
 
@@ -65,7 +74,6 @@ public sealed partial class MainWindow
                 timedRetries.Stop();
         };
 
-        EventHandler? layoutUpdated = null;
         layoutUpdated = (_, _) =>
         {
             if (EstablishInitialFocus())
@@ -83,14 +91,13 @@ public sealed partial class MainWindow
         dialog.Activated += (_, _) =>
         {
             EstablishInitialFocus();
-            if (!focusEstablished)
+            if (!initialFocusComplete)
                 QueueFocusRetries();
         };
-        dialog.Closed += (_, _) =>
-        {
-            timedRetries.Stop();
-            dialog.LayoutUpdated -= layoutUpdated;
-        };
+        dialog.Closed += (_, _) => CompleteInitialFocus();
+
+        // An explicit later focus decision supersedes all queued, timed and layout retries.
+        return CompleteInitialFocus;
     }
 
     private static void ConfigureDeferredDialogCancel(Window dialog, Button cancelButton)

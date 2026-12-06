@@ -39,6 +39,7 @@ public sealed class AtomicExportExecutor
     private readonly Func<string, TemporaryFileLease> _createTemporaryFile;
     private readonly Func<string, TemporaryFileLease> _createTemporaryPathFile;
     private readonly Action<string, string> _replaceDestination;
+    private readonly IAtomicExportTransactionFactory? _transactionFactory;
 
     public AtomicExportExecutor()
         : this(
@@ -46,6 +47,12 @@ public sealed class AtomicExportExecutor
             CreatePathRenderTemporaryFile,
             AtomicFileWriter.ReplaceTarget)
     {
+    }
+
+    public AtomicExportExecutor(IAtomicExportTransactionFactory transactionFactory)
+        : this()
+    {
+        _transactionFactory = transactionFactory ?? throw new ArgumentNullException(nameof(transactionFactory));
     }
 
     internal AtomicExportExecutor(
@@ -79,6 +86,7 @@ public sealed class AtomicExportExecutor
         return await ExecuteCoreAsync(
             destinationPath,
             _createTemporaryFile,
+            preserveExtension: false,
             async (temporaryFile, setStage, token) =>
             {
                 await using var output = temporaryFile.OpenWrite(useAsync: true);
@@ -99,7 +107,7 @@ public sealed class AtomicExportExecutor
 
     /// <summary>
     /// Executes a renderer that requires a file-system path, such as a native media encoder.
-    /// The renderer receives an owned sibling temporary path with the destination extension;
+    /// The renderer receives an owned temporary path with the destination extension;
     /// the destination is replaced only after rendering and durable flushing complete.
     /// </summary>
     public async Task<OperationOutcome<TArtifact, AtomicExportValidationIssue, AtomicExportFailure>>
@@ -113,15 +121,16 @@ public sealed class AtomicExportExecutor
         return await ExecuteCoreAsync(
             destinationPath,
             _createTemporaryPathFile,
+            preserveExtension: true,
             async (temporaryFile, setStage, token) =>
             {
                 setStage(AtomicExportFailureStage.Rendering);
-                var artifact = await renderAsync(temporaryFile.Path, token).ConfigureAwait(false);
+                var artifact = await renderAsync(temporaryFile.TemporaryPath, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
 
                 setStage(AtomicExportFailureStage.Flushing);
                 await using var output = new FileStream(
-                    temporaryFile.Path,
+                    temporaryFile.TemporaryPath,
                     FileMode.Open,
                     FileAccess.ReadWrite,
                     FileShare.Read,
@@ -140,15 +149,16 @@ public sealed class AtomicExportExecutor
         ExecuteCoreAsync<TArtifact>(
             string? destinationPath,
             Func<string, TemporaryFileLease> createTemporaryFile,
+            bool preserveExtension,
             Func<
-                TemporaryFileLease,
+                IAtomicExportTransaction,
                 Action<AtomicExportFailureStage>,
                 CancellationToken,
                 ValueTask<TArtifact>> renderAsync,
             CancellationToken cancellationToken)
     {
         string? fullDestinationPath = null;
-        TemporaryFileLease? temporaryFile = null;
+        IAtomicExportTransaction? temporaryFile = null;
         var failureStage = AtomicExportFailureStage.DestinationValidation;
 
         try
@@ -164,8 +174,24 @@ public sealed class AtomicExportExecutor
 
             cancellationToken.ThrowIfCancellationRequested();
             failureStage = AtomicExportFailureStage.TemporaryFileCreation;
-            temporaryFile = createTemporaryFile(fullDestinationPath!) ??
-                throw new InvalidOperationException("The temporary file factory returned null.");
+            var extension = preserveExtension ? GetTemporaryExtension(fullDestinationPath!) : ".tmp";
+            temporaryFile = _transactionFactory is null
+                ? new DefaultTransaction(
+                    createTemporaryFile(fullDestinationPath!) ??
+                        throw new InvalidOperationException("The temporary file factory returned null."),
+                    fullDestinationPath!, _replaceDestination)
+                : _transactionFactory.Create(fullDestinationPath!, extension) ??
+                    throw new InvalidOperationException("The export transaction factory returned null.");
+            if (_transactionFactory is not null)
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(temporaryFile.TemporaryPath);
+                if (PlatformPathIdentityComparer.Current.Equals(
+                        Path.GetFullPath(temporaryFile.TemporaryPath), fullDestinationPath))
+                    throw new InvalidOperationException("An export transaction must stage separately from its destination.");
+                if (preserveExtension && !string.Equals(
+                        Path.GetExtension(temporaryFile.TemporaryPath), extension, StringComparison.Ordinal))
+                    throw new InvalidOperationException("An export transaction must preserve the renderer's file extension.");
+            }
 
             cancellationToken.ThrowIfCancellationRequested();
             var artifact = await renderAsync(
@@ -175,8 +201,9 @@ public sealed class AtomicExportExecutor
 
             cancellationToken.ThrowIfCancellationRequested();
             failureStage = AtomicExportFailureStage.ReplacingDestination;
-            _replaceDestination(temporaryFile.Path, fullDestinationPath!);
-            temporaryFile.Commit();
+            // Coordination may wait for another writer; honor cancellation after access is
+            // granted and before the OS publishes any bytes over the selected destination.
+            temporaryFile.Commit(cancellationToken.ThrowIfCancellationRequested);
 
             return OperationOutcome<TArtifact, AtomicExportValidationIssue, AtomicExportFailure>
                 .Completed(artifact, fullDestinationPath);
@@ -196,21 +223,46 @@ public sealed class AtomicExportExecutor
         }
         finally
         {
-            temporaryFile?.Release();
+            try
+            {
+                temporaryFile?.Dispose();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Match TemporaryFileLease.Release's best-effort cleanup contract. A provider
+                // cleanup error must not replace the completed, canceled, or failed outcome.
+            }
         }
     }
 
     private static TemporaryFileLease CreatePathRenderTemporaryFile(string destinationPath)
     {
         var fullDestinationPath = Path.GetFullPath(destinationPath);
-        var extension = Path.GetExtension(fullDestinationPath);
-        if (string.IsNullOrEmpty(extension))
-            extension = ".tmp";
+        var extension = GetTemporaryExtension(fullDestinationPath);
 
         return TemporaryFileLease.CreateForExternalWriter(
             $".{Path.GetFileNameWithoutExtension(fullDestinationPath)}.",
             extension,
             Path.GetDirectoryName(fullDestinationPath));
+    }
+
+    private static string GetTemporaryExtension(string path) =>
+        string.IsNullOrEmpty(Path.GetExtension(path)) ? ".tmp" : Path.GetExtension(path);
+
+    private sealed class DefaultTransaction(
+        TemporaryFileLease file,
+        string destinationPath,
+        Action<string, string> replaceDestination) : IAtomicExportTransaction
+    {
+        public string TemporaryPath => file.Path;
+        public Stream OpenWrite(bool useAsync) => file.OpenWrite(useAsync);
+        public void Commit(Action validateDestination)
+        {
+            validateDestination();
+            replaceDestination(file.Path, destinationPath);
+            file.Commit();
+        }
+        public void Dispose() => file.Release();
     }
 
     private static AtomicExportValidationIssue? ValidateDestination(
