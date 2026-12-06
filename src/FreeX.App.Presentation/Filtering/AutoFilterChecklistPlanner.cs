@@ -103,7 +103,8 @@ public static class AutoFilterChecklistPlanner
                 ? blankDisplayText
                 : FormatDisplayText(workbook, sheet, row, col, value, normalized);
 
-            items.Add(new AutoFilterChecklistItem(displayText, normalized));
+            var groupDate = GetChecklistDate(workbook, sheet, row, col, value);
+            items.Add(new AutoFilterChecklistItem(displayText, normalized, DateYear: groupDate?.Year, DateMonth: groupDate?.Month));
 
             // TryToDateTime, not ToDateTime: a date-formatted cell can hold a number outside
             // DateTime's representable range (huge/negative value typed into a date-formatted
@@ -161,6 +162,35 @@ public static class AutoFilterChecklistPlanner
 
         var numberFormat = workbook.GetStyle(styleId).NumberFormat;
         return !string.IsNullOrEmpty(numberFormat) && NumberFormatter.IsDateTimeNumberFormat(numberFormat);
+    }
+
+    private static DateTime? GetChecklistDate(Workbook? workbook, Sheet sheet, uint row, uint col, ScalarValue value)
+    {
+        if (value is DateTimeValue dateValue && TryGetChecklistDate(dateValue.Value, workbook?.Uses1904DateSystem == true, out var date))
+            return date;
+
+        if (value is NumberValue number && workbook is not null && IsDateFormattedCell(workbook, sheet, row, col)
+            && TryGetChecklistDate(number.Value, workbook.Uses1904DateSystem, out date))
+            return date;
+
+        return null;
+    }
+
+    private static bool TryGetChecklistDate(double serial, bool uses1904DateSystem, out DateTime date)
+    {
+        if (!uses1904DateSystem)
+            return new DateTimeValue(serial).TryToDateTime(out date);
+
+        try
+        {
+            date = new DateTime(1904, 1, 1).AddDays(serial);
+            return double.IsFinite(serial);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            date = default;
+            return false;
+        }
     }
 
     /// <summary>

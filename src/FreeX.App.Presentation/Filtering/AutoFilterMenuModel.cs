@@ -5,7 +5,12 @@ namespace FreeX.App.Presentation.Filtering;
 
 public sealed record AutoFilterDropdownPlan(GridRange Range, uint FilterColumnOffset);
 
-public sealed record AutoFilterChecklistItem(string DisplayText, string Value, bool IsChecked = true);
+public sealed record AutoFilterChecklistItem(
+    string DisplayText,
+    string Value,
+    bool IsChecked = true,
+    int? DateYear = null,
+    int? DateMonth = null);
 
 public sealed record AutoFilterMenuPlan(
     string HeaderText,
@@ -51,7 +56,9 @@ public sealed record AutoFilterMenuEntry(
     IReadOnlyList<AutoFilterMenuEntry> Children,
     AutoFilterMenuEntryPresentation Presentation,
     bool IsEnabled = true,
-    bool? IsChecked = null)
+    bool? IsChecked = null,
+    int? DateYear = null,
+    int? DateMonth = null)
 {
     public AutoFilterMenuEntry(
         string header,
@@ -104,7 +111,9 @@ public sealed record AutoFilterMenuEntry(
             [],
             AutoFilterMenuEntryPresentation.ForKind(AutoFilterMenuEntryKind.ChecklistItem),
             true,
-            item.IsChecked)
+            item.IsChecked,
+            item.DateYear,
+            item.DateMonth)
     {
     }
 }
