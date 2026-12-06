@@ -25,7 +25,11 @@ namespace FreeX.App.Avalonia;
 public sealed partial class MainWindow
 {
     /// <summary>The Insert Chart dialog choice: the chart type and the recommended-layout check box.</summary>
-    private readonly record struct InsertChartDialogChoice(ChartType ChartType, bool UseRecommendedLayout);
+    private readonly record struct InsertChartDialogChoice(
+        ChartType ChartType,
+        bool UseRecommendedLayout,
+        ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
+        bool LineMarkers = false);
 
     // WPF InsertChartDialog: a 660x430 outer window whose tab control is 310 high with 12px below it.
     private const double InsertChartDialogWidth = 660;
@@ -41,7 +45,7 @@ public sealed partial class MainWindow
         if (await ShowInsertChartDialogAsync(recommendations) is not { } choice)
             return;
 
-        InsertChartFromSelection(choice.ChartType);
+        InsertChartFromSelection(choice.ChartType, choice.LineGrouping, choice.LineMarkers);
     }
 
     // WPF PivotChartTypeDialog: a 640x410 outer window whose tab control is 290 high.
@@ -143,7 +147,8 @@ public sealed partial class MainWindow
         recommendedGrid.Children.Add(recommendedPreview);
 
         // ---- All Charts tab ------------------------------------------------------------------------
-        var allCharts = BuildAllChartsPickerBody(currentType: pivotCurrentType, "InsertChart");
+        // A PivotChart's type command applies a bare ChartType, so its picker leaves out the line subtypes.
+        var allCharts = BuildAllChartsPickerBody(currentType: pivotCurrentType, "InsertChart", includeLineSubtypes: !isPivotPicker);
         var subtypeGallery = allCharts.SubtypeGallery;
         // Inside the tab the body follows the WPF picker grid: a 250px minimum whose lists fill the
         // star row, instead of the fixed panel height the standalone Change Chart Type dialog uses.
@@ -204,12 +209,19 @@ public sealed partial class MainWindow
         // selected, otherwise the All Charts subtype gallery. Column is the fallback, as in WPF.
         void Accept()
         {
-            var chartType = ReferenceEquals(tabs.SelectedItem, allChartsTab)
-                ? (subtypeGallery.SelectedItem as ChartTypePickerOptionPlan)?.Type ?? pivotCurrentType ?? ChartType.Column
-                : (recommendedGallery.SelectedItem as ChartTypeGalleryChoicePlan)?.Type ?? pivotCurrentType ?? ChartType.Column;
+            var allChartsOption = ReferenceEquals(tabs.SelectedItem, allChartsTab)
+                ? subtypeGallery.SelectedItem as ChartTypePickerOptionPlan
+                : null;
+            var chartType = allChartsOption is not null
+                ? allChartsOption.Type
+                : ReferenceEquals(tabs.SelectedItem, allChartsTab)
+                    ? pivotCurrentType ?? ChartType.Column
+                    : (recommendedGallery.SelectedItem as ChartTypeGalleryChoicePlan)?.Type ?? pivotCurrentType ?? ChartType.Column;
             dialog.Close((InsertChartDialogChoice?)new InsertChartDialogChoice(
                 chartType,
-                recommendedLayoutCheck.IsChecked == true));
+                recommendedLayoutCheck.IsChecked == true,
+                allChartsOption?.LineGrouping ?? ChartLineGrouping.Standard,
+                allChartsOption?.LineMarkers == true));
         }
 
         okButton.Click += (_, _) => Accept();
