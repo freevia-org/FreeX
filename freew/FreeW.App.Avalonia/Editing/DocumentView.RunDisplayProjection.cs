@@ -549,7 +549,14 @@ public sealed partial class DocumentView
             }
             if (text.Length == 0)
                 return;
-            tokens.Add(new(source, sourceRunIndex, displayLength, text, tokenFormatting, equationElement));
+            // Select the script face/size before layout metrics or super/subscript scaling. Keep
+            // the authoritative resolved policy above and the raw model unchanged; this display
+            // projection does not add a competing CS bold/italic or bidi-direction policy.
+            var script = DocumentRunFormattingResolver.ProjectForScript(tokenFormatting, text);
+            var displayFormatting = script.FontFamily == tokenFormatting.FontFamily && script.FontSizePt == tokenFormatting.FontSizePt
+                ? tokenFormatting
+                : tokenFormatting with { FontFamily = script.FontFamily, FontSizePt = script.FontSizePt };
+            tokens.Add(new(source, sourceRunIndex, displayLength, text, displayFormatting, equationElement));
             displayLength += text.Length;
         }
 
