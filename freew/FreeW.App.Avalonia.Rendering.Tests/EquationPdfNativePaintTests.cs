@@ -9,6 +9,7 @@ using FreeW.Core.Model;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Graphics.Colors;
 using UglyToad.PdfPig.Graphics.Core;
+using DrawingGroup = global::Avalonia.Media.DrawingGroup;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
