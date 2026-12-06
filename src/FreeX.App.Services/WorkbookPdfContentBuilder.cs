@@ -1413,7 +1413,7 @@ public static class WorkbookPdfContentBuilder
             {
                 case SeriesGeometryKind.Columns:
                 case SeriesGeometryKind.Bars:
-                    AddChartBarOps(workbook, chart, chartBlock.Bounds, series, barSeriesCount, palette, ops, pageHeightPoints, scaleX, scaleY);
+                    AddChartBarOps(workbook, chart, chartBlock.Bounds, series, barSeriesCount, palette, ops, pageHeightPoints, scaleX, scaleY, chartLayout.PlotArea);
                     break;
                 case SeriesGeometryKind.Line:
                     AddChartLineOps(workbook, chart, chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
@@ -1452,7 +1452,70 @@ public static class WorkbookPdfContentBuilder
                 case SeriesGeometryKind.SurfaceCells:
                     AddChartSurfaceOps(chartBlock.Bounds, series, ops, pageHeightPoints, scaleX, scaleY);
                     break;
+                case SeriesGeometryKind.SurfacePolygons:
+                    AddChartSurfacePrimitiveOps(chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
+                    break;
             }
+        }
+
+        AddChartFreeLabelOps(chart, workbook.Theme, chartBlock.Bounds, chartLayout.FreeLabels, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
+    }
+
+    // Surface charts (3-D surface, wireframe, contour): band-coloured pieces, walls and gridlines in
+    // painting order, matching AvaloniaChartRenderer.RenderSurfacePrimitives.
+    private static void AddChartSurfacePrimitiveOps(
+        LayoutRect chartBounds,
+        SeriesLayout series,
+        IReadOnlyList<CellColor> palette,
+        List<PdfDrawOp> ops,
+        double pageHeightPoints,
+        double scaleX,
+        double scaleY)
+    {
+        foreach (var primitive in series.SurfacePrimitives)
+        {
+            if (primitive.Points.Count < 2)
+                continue;
+
+            var paint = SurfaceChartPlanner.ResolvePaint(primitive, palette);
+            var pathPoints = primitive.Points.Select(p => ToSeriesPathPoint(chartBounds, p, scaleX, scaleY, pageHeightPoints)).ToList();
+            var contour = new PdfPathContour(pathPoints[0], pathPoints.Skip(1).Select(PdfPathSegment.LineTo).ToList(), Closed: primitive.Closed);
+            ops.Add(new PdfPath(
+                [contour],
+                primitive.Closed && paint.Fill is { } fill ? ToPdfColor(fill) : null,
+                paint.Stroke is { } stroke ? ToPdfColor(stroke) : null,
+                Math.Max(0.25, paint.StrokeThickness * Math.Min(scaleX, scaleY))));
+        }
+    }
+
+    // Axis labels of a projected surface box / contour plot (ChartLayout.FreeLabels).
+    private static void AddChartFreeLabelOps(
+        ChartModel chart,
+        WorkbookTheme theme,
+        LayoutRect chartBounds,
+        IReadOnlyList<ChartFreeLabel> labels,
+        ITextMeasurer textMeasurer,
+        List<PdfDrawOp> ops,
+        double pageHeightPoints,
+        double scaleX,
+        double scaleY)
+    {
+        if (labels.Count == 0)
+            return;
+
+        var color = ToPdfColor(chart.ResolveYAxisLabelTextColor(theme) ?? new CellColor(0x40, 0x40, 0x40));
+        foreach (var label in labels)
+        {
+            var size = textMeasurer.Measure(label.Text, null, label.FontSize, false, false);
+            var bounds = label.Bounds(size);
+            var fontSize = Math.Max(1, label.FontSize * scaleY);
+            ops.Add(new PdfText(
+                ToPdfX(chartBounds.Left + bounds.Left, scaleX),
+                pageHeightPoints - (((chartBounds.Top + bounds.Top) * scaleY) + fontSize),
+                fontSize,
+                PdfFontFace.Regular,
+                color,
+                PdfWinAnsiTextCapability.Truncate(label.Text, 128)));
         }
     }
 
@@ -1466,7 +1529,8 @@ public static class WorkbookPdfContentBuilder
         List<PdfDrawOp> ops,
         double pageHeightPoints,
         double scaleX,
-        double scaleY)
+        double scaleY,
+        LayoutRect plotArea)
     {
         var paint = ChartStylePlanner.ResolveBarPaint(chart, series.SeriesIndex, workbook.Theme, palette);
         foreach (var bar in series.Bars)
@@ -1484,6 +1548,29 @@ public static class WorkbookPdfContentBuilder
             var fill = bar.FillColorOverride
                 ?? varyColorsFill
                 ?? paint.FillColor;
+
+            // Cylinder / cone / pyramid 3-D columns: paint the projected faces instead of the box.
+            var shape = chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar
+                ? chart.ResolveBarShape(series.SeriesIndex)
+                : ChartBarShape.Box;
+            if (shape != ChartBarShape.Box)
+            {
+                if (fill is { } shapeFill)
+                {
+                    foreach (var face in ChartBarShapeGeometry.BuildPixelFaces(
+                                 shape, chart.Type == ChartType.ThreeDBar, bar.Rect, bar.Value, plotArea))
+                    {
+                        var faceColor = ToPdfColor(ChartBarShapeGeometry.Shade(shapeFill, face.Shade));
+                        ops.Add(new PdfPath(
+                            [BuildSeriesContour(chartBounds, face.Points, scaleX, scaleY, pageHeightPoints)],
+                            faceColor,
+                            faceColor,
+                            Math.Max(0.25, 0.5 * Math.Min(scaleX, scaleY))));
+                    }
+                }
+
+                continue;
+            }
 
             if (fill is { } fillColor)
             {

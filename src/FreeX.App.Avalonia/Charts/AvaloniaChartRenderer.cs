@@ -77,6 +77,9 @@ public sealed class AvaloniaChartRenderer
     private double _canvasWidth = 1;
     private double _canvasHeight = 1;
 
+    // The plot rectangle of the layout being painted ("to max" column shapes run up to its edge).
+    private LayoutRect _plotArea;
+
     public AvaloniaChartRenderer(ChartModel chart, WorkbookTheme theme)
     {
         _chart = chart ?? throw new ArgumentNullException(nameof(chart));
@@ -94,6 +97,7 @@ public sealed class AvaloniaChartRenderer
         ArgumentNullException.ThrowIfNull(layout);
         _canvasWidth = Math.Max(1, width);
         _canvasHeight = Math.Max(1, height);
+        _plotArea = layout.PlotArea;
 
         // Resolve chart-area fill (canvas background).
         // R44-meta-1: "No Fill" is an explicit user choice distinct from "nothing set" -- paint
@@ -117,7 +121,8 @@ public sealed class AvaloniaChartRenderer
         AddChartAreaBorder(canvas, width, height);
 
         var isPie = layout.Series.Any(s => s.Kind == SeriesGeometryKind.PieSlices);
-        if (!isPie)
+        // Surface charts draw their own walls/plot border (SurfacePrimitiveRole.Wall).
+        if (!isPie && !SurfaceChartPlanner.IsSurface(layout.Type))
             AddPlotBackground(canvas, layout.PlotArea);
 
         // Fix 1: Gridlines — draw before axes so the axis line draws on top.
@@ -154,6 +159,7 @@ public sealed class AvaloniaChartRenderer
             RenderSeries(canvas, series, isTreemap ? layout.DataLabels : [], barSeriesCount);
 
         RenderLegend(canvas, layout.Legend);
+        RenderFreeLabels(canvas, layout.FreeLabels);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
         if (!isTreemap)
             RenderDataLabels(canvas, layout.DataLabels);
@@ -335,6 +341,9 @@ public sealed class AvaloniaChartRenderer
             case SeriesGeometryKind.SurfaceCells:
                 RenderSurfaceCells(canvas, series);
                 break;
+            case SeriesGeometryKind.SurfacePolygons:
+                RenderSurfacePrimitives(canvas, series);
+                break;
         }
 
         // Fix 4: Trendlines — draw trendline overlay after the series geometry.
@@ -390,6 +399,29 @@ public sealed class AvaloniaChartRenderer
             IBrush barFill = barColor is { } resolvedColor
                 ? SolidBrush(resolvedColor)
                 : Brushes.Transparent;
+
+            // Cylinder / cone / pyramid columns replace the box (front face plus facets) entirely.
+            var shape = isThreeD ? _chart.ResolveBarShape(series.SeriesIndex) : ChartBarShape.Box;
+            if (shape != ChartBarShape.Box)
+            {
+                if (barColor is { } shapeFill)
+                {
+                    foreach (var face in ChartBarShapeGeometry.BuildPixelFaces(
+                                 shape, _chart.Type == ModelChartType.ThreeDBar, bar.Rect, bar.Value, _plotArea))
+                    {
+                        var faceColor = ChartBarShapeGeometry.Shade(shapeFill, face.Shade);
+                        canvas.Children.Add(new AvaloniaPolygon
+                        {
+                            Points = face.Points.Select(p => new AvaloniaPoint(p.X, p.Y)).ToList(),
+                            Fill = SolidBrush(faceColor),
+                            Stroke = SolidBrush(faceColor),
+                            StrokeThickness = 0.5,
+                        });
+                    }
+                }
+
+                continue;
+            }
 
             // The shared layout deliberately preserves the ordinary front-face rectangle geometry.
             // Paint only the Office-style depth facets here, in the host that owns pixel geometry,
@@ -452,12 +484,8 @@ public sealed class AvaloniaChartRenderer
         canvas.Children.Add(CreateThreeDFacet(points, DarkenThreeDFacet(fill, 0.82)));
     }
 
-    private static (double X, double Y) ResolveThreeDDepth(LayoutRect rect)
-    {
-        var x = Math.Clamp(rect.Width * 0.25, 4, 12);
-        var y = Math.Clamp(x * 0.8, 3, 10);
-        return (x, y);
-    }
+    private static (double X, double Y) ResolveThreeDDepth(LayoutRect rect) =>
+        ChartBarShapeGeometry.ResolvePixelDepth(rect);
 
     private static AvaloniaPolygon CreateThreeDFacet(IEnumerable<AvaloniaPoint> points, CellColor fill) =>
         new()
@@ -1894,8 +1922,10 @@ public sealed class AvaloniaChartRenderer
                 continue;
             }
 
-            var entryFormat = isPie || entry.WaterfallKind is not null ? null : FindSeriesFormat(entry.SeriesIndex);
-            IBrush swatchFill = entry.WaterfallKind is { } legendWaterfallKind
+            var entryFormat = isPie || entry.WaterfallKind is not null || entry.IsSurfaceBand ? null : FindSeriesFormat(entry.SeriesIndex);
+            IBrush swatchFill = entry.IsSurfaceBand
+                ? SolidBrush(SurfaceChartPlanner.ResolveBandColor(ThemePalette, entry.SeriesIndex))
+                : entry.WaterfallKind is { } legendWaterfallKind
                 ? SolidBrush(ChartRenderPolicyPlanner.ResolveWaterfallBarColor(legendWaterfallKind, ThemePalette))
                 : entryFormat?.NoFill == true
                     ? Brushes.Transparent
@@ -1930,6 +1960,56 @@ public sealed class AvaloniaChartRenderer
         Canvas.SetLeft(label, entry.LabelRect.Left);
         Canvas.SetTop(label, entry.LabelRect.Top);
         canvas.Children.Add(label);
+    }
+
+    // ── Surface charts ───────────────────────────────────────────────────────
+
+    private void RenderSurfacePrimitives(Canvas canvas, SeriesLayout series)
+    {
+        foreach (var primitive in series.SurfacePrimitives)
+        {
+            if (primitive.Points.Count < 2)
+                continue;
+
+            var paint = SurfaceChartPlanner.ResolvePaint(primitive, ThemePalette);
+            var points = primitive.Points.Select(p => new AvaloniaPoint(p.X, p.Y)).ToList();
+            if (primitive.Closed)
+            {
+                canvas.Children.Add(new AvaloniaPolygon
+                {
+                    Points = points,
+                    Fill = paint.Fill is { } fill ? SolidBrush(fill) : null,
+                    Stroke = paint.Stroke is { } stroke ? SolidBrush(stroke) : null,
+                    StrokeThickness = paint.StrokeThickness,
+                });
+            }
+            else
+            {
+                canvas.Children.Add(new AvaloniaPolyline
+                {
+                    Points = points,
+                    Stroke = paint.Stroke is { } stroke ? SolidBrush(stroke) : null,
+                    StrokeThickness = paint.StrokeThickness,
+                });
+            }
+        }
+    }
+
+    private void RenderFreeLabels(Canvas canvas, IReadOnlyList<ChartFreeLabel> labels)
+    {
+        if (labels.Count == 0)
+            return;
+
+        var foreground = _chart.ResolveYAxisLabelTextColor(_theme) is { } labelColor ? SolidBrush(labelColor) : AxisLabelBrush;
+        foreach (var label in labels)
+        {
+            var text = new TextBlock { Text = label.Text, FontSize = label.FontSize, Foreground = foreground };
+            text.Measure(Size.Infinity);
+            var size = text.DesiredSize;
+            Canvas.SetLeft(text, label.Anchor.X - (size.Width * label.AlignX));
+            Canvas.SetTop(text, label.Anchor.Y - (size.Height * label.AlignY));
+            canvas.Children.Add(text);
+        }
     }
 
     // ── Surface / heatmap cells ──────────────────────────────────────────────

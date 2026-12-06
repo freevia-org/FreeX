@@ -347,7 +347,9 @@ public sealed class ChartRenderPolicyPlannerTests
         wpfAxes.Should().Contain("ChartRenderPolicyPlanner.ResolveAxisDisplayUnitDivisor");
         wpfBubble.Should().Contain("ChartRenderPolicyPlanner.ResolveBubbleRadius");
         wpfBubble.Should().NotContain("Math.Sqrt(fraction)");
-        wpfSurface.Should().Contain("ChartRenderPolicyPlanner.ResolveSurfaceCellColor");
+        // Surface charts are painted from the shared portable layout (bands, walls, labels).
+        wpfSurface.Should().Contain("ChartLayoutEngine.Layout");
+        wpfSurface.Should().Contain("SurfaceChartPlanner.ResolvePaint");
         var wpfAdvanced = File.ReadAllText(Path.Combine(wpfRoot, "ChartRenderer.AdvancedFamilies.cs"));
         wpfAdvanced.Should().Contain("ChartRenderPolicyPlanner.PlanBoxAndWhisker");
         wpfAdvanced.Should().NotContain("lowerFence =");

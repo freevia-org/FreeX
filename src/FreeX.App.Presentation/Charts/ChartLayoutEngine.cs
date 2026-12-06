@@ -3361,117 +3361,46 @@ public static class ChartLayoutEngine
 
     private static CellColor[] BuildTreemapPalette() => TreemapPaletteColors;
 
-    // ---- Surface / heatmap ---------------------------------------------------------------
+    // ---- Surface ------------------------------------------------------------------------
 
-    // Surface: 2D heatmap grid. Rows = series, columns = categories. Each cell is a rect
-    // colored by its z-value mapped through a blue (min) → yellow (max) gradient, matching
-    // the shell renderer GetSurfaceCellColor logic (ChartRenderer.Surface.cs R:68→255 G:114→192 B:196→0).
+    // Excel's surface family: the data grid coloured by value bands, projected as a 3-D box (3-D
+    // Surface / Wireframe 3-D Surface) or seen from straight above (Contour / Wireframe Contour).
+    // The geometry and axis labels come from SurfaceChartPlanner; no AxisLayout is produced because
+    // the projected axes run along the box edges.
     private static ChartLayout LayoutSurface(ChartLayoutRequest request)
     {
         var chart = request.Chart;
         var legend = LegendLayoutBuilder.Build(request, out var plot);
-
-        var seriesCount   = request.Series.Count;
-        var categoryCount = request.Categories.Count;
-        if (seriesCount == 0 || categoryCount == 0)
+        var plotRect = plot.ToRect();
+        var geometry = SurfaceChartPlanner.Build(chart, request.Series, request.Categories, plotRect, request.TextMeasurer);
+        if (geometry.Primitives.Count == 0)
         {
             return new ChartLayout
             {
                 Type = chart.Type,
-                PlotArea = plot.ToRect(),
+                PlotArea = plotRect,
                 Series = [],
                 Legend = legend,
+                SurfaceBands = geometry.Bands,
             };
         }
-
-        // Collect all values to find min/max for the gradient.
-        var rawCells = new List<(int SeriesIdx, int CatIdx, double Value)>(seriesCount * categoryCount);
-        var minValue = 0.0;
-        var maxValue = 0.0;
-
-        for (var si = 0; si < seriesCount; si++)
-        {
-            var s = request.Series[si];
-            for (var ci = 0; ci < s.Values.Count; ci++)
-            {
-                if (s.Values[ci] is not { } v)
-                    continue;
-                if (rawCells.Count == 0)
-                {
-                    minValue = v;
-                    maxValue = v;
-                }
-                else
-                {
-                    if (v < minValue) minValue = v;
-                    if (v > maxValue) maxValue = v;
-                }
-                rawCells.Add((si, ci, v));
-            }
-        }
-
-        // Build pixel-space grid: columns = categories, rows = series.
-        var plotRect = plot.ToRect();
-        var cellW = plotRect.Width  / categoryCount;
-        var cellH = plotRect.Height / seriesCount;
-
-        var surfaceCells = new List<SurfaceCell>(rawCells.Count);
-        foreach (var (si, ci, value) in rawCells)
-        {
-            var left = plotRect.Left + ci * cellW;
-            var top  = plotRect.Top  + si * cellH;
-            var rect = new LayoutRect(left, top, cellW, cellH);
-            var fill = GetSurfaceCellColor(value, minValue, maxValue);
-            surfaceCells.Add(new SurfaceCell(si, ci, value, rect, fill));
-        }
-
-        // Axis ticks: category axis (X) and series/y axis.
-        var catTicks = new List<AxisTick>(categoryCount);
-        for (var ci = 0; ci < categoryCount; ci++)
-        {
-            var label = ci < request.Categories.Count ? request.Categories[ci] : $"{ci + 1}";
-            var x = plotRect.Left + (ci + 0.5) * cellW;
-            catTicks.Add(new AxisTick(ci, x, label));
-        }
-
-        var serTicks = new List<AxisTick>(seriesCount);
-        for (var si = 0; si < seriesCount; si++)
-        {
-            var label = request.Series[si].Name ?? $"S{si + 1}";
-            var y = plotRect.Top + (si + 0.5) * cellH;
-            serTicks.Add(new AxisTick(si, y, label));
-        }
-
-        var categoryAxis = new AxisLayout
-        {
-            Side = AxisSide.Bottom,
-            LinePosition = plotRect.Bottom,
-            Ticks = catTicks,
-            Scale = AxisScale.CreateIndexAxis(0, categoryCount, plot, AxisSide.Bottom),
-        };
-        var seriesAxis = new AxisLayout
-        {
-            Side = AxisSide.Left,
-            LinePosition = plotRect.Left,
-            Ticks = serTicks,
-            Scale = AxisScale.CreateIndexAxis(0, seriesCount, plot, AxisSide.Left),
-        };
-
-        var seriesLayout = new SeriesLayout
-        {
-            SeriesIndex = 0,
-            Kind = SeriesGeometryKind.SurfaceCells,
-            SurfaceCells = surfaceCells,
-        };
 
         return new ChartLayout
         {
             Type = chart.Type,
             PlotArea = plotRect,
-            CategoryAxis = categoryAxis,
-            ValueAxis = seriesAxis,
-            Series = [seriesLayout],
+            Series =
+            [
+                new SeriesLayout
+                {
+                    SeriesIndex = 0,
+                    Kind = SeriesGeometryKind.SurfacePolygons,
+                    SurfacePrimitives = geometry.Primitives,
+                },
+            ],
             Legend = legend,
+            FreeLabels = geometry.Labels,
+            SurfaceBands = geometry.Bands,
         };
     }
 
