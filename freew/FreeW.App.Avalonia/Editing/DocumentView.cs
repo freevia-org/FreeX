@@ -10843,6 +10843,8 @@ public sealed partial class DocumentView : Control
         }
         colOffsets[cols] = running;
 
+        var rowBorderBands = BodyTableRowBorderBands(table, colOffsets);
+
         // AV-TBL-ALIGN: an inline (non-floating) table's authored w:jc/w:tblInd position -- WPF applies
         // this via ResolveTableBlockMargin's Thickness(indent [+ slack], ...); this offset is the
         // Avalonia equivalent, added to the column-band left edge below (row loop) so it composes with
@@ -10994,7 +10996,8 @@ public sealed partial class DocumentView : Control
                 if (prCellHeight > prRowHeight)
                     prRowHeight = prCellHeight;
             }
-            rowHeights[pr] = ApplyAuthoredTableRowHeight(prRow, prRowHeight) + flowCellSpacingRowReservation;
+            rowHeights[pr] = ApplyAuthoredTableRowHeight(prRow, prRowHeight) + flowCellSpacingRowReservation
+                + (rowBorderBands[pr] + rowBorderBands[pr + 1]) / 2;
         }
 
         var floatingAnchorContentY = _layoutContentY;
@@ -11093,11 +11096,14 @@ public sealed partial class DocumentView : Control
                 measured.Add((cell, cellIndex, col, span, cellParas, paragraphSpacings, markerInsets, fmt));
             }
 
-            rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight) + flowCellSpacingRowReservation;
+            rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight) + flowCellSpacingRowReservation
+                + (rowBorderBands[r] + rowBorderBands[r + 1]) / 2;
 
             // Treat the row as a unit: reserve space on the current page (or push to next).
-            var rowContentY = reservedContentY ?? ReserveContentY(rowHeight);
-            var rowPageSpaceY = ContentYToPageSpaceY(rowContentY);
+            var leadingBorder = r == 0 ? rowBorderBands[0] / 2 : 0;
+            var trailingBorder = r == table.Rows.Count - 1 ? rowBorderBands[^1] / 2 : 0;
+            var rowContentY = reservedContentY ?? ReserveContentY(rowHeight + leadingBorder + trailingBorder);
+            var rowPageSpaceY = ContentYToPageSpaceY(rowContentY + leadingBorder);
             if (floatingPlacement is not null)
             {
                 floatingVisualYOffsetDip ??= floatingPlacement.YDip - rowPageSpaceY;
@@ -11144,12 +11150,13 @@ public sealed partial class DocumentView : Control
                 // AV-TBL-MARGINS: this cell's real authored/default padding (see ResolveCellMargins
                 // above) drives both the vertical-alignment free-space math and the content origin.
                 var paintMargins = ResolveCellMargins(cellModel);
-                var topPad = paintMargins.TopPt * PxPerPoint;
+                var topPad = paintMargins.TopPt * PxPerPoint + rowBorderBands[r] / 2;
                 var leftPad = paintMargins.LeftPt * PxPerPoint;
                 // ResolveContentOffset's freeSpace = regionHeight - 2*verticalPad - contentHeight only
                 // depends on the top+bottom SUM, so the average of (possibly asymmetric) top/bottom pads
                 // is an exact stand-in: 2 * ((top + bottom) / 2) == top + bottom.
-                var verticalPadForOffset = (paintMargins.TopPt + paintMargins.BottomPt) * PxPerPoint / 2;
+                var verticalPadForOffset = (paintMargins.TopPt + paintMargins.BottomPt) * PxPerPoint / 2
+                    + (rowBorderBands[r] + rowBorderBands[r + 1]) / 4;
 
                 // AV-TBL5-VRENDER: per-cell vertical alignment offset within the row.
                 // cellAvailableHeight = row interior height (row height minus top+bottom padding).
@@ -11301,7 +11308,7 @@ public sealed partial class DocumentView : Control
                 }
             }
 
-            _layoutContentY = rowContentY + rowHeight;
+            _layoutContentY = rowContentY + leadingBorder + rowHeight + trailingBorder;
         }
 
         for (var r = 0; r < table.Rows.Count; r++)
