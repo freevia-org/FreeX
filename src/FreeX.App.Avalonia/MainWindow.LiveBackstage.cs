@@ -90,6 +90,7 @@ public sealed partial class MainWindow
     private bool _liveBackstageShowingPinnedList;
     private string _liveBackstageRecentFilter = string.Empty;
     private string _liveBackstageOpenFilter = string.Empty;
+    private FreeXBackstageOpenTabId _liveBackstageOpenTab = FreeXBackstageOpenTabId.Workbooks;
     private TextBox? _liveBackstageSearchBox;
     private TextBox? _liveBackstageOpenSearchBox;
 
@@ -261,6 +262,7 @@ public sealed partial class MainWindow
         _liveBackstageShowingPinnedList = false;
         _liveBackstageRecentFilter = string.Empty;
         _liveBackstageOpenFilter = string.Empty;
+        _liveBackstageOpenTab = FreeXBackstageOpenTabId.Workbooks;
         _liveBackstageSearchBox = null;
         _liveBackstageOpenSearchBox = null;
         _backstageOverlay.Show(FreeXBackstageFramePlanner.GetPaneStableId(
@@ -553,18 +555,35 @@ public sealed partial class MainWindow
         browse.Click += (_, _) => RunGuarded(OpenWorkbookAsync);
         content.Children.Add(browse);
 
-        var recent = LiveBackstageOpenPanePlan.Locations.Single(
-            location => location.Id == FreeXBackstageOpenLocationId.Recent);
-        var recentHeader = new TextBlock
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var tab in LiveBackstageOpenPanePlan.Tabs)
         {
-            Text = UiText.Get(recent.LabelKey),
-            FontFamily = FormulaBarFontFamily,
-            FontSize = 16,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = LiveBackstageInk,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        AutomationProperties.SetAutomationId(recentHeader, recent.AutomationId);
+            var selected = _liveBackstageOpenTab == tab.Id;
+            var tabButton = new Button
+            {
+                Content = UiText.Get(tab.LabelKey),
+                FontFamily = FormulaBarFontFamily,
+                FontSize = 13,
+                FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
+                Foreground = selected ? LiveBackstageInk : LiveBackstageMutedInk,
+                HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+                Padding = new Thickness(0, 6, 14, 6),
+                Margin = new Thickness(0, 0, 12, 0),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0, 0, 0, 2),
+                BorderBrush = selected ? LiveBackstageAccentBrush : Brushes.Transparent,
+            };
+            AutomationProperties.SetAutomationId(tabButton, tab.AutomationId);
+            tabButton.Click += (_, _) =>
+            {
+                if (_liveBackstageOpenTab == tab.Id)
+                    return;
+
+                _liveBackstageOpenTab = tab.Id;
+                TryActivateBackstagePane(FreeXBackstagePaneId.Open);
+            };
+            tabs.Children.Add(tabButton);
+        }
         var searchBox = new TextBox
         {
             Text = _liveBackstageOpenFilter,
@@ -582,7 +601,11 @@ public sealed partial class MainWindow
             VerticalContentAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetAutomationId(searchBox, "BackstageOpenSearchBox");
-        AutomationProperties.SetName(searchBox, UiText.Get(LiveBackstageOpenPanePlan.SearchAutomationNameKey));
+        AutomationProperties.SetName(
+            searchBox,
+            UiText.Get(_liveBackstageOpenTab == FreeXBackstageOpenTabId.Folders
+                ? LiveBackstageOpenPanePlan.FolderSearchAutomationNameKey
+                : LiveBackstageOpenPanePlan.SearchAutomationNameKey));
         _liveBackstageOpenSearchBox = searchBox;
         var recentHeaderRow = new AvaloniaGrid
         {
@@ -593,7 +616,11 @@ public sealed partial class MainWindow
             },
             Margin = new Thickness(0, 0, 0, 8),
         };
-        recentHeaderRow.Children.Add(recentHeader);
+        AutomationProperties.SetAutomationId(
+            tabs,
+            LiveBackstageOpenPanePlan.Locations.Single(
+                location => location.Id == FreeXBackstageOpenLocationId.Recent).AutomationId);
+        recentHeaderRow.Children.Add(tabs);
         AvaloniaGrid.SetColumn(searchBox, 1);
         recentHeaderRow.Children.Add(searchBox);
         content.Children.Add(recentHeaderRow);
@@ -603,13 +630,62 @@ public sealed partial class MainWindow
         void PopulateRecentFiles()
         {
             var recentEntries = ReloadRecentFilesStore().Snapshot();
+            var fileAvailability = CreateRecentFileAvailabilityProbe(recentEntries);
+            files.Children.Clear();
+            if (_liveBackstageOpenTab == FreeXBackstageOpenTabId.Folders)
+            {
+                var folders = FreeXBackstageOpenPanePlanner.BuildRecentFolders(
+                    recentEntries,
+                    _liveBackstageOpenFilter,
+                    fileAvailability);
+                var folderEmptyStateKey = FreeXBackstageOpenPanePlanner.ResolveEmptyStateKey(
+                    _liveBackstageOpenTab,
+                    !string.IsNullOrWhiteSpace(_liveBackstageOpenFilter),
+                    folders.Count);
+                if (folderEmptyStateKey is not null)
+                {
+                    files.Children.Add(new TextBlock
+                    {
+                        Text = UiText.Get(folderEmptyStateKey),
+                        FontFamily = FormulaBarFontFamily,
+                        FontSize = 13,
+                        Foreground = LiveBackstageMutedInk,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(8, 14, 8, 0),
+                    });
+                    return;
+                }
+
+                foreach (var folder in folders)
+                {
+                    var folderButton = new Button
+                    {
+                        Content = folder.Path,
+                        FontFamily = FormulaBarFontFamily,
+                        FontSize = 13,
+                        HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = AvaloniaHorizontalAlignment.Left,
+                        Padding = new Thickness(8, 10),
+                        Background = Brushes.Transparent,
+                        BorderThickness = new Thickness(0),
+                        MinHeight = 42,
+                    };
+                    AutomationProperties.SetAutomationId(folderButton, folder.AutomationId);
+                    AutomationProperties.SetName(folderButton, folder.Path);
+                    folderButton.Click += (_, _) => RunGuarded(() => OpenWorkbookAtAsync(folder.Path));
+                    files.Children.Add(folderButton);
+                }
+
+                return;
+            }
+
             var recentPlan = BackstageRecentFileListPlanner.Build(
                 recentEntries,
                 _liveBackstageOpenFilter,
-                CreateRecentFileAvailabilityProbe(recentEntries));
-            files.Children.Clear();
+                fileAvailability);
             var entries = recentPlan.RecentItems;
             var emptyStateKey = FreeXBackstageOpenPanePlanner.ResolveEmptyStateKey(
+                _liveBackstageOpenTab,
                 !string.IsNullOrWhiteSpace(_liveBackstageOpenFilter),
                 entries.Count);
             if (emptyStateKey is not null)

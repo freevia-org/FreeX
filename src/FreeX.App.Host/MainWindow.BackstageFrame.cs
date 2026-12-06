@@ -28,6 +28,7 @@ public partial class MainWindow
 
     private BackstageFrame? _backstageFrame;
     private string _backstageOpenRecentFilter = string.Empty;
+    private FreeXBackstageOpenTabId _backstageOpenTab = FreeXBackstageOpenTabId.Workbooks;
 
     private void InitializeBackstageFrame()
     {
@@ -245,13 +246,36 @@ public partial class MainWindow
         content.Children.Add(browse);
 
         var recent = plan.Locations.Single(location => location.Id == FreeXBackstageOpenLocationId.Recent);
-        var recentHeader = new TextBlock
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var tab in plan.Tabs)
         {
-            Text = UiText.Get(recent.LabelKey),
-            FontSize = 16,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F)),
-        };
+            var tabButton = new Button
+            {
+                Content = UiText.Get(tab.LabelKey),
+                Padding = new Thickness(0, 6, 14, 6),
+                Margin = new Thickness(0, 0, 12, 0),
+                BorderThickness = new Thickness(0, 0, 0, 2),
+                BorderBrush = _backstageOpenTab == tab.Id
+                    ? new SolidColorBrush(Color.FromRgb(0x21, 0x78, 0xA8))
+                    : Brushes.Transparent,
+                Background = Brushes.Transparent,
+                Foreground = _backstageOpenTab == tab.Id
+                    ? new SolidColorBrush(Color.FromRgb(0x1F, 0x1F, 0x1F))
+                    : new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66)),
+                FontWeight = _backstageOpenTab == tab.Id ? FontWeights.SemiBold : FontWeights.Normal,
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(tabButton, tab.AutomationId);
+            tabButton.Click += (_, _) =>
+            {
+                if (_backstageOpenTab == tab.Id)
+                    return;
+
+                _backstageOpenTab = tab.Id;
+                _backstageFrame?.TryActivateEntry(
+                    FreeXBackstageFramePlanner.GetPaneStableId(FreeXBackstagePaneId.Open));
+            };
+            tabs.Children.Add(tabButton);
+        }
         var searchBox = new TextBox
         {
             Text = _backstageOpenRecentFilter,
@@ -269,13 +293,15 @@ public partial class MainWindow
         System.Windows.Automation.AutomationProperties.SetAutomationId(searchBox, "BackstageOpenSearchBox");
         System.Windows.Automation.AutomationProperties.SetName(
             searchBox,
-            UiText.Get(plan.SearchAutomationNameKey));
+            UiText.Get(_backstageOpenTab == FreeXBackstageOpenTabId.Folders
+                ? plan.FolderSearchAutomationNameKey
+                : plan.SearchAutomationNameKey));
 
         var recentHeaderRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         recentHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         recentHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        System.Windows.Automation.AutomationProperties.SetAutomationId(recentHeader, recent.AutomationId);
-        recentHeaderRow.Children.Add(recentHeader);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(tabs, recent.AutomationId);
+        recentHeaderRow.Children.Add(tabs);
         Grid.SetColumn(searchBox, 1);
         recentHeaderRow.Children.Add(searchBox);
         Grid.SetRow(recentHeaderRow, 2);
@@ -284,12 +310,60 @@ public partial class MainWindow
         var files = new StackPanel();
         void PopulateFiles()
         {
+            var recentEntries = ReloadRecentFilesStore().Snapshot();
+            files.Children.Clear();
+            if (_backstageOpenTab == FreeXBackstageOpenTabId.Folders)
+            {
+                var folders = FreeXBackstageOpenPanePlanner.BuildRecentFolders(
+                    recentEntries,
+                    _backstageOpenRecentFilter,
+                    _recentFilePathExistenceCache.Exists);
+                var folderEmptyStateKey = FreeXBackstageOpenPanePlanner.ResolveEmptyStateKey(
+                    _backstageOpenTab,
+                    !string.IsNullOrWhiteSpace(_backstageOpenRecentFilter),
+                    folders.Count);
+                if (folderEmptyStateKey is not null)
+                {
+                    files.Children.Add(new TextBlock
+                    {
+                        Text = UiText.Get(folderEmptyStateKey),
+                        Margin = new Thickness(8, 14, 8, 0),
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88)),
+                        TextWrapping = TextWrapping.Wrap,
+                    });
+                    return;
+                }
+
+                foreach (var folder in folders)
+                {
+                    var folderButton = new Button
+                    {
+                        Content = folder.Path,
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                        BorderThickness = new Thickness(0),
+                        Background = Brushes.Transparent,
+                        Padding = new Thickness(8, 10, 8, 10),
+                        MinHeight = 42,
+                    };
+                    System.Windows.Automation.AutomationProperties.SetAutomationId(
+                        folderButton,
+                        folder.AutomationId);
+                    System.Windows.Automation.AutomationProperties.SetName(folderButton, folder.Path);
+                    folderButton.Click += (_, _) => RunGuardedUiCommand(
+                        "Browse Recent Folder",
+                        () => OpenFromBackstageAsync(folder.Path));
+                    files.Children.Add(folderButton);
+                }
+
+                return;
+            }
+
             var recentFiles = BackstageRecentFileListPlanner.Build(
-                ReloadRecentFilesStore().Snapshot(),
+                recentEntries,
                 _backstageOpenRecentFilter,
                 _recentFilePathExistenceCache.Exists).RecentItems;
-            files.Children.Clear();
             var emptyStateKey = FreeXBackstageOpenPanePlanner.ResolveEmptyStateKey(
+                _backstageOpenTab,
                 !string.IsNullOrWhiteSpace(_backstageOpenRecentFilter),
                 recentFiles.Count);
             if (emptyStateKey is not null)

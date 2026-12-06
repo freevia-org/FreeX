@@ -16,6 +16,9 @@ public sealed class BackstageOpenPaneSearchTests
         var openPane = source[start..end];
 
         openPane.Should().Contain("BackstageOpenSearchBox");
+        openPane.Should().Contain("LiveBackstageOpenPanePlan.Tabs");
+        openPane.Should().Contain("FreeXBackstageOpenPanePlanner.BuildRecentFolders(");
+        openPane.Should().Contain("_liveBackstageOpenTab == FreeXBackstageOpenTabId.Folders");
         openPane.Should().Contain("LiveBackstageOpenPanePlan.SearchAutomationNameKey");
         openPane.Should().Contain("_liveBackstageOpenFilter");
         openPane.Should().Contain("BackstageRecentFileListPlanner.Build(");
@@ -29,7 +32,11 @@ public sealed class BackstageOpenPaneSearchTests
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Host", "MainWindow.BackstageFrame.cs"));
 
         source.Should().Contain("BackstageOpenSearchBox");
-        source.Should().Contain("UiText.Get(plan.SearchAutomationNameKey)");
+        source.Should().Contain("plan.Tabs");
+        source.Should().Contain("FreeXBackstageOpenPanePlanner.BuildRecentFolders(");
+        source.Should().Contain("_backstageOpenTab == FreeXBackstageOpenTabId.Folders");
+        source.Should().Contain("plan.SearchAutomationNameKey")
+            .And.Contain("plan.FolderSearchAutomationNameKey");
         source.Should().Contain("_backstageOpenRecentFilter = filter;");
         source.Should().Contain("BackstageRecentFileListPlanner.Build(");
         source.Should().Contain("FreeXBackstageOpenPanePlanner.ResolveEmptyStateKey(");

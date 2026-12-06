@@ -20393,6 +20393,21 @@ and {0} more.</value>
   <data name="Backstage_Home_NoRecentWorkbooks" xml:space="preserve">
     <value>(No recent workbooks)</value>
   </data>
+  <data name="Backstage_Open_Workbooks" xml:space="preserve">
+    <value>Workbooks</value>
+  </data>
+  <data name="Backstage_Open_SearchFolders" xml:space="preserve">
+    <value>Search recent folders</value>
+  </data>
+  <data name="Backstage_Open_Folders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="Backstage_Open_NoRecentFolders" xml:space="preserve">
+    <value>(No recent folders)</value>
+  </data>
+  <data name="Backstage_Open_NoMatchingFolders" xml:space="preserve">
+    <value>(No matching folders)</value>
+  </data>
   <data name="Backstage_Home_NoMatchingWorkbooks" xml:space="preserve">
     <value>(No matching workbooks)</value>
   </data>
