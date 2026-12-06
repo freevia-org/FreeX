@@ -162,7 +162,8 @@ docx reader/writer; unsupported renderings are noted under [Known limitations](#
 - **Document Inspector** (count + selectively remove comments / revisions / properties / bookmarks).
 - **Check Accessibility** — alt-text, link-text, heading-order, table-header, and WCAG contrast rules with a grouped report.
 - Word count + live status bar; **Document Statistics** dialog (words/chars/sentences/syllables, reading time, Flesch reading ease).
-- **Read Aloud** (Review > Speech) — local, in-box text-to-speech (`System.Speech`) that reads from the caret to the end of the document, paragraph by paragraph (table cells included); robust when no voice is installed.
+- **Read Aloud** (Review > Speech) — Windows uses local `System.Speech` voices to read from the caret through the document, paragraph by paragraph (table cells included); unavailable voices are handled without changing the document.
+- **macOS Read Aloud** uses installed native system voices and captures the focused body, table, note or split editor's selection or text from its caret. A transient word cue follows native progress without changing the selection, caret, focus or undo history. Play/pause, stop, paragraph navigation and voice/rate/volume controls retain that captured source; unsupported targets are refused. Automatic proofing-language voice selection is not implemented; Word's exact word-resume timing is unverified.
 
 ### Mailings
 - **Mail merge**: `«Field»` placeholders, CSV data source, insert field, preview record (next/prev), Finish & Merge to a new document, printer, or selected-record e-mail drafts, plus direct Send E-mail Messages draft handoff to the default mail client (FreeW never auto-sends).
