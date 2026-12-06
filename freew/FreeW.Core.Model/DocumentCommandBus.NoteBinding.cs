@@ -156,9 +156,17 @@ public sealed partial class DocumentCommandBus
 
     private sealed class BoundNoteCommand(NoteBinding binding, IDocumentCommand child,
         IDocumentCommandContext projectionContext) : IDocumentCommand,
-        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
+        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable, IDocumentCommandFailureProof
     {
         private bool _needsRevert;
+        private bool _lastFailureLeftSourceUnchanged;
+        bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
+        private void ValidateAdmission(IDocumentCommandContext context)
+        {
+            try { binding.Validate(context); }
+            catch { _lastFailureLeftSourceUnchanged = true; throw; }
+            _lastFailureLeftSourceUnchanged = false;
+        }
         public bool CanRecordReplay => child is IDocumentReplayRecordable { CanRecordReplay: true };
         public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
         {
@@ -184,32 +192,34 @@ public sealed partial class DocumentCommandBus
         }
         public void ValidateApplyOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
+            ValidateAdmission(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
             if (child is IDocumentCommandOwnershipPreflight guarded)
                 guarded.ValidateApplyOwnership(projectionContext);
         }
         public void ValidateRevertOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
+            ValidateAdmission(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
             if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded)
                 guarded.ValidateRevertOwnership(projectionContext);
         }
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
+            ValidateAdmission(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
             if (child is IDocumentCommandAvailabilityPreflight guarded)
                 guarded.ValidateApplyAvailability(projectionContext);
         }
         public void Apply(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            _lastFailureLeftSourceUnchanged = false;
+            ValidateAdmission(context); binding.RefreshProjection();
             ValidateApplyOwnership(context); ValidateApplyAvailability(context);
             ApplyCore(context, false);
         }
         public void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => ApplyCore(context, true);
         private void ApplyCore(IDocumentCommandContext context, bool preflighted)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            _lastFailureLeftSourceUnchanged = false;
+            ValidateAdmission(context); binding.RefreshProjection();
             _wasEmptyBeforeApply = binding.IsEmpty;
             _needsRevert = true;
             try
@@ -235,7 +245,8 @@ public sealed partial class DocumentCommandBus
         }
         public void Revert(IDocumentCommandContext context)
         {
-            binding.Validate(context); binding.RefreshProjection();
+            _lastFailureLeftSourceUnchanged = false;
+            ValidateAdmission(context); binding.RefreshProjection();
             ValidateRevertOwnership(context);
             if (!_needsRevert) return;
             if (child is not INoteOwnedCommand && _projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();

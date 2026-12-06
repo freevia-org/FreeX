@@ -47,6 +47,8 @@ public sealed partial class DocumentCommandBus
         private readonly List<IDocumentCommand>? _parentBatch;
         private readonly int _parentBatchStart;
         private readonly bool _parentBatchNotify;
+        private readonly CommittedCheckpoint _committedCheckpoint;
+        private readonly CommittedCheckpoint? _parentBatchCommittedCheckpoint;
         private bool _abortedGroup;
 
         internal CommandScope(DocumentCommandBus owner, Action? commandApplied)
@@ -57,6 +59,8 @@ public sealed partial class DocumentCommandBus
             _parentBatch = owner._batch;
             _parentBatchStart = _parentBatch?.Count ?? 0;
             _parentBatchNotify = owner._notifyOnEachBatchedExecute;
+            _committedCheckpoint = owner.CaptureCommittedCheckpoint();
+            _parentBatchCommittedCheckpoint = owner._batchCommittedCheckpoint;
             owner._commandScope = this;
         }
 
@@ -126,8 +130,10 @@ public sealed partial class DocumentCommandBus
         // ownership protocol. Keep source preflight visible to a genuine outer group, so an
         // invalid owner is refused before that group reverts any ordinary sibling command.
         private sealed class SourceGuardedDecoration(IDocumentCommand source, IDocumentCommand decorated)
-            : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IRecordedDocumentReplay
+            : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IRecordedDocumentReplay, IDocumentCommandFailureProof
         {
+            private bool _lastFailureLeftSourceUnchanged;
+            bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
             public IReadOnlyList<RecordedDocumentReplayStep>? ReplaySteps => (source as IRecordedDocumentReplay)?.ReplaySteps;
             public string Label => decorated.Label;
             public int EstimatedBytes => Math.Max(source.EstimatedBytes, decorated.EstimatedBytes);
@@ -147,20 +153,25 @@ public sealed partial class DocumentCommandBus
             }
             public void Apply(IDocumentCommandContext context)
             {
+                _lastFailureLeftSourceUnchanged = true;
                 ValidateApplyOwnership(context);
                 ValidateApplyAvailability(context);
                 ApplyAfterAvailabilityPreflight(context);
             }
             public void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context)
             {
+                _lastFailureLeftSourceUnchanged = true;
                 ValidateApplyOwnership(context);
+                _lastFailureLeftSourceUnchanged = false;
                 if (decorated is IDocumentCommandAvailabilityPreflight guarded)
                     guarded.ApplyAfterAvailabilityPreflight(context);
                 else decorated.Apply(context);
             }
             public void Revert(IDocumentCommandContext context)
             {
+                _lastFailureLeftSourceUnchanged = true;
                 ValidateRevertOwnership(context);
+                _lastFailureLeftSourceUnchanged = false;
                 decorated.Revert(context);
             }
         }
@@ -171,8 +182,10 @@ public sealed partial class DocumentCommandBus
             _owner.EnsureOutsideCommandScopeCallback();
             EnsureCurrent();
             var commands = Gather(requireBalancedGroup: false);
+            using var operation = _owner.BeginCommittedOperation();
             RemoveParentTail();
             _owner._batch = _parentBatch;
+            _owner._batchCommittedCheckpoint = _parentBatchCommittedCheckpoint;
             Complete(committed: false);
             var failures = new List<Exception>();
             for (var index = commands.Count - 1; index >= 0; index--)
@@ -180,6 +193,9 @@ public sealed partial class DocumentCommandBus
                 try { commands[index].Revert(_owner._context); }
                 catch (Exception exception) { failures.Add(exception); }
             }
+            if (failures.Count > 0) _owner.InvalidateCommittedSource();
+            else _owner.RestoreCommittedCheckpoint(_committedCheckpoint, commands.Count > 0);
+            operation.Dispose();
             if (commands.Count > 0)
             {
                 for (CommandScope? scope = this; scope is not null; scope = scope.ParentScope)

@@ -50,6 +50,13 @@ internal interface IDocumentCommandAvailabilityPreflight
     void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context);
 }
 
+// Invocation-local proof from trusted wrappers: admission refused before source delegation,
+// or a composite completed every compensation. An arbitrary exception is not such proof.
+internal interface IDocumentCommandFailureProof
+{
+    bool LastFailureLeftSourceUnchanged { get; }
+}
+
 public enum DocumentCommandMutationKind
 {
     BodyText,
@@ -65,11 +72,13 @@ public enum DocumentCommandMutationKind
 /// This makes multi-property dialog applications (e.g. the Font dialog setting family +
 /// size + bold in one OK) appear as a single undo step.
 /// </summary>
-public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IRecordedDocumentReplay
+public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IRecordedDocumentReplay, IDocumentCommandFailureProof
 {
     private readonly string _label;
     private readonly IReadOnlyList<IDocumentCommand> _commands;
     private RecordedDocumentReplayGroup? _recordedReplay;
+    private bool _lastFailureLeftSourceUnchanged;
+    bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
     IReadOnlyList<RecordedDocumentReplayStep>? IRecordedDocumentReplay.ReplaySteps => _recordedReplay?.Steps;
 
     // Tracks which children are currently applied and therefore must be reverted.
@@ -109,6 +118,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     public void Apply(IDocumentCommandContext context)
     {
+        _lastFailureLeftSourceUnchanged = true;
         if (_recordedReplay is not null) _recordedReplay.Validate(context, apply: true);
         else { ValidateApplyOwnership(context); ValidateApplyAvailability(context); }
         ApplyChildren(context);
@@ -119,6 +129,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     private void ApplyChildren(IDocumentCommandContext context)
     {
+        _lastFailureLeftSourceUnchanged = false;
         _applied.Clear();
         foreach (var cmd in _commands)
         {
@@ -138,6 +149,7 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
                     try { _applied[index].Revert(context); }
                     catch (Exception rollback) { failures.Add(rollback); }
                 _applied.Clear();
+                _lastFailureLeftSourceUnchanged = failures.Count == 1;
                 if (failures.Count > 1) throw new AggregateException("Apply and compensation failed.", failures);
                 throw;
             }
@@ -148,7 +160,9 @@ public sealed class CompositeDocumentCommand : IDocumentCommand, IDocumentComman
 
     public void Revert(IDocumentCommandContext context)
     {
+        _lastFailureLeftSourceUnchanged = true;
         ValidateRevertOwnership(context);
+        _lastFailureLeftSourceUnchanged = false;
         RevertChildren(context);
     }
 
@@ -283,6 +297,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
             ? RecordedDocumentReplayStep.Capture(command, _context) : null;
         var sourceCommand = command;
         var applied = false;
+        using var operation = BeginCommittedOperation();
         try
         {
             sourceCommand.Apply(_context);
@@ -294,37 +309,65 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
                 command = new RecordedDocumentReplayStep(sourceCommand, _context, replayBefore, replayAfter);
             }
         }
-        catch (Exception exception) when (_commandScope is not null || applied)
+        catch (Exception exception)
         {
             // A scoped gesture must also attempt to restore a command that failed partway
             // through Apply. Recording after a successful Apply is part of that same mutation
             // region, including in an ordinary batch; no wrapper may hide the rollback source.
-            try { sourceCommand.Revert(_context); }
-            catch (Exception rollbackFailure) { throw new AggregateException(exception, rollbackFailure); }
+            var applyWasUnchanged = FailureProvesNoSourceWork(sourceCommand);
+            if (_commandScope is not null || applied)
+            {
+                try { sourceCommand.Revert(_context); }
+                catch (Exception rollbackFailure)
+                {
+                    if (!applyWasUnchanged || !FailureProvesNoSourceWork(sourceCommand)) InvalidateCommittedSource();
+                    throw new AggregateException(exception, rollbackFailure);
+                }
+            }
+            else if (!applyWasUnchanged) InvalidateCommittedSource();
             throw;
         }
-        RecordAppliedCommand(command);
+        RecordAppliedCommand(command, operation);
         for (var scope = _commandScope; scope is not null; scope = scope.ParentScope)
             InvokeCommandScopeCallback(scope.CommandApplied);
     }
 
-    private void RecordAppliedCommand(IDocumentCommand command)
+    private void RecordAppliedCommand(IDocumentCommand command, CommittedOperation? sourceOperation = null)
     {
-        if (_batch is not null)
+        using var operation = sourceOperation ?? BeginCommittedOperation();
+        bool notify;
+        try
         {
-            _batch.Add(command);
-            if (_notifyOnEachBatchedExecute && _commandScope is null)
-                Changed?.Invoke();
+            operation.CheckAcceptedSource(historyTransition: _batch is null && _commandScope is null);
+            if (_batch is not null)
+            {
+                _batch.Add(command);
+                notify = _notifyOnEachBatchedExecute && _commandScope is null;
+            }
+            else if (_commandScope is not null)
+            {
+                _commandScope.Add(command);
+                notify = false;
+            }
+            else
+            {
+                var bytes = WithCommittedPayloadBytes(command.EstimatedBytes);
+                var label = command.Label;
+                operation.CheckAcceptedSource();
+                var position = CreateCommittedHistoryPosition();
+                _stack.Push(command, bytes, position, label);
+                AcceptCommittedHistoryPosition(position, apply: true);
+                notify = true;
+            }
         }
-        else if (_commandScope is not null)
+        catch
         {
-            _commandScope.Add(command);
+            InvalidateCommittedSource();
+            throw;
         }
-        else
-        {
-            _stack.Push(command, command.EstimatedBytes, null, command.Label);
-            Changed?.Invoke();
-        }
+        // Existing Changed observers may synchronously start a genuine independent edit.
+        operation.Dispose();
+        if (notify) Changed?.Invoke();
     }
 
     /// <summary>
@@ -346,6 +389,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         EnsureOutsideCommandScopeCallback();
         if (_batch is not null)
             throw new InvalidOperationException("An undo group is already open.");
+        _batchCommittedCheckpoint = CaptureCommittedCheckpoint();
         _batch = new List<IDocumentCommand>();
         _notifyOnEachBatchedExecute = notifyOnEachExecute;
     }
@@ -363,8 +407,11 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         _batch = null;
         if (batch.Count == 0)
             return;
-        var composite = CompositeDocumentCommand.FromApplied(label, batch);
-        RecordAppliedCommand(composite);
+        using var operation = BeginCommittedOperation();
+        CompositeDocumentCommand composite;
+        try { composite = CompositeDocumentCommand.FromApplied(label, batch); }
+        catch { InvalidateCommittedSource(); throw; }
+        RecordAppliedCommand(composite, operation);
     }
 
     /// <summary>
@@ -378,6 +425,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         EnsureOutsideCommandScopeCallback();
         if (_batch is { Count: > 0 } && _commandScope is not null)
             _commandScope.PreserveAbortedGroup(_batch);
+        else if (_batch is { Count: > 0 }) InvalidateCommittedSource();
         _batch = null;
     }
 
@@ -398,6 +446,8 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         if (HasOwnerBinding) return RequireOwner().RollbackUndoGroup();
         EnsureOutsideCommandScopeCallback();
         var batch = _batch ?? throw new InvalidOperationException("No undo group is open.");
+        var checkpoint = _batchCommittedCheckpoint;
+        using var operation = BeginCommittedOperation();
         _batch = null;
         var failures = new List<Exception>();
         for (var i = batch.Count - 1; i >= 0; i--)
@@ -411,6 +461,10 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
                 failures.Add(exception);
             }
         }
+
+        if (failures.Count > 0) InvalidateCommittedSource();
+        else if (checkpoint is { } original) RestoreCommittedCheckpoint(original, batch.Count > 0);
+        operation.Dispose();
 
         if (failures.Count > 0)
             NotifyChangedBestEffort(failures);
@@ -442,6 +496,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanUndo)
             return false;
+        using var operation = BeginCommittedOperation();
         var entry = _stack.PopUndo();
         try
         {
@@ -449,6 +504,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         }
         catch
         {
+            if (!FailureProvesNoSourceWork(entry.Command)) InvalidateCommittedSource();
             // Revert threw mid-undo: PopUndo already moved the entry onto the redo
             // stack, so without this the entry would be stranded there while the
             // document may be left half-reverted -- a later Undo() call would see a
@@ -460,6 +516,10 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
             throw;
         }
 
+        operation.CheckAcceptedSource();
+        if (entry.Payload is CommittedHistoryPosition position) AcceptCommittedHistoryPosition(position, apply: false);
+        else { InvalidateCommittedSource(advanceSequence: false); AdvanceCommittedSequence(); }
+        operation.Dispose();
         Changed?.Invoke();
         return true;
     }
@@ -470,6 +530,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         EnsureHistoryTransitionIsAllowed();
         if (!_stack.CanRedo)
             return false;
+        using var operation = BeginCommittedOperation();
         var entry = _stack.PopRedo();
         try
         {
@@ -477,6 +538,7 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         }
         catch
         {
+            if (!FailureProvesNoSourceWork(entry.Command)) InvalidateCommittedSource();
             // Apply threw mid-redo: PopRedo already removed the entry from the redo
             // stack, so without this the entry would be lost entirely. PushRedo
             // restores it so the user can retry, matching FreeX's CommandBus.Redo
@@ -486,6 +548,10 @@ public sealed partial class DocumentCommandBus(IDocumentCommandContext context)
         }
 
         _stack.PushWithoutClearingRedo(entry);
+        operation.CheckAcceptedSource();
+        if (entry.Payload is CommittedHistoryPosition position) AcceptCommittedHistoryPosition(position, apply: true);
+        else { InvalidateCommittedSource(advanceSequence: false); AdvanceCommittedSequence(); }
+        operation.Dispose();
         Changed?.Invoke();
         return true;
     }

@@ -84,9 +84,17 @@ public sealed partial class DocumentCommandBus
 
     private sealed class BoundDocumentCommand(SharedDocumentBinding binding, IDocumentCommand child,
         IDocumentCommandContext viewContext) : IDocumentCommand,
-        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
+        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable, IDocumentCommandFailureProof
     {
         private bool _needsRevert;
+        private bool _lastFailureLeftSourceUnchanged;
+        bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
+        private void ValidateAdmission(IDocumentCommandContext context)
+        {
+            try { binding.Validate(context); }
+            catch { _lastFailureLeftSourceUnchanged = true; throw; }
+            _lastFailureLeftSourceUnchanged = false;
+        }
         public bool CanRecordReplay => child is IDocumentReplayRecordable { CanRecordReplay: true };
         public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
         {
@@ -108,27 +116,29 @@ public sealed partial class DocumentCommandBus
         }
         public void ValidateApplyOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context);
+            ValidateAdmission(context);
             if (child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateApplyOwnership(viewContext);
         }
         public void ValidateRevertOwnership(IDocumentCommandContext context)
         {
-            binding.Validate(context);
+            ValidateAdmission(context);
             if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateRevertOwnership(viewContext);
         }
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
-            binding.Validate(context);
+            ValidateAdmission(context);
             if (child is IDocumentCommandAvailabilityPreflight guarded) guarded.ValidateApplyAvailability(viewContext);
         }
         public void Apply(IDocumentCommandContext context)
         {
+            _lastFailureLeftSourceUnchanged = false;
             ValidateApplyOwnership(context); ValidateApplyAvailability(context); ApplyCore(context, false);
         }
         public void ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => ApplyCore(context, true);
         private void ApplyCore(IDocumentCommandContext context, bool preflighted)
         {
-            binding.Validate(context); _needsRevert = true;
+            _lastFailureLeftSourceUnchanged = false;
+            ValidateAdmission(context); _needsRevert = true;
             try
             {
                 if (preflighted && child is IDocumentCommandAvailabilityPreflight guarded)
@@ -144,6 +154,7 @@ public sealed partial class DocumentCommandBus
         }
         public void Revert(IDocumentCommandContext context)
         {
+            _lastFailureLeftSourceUnchanged = false;
             ValidateRevertOwnership(context);
             if (!_needsRevert) return;
             child.Revert(viewContext); _needsRevert = false;
