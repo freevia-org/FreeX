@@ -30918,7 +30918,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _statusText.Foreground = Brush(143, 74, 18);
     }
 
-    private void ShowEditIssue(string message)
+    private void ShowEditIssue(string message, TextBox? focusTarget = null)
     {
         // Announce the failure to screen readers: the Avalonia shell has no owned modal message box
         // for validation/commit failures (unlike WPF's ShowOwnedMessage), so _statusText's live
@@ -30929,7 +30929,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         UpdateSaveButton();
         // WPF reports these failures in an owned modal message box titled with the dialog; the
         // status bar is hidden behind an open modal dialog, so surface it there as well.
-        ShowWarningOverOpenModalDialog(message);
+        ShowWarningOverOpenModalDialog(message, focusTarget);
     }
 
     private void ShowHelpIssue(string message)
