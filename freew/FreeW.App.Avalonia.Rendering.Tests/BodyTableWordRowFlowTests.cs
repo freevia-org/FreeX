@@ -29,7 +29,7 @@ public sealed class BodyTableWordRowFlowTests
             .Select(cell => (cell.Borders, Text: cell.Paragraphs.Single().PlainText,
                 cell.Paragraphs.Single().Formatting)).ToArray();
         using var view = Paint.Layout(document);
-        var native = Paint.Capture(context => view.Render(context), Avalonia.Media.Colors.Black);
+        var native = Paint.Capture(context => view.Render(context), global::Avalonia.Media.Colors.Black);
         var nativeText = string.Concat(native.Runs.Select(run => run.Text));
         var nativeBaselines = native.Runs.SelectMany(run => Enumerable.Repeat(
             (run.Baseline.Y - native.Paper!.Value.Top) / Paint.DipPerPoint, run.Text.Length)).ToArray();
