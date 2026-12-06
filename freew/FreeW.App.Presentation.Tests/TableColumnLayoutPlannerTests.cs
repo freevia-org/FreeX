@@ -67,8 +67,9 @@ public sealed class TableColumnLayoutPlannerTests
     [Fact]
     public void BothWidthAllocatorsBoundHostileLogicalGridCounts()
     {
-        var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Contents;
-        var row = table.Rows.Single(); row.GridBefore = int.MaxValue; row.Cells[0].GridSpan = 2;
+        var table = Table.Create(1, 5); table.AutoFit = AutoFitMode.Contents;
+        var row = table.Rows.Single(); row.GridBefore = int.MaxValue;
+        foreach (var cell in row.Cells) cell.GridSpan = int.MaxValue;
         var limit = TableColumnLayoutPlanner.MaximumLaidOutColumns;
         TableGridProjection.TableWidth(table).Should().BeGreaterThan(limit);
         var fixedWidths = TableColumnLayoutPlanner.AllocateColumnWidths(table, int.MaxValue, 1000);
@@ -79,7 +80,7 @@ public sealed class TableColumnLayoutPlannerTests
         contentWidths.Should().OnlyContain(width => double.IsFinite(width) && width >= 0);
         fixedWidths.Sum().Should().BeApproximately(1000, 0.001);
         contentWidths.Sum().Should().BeApproximately(1000, 0.001);
-        row.GridBefore.Should().Be(int.MaxValue); row.Cells[0].GridSpan.Should().Be(2);
+        row.GridBefore.Should().Be(int.MaxValue); row.Cells.Should().OnlyContain(cell => cell.GridSpan == int.MaxValue);
     }
 
     [Fact]
