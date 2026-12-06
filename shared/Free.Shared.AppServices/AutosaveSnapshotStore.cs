@@ -12,6 +12,23 @@ public sealed class AutosaveSidecar
     [JsonPropertyName("originalFilePath")]
     public string? OriginalFilePath { get; set; }
 
+    private WorkbookFileAccessIdentity? _originalFileAccessIdentity;
+
+    /// <summary>An optional opaque grant for the original file, never for a different target.</summary>
+    [JsonPropertyName("originalFileAccessIdentity")]
+    [JsonConverter(typeof(OptionalRecoveryFileAccessIdentityConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkbookFileAccessIdentity? OriginalFileAccessIdentity
+    {
+        get => _originalFileAccessIdentity is { HasBookmark: true } identity &&
+            LocalFilePath.TryNormalize(OriginalFilePath, out var originalPath) &&
+            LocalFilePath.TryNormalize(identity.LocalPath, out var identityPath) &&
+            PlatformPathIdentityComparer.Current.Equals(originalPath, identityPath)
+                ? identity
+                : null;
+        set => _originalFileAccessIdentity = value;
+    }
+
     [JsonPropertyName("displayName")]
     public string? DisplayName { get; set; }
 
@@ -30,6 +47,48 @@ public sealed class AutosaveSidecar
     /// </summary>
     [JsonPropertyName("documentId")]
     public string? DocumentId { get; set; }
+}
+
+// Only this optional property is lenient. A bad grant must not hide otherwise recoverable
+// workbook content, while malformed JSON for the sidecar itself keeps its existing failure policy.
+internal sealed class OptionalRecoveryFileAccessIdentityConverter : JsonConverter<WorkbookFileAccessIdentity>
+{
+    public OptionalRecoveryFileAccessIdentityConverter() { }
+
+    public override WorkbookFileAccessIdentity? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !TryReadString(root, nameof(WorkbookFileAccessIdentity.LocalPath), out var path) ||
+            !TryReadString(root, nameof(WorkbookFileAccessIdentity.BookmarkKind), out var kind) ||
+            !TryReadString(root, nameof(WorkbookFileAccessIdentity.BookmarkPayload), out var payload) ||
+            !LocalFilePath.TryNormalize(path, out var localPath))
+        {
+            return null;
+        }
+
+        return new WorkbookFileAccessIdentity(localPath, kind, payload);
+    }
+
+    public override void Write(Utf8JsonWriter writer, WorkbookFileAccessIdentity value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, value, options);
+
+    private static bool TryReadString(JsonElement root, string name, out string? value)
+    {
+        value = null;
+        var found = false;
+        foreach (var property in root.EnumerateObject())
+        {
+            if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (found || property.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                return false;
+            found = true;
+            value = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
+        }
+        return true;
+    }
 }
 
 /// <summary>

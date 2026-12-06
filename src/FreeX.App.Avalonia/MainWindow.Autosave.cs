@@ -1,4 +1,5 @@
 using FreeX.App.Services;
+using Free.Shared.AppServices;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -14,6 +15,7 @@ public sealed partial class MainWindow : IAutosaveWorkbookSource
 
     Workbook IAutosaveWorkbookSource.Workbook => _session.Workbook;
     string? IAutosaveWorkbookSource.CurrentFilePath => _session.CurrentFilePath;
+    WorkbookFileAccessIdentity? IAutosaveWorkbookSource.CurrentFileAccessIdentity => _session.CurrentFileAccessIdentity;
     string IAutosaveWorkbookSource.DisplayName => _session.DisplayName;
     bool IAutosaveWorkbookSource.IsWorkbookDirty => _session.IsDirty;
     int IAutosaveWorkbookSource.WorkbookDirtyGeneration => _session.DirtyGeneration;

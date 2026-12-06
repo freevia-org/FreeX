@@ -1,22 +1,18 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
-using Avalonia.Headless;
-using Free.Shared.Ribbon;
-using FreeX.App.Avalonia.Ribbon;
 using FreeX.Ribbon.Definitions;
+using FreeX.App.Avalonia.Tests.Parity;
 
 namespace FreeX.App.Avalonia.Tests;
 
 /// <summary>
 /// WPF/Avalonia ribbon command-wiring parity: every canonical command id the WPF host wires to a handler
-/// (<c>FreeXRibbonHandlerMap.g.cs</c>) must also be a live (enabled) command in the macOS/Avalonia ribbon.
+/// (<c>FreeXRibbonHandlerMap.g.cs</c>) must also have a command object in the shipping Avalonia
+/// registry. This does not prove enabled state or behavior.
 /// </summary>
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaRibbonCommandWiringParityTests
 {
-    private static readonly HeadlessUnitTestSession Session =
-        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
-
     private static string Root => TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeX.slnx");
 
     private static IReadOnlySet<string> WpfWiredCommandIds()
@@ -37,39 +33,16 @@ public sealed class AvaloniaRibbonCommandWiringParityTests
         return ids;
     }
 
-    internal static IReadOnlySet<string> AvaloniaRegisteredIds(MainWindow window)
-    {
-        var field = typeof(MainWindow).GetField("_ribbonCommandRegistry", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var registry = (IRibbonCommandRegistry)field.GetValue(window)!;
-        return FreeXRibbonCommandCatalog.All
-            .Where(id => registry.TryGet(id, out _))
-            .Select(id => id.Value)
-            .ToHashSet(StringComparer.Ordinal);
-    }
-
     [Fact]
     public async Task EveryWpfWiredRibbonCommand_IsRegisteredInAvaloniaRibbon()
     {
-        string[] missing = [];
         WpfWiredCommandIds().Count.Should().BeGreaterThan(500, "the WPF handler map must parse");
-        await Session.Dispatch(() =>
-        {
-            var window = new MainWindow([]);
-            try
-            {
-                var registered = AvaloniaRegisteredIds(window);
-                missing = WpfWiredCommandIds()
-                    .Where(id => FreeXRibbonCommandCatalog.TryGet(id, out _) && !registered.Contains(id))
-                    .Order(StringComparer.Ordinal)
-                    .ToArray();
-            }
-            finally
-            {
-                window.AllowCloseWithoutDirtyPromptForParityCapture();
-                window.Close();
-            }
-        }, CancellationToken.None);
+        var registered = await ShippingRibbonBindingInventory.ReadRegisteredIdsAsync();
+        var missing = WpfWiredCommandIds()
+            .Where(id => FreeXRibbonCommandCatalog.TryGet(id, out _) && !registered.Contains(id))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
 
-        missing.Should().BeEmpty("WPF wires these ribbon commands but the Avalonia ribbon leaves them disabled");
+        missing.Should().BeEmpty("WPF wires these ribbon commands but the shipping Avalonia registry omits them");
     }
 }

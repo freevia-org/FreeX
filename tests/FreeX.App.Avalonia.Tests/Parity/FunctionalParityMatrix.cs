@@ -8,12 +8,8 @@ using FreeX.Ribbon.Definitions;
 namespace FreeX.App.Avalonia.Tests.Parity;
 
 /// <summary>
-/// The functional parity matrix: for every canonical command id the shared ribbon definition emits, whether
-/// the WPF shell and the Avalonia shell each bind a handler, and the resulting parity classification.
-///
-/// WPF coverage combines the committed legacy handler-id snapshot (<c>docs/parity/wpf-handler-ids.txt</c>)
-/// with typed semantic ids projected from <c>FreeXRibbonHandlerMap</c>. Avalonia coverage is
-/// <see cref="SurfaceCatalog.AvaloniaBoundCanonicalIds"/>.
+/// Registration matrix for canonical ribbon ids. WPF ids are supplied from its handler map; Avalonia
+/// ids must be supplied from a runtime registry. A Parity row proves registrations, not behavior.
 /// </summary>
 public static class FunctionalParityMatrix
 {
@@ -39,9 +35,12 @@ public static class FunctionalParityMatrix
         ParityStatus Status);
 
     /// <summary>Computes the full matrix over every distinct canonical id in the shared ribbon definition.</summary>
-    public static IReadOnlyList<Row> Compute(IReadOnlySet<string> wpfHandlerIds)
+    public static IReadOnlyList<Row> Compute(
+        IReadOnlySet<string> wpfHandlerIds,
+        IReadOnlySet<string> avaloniaRegisteredIds)
     {
-        var avalonia = SurfaceCatalog.AvaloniaBoundCanonicalIds;
+        ArgumentNullException.ThrowIfNull(wpfHandlerIds);
+        ArgumentNullException.ThrowIfNull(avaloniaRegisteredIds);
 
         // First control/menu entry per canonical id supplies the tab/group label (stable, ordered).
         var firstEntry = new Dictionary<string, SurfaceCatalog.RibbonCommandEntry>(StringComparer.Ordinal);
@@ -52,7 +51,7 @@ public static class FunctionalParityMatrix
         foreach (var id in SurfaceCatalog.CanonicalCommandIds)
         {
             var hasWpf = wpfHandlerIds.Contains(id);
-            var hasAv = avalonia.Contains(id);
+            var hasAv = avaloniaRegisteredIds.Contains(id);
             var status = (hasWpf, hasAv) switch
             {
                 (true, true) => ParityStatus.Parity,

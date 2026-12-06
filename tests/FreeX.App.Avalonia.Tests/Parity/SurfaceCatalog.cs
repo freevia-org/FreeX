@@ -1,32 +1,21 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 
-using FreeX.App.Avalonia.Ribbon;
-using FreeX.App.Presentation.DrawingUI;
-using FreeX.App.Presentation.PageLayout;
-using FreeX.App.Presentation.Ribbon;
 using FreeX.Ribbon.Definitions;
 using Free.Shared.Ribbon;
 
 namespace FreeX.App.Avalonia.Tests.Parity;
 
 /// <summary>
-/// The portable, enumerable catalog of every FreeX app surface — the canonical structure that drives the
-/// functional parity matrix. The ribbon portion is DERIVED by enumerating the single-source shared ribbon
-/// definition (<see cref="FreeXRibbon.Build"/>); it is never hand-duplicated. The dialog / backstage-pane /
-/// context-menu portions are explicit, documented lists (those surfaces are not declaratively enumerable),
-/// grounded in the live shells' dialog automation ids and backstage rail.
-///
-/// "Handled by the WPF shell" is sourced from the generated WPF handler map snapshot
-/// (<c>docs/parity/wpf-handler-ids.txt</c>, kept in lock-step with <c>FreeXRibbonHandlerMap</c> by a guard
-/// test in the App.Host.Tests lane). Avalonia coverage is derived from its endpoint dictionaries and
-/// callback registrations, with every key validated against the shared definition.
+/// Ribbon surface metadata from the canonical shared definition. Legacy dialog/backstage/menu lists
+/// below are inventory only; they do not prove implementation or behavioral coverage.
+/// Registered command evidence must come from an explicit runtime registry, never source references.
 /// </summary>
 public static class SurfaceCatalog
 {
+    private static readonly RibbonDefinition Definition = FreeXRibbon.Build();
+
     /// <summary>One ribbon command: its canonical id, owning tab/group, display label and keytip.</summary>
     public sealed record RibbonCommandEntry(
         string CommandId,
@@ -40,80 +29,28 @@ public static class SurfaceCatalog
         bool IsContextual,
         bool IsMenuItem);
 
-    /// <summary>The complete, ordered list of ribbon commands (controls + menu items) the shared definition emits.</summary>
+    /// <summary>The ordered ribbon surfaces (group launchers, controls and menu items) the shared definition emits.</summary>
     public static IReadOnlyList<RibbonCommandEntry> RibbonCommands { get; } = BuildRibbonCommands();
 
-    /// <summary>Distinct canonical command ids across the whole ribbon (controls + menu items), sorted.</summary>
-    public static IReadOnlyList<string> CanonicalCommandIds { get; } = RibbonCommands
-        .Select(c => c.CommandId)
+    /// <summary>Distinct command ids from the canonical enumerator, including group launchers.</summary>
+    public static IReadOnlyList<string> CanonicalCommandIds { get; } = FreeXRibbonCommandCatalog.Enumerate(Definition)
+        .Select(id => id.Value)
         .Distinct(StringComparer.Ordinal)
         .OrderBy(id => id, StringComparer.Ordinal)
         .ToArray();
 
     /// <summary>
-    /// The complete set of canonical ids the Avalonia shell binds, derived from its actual endpoint
-    /// dictionaries and callback registrations rather than a parallel command inventory.
+    /// Canonical ids with a non-null command object in the supplied runtime registry. This proves
+    /// registration only: enablement, execution, native effects and persistence need separate tests.
+    /// State stores, typed source references and declared controls cannot add entries to this set.
     /// </summary>
-    public static IReadOnlySet<string> AvaloniaBoundCanonicalIds { get; } = BuildAvaloniaBoundIds();
-
-    private static IReadOnlySet<string> BuildAvaloniaBoundIds()
+    public static IReadOnlySet<string> RegisteredCanonicalIds(IRibbonCommandRegistry registry)
     {
-        var ids = ExtractLiteralEndpointIds();
-
-        foreach (var preset in Enum.GetValues<FreeX.App.Services.CellStylePreset>())
-            ids.Add(FreeX.App.Services.CellStyleDiffPlanner.GetCellStylePresetDisplayName(preset));
-
-        // Insert ▸ Charts: RegisterChartCommands binds every canonical id the chart factory recognizes to a
-        // real InsertChartRibbonCommand (the descriptive chart-type labels), independent of the adapter.
-        foreach (var id in CanonicalCommandIds)
-            if (FreeX.App.Presentation.Charts.Editing.ChartCommandWorkflowPlanner.ChartTypeForRibbonCommand(id) is not null)
-                ids.Add(id);
-
-        foreach (var spec in DrawingObjectContextualRibbonPlanner.CreatePictureShapeCommandSpecs())
-            ids.Add(FreeXRibbonCommandCatalog.GetRequired(spec.CommandId).Value);
-
-        return ids;
-    }
-
-    private static HashSet<string> ExtractLiteralEndpointIds()
-    {
-        var root = FunctionalParityMatrix.RepoRoot();
-        var files = new[]
-        {
-            Path.Combine(root, "src", "FreeX.App.Avalonia", "MainWindow.cs"),
-            Path.Combine(root, "src", "FreeX.App.Avalonia", "MainWindow.ContextualTabs.cs"),
-            Path.Combine(root, "src", "FreeX.App.Avalonia", "MainWindow.HomeBorders.cs"),
-            Path.Combine(root, "src", "FreeX.App.Avalonia", "Ribbon", "AvaloniaRibbonHost.cs"),
-        };
-        var patterns = new[]
-        {
-            new Regex("^\\s*(?:commands)?\\[\\\"(?<key>(?:[^\\\"\\\\]|\\\\.)*)\\\"\\]\\s*=", RegexOptions.Compiled),
-            new Regex("^\\s*Bind\\(\\\"(?<key>(?:[^\\\"\\\\]|\\\\.)*)\\\"", RegexOptions.Compiled),
-            new Regex("^\\s*Register\\(registry,\\s*\\\"(?<key>(?:[^\\\"\\\\]|\\\\.)*)\\\"", RegexOptions.Compiled),
-        };
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var file in files)
-        foreach (var line in File.ReadLines(file))
-        {
-            FreeXRibbonCommandSourceScanner.AddTypedCommandIds(line, ids);
-
-        foreach (var pattern in patterns)
-        {
-            var match = pattern.Match(line);
-            if (!match.Success)
-                continue;
-
-            var value = Regex.Unescape(match.Groups["key"].Value);
-            ids.Add(FreeXRibbonCommandCatalog.GetRequired(value).Value);
-            break;
-        }
-        }
-
-        foreach (var descriptor in PageLayoutRibbonActionPlanner.RibbonActionDescriptors)
-            ids.Add(FreeXRibbonCommandCatalog.GetRequired(descriptor.CommandId).Value);
-
-        return ids;
+        ArgumentNullException.ThrowIfNull(registry);
+        return FreeXRibbonCommandCatalog.All
+            .Where(id => registry.TryGet(id, out var command) && command is not null)
+            .Select(id => id.Value)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -154,27 +91,36 @@ public static class SurfaceCatalog
 
     private static IReadOnlyList<RibbonCommandEntry> BuildRibbonCommands()
     {
-        var definition = FreeXRibbon.Build();
+        var definition = Definition;
         var entries = new List<RibbonCommandEntry>();
 
         foreach (var tab in definition.Tabs)
         {
             var isContextual = tab.Context is not null;
             foreach (var group in tab.Groups)
-            foreach (var control in group.Controls)
             {
-                if (!string.IsNullOrEmpty(control.CommandId.Value))
+                if (group.Launcher is { } launcher && !string.IsNullOrEmpty(launcher.CommandId.Value))
                 {
                     entries.Add(new RibbonCommandEntry(
-                        control.CommandId.Value, tab.Header, tab.Id, group.Header, group.Id,
-                        ControlKindName(control), control.Label, control.KeyTip, isContextual, IsMenuItem: false));
+                        launcher.CommandId.Value, tab.Header, tab.Id, group.Header, group.Id,
+                        "DialogLauncher", launcher.TooltipTitle, launcher.KeyTip, isContextual, IsMenuItem: false));
                 }
 
-                foreach (var (menuId, menuLabel, menuKeyTip) in EnumerateMenuItems(control))
+                foreach (var control in group.Controls)
                 {
-                    entries.Add(new RibbonCommandEntry(
-                        menuId, tab.Header, tab.Id, group.Header, group.Id,
-                        "MenuItem", menuLabel, menuKeyTip, isContextual, IsMenuItem: true));
+                    if (!string.IsNullOrEmpty(control.CommandId.Value))
+                    {
+                        entries.Add(new RibbonCommandEntry(
+                            control.CommandId.Value, tab.Header, tab.Id, group.Header, group.Id,
+                            ControlKindName(control), control.Label, control.KeyTip, isContextual, IsMenuItem: false));
+                    }
+
+                    foreach (var (menuId, menuLabel, menuKeyTip) in EnumerateMenuItems(control))
+                    {
+                        entries.Add(new RibbonCommandEntry(
+                            menuId, tab.Header, tab.Id, group.Header, group.Id,
+                            "MenuItem", menuLabel, menuKeyTip, isContextual, IsMenuItem: true));
+                    }
                 }
             }
         }

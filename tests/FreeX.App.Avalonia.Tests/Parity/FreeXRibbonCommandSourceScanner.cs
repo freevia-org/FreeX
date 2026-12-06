@@ -7,12 +7,13 @@ using FreeX.Ribbon.Definitions;
 
 namespace FreeX.App.Avalonia.Tests.Parity;
 
+/// <summary>Source-reference metadata only. A typed ID reference never proves a command binding.</summary>
 internal static partial class FreeXRibbonCommandSourceScanner
 {
     [GeneratedRegex("FreeXRibbonCommandIds\\.(?<name>[A-Za-z_][A-Za-z0-9_]*)")]
     private static partial Regex TypedCommandPattern();
 
-    public static void AddTypedCommandIds(string source, ISet<string> ids)
+    public static void AddTypedCommandReferences(string source, ISet<string> ids)
     {
         foreach (Match match in TypedCommandPattern().Matches(source))
         {

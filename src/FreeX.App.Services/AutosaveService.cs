@@ -11,6 +11,7 @@ public interface IAutosaveWorkbookSource
 {
     Workbook Workbook { get; }
     string? CurrentFilePath { get; }
+    WorkbookFileAccessIdentity? CurrentFileAccessIdentity => null;
     string DisplayName { get; }
     bool IsWorkbookDirty { get; }
     int WorkbookDirtyGeneration { get; }
@@ -177,6 +178,7 @@ public sealed class AutosaveService : IDisposable
         }
 
         public string? OriginalFilePath => _source.CurrentFilePath;
+        public WorkbookFileAccessIdentity? OriginalFileAccessIdentity => _source.CurrentFileAccessIdentity;
         public string DisplayName => _source.DisplayName;
         public bool IsDirty => _source.IsWorkbookDirty;
         public int DirtyGeneration => _source.WorkbookDirtyGeneration;

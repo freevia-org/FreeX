@@ -12,6 +12,9 @@ public interface IAutosaveSnapshotSource
     /// <summary>The user-facing original file path, embedded in the sidecar.</summary>
     string? OriginalFilePath { get; }
 
+    /// <summary>Optional opaque access metadata; path-only hosts remain unchanged.</summary>
+    WorkbookFileAccessIdentity? OriginalFileAccessIdentity => null;
+
     /// <summary>A friendly document name shown in the recovery prompt.</summary>
     string DisplayName { get; }
 
@@ -201,6 +204,7 @@ public sealed class AutosaveSnapshotCoordinator : IDisposable
             var sidecar = new AutosaveSidecar
             {
                 OriginalFilePath = source.OriginalFilePath,
+                OriginalFileAccessIdentity = source.OriginalFileAccessIdentity,
                 DisplayName = source.DisplayName,
                 TimestampUtc = DateTimeOffset.UtcNow.ToString("O"),
                 SnapshotId = _snapshotId,
