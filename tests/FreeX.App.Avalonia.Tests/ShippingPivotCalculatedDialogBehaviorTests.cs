@@ -202,7 +202,7 @@ public sealed class ShippingPivotCalculatedDialogBehaviorTests
     private static string Prefix(bool item) => item ? "PivotCalcItem" : "PivotCalcField";
     private static string ValidFormula(bool item) => item ? "North+South" : "Amount*2";
 
-    private static Task Run(Func<Fixture, Task> test) => Headless.Dispatch(async () =>
+    internal static Task Run(Func<Fixture, Task> test) => Headless.Dispatch(async () =>
     {
         using var directory = new TestTemporaryDirectory("freex-shipping-pivot-calculated-");
         var product = AppProduct.Current;
@@ -261,7 +261,7 @@ public sealed class ShippingPivotCalculatedDialogBehaviorTests
         return true;
     }, CancellationToken.None);
 
-    private sealed class Fixture
+    internal sealed class Fixture
     {
         private readonly ShippingMainWindow _window;
         public Fixture(ShippingMainWindow window)
@@ -309,17 +309,21 @@ public sealed class ShippingPivotCalculatedDialogBehaviorTests
             ? Pivot.CalculatedItems.Select(value => (value.Name, value.Formula)).ToArray()
             : Pivot.CalculatedFields.Select(value => (value.Name, value.Formula)).ToArray();
 
-        public async Task<Window> OpenAsync(bool item)
+        public Task<Window> OpenAsync(bool item) => OpenNamedAsync(
+            item ? "OpenPivotCalculatedItemDialogAsync" : "OpenPivotCalculatedFieldDialogAsync",
+            item ? "PivotCalculatedItemDialog" : "PivotCalculatedFieldDialog");
+
+        public async Task<Window> OpenNamedAsync(string opener, string dialogId)
         {
             if (PendingOpener is { } prior)
                 prior.IsCompleted.Should().BeTrue();
             PendingOpener = (Task)typeof(ShippingMainWindow)
-                .GetMethod(item ? "OpenPivotCalculatedItemDialogAsync" : "OpenPivotCalculatedFieldDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetMethod(opener, BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(_window, [Pivot])!;
             await DrainAsync();
             var dialog = _window.OwnedWindows.Should().ContainSingle().Which;
             dialog.Owner.Should().BeSameAs(_window);
-            AutomationProperties.GetAutomationId(dialog).Should().Be(item ? "PivotCalculatedItemDialog" : "PivotCalculatedFieldDialog");
+            AutomationProperties.GetAutomationId(dialog).Should().Be(dialogId);
             return dialog;
         }
 
@@ -370,11 +374,11 @@ public sealed class ShippingPivotCalculatedDialogBehaviorTests
         }
     }
 
-    private sealed record Snapshot(PivotCalculatedFieldModel[] Fields, PivotCalculatedItemModel[] Items,
+    internal sealed record Snapshot(PivotCalculatedFieldModel[] Fields, PivotCalculatedItemModel[] Items,
         PivotFieldModel[] Rows, PivotFieldModel[] Columns, int UndoDepth, long UndoVersion, int DirtyGeneration, bool Dirty);
-    private static T Find<T>(Window dialog, string id) where T : Control => dialog.GetVisualDescendants().OfType<T>()
+    internal static T Find<T>(Window dialog, string id) where T : Control => dialog.GetVisualDescendants().OfType<T>()
         .Single(control => AutomationProperties.GetAutomationId(control) == id);
-    private static void Click(Window dialog, string id) =>
+    internal static void Click(Window dialog, string id) =>
         Find<Button>(dialog, id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static void CloseChildren(Window owner)
     {
@@ -384,7 +388,7 @@ public sealed class ShippingPivotCalculatedDialogBehaviorTests
             child.Close();
         }
     }
-    private static async Task DrainAsync()
+    internal static async Task DrainAsync()
     {
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Input);
