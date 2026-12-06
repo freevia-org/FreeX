@@ -22,10 +22,15 @@ namespace Free.Shared.AppServices.Tests;
 /// </summary>
 public sealed class R302_AutosaveSidecarRoundTripTests
 {
+    private static readonly string OriginalPath =
+        Path.Combine(Path.GetTempPath(), "freex-sidecar-roundtrip", "quarterly report.xlsx");
+
     /// <summary>Every property set to a distinct, recognisable value.</summary>
     private static AutosaveSidecar FullyPopulated() => new()
     {
-        OriginalFilePath = @"C:\Users\someone\Documents\quarterly report.xlsx",
+        OriginalFilePath = OriginalPath,
+        OriginalFileAccessIdentity = new WorkbookFileAccessIdentity(
+            OriginalPath, "synthetic-bookmark-kind", "synthetic-opaque-bookmark-token"),
         DisplayName = "quarterly report.xlsx",
         TimestampUtc = "2026-09-04T11:22:33Z",
         SnapshotId = "snap-0001-abcdef",
@@ -43,6 +48,8 @@ public sealed class R302_AutosaveSidecarRoundTripTests
         restored.Should().NotBeNull("a sidecar this store wrote must be one it can read");
         restored!.OriginalFilePath.Should().Be(original.OriginalFilePath,
             "recovery matches the snapshot to its original by this path; losing it orphans the file");
+        restored.OriginalFileAccessIdentity.Should().Be(original.OriginalFileAccessIdentity,
+            "recovery must retain the original file's opaque access identity across relaunch");
         restored.DisplayName.Should().Be(original.DisplayName,
             "this is the name the recovery prompt shows the user");
         restored.TimestampUtc.Should().Be(original.TimestampUtc,
@@ -52,8 +59,8 @@ public sealed class R302_AutosaveSidecarRoundTripTests
     }
 
     /// <summary>
-    /// The completeness guard: the test above names five fields, and this fails if the DTO ever
-    /// carries a sixth. Without it, a field added later is dropped silently -- every existing test
+    /// The completeness guard: this fails if the DTO carries a field the round-trip test does not
+    /// check. Without it, a field added later is dropped silently -- every existing test
     /// keeps passing because none of them knows to look.
     /// </summary>
     [Fact]
@@ -62,6 +69,7 @@ public sealed class R302_AutosaveSidecarRoundTripTests
         var covered = new[]
         {
             nameof(AutosaveSidecar.OriginalFilePath),
+            nameof(AutosaveSidecar.OriginalFileAccessIdentity),
             nameof(AutosaveSidecar.DisplayName),
             nameof(AutosaveSidecar.TimestampUtc),
             nameof(AutosaveSidecar.SnapshotId),
@@ -92,7 +100,24 @@ public sealed class R302_AutosaveSidecarRoundTripTests
 
         restored.Should().NotBeNull();
         restored!.OriginalFilePath.Should().BeNull();
+        restored.OriginalFileAccessIdentity.Should().BeNull();
         restored.DisplayName.Should().BeNull();
+    }
+
+    [Fact]
+    public void ALegacyPathOnlySidecarRetainsItsPathWithoutInventingABookmark()
+    {
+        const string originalPath = @"C:\Documents\quarterly report.xlsx";
+        var original = new AutosaveSidecar { OriginalFilePath = originalPath };
+
+        var json = AutosaveSnapshotStore.SerializeSidecar(original);
+        var restored = AutosaveSnapshotStore.TryDeserializeSidecar(json);
+
+        restored.Should().NotBeNull();
+        restored!.OriginalFilePath.Should().Be(originalPath);
+        restored.OriginalFileAccessIdentity.Should().BeNull();
+        json.Should().NotContain("originalFileAccessIdentity",
+            "the optional metadata must not change the path-only format older hosts write");
     }
 
     /// <summary>
