@@ -6,7 +6,8 @@ namespace Free.Shared.Shell.Avalonia;
 public sealed record AvaloniaFilePickerOpenRequest(
     string Title,
     IReadOnlyList<FilePickerFileType> FileTypes,
-    bool AllowMultiple = false)
+    bool AllowMultiple = false,
+    IStorageFolder? SuggestedStartLocation = null)
 {
     public static AvaloniaFilePickerOpenRequest FromDescriptors(
         string title,
@@ -180,6 +181,7 @@ public static class AvaloniaFilePickerService
             Title = request.Title,
             AllowMultiple = request.AllowMultiple,
             FileTypeFilter = request.FileTypes.ToArray(),
+            SuggestedStartLocation = request.SuggestedStartLocation,
         };
 
     private static FilePickerSaveOptions CreateSaveOptions(AvaloniaFilePickerSaveRequest request)

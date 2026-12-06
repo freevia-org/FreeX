@@ -29563,7 +29563,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
     }
 
-    private async Task OpenWorkbookAsync()
+    private Task OpenWorkbookAsync() => OpenWorkbookAtAsync(initialDirectory: null);
+
+    private async Task OpenWorkbookAtAsync(string? initialDirectory)
     {
         if (_isOpening || _isSaving)
             return;
@@ -29593,9 +29595,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 return;
             }
 
+            var startLocation = !string.IsNullOrWhiteSpace(initialDirectory) && Directory.Exists(initialDirectory)
+                ? await StorageProvider.TryGetFolderFromPathAsync(new Uri(initialDirectory))
+                : null;
             var pickedStorageFile = await AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(
                 StorageProvider,
-                AvaloniaFilePickerOpenRequest.FromDescriptors("Open Workbook", openPlan.FileTypes));
+                AvaloniaFilePickerOpenRequest.FromDescriptors("Open Workbook", openPlan.FileTypes) with
+                {
+                    SuggestedStartLocation = startLocation,
+                });
 
             if (pickedStorageFile is null)
                 return;
