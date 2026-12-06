@@ -14,6 +14,7 @@ public sealed class ProofingArchitectureSourceGuardTests
         {
             source.Should().Contain("new SpellCheckSessionController(new SpellCheckSessionAdapter(");
             source.Should().Contain("ignoreUppercase:");
+            source.Should().Contain("flagRepeatedWords:");
             source.Should().Contain("controller.Apply(");
             source.Should().NotContain("SpellCheckWorkflowPlanner.ScanWorksheet(");
             source.Should().NotContain("SpellCheckWorkflowPlanner.BuildReplacementCommand(");
@@ -31,6 +32,7 @@ public sealed class ProofingArchitectureSourceGuardTests
     public void ProofingOptionsThesaurusAndTranslation_UseSharedPolicies()
     {
         var wpfOptions = Read("src", "FreeX.App.Host", "OptionsDialog.xaml.cs");
+        var wpfOptionsXaml = Read("src", "FreeX.App.Host", "OptionsDialog.xaml");
         var avaloniaOptions = Read("src", "FreeX.App.Avalonia", "MainWindow.Options.cs");
         var avaloniaProofing = Read("src", "FreeX.App.Avalonia", "MainWindow.Proofing.cs");
         var optionsSession = Read("src", "FreeX.App.Services", "FreeXOptionsDialogSession.cs");
@@ -51,6 +53,14 @@ public sealed class ProofingArchitectureSourceGuardTests
         avaloniaProofing.Should().NotContain("FirstAlphabeticWord(");
         File.Exists(Path.Combine(RepositoryRoot(), "src", "FreeX.App.Avalonia", "ThesaurusData.cs"))
             .Should().BeFalse();
+
+        wpfOptions.Should().Contain("OptProofingFlagRepeatedWords.IsChecked = _opts.ProofingFlagRepeatedWords;");
+        wpfOptions.Should().Contain("proofingFlagRepeatedWords: OptProofingFlagRepeatedWords.IsChecked == true");
+        wpfOptionsXaml.Should().Contain("x:Name=\"OptProofingFlagRepeatedWords\"");
+        wpfOptionsXaml.Should().NotContain("x:Name=\"OptProofingFlagRepeatedWords\" Content=\"{local:Loc Key=Options_FlagRepeatedWords}\" IsEnabled=\"False\"");
+        avaloniaOptions.Should().Contain("isChecked: current.ProofingFlagRepeatedWords");
+        avaloniaOptions.Should().Contain("AutomationProperties.SetAutomationId(flagRepeatedWordsBox, \"OptionsFlagRepeatedWordsCheckBox\");");
+        avaloniaOptions.Should().Contain("proofingFlagRepeatedWords: flagRepeatedWordsBox.IsChecked == true");
     }
 
     [Fact]
