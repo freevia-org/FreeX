@@ -138,7 +138,7 @@ public sealed class NoteLiveEditingLifecycleTests
         bool controlled, ContentControlLockMode lockMode, bool allowed) => InWindow(window =>
     {
         var fixture = CreateNotes(endnote); fixture.Document.TrackRevisions = true; fixture.Document.Protection = new(mode);
-        var control = controlled ? new ContentControl(ContentControlKind.RichText, LockMode: lockMode) : null;
+        var control = controlled ? new FreeW.Core.Model.ContentControl(ContentControlKind.RichText, LockMode: lockMode) : null;
         Content(fixture.Document, endnote, 47).Runs.Add(new Run("needle", fixture.Typing) { Control = control });
         Load(window, fixture.Document); window.Editor.RevisionAuthor = "Review User";
         var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
