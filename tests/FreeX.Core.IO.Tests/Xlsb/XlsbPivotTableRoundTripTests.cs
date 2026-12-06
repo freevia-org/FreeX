@@ -107,6 +107,55 @@ public sealed class XlsbPivotTableRoundTripTests
         SavedPivotXml(reloaded).Should().Equal(expected);
     }
 
+    [Theory]
+    [InlineData(PivotShowValuesAs.PercentOfGrandTotal)]
+    [InlineData(PivotShowValuesAs.RunningTotalIn)]
+    [InlineData(PivotShowValuesAs.Index)]
+    [InlineData(PivotShowValuesAs.PercentOfParentRowTotal)]
+    [InlineData(PivotShowValuesAs.PercentOfParentColumnTotal)]
+    [InlineData(PivotShowValuesAs.PercentOfParentTotal)]
+    [InlineData(PivotShowValuesAs.PercentOfRunningTotalIn)]
+    [InlineData(PivotShowValuesAs.RankSmallest)]
+    [InlineData(PivotShowValuesAs.RankLargest)]
+    public void SaveThenOpen_KeepsShowValuesAs(PivotShowValuesAs showValuesAs)
+    {
+        var workbook = BuildWorkbook(showValuesAs);
+        using var xlsx = new MemoryStream();
+        new XlsxFileAdapter().Save(BuildWorkbook(showValuesAs), xlsx);
+        xlsx.Position = 0;
+        var viaXlsx = new XlsxFileAdapter().Load(xlsx).Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single();
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out var loadWarnings, out var package);
+
+        saveWarnings.Should().BeEmpty();
+        loadWarnings.Should().BeEmpty();
+        var data = reloaded.Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single();
+        viaXlsx.ShowValuesAs.Should().Be(showValuesAs);
+        data.ShowValuesAs.Should().Be(showValuesAs);
+        data.BaseFieldIndex.Should().Be(viaXlsx.BaseFieldIndex);
+        data.BaseItem.Should().Be(viaXlsx.BaseItem);
+
+        // Excel 2010 modes go in a BrtSXDI14 future record right after the data item, with df 0 in BrtBeginSXDI.
+        using var zip = new ZipArchive(new MemoryStream(package));
+        var records = XlsbRecordReader.ReadAll(ReadBytes(zip, "xl/pivotTables/pivotTable1.bin")).ToList();
+        var types = records.Select(r => r.Type).ToList();
+        var isExcel2010Mode = showValuesAs is PivotShowValuesAs.PercentOfParentRowTotal or PivotShowValuesAs.PercentOfParentColumnTotal
+            or PivotShowValuesAs.PercentOfParentTotal or PivotShowValuesAs.PercentOfRunningTotalIn
+            or PivotShowValuesAs.RankSmallest or PivotShowValuesAs.RankLargest;
+        if (isExcel2010Mode)
+        {
+            types.Should().ContainInOrder(XlsbRecordType.BeginSXDI, XlsbRecordType.FrtBegin, XlsbRecordType.SXDI14, XlsbRecordType.FrtEnd, XlsbRecordType.EndSXDI);
+            var sxdi = records.Single(r => r.Type == XlsbRecordType.BeginSXDI).Data.Span;
+            BitConverter.ToInt32(sxdi[8..12]).Should().Be(0);
+            var sxdi14 = records.Single(r => r.Type == XlsbRecordType.SXDI14).Data.Span;
+            BitConverter.ToInt32(sxdi14[4..8]).Should().BeInRange(9, 14);
+        }
+        else
+        {
+            types.Should().NotContain(XlsbRecordType.SXDI14);
+        }
+    }
+
     [Fact]
     public void Open_ExcelPivotWithNamedSourceAndOldItems_ReadsIt()
     {
@@ -140,7 +189,9 @@ public sealed class XlsbPivotTableRoundTripTests
         workbookRecords.Should().NotContain(XlsbRecordType.BeginPivotCacheIds);
     }
 
-    internal static Workbook BuildWorkbook()
+    internal static Workbook BuildWorkbook() => BuildWorkbook(PivotShowValuesAs.None);
+
+    internal static Workbook BuildWorkbook(PivotShowValuesAs showValuesAs)
     {
         var workbook = new Workbook("PivotBook");
         var sheet = workbook.AddSheet("Data");
@@ -172,7 +223,9 @@ public sealed class XlsbPivotTableRoundTripTests
             TargetRange = new GridRange(new CellAddress(sheet.Id, 1, 4), new CellAddress(sheet.Id, 5, 5)),
         };
         pivot.RowFields.Add(new PivotFieldModel(0));
-        pivot.DataFields.Add(new PivotDataFieldModel(1, "Sum of Amount", "sum", 1));
+        pivot.DataFields.Add(showValuesAs == PivotShowValuesAs.None
+            ? new PivotDataFieldModel(1, "Sum of Amount", "sum", 1)
+            : new PivotDataFieldModel(1, "Sum of Amount", "sum", 1, null, showValuesAs, 0, null));
         sheet.PivotTables.Add(pivot);
         return workbook;
     }

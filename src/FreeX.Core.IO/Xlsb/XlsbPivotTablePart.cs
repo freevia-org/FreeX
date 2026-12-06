@@ -29,6 +29,16 @@ internal static class XlsbPivotTablePart
     private static readonly string[] ShowDataAs =
         ["normal", "difference", "percent", "percentDiff", "runTotal", "percentOfRow", "percentOfCol", "percentOfTotal", "index"];
 
+    /// <summary>ShowDataAs values 9..14, which only Excel 2010's BrtSXDI14 carries (x14:dataField/@pivotShowAs).</summary>
+    private static readonly string[] ShowDataAs14 =
+        ["percentOfParentRow", "percentOfParentCol", "percentOfParent", "percentOfRunningTotal", "rankAscending", "rankDescending"];
+
+    private static readonly XNamespace X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+    private const string X14DataFieldUri = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
+
+    /// <summary>BrtFRTBegin's ProductVersion for Excel 2010 future records, as Excel writes it.</summary>
+    private const int Excel2010FrtVersion = 0x0E02;
+
     /// <summary>PivotFilterType values 0..65 in ST_PivotFilterType names.</summary>
     private static readonly string[] FilterTypes =
     [
@@ -153,6 +163,14 @@ internal static class XlsbPivotTablePart
                 if (displayName is not null)
                     b.WideString(displayName);
                 writer.Write(XlsbRecordType.BeginSXDI, b);
+                var showAs14 = Array.IndexOf(ShowDataAs14, PivotShowAs(data));
+                if (showAs14 >= 0)
+                {
+                    // FRTSXDI: BrtFRTBegin, BrtSXDI14 (FRTBlank, df, isxvd = -1, no unique name), BrtFRTEnd.
+                    writer.Write(XlsbRecordType.FrtBegin, b.Clear().U16(Excel2010FrtVersion).U16(0));
+                    writer.Write(XlsbRecordType.SXDI14, b.Clear().I32(0).I32(9 + showAs14).I32(-1).U8(0));
+                    writer.Write(XlsbRecordType.FrtEnd);
+                }
                 writer.Write(XlsbRecordType.EndSXDI);
             }
             writer.Write(XlsbRecordType.EndSXDIs);
@@ -398,6 +416,13 @@ internal static class XlsbPivotTablePart
         writer.Write(XlsbRecordType.EndPtFilter);
     }
 
+    /// <summary>The Excel 2010 Show Values As mode in the data field's x14 extension, if any.</summary>
+    private static string? PivotShowAs(XElement dataField) =>
+        dataField.Element(M("extLst"))?.Elements(M("ext"))
+            .Where(e => string.Equals(e.Attr("uri"), X14DataFieldUri, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Element(X14 + "dataField")?.Attr("pivotShowAs"))
+            .FirstOrDefault(v => v is not null);
+
     private static void SetBit(byte[] bits, int bit, bool value)
     {
         if (value)
@@ -415,6 +440,7 @@ internal static class XlsbPivotTablePart
         var records = XlsbRecordReader.ReadAll(bytes).ToList();
         var root = new XElement(M("pivotTableDefinition"));
         var children = new List<XElement>();
+        XElement? currentDataField = null;
         XElement? fields = null, field = null, items = null, lines = null, line = null, pages = null, dataFields = null, filters = null, filter = null;
         for (var i = 0; i < records.Count; i++)
         {
@@ -544,8 +570,27 @@ internal static class XlsbPivotTablePart
                     if (baseItem != DefaultBaseItem) data.SetAttributeValue("baseItem", (uint)baseItem);
                     if (numFmt != 0) data.SetAttributeValue("numFmtId", numFmt);
                     dataFields?.Add(data);
+                    currentDataField = data;
                     break;
                 }
+                case XlsbRecordType.SXDI14 when currentDataField is not null:
+                {
+                    r.I32(); // FRTBlank
+                    var showAs = r.I32();
+                    if (showAs >= 9 && showAs - 9 < ShowDataAs14.Length)
+                    {
+                        currentDataField.SetAttributeValue("showDataAs", null);
+                        currentDataField.Add(new XElement(M("extLst"),
+                            new XElement(M("ext"),
+                                new XAttribute("uri", X14DataFieldUri),
+                                new XAttribute(XNamespace.Xmlns + "x14", X14.NamespaceName),
+                                new XElement(X14 + "dataField", new XAttribute("pivotShowAs", ShowDataAs14[showAs - 9])))));
+                    }
+                    break;
+                }
+                case XlsbRecordType.EndSXDI:
+                    currentDataField = null;
+                    break;
                 case XlsbRecordType.BeginPtFilters:
                     filters = new XElement(M("filters"), new XAttribute("count", r.I32()));
                     children.Add(filters);
