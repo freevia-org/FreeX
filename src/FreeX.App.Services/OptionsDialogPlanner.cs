@@ -157,6 +157,7 @@ public static class OptionsDialogPlanner
         bool? CollapseRibbonAutomatically = null,
         string? AppLanguage = null,
         bool? CrashAnalyticsEnabled = null,
+        bool? FormulaAutoComplete = null,
         bool? ProofingFlagRepeatedWords = null);
 
     public sealed record OptionsDialogSupplementalInput(
@@ -234,6 +235,7 @@ public static class OptionsDialogPlanner
         bool? collapseRibbonAutomatically = null,
         string? appLanguage = null,
         bool? crashAnalyticsEnabled = null,
+        bool? formulaAutoComplete = null,
         bool? proofingFlagRepeatedWords = null)
     {
         input = null!;
@@ -272,6 +274,7 @@ public static class OptionsDialogPlanner
             collapseRibbonAutomatically,
             appLanguage,
             crashAnalyticsEnabled,
+            formulaAutoComplete,
             proofingFlagRepeatedWords);
         return true;
     }
@@ -298,6 +301,7 @@ public static class OptionsDialogPlanner
             ShowScreenTips = input.ShowScreenTips,
             AutoCalculate = input.AutoCalculate,
             UseR1C1ReferenceStyle = input.UseR1C1ReferenceStyle,
+            EnableFormulaAutoComplete = input.FormulaAutoComplete ?? existing.EnableFormulaAutoComplete,
             ErrorCheckingEnabled = input.ErrorCheckingEnabled,
             ProofingIgnoreUppercase = input.ProofingIgnoreUppercase,
             ProofingIgnoreNumbers = input.ProofingIgnoreNumbers,
@@ -400,6 +404,7 @@ public static class OptionsDialogPlanner
         if (!string.Equals(edited.AppLanguage, openTimeSnapshot.AppLanguage, StringComparison.Ordinal)) merged.AppLanguage = edited.AppLanguage;
         if (edited.AutoCalculate != openTimeSnapshot.AutoCalculate) merged.AutoCalculate = edited.AutoCalculate;
         if (edited.UseR1C1ReferenceStyle != openTimeSnapshot.UseR1C1ReferenceStyle) merged.UseR1C1ReferenceStyle = edited.UseR1C1ReferenceStyle;
+        if (edited.EnableFormulaAutoComplete != openTimeSnapshot.EnableFormulaAutoComplete) merged.EnableFormulaAutoComplete = edited.EnableFormulaAutoComplete;
         if (edited.GenerateGetPivotData != openTimeSnapshot.GenerateGetPivotData) merged.GenerateGetPivotData = edited.GenerateGetPivotData;
         if (edited.ErrorCheckingEnabled != openTimeSnapshot.ErrorCheckingEnabled) merged.ErrorCheckingEnabled = edited.ErrorCheckingEnabled;
         if (edited.ProofingIgnoreUppercase != openTimeSnapshot.ProofingIgnoreUppercase) merged.ProofingIgnoreUppercase = edited.ProofingIgnoreUppercase;

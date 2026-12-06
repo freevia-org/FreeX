@@ -139,7 +139,7 @@ public partial class OptionsDialog : Window
         OptMaxChange.Text = (_calculationState.MaxCalculationChange ?? DefaultMaxCalculationChange).ToString(System.Globalization.CultureInfo.InvariantCulture);
         UpdateIterativeCalculationFieldsState();
         OptR1C1.IsChecked = _opts.UseR1C1ReferenceStyle;
-        OptFormulasAutocomplete.IsChecked = true;
+        OptFormulasAutocomplete.IsChecked = _opts.EnableFormulaAutoComplete;
         OptProofingIgnoreUppercase.IsChecked = _opts.ProofingIgnoreUppercase;
         OptProofingFlagRepeatedWords.IsChecked = _opts.ProofingFlagRepeatedWords;
         PopulateErrorCheckingRules();
@@ -515,6 +515,7 @@ public partial class OptionsDialog : Window
                 collapseRibbonAutomatically: OptCollapseRibbon.IsChecked == true,
                 appLanguage: AppLanguageCatalog.NormalizeCultureName(OptAppLanguage.SelectedValue as string),
                 crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true,
+                formulaAutoComplete: OptFormulasAutocomplete.IsChecked == true,
                 proofingFlagRepeatedWords: OptProofingFlagRepeatedWords.IsChecked == true))
         {
             var presentation = OptionsDialogPlanner.DescribeInputError(inputError);

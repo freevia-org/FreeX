@@ -15,8 +15,9 @@ public sealed class ChartCommandSourceTests
         source.Should().Contain("private void InsertChartPickerBtn_Click(object sender, RoutedEventArgs e)");
         source.Should().Contain("RecommendedChartPlanner.Recommend(_workbook.GetSheet(_currentSheetId), SheetGrid.SelectedRange ?? default)");
         source.Should().Contain("new InsertChartDialog(recommendations) { Owner = this }");
-        source.Should().Contain("InsertChartOfType(dialog.Result.ChartType)");
-        source.Should().Contain("private void InsertChartOfType(ChartType type)");
+        source.Should().Contain("InsertChartOfType(dialog.Result.ChartType, dialog.Result.LineGrouping, dialog.Result.LineMarkers)");
+        source.Should().Contain("private void InsertChartOfType(");
+        source.Should().Contain("command.WithLineSubtype(lineGrouping, lineMarkers)");
         source.Should().Contain("ChartAuthoringPlanner.CanAuthor(type)");
         source.Should().Contain("ShowDeferredChartFamilyMessage();");
         source.Should().Contain("ChartCommandWorkflowPlanner.CreateEmbeddedChartPlan(");
@@ -24,7 +25,7 @@ public sealed class ChartCommandSourceTests
         source.Should().NotContain("new AddChartCommand(");
         source.Should().Contain("UiText.Get(\"MainWindowMessage_ChartFamilyDeferred\")");
         source.Should().Contain("private void ChangeChartTypeBtn_Click(object sender, RoutedEventArgs e)");
-        source.Should().Contain("new ChangeChartTypeDialog(chart.Type)");
+        source.Should().Contain("new ChangeChartTypeDialog(chart)");
         source.Should().Contain("ChartCommandWorkflowPlanner.BuildChangeTypeCommand(");
         source.Should().NotContain("new ChangeChartTypeCommand(");
         source.Should().Contain("private void SelectChartDataSourceBtn_Click(object sender, RoutedEventArgs e)");

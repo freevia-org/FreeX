@@ -349,6 +349,36 @@ public sealed class OptionsDialogPlannerTests
     }
 
     [Fact]
+    public void Project_FormulaAutoCompleteIsDialogManagedAndLegacyInputsCarryItForward()
+    {
+        var existing = new AppOptions { EnableFormulaAutoComplete = true };
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Grace",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: false,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var disabledInput, out _, formulaAutoComplete: false).Should().BeTrue();
+
+        OptionsDialogPlanner.Project(existing, disabledInput).EnableFormulaAutoComplete.Should().BeFalse();
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Grace",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: false,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var legacyInput, out _).Should().BeTrue();
+
+        OptionsDialogPlanner.Project(
+            new AppOptions { EnableFormulaAutoComplete = false }, legacyInput)
+            .EnableFormulaAutoComplete.Should().BeFalse();
+    }
+
+    [Fact]
     public void Project_UpdatesTrustCenterConsentWithoutClearingPromptHistory()
     {
         var existing = new AppOptions

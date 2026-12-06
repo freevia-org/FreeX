@@ -199,10 +199,12 @@ public static class ChartCommandWorkflowPlanner
     public static ChangeChartTypeCommand BuildChangeTypeCommand(
         SheetId sheetId,
         ChartModel chart,
-        ChartType chartType)
+        ChartType chartType,
+        ChartLineGrouping? lineGrouping = null,
+        bool? lineMarkers = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        return new ChangeChartTypeCommand(sheetId, chart.Id, chartType);
+        return new ChangeChartTypeCommand(sheetId, chart.Id, chartType, lineGrouping, lineMarkers);
     }
 
     public static ChangeChartSourceCommand BuildChangeSourceCommand(

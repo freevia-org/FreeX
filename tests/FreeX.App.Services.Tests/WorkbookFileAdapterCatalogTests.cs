@@ -20,7 +20,7 @@ public sealed class WorkbookFileAdapterCatalogTests
         formats.Should().Contain(format => format.Extension == ".xltm" && format.CanOpen && !format.CanSave && format.OpensAsTemplate);
         formats.Should().Contain(format => format.Extension == ".xltm" && format.CanOpen && format.CanSave && format.OpensAsTemplate);
         formats.Should().Contain(format => format.Extension == ".xls" && format.CanOpen && format.CanSave);
-        formats.Should().Contain(format => format.Extension == ".xlsb" && format.CanOpen && !format.CanSave);
+        formats.Should().Contain(format => format.Extension == ".xlsb" && format.CanOpen && format.CanSave);
         formats.Should().Contain(format => format.Extension == ".xlt" && format.CanOpen && format.CanSave && format.OpensAsTemplate);
         formats.Should().Contain(format => format.Extension == ".csv" && format.CanOpen && format.CanSave);
         formats.Should().Contain(format => format.Extension == ".txt" && format.CanOpen && format.CanSave);

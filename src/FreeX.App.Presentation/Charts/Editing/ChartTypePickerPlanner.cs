@@ -7,7 +7,9 @@ public sealed record ChartTypePickerOptionPlan(
     ChartType Type,
     string DisplayNameKey,
     string FallbackDisplayName,
-    bool IsRecommended = false);
+    bool IsRecommended = false,
+    ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
+    bool? LineMarkers = null);
 
 public sealed record ChartTypePickerCategoryPlan(
     string NameKey,
@@ -18,12 +20,16 @@ public sealed record ChartTypeGalleryChoicePlan(
     string CategoryNameKey,
     string SubtypeNameKey,
     string PreviewTextFormatKey,
-    bool IsRecommended = false);
+    bool IsRecommended = false,
+    ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
+    bool? LineMarkers = null);
 
 public sealed record ChartTypePickerOption(
     ChartType Type,
     string DisplayName,
-    bool IsRecommended = false);
+    bool IsRecommended = false,
+    ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
+    bool? LineMarkers = null);
 
 public sealed record ChartTypePickerCategory(
     string Name,
@@ -34,7 +40,14 @@ public sealed record ChartTypeGalleryChoice(
     string CategoryName,
     string SubtypeName,
     string PreviewText,
-    bool IsRecommended = false);
+    bool IsRecommended = false,
+    ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
+    bool? LineMarkers = null)
+{
+    /// <summary>True when this choice is the subtype <paramref name="chart"/> already has.</summary>
+    public bool Matches(ChartModel chart) =>
+        ChartTypeChangePlanner.MatchesSubtype(chart, Type, LineGrouping, LineMarkers);
+}
 
 public enum ChartTypePickerPanelKind
 {
@@ -121,46 +134,57 @@ public static class ChartTypePickerPlanner
         ResourceKeyTextResolver text) =>
         GetRecommendedOptions(recommendedTypes).Select(option => CreateOption(option, text)).ToList();
 
-    public static IReadOnlyList<ChartTypePickerCategoryPlan> GetCategories()
+    /// <param name="includeLineSubtypes">
+    /// False drops the Stacked / 100% Stacked / "with Markers" line subtypes (see
+    /// <see cref="ChartTypeChangePlanner.GetCategories(bool)"/>).
+    /// </param>
+    public static IReadOnlyList<ChartTypePickerCategoryPlan> GetCategories(bool includeLineSubtypes = true)
     {
-        return ChartTypeChangePlanner.GetCategories()
+        return ChartTypeChangePlanner.GetCategories(includeLineSubtypes)
             .Select(category => new ChartTypePickerCategoryPlan(
                 category.NameKey,
                 category.Choices
-                    .Select(choice => CreateOption(choice.Type))
+                    .Select(CreateOption)
                     .ToList()))
             .Where(category => category.Options.Count > 0)
             .ToList();
     }
 
-    public static IReadOnlyList<ChartTypePickerCategory> GetCategories(ResourceKeyTextResolver text) =>
-        GetCategories()
+    public static IReadOnlyList<ChartTypePickerCategory> GetCategories(
+        ResourceKeyTextResolver text,
+        bool includeLineSubtypes = true) =>
+        GetCategories(includeLineSubtypes)
             .Select(category => new ChartTypePickerCategory(
                 text.Get(category.NameKey),
                 category.Options.Select(option => CreateOption(option, text)).ToList()))
             .ToList();
 
-    public static IReadOnlyList<ChartTypeGalleryChoicePlan> GetGalleryChoices(string categoryNameKey) =>
-        GetCategories()
+    public static IReadOnlyList<ChartTypeGalleryChoicePlan> GetGalleryChoices(
+        string categoryNameKey,
+        bool includeLineSubtypes = true) =>
+        GetCategories(includeLineSubtypes)
             .Where(category => category.NameKey.Equals(categoryNameKey, StringComparison.OrdinalIgnoreCase))
             .SelectMany(category => category.Options.Select(option => new ChartTypeGalleryChoicePlan(
                 option.Type,
                 category.NameKey,
                 option.DisplayNameKey,
                 PreviewTextFormatKey,
-                option.IsRecommended)))
+                option.IsRecommended,
+                option.LineGrouping,
+                option.LineMarkers)))
             .ToList();
 
     public static IReadOnlyList<ChartTypeGalleryChoice> GetGalleryChoices(
         string categoryName,
-        ResourceKeyTextResolver text)
+        ResourceKeyTextResolver text,
+        bool includeLineSubtypes = true)
     {
-        var category = GetCategories().FirstOrDefault(candidate =>
+        var category = GetCategories(includeLineSubtypes).FirstOrDefault(candidate =>
             candidate.NameKey.Equals(categoryName, StringComparison.OrdinalIgnoreCase) ||
             text.Get(candidate.NameKey).Equals(categoryName, StringComparison.OrdinalIgnoreCase));
         return category is null
             ? []
-            : GetGalleryChoices(category.NameKey)
+            : GetGalleryChoices(category.NameKey, includeLineSubtypes)
                 .Select(choice => CreateGalleryChoice(choice, text))
                 .ToList();
     }
@@ -198,10 +222,19 @@ public static class ChartTypePickerPlanner
             ChartTypeChangePlanner.DisplayName(type),
             RecommendedTypes.Contains(type));
 
+    private static ChartTypePickerOptionPlan CreateOption(ChartTypeChoice choice) =>
+        new(
+            choice.Type,
+            ChartTypeChangePlanner.DisplayNameKey(choice.Type, choice.LineGrouping, choice.LineMarkers),
+            choice.DisplayName,
+            RecommendedTypes.Contains(choice.Type) && choice.LineGrouping == ChartLineGrouping.Standard && choice.LineMarkers != true,
+            choice.LineGrouping,
+            choice.LineMarkers);
+
     private static ChartTypePickerOption CreateOption(
         ChartTypePickerOptionPlan option,
         ResourceKeyTextResolver text) =>
-        new(option.Type, text.Get(option.DisplayNameKey), option.IsRecommended);
+        new(option.Type, text.Get(option.DisplayNameKey), option.IsRecommended, option.LineGrouping, option.LineMarkers);
 
     private static ChartTypeGalleryChoice CreateGalleryChoice(
         ChartTypeGalleryChoicePlan choice,
@@ -213,6 +246,8 @@ public static class ChartTypePickerPlanner
             text.Get(choice.CategoryNameKey),
             subtypeName,
             text.Format(choice.PreviewTextFormatKey, subtypeName),
-            choice.IsRecommended);
+            choice.IsRecommended,
+            choice.LineGrouping,
+            choice.LineMarkers);
     }
 }

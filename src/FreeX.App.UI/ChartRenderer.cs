@@ -423,6 +423,18 @@ public static partial class ChartRenderer
         // every call site below falls back to its original index-based behavior unchanged.
         var hasDateCategoryAxis = TryBuildDateCategoryAxis(chart, categories, out var dateCategoryAxisTemplate, out var dateCategoryPositionsArray);
         double[]? dateCategoryPositions = hasDateCategoryAxis ? dateCategoryPositionsArray : null;
+        // Stacked Line / 100% Stacked Line (ChartType.Line + LineGrouping): running per-point stack
+        // bases shared by every series, plus the per-point totals a 100% stack normalizes against.
+        var isStackedLine = ChartTypeSupport.IsStackedLine(chart);
+        var isPercentStackedLine = ChartTypeSupport.IsPercentStackedLine(chart);
+        var stackedLinePointCount = isStackedLine ? GetDataPointCapacity(dataStartRow, endRow) : 0;
+        var stackedLinePositiveBases = new double[stackedLinePointCount];
+        var stackedLineNegativeBases = new double[stackedLinePointCount];
+        var (stackedLinePositiveTotals, stackedLineNegativeTotals) = isPercentStackedLine
+            ? CalculateStackedPercentTotals(cellLookup, stackedLinePointCount, dataStartRow, endRow, dataStartCol, endCol)
+            : ([], []);
+        var (stackedLineAxisMinimum, stackedLineAxisMaximum) =
+            GetStackedPercentAxisBounds(isPercentStackedLine, stackedLinePositiveTotals, stackedLineNegativeTotals);
         for (uint col = dataStartCol; col <= endCol; col++)
         {
             if (ShouldSkipScatterXColumn(chart, col, dataStartCol))
@@ -754,11 +766,32 @@ public static partial class ChartRenderer
                     {
                         model.Axes.Add(CreateLineAreaCategoryAxis(chart, categories));
                     }
-                    model.Axes.Add(new LinearAxis { Position = AxisPosition.Left, Title = chart.YAxisTitle });
-                    AddSecondaryAxisIfRequested(model, chart);
+                    model.Axes.Add(new LinearAxis
+                    {
+                        Position = AxisPosition.Left,
+                        Title = chart.YAxisTitle,
+                        Minimum = stackedLineAxisMinimum,
+                        Maximum = stackedLineAxisMaximum
+                    });
+                    if (!isStackedLine)
+                        AddSecondaryAxisIfRequested(model, chart);
                 }
 
                 var series = CreateLineSeries(chart, seriesName, seriesIndex, theme);
+                if (isStackedLine)
+                {
+                    // Stacked lines don't split across a secondary axis (like every stacked type) and
+                    // carry no trendline: Excel offers neither for stacked line subtypes.
+                    series.YAxisKey = null;
+                    AddStackedLinePoints(
+                        model, series, chart, theme, pointDataLabelFormats, seriesName, seriesIndex, categories,
+                        cellLookup, dataStartRow, endRow, col, dateCategoryPositions,
+                        stackedLinePositiveBases, stackedLineNegativeBases,
+                        isPercentStackedLine, stackedLinePositiveTotals, stackedLineNegativeTotals);
+                    model.Series.Add(series);
+                    continue;
+                }
+
                 var trendPoints = chart.HasTrendline(seriesIndex) ? new List<DataPoint>() : null;
                 AddLinePoints(series, chart, cellLookup, dataStartRow, endRow, col, trendPoints, out trendPoints, dateCategoryPositions);
                 if (trendPoints is not null)

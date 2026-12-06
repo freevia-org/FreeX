@@ -282,8 +282,6 @@ public sealed partial class OptionsDialogSourceTests
 
     [
 
-        "OptFormulasAutocomplete",
-
         "OptProofingCheckSpellingAsYouType",
 
         "OptEaseFeedbackSound",

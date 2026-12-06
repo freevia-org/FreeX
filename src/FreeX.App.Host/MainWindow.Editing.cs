@@ -46,6 +46,10 @@ public partial class MainWindow
     private System.Windows.Controls.TextBlock? _signatureHelpTextBlock;
 
     private bool FunctionAutocompleteIsOpen => _functionAutocompletePopup?.IsOpen == true;
+    internal bool FunctionAutocompleteOpenForTest => FunctionAutocompleteIsOpen;
+    internal IReadOnlyList<string> FunctionAutocompleteCandidatesForTest =>
+        _functionAutocompleteListBox?.Items.Cast<string>().ToArray() ?? [];
+    internal void RefreshFormulaFunctionAutocompleteForTest() => RefreshFormulaFunctionAutocomplete(FormulaBar);
 
     private void EnterEditMode(double? clickX = null)
     {
@@ -569,7 +573,8 @@ public partial class MainWindow
             editor.CaretIndex,
             BuiltInFunctions.Names,
             _workbook.NamedRanges.Keys,
-            _workbook.Sheets.SelectMany(s => s.StructuredTables).Select(t => t.Name));
+            _workbook.Sheets.SelectMany(s => s.StructuredTables).Select(t => t.Name),
+            _options.EnableFormulaAutoComplete);
 
         if (candidates.Count == 0)
         {
