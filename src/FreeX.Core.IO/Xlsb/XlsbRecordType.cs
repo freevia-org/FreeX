@@ -196,6 +196,7 @@ internal static class XlsbRecordType
     public const int FrtBegin = 0x0023;
     public const int FrtEnd = 0x0024;
     public const int SXDI14 = 0x0414;
+    public const int SXVD14 = 0x0425;
     public const int BeginPtFilters = 0x0257;
     public const int EndPtFilters = 0x0258;
     public const int BeginPtFilter = 0x0259;

@@ -156,6 +156,66 @@ public sealed class XlsbPivotTableRoundTripTests
         }
     }
 
+    [Theory]
+    [InlineData(PivotShowValuesAs.PercentOf, "West")]
+    [InlineData(PivotShowValuesAs.DifferenceFrom, "North")]
+    [InlineData(PivotShowValuesAs.PercentDifferenceFrom, "(previous)")]
+    [InlineData(PivotShowValuesAs.DifferenceFrom, "(next)")]
+    public void SaveThenOpen_KeepsBaseItem(PivotShowValuesAs showValuesAs, string baseItem)
+    {
+        var workbook = BuildWorkbook(showValuesAs, baseItem);
+        // A pivot built in FreeX has its cache items (PivotTableCommands builds them from the source).
+        workbook.PivotCaches[0].Fields[0] = new PivotCacheFieldModel(
+            "Region", SharedItemCount: 3, ContainsString: true, SharedItems: ["East", "West", "North"], SharedItemKinds: ['s', 's', 's']);
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out var loadWarnings, out _);
+
+        saveWarnings.Should().BeEmpty();
+        loadWarnings.Should().BeEmpty();
+        var data = reloaded.Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single();
+        data.ShowValuesAs.Should().Be(showValuesAs);
+        data.BaseFieldIndex.Should().Be(0);
+        data.BaseItem.Should().Be(baseItem);
+    }
+
+    [Fact]
+    public void Save_BaseItemMatchingNoItem_WarnsThatItIsLeftOut()
+    {
+        var workbook = BuildWorkbook(PivotShowValuesAs.PercentOf, "Nowhere");
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out _, out _);
+
+        saveWarnings.Should().ContainSingle().Which.Should().Contain("base item");
+        reloaded.Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single().BaseItem.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SaveThenOpen_KeepsRepeatItemLabels(bool repeat)
+    {
+        var workbook = BuildWorkbook();
+        workbook.Sheets.SelectMany(s => s.PivotTables).Single().RepeatItemLabels = repeat;
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out var loadWarnings, out var package);
+
+        saveWarnings.Should().BeEmpty();
+        loadWarnings.Should().BeEmpty();
+        reloaded.Sheets.SelectMany(s => s.PivotTables).Single().RepeatItemLabels.Should().Be(repeat);
+
+        // Excel 2010's fillDownLabels goes in a BrtSXVD14 future record at the end of the row field's SXVD.
+        using var zip = new ZipArchive(new MemoryStream(package));
+        var records = XlsbRecordReader.ReadAll(ReadBytes(zip, "xl/pivotTables/pivotTable1.bin")).ToList();
+        // FreeX's "off" is stated explicitly too, since FreeX reads a missing setting as on.
+        var sxvd14 = records.FindIndex(r => r.Type == XlsbRecordType.SXVD14);
+        sxvd14.Should().BePositive();
+        records.Count(r => r.Type == XlsbRecordType.SXVD14).Should().Be(1, "only the row field is on an axis");
+        records[sxvd14 - 1].Type.Should().Be(XlsbRecordType.FrtBegin);
+        records[sxvd14 + 1].Type.Should().Be(XlsbRecordType.FrtEnd);
+        records[sxvd14 + 2].Type.Should().Be(XlsbRecordType.EndSXVD);
+        records[sxvd14].Data.ToArray().Should().Equal(0, 0, 0, 0, (byte)(repeat ? 1 : 0), 0, 0, 0, 0, 0, 0, 0);
+    }
+
     [Fact]
     public void Open_ExcelPivotWithNamedSourceAndOldItems_ReadsIt()
     {
@@ -191,7 +251,7 @@ public sealed class XlsbPivotTableRoundTripTests
 
     internal static Workbook BuildWorkbook() => BuildWorkbook(PivotShowValuesAs.None);
 
-    internal static Workbook BuildWorkbook(PivotShowValuesAs showValuesAs)
+    internal static Workbook BuildWorkbook(PivotShowValuesAs showValuesAs, string? baseItem = null)
     {
         var workbook = new Workbook("PivotBook");
         var sheet = workbook.AddSheet("Data");
@@ -225,7 +285,7 @@ public sealed class XlsbPivotTableRoundTripTests
         pivot.RowFields.Add(new PivotFieldModel(0));
         pivot.DataFields.Add(showValuesAs == PivotShowValuesAs.None
             ? new PivotDataFieldModel(1, "Sum of Amount", "sum", 1)
-            : new PivotDataFieldModel(1, "Sum of Amount", "sum", 1, null, showValuesAs, 0, null));
+            : new PivotDataFieldModel(1, "Sum of Amount", "sum", 1, null, showValuesAs, 0, baseItem));
         sheet.PivotTables.Add(pivot);
         return workbook;
     }
