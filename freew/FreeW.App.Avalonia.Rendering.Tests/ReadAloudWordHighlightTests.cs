@@ -173,12 +173,12 @@ public sealed class ReadAloudWordHighlightTests
         table.ColumnWidthsPt.Clear(); for (var index = 0; index < (spannedNeighbor ? 4 : 2); index++) table.ColumnWidthsPt.Add(80);
         document.Blocks.Add(table); window.Editor.LoadDocument(document); Pump(window); window.Editor.Focus();
         window.Editor.PlaceCaretInCell(0, 0, spannedNeighbor ? 1 : 0, 0, 5);
-        window.Editor.TryGetCaretRect(out var first).Should().BeTrue();
+        var first = window.Editor.CaretLeft;
         window.Editor.PlaceCaretInCell(0, 0, spannedNeighbor ? 3 : 1, 0, 5);
-        window.Editor.TryGetCaretRect(out var second).Should().BeTrue(); second.X.Should().BeGreaterThan(first.X + 20);
+        var second = window.Editor.CaretLeft; second.Should().BeGreaterThan(first + 20);
         var session = ProductionSession(window); session.Start().Should().BeTrue(); engine.Progress(new SpeechProgressRange(0, 4));
         var rectangles = window.Editor.ReadAloudHighlightRectangles;
-        rectangles.Should().NotBeEmpty().And.OnlyContain(rectangle => rectangle.Right > second.X && rectangle.X >= second.X - 1,
+        rectangles.Should().NotBeEmpty().And.OnlyContain(rectangle => rectangle.Right > second && rectangle.X >= second - 1,
             "source-reference equality must not paint the first cell's distinct physical occurrence");
         window.Editor.CellCaretInfo!.Value.Col.Should().Be(spannedNeighbor ? 3 : 1);
         shared.PlainText.Should().Be("SAME WORD");
