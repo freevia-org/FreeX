@@ -19,6 +19,9 @@ public sealed class MacReadAloudLiteralTransportTests
     public Task ActualMacBackendPreservesLiteralInputUnderSayProtocol(string text) =>
         Session.Dispatch(() =>
         {
+            if (!OperatingSystem.IsMacOS())
+                throw new PlatformNotSupportedException("Requires the macOS speech backend selection.");
+
             // This assembly references the normal shipping app. Its existing serialized test
             // session permits a scoped PATH replacement without another test observing it.
             using var temporary = new TestTemporaryDirectory("freew-mac-speech-literal-");
