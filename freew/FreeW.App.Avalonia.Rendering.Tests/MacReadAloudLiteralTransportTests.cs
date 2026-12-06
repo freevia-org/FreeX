@@ -11,7 +11,7 @@ public sealed class MacReadAloudLiteralTransportTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
 
-    [Theory]
+    [MacSpeechTheory]
     [InlineData("Plain literal paragraph")]
     [InlineData("-v?")]
     [InlineData("--help")]
@@ -19,8 +19,6 @@ public sealed class MacReadAloudLiteralTransportTests
     public Task ActualMacBackendPreservesLiteralInputUnderSayProtocol(string text) =>
         Session.Dispatch(() =>
         {
-            if (!OperatingSystem.IsMacOS()) return;
-
             // This assembly references the normal shipping app. Its existing serialized test
             // session permits a scoped PATH replacement without another test observing it.
             using var temporary = new TestTemporaryDirectory("freew-mac-speech-literal-");
@@ -117,4 +115,14 @@ public sealed class MacReadAloudLiteralTransportTests
         }, CancellationToken.None);
 
     private static string Quote(string value) => "'" + value.Replace("'", "'\"'\"'", StringComparison.Ordinal) + "'";
+}
+
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class MacSpeechTheoryAttribute : TheoryAttribute
+{
+    public MacSpeechTheoryAttribute()
+    {
+        if (!OperatingSystem.IsMacOS())
+            Skip = "Requires the macOS speech backend selection.";
+    }
 }
