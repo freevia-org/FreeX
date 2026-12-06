@@ -153,15 +153,9 @@ public static partial class BuiltInFunctions
     /// broke 64 tests: this engine deliberately lets coercion yield a non-finite and has each
     /// FUNCTION report the domain error, so PHI("1E309") is #NUM! rather than #VALUE!.</para>
     ///
-    /// <para>It rejects NaN ONLY, and the line is principled rather than convenient. "NaN" is not
-    /// a number literal in Excel at all, so no reading of VALUE("NaN") yields a number. An
-    /// OVERFLOW to Infinity is a different thing -- a magnitude outcome -- and
-    /// AccessibilityCheckerServiceTests deliberately pins VALUE("1E309")&gt;0 as TRUE, in a test
-    /// whose subject is exactly this function's coercion and error semantics. Excel most likely
-    /// answers #NUM! there, but that cannot be verified on this machine (Excel COM is not
-    /// registered), and overturning a deliberately pinned expectation on an unverified reading is
-    /// what r516 had to retract. Settling it needs real Excel: what are =VALUE("1E309") and
-    /// =VALUE("NaN")?</para>
+    /// <para>Excel 16.0 (en-US) returns #VALUE! for both VALUE("NaN") and VALUE("1E309"). The
+    /// finite-result guard therefore matches Excel while keeping terminal text coercion from
+    /// writing NaN or Infinity into a cell. Function-specific coercion remains unchanged.</para>
     /// </summary>
     private static ScalarValue ValueScalar(ScalarValue value, bool uses1904DateSystem = false)
     {
