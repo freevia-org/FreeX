@@ -6,16 +6,10 @@ using Xunit;
 namespace FreeX.Core.Formula.Tests;
 
 /// <summary>
-/// R76-perf-recursion-sweep-1: FormulaEvaluator.RunWithDepthEscalation had become a pure pass-through
-/// after round 75 removed its large-stack worker-thread escalation ("_effectiveMaxEvalDepth =
-/// MaxEvalDepth; return attempt();"), yet all three public Evaluate() entry points still wrapped
-/// their body in a "() => {...}" closure passed to it -- a heap display-class + delegate allocation
-/// on every formula-cell evaluation (the recalc hot path) for zero behavioral benefit. The fix
-/// inlines "_effectiveMaxEvalDepth = MaxEvalDepth; _evalDepth = 0;" directly at each of the three
-/// call sites (Evaluate(string), Evaluate(FormulaNode), EvaluateSpilling) and removes the helper
-/// entirely. Behavior must be byte-for-byte identical: a normal formula evaluates unchanged, and a
-/// deep/infinite recursive LAMBDA still returns #NUM! via the MaxEvalDepth guard (verified in depth
-/// by the sibling R72_LambdaRecursionDepthTests, which must still pass after this change).
+/// R76 inlines the per-call evaluation-depth reset into each public evaluation entry point. The
+/// later Excel LET/LAMBDA parity correction means local self-references now return #NAME? before
+/// recursion; these tests keep that error from affecting a subsequent evaluation on the same thread.
+/// Named recursive LAMBDA safety is covered by RecursiveLambdaMachineTests.
 /// </summary>
 public sealed class R76_FormulaEvaluatorDepthInlineTests
 {
@@ -32,16 +26,16 @@ public sealed class R76_FormulaEvaluatorDepthInlineTests
     }
 
     [Fact]
-    public void Evaluate_StringOverload_DeepRecursiveLambda_StillReturnsNumError()
+    public void Evaluate_StringOverload_LocalLetSelfReference_ReturnsNameError()
     {
         var wb = new Workbook("T");
         var sheet = wb.AddSheet("S");
 
-        // f(150) recurses far past the depth cap; the inlined guard must still cut it off
-        // gracefully with #NUM! rather than any other outcome (crash, wrong value, hang).
+        // Excel does not bind this local self-reference; it must fail with #NAME? without
+        // entering recursive evaluation.
         var result = _eval.Evaluate("=LET(f, LAMBDA(n, IF(n=0,0,n+f(n-1))), f(150))", sheet, wb);
 
-        result.Should().Be(ErrorValue.Num);
+        result.Should().Be(ErrorValue.Name);
     }
 
     [Fact]
@@ -81,8 +75,8 @@ public sealed class R76_FormulaEvaluatorDepthInlineTests
         var wb = new Workbook("T");
         var sheet = wb.AddSheet("S");
 
-        var deep = _eval.Evaluate("=LET(f, LAMBDA(n, IF(n=0,0,n+f(n-1))), f(150))", sheet, wb);
-        deep.Should().Be(ErrorValue.Num);
+        var unresolved = _eval.Evaluate("=LET(f, LAMBDA(n, IF(n=0,0,n+f(n-1))), f(150))", sheet, wb);
+        unresolved.Should().Be(ErrorValue.Name);
 
         var shallow = _eval.Evaluate("=1+1", sheet, wb);
         shallow.Should().Be(new NumberValue(2));
