@@ -108,7 +108,11 @@ public sealed class DrawingMlThemeReaderTests
         var pptx = File.ReadAllText(Path.Combine(root, "freep", "FreeP.Core.IO", "PptxPackageReader.cs"));
 
         xlsx.Should().Contain("DrawingMlThemeReader.Read").And.NotContain("ReadThemeTypeface").And.NotContain("ReadThemeColor(");
-        docx.Should().Contain("DrawingMlThemeReader.TryReadThemePart").And.NotContain("ResolveThemePartPath");
+        docx.Should().Contain("DrawingMlThemeReader.TryReadThemePart");
+        // Native theme resources need the resolved owning part too. Calling the shared
+        // resolver retains this thin-adapter contract; copying a resolver into DOCX does not.
+        docx.Replace("DrawingMlThemeReader.ResolveThemePartPath", string.Empty, StringComparison.Ordinal)
+            .Should().NotContain("ResolveThemePartPath", "theme path resolution belongs to the shared OPC reader");
         pptx.Should().Contain("DrawingMlThemeReader.TryReadThemePart").And.NotContain("ReadColorSlot").And.NotContain("ReadColorScheme");
     }
 
