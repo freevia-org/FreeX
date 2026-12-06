@@ -256,7 +256,9 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
         {
             var say = FindExecutable("say");
-            return say is null ? null : new SpeechBackend(say, [text], SupportsPause: true);
+            // A document can start with a say option such as -v?. Keep its literal text
+            // on stdin, using the same owned-process transport as the Windows backend.
+            return say is null ? null : new SpeechBackend(say, [], WriteTextToStandardInput: true, SupportsPause: true);
         }
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
