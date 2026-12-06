@@ -100,6 +100,7 @@ public sealed class DocumentEditingSession
     }
 
     public event Action? Changed;
+    internal event Action? BindingReplaced;
 
     public TextDocument Document { get; private set; }
 
@@ -146,10 +147,12 @@ public sealed class DocumentEditingSession
         Document = document;
         _resourceDocument = document;
         _commands = CreateCommandBus(document);
+        BindingReplaced?.Invoke();
     }
 
     /// <summary>Uses the owner document's sole history while commands retain this note projection context.</summary>
-    public void BindNoteDocument(TextDocument projection, DocumentEditingSession owner, int noteId, bool footnote)
+    public void BindNoteDocument(TextDocument projection, DocumentEditingSession owner, int noteId, bool footnote,
+        Func<bool>? ownerIsCurrent = null)
     {
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(owner);
@@ -158,7 +161,8 @@ public sealed class DocumentEditingSession
         var ownerCommands = owner.Commands;
         var commands = DocumentCommandBus.CreateNoteBound(ownerCommands, expectedDocument, noteId, footnote,
             new SessionCommandContext(projection, _revisionAuthor),
-            () => ReferenceEquals(owner.Document, expectedDocument) && ReferenceEquals(owner.Commands, ownerCommands));
+            () => ReferenceEquals(owner.Document, expectedDocument) && ReferenceEquals(owner.Commands, ownerCommands)
+                && (ownerIsCurrent?.Invoke() ?? true));
         try { LoadDocument(projection); }
         catch { commands.DetachNoteBinding(); throw; }
         _commands.Changed -= OnCommandsChanged;
@@ -169,7 +173,7 @@ public sealed class DocumentEditingSession
     }
 
     /// <summary>Binds a second view to the same document and its original command history.</summary>
-    public void BindSharedDocument(DocumentEditingSession owner)
+    public void BindSharedDocument(DocumentEditingSession owner, Func<bool>? ownerIsCurrent = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (ReferenceEquals(owner, this)) throw new ArgumentException("A shared view requires a separate owner session.", nameof(owner));
@@ -177,7 +181,8 @@ public sealed class DocumentEditingSession
         var ownerCommands = owner.Commands;
         var commands = DocumentCommandBus.CreateDocumentBound(ownerCommands, expectedDocument,
             new SessionCommandContext(expectedDocument, _revisionAuthor),
-            () => ReferenceEquals(owner.Document, expectedDocument) && ReferenceEquals(owner.Commands, ownerCommands));
+            () => ReferenceEquals(owner.Document, expectedDocument) && ReferenceEquals(owner.Commands, ownerCommands)
+                && (ownerIsCurrent?.Invoke() ?? true));
         try { LoadDocument(expectedDocument); }
         catch { commands.DetachBinding(); throw; }
         _commands.Changed -= OnCommandsChanged;

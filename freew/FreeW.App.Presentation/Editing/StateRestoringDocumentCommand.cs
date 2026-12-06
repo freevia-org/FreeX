@@ -54,6 +54,16 @@ public sealed class StateRestoringDocumentCommand<TState> : IDocumentCommand
         return wrapper;
     }
 
+    /// <summary>Attaches state through a view lease which can release the renderer callback
+    /// without removing the already accepted model command from history.</summary>
+    public static StateRestoringDocumentCommand<TState> FromAppliedWithRecipient(
+        IDocumentCommand command, TState before, TState after, DocumentViewStateRecipient<TState> recipient,
+        int estimatedStateBytes)
+    {
+        ArgumentNullException.ThrowIfNull(recipient);
+        return FromApplied(command, before, after, recipient.Restore, estimatedStateBytes);
+    }
+
     public void Apply(IDocumentCommandContext context)
     {
         _command.Apply(context);
