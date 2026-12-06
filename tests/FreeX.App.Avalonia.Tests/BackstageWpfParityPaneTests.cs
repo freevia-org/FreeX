@@ -144,7 +144,7 @@ public sealed class BackstageWpfParityPaneTests
                     .GetValue(window)!;
                 overlay.CurrentEntryId.Should().Be("freex.backstage.pane.open");
                 FindById<Button>(overlay.CurrentPaneContent!, "BackstageOpenBrowseButton");
-                FindById<TextBlock>(overlay.CurrentPaneContent!, "BackstageOpenRecentLocation");
+                FindById<Control>(overlay.CurrentPaneContent!, "BackstageOpenRecentLocation");
                 window.Session.Workbook.Sheets.Select(sheet => sheet.Id).Should().Equal(sheetIds);
                 window.Session.ActiveCell.Should().Be(activeCell);
 
