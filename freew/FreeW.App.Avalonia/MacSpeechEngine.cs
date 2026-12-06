@@ -21,8 +21,13 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
     private readonly ReadAloudSettings _settings;
     private readonly string _helper;
     private readonly Action<int, JsonElement>? _observe;
+    private readonly Action<Action> _postProgress;
     private Process? _process;
     private Action? _completion;
+    private Action<SpeechProgressRange>? _progress;
+    private SpeechProgressRange? _pendingProgress;
+    private long _receivedProgressSequence;
+    private bool _progressPosted, _terminalReceived;
     private long _generation;
     private bool _ready, _started, _nativePaused, _controlPending, _desiredPaused, _naturalCompleted, _disposed;
 
@@ -35,6 +40,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         _settings = ReadAloudSettingsNormalizer.Normalize(settings);
         _helper = helper;
         _observe = observe;
+        _postProgress = postProgress ?? (action => Dispatcher.UIThread.Post(action));
     }
 
     public bool IsBackendAvailable => File.Exists(_helper);
@@ -81,7 +87,9 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         }
     }
 
-    public void SpeakAsync(string text, Action onCompleted)
+    public void SpeakAsync(string text, Action onCompleted) => SpeakCore(text, null, onCompleted);
+
+    private void SpeakCore(string text, Action<SpeechProgressRange>? onProgress, Action onCompleted)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(onCompleted);
@@ -92,6 +100,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             generation = ++_generation;
             _completion = onCompleted;
+            _progress = onProgress;
         }
         if (!IsBackendAvailable) { Fail(generation, "Read Aloud is unavailable."); return; }
         Process? process = null;
@@ -127,7 +136,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
     public void SpeakAsync(string text, Action<SpeechProgressRange> onProgress, Action onCompleted)
     {
         ArgumentNullException.ThrowIfNull(onProgress);
-        SpeakAsync(text, onCompleted);
+        SpeakCore(text, onProgress, onCompleted);
     }
 
     internal static bool TryParseProgressRange(JsonElement message, string text,
@@ -135,7 +144,16 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
     {
         sequence = 0;
         range = default;
-        return false;
+        if (message.ValueKind != JsonValueKind.Object
+            || !message.TryGetProperty("event", out var name) || name.ValueKind != JsonValueKind.String || name.GetString() != "range"
+            || !message.TryGetProperty("sequence", out var order) || order.ValueKind != JsonValueKind.Number || !order.TryGetInt64(out var parsedSequence) || parsedSequence <= 0
+            || !message.TryGetProperty("start", out var start) || start.ValueKind != JsonValueKind.Number || !start.TryGetInt32(out var parsedStart)
+            || !message.TryGetProperty("length", out var length) || length.ValueKind != JsonValueKind.Number || !length.TryGetInt32(out var parsedLength)) return false;
+        var parsedRange = new SpeechProgressRange(parsedStart, parsedLength);
+        if (!parsedRange.IsValidFor(text)) return false;
+        sequence = parsedSequence;
+        range = parsedRange;
+        return true;
     }
 
     private async Task RunAsync(Process process, string text, long generation)
@@ -159,6 +177,11 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
                     {
                         if (name == "ready") _ready = true;
                         if (name == "started") _started = true;
+                        if (name is "completed" or "cancelled" or "error")
+                        {
+                            _terminalReceived = true;
+                            _pendingProgress = null;
+                        }
                         if (name is "paused" or "resumed")
                         {
                             _nativePaused = message.GetProperty("nativePaused").GetBoolean();
@@ -167,6 +190,8 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
                         ReconcileControl();
                     }
                 }
+                if (name == "range" && TryParseProgressRange(message, text, out var sequence, out var range))
+                    QueueProgress(process, generation, sequence, range);
                 _observe?.Invoke(process.Id, message.Clone());
                 if (name == "completed") completed++;
                 else if (name == "cancelled") cancelled = true;
@@ -200,6 +225,47 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
             lock (_gate) { if (ReferenceEquals(_process, process)) _process = null; }
             process.Dispose();
         }
+    }
+
+    private void QueueProgress(Process process, long generation, long sequence, SpeechProgressRange range)
+    {
+        lock (_gate)
+        {
+            if (_disposed || generation != _generation || !ReferenceEquals(_process, process)
+                || !_started || _terminalReceived || _completion is null || _progress is null
+                || sequence <= _receivedProgressSequence) return;
+            _receivedProgressSequence = sequence;
+            if (_desiredPaused) return;
+            _pendingProgress = range;
+            if (_progressPosted) return;
+            _progressPosted = true;
+        }
+        // Coalesce a delayed UI frame to its latest native unit instead of growing an unbounded queue.
+        try { _postProgress(() => DeliverProgress(generation)); }
+        catch (Exception)
+        {
+            // Optional visual progress must not turn a closed UI queue into false speech completion.
+            lock (_gate)
+            {
+                if (generation == _generation) { _progressPosted = false; _pendingProgress = null; }
+            }
+        }
+    }
+
+    private void DeliverProgress(long generation)
+    {
+        Action<SpeechProgressRange>? progress;
+        SpeechProgressRange? range;
+        lock (_gate)
+        {
+            if (_disposed || generation != _generation) return;
+            _progressPosted = false;
+            range = _pendingProgress;
+            _pendingProgress = null;
+            if (_terminalReceived || _completion is null || _desiredPaused) return;
+            progress = _progress;
+        }
+        if (range is { } current) progress?.Invoke(current);
     }
 
     public bool TryPause()
@@ -245,6 +311,8 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         lock (_gate)
         {
             ++_generation; process = _process; _process = null; _completion = null;
+            _progress = null; _pendingProgress = null; _receivedProgressSequence = 0;
+            _progressPosted = _terminalReceived = false;
             _ready = _started = _nativePaused = _controlPending = _desiredPaused = _naturalCompleted = false;
         }
         if (process is not null) StopOwned(process);
@@ -257,6 +325,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         {
             if (_disposed || generation != _generation || !_naturalCompleted || _desiredPaused) return;
             completion = _completion; _completion = null; _naturalCompleted = false;
+            _progress = null; _pendingProgress = null;
         }
         completion?.Invoke();
     });
@@ -267,6 +336,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         {
             if (_disposed || generation != _generation || _completion is null) return;
             _completion = null;
+            _progress = null; _pendingProgress = null;
         }
         BackendFailed?.Invoke(reason);
     });

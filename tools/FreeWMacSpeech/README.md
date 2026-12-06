@@ -31,6 +31,14 @@ voice, rate, volume, UTF-16 length and SHA-256 of its UTF-8 text. It never echoe
 document. `paused` and `resumed` originate from native delegate callbacks and include
 the native paused state.
 
+The additive `range` event reports a unit about to be spoken, generally a word:
+`{"event":"range","sequence":1,"start":0,"length":5}`. The positive sequence is
+local to this helper utterance; start and length address its exact input string in
+zero-based UTF-16 code units. Events carry no substring or source path, and are not
+finished-audio positions. Older callers can ignore them. The managed adapter
+validates bounds and surrogate boundaries, coalesces delayed visual progress to
+the latest pending range, and rejects paused, cancelled, terminal or stale reports.
+
 After `ready`, SIGUSR1 requests pause and SIGUSR2 requests resume. Requests made
 before speech starts are carried into its start event. SIGTERM/SIGINT stop native
 speech and exit 143; the caller must close input if it has not done so already.

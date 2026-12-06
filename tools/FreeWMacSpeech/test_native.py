@@ -110,6 +110,25 @@ def main():
             assert started["utf16Length"] == len(text.encode("utf-16-le")) // 2, started
             assert started["volume"] == 0 and abs(started["rate"] - .75) < .001, started
             assert started["voice"] == voice, started
+            ranges = [e for e in child.events if e["event"] == "range"]
+            assert ranges, child.events
+            units = [int.from_bytes(text.encode("utf-16-le")[i:i + 2], "little")
+                     for i in range(0, len(text.encode("utf-16-le")), 2)]
+            def splits_pair(offset):
+                return (0 < offset < len(units) and 0xD800 <= units[offset - 1] <= 0xDBFF
+                        and 0xDC00 <= units[offset] <= 0xDFFF)
+            previous = 0
+            for event in ranges:
+                assert set(event) == {"event", "sequence", "start", "length"}, event
+                assert all(isinstance(event[key], int) and not isinstance(event[key], bool)
+                           for key in ("sequence", "start", "length")), event
+                assert event["sequence"] > previous, event
+                previous = event["sequence"]
+                start, length = event["start"], event["length"]
+                assert 0 <= start <= len(units) and 0 < length <= len(units) - start, event
+                assert not splits_pair(start) and not splits_pair(start + length), event
+            completed = next(i for i, event in enumerate(child.events) if event["event"] == "completed")
+            assert not any(event["event"] == "range" for event in child.events[completed + 1:]), child.events
         check("literal-" + hashlib.sha256(text.encode()).hexdigest()[:8],
               ["--volume", "0", "--rate", ".75", "--voice", voice], literal)
 

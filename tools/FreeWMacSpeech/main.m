@@ -1,5 +1,6 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CommonCrypto/CommonDigest.h>
+#import <CoreFoundation/CoreFoundation.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -15,6 +16,18 @@ static void Control(int signalNumber) {
 static void Emit(NSDictionary *event) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:event options:0 error:nil];
     if (data) { fwrite(data.bytes, 1, data.length, stdout); fputc('\n', stdout); fflush(stdout); }
+}
+static void OnRunLoop(void (^work)(void)) {
+    if (NSThread.isMainThread) work();
+    else {
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, work);
+        CFRunLoopWakeUp(CFRunLoopGetMain());
+    }
+}
+static BOOL SplitsSurrogate(NSString *text, NSUInteger offset) {
+    if (offset == 0 || offset >= text.length) return NO;
+    unichar before = [text characterAtIndex:offset - 1], after = [text characterAtIndex:offset];
+    return before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
 }
 static int Fail(NSString *reason) { Emit(@{@"event": @"error", @"reason": reason}); return 2; }
 static NSString *Digest(NSData *data) {
@@ -33,6 +46,7 @@ static BOOL Number(const char *text, float *result) {
 @interface Speech : NSObject <AVSpeechSynthesizerDelegate>
 @property(nonatomic, strong) AVSpeechSynthesizer *synthesizer;
 @property(nonatomic) BOOL done, started, cancelled, wantsPause;
+@property(nonatomic) NSUInteger progressSequence;
 - (void)cancel;
 @end
 @implementation Speech
@@ -42,29 +56,48 @@ static BOOL Number(const char *text, float *result) {
     [self.synthesizer stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
 }
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)sender didStartSpeechUtterance:(AVSpeechUtterance *)utterance {
-    self.started = YES;
-    Emit(@{@"event": @"started", @"rate": @(utterance.rate), @"volume": @(utterance.volume),
-        @"voice": utterance.voice.identifier ?: @"", @"utf16Length": @(utterance.speechString.length),
-        @"textSHA256": Digest([utterance.speechString dataUsingEncoding:NSUTF8StringEncoding])});
-    if (stopRequested || self.cancelled) [self cancel];
-    else if (pauseRequested || self.wantsPause) [sender pauseSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+    OnRunLoop(^{
+        if (self.done) return;
+        self.started = YES;
+        Emit(@{@"event": @"started", @"rate": @(utterance.rate), @"volume": @(utterance.volume),
+            @"voice": utterance.voice.identifier ?: @"", @"utf16Length": @(utterance.speechString.length),
+            @"textSHA256": Digest([utterance.speechString dataUsingEncoding:NSUTF8StringEncoding])});
+        if (stopRequested || self.cancelled) [self cancel];
+        else if (pauseRequested || self.wantsPause) [sender pauseSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+    });
 }
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)sender didPauseSpeechUtterance:(AVSpeechUtterance *)utterance {
-    Emit(@{@"event": @"paused", @"nativePaused": @(sender.isPaused)});
+    OnRunLoop(^{ if (!self.done) Emit(@{@"event": @"paused", @"nativePaused": @(sender.isPaused)}); });
 }
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)sender didContinueSpeechUtterance:(AVSpeechUtterance *)utterance {
-    Emit(@{@"event": @"resumed", @"nativePaused": @(sender.isPaused)});
+    OnRunLoop(^{ if (!self.done) Emit(@{@"event": @"resumed", @"nativePaused": @(sender.isPaused)}); });
+}
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)sender willSpeakRangeOfSpeechString:(NSRange)range utterance:(AVSpeechUtterance *)utterance {
+    OnRunLoop(^{
+        if (!self.started || self.done || self.cancelled || stopRequested) return;
+        NSString *text = utterance.speechString;
+        if (range.location == NSNotFound || range.length == 0 || range.location > text.length
+            || range.length > text.length - range.location || SplitsSurrogate(text, range.location)
+            || SplitsSurrogate(text, range.location + range.length)) return;
+        // Progress carries numeric UTF-16 metadata only; never publish the spoken substring.
+        Emit(@{@"event": @"range", @"sequence": @(++self.progressSequence),
+            @"start": @(range.location), @"length": @(range.length)});
+    });
 }
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)sender didFinishSpeechUtterance:(AVSpeechUtterance *)utterance {
-    if (self.done) return;
-    if (stopRequested || self.cancelled) {
-        self.cancelled = YES; Emit(@{@"event": @"cancelled"});
-    } else Emit(@{@"event": @"completed"});
-    self.done = YES;
+    OnRunLoop(^{
+        if (self.done) return;
+        if (stopRequested || self.cancelled) {
+            self.cancelled = YES; Emit(@{@"event": @"cancelled"});
+        } else Emit(@{@"event": @"completed"});
+        self.done = YES;
+    });
 }
 - (void)speechSynthesizer:(AVSpeechSynthesizer *)sender didCancelSpeechUtterance:(AVSpeechUtterance *)utterance {
-    if (self.done) return;
-    self.cancelled = YES; self.done = YES; Emit(@{@"event": @"cancelled"});
+    OnRunLoop(^{
+        if (self.done) return;
+        self.cancelled = YES; self.done = YES; Emit(@{@"event": @"cancelled"});
+    });
 }
 @end
 
