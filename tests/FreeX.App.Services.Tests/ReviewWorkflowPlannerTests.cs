@@ -63,6 +63,18 @@ public sealed class ReviewWorkflowPlannerTests
     }
 
     [Fact]
+    public void CreatePlan_UsesIgnoreUppercasePreference()
+    {
+        var workbook = WorkbookFactory.Create();
+        var sheet = workbook.Sheets.Single();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("TEH and teh"));
+
+        var plan = ReviewWorkflowPlanner.CreatePlan(workbook, sheet.Id, ignoreUppercase: true);
+
+        plan.SpellingIssues.Select(issue => issue.Word).Should().Equal("teh");
+    }
+
+    [Fact]
     public void FindNextNote_WrapsThroughOrderedNoteAddresses()
     {
         var workbook = WorkbookFactory.Create();

@@ -13,6 +13,7 @@ public sealed class ProofingArchitectureSourceGuardTests
         foreach (var source in new[] { wpf, avalonia })
         {
             source.Should().Contain("new SpellCheckSessionController(new SpellCheckSessionAdapter(");
+            source.Should().Contain("ignoreUppercase:");
             source.Should().Contain("controller.Apply(");
             source.Should().NotContain("SpellCheckWorkflowPlanner.ScanWorksheet(");
             source.Should().NotContain("SpellCheckWorkflowPlanner.BuildReplacementCommand(");

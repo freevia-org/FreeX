@@ -98,6 +98,7 @@ public sealed class SpellCheckSessionAdapter : ISpellCheckSessionAdapter
 public sealed class SpellCheckSessionController
 {
     private readonly ISpellCheckSessionAdapter _adapter;
+    private readonly bool _ignoreUppercase;
     private readonly HashSet<string> _ignoredWords = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<SpellingIssueKey> _ignoredIssues = [];
     private HashSet<string> _customDictionary = new(StringComparer.OrdinalIgnoreCase);
@@ -107,9 +108,10 @@ public sealed class SpellCheckSessionController
     private int _correctionsApplied;
     private bool _started;
 
-    public SpellCheckSessionController(ISpellCheckSessionAdapter adapter)
+    public SpellCheckSessionController(ISpellCheckSessionAdapter adapter, bool ignoreUppercase = false)
     {
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
+        _ignoreUppercase = ignoreUppercase;
     }
 
     public SpellCheckSessionTransition Start()
@@ -198,7 +200,8 @@ public sealed class SpellCheckSessionController
             _sheetId,
             _customDictionary,
             _ignoredWords,
-            _ignoredIssues);
+            _ignoredIssues,
+            _ignoreUppercase);
         _issues = scan.Issues;
         if (scan.IsComplete)
         {
