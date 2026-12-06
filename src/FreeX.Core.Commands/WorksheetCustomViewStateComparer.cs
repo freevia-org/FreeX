@@ -40,7 +40,7 @@ internal static class WorksheetCustomViewStateComparer
         && SameList(left.HiddenRows, right.HiddenRows)
         && SameList(left.HiddenCols, right.HiddenCols)
         && SameList(left.FilterHiddenRows, right.FilterHiddenRows)
-        && Equals(left.AutoFilter, right.AutoFilter)
+        && SameAutoFilter(left.AutoFilter, right.AutoFilter)
         && SameList(left.PrintAreas, right.PrintAreas)
         && SameList(left.PrintAreaReferenceForms, right.PrintAreaReferenceForms)
         && string.Equals(left.OpaquePrintAreaExpression, right.OpaquePrintAreaExpression, StringComparison.Ordinal)
@@ -56,6 +56,31 @@ internal static class WorksheetCustomViewStateComparer
         && Equals(left.FitToPage, right.FitToPage)
         && Equals(left.ScaleToFit, right.ScaleToFit)
         && SamePrintSettings(left.PrintSettings, right.PrintSettings);
+
+    private static bool SameAutoFilter(WorksheetAutoFilterModel? left, WorksheetAutoFilterModel? right)
+    {
+        if (ReferenceEquals(left, right))
+            return true;
+        if (left is null || right is null)
+            return false;
+
+        if (!string.Equals(left.Reference, right.Reference, StringComparison.Ordinal)
+            || !string.Equals(left.NativeXml, right.NativeXml, StringComparison.Ordinal)
+            || !SameOptionalAttributes(left.NativeAttributes, right.NativeAttributes)
+            || !SameList(left.NativeChildXmls, right.NativeChildXmls)
+            || left.FilterColumns.Count != right.FilterColumns.Count)
+            return false;
+
+        for (var i = 0; i < left.FilterColumns.Count; i++)
+        {
+            if (!left.FilterColumns[i].SameAs(right.FilterColumns[i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool SameOptionalAttributes(IReadOnlyDictionary<string, string>? left, IReadOnlyDictionary<string, string>? right) =>
+        left is null || right is null ? left is null && right is null : SameAttributes(left, right);
 
     private static bool SamePrintSettings(WorksheetCustomViewPrintSettings? left, WorksheetCustomViewPrintSettings? right)
     {
