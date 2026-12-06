@@ -41,12 +41,15 @@ public sealed partial class DocumentCommandBus
         Action<DocumentCommittedTransition> onTransition,
         Action<DocumentCommittedObserverFault> onObserverFault) : IDisposable
     {
+        private DocumentCommandBus? _owner = owner;
         internal Action<DocumentCommittedTransition>? OnTransition { get; private set; } = onTransition;
         internal Action<DocumentCommittedObserverFault>? OnObserverFault { get; private set; } = onObserverFault;
         public void Dispose()
         {
             OnTransition = null; OnObserverFault = null;
-            owner._committedObservers.Remove(this);
+            var registeredOwner = _owner;
+            _owner = null;
+            registeredOwner?._committedObservers.Remove(this);
         }
     }
 }
