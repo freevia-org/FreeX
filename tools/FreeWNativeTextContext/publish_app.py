@@ -377,6 +377,11 @@ def main():
         verify_startup_profile(app, result["startupDiagnosticTransports"])
         contents = app / "Contents/MacOS"
         resources = app / "Contents/Resources"
+        speech = contents / "FreeWMacSpeech"
+        if speech.is_symlink() or not speech.is_file() or not os.access(speech, os.X_OK):
+            raise RuntimeError("The packaged native speech helper is missing or not executable")
+        if digest(speech) != result["speechHelper"]["signedSHA256"]:
+            raise RuntimeError("The packaged native speech helper changed after signing")
         if any((contents / name).exists() or (contents / name).is_symlink()
                 for name in [MANIFEST_NAME, LICENSE_NAME]):
             raise RuntimeError("Native capability data belongs in Contents/Resources, not Contents/MacOS")
@@ -434,6 +439,18 @@ def main():
             verify_managed_native(publish / "Avalonia.Native.dll")
             verify_managed_metadata(publish / "FreeW.dll", signed_hash)
             result["assemblyMetadataVerification"] = "unique ECMA-335 AssemblyMetadata fixed-string pair"
+            speech = publish / "FreeWMacSpeech"
+            if speech.is_symlink() or not speech.is_file() or not os.access(speech, os.X_OK):
+                raise RuntimeError("Publish output lacks the executable native speech helper")
+            architectures = run("speech-helper-architecture", ["lipo", "-archs", speech])
+            if architectures != "arm64":
+                raise RuntimeError("Published speech helper is not ARM64")
+            result["speechHelper"] = {
+                "publishedSHA256": digest(speech), "architectures": architectures,
+                "sourceSHA256": digest(repo / "tools/FreeWMacSpeech/main.m"),
+                "buildScriptSHA256": digest(repo / "tools/FreeWMacSpeech/build.py"),
+                "buildTargetsSHA256": digest(repo / "tools/FreeWMacSpeech/Build.targets"),
+            }
             inputs = scratch / "input"
             inputs.mkdir()
             portable = inputs / ("FreeW-v" + version + "-" + args.runtime + ".zip")
@@ -453,7 +470,13 @@ def main():
             run("plist", ["plutil", "-lint", staged / "Contents/Info.plist"])
             app = output / "FreeW.app"
             run("copy-stock-app", ["ditto", staged, app])
+            speech = app / "Contents/MacOS/FreeWMacSpeech"
+            if digest(speech) != result["speechHelper"]["publishedSHA256"]:
+                raise RuntimeError("Installer staging changed the native speech helper")
+            run("speech-helper-sign", ["codesign", "--force", "--sign", "-", speech])
             run("stock-app-deep-sign", ["codesign", "--force", "--deep", "--sign", "-", app])
+            run("speech-helper-signature", ["codesign", "--verify", "--strict", speech])
+            result["speechHelper"]["signedSHA256"] = digest(speech)
             contents = app / "Contents/MacOS"
             # Only after deep signing the stock app: preserve the EXACT already signed leaf bytes.
             shutil.copy2(native / pins["LIBRARY"], contents / pins["LIBRARY"])
@@ -476,6 +499,7 @@ def main():
             run("extract-roundtrip", ["ditto", "-x", "-k", archive, roundtrip])
             run("roundtrip-deep-strict-verify", ["codesign", "--verify", "--deep", "--strict", roundtrip / "FreeW.app"])
             verify_app_inputs(roundtrip / "FreeW.app")
+            result["speechHelper"]["roundtripSHA256"] = digest(roundtrip / "FreeW.app/Contents/MacOS/FreeWMacSpeech")
             verify_source()
             result["archiveSha256"] = digest(archive)
             (output / (archive.name + ".sha256")).write_text(result["archiveSha256"] + "  " + archive.name + "\n")
