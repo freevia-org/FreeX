@@ -30,7 +30,7 @@ public sealed class ReadAloudOwnedWindowActivationTests
     [InlineData(true, false)]
     [InlineData(true, true)]
     public Task OwnedToolbarActivationPreservesFiniteScopeAndProgressWithoutEditingOrRestarting(
-        bool paused, bool delayedVoices) => Session.Dispatch(() =>
+        bool paused, bool delayedVoices) => Session.Dispatch<bool>(async () =>
     {
         var application = global::Avalonia.Application.Current!;
         var theme = new FluentTheme();
@@ -76,6 +76,7 @@ public sealed class ReadAloudOwnedWindowActivationTests
             controls.Show(window);
             Pump(window, controls);
             window.OwnedWindows.Should().Contain(controls);
+            controls.Owner.Should().BeSameAs(window);
             var play = Find<Button>(controls, "PlayPause");
             Invoke(play);
             session.CommandAvailability.State.Should().Be(ReadAloudState.Playing);
@@ -122,6 +123,10 @@ public sealed class ReadAloudOwnedWindowActivationTests
                 pendingVoices.SetResult([new("voice-a", "Voice A", "en-US")]);
                 Pump(window, controls);
             }
+            // Cross the real 180 ms settings debounce as well: loading voice choices must not
+            // cause a delayed restart that an immediate assertion would miss.
+            await Task.Delay(250);
+            Pump(window, controls);
             Find<ComboBox>(controls, "Voice").IsEnabled.Should().BeTrue();
             voiceRequests.Should().Be(1);
             engine.Spoken.Should().Equal([Selected], "voice discovery and activation must not restart speech");
@@ -146,6 +151,7 @@ public sealed class ReadAloudOwnedWindowActivationTests
             Pump(window);
             window.OwnedWindows.Should().NotContain(controls);
             session.IsActive.Should().BeFalse();
+            return true;
         }
         finally
         {
@@ -169,6 +175,8 @@ public sealed class ReadAloudOwnedWindowActivationTests
         global::Avalonia.Input.IInputElement focused, ProgressEngine engine, bool paused, int cycle)
     {
         Pump(window, controls);
+        window.IsActive.Should().Be(focused is DocumentView);
+        controls.IsActive.Should().Be(focused is not DocumentView);
         focused.Should().BeSameAs(window.FocusManager!.GetFocusedElement());
         var rectangles = window.Editor.ReadAloudHighlightRectangles.ToArray();
         var heartbeat = false;
