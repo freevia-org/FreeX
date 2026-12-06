@@ -8,6 +8,9 @@ using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.Model;
 using SkiaSharp;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Graphics.Operations.SpecialGraphicsState;
+using UglyToad.PdfPig.Graphics.Operations.TextPositioning;
+using UglyToad.PdfPig.Graphics.Operations.TextState;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
@@ -98,7 +101,8 @@ public sealed class ComplexScriptFontSelectionTests
         {
             surface, declaration, superscript, text = Text, expectedHash, expectedPoints, expectedSpanDip,
             expectedOutlines, native, nativeRuns = painted.Runs.Select(run => new { run.Text, run.EmSizeDip, fontHash = Hash(run.FontBytes) }),
-            pdfOutlines, letters = page.Letters.Select(letter => new { letter.Value, letter.PointSize, letter.FontName, letter.StartBaseLine.X, letter.StartBaseLine.Y }),
+            pdfOutlines, serializedFontScales = page.Operations.OfType<SetFontAndSize>().Select(operation => new { font = operation.Font.Data, operation.Size }),
+            letters = page.Letters.Select(letter => new { letter.Value, letter.PointSize, letter.FontName, letter.StartBaseLine.X, letter.StartBaseLine.Y }),
         });
 
         // Both actual render paths are checked against the authored source font independently;
@@ -111,7 +115,18 @@ public sealed class ComplexScriptFontSelectionTests
         pdf.NumberOfPages.Should().Be(1);
         string.Concat(page.Letters.Select(letter => letter.Value)).Should().Be(Text);
         pdfOutlines.Should().Equal(expectedOutlines, "subset programs must contain the independently expected source outlines");
-        page.Letters.Should().OnlyContain(letter => Math.Abs(letter.PointSize - expectedPoints) < 0.002);
+        // This fixture is emitted in unscaled point coordinates. Inspect the actual Tf scale;
+        // PdfPig's convenience PointSize reports 10.49 for a serialized 10.4940004 superscript.
+        var transforms = page.Operations.OfType<ModifyCurrentTransformationMatrix>().Select(operation => operation.Value)
+            .Concat(page.Operations.OfType<SetTextMatrix>().Select(operation => operation.Value)).ToArray();
+        transforms.Should().NotBeEmpty();
+        foreach (var transform in transforms)
+        {
+            ((double)transform[0]).Should().Be(1); ((double)transform[1]).Should().Be(0); ((double)transform[2]).Should().Be(0);
+            Math.Abs((double)transform[3]).Should().Be(1, "only the native page/text Y flips are permitted in this scale oracle");
+        }
+        page.Operations.OfType<SetFontAndSize>().Should().NotBeEmpty()
+            .And.OnlyContain(operation => Math.Abs((double)operation.Size - expectedPoints) < 0.00001);
         (page.Letters.Last().StartBaseLine.X - page.Letters.First().StartBaseLine.X)
             .Should().BeApproximately(expectedSpanDip / Paint.DipPerPoint, 0.03);
         view.EmbeddedFontDiagnostics.Should().BeEmpty();
