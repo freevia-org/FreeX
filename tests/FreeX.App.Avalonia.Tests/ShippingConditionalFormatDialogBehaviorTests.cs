@@ -231,6 +231,52 @@ public sealed class ShippingConditionalFormatDialogBehaviorTests
         fixture.AssertXlsxRoundTrip(family);
     });
 
+    [Fact]
+    public Task ClosedWarning_WithNoUsableOwnerTarget_RestoresTheShippingSheetGrid() => Run(async fixture =>
+    {
+        var owner = fixture.Window;
+        var prior = owner.GetVisualDescendants().OfType<TextBox>()
+            .First(control => control.Focusable && control.IsVisible && control.IsEffectivelyEnabled);
+        var sheetGrid = (Control)typeof(ShippingMainWindow).GetField("_sheetGridHost", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(owner)!;
+        sheetGrid.Focus().Should().BeTrue("the real fallback target must be usable before the dialog");
+        var outsideBox = new TextBox { Name = "OutsideFocus" };
+        var outside = new Window { Content = outsideBox, Width = 200, Height = 120 };
+        var child = new Window { Title = "Owner focus grid fallback probe", Content = new Button { Content = "OK" }, Width = 200, Height = 120 };
+        try
+        {
+            // Prepare the external focus target before the close interaction. Creating a new
+            // window during Closed would leave unrelated startup activation queued afterward.
+            outside.Show();
+            outside.UpdateLayout();
+            await DrainAsync();
+            owner.Activate();
+            prior.Focus().Should().BeTrue();
+            var completion = child.ShowDialog(owner);
+            child.UpdateLayout();
+            await DrainAsync();
+            prior.IsEnabled = false;
+            child.Closed += (_, _) =>
+            {
+                outsideBox.Focus().Should().BeTrue();
+            };
+            child.Close();
+            await completion;
+            await DrainAsync();
+
+            var current = owner.FocusManager!.GetFocusedElement() as Control;
+            _output.WriteLine($"After close: focus={current?.GetType().Name}#{current?.Name}; gridFocusable={sheetGrid.Focusable}; gridVisible={sheetGrid.IsVisible}; gridEnabled={sheetGrid.IsEffectivelyEnabled}; gridRoot={ReferenceEquals(TopLevel.GetTopLevel(sheetGrid), owner)}; ownerActive={owner.IsActive}; children={owner.OwnedWindows.Count}");
+            owner.FocusManager.GetFocusedElement().Should().BeSameAs(sheetGrid,
+                "an invalid prior field and focus outside the owner must retain the real shipping grid fallback");
+        }
+        finally
+        {
+            child.Close();
+            outside.Close();
+            prior.IsEnabled = true;
+        }
+    });
+
     private static (string InputId, string Text, string MessageKey) InvalidInput(RuleFamily family) => family switch
     {
         RuleFamily.Highlight => ("ConditionalFormatValue1Box", " ", "ConditionalFormatDialog_InvalidValueMessage"),
@@ -373,6 +419,10 @@ public sealed class ShippingConditionalFormatDialogBehaviorTests
 
     private static Task Run(Func<RuleFixture, Task> test) => Headless.Dispatch(async () =>
     {
+        // App normally installs this once through DialogControlStyles. These tests construct
+        // the shipping window directly, so install the same process-wide, idempotent behavior.
+        typeof(ShippingMainWindow).Assembly.GetType("FreeX.App.Avalonia.OwnedDialogKeyboard", throwOnError: true)!
+            .GetMethod("Install", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
         using var directory = new TestTemporaryDirectory("freex-shipping-conditional-format-");
         var product = AppProduct.Current;
         var options = Environment.GetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable);
@@ -463,6 +513,7 @@ public sealed class ShippingConditionalFormatDialogBehaviorTests
         public Sheet Sheet { get; }
         public GridRange SelectedRange => Range(Sheet, "A1", "B3");
         public Task? PendingOpener { get; private set; }
+        public ShippingMainWindow Window => _window;
 
         public async Task<Window> OpenAsync(RuleFamily family)
         {
