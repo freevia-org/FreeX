@@ -1339,18 +1339,29 @@ public partial class MainWindow
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
         var activeCell = SheetGrid.SelectedRange?.Start;
-        if (sheet is not null &&
-            activeCell is { } cell &&
-            SelectionRangeService.GetCurrentRegion(sheet, cell) is { } currentRegion &&
-            SheetGrid.SelectedRange != currentRegion)
+        if (sheet is not null && activeCell is { } cell)
         {
-            _selectionAnchor = currentRegion.Start;
-            _selectionCursor = currentRegion.End;
+            var nextSelection = SelectionRangeService.GetNextCtrlASelection(sheet, cell, SheetGrid.SelectedRange);
+            var wholeSheet = new GridRange(
+                new CellAddress(sheet.Id, 1, 1),
+                new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol));
+            if (nextSelection == wholeSheet)
+            {
+                SelectAll();
+                return;
+            }
+
+            _selectionAnchor = nextSelection.Start;
+            _selectionCursor = nextSelection.End;
             SetSelectedRangesIfChanged(null);
-            SheetGrid.SelectedRange = currentRegion;
-            CellAddressBox.Text = FormatRangeReference(currentRegion.Start, currentRegion.End);
-            var activeCellModel = SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(sheet, sheet.GetCell(cell), cell);
-            SetFormulaBarSelectionText(FormatFormulaBarText(activeCellModel, cell));
+            SheetGrid.SelectedRange = nextSelection;
+            CellAddressBox.Text = FormatRangeReference(nextSelection.Start, nextSelection.End);
+            var selectionCell = nextSelection.Start;
+            var activeCellModel = SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(
+                sheet,
+                sheet.GetCell(selectionCell),
+                selectionCell);
+            SetFormulaBarSelectionText(FormatFormulaBarText(activeCellModel, selectionCell));
             SheetGrid.Focus();
             RefreshToolbarAfterSelectionChange();
             RefreshStatusBar();
