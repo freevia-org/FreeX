@@ -156,6 +156,28 @@ public sealed class ParagraphLinkedStyleAvailabilityTests
         AssertPureProbe(fixture, bus, context, () => 0, requested!, false);
     }
 
+    [Theory]
+    [InlineData("revision")]
+    [InlineData("tracking")]
+    [InlineData("lock")]
+    public void SuccessfulProbeDoesNotAuthorizeACommandAfterItsPolicyChanges(string changed)
+    {
+        var fixture = Create("body"); fixture.Document.TrackRevisions = changed == "revision";
+        if (changed == "tracking") fixture.Source.ParagraphFormatRevision = Revision(fixture.Source, "legacy");
+        var context = new Context(fixture.Document); var bus = new DocumentCommandBus(context);
+        var notifications = 0; bus.Changed += () => notifications++;
+        AssertPureProbe(fixture, bus, context, () => notifications, "MissingStyle", true);
+        var command = new SourceBoundParagraphFormattingCommand(fixture.Target, fixture.Source.Formatting, "MissingStyle");
+        if (changed == "revision") fixture.Source.ParagraphFormatRevision = Revision(fixture.Source, "legacy");
+        else if (changed == "tracking") fixture.Document.TrackRevisions = true;
+        else SetLocked(fixture, true);
+        var before = Snapshot(fixture);
+        Action apply = () => bus.Execute(command); apply.Should().Throw<InvalidOperationException>();
+        Snapshot(fixture).Should().Be(before); context.AuthorReads.Should().Be(0);
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeFalse(); notifications.Should().Be(0);
+        fixture.Document.Styles.Should().NotContainKey("MissingStyle");
+    }
+
     private static void AssertPureProbe(Fixture fixture, DocumentCommandBus bus, Context context,
         Func<int> notifications, string requested, bool expected)
     {
