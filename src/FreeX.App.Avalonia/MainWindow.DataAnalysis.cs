@@ -152,30 +152,37 @@ public sealed partial class MainWindow
 
         async void Accept()
         {
-            var plan = DataAnalysisPlanner.CreatePlan(_session.Workbook, _session.ActiveSheet.Id, DataAnalysisDialogSchema.ToRequest(tool, form.Values));
-            if (!plan.IsReady)
+            try
             {
-                var message = plan.ErrorMessage ?? toolName;
-                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, toolName);
-                form.Focus(DataAnalysisDialogSchema.FocusTargetFor(message));
-                return;
-            }
-
-            if (plan.OverwritesExistingData && plan.OutputRange is { } range)
-            {
-                var answer = await AvaloniaUserMessageDialog.ShowMessageAsync(
-                    dialog,
-                    new UserMessageRequest(
-                        UiText.Format("DataAnalysis_OverwritePrompt", FormatRangeReference(range)),
-                        toolName,
-                        UserMessageButtons.OkCancel,
-                        UserMessageIcon.Warning));
-                if (answer != UserMessageResult.Ok)
+                var plan = DataAnalysisPlanner.CreatePlan(_session.Workbook, _session.ActiveSheet.Id, DataAnalysisDialogSchema.ToRequest(tool, form.Values));
+                if (!plan.IsReady)
+                {
+                    var message = plan.ErrorMessage ?? toolName;
+                    await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, toolName);
+                    form.Focus(DataAnalysisDialogSchema.FocusTargetFor(message));
                     return;
-            }
+                }
 
-            accepted = plan;
-            dialog.Close();
+                if (plan.OverwritesExistingData && plan.OutputRange is { } range)
+                {
+                    var answer = await AvaloniaUserMessageDialog.ShowMessageAsync(
+                        dialog,
+                        new UserMessageRequest(
+                            UiText.Format("DataAnalysis_OverwritePrompt", FormatRangeReference(range)),
+                            toolName,
+                            UserMessageButtons.OkCancel,
+                            UserMessageIcon.Warning));
+                    if (answer != UserMessageResult.Ok)
+                        return;
+                }
+
+                accepted = plan;
+                dialog.Close();
+            }
+            catch (Exception ex)
+            {
+                RefreshShell(UiText.Format("InsertLoc_CommandFailed", ex.Message));
+            }
         }
 
         var (ok, cancel) = CreateDataAnalysisButtons(Accept, dialog.Close);
