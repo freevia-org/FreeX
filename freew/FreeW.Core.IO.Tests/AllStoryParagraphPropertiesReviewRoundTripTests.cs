@@ -4,8 +4,9 @@ using System.Xml.Linq;
 
 namespace FreeW.Core.IO.Tests;
 
-/// <summary>Ordinary registered DOCX adapter persistence, followed by source-owned selective
-/// review. No native navigation, Word execution or shared in-memory/OPC identity equivalence.</summary>
+/// <summary>Registered DOCX adapter persistence, including its default legacy table projection and
+/// an explicit ordered import profile, followed by source-owned selective review. No native
+/// navigation, Word execution or shared in-memory/OPC identity equivalence.</summary>
 public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
 {
     private const string Token = "SELECTED_PROPERTIES_SOURCE";
@@ -18,6 +19,8 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
     [InlineData("body-nested-merged", true)]
     [InlineData("nonfinal-header-cell", false)]
     [InlineData("nonfinal-header-cell", true)]
+    [InlineData("nonfinal-header-legacy-cell", false)]
+    [InlineData("nonfinal-header-legacy-cell", true)]
     [InlineData("final-footer", false)]
     [InlineData("final-footer", true)]
     [InlineData("ordered-note-cell", false)]
@@ -31,8 +34,12 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         var source = Create(surface); var original = Target(source, surface);
         var originalRevision = original.ParagraphFormatRevision;
         var input = Write(source); AssertRawProperties(input, pending: true, style: "Current", priorStyle: "Prior");
-        var document = Read(input); AssertTopology(document, surface);
+        // The default native subset deliberately leaves this unwrapped mixed story legacy.
+        // Request the public strict profile when asserting its authored ordered-root topology.
+        var orderedHeader = surface == "nonfinal-header-cell";
+        var document = Read(input, orderedHeader: orderedHeader); AssertTopology(document, surface);
         var paragraph = Target(document, surface); AssertPending(paragraph, "Prior"); AssertSentinels(paragraph); AssertOther(document);
+        var shapeOwners = surface == "grouped-header-textbox" ? GroupedShapeOwners(document) : null;
         original.StyleId.Should().Be("Current"); original.ParagraphFormatRevision.Should().BeSameAs(originalRevision);
 
         // All persistence/topology assertions precede the newly admitted owner/row capability.
@@ -47,13 +54,13 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         bus.Undo().Should().BeTrue(); AssertPending(paragraph, "Prior");
         paragraph.ParagraphFormatRevision.Should().BeSameAs(revision); paragraph.Formatting.Should().BeSameAs(current);
         paragraph.Runs.Should().ContainSingle().Which.Should().BeSameAs(run); run.FormatRevision.Should().BeSameAs(runRevision);
-        AssertOther(document); AssertTopology(document, surface);
+        AssertOther(document); AssertTopology(document, surface); AssertShapeOwners();
         bus.Redo().Should().BeTrue(); AssertResolved();
 
         var output = Write(document);
         AssertRawProperties(output, pending: false, style: accept ? "Current" : "Prior", priorStyle: null,
             expectedCurrent: accept);
-        var reopened = Read(output); AssertTopology(reopened, surface);
+        var reopened = Read(output, orderedHeader: orderedHeader); AssertTopology(reopened, surface);
         var saved = Target(reopened, surface); saved.ParagraphFormatRevision.Should().BeNull();
         saved.StyleId.Should().Be(accept ? "Current" : "Prior"); AssertFormat(saved.Formatting, current: accept);
         AssertSentinels(saved); AssertOther(reopened);
@@ -68,7 +75,12 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
             paragraph.ParagraphFormatRevision.Should().BeNull();
             paragraph.Runs.Should().ContainSingle().Which.Should().BeSameAs(run);
             run.FormatRevision.Should().BeSameAs(runRevision); AssertSentinels(paragraph); AssertOther(document);
-            AssertTopology(document, surface);
+            AssertTopology(document, surface); AssertShapeOwners();
+        }
+        void AssertShapeOwners()
+        {
+            if (shapeOwners is not null)
+                GroupedShapeOwners(document).Should().Equal(shapeOwners, (a, b) => ReferenceEquals(a, b));
         }
     }
 
@@ -111,7 +123,8 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
     [Fact]
     public void ExplicitPreservingProfileKeepsOpaqueHeaderXmlAndRelationshipsWithoutGrantingAReviewRow()
     {
-        var source = Create("final-footer");
+        const string surface = "body-nested-merged";
+        var source = Create(surface);
         var header = new PreservedPart("/word/opaque-review-header.xml", Encoding.UTF8.GetBytes(
             "<w:hdr xmlns:w=\"" + W + "\"><w:sdt><w:sdtContent><w:customXml><w:p><w:pPr><w:pPrChange w:id=\"11\" w:author=\"Opaque reviewer\"><w:pPr/></w:pPrChange></w:pPr><w:r><w:t>OPAQUE_SOURCE</w:t></w:r></w:p></w:customXml></w:sdtContent></w:sdt></w:hdr>"),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml");
@@ -131,7 +144,9 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         var input = Write(source, preserveOpaque: true); var document = Read(input, preserveOpaque: true);
         var opaque = document.Header!; opaque.IsReadOnly.Should().BeTrue(); opaque.Paragraphs.Should().BeEmpty();
         opaque.OriginalSource.Should().NotBeNull(); opaque.EnsurePreservedSourceProjectionUnchanged();
-        var target = Target(document, "final-footer"); var row = PropertiesEntry(document, target);
+        AssertTopology(document, surface);
+        var target = Target(document, surface); AssertPending(target, "Prior"); AssertSentinels(target);
+        var row = PropertiesEntry(document, target);
         RevisionList.Enumerate(document).Where(entry => entry.Target == RevisionEntryTarget.ParagraphProperties)
             .Select(entry => entry.Paragraph).Should().Equal(new[] { (Paragraph)document.Blocks[0], target }, (a, b) => ReferenceEquals(a, b));
         var bus = new DocumentCommandBus(new Context(document)); RevisionResolutionCoordinator.Reject(bus, document, row).Should().BeTrue();
@@ -140,7 +155,8 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         var reopened = Read(output, preserveOpaque: true);
         reopened.Header!.IsReadOnly.Should().BeTrue(); reopened.Header.Paragraphs.Should().BeEmpty();
         reopened.Header.EnsurePreservedSourceProjectionUnchanged();
-        Target(reopened, "final-footer").StyleId.Should().Be("Prior"); AssertOther(reopened);
+        AssertTopology(reopened, surface); AssertSentinels(Target(reopened, surface));
+        Target(reopened, surface).StyleId.Should().Be("Prior"); AssertOther(reopened);
         bus.Undo().Should().BeTrue(); bus.Redo().Should().BeTrue();
         opaque.OriginalSource.Should().NotBeNull(); opaque.EnsurePreservedSourceProjectionUnchanged();
         var replayed = Write(document, preserveOpaque: true);
@@ -174,10 +190,13 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
                 outer.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
                 outer.Rows[0].Cells[0].Paragraphs.Single().Runs.Add(new Run("OUTER_FINAL")); document.Blocks.Add(outer); break;
             case "nonfinal-header-cell":
+            case "nonfinal-header-legacy-cell":
                 var section = new Section(new PageSettings());
                 document.Blocks.Add(new Paragraph("SECTION_BOUNDARY") { SectionBreak = section });
                 document.Blocks.Add(new Paragraph("FINAL_SECTION"));
-                section.HeadersFooters.Header = HeaderFooter.FromOrderedBlocks([Cell(target)]); break;
+                section.HeadersFooters.Header = surface == "nonfinal-header-cell"
+                    ? HeaderFooter.FromOrderedBlocks([new Paragraph("HEADER_BEFORE"), Cell(target), new Paragraph("HEADER_AFTER")])
+                    : HeaderFooter.FromOrderedBlocks([Cell(target)]); break;
             case "final-footer": document.Footer = new HeaderFooter { Paragraphs = { target } }; break;
             case "ordered-note-cell":
                 other.Runs.Add(Run.FootnoteReference(7));
@@ -215,6 +234,7 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
     {
         "body-nested-merged" => ((Table)document.Blocks[1]).Rows[0].Cells[0].NestedTables.Single().Rows[0].Cells[1].Paragraphs.Single(),
         "nonfinal-header-cell" => document.Sections[0].HeadersFooters.Header!.OrderedBlocks!.OfType<Table>().Single().Rows[0].Cells[0].Paragraphs.Single(),
+        "nonfinal-header-legacy-cell" => document.Sections[0].HeadersFooters.Header!.Table!.Rows[0].Cells[0].Paragraphs.Single(),
         "final-footer" => document.Footer!.Paragraphs.Single(),
         "ordered-note-cell" => document.Footnotes[7].OrderedBlocks!.OfType<Table>().Single().Rows[0].Cells[0].Paragraphs.Single(),
         "body-textbox" => ((Paragraph)document.Blocks[1]).Runs.Single(run => run.Shape is not null).Shape!.TextParagraphs.Single(),
@@ -234,15 +254,40 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
             case "nonfinal-header-cell":
                 document.Sections.Should().HaveCount(2); document.Sections[0].HeadersFooters.Header!.HasOrderedBlocks.Should().BeTrue();
                 document.FinalSectionHeadersFooters.Header.Should().BeNull();
+                var roots = document.Sections[0].HeadersFooters.Header!.OrderedBlocks!;
+                roots.Should().HaveCount(3); roots[0].Should().BeOfType<Paragraph>().Which.PlainText.Should().Be("HEADER_BEFORE");
+                roots[1].Should().BeOfType<Table>().Which.Rows[0].Cells[0].Paragraphs.Should().ContainSingle().Which
+                    .Should().BeSameAs(Target(document, surface));
+                roots[2].Should().BeOfType<Paragraph>().Which.PlainText.Should().Be("HEADER_AFTER");
                 document.Sections[0].HeadersFooters.Header!.EnsureValidStructure(); HeaderFooter.ValidateOrderedDocumentOwnership(document); break;
+            case "nonfinal-header-legacy-cell":
+                document.Sections.Should().HaveCount(2); document.FinalSectionHeadersFooters.Header.Should().BeNull();
+                var legacy = document.Sections[0].HeadersFooters.Header!;
+                legacy.HasOrderedBlocks.Should().BeFalse(); legacy.OrderedBlocks.Should().BeNull(); legacy.Table.Should().NotBeNull();
+                legacy.Table!.Rows.Should().ContainSingle().Which.Cells.Should().ContainSingle();
+                legacy.Paragraphs.Should().ContainSingle().Which.Should().BeSameAs(Target(document, surface)); break;
             case "ordered-note-cell":
                 document.Footnotes[7].HasOrderedBlocks.Should().BeTrue(); document.Footnotes[7].EnsureValidStructure();
                 ((Paragraph)document.Blocks[0]).Runs.Should().Contain(run => run.FootnoteId == 7); break;
             case "grouped-header-textbox":
                 var group = document.Header!.Paragraphs.Single().Runs.Single(run => run.DrawingGroup is not null).DrawingGroup!;
                 group.Children.Should().HaveCount(2); group.Children[0].Should().BeOfType<Shape>();
-                group.Children[1].Should().BeOfType<DrawingGroup>().Which.Children.Should().ContainSingle().Which.Should().BeOfType<Shape>(); break;
+                var nested = group.Children[1].Should().BeOfType<DrawingGroup>().Subject;
+                nested.Children.Should().ContainSingle().Which.Should().BeOfType<Shape>();
+                group.WidthPt.Should().BeApproximately(240, 0.001); group.HeightPt.Should().BeApproximately(150, 0.001);
+                group.ChildOffsets[1].X.Should().BeApproximately(30, 0.001); group.ChildOffsets[1].Y.Should().BeApproximately(20, 0.001);
+                nested.WidthPt.Should().BeApproximately(128, 0.001); nested.HeightPt.Should().BeApproximately(76, 0.001);
+                nested.ChildOffsets.Should().ContainSingle().Which.Should().Be((0.0, 0.0));
+                var shape = (Shape)nested.Children[0]; shape.WidthPt.Should().BeApproximately(100, 0.001);
+                shape.HeightPt.Should().BeApproximately(50, 0.001); shape.TextParagraphs.Should().ContainSingle().Which
+                    .Should().BeSameAs(Target(document, surface)); break;
         }
+    }
+    private static object[] GroupedShapeOwners(TextDocument document)
+    {
+        var outer = document.Header!.Paragraphs.Single().Runs.Single(run => run.DrawingGroup is not null).DrawingGroup!;
+        var inner = (DrawingGroup)outer.Children[1];
+        return [outer, inner, (Shape)inner.Children[0]];
     }
     private static void AssertPending(Paragraph paragraph, string? priorStyle)
     {
@@ -318,8 +363,11 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
             }
         return output;
     }
-    private static TextDocument Read(byte[] bytes, bool preserveOpaque = false)
-    { using var input = new MemoryStream(bytes, writable: false); return Adapter(preserveOpaque).Load(input); }
+    private static TextDocument Read(byte[] bytes, bool preserveOpaque = false, bool orderedHeader = false)
+    {
+        using var input = new MemoryStream(bytes, writable: false);
+        return (orderedHeader ? DocxFileAdapter.Docx(HeaderFooterImportMode.StrictOrdered) : Adapter(preserveOpaque)).Load(input);
+    }
     private static DocxFileAdapter Adapter(bool preserveOpaque) => preserveOpaque
         ? DocxFileAdapter.Docx(HeaderFooterImportMode.SupportedOrderedOrPreserveSource) : DocxFileAdapter.Docx();
     private static byte[] ReadEntry(byte[] bytes, string name)
