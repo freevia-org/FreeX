@@ -22716,11 +22716,20 @@ public sealed partial class DocumentView : Control
         var binding = _caretBindingIdentity;
         if (HasLiveNoteBinding || HasBoundHistory && !IsBoundHistoryCurrent
             || RevisionList.ResolveNavigationTarget(source, entry) is not { } target
-            || !target.IsBody || target.Shape is not null
-            || !RevisionNavigationCurrent(target, source, binding)
-            || !TryNavigateBodyRevision(target)
-            || !RevisionNavigationCurrent(target, source, binding))
+            || target.Shape is not null || !RevisionNavigationCurrent(target, source, binding))
             return;
+
+        // A note is a distinct, host-owned editor. Its route retains focus and scrolling
+        // there; returning here prevents the main document from taking focus back.
+        if (target.Note is not null)
+        {
+            TryNavigateNoteRevision(target);
+            return;
+        }
+        var placed = target.HeaderFooter is not null
+            ? TryNavigateHeaderFooterRevision(target)
+            : target.IsBody && TryNavigateBodyRevision(target);
+        if (!placed || !RevisionNavigationCurrent(target, source, binding)) return;
 
         InvalidateVisual();
         Focus();
