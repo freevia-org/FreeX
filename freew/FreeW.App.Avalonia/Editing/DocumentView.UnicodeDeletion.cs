@@ -43,12 +43,12 @@ public sealed partial class DocumentView
                 return false;
             if (!CanDeleteUnicodeRange(paragraph, range))
                 return true;
-            var deletion = default(RevisionEditPlanner.DeleteResult);
+            var edit = CaptureUnicodeDeletion(range);
             ExecuteTextEditWithCaretHistory(new FreeW.Core.Model.EditHeaderFooterParagraphCommand(hfCaret.Target.SectionIndex,
                 hfCaret.Target.UseFinalSectionStore, HeaderFooterDialogPlanner.CommandSlotIndexFor(hfCaret.Target.Slot),
-                hfCaret.Target.ParaIdx, item => deletion = ApplyUnicodeDeletion(item, range)), () =>
+                hfCaret.Target.ParaIdx, edit.Apply), () =>
             {
-                _hfCaret = (hfCaret.Target, UnicodeDeletionCaret(displayRange, deletion, backward));
+                _hfCaret = (hfCaret.Target, UnicodeDeletionCaret(displayRange, edit.Result, backward));
                 _hfSelectionAnchor = null;
             });
             return true;
@@ -65,11 +65,11 @@ public sealed partial class DocumentView
                 return false;
             if (!CanDeleteUnicodeRange(paragraph, range))
                 return true;
-            var deletion = default(RevisionEditPlanner.DeleteResult);
+            var edit = CaptureUnicodeDeletion(range);
             ExecuteTextEditWithCaretHistory(new ReplaceCellParagraphRunsCommand(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx,
-                item => deletion = ApplyUnicodeDeletion(item, range)), () =>
+                edit.Apply), () =>
             {
-                var offset = UnicodeDeletionCaret(displayRange, deletion, backward);
+                var offset = UnicodeDeletionCaret(displayRange, edit.Result, backward);
                 _cellCaret = cell with { Offset = offset };
                 _cellAnchor = _cellCaret;
                 _caret = new DocPosition(cell.TableBlock, FindCellGlyphOffset(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, offset));
@@ -85,10 +85,10 @@ public sealed partial class DocumentView
             return false;
         if (!CanDeleteUnicodeRange(body, bodyRange))
             return true;
-        var result = default(RevisionEditPlanner.DeleteResult);
-        ExecuteTextEditWithCaretHistory(new ReplaceParagraphRunsCommand(_caret.Block, item => result = ApplyUnicodeDeletion(item, bodyRange)), () =>
+        var bodyEdit = CaptureUnicodeDeletion(bodyRange);
+        ExecuteTextEditWithCaretHistory(new ReplaceParagraphRunsCommand(_caret.Block, bodyEdit.Apply), () =>
         {
-            _caret = new DocPosition(_caret.Block, UnicodeDeletionCaret(bodyDisplayRange, result, backward));
+            _caret = new DocPosition(_caret.Block, UnicodeDeletionCaret(bodyDisplayRange, bodyEdit.Result, backward));
             _selectionAnchor = _caret;
         });
         return true;

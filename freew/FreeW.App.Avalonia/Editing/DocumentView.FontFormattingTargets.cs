@@ -22,6 +22,7 @@ public sealed partial class DocumentView
     private enum FontOwner { Body, Cell, HeaderFooter, Shape, Note }
     private sealed record FontSpan(Paragraph Paragraph, int Start, int End,
         Func<Paragraph?> Read, Func<Action<Paragraph>, IDocumentCommand> Command, Func<bool> Allowed,
+        ParagraphFormattingTarget? SourceOwner,
         bool IncludesMark = false);
     private sealed record FontTarget(FontOwner Owner, TextDocument Document, object Key,
         IReadOnlyList<FontSpan> Spans, bool Collapsed, Paragraph? CaretParagraph = null, int CaretOffset = 0,
@@ -109,7 +110,8 @@ public sealed partial class DocumentView
                         () => BodySelectionWitnessCurrent(selection) && BodyNestedCurrent(rangeOwner) ? rangeOwner.Source : null,
                         edit => CreateDisplayRunEditCommand(rangeAddress, edit),
                         () => BodySelectionWitnessCurrent(selection) && rangeOwner.Owner.CanFormat
-                            && FontParagraphRangeIsEditable(rangeOwner.Source, range.StartOffset, range.EndOffset), range.IncludesParagraphMark);
+                            && FontParagraphRangeIsEditable(rangeOwner.Source, range.StartOffset, range.EndOffset),
+                        rangeOwner.Owner, range.IncludesParagraphMark);
                 }).ToArray();
                 return new(FontOwner.Cell, _doc, selection, spans, false, nested.Target.Source);
             }
@@ -124,7 +126,8 @@ public sealed partial class DocumentView
             FontSpan span = new(owner.Source, from, to,
                 () => BodyNestedCurrent(owner) ? owner.Source : null,
                 edit => CreateDisplayRunEditCommand(address, edit),
-                () => BodyNestedCurrent(owner) && owner.Owner.CanFormat && FontParagraphRangeIsEditable(owner.Source, from, to));
+                () => BodyNestedCurrent(owner) && owner.Owner.CanFormat && FontParagraphRangeIsEditable(owner.Source, from, to),
+                owner.Owner);
             return new(FontOwner.Cell, _doc, (owner.Source, nested.Offset), [span], from == to, owner.Source, from);
         }
         if (_shapeCaret is { } shapeCaret)
@@ -159,7 +162,10 @@ public sealed partial class DocumentView
                 var to = index == last ? selection?.End.Offset ?? hfCaret.Offset : source.PlainText.Length;
                 spans.Add(new(source, from, to, () => GetHfParagraph(address),
                     edit => HeaderFooterFontCommand(address, source, edit),
-                    () => HfEditIsAllowed(address, from, to, mayRemoveControls: false), index < last));
+                    () => HfEditIsAllowed(address, from, to, mayRemoveControls: false),
+                    IsEmptyHeaderFooterPlaceholder(address) ? null
+                        : ParagraphFormattingTarget.ForHeaderFooter(_doc, address.SectionIndex, address.UseFinalSectionStore,
+                            HeaderFooterDialogPlanner.CommandSlotIndexFor(address.Slot), address.ParaIdx, source), index < last));
             }
             return new(FontOwner.HeaderFooter, _doc, (paragraph, hfCaret.Offset), spans, selection is null,
                 paragraph, hfCaret.Offset);
@@ -211,7 +217,8 @@ public sealed partial class DocumentView
                 var source = (Paragraph)_doc.Blocks[block];
                 return new FontSpan(source, range.Start.Offset, range.End.Offset,
                     () => block < _doc.Blocks.Count ? _doc.Blocks[block] as Paragraph : null,
-                    edit => new ReplaceParagraphRunsCommand(block, edit), () => FontParagraphRangeIsEditable(source, range.Start.Offset, range.End.Offset), block < bodySelection.End.Block);
+                    edit => new ReplaceParagraphRunsCommand(block, edit), () => FontParagraphRangeIsEditable(source, range.Start.Offset, range.End.Offset),
+                    ParagraphFormattingTarget.ForBody(_doc, block, source), block < bodySelection.End.Block);
             }).ToArray();
             return new(FontOwner.Body, _doc, bodySelection, spans, false, BodyRanges: ranges);
         }
@@ -266,7 +273,8 @@ public sealed partial class DocumentView
         var source = GetCellParagraph(block, row, col, paragraph)!;
         return new(source, from, to, () => GetCellParagraph(block, row, col, paragraph),
             edit => new ReplaceCellParagraphRunsCommand(block, row, col, paragraph, edit),
-            () => FontParagraphRangeIsEditable(source, from, to) && CellFontOwnerIsEditable(block, row, col));
+            () => FontParagraphRangeIsEditable(source, from, to) && CellFontOwnerIsEditable(block, row, col),
+            ParagraphFormattingTarget.ForCell(_doc, block, row, col, paragraph, source));
     }
 
     private bool CellFontOwnerIsEditable(int block, int row, int col)
@@ -426,13 +434,13 @@ public sealed partial class DocumentView
             return;
         }
         var commands = target.Spans.Where(span => FontRangeFormats(span.Paragraph, span.Start, span.End)
-            .Any(format => transform(format) != format)).Select(span => span.Command(paragraph =>
+            .Any(format => transform(format) != format)).Select(span =>
             {
-                var clone = DocumentModelCloner.CloneParagraphTextRange(paragraph, span.Start, span.End,
-                    RevisionClonePolicy.Preserve, transform, preserveUnselectedText: true);
-                paragraph.Runs.Clear(); paragraph.Runs.AddRange(clone.Runs);
-                paragraph.BookmarkBoundaries.Clear(); paragraph.BookmarkBoundaries.AddRange(clone.BookmarkBoundaries);
-            })).ToArray();
+                var edit = new FontRangeEdit(span.Start, span.End, transform);
+                var command = span.Command(edit.Apply);
+                return command is SourceBoundParagraphRunEditCommand ? command
+                    : new ParagraphOwnerGuardedFontCommand(target.Document, FontSourceOwner(span), command);
+            }).ToArray();
         DocumentUndoGroupExecutor.Execute(_bus, commands.Concat(FontMarkCommands(target, transform)).ToArray(), "Character Formatting");
     }
 
@@ -443,7 +451,10 @@ public sealed partial class DocumentView
             var seed = ParagraphMarkFormatting.GetRawSeed(span.Paragraph);
             var after = transform(seed);
             if (after != seed)
-                yield return new SetParagraphMarkFormattingCommand(target.Document, span.Paragraph, _ => span.Read(), after);
+            {
+                var resolver = new FontParagraphResolver(target.Document, FontSourceOwner(span));
+                yield return new SetParagraphMarkFormattingCommand(target.Document, span.Paragraph, resolver.Resolve, after);
+            }
         }
     }
 
