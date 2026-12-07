@@ -424,6 +424,7 @@ public sealed partial class XlsxFileAdapter
 
             sheet.FormControls.Add(formControl);
         }
+        sheet.OleObjects.AddRange(layout.OleObjects);
         foreach (var conditionalFormat in layout.AdvancedConditionalFormats)
             sheet.ConditionalFormats.Add(RemapConditionalFormat(conditionalFormat, sheet.Id));
         foreach (var ignoredErrorAddress in layout.IgnoredErrors.ExpandedCells)

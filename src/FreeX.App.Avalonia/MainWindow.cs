@@ -5668,6 +5668,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         // Legacy form controls (checkbox/option/spinner/scrollbar/groupbox/label) live on the sheet,
         // not in viewport.DrawingObjects — paint them before the early-out so they render standalone.
+        // Embedded/linked OLE objects show their cached preview picture, as Excel does when it can't
+        // activate the object. They also live on the sheet, outside viewport.DrawingObjects.
+        AddOleObjectOverlays(overlay, viewport);
+
         AddFormControlOverlays(overlay, viewport);
 
         // Formula-auditing trace arrows live in an app-side set, not in viewport.DrawingObjects —

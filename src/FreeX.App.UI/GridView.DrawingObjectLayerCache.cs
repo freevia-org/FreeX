@@ -40,7 +40,9 @@ public partial class GridView
         int DrawingObjectZOrderCount,
         IReadOnlyList<FormControlModel>? FormControls,
         int FormControlCount,
-        int FormControlStamp);
+        int FormControlStamp,
+        IReadOnlyList<OleObjectModel>? OleObjects,
+        int OleObjectCount);
 
     private void RenderDrawingObjectLayersWithCache(DrawingContext dc)
     {
@@ -127,6 +129,7 @@ public partial class GridView
             RenderTextBoxes(dc);
         }
 
+        RenderOleObjects(dc);
         RenderFormControls(dc);
     }
 
@@ -159,7 +162,9 @@ public partial class GridView
             DrawingObjectZOrder?.Count ?? 0,
             FormControls,
             FormControls?.Count ?? 0,
-            CalculateFormControlLayerStamp(FormControls));
+            CalculateFormControlLayerStamp(FormControls),
+            OleObjects,
+            OleObjects?.Count ?? 0);
 
     private static int CalculateFormControlLayerStamp(IReadOnlyList<FormControlModel>? controls)
     {
