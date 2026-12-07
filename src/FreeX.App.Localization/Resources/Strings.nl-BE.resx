@@ -16204,6 +16204,9 @@ and {0} more.</value>
   <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
     <value>Gra_fiek van lijnaanpassing</value>
   </data>
+  <data name="DataAnalysis_NewWorkbook" xml:space="preserve">
+    <value>Nieuwe _werkmap</value>
+  </data>
   <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
     <value>Nieuw _werkblad:</value>
   </data>

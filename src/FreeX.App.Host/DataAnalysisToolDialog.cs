@@ -207,6 +207,23 @@ public sealed class DataAnalysisToolDialog : Window
                 break;
             }
 
+            case DataAnalysisControlKind.Option:
+            {
+                var option = new RadioButton
+                {
+                    Content = label,
+                    GroupName = "DataAnalysis" + control.OptionGroup,
+                    IsChecked = control.DefaultChecked,
+                    Tag = control.OptionGroup,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(12, top, 8, 0),
+                };
+                AutomationProperties.SetAutomationId(option, "DataAnalysis" + control.Id + "Option");
+                _options[control.Id] = option;
+                Place(grid, option, row, 0);
+                break;
+            }
+
             case DataAnalysisControlKind.OptionWithText:
             {
                 var option = new RadioButton

@@ -77,6 +77,78 @@ public sealed class DataAnalysisDialogTests
     }
 
     [Fact]
+    public async Task NewWorkbookOutput_OpensResultInItsOwnWindow()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var owner = new MainWindow([]);
+            Task? opener = null;
+            MainWindow? opened = null;
+            try
+            {
+                owner.Show();
+                var sheet = owner.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Sales"));
+                double[] values = [12, 15, 11, 18];
+                for (var i = 0; i < values.Length; i++)
+                    sheet.SetCell(new CellAddress(sheet.Id, (uint)i + 2, 1), new NumberValue(values[i]));
+                var before = RegisteredWindows();
+
+                opener = InvokePrivateTask(owner, "ShowDataAnalysisDialogAsync");
+                var picker = await WaitForOwnedDialogAsync(owner, "DataAnalysisDialog");
+                Find<ListBox>(picker!, "DataAnalysisToolList").SelectedIndex = 5;
+                Click(Find<Button>(picker!, "DataAnalysisOkButton"));
+
+                var tool = await WaitForOwnedDialogAsync(owner, "DataAnalysisToolDialog");
+                Find<TextBox>(tool!, "DataAnalysisInputRangeBox").Text = "$A$1:$A$5";
+                Find<CheckBox>(tool!, "DataAnalysisLabelsCheck").IsChecked = true;
+                Find<CheckBox>(tool!, "DataAnalysisSummaryStatisticsCheck").IsChecked = true;
+                Find<RadioButton>(tool!, "DataAnalysisNewWorkbookOption").IsChecked = true;
+                Click(Find<Button>(tool!, "DataAnalysisOkButton"));
+
+                await Task.WhenAny(opener, Task.Delay(3000));
+                opener.IsCompleted.Should().BeTrue();
+                opened = RegisteredWindows().Except(before).Should().ContainSingle().Subject;
+                opened.Session.Workbook.Should().NotBeSameAs(owner.Session.Workbook);
+                var output = opened.Session.Workbook.Sheets[0];
+                output.GetValue(1, 1).Should().Be(new TextValue("Sales"));
+                output.GetValue(3, 2).Should().Be(new NumberValue(14));
+                sheet.GetCell(new CellAddress(sheet.Id, 1, 3)).Should().BeNull("the source workbook is left alone");
+            }
+            finally
+            {
+                foreach (var owned in owner.OwnedWindows.ToArray())
+                {
+                    if (owned.IsVisible)
+                        owned.Close();
+                }
+
+                if (opener is not null)
+                    await Task.WhenAny(opener, Task.Delay(1000));
+                foreach (var window in new[] { opened, owner })
+                {
+                    if (window is null)
+                        continue;
+                    window.AllowCloseWithoutDirtyPromptForParityCapture();
+                    if (window.IsVisible)
+                        window.Close();
+                }
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static IReadOnlyList<MainWindow> RegisteredWindows()
+    {
+        var registry = typeof(MainWindow).GetField("WindowRegistry", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var windows = (IEnumerable<MainWindow>)registry.GetType()
+            .GetProperty("Windows", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public)!
+            .GetValue(registry)!;
+        return windows.ToList();
+    }
+
+    [Fact]
     public async Task RandomNumberGeneration_DistributionSwitchRelabelsParameters()
     {
         await Session.Dispatch(async () =>

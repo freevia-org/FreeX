@@ -15372,6 +15372,9 @@ and {0} more.</value>
   <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
     <value>_Çizgi Uyumu Çizimleri</value>
   </data>
+  <data name="DataAnalysis_NewWorkbook" xml:space="preserve">
+    <value>Yeni _Çalışma Kitabı</value>
+  </data>
   <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
     <value>Yeni Çalışma _Sayfası:</value>
   </data>

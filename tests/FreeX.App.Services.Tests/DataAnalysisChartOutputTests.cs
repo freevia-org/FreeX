@@ -218,6 +218,49 @@ public sealed class DataAnalysisChartOutputTests
         resavedXml.Should().Contain("<c:v>Predicted Sales</c:v>");
     }
 
+    [Fact]
+    public void NewWorkbookOutput_WritesValuesAtA1OfAFreshWorkbookAndLeavesSourceAlone()
+    {
+        using var session = SessionWithData();
+        var sheet = session.ActiveSheet;
+        var plan = DataAnalysisPlanner.CreatePlan(session.Workbook, sheet.Id, new DataAnalysisRequest(AnalysisToolKind.Regression)
+        {
+            InputRange = "A1:A9",
+            SecondRange = "B1:B9",
+            Labels = true,
+            ResidualPlots = true,
+            NormalProbabilityPlots = true,
+            OutputMode = DataAnalysisOutputMode.NewWorkbook,
+        });
+        plan.IsReady.Should().BeTrue(plan.ErrorMessage);
+        plan.CreatesNewWorkbook.Should().BeTrue();
+        plan.Command.Should().BeNull();
+
+        var workbook = WorkbookFactory.Create(new WorkbookCreationOptions(Name: "Book2"));
+        using var output = DataAnalysisWorkbookBuilder.CreateSession(plan, new WorkbookSessionFactory(), workbook, 240, 320);
+        output.Should().NotBeNull();
+        var target = output!.Workbook.Sheets[0];
+        target.GetValue(1, 1).Should().Be(new TextValue("SUMMARY OUTPUT"));
+        // The residual plot would point at Book1's X values, so only the output-only
+        // Normal Probability Plot comes along.
+        target.Charts.Select(c => c.Title).Should().Equal("Normal Probability Plot");
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 4)).Should().BeNull();
+        session.Workbook.Sheets.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void NewWorkbookOutput_IsRefusedForFormulaTools()
+    {
+        using var session = SessionWithData();
+        var plan = DataAnalysisPlanner.CreatePlan(session.Workbook, session.ActiveSheet.Id, new DataAnalysisRequest(AnalysisToolKind.MovingAverage)
+        {
+            InputRange = "A1:A9",
+            Labels = true,
+            OutputMode = DataAnalysisOutputMode.NewWorkbook,
+        });
+        plan.IsReady.Should().BeFalse();
+    }
+
     private static string ReadPart(byte[] package, string name)
     {
         using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(package));

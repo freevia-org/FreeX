@@ -16241,6 +16241,9 @@ and {0} more.</value>
   <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
     <value>Diagrame de potrivire _liniară</value>
   </data>
+  <data name="DataAnalysis_NewWorkbook" xml:space="preserve">
+    <value>Registru de calcul _nou</value>
+  </data>
   <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
     <value>Foaie de lucru _nouă:</value>
   </data>

@@ -16211,6 +16211,9 @@ and {0} more.</value>
   <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
     <value>Графикони _прилагођавања праве</value>
   </data>
+  <data name="DataAnalysis_NewWorkbook" xml:space="preserve">
+    <value>Нова _радна свеска</value>
+  </data>
   <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
     <value>Нови _радни лист:</value>
   </data>

@@ -15372,6 +15372,9 @@ and {0} more.</value>
   <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
     <value>_Linjetilpasningsplott</value>
   </data>
+  <data name="DataAnalysis_NewWorkbook" xml:space="preserve">
+    <value>Ny _arbeidsbok</value>
+  </data>
   <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
     <value>Nytt _regneark:</value>
   </data>

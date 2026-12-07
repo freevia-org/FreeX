@@ -16,6 +16,9 @@ public enum DataAnalysisControlKind
     /// <summary>A check box.</summary>
     Check,
 
+    /// <summary>An option button with no box of its own ("New Workbook").</summary>
+    Option,
+
     /// <summary>A check box followed by a text box that is only used while checked.</summary>
     CheckWithText,
 
@@ -107,6 +110,7 @@ public static class DataAnalysisDialogSchema
     public const string OutputGroup = "Output";
     public const string OutputRange = "OutputRange";
     public const string NewWorksheet = "NewWorksheet";
+    public const string NewWorkbook = "NewWorkbook";
     public const string Columns = "Columns";
     public const string Rows = "Rows";
 
@@ -220,7 +224,13 @@ public static class DataAnalysisDialogSchema
 
         rows.Add(new("OutputHeading", DataAnalysisControlKind.Heading, "DataAnalysis_OutputGroup", "Output options"));
         rows.Add(new(OutputRange, DataAnalysisControlKind.OptionWithText, "DataAnalysis_OutputRange", "_Output Range:", DefaultChecked: true, OptionGroup: OutputGroup));
-        rows.Add(new(NewWorksheet, DataAnalysisControlKind.OptionWithText, "DataAnalysis_NewWorksheet", "New Worksheet _Ply:", OptionGroup: OutputGroup));
+        // Moving Average and Exponential Smoothing write formulas aligned with their input, so
+        // Excel offers them an output range only.
+        if (kind is not (AnalysisToolKind.MovingAverage or AnalysisToolKind.ExponentialSmoothing))
+        {
+            rows.Add(new(NewWorksheet, DataAnalysisControlKind.OptionWithText, "DataAnalysis_NewWorksheet", "New Worksheet _Ply:", OptionGroup: OutputGroup));
+            rows.Add(new(NewWorkbook, DataAnalysisControlKind.Option, "DataAnalysis_NewWorkbook", "New _Workbook", OptionGroup: OutputGroup));
+        }
 
         if (tool.Has(DataAnalysisFields.SummaryStatistics))
         {
@@ -301,7 +311,12 @@ public static class DataAnalysisDialogSchema
             DistributionParameters = Enumerable.Range(0, MaxDistributionParameters).Select(i => values.Text(Parameter + i)).ToArray(),
             RandomSeed = values.Text(RandomSeed),
             Inverse = values.Check(Inverse),
-            OutputMode = values.Choice(OutputGroup) == NewWorksheet ? DataAnalysisOutputMode.NewWorksheet : DataAnalysisOutputMode.OutputRange,
+            OutputMode = values.Choice(OutputGroup) switch
+            {
+                NewWorksheet => DataAnalysisOutputMode.NewWorksheet,
+                NewWorkbook => DataAnalysisOutputMode.NewWorkbook,
+                _ => DataAnalysisOutputMode.OutputRange,
+            },
             OutputRange = values.Text(OutputRange),
             NewWorksheetName = values.Text(NewWorksheet),
         };

@@ -31,3 +31,27 @@ public sealed class DataAnalysisDialogSchemaTests
         }
     }
 }
+
+public sealed class DataAnalysisNewWorkbookOptionTests
+{
+    [Theory]
+    [InlineData(AnalysisToolKind.MovingAverage)]
+    [InlineData(AnalysisToolKind.ExponentialSmoothing)]
+    public void FormulaTools_OfferOutputRangeOnly(AnalysisToolKind kind)
+    {
+        var ids = DataAnalysisDialogSchema.Build(kind).Select(c => c.Id).ToList();
+        Assert.Contains(DataAnalysisDialogSchema.OutputRange, ids);
+        Assert.DoesNotContain(DataAnalysisDialogSchema.NewWorksheet, ids);
+        Assert.DoesNotContain(DataAnalysisDialogSchema.NewWorkbook, ids);
+    }
+
+    [Fact]
+    public void NewWorkbookChoice_MapsToNewWorkbookOutput()
+    {
+        var controls = DataAnalysisDialogSchema.Build(AnalysisToolKind.DescriptiveStatistics);
+        Assert.Contains(controls, c => c.Id == DataAnalysisDialogSchema.NewWorkbook && c.Kind == DataAnalysisControlKind.Option);
+        var values = new DataAnalysisDialogValues();
+        values.Choices[DataAnalysisDialogSchema.OutputGroup] = DataAnalysisDialogSchema.NewWorkbook;
+        Assert.Equal(DataAnalysisOutputMode.NewWorkbook, DataAnalysisDialogSchema.ToRequest(AnalysisToolKind.DescriptiveStatistics, values).OutputMode);
+    }
+}

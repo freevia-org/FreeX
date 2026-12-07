@@ -19505,6 +19505,9 @@ and {0} more.</value>&#xD;
   <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
     <value>Courbe de régr_ession</value>
   </data>
+  <data name="DataAnalysis_NewWorkbook" xml:space="preserve">
+    <value>Nouveau _classeur</value>
+  </data>
   <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
     <value>Une nouvelle _feuille :</value>
   </data>

@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.DataAnalysis;
+using FreeX.App.Services;
 using FreeX.App.Presentation.Dialogs;
 using FreeX.Core.Calc.AnalysisToolPak;
 
@@ -29,6 +30,32 @@ public sealed partial class MainWindow
     private readonly Dictionary<AnalysisToolKind, DataAnalysisDialogValues> _dataAnalysisValues = [];
     private AnalysisToolKind? _lastDataAnalysisTool;
 
+    // Excel numbers each new workbook Book2, Book3, ... for the whole app session.
+    private static readonly NewWorkbookNameSequence DataAnalysisWorkbookNames = new();
+
+    /// <summary>"New Workbook" output: the result opens in its own new workbook window.</summary>
+    private void OpenDataAnalysisWorkbook(DataAnalysisPlan plan, string toolName)
+    {
+        var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
+        var workbook = WorkbookFactory.CreateFromAppOptions(_optionsRuntimeSession.LiveOptions, DataAnalysisWorkbookNames.Next());
+        var session = DataAnalysisWorkbookBuilder.CreateSession(plan, _sessionFactory, workbook, viewportHeight, viewportWidth);
+        if (session is null)
+        {
+            ShowEditIssue(toolName);
+            return;
+        }
+
+        // Like Excel's, the new workbook holds unsaved results: closing it asks to save.
+        session.MarkDirtyFromHost();
+        var window = App.OpenNewDocumentWindow();
+        window.ReplaceSession(session);
+        window.RefreshViewportSizeForZoom();
+        window.ClearSelectedDrawingObject();
+        window._session.DataValidationPromptResolver = window.ResolveDataValidationPrompt;
+        window._session.SortAdjacentDataPromptResolver = window.ResolveSortAdjacentDataPrompt;
+        window.RefreshShell(UiText.Format("DataAnalysis_StatusFormat", toolName, workbook.Name));
+    }
+
     private async Task ShowDataAnalysisDialogAsync()
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
@@ -44,6 +71,12 @@ public sealed partial class MainWindow
             return;
 
         var toolName = UiText.Get(DataAnalysisToolCatalog.Get(kind).ResourceKey);
+        if (plan.CreatesNewWorkbook)
+        {
+            OpenDataAnalysisWorkbook(plan, toolName);
+            return;
+        }
+
         var result = _session.ExecuteDataAnalysisPlan(plan);
         if (!result.Success)
         {
@@ -420,6 +453,22 @@ public sealed partial class MainWindow
 
                     Place(caption, row, 0);
                     Place(panel, row, 1);
+                    break;
+                }
+
+                case DataAnalysisControlKind.Option:
+                {
+                    var option = new RadioButton
+                    {
+                        Content = label,
+                        GroupName = "DataAnalysis" + control.OptionGroup,
+                        IsChecked = control.DefaultChecked,
+                        Margin = new Thickness(12, top, 8, 0),
+                        VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    };
+                    AutomationProperties.SetAutomationId(option, "DataAnalysis" + control.Id + "Option");
+                    _options[control.Id] = (control.OptionGroup ?? control.Id, option);
+                    Place(option, row, 0);
                     break;
                 }
 

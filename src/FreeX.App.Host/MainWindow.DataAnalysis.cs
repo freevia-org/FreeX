@@ -2,6 +2,9 @@ using System.Windows;
 using System.Windows.Controls;
 using FreeX.App.Presentation.DataAnalysis;
 using FreeX.App.Presentation.Dialogs;
+using FreeX.App.Services;
+using Free.Shared.AppServices;
+using Microsoft.Extensions.DependencyInjection;
 using FreeX.Core.Calc.AnalysisToolPak;
 using FreeX.Core.Model;
 
@@ -49,6 +52,12 @@ public partial class MainWindow
         if (!confirmed || accepted is null)
             return;
 
+        if (accepted.CreatesNewWorkbook)
+        {
+            OpenDataAnalysisWorkbook(accepted, UiText.Get(DataAnalysisToolCatalog.Get(tool).ResourceKey));
+            return;
+        }
+
         var result = _session.ExecuteDataAnalysisPlan(accepted);
         if (!result.Success)
         {
@@ -85,5 +94,36 @@ public partial class MainWindow
         return range.Start.Sheet != _currentSheetId && _workbook.GetSheet(range.Start.Sheet) is { } sheet
             ? SheetNameFormatter.QuoteIfNeeded(sheet.Name) + "!" + text
             : text;
+    }
+
+    /// <summary>
+    /// "New Workbook" output: like Excel, the result opens as a new, unsaved workbook (Book2, ...)
+    /// in its own window. Built here, then handed to an independent window (the same DI path
+    /// startup and recovery use) once that window has loaded.
+    /// </summary>
+    private void OpenDataAnalysisWorkbook(DataAnalysisPlan plan, string toolName)
+    {
+        var workbook = WorkbookFactory.CreateFromAppOptions(_options, _newWorkbookNameSequence.Next());
+        if (!DataAnalysisWorkbookBuilder.Fill(plan, workbook) || App.Services is null)
+        {
+            _messageService.ShowWarning(plan.ErrorMessage ?? toolName, toolName);
+            return;
+        }
+
+        var window = App.Services.GetRequiredService<MainWindow>();
+        var autosaveStore = AutosaveSnapshotStore.CreateDefault(
+            App.Services.GetRequiredService<IApplicationDataPathProvider>());
+        window.AttachAutosaveService(new AutosaveService(autosaveStore), autosaveStore);
+        window.Show();
+        window.Activate();
+        // After the window's own Loaded work (which sets up its initial workbook) has run.
+        _ = window.Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+            () =>
+            {
+                window.AdoptWorkbookAsInitial(workbook);
+                window.HideStartScreen();
+                window.MarkWorkbookDirty();
+            });
     }
 }
