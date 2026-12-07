@@ -9,7 +9,7 @@ public static partial class RevisionList
         BodyBlock, StoryAttachments, StoryMode,
         StoryRoot, StoryParagraph, StoryTable, Row, Cell, RowControl, CellControl, RowGrid,
         CellSpan, CellParagraph, NestedTable, CellOffsets, Note, NoteMode, NoteRoot,
-        Run, Shape, Group, Child, ShapeParagraph, Wrapper,
+        Run, RunControl, Shape, Group, Child, ShapeParagraph, Wrapper,
     }
 
     internal sealed record HeaderAttachment(int SectionIndex, Section? Section, SectionHeadersFooters Store, int Slot);
@@ -42,6 +42,7 @@ public static partial class RevisionList
             PropertiesEdgeKind.NoteMode => Owner is Footnote f ? f.OrderedStory : ((Endnote)Owner).OrderedStory,
             PropertiesEdgeKind.NoteRoot => Owner is Footnote foot ? foot.Content.ElementAtOrDefault(Index) : ((Endnote)Owner).Content.ElementAtOrDefault(Index),
             PropertiesEdgeKind.Run => ((Paragraph)Owner).Runs.ElementAtOrDefault(Index),
+            PropertiesEdgeKind.RunControl => ((Run)Owner).Control,
             PropertiesEdgeKind.Shape => ((Run)Owner).Shape,
             PropertiesEdgeKind.Group => ((Run)Owner).DrawingGroup,
             PropertiesEdgeKind.Child => ((DrawingGroup)Owner).Children.ElementAtOrDefault(Index),
@@ -307,7 +308,8 @@ public static partial class RevisionList
                     _occurrences.Add(owner); _counts.TryGetValue(paragraph, out var count); _counts[paragraph] = count + 1;
                     for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
                     {
-                        var run = paragraph.Runs[runIndex]; var runPath = Append(path, new(paragraph, PropertiesEdgeKind.Run, runIndex, run));
+                        var run = paragraph.Runs[runIndex]; var runPath = Append(path, new(paragraph, PropertiesEdgeKind.Run, runIndex, run),
+                            new(run, PropertiesEdgeKind.RunControl, 0, run.Control));
                         // Word excludes textboxes in notes and inside other textboxes. Their stored
                         // paths still count for ambiguity; only new pPr authority is unavailable.
                         if (run.Shape is { } shape) Shape(shape, Append(runPath, new(run, PropertiesEdgeKind.Shape, 0, shape)), eligible && !note && !insideTextBox, note, grouped, attachments);
