@@ -231,23 +231,22 @@ public static class AutoFilterDialogCriteriaPlanner
             : null;
     }
 
-    public static string BuildDatePresetCriteriaText(string preset, DateTime today)
+    public static string BuildDatePresetCriteriaText(string preset)
     {
-        var date = today.Date;
         return preset switch
         {
-            "Today" => $"date={FormatIsoDate(date)}",
-            "Yesterday" => $"date={FormatIsoDate(date.AddDays(-1))}",
-            "Tomorrow" => $"date={FormatIsoDate(date.AddDays(1))}",
-            "This Week" => BuildDateBetweenCriteria(StartOfWeek(date)),
-            "Last Week" => BuildDateBetweenCriteria(StartOfWeek(date).AddDays(-7), days: 7),
-            "Next Week" => BuildDateBetweenCriteria(StartOfWeek(date).AddDays(7), days: 7),
-            "This Month" => BuildMonthCriteria(new DateTime(date.Year, date.Month, 1)),
-            "Last Month" => BuildMonthCriteria(new DateTime(date.Year, date.Month, 1).AddMonths(-1)),
-            "Next Month" => BuildMonthCriteria(new DateTime(date.Year, date.Month, 1).AddMonths(1)),
-            "This Year" => BuildYearCriteria(date.Year),
-            "Last Year" => BuildYearCriteria(date.Year - 1),
-            "Next Year" => BuildYearCriteria(date.Year + 1),
+            "Today" => "datepreset:today",
+            "Yesterday" => "datepreset:yesterday",
+            "Tomorrow" => "datepreset:tomorrow",
+            "This Week" => "datepreset:thisWeek",
+            "Last Week" => "datepreset:lastWeek",
+            "Next Week" => "datepreset:nextWeek",
+            "This Month" => "datepreset:thisMonth",
+            "Last Month" => "datepreset:lastMonth",
+            "Next Month" => "datepreset:nextMonth",
+            "This Year" => "datepreset:thisYear",
+            "Last Year" => "datepreset:lastYear",
+            "Next Year" => "datepreset:nextYear",
             _ => string.Empty
         };
     }
@@ -327,6 +326,9 @@ public static class AutoFilterDialogCriteriaPlanner
                 column => column.ColumnId == plan.FilterColumnOffset);
             return column is null
                 ? null
+                : filterKind == AutoFilterMenuFilterKind.Date &&
+                    DynamicDateFilterCriterion.NormalizeType(column.DynamicFilter?.Type) is { } dynamicDateType
+                    ? new AutoFilterSavedCriteria(null, "And", null, $"datepreset:{dynamicDateType}")
                 : ProjectSavedCriteria(column.CustomFilters, column.CustomFiltersAnd, filterKind);
         }
 
@@ -402,26 +404,8 @@ public static class AutoFilterDialogCriteriaPlanner
         return null;
     }
 
-    private static string BuildMonthCriteria(DateTime firstDayOfMonth)
-    {
-        var lastDayOfMonth = firstDayOfMonth.AddMonths(1).AddDays(-1);
-        return BuildDateBetweenCriteria(firstDayOfMonth, lastDayOfMonth);
-    }
-
-    private static string BuildYearCriteria(int year) =>
-        BuildDateBetweenCriteria(new DateTime(year, 1, 1), new DateTime(year, 12, 31));
-
-    private static string BuildDateBetweenCriteria(DateTime firstDay, int days = 7) =>
-        BuildDateBetweenCriteria(firstDay, firstDay.AddDays(days - 1));
-
-    private static string BuildDateBetweenCriteria(DateTime firstDay, DateTime lastDay) =>
-        $"datebetween:{FormatIsoDate(firstDay)}:{FormatIsoDate(lastDay)}";
-
     private static string FormatIsoDate(DateTime date) =>
         date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    private static DateTime StartOfWeek(DateTime date) =>
-        date.AddDays(-(int)date.DayOfWeek);
 
     private static List<AutoFilterDialogItem> MaterializeItems(IEnumerable<AutoFilterDialogItem> items)
     {

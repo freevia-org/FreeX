@@ -798,7 +798,7 @@ public sealed partial class MainWindow
 
             if (preset is not null)
             {
-                criteriaBox.Text = AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset, DateTime.Today);
+                criteriaBox.Text = AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset);
                 return;
             }
 
