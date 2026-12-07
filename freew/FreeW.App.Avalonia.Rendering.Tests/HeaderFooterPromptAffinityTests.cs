@@ -105,7 +105,8 @@ public sealed class HeaderFooterPromptAffinityTests
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Blocks.Add(new Paragraph(label + " body"));
         HeaderFooter Story(string text) => new() { Paragraphs = { new Paragraph(text), new Paragraph { Runs = { new Run("page-cache") { FieldKind = RunFieldKind.PageNumber } } } } };
         document.Header = Story(label + " header"); document.Footer = Story(label + " footer");
-        document.Comments[7] = new Comment(7, "resource sentinel"); return document;
+        document.Comments[7] = new Comment(7, "resource sentinel");
+        document.Blocks.Add(new Paragraph { Runs = { new Run("independent resource anchor") { CommentId = 7 } } }); return document;
     }
     private static HeaderFooter? Slot(TextDocument document, bool footer) => footer ? document.Footer : document.Header;
     private static void SetSlot(TextDocument document, bool footer, HeaderFooter value) { if (footer) document.Footer = value; else document.Header = value; }
