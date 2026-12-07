@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Threading;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
@@ -54,7 +55,9 @@ public sealed partial class DocumentView
         var session = _openDocumentSession;
         var lease = _documentViewLease;
         var projection = _doc;
+        var window = TopLevel.GetTopLevel(this);
         bool Current() => Dispatcher.UIThread.CheckAccess()
+            && window is not null && ReferenceEquals(TopLevel.GetTopLevel(this), window)
             && ReferenceEquals(binding, _caretBindingIdentity) && ReferenceEquals(session, _openDocumentSession)
             && ReferenceEquals(lease, _documentViewLease) && ReferenceEquals(projection, _doc)
             && IsLiveNoteBindingCurrent && ReferenceEquals(_liveNoteOwnerDocument, target.Document)

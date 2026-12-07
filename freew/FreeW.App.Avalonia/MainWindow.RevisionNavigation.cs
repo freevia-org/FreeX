@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using FreeW.App.Avalonia.Editing;
 
 namespace FreeW.App.Avalonia;
@@ -13,8 +14,13 @@ public sealed partial class MainWindow
         if (!Current() || target.Note is not { } note) return;
         _notesPane.ShowAndSelect(note.IsFootnote, note.Id);
         if (!Current() || _notesPane.CurrentEditor is not { } editor) return;
-        if (!editor.Focus() || !Current() || !ReferenceEquals(_notesPane.CurrentEditor, editor)) return;
-        if (!editor.TryPlaceNoteRevisionCaret(target, _editor) || !Current() || !editor.IsFocused) return;
+        // A newly visible pane's ScrollViewer has not necessarily materialized its content
+        // presenter yet. Attach the actual editor before asking its input root for focus.
+        UpdateLayout();
+        bool EditorCurrent() => Current() && ReferenceEquals(_notesPane.CurrentEditor, editor)
+            && ReferenceEquals(TopLevel.GetTopLevel(editor), this);
+        if (!EditorCurrent() || !editor.Focus() || !EditorCurrent()) return;
+        if (!editor.TryPlaceNoteRevisionCaret(target, _editor) || !EditorCurrent() || !editor.IsFocused) return;
         request.Handled = true;
     }
 }
