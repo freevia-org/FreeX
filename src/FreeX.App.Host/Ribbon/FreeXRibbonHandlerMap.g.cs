@@ -215,6 +215,7 @@ public partial class MainWindow
             ["Data Label Size"] = new(static (owner, sender, eventArgs) => owner.ChartDataLabelSizeBtn_Click(sender, eventArgs), nameof(ChartDataLabelSizeBtn_Click)),
             ["Data Label Text"] = new(static (owner, sender, eventArgs) => owner.ChartDataLabelTextBtn_Click(sender, eventArgs), nameof(ChartDataLabelTextBtn_Click)),
             ["Data Labels"] = new(static (owner, sender, eventArgs) => owner.ChartDataLabelsBtn_Click(sender, eventArgs), nameof(ChartDataLabelsBtn_Click)),
+            [FreeXRibbonCommandIds.DataAnalysis] = new(static (owner, sender, eventArgs) => owner.DataAnalysisBtn_Click(sender, eventArgs), nameof(DataAnalysisBtn_Click)),
             [FreeXRibbonCommandIds.DataWhatIfDataTable] = new(static (owner, sender, eventArgs) => owner.DataTableBtn_Click(sender, eventArgs), nameof(DataTableBtn_Click)),
             ["Data Bars"] = new(static (owner, sender, eventArgs) => owner.CfDataBarMenuItem_Click(sender, eventArgs), nameof(CfDataBarMenuItem_Click)),
             ["Data Validation"] = new(static (owner, sender, eventArgs) => owner.FindDataValidationMenuItem_Click(sender, eventArgs), nameof(FindDataValidationMenuItem_Click)),

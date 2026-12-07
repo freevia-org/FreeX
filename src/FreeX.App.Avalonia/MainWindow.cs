@@ -1518,6 +1518,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     [FreeXRibbonCommandIds.DataWhatIfGoalSeek] = () => RunGuarded(ShowGoalSeekDialogAsync),
                     [FreeXRibbonCommandIds.DataWhatIfScenarioManager] = () => RunGuarded(ShowScenarioManagerDialogAsync),
                     [FreeXRibbonCommandIds.DataWhatIfDataTable] = () => RunGuarded(ShowDataTableDialogAsync),
+                    [FreeXRibbonCommandIds.DataAnalysis] = () => RunGuarded(ShowDataAnalysisDialogAsync),
 
                     // Data ▸ Outline ▸ Show / Hide Detail, Clear Outline, Group / Ungroup submenu items.
                     ["Show Detail"] = ShowOutlineDetail,
