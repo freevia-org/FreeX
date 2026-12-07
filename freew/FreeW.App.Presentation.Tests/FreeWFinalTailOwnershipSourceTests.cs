@@ -11,9 +11,13 @@ public sealed class FreeWFinalTailOwnershipSourceTests
         var avalonia = Read("freew", "FreeW.App.Avalonia", "Ribbon", "FreeWAvaloniaRibbonCommands.cs");
         var design = Read("freew", "FreeW.App.Presentation", "Ribbon", "DesignRibbonWorkflow.cs");
 
+        wpf.Should().Contain("CreateFormattingSession(editor)");
+        // Native style actions retain their captured owner through the callback; the session
+        // and portable command families still own formatting policy and execution.
+        avalonia.Should().Contain("CreateFormattingSession(editor, ApplyStyle)");
+        avalonia.Should().Contain("CreateParagraphFormattingSession(editor, resolveParagraphEditor, ApplyParagraph)");
         foreach (var source in new[] { wpf, avalonia })
         {
-            source.Should().Contain("CreateFormattingSession(editor)");
             source.Should().Contain("new FreeWRibbonParagraphValueCommand(");
             source.Should().Contain("new FreeWRibbonParagraphStyleCommand(");
             source.Should().Contain("DesignRibbonWorkflow.Register(");

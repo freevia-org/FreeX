@@ -234,30 +234,71 @@ public sealed class NamedStyleEditingSessionTests
     }
 
     [Fact]
-    public void NamedStyleResolutionAndBodyMutationRemainOwnedByPresentationSession()
+    public void RenderersKeepNamedStylePoliciesAndMutationsInPortableSessionsAndCanonicalCommands()
     {
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx");
-        var rendererSources = new[]
-        {
-            Path.Combine(root, "freew", "FreeW.App.Host", "Editing", "DocumentView.cs"),
-            Path.Combine(root, "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"),
-        }.Select(File.ReadAllText).ToArray();
+        var wpf = File.ReadAllText(Path.Combine(root, "freew", "FreeW.App.Host", "Editing", "DocumentView.cs"));
+        var avalonia = File.ReadAllText(Path.Combine(root, "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.cs"));
+        var targets = File.ReadAllText(Path.Combine(root, "freew", "FreeW.App.Avalonia", "Editing", "DocumentView.NamedStyleTargets.cs"));
 
-        rendererSources.Should().OnlyContain(source => source.Contains(
-            "_editingSession.ApplyNamedStyle(",
-            StringComparison.Ordinal));
-        rendererSources.Should().OnlyContain(source => !source.Contains(
-            "NamedStyleApplicationPlanner.",
-            StringComparison.Ordinal));
-        rendererSources.Should().OnlyContain(source => !source.Contains(
-            "CommitUndoGroup(\"Apply Character Style\")",
-            StringComparison.Ordinal));
-        rendererSources.Should().OnlyContain(source => source.Contains(
-            "_editingSession.ParagraphStylePreview",
-            StringComparison.Ordinal));
-        rendererSources.Should().OnlyContain(source => !source.Contains(
-            "_styleStyleIdSnapshot",
-            StringComparison.Ordinal));
+        // WPF and native BODY character edits retain the Presentation session. Native paragraph/note
+        // adapters instead compose portable source-bound commands on the canonical bus. Their pure
+        // planning and drawing-clone helpers are not a second canonical mutation implementation.
+        wpf.Should().Contain("_editingSession.ApplyNamedStyle(");
+        wpf.Should().NotContain("NamedStyleApplicationPlanner.");
+        avalonia.Should().Contain("CaptureNamedStyleTarget() is { } target ? ApplyNamedStyle(target, styleId) : null");
+        var planning = SourceSection(targets, "private NamedStyleApplicationPlan? PlanNamedStyleWithoutSourceWrites(",
+            "public bool CanApplyNamedStyle(");
+        planning.Should().Contain("NamedStyleCatalogDeltaCommand.PlanningDocument(CommandSourceDocument)");
+        planning.Should().Contain("BuiltInStyles.EnsureSeeded(planning, styleId)");
+        planning.Should().Contain("NamedStyleApplicationPlanner.Resolve(planning, styleId,");
+        var current = SourceSection(targets, "public bool IsNamedStyleTargetCurrent(", "private static bool HasNamedStyleTextSelection(");
+        current.Should().Contain("ReferenceEquals(capture.Document, _doc)");
+        current.Should().Contain("ReferenceEquals(capture.Binding, _bus)");
+        current.Should().Contain("ReferenceEquals(capture.Owner, CommandOwnerIdentity)");
+        current.Should().Contain("IsEditingLocked || HasBoundHistory && !IsBoundHistoryCurrent");
+        var admission = SourceSection(targets, "public bool CanApplyNamedStyle(", "public string? ApplyNamedStyle(");
+        admission.Should().Contain("!IsNamedStyleTargetCurrent(target)");
+        admission.Should().Contain("item.Owner?.CanApplyLinkedStyle(plan.EffectiveStyle.Id) == true");
+
+        var apply = SourceSection(targets, "public string? ApplyNamedStyle(NamedStyleTarget target, string styleId)",
+            "private void ExecuteNamedStyleEdits(");
+        apply.Should().Contain("CanApplyNamedStyle(target, styleId)");
+        apply.Should().Contain("font.Owner == FontOwner.Body && !HasLiveNoteBinding");
+        apply.Should().Contain("_editingSession.ApplyNamedStyle(styleId,");
+        apply.Should().Contain("new SourceBoundParagraphFormattingCommand(item.Owner!, item.Source.Formatting, plan.EffectiveStyle.Id)");
+        apply.Should().Contain("new NoteParagraphStyleCommand(note, plan.EffectiveStyle.Id)");
+        apply.Should().Contain("ExecuteNamedStyleEdits(styleId, commands, \"Apply Style\")");
+        var execute = SourceSection(targets, "private void ExecuteNamedStyleEdits(", "internal void PreviewParagraphStyle(");
+        execute.Should().Contain("CurrentNoteInputOwner()");
+        execute.Should().Contain("new NoteNamedStyleApplicationCommand(owner, styleId, edits)");
+        execute.Should().Contain("RunTextGesture(label, () => _bus.Execute(command))");
+        execute.Should().Contain("new NamedStyleCatalogDeltaCommand(CommandSourceDocument, styleId)");
+        execute.Should().Contain("DocumentUndoGroupExecutor.Execute(_bus, edits, label)");
+        foreach (var mutationPath in new[] { apply, execute })
+        {
+            mutationPath.Should().NotContain("BuiltInStyles.EnsureSeeded(", "catalog writes must be accepted portable commands, not eager native mutation");
+            mutationPath.Should().NotContain(".Styles[");
+            mutationPath.Should().NotContain("CommandSourceDocument.Styles");
+            mutationPath.Should().NotContain("_doc.Styles");
+            mutationPath.Should().NotContain(".StyleId =", "literal run payload and drawing-clone helpers are outside the canonical dispatch path");
+        }
+        foreach (var source in new[] { wpf, avalonia, targets })
+        {
+            source.Should().NotContain("CommitUndoGroup(\"Apply Character Style\")");
+            source.Should().NotContain("_styleStyleIdSnapshot");
+        }
+        foreach (var source in new[] { wpf, avalonia })
+            source.Should().Contain("_editingSession.ParagraphStylePreview");
+    }
+
+    private static string SourceSection(string source, string startMarker, string endMarker)
+    {
+        var start = source.IndexOf(startMarker, StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0, "the named production entrypoint must exist");
+        var end = source.IndexOf(endMarker, start + startMarker.Length, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start, "the assertion must inspect the intended bounded method region");
+        return source[start..end];
     }
 
     private static NamedStyleApplicationTarget Target(
