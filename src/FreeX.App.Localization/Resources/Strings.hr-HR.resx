@@ -16111,4 +16111,287 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="DataAnalysis_Alpha" xml:space="preserve">
+    <value>_Alfa:</value>
+  </data>
+  <data name="DataAnalysis_BinRange" xml:space="preserve">
+    <value>Raspon _razreda:</value>
+  </data>
+  <data name="DataAnalysis_ChartOutput" xml:space="preserve">
+    <value>_Izlaz grafikona</value>
+  </data>
+  <data name="DataAnalysis_ConfidenceLevel" xml:space="preserve">
+    <value>Razina _pouzdanosti:</value>
+  </data>
+  <data name="DataAnalysis_ConfidenceLevelForMean" xml:space="preserve">
+    <value>Razina po_uzdanosti za srednju vrijednost:</value>
+  </data>
+  <data name="DataAnalysis_ConstantIsZero" xml:space="preserve">
+    <value>Konstanta je _nula</value>
+  </data>
+  <data name="DataAnalysis_CumulativePercentage" xml:space="preserve">
+    <value>_Kumulativni postotak</value>
+  </data>
+  <data name="DataAnalysis_DampingFactor" xml:space="preserve">
+    <value>_Faktor prigušenja:</value>
+  </data>
+  <data name="DataAnalysis_Distribution" xml:space="preserve">
+    <value>_Distribucija:</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Bernoulli" xml:space="preserve">
+    <value>Bernoullijeva</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Binomial" xml:space="preserve">
+    <value>Binomna</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Discrete" xml:space="preserve">
+    <value>Diskretna</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Normal" xml:space="preserve">
+    <value>Normalna</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Patterned" xml:space="preserve">
+    <value>S uzorkom</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Poisson" xml:space="preserve">
+    <value>Poissonova</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Uniform" xml:space="preserve">
+    <value>Jednolika</value>
+  </data>
+  <data name="DataAnalysis_GroupedBy" xml:space="preserve">
+    <value>Grupirano po:</value>
+  </data>
+  <data name="DataAnalysis_GroupedByColumns" xml:space="preserve">
+    <value>_Stupcima</value>
+  </data>
+  <data name="DataAnalysis_GroupedByRows" xml:space="preserve">
+    <value>_Recima</value>
+  </data>
+  <data name="DataAnalysis_HypothesizedMeanDifference" xml:space="preserve">
+    <value>_Hipotetska razlika srednjih vrijednosti:</value>
+  </data>
+  <data name="DataAnalysis_InputGroup" xml:space="preserve">
+    <value>Ulaz</value>
+  </data>
+  <data name="DataAnalysis_InputRange" xml:space="preserve">
+    <value>_Ulazni raspon:</value>
+  </data>
+  <data name="DataAnalysis_InputXRange" xml:space="preserve">
+    <value>Ulazni raspon _X:</value>
+  </data>
+  <data name="DataAnalysis_InputYRange" xml:space="preserve">
+    <value>Ulazni raspon _Y:</value>
+  </data>
+  <data name="DataAnalysis_Interval" xml:space="preserve">
+    <value>I_nterval:</value>
+  </data>
+  <data name="DataAnalysis_Inverse" xml:space="preserve">
+    <value>_Obrnuto</value>
+  </data>
+  <data name="DataAnalysis_KthLargest" xml:space="preserve">
+    <value>K-ti _najveći:</value>
+  </data>
+  <data name="DataAnalysis_KthSmallest" xml:space="preserve">
+    <value>K-ti naj_manji:</value>
+  </data>
+  <data name="DataAnalysis_Labels" xml:space="preserve">
+    <value>_Oznake</value>
+  </data>
+  <data name="DataAnalysis_LabelsInFirstRow" xml:space="preserve">
+    <value>_Oznake u prvom retku</value>
+  </data>
+  <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
+    <value>Grafikoni _prilagodbe pravca</value>
+  </data>
+  <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
+    <value>Novi _radni list:</value>
+  </data>
+  <data name="DataAnalysis_NormalProbabilityGroup" xml:space="preserve">
+    <value>Normalna vjerojatnost</value>
+  </data>
+  <data name="DataAnalysis_NormalProbabilityPlots" xml:space="preserve">
+    <value>Grafikoni _normalne vjerojatnosti</value>
+  </data>
+  <data name="DataAnalysis_NumberOfRandomNumbers" xml:space="preserve">
+    <value>Broj _slučajnih brojeva:</value>
+  </data>
+  <data name="DataAnalysis_NumberOfVariables" xml:space="preserve">
+    <value>Broj _varijabli:</value>
+  </data>
+  <data name="DataAnalysis_OutputGroup" xml:space="preserve">
+    <value>Mogućnosti izlaza</value>
+  </data>
+  <data name="DataAnalysis_OutputRange" xml:space="preserve">
+    <value>Izlazni _raspon:</value>
+  </data>
+  <data name="DataAnalysis_OverwritePrompt" xml:space="preserve">
+    <value>Izlazni raspon prebrisat će postojeće podatke. Pritisnite U redu da biste prebrisali podatke u rasponu:
+{0}</value>
+  </data>
+  <data name="DataAnalysis_Param_And" xml:space="preserve">
+    <value>_i</value>
+  </data>
+  <data name="DataAnalysis_Param_Between" xml:space="preserve">
+    <value>_Između</value>
+  </data>
+  <data name="DataAnalysis_Param_From" xml:space="preserve">
+    <value>O_d</value>
+  </data>
+  <data name="DataAnalysis_Param_Lambda" xml:space="preserve">
+    <value>_Lambda =</value>
+  </data>
+  <data name="DataAnalysis_Param_Mean" xml:space="preserve">
+    <value>_Srednja vrijednost =</value>
+  </data>
+  <data name="DataAnalysis_Param_P" xml:space="preserve">
+    <value>_Vrijednost p =</value>
+  </data>
+  <data name="DataAnalysis_Param_RepeatNumber" xml:space="preserve">
+    <value>ponavljanje svakog _broja</value>
+  </data>
+  <data name="DataAnalysis_Param_RepeatSequence" xml:space="preserve">
+    <value>ponavljanje _niza</value>
+  </data>
+  <data name="DataAnalysis_Param_StandardDeviation" xml:space="preserve">
+    <value>_Standardna devijacija =</value>
+  </data>
+  <data name="DataAnalysis_Param_Step" xml:space="preserve">
+    <value>u _koracima od</value>
+  </data>
+  <data name="DataAnalysis_Param_To" xml:space="preserve">
+    <value>_do</value>
+  </data>
+  <data name="DataAnalysis_Param_Trials" xml:space="preserve">
+    <value>Broj _pokusa =</value>
+  </data>
+  <data name="DataAnalysis_ParametersGroup" xml:space="preserve">
+    <value>Parametri</value>
+  </data>
+  <data name="DataAnalysis_Pareto" xml:space="preserve">
+    <value>_Pareto (sortirani histogram)</value>
+  </data>
+  <data name="DataAnalysis_Periodic" xml:space="preserve">
+    <value>_Periodički  Razdoblje:</value>
+  </data>
+  <data name="DataAnalysis_PickerAutomationName" xml:space="preserve">
+    <value>Popis alata za analizu</value>
+  </data>
+  <data name="DataAnalysis_RandomSamples" xml:space="preserve">
+    <value>_Slučajno  Broj uzoraka:</value>
+  </data>
+  <data name="DataAnalysis_RandomSeed" xml:space="preserve">
+    <value>_Slučajni početni broj:</value>
+  </data>
+  <data name="DataAnalysis_RangePickerAutomationNameFormat" xml:space="preserve">
+    <value>Odaberite {0} na radnom listu</value>
+  </data>
+  <data name="DataAnalysis_ResidualPlots" xml:space="preserve">
+    <value>Grafikoni _reziduala</value>
+  </data>
+  <data name="DataAnalysis_Residuals" xml:space="preserve">
+    <value>_Reziduali</value>
+  </data>
+  <data name="DataAnalysis_ResidualsGroup" xml:space="preserve">
+    <value>Reziduali</value>
+  </data>
+  <data name="DataAnalysis_RowsPerSample" xml:space="preserve">
+    <value>_Redaka po uzorku:</value>
+  </data>
+  <data name="DataAnalysis_SamplingMethodGroup" xml:space="preserve">
+    <value>Metoda uzorkovanja</value>
+  </data>
+  <data name="DataAnalysis_SelectToolMessage" xml:space="preserve">
+    <value>Odaberite alat za analizu.</value>
+  </data>
+  <data name="DataAnalysis_StandardErrors" xml:space="preserve">
+    <value>_Standardne pogreške</value>
+  </data>
+  <data name="DataAnalysis_StandardizedResiduals" xml:space="preserve">
+    <value>S_tandardizirani reziduali</value>
+  </data>
+  <data name="DataAnalysis_StatusFormat" xml:space="preserve">
+    <value>Izlaz alata {0} zapisan je u {1}</value>
+  </data>
+  <data name="DataAnalysis_SummaryStatistics" xml:space="preserve">
+    <value>_Sažeta statistika</value>
+  </data>
+  <data name="DataAnalysis_Title" xml:space="preserve">
+    <value>Analiza podataka</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaSingleFactor" xml:space="preserve">
+    <value>Anova: jedan faktor</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaTwoFactorWithReplication" xml:space="preserve">
+    <value>Anova: dva faktora s ponavljanjem</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaTwoFactorWithoutReplication" xml:space="preserve">
+    <value>Anova: dva faktora bez ponavljanja</value>
+  </data>
+  <data name="DataAnalysis_Tool_Correlation" xml:space="preserve">
+    <value>Korelacija</value>
+  </data>
+  <data name="DataAnalysis_Tool_Covariance" xml:space="preserve">
+    <value>Kovarijanca</value>
+  </data>
+  <data name="DataAnalysis_Tool_DescriptiveStatistics" xml:space="preserve">
+    <value>Deskriptivna statistika</value>
+  </data>
+  <data name="DataAnalysis_Tool_ExponentialSmoothing" xml:space="preserve">
+    <value>Eksponencijalno izglađivanje</value>
+  </data>
+  <data name="DataAnalysis_Tool_FTest" xml:space="preserve">
+    <value>F-test: dva uzorka za varijance</value>
+  </data>
+  <data name="DataAnalysis_Tool_FourierAnalysis" xml:space="preserve">
+    <value>Fourierova analiza</value>
+  </data>
+  <data name="DataAnalysis_Tool_Histogram" xml:space="preserve">
+    <value>Histogram</value>
+  </data>
+  <data name="DataAnalysis_Tool_MovingAverage" xml:space="preserve">
+    <value>Pomični prosjek</value>
+  </data>
+  <data name="DataAnalysis_Tool_RandomNumberGeneration" xml:space="preserve">
+    <value>Generiranje slučajnih brojeva</value>
+  </data>
+  <data name="DataAnalysis_Tool_RankAndPercentile" xml:space="preserve">
+    <value>Rang i percentil</value>
+  </data>
+  <data name="DataAnalysis_Tool_Regression" xml:space="preserve">
+    <value>Regresija</value>
+  </data>
+  <data name="DataAnalysis_Tool_Sampling" xml:space="preserve">
+    <value>Uzorkovanje</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestEqual" xml:space="preserve">
+    <value>t-test: dva uzorka uz pretpostavku jednakih varijanci</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestPaired" xml:space="preserve">
+    <value>t-test: upareni dva uzorka za srednje vrijednosti</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestUnequal" xml:space="preserve">
+    <value>t-test: dva uzorka uz pretpostavku nejednakih varijanci</value>
+  </data>
+  <data name="DataAnalysis_Tool_ZTest" xml:space="preserve">
+    <value>z-test: dva uzorka za srednje vrijednosti</value>
+  </data>
+  <data name="DataAnalysis_ToolsLabel" xml:space="preserve">
+    <value>_Alati za analizu</value>
+  </data>
+  <data name="DataAnalysis_ValueProbabilityRange" xml:space="preserve">
+    <value>Ulazni raspon vrijednosti i vjerojatnosti:</value>
+  </data>
+  <data name="DataAnalysis_Variable1Range" xml:space="preserve">
+    <value>Raspon varijable _1:</value>
+  </data>
+  <data name="DataAnalysis_Variable1Variance" xml:space="preserve">
+    <value>_Varijanca varijable 1 (poznata):</value>
+  </data>
+  <data name="DataAnalysis_Variable2Range" xml:space="preserve">
+    <value>Raspon varijable _2:</value>
+  </data>
+  <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
+    <value>V_arijanca varijable 2 (poznata):</value>
+  </data>
 </root>

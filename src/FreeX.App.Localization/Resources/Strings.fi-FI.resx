@@ -16148,4 +16148,287 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="DataAnalysis_Alpha" xml:space="preserve">
+    <value>_Alfa:</value>
+  </data>
+  <data name="DataAnalysis_BinRange" xml:space="preserve">
+    <value>_Lokeroalue:</value>
+  </data>
+  <data name="DataAnalysis_ChartOutput" xml:space="preserve">
+    <value>_Kaaviotulos</value>
+  </data>
+  <data name="DataAnalysis_ConfidenceLevel" xml:space="preserve">
+    <value>Lu_ottamustaso:</value>
+  </data>
+  <data name="DataAnalysis_ConfidenceLevelForMean" xml:space="preserve">
+    <value>Keskiarvon l_uottamustaso:</value>
+  </data>
+  <data name="DataAnalysis_ConstantIsZero" xml:space="preserve">
+    <value>Vakio on _nolla</value>
+  </data>
+  <data name="DataAnalysis_CumulativePercentage" xml:space="preserve">
+    <value>Kumulatiivinen p_rosentti</value>
+  </data>
+  <data name="DataAnalysis_DampingFactor" xml:space="preserve">
+    <value>_Vaimennuskerroin:</value>
+  </data>
+  <data name="DataAnalysis_Distribution" xml:space="preserve">
+    <value>_Jakauma:</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Bernoulli" xml:space="preserve">
+    <value>Bernoulli</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Binomial" xml:space="preserve">
+    <value>Binomi</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Discrete" xml:space="preserve">
+    <value>Diskreetti</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Normal" xml:space="preserve">
+    <value>Normaali</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Patterned" xml:space="preserve">
+    <value>Kuvio</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Poisson" xml:space="preserve">
+    <value>Poisson</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Uniform" xml:space="preserve">
+    <value>Tasainen</value>
+  </data>
+  <data name="DataAnalysis_GroupedBy" xml:space="preserve">
+    <value>Ryhmittely:</value>
+  </data>
+  <data name="DataAnalysis_GroupedByColumns" xml:space="preserve">
+    <value>_Sarakkeet</value>
+  </data>
+  <data name="DataAnalysis_GroupedByRows" xml:space="preserve">
+    <value>_Rivit</value>
+  </data>
+  <data name="DataAnalysis_HypothesizedMeanDifference" xml:space="preserve">
+    <value>_Oletettu keskiarvojen erotus:</value>
+  </data>
+  <data name="DataAnalysis_InputGroup" xml:space="preserve">
+    <value>Syöte</value>
+  </data>
+  <data name="DataAnalysis_InputRange" xml:space="preserve">
+    <value>_Syöttöalue:</value>
+  </data>
+  <data name="DataAnalysis_InputXRange" xml:space="preserve">
+    <value>Syöttöalue _X:</value>
+  </data>
+  <data name="DataAnalysis_InputYRange" xml:space="preserve">
+    <value>Syöttöalue _Y:</value>
+  </data>
+  <data name="DataAnalysis_Interval" xml:space="preserve">
+    <value>_Väli:</value>
+  </data>
+  <data name="DataAnalysis_Inverse" xml:space="preserve">
+    <value>_Käänteinen</value>
+  </data>
+  <data name="DataAnalysis_KthLargest" xml:space="preserve">
+    <value>K:nneksi s_uurin:</value>
+  </data>
+  <data name="DataAnalysis_KthSmallest" xml:space="preserve">
+    <value>K:nneksi _pienin:</value>
+  </data>
+  <data name="DataAnalysis_Labels" xml:space="preserve">
+    <value>_Otsikot</value>
+  </data>
+  <data name="DataAnalysis_LabelsInFirstRow" xml:space="preserve">
+    <value>_Otsikot ensimmäisellä rivillä</value>
+  </data>
+  <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
+    <value>_Sovitekuvaajat</value>
+  </data>
+  <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
+    <value>Uusi _laskentataulukko:</value>
+  </data>
+  <data name="DataAnalysis_NormalProbabilityGroup" xml:space="preserve">
+    <value>Normaalitodennäköisyys</value>
+  </data>
+  <data name="DataAnalysis_NormalProbabilityPlots" xml:space="preserve">
+    <value>_Normaalitodennäköisyyskuvaajat</value>
+  </data>
+  <data name="DataAnalysis_NumberOfRandomNumbers" xml:space="preserve">
+    <value>Satunnaislukujen _määrä:</value>
+  </data>
+  <data name="DataAnalysis_NumberOfVariables" xml:space="preserve">
+    <value>Muuttujien _lukumäärä:</value>
+  </data>
+  <data name="DataAnalysis_OutputGroup" xml:space="preserve">
+    <value>Tulosasetukset</value>
+  </data>
+  <data name="DataAnalysis_OutputRange" xml:space="preserve">
+    <value>_Tulosalue:</value>
+  </data>
+  <data name="DataAnalysis_OverwritePrompt" xml:space="preserve">
+    <value>Tulosalue korvaa aiemmat tiedot. Korvaa alueen tiedot valitsemalla OK:
+{0}</value>
+  </data>
+  <data name="DataAnalysis_Param_And" xml:space="preserve">
+    <value>_ja</value>
+  </data>
+  <data name="DataAnalysis_Param_Between" xml:space="preserve">
+    <value>_Välillä</value>
+  </data>
+  <data name="DataAnalysis_Param_From" xml:space="preserve">
+    <value>_Alku</value>
+  </data>
+  <data name="DataAnalysis_Param_Lambda" xml:space="preserve">
+    <value>_Lambda =</value>
+  </data>
+  <data name="DataAnalysis_Param_Mean" xml:space="preserve">
+    <value>_Keskiarvo =</value>
+  </data>
+  <data name="DataAnalysis_Param_P" xml:space="preserve">
+    <value>p-_arvo =</value>
+  </data>
+  <data name="DataAnalysis_Param_RepeatNumber" xml:space="preserve">
+    <value>toista kukin _luku</value>
+  </data>
+  <data name="DataAnalysis_Param_RepeatSequence" xml:space="preserve">
+    <value>toista _sarja</value>
+  </data>
+  <data name="DataAnalysis_Param_StandardDeviation" xml:space="preserve">
+    <value>_Keskihajonta =</value>
+  </data>
+  <data name="DataAnalysis_Param_Step" xml:space="preserve">
+    <value>_välein</value>
+  </data>
+  <data name="DataAnalysis_Param_To" xml:space="preserve">
+    <value>_loppu</value>
+  </data>
+  <data name="DataAnalysis_Param_Trials" xml:space="preserve">
+    <value>_Kokeiden määrä =</value>
+  </data>
+  <data name="DataAnalysis_ParametersGroup" xml:space="preserve">
+    <value>Parametrit</value>
+  </data>
+  <data name="DataAnalysis_Pareto" xml:space="preserve">
+    <value>P_areto (lajiteltu histogrammi)</value>
+  </data>
+  <data name="DataAnalysis_Periodic" xml:space="preserve">
+    <value>_Jaksollinen  Jakso:</value>
+  </data>
+  <data name="DataAnalysis_PickerAutomationName" xml:space="preserve">
+    <value>Analyysityökalujen luettelo</value>
+  </data>
+  <data name="DataAnalysis_RandomSamples" xml:space="preserve">
+    <value>Sa_tunnainen  Otosten määrä:</value>
+  </data>
+  <data name="DataAnalysis_RandomSeed" xml:space="preserve">
+    <value>_Satunnaissiemen:</value>
+  </data>
+  <data name="DataAnalysis_RangePickerAutomationNameFormat" xml:space="preserve">
+    <value>Valitse {0} laskentataulukosta</value>
+  </data>
+  <data name="DataAnalysis_ResidualPlots" xml:space="preserve">
+    <value>_Jäännöskuvaajat</value>
+  </data>
+  <data name="DataAnalysis_Residuals" xml:space="preserve">
+    <value>_Jäännökset</value>
+  </data>
+  <data name="DataAnalysis_ResidualsGroup" xml:space="preserve">
+    <value>Jäännökset</value>
+  </data>
+  <data name="DataAnalysis_RowsPerSample" xml:space="preserve">
+    <value>_Rivejä otosta kohden:</value>
+  </data>
+  <data name="DataAnalysis_SamplingMethodGroup" xml:space="preserve">
+    <value>Otantamenetelmä</value>
+  </data>
+  <data name="DataAnalysis_SelectToolMessage" xml:space="preserve">
+    <value>Valitse analyysityökalu.</value>
+  </data>
+  <data name="DataAnalysis_StandardErrors" xml:space="preserve">
+    <value>_Keskivirheet</value>
+  </data>
+  <data name="DataAnalysis_StandardizedResiduals" xml:space="preserve">
+    <value>_Standardoidut jäännökset</value>
+  </data>
+  <data name="DataAnalysis_StatusFormat" xml:space="preserve">
+    <value>Työkalun {0} tulos kirjoitettu alueelle {1}</value>
+  </data>
+  <data name="DataAnalysis_SummaryStatistics" xml:space="preserve">
+    <value>_Yhteenvetotunnusluvut</value>
+  </data>
+  <data name="DataAnalysis_Title" xml:space="preserve">
+    <value>Tietojen analysointi</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaSingleFactor" xml:space="preserve">
+    <value>Anova: yksisuuntainen</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaTwoFactorWithReplication" xml:space="preserve">
+    <value>Anova: kaksisuuntainen toistojen kanssa</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaTwoFactorWithoutReplication" xml:space="preserve">
+    <value>Anova: kaksisuuntainen ilman toistoja</value>
+  </data>
+  <data name="DataAnalysis_Tool_Correlation" xml:space="preserve">
+    <value>Korrelaatio</value>
+  </data>
+  <data name="DataAnalysis_Tool_Covariance" xml:space="preserve">
+    <value>Kovarianssi</value>
+  </data>
+  <data name="DataAnalysis_Tool_DescriptiveStatistics" xml:space="preserve">
+    <value>Kuvaileva analyysi</value>
+  </data>
+  <data name="DataAnalysis_Tool_ExponentialSmoothing" xml:space="preserve">
+    <value>Eksponentiaalinen tasoitus</value>
+  </data>
+  <data name="DataAnalysis_Tool_FTest" xml:space="preserve">
+    <value>F-testi: kaksi otosta varianssille</value>
+  </data>
+  <data name="DataAnalysis_Tool_FourierAnalysis" xml:space="preserve">
+    <value>Fourier-analyysi</value>
+  </data>
+  <data name="DataAnalysis_Tool_Histogram" xml:space="preserve">
+    <value>Histogrammi</value>
+  </data>
+  <data name="DataAnalysis_Tool_MovingAverage" xml:space="preserve">
+    <value>Liukuva keskiarvo</value>
+  </data>
+  <data name="DataAnalysis_Tool_RandomNumberGeneration" xml:space="preserve">
+    <value>Satunnaislukujen generointi</value>
+  </data>
+  <data name="DataAnalysis_Tool_RankAndPercentile" xml:space="preserve">
+    <value>Järjestys ja prosenttipiste</value>
+  </data>
+  <data name="DataAnalysis_Tool_Regression" xml:space="preserve">
+    <value>Regressio</value>
+  </data>
+  <data name="DataAnalysis_Tool_Sampling" xml:space="preserve">
+    <value>Otanta</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestEqual" xml:space="preserve">
+    <value>t-testi: kaksi otosta, oletetaan yhtä suuret varianssit</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestPaired" xml:space="preserve">
+    <value>t-testi: parittainen kahden otoksen keskiarvotesti</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestUnequal" xml:space="preserve">
+    <value>t-testi: kaksi otosta, oletetaan erisuuret varianssit</value>
+  </data>
+  <data name="DataAnalysis_Tool_ZTest" xml:space="preserve">
+    <value>z-testi: kahden otoksen keskiarvotesti</value>
+  </data>
+  <data name="DataAnalysis_ToolsLabel" xml:space="preserve">
+    <value>_Analyysityökalut</value>
+  </data>
+  <data name="DataAnalysis_ValueProbabilityRange" xml:space="preserve">
+    <value>Arvon ja todennäköisyyden syöttöalue:</value>
+  </data>
+  <data name="DataAnalysis_Variable1Range" xml:space="preserve">
+    <value>Muuttujan _1 alue:</value>
+  </data>
+  <data name="DataAnalysis_Variable1Variance" xml:space="preserve">
+    <value>Muuttujan 1 _varianssi (tunnettu):</value>
+  </data>
+  <data name="DataAnalysis_Variable2Range" xml:space="preserve">
+    <value>Muuttujan _2 alue:</value>
+  </data>
+  <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
+    <value>Muuttujan 2 v_arianssi (tunnettu):</value>
+  </data>
 </root>
