@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace FreeX.Core.Formula;
 
@@ -85,16 +85,17 @@ internal static class ExcelDateTimeFormatConverter
             if (TryConsumeFractionalSeconds(excelFmt, i, sb, out int ni) ||
                 TryConsume(excelFmt, i, "AM/PM", "tt", sb, out ni) ||
                 TryConsume(excelFmt, i, "am/pm", "tt", sb, out ni) ||
+                TryConsumeCase(excelFmt, i, "A/P", "t", sb, out ni) ||
+                // .NET only prints an upper-case A/P; Excel keeps the case written in the format.
+                TryConsumeCase(excelFmt, i, "a/p", LowerAmPmMarkerLiteral, sb, out ni) ||
                 TryConsume(excelFmt, i, "A/P", "t", sb, out ni) ||
-                TryConsume(excelFmt, i, "a/p", "t", sb, out ni) ||
                 // aaaa/aaa are locale day-of-week tokens (e.g. some non-English Excel
                 // builds) equivalent to dddd/ddd. Checked after the AM/PM and A/P tokens
                 // above so those (which require a literal slash) always win first; a bare
                 // run of 'a' characters with no slash can only be the weekday token.
                 TryConsume(excelFmt, i, "aaaa", "dddd", sb, out ni) ||
                 TryConsume(excelFmt, i, "aaa", "ddd", sb, out ni) ||
-                TryConsume(excelFmt, i, "yyyy", "yyyy", sb, out ni) ||
-                TryConsume(excelFmt, i, "yy", "yy", sb, out ni) ||
+                TryConsumeYear(excelFmt, i, sb, out ni) ||
                 TryConsume(excelFmt, i, "mmmm", "MMMM", sb, out ni) ||
                 TryConsume(excelFmt, i, "mmm", "MMM", sb, out ni) ||
                 TryConsumeMonthOrMinute(excelFmt, i, "mm", sb, out ni) ||
@@ -149,6 +150,49 @@ internal static class ExcelDateTimeFormatConverter
         sb.Append('f', end - pos - 1);
         newPos = end;
         return true;
+    }
+
+    /// <summary>A private-use character that <see cref="ApplyLowerAmPm"/> turns into "a" or "p".</summary>
+    public const char LowerAmPmMarker = '\uE0A1';
+
+    private const string LowerAmPmMarkerLiteral = "'\uE0A1'";
+
+    /// <summary>Replaces the lower-case a/p marker left by <see cref="ToNetDateFormat"/>.</summary>
+    public static string ApplyLowerAmPm(string text, DateTime dateTime) =>
+        text.IndexOf(LowerAmPmMarker) < 0
+            ? text
+            : text.Replace(LowerAmPmMarker, dateTime.Hour < 12 ? 'a' : 'p');
+
+    // Excel reads any run of y/Y as a year: one or two letters show two digits, three or more
+    // show four ("y" -> 03, "yyy" -> 2003; Apache POI's Excel-saved DateFormatTests).
+    private static bool TryConsumeYear(string src, int pos, System.Text.StringBuilder sb, out int newPos)
+    {
+        int end = pos;
+        while (end < src.Length && src[end] is 'y' or 'Y')
+            end++;
+        if (end == pos)
+        {
+            newPos = pos;
+            return false;
+        }
+
+        sb.Append(end - pos <= 2 ? "yy" : "yyyy");
+        newPos = end;
+        return true;
+    }
+
+    private static bool TryConsumeCase(string src, int pos, string token, string replacement,
+        System.Text.StringBuilder sb, out int newPos)
+    {
+        if (pos + token.Length <= src.Length &&
+            string.CompareOrdinal(src, pos, token, 0, token.Length) == 0)
+        {
+            sb.Append(replacement);
+            newPos = pos + token.Length;
+            return true;
+        }
+        newPos = pos;
+        return false;
     }
 
     private static bool TryConsume(string src, int pos, string token, string replacement,

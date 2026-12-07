@@ -1,4 +1,4 @@
-using FreeX.Core.Formula;
+﻿using FreeX.Core.Formula;
 using FreeX.Core.Model;
 using FluentAssertions;
 
@@ -100,6 +100,21 @@ public partial class PhaseBDistributionTests
         // HYPGEOM.DIST(1,4,2,10,FALSE): P(X=1) when drawing 4 from pop 10 with 2 successes
         double result = Calc("HYPGEOM.DIST(1,4,2,10,FALSE)");
         result.Should().BeApproximately(0.5333333333, 1e-6);
+    }
+
+    // Reference values: 50-digit mpmath sums of the exact PMF (Excel's HYPGEOM.DIST is exact here).
+    // Each case spans more than a million support values, where FreeX used a normal approximation.
+    [Theory]
+    [InlineData("HYPGEOM.DIST(2000500,4000000,1000000000,2000000000,TRUE)", 0.69181487636679743)]
+    [InlineData("HYPGEOM.DIST(1998000,4000000,1000000000,2000000000,TRUE)", 0.022669125365014615)]
+    [InlineData("HYPGEOM.DIST(2003500,4000000,1000000000,2000000000,TRUE)", 0.99977084298295352)]
+    [InlineData("HYPGEOM.DIST(2000500,4000000,1000000000,2000000000,FALSE)", 0.00035232963961561994)]
+    [InlineData("HYPGEOM.DIST(1998000,4000000,1000000000,2000000000,FALSE)", 5.3828864343046313e-5)]
+    [InlineData("HYPGEOM.DIST(300,1500000,200000,1000000000,TRUE)", 0.51534876512057815)]
+    [InlineData("HYPGEOM.DIST(300,1500000,200000,1000000000,FALSE)", 0.023046140226350017)]
+    public void HypergeomDist_HugePopulations_AreExact(string formula, double expected)
+    {
+        Calc(formula).Should().BeApproximately(expected, Math.Abs(expected) * 1e-12);
     }
 
     // ── NEGBINOM.DIST ─────────────────────────────────────────────────────────
