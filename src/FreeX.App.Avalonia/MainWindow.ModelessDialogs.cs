@@ -155,7 +155,7 @@ public sealed partial class MainWindow
 
     private void RestoreOwnedModelessOwnerFocus(IInputElement? ownerFocusBeforeOpen)
     {
-        if (!IsVisible)
+        if (!IsVisible || OwnedWindows.Any(child => child.IsDialog))
             return;
 
         Activate();
