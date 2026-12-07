@@ -267,7 +267,7 @@ public static partial class RevisionList
             {
                 var content = note is Footnote foot ? foot.Content : ((Endnote)note).Content;
                 for (var index = 0; index < content.Count; index++)
-                    Block(content[index], Append(path, new(note, PropertiesEdgeKind.NoteRoot, index, content[index])), true, true, false, null);
+                    Block(content[index], Append(path, new PropertiesEdge(note, PropertiesEdgeKind.NoteRoot, index, content[index])), true, true, false, null);
             }
         }
         private void Story(HeaderFooter story, List<PropertiesEdge> path, bool eligible, bool note, HeaderAttachment[]? attachments)
@@ -275,22 +275,22 @@ public static partial class RevisionList
             Enter(story);
             try
             {
-                story.EnsureValidStructure(); path = Append(path, new(story, PropertiesEdgeKind.StoryMode, 0, story.HasOrderedBlocks));
+                story.EnsureValidStructure(); path = Append(path, new PropertiesEdge(story, PropertiesEdgeKind.StoryMode, 0, story.HasOrderedBlocks));
                 if (story.HasOrderedBlocks)
                 {
                     var roots = story.OrderedBlocks!;
                     for (var index = 0; index < roots.Count; index++)
-                        Block(roots[index], Append(path, new(story, PropertiesEdgeKind.StoryRoot, index, roots[index])), eligible, note, false, attachments);
+                        Block(roots[index], Append(path, new PropertiesEdge(story, PropertiesEdgeKind.StoryRoot, index, roots[index])), eligible, note, false, attachments);
                 }
                 else if (story.Table is { } table)
                 {
                     // Legacy Table's flat Paragraphs are documented display aliases, just like
                     // ordered-story/note Content. The actual table cells are the physical source.
-                    Block(table, Append(path, new(story, PropertiesEdgeKind.StoryTable, 0, table)), eligible, note, false, attachments);
+                    Block(table, Append(path, new PropertiesEdge(story, PropertiesEdgeKind.StoryTable, 0, table)), eligible, note, false, attachments);
                 }
                 else
                     for (var index = 0; index < story.Paragraphs.Count; index++)
-                        Block(story.Paragraphs[index], Append(path, new(story, PropertiesEdgeKind.StoryParagraph, index, story.Paragraphs[index])), eligible, note, false, attachments);
+                        Block(story.Paragraphs[index], Append(path, new PropertiesEdge(story, PropertiesEdgeKind.StoryParagraph, index, story.Paragraphs[index])), eligible, note, false, attachments);
             }
             finally { _ancestry.Remove(story); }
         }
@@ -299,7 +299,7 @@ public static partial class RevisionList
             Enter(block);
             try
             {
-                path = Append(path, new(block, PropertiesEdgeKind.Wrapper, 0, new HeaderFooterWrapperOwnership(block)));
+                path = Append(path, new PropertiesEdge(block, PropertiesEdgeKind.Wrapper, 0, new HeaderFooterWrapperOwnership(block)));
                 if (block is Paragraph paragraph)
                 {
                     if (!grouped) _lastLegacy = paragraph;
@@ -312,8 +312,8 @@ public static partial class RevisionList
                             new(run, PropertiesEdgeKind.RunControl, 0, run.Control));
                         // Word excludes textboxes in notes and inside other textboxes. Their stored
                         // paths still count for ambiguity; only new pPr authority is unavailable.
-                        if (run.Shape is { } shape) Shape(shape, Append(runPath, new(run, PropertiesEdgeKind.Shape, 0, shape)), eligible && !note && !insideTextBox, note, grouped, attachments);
-                        if (run.DrawingGroup is { } group) Group(group, Append(runPath, new(run, PropertiesEdgeKind.Group, 0, group)), eligible && !note && !insideTextBox, note, attachments);
+                        if (run.Shape is { } shape) Shape(shape, Append(runPath, new PropertiesEdge(run, PropertiesEdgeKind.Shape, 0, shape)), eligible && !note && !insideTextBox, note, grouped, attachments);
+                        if (run.DrawingGroup is { } group) Group(group, Append(runPath, new PropertiesEdge(run, PropertiesEdgeKind.Group, 0, group)), eligible && !note && !insideTextBox, note, attachments);
                     }
                 }
                 else if (block is Table table)
@@ -333,9 +333,9 @@ public static partial class RevisionList
                             // Iterate exact indexed storage. Reading order is joined separately to the
                             // unchanged legacy stream; ordered flat aliases are never extra owners.
                             for (var index = 0; index < cell.Paragraphs.Count; index++)
-                                Block(cell.Paragraphs[index], Append(cellPath, new(cell, PropertiesEdgeKind.CellParagraph, index, cell.Paragraphs[index])), eligible, note, grouped, attachments);
+                                Block(cell.Paragraphs[index], Append(cellPath, new PropertiesEdge(cell, PropertiesEdgeKind.CellParagraph, index, cell.Paragraphs[index])), eligible, note, grouped, attachments);
                             for (var index = 0; index < cell.NestedTables.Count; index++)
-                                Block(cell.NestedTables[index], Append(cellPath, new(cell, PropertiesEdgeKind.NestedTable, index, cell.NestedTables[index])), eligible, note, grouped, attachments);
+                                Block(cell.NestedTables[index], Append(cellPath, new PropertiesEdge(cell, PropertiesEdgeKind.NestedTable, index, cell.NestedTables[index])), eligible, note, grouped, attachments);
                         }
                     }
             }
@@ -347,7 +347,7 @@ public static partial class RevisionList
             try
             {
                 for (var index = 0; index < shape.TextParagraphs.Count; index++)
-                    Block(shape.TextParagraphs[index], Append(path, new(shape, PropertiesEdgeKind.ShapeParagraph, index, shape.TextParagraphs[index])), eligible, note, grouped, attachments, insideTextBox: true);
+                    Block(shape.TextParagraphs[index], Append(path, new PropertiesEdge(shape, PropertiesEdgeKind.ShapeParagraph, index, shape.TextParagraphs[index])), eligible, note, grouped, attachments, insideTextBox: true);
             }
             finally { _ancestry.Remove(shape); }
         }
@@ -358,7 +358,7 @@ public static partial class RevisionList
             {
                 for (var index = 0; index < group.Children.Count; index++)
                 {
-                    var child = group.Children[index]; var childPath = Append(path, new(group, PropertiesEdgeKind.Child, index, child));
+                    var child = group.Children[index]; var childPath = Append(path, new PropertiesEdge(group, PropertiesEdgeKind.Child, index, child));
                     if (child is Shape shape) Shape(shape, childPath, eligible, note, true, attachments);
                     else if (child is DrawingGroup nested) Group(nested, childPath, eligible, note, attachments);
                 }
