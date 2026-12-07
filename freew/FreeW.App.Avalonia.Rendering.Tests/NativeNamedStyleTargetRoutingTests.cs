@@ -162,11 +162,11 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
                             if (text.Length == 0) { units.Add(run.DeepClone()); continue; }
                             foreach (var unit in text)
                             {
-                                var item = (JsonObject)run.DeepClone(); item["Text"] = unit.ToString();
-                                item["StyleId"] = null;
-                                if (item["Formatting"] is JsonObject formatting)
+                                var unitNode = (JsonObject)run.DeepClone(); unitNode["Text"] = unit.ToString();
+                                unitNode["StyleId"] = null;
+                                if (unitNode["Formatting"] is JsonObject formatting)
                                     foreach (var axis in new[] { "Bold", "FontSizePt", "ColorHex" }) formatting[axis] = null;
-                                units.Add(item);
+                                units.Add(unitNode);
                             }
                         }
                         obj["Runs"] = units;
