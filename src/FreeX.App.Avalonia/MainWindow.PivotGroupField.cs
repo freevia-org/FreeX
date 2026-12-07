@@ -208,7 +208,14 @@ public sealed partial class MainWindow
                     string.Empty, 0, SelectedLevels(), ungroupBox.IsChecked == true,
                     startBox.Text, endBox.Text, intervalBox.Text, out _, out var error))
             {
-                ShowEditIssue(LocalizeGroupingError(error));
+                Control target = error switch
+                {
+                    PivotGroupFieldPlanner.InvalidEndMessage => endBox,
+                    PivotGroupFieldPlanner.InvalidIntervalMessage => intervalBox,
+                    PivotGroupFieldPlanner.InvalidLevelsMessage => groupingBox,
+                    _ => startBox,
+                };
+                ShowEditIssue(LocalizeGroupingError(error), target);
                 return;
             }
 

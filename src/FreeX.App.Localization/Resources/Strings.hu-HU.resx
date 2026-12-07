@@ -16449,4 +16449,16 @@ and {0} more.</value>
   <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
     <value>A számítási szálak számát 1 és 1024 közötti egész számként adja meg.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Válassza ki a nyomtatás célját.</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Sablonmappa kiválasztása...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Személyes sablonok mappájának kiválasztása</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>A személyes sablonok mappája nem érhető el. Válassza ki újra a mappát.</value>
+  </data>
 </root>

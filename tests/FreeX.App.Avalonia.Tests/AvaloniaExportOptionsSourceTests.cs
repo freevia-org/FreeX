@@ -17,7 +17,7 @@ public sealed class AvaloniaExportOptionsSourceTests
         mainSource.Should().Contain("PersistPdfExportLanguage(requestPlan);");
         mainSource.Should().Contain("WorkbookExportInteractionPlanner.CreateResultPlan(");
         mainSource.Should().Contain("PortablePdfExportPlanner.TryApplyOptions(");
-        mainSource.Should().Contain("var exportExecution = await new AtomicExportExecutor()");
+        mainSource.Should().Contain("var exportExecution = await AtomicExportExecutorFactory.Create()");
         mainSource.Should().Contain(".ExecutePathAsync<string>(");
         mainSource.Should().Contain("Pdf.AvaloniaPdfDocumentExporter.Save(");
         mainSource.Should().Contain("effectiveExportPlan,");

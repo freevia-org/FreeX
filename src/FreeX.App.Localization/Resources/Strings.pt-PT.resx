@@ -16449,4 +16449,16 @@ and {0} more.</value>
   <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
     <value>Introduza um número inteiro de threads de cálculo entre 1 e 1024.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Escolha o destino de impressão.</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Escolher pasta de modelos...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Escolher pasta de modelos pessoais</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>A pasta de modelos pessoais não está disponível. Escolha novamente a pasta.</value>
+  </data>
 </root>

@@ -15292,6 +15292,9 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Изберете местоназначението за печат.</value>
+  </data>
   <data name="DataAnalysis_Alpha" xml:space="preserve">
     <value>_Алфа:</value>
   </data>
@@ -15577,5 +15580,14 @@ and {0} more.</value>
   </data>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>Д_исперсия на променлива 2 (известна):</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Избор на папка с шаблони...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Избор на папка за лични шаблони</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Папката с лични шаблони е недостъпна. Изберете папката отново.</value>
   </data>
 </root>

@@ -267,6 +267,9 @@ public sealed partial class MainWindow
         dialog.Closed += (_, _) => Dispatcher.UIThread.Post(
             () =>
             {
+                if (!IsVisible || OwnedWindows.Any(child => child.IsDialog))
+                    return;
+
                 var focused = FocusManager?.GetFocusedElement();
                 if (focused is not Visual visual || !ReferenceEquals(TopLevel.GetTopLevel(visual), this))
                 {

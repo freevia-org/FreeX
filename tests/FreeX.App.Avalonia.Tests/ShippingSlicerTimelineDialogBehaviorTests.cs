@@ -37,14 +37,14 @@ public sealed class ShippingSlicerTimelineDialogBehaviorTests
 
         Click(dialog, prefix + "OkButton");
         await DrainAsync();
-        AssertRejected(fixture, dialog, timeline,
+        await AssertRejectedAsync(fixture, dialog, timeline,
             UiText.Get(timeline ? "PivotSlicerTimeline_SelectDateFieldToConnect" : "PivotSlicerTimeline_SelectFieldToConnect"));
 
         field.Text = timeline ? "Date" : "Region";
         caption.Text = " ";
         Click(dialog, prefix + "OkButton");
         await DrainAsync();
-        AssertRejected(fixture, dialog, timeline,
+        await AssertRejectedAsync(fixture, dialog, timeline,
             UiText.Get(timeline ? "PivotSlicerTimeline_EnterTimelineCaption" : "PivotSlicerTimeline_EnterSlicerCaption"));
         dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(caption);
 
@@ -127,7 +127,7 @@ public sealed class ShippingSlicerTimelineDialogBehaviorTests
 
         Click(dialog, "InsertTimelineOkButton");
         await DrainAsync();
-        AssertRejected(fixture, dialog, timeline: true, "Timeline source field must contain dates.");
+        await AssertRejectedAsync(fixture, dialog, timeline: true, "Timeline source field must contain dates.");
 
         Find<ComboBox>(dialog, "InsertTimelineFieldList").Text = "Date";
         Click(dialog, "InsertTimelineOkButton");
@@ -138,7 +138,7 @@ public sealed class ShippingSlicerTimelineDialogBehaviorTests
         fixture.WorkbookSession.UndoStackDepth.Should().Be(fixture.InitialUndoDepth + 1);
     });
 
-    private static void AssertRejected(PickerFixture fixture, Window dialog, bool timeline, string expectedMessage)
+    private static async Task AssertRejectedAsync(PickerFixture fixture, Window dialog, bool timeline, string expectedMessage)
     {
         dialog.IsVisible.Should().BeTrue();
         fixture.PendingOpener!.IsCompleted.Should().BeFalse();
@@ -146,6 +146,19 @@ public sealed class ShippingSlicerTimelineDialogBehaviorTests
         warning.IsVisible.Should().BeTrue();
         warning.Text.Should().Be(expectedMessage);
         fixture.AssertUnchanged();
+        if (dialog.OwnedWindows.OfType<Free.Shared.Shell.Avalonia.AvaloniaUserMessageDialog>().SingleOrDefault() is { } modal)
+        {
+            modal.Owner.Should().BeSameAs(dialog);
+            modal.Title.Should().Be(dialog.Title);
+            modal.MessageIcon.Should().Be(UserMessageIcon.Warning);
+            modal.MessageButtons.Should().Be(UserMessageButtons.Ok);
+            modal.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).Should().Contain(expectedMessage);
+            modal.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await DrainAsync();
+            dialog.OwnedWindows.Should().BeEmpty();
+            fixture.AssertUnchanged();
+        }
     }
 
     private static Task Run(Func<PickerFixture, Task> test) => Headless.Dispatch(async () =>

@@ -16449,4 +16449,16 @@ and {0} more.</value>
   <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
     <value>Sisestage arvutuslõimede arv täisarvuna vahemikus 1–1024.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Valige printimise sihtkoht.</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Vali mallide kaust...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Vali isiklike mallide kaust</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Isiklike mallide kaust pole saadaval. Vali kaust uuesti.</value>
+  </data>
 </root>

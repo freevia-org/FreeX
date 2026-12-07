@@ -441,7 +441,12 @@ public sealed class FileWorkflowDedupSourceTests
             "FreeX.App.Avalonia",
             "MainWindow.cs"));
 
-        avaloniaSource.Should().Contain("new AtomicExportExecutor()")
+        var factorySource = File.ReadAllText(RepositoryFileLocator.Find(
+            "src", "FreeX.App.Avalonia", "AtomicExportExecutorFactory.cs"));
+        factorySource.Should().Contain("OperatingSystem.IsMacOS()")
+            .And.Contain("new MacOsAtomicExportTransactionFactory(new MacOsWorkbookSaveTransactionFactory())")
+            .And.Contain(": new AtomicExportExecutor()");
+        avaloniaSource.Should().Contain("AtomicExportExecutorFactory.Create()")
             .And.Contain(".ExecutePathAsync<string>(")
             .And.Contain("Pdf.AvaloniaPdfDocumentExporter.Save(");
         avaloniaSource.Should().NotContain("pdfBuffer.ToArray()");

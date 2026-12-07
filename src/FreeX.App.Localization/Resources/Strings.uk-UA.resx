@@ -16444,4 +16444,16 @@ and {0} more.</value>
   <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
     <value>Введіть ціле число потоків обчислення від 1 до 1024.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Виберіть місце призначення друку.</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Вибрати папку шаблонів...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Вибрати папку особистих шаблонів</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Папка особистих шаблонів недоступна. Виберіть папку ще раз.</value>
+  </data>
 </root>

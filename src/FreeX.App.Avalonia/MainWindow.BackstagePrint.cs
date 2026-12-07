@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
+using Free.Shared.AppServices.Printing;
 using FreeX.App.Services;
 using Free.Shared.Ribbon.Avalonia;
 using Free.Shared.Ribbon;
@@ -30,11 +31,19 @@ public sealed partial class MainWindow
 
     private Control BuildLiveBackstagePrintWorkspace()
     {
-        var currentSettings = new PrintPreviewSettings();
+        var currentSettings = new PrintPreviewSettings { DestinationKind = PrintDestinationKind.PdfFile };
+        var pdfDestination = new PdfPrintDestination(UiText.Get("Print_SaveAsPdfButton")
+            .Replace("_", string.Empty, StringComparison.Ordinal).TrimEnd('.'));
         var canSpool = false;
         IReadOnlyList<string> printerNames = [];
         string? defaultPrinterName = null;
         var printerBoxes = new List<ComboBox>();
+        void RegisterPrinterBox(ComboBox box)
+        {
+            printerBoxes.Add(box);
+            box.ItemsSource = new object[] { pdfDestination };
+            box.SelectedItem = pdfDestination;
+        }
 
         if (!TryCreatePreviewContextForSettings(currentSettings, out var context))
             context = AvaloniaPrintPreviewPaginationContext.Empty();
@@ -448,9 +457,10 @@ public sealed partial class MainWindow
                 updated => currentSettings = updated,
                 Repaginate,
                 this,
-                () => ResolvePreviewPrinterName(currentSettings.PrinterName, canSpool, printerNames, defaultPrinterName),
+                () => ResolvePreviewPrinterName(currentSettings.PrinterName,
+                    canSpool && currentSettings.DestinationKind == PrintDestinationKind.Printer, printerNames, defaultPrinterName),
                 "BackstagePrinterPropertiesButton"),
-            printerBoxes.Add,
+            RegisterPrinterBox,
             out _);
         rail.Background = Brushes.Transparent;
         // The shared rail insets its rows by 10 px for the preview window; flush them with the Print button here.
@@ -540,10 +550,13 @@ public sealed partial class MainWindow
                         name => string.Equals(name, discovery.DefaultPrinter, StringComparison.Ordinal))
                     ?? printerNames[0];
                 canSpool = true;
+                object selectedDestination = currentSettings.DestinationKind == PrintDestinationKind.PdfFile
+                    ? pdfDestination
+                    : ResolvePreviewPrinterName(currentSettings.PrinterName, true, printerNames, defaultPrinterName)!;
                 foreach (var printerBox in printerBoxes)
                 {
-                    printerBox.ItemsSource = printerNames;
-                    printerBox.SelectedItem = defaultPrinterName;
+                    printerBox.ItemsSource = printerNames.Cast<object>().Append(pdfDestination).ToArray();
+                    printerBox.SelectedItem = selectedDestination;
                 }
             });
         }

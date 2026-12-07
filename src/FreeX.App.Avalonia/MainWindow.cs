@@ -428,10 +428,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Brush(0, 153, 153),
     ];
 
+    // Startup consumes Book1. User New and Data Analysis share the same app-session sequence,
+    // matching the WPF host's singleton NewWorkbookNameSequence across its document windows.
+    private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
+
     private readonly WorkbookSessionFactory _sessionFactory =
         new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
     private readonly WorkbookOpenService _openService = new();
-    private readonly WorkbookSaveService _saveService = new();
+    private readonly WorkbookSaveService _saveService = WorkbookSaveServiceFactory.Create();
     private readonly WorkbookFileWorkflow _fileWorkflow;
     private readonly IWorkbookShareSheetService _workbookShareSheetService;
     private readonly IWorkbookFileAccessService _workbookFileAccessService;
@@ -6823,28 +6827,36 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private static Control CreateDrawingTextBoxVisual(
         DrawingObjectBounds drawingObject,
         double width,
-        double height) =>
-        new Border
+        double height)
+    {
+        // Null projected colors mean No Fill / No Line, rather than a missing default.
+        // Match WPF's 1-DIP text-box outline; selection chrome is rendered separately.
+        var outlineThickness = drawingObject.OutlineColor is null ? 0 : 1;
+        return new Border
         {
             Width = Math.Max(1, width),
             Height = Math.Max(1, height),
-            Background = Brush(drawingObject.FillColor ?? CellColor.White),
-            BorderBrush = Brush(drawingObject.OutlineColor ?? new CellColor(0x70, 0x70, 0x70)),
-            BorderThickness = new Thickness(1.5),
+            Background = drawingObject.FillColor is { } fill
+                ? Brush(242, fill.R, fill.G, fill.B)
+                : null,
+            BorderBrush = drawingObject.OutlineColor is { } outline ? Brush(outline) : null,
+            BorderThickness = new Thickness(outlineThickness),
             ClipToBounds = true,
             IsHitTestVisible = false,
             Child = new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(drawingObject.Text)
-                    ? drawingObject.DisplayName
-                    : drawingObject.Text,
+                Text = drawingObject.Text ?? string.Empty,
+                FontFamily = CreateWorksheetFontFamily("Calibri"),
                 FontSize = 12,
                 Foreground = Brushes.Black,
-                Margin = new Thickness(6, 4),
+                // Border participates in layout; keep the text four DIPs inside the object,
+                // with width/height minus eight, just like WPF's drawing-context renderer.
+                Margin = new Thickness(4 - outlineThickness),
                 TextWrapping = TextWrapping.Wrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextTrimming = TextTrimming.None,
             },
         };
+    }
 
     private static Border CreateDrawingObjectBoundsMarker(
         DrawingObjectBounds drawingObject,
@@ -13480,13 +13492,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        if (!await ConfirmBeforeDestructiveWorkbookActionAsync(
+        if (!WindowRegistry.HasOtherWindowForDocument(this) &&
+            !await ConfirmBeforeDestructiveWorkbookActionAsync(
                 UiText.Get("DirtyWorkbook_NewWorkbookTitle"),
                 UiText.Get("DirtyWorkbook_DiscardAndCreate")))
             return;
 
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
+        var workbook = WorkbookFactory.CreateFromAppOptions(
+            _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+        var source = new StartupWorkbookLoadResult(
+            workbook, workbook.Name, "Created new workbook.", IsFallback: false);
+        ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
         RefreshViewportSizeForZoom();
         ClearSelectedDrawingObject();
         RefreshShell(_session.StartupStatus);
@@ -13494,31 +13511,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
     }
 
-    private async Task CloseWorkbookAsync()
+    private Task CloseWorkbookAsync()
     {
-        if (_isOpening || _isSaving)
-            return;
-
-        if (!TryCommitPendingFormulaEdit())
-            return;
-
-        if (!await ConfirmBeforeDestructiveWorkbookActionAsync(
-                UiText.Get("DirtyWorkbook_CloseWorkbookTitle"),
-                UiText.Get("DirtyWorkbook_DiscardAndClose")))
-            return;
-
-        ResetToNewWorkbook("Closed workbook.");
-    }
-
-    private void ResetToNewWorkbook(string status)
-    {
-        var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
-        RefreshViewportSizeForZoom();
-        ClearSelectedDrawingObject();
-        RefreshShell(status);
-        _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
-        _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
+        // The window's Closing guard owns busy checks, pending edits and the last-view save prompt.
+        // Close only this view; do not replace its document or explicitly shut down the application.
+        Close();
+        return Task.CompletedTask;
     }
 
     private async Task RenameActiveSheetAsync()
@@ -22518,7 +22516,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 var validation = GoalSeekStatusDialogPlanner.DescribeValidationError(parseResult);
                 errorText.Text = validation.Message.Resolve(UiText.Get, UiText.Format);
                 errorText.IsVisible = true;
-                FocusGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox);
+                ShowEditIssue(errorText.Text,
+                    GetGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox));
                 return;
             }
 
@@ -22795,21 +22794,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             seekResult.ActualResultError).Resolve(UiText.Get, UiText.Format);
     }
 
-    private static void FocusGoalSeekErrorField(
+    private static TextBox GetGoalSeekErrorField(
         GoalSeekValidationFocusTarget focusTarget,
         TextBox setCellBox,
         TextBox targetValueBox,
-        TextBox changingCellBox)
-    {
-        var target = focusTarget switch
+        TextBox changingCellBox) =>
+        focusTarget switch
         {
             GoalSeekValidationFocusTarget.TargetValue => targetValueBox,
             GoalSeekValidationFocusTarget.ChangingCell => changingCellBox,
             _ => setCellBox
         };
-        target.Focus();
-        target.SelectAll();
-    }
 
     private static Button CreateGoalSeekPickerButton(TextBox target, string automationId)
     {
@@ -24345,7 +24340,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _session.Workbook.Sheets.FirstOrDefault(
                 sheet => string.Equals(sheet.Name, sheetName, StringComparison.OrdinalIgnoreCase))?.Id;
 
-        Control ValidationTarget(ScenarioManagerDialogValidationField field) =>
+        TextBox ValidationTarget(ScenarioManagerDialogValidationField field) =>
             field switch
             {
                 ScenarioManagerDialogValidationField.ScenarioName => nameBox,
@@ -24370,11 +24365,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
             errorText.Text = message;
             errorText.IsVisible = true;
-            ShowEditIssue(message);
-            var target = ValidationTarget(presentation.FocusTarget);
-            target.Focus();
-            if (target is TextBox textBox)
-                textBox.SelectAll();
+            ShowEditIssue(message, ValidationTarget(presentation.FocusTarget));
             return false;
         }
 
@@ -24433,9 +24424,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     .Resolve(UiText.Get, UiText.Format);
                 errorText.Text = message;
                 errorText.IsVisible = true;
-                ShowEditIssue(message);
-                changingCellsBox.Focus();
-                changingCellsBox.SelectAll();
+                ShowEditIssue(message, changingCellsBox);
                 return;
             }
 
@@ -24535,9 +24524,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     var message = UiText.Get("ScenarioManager_EnterValidResultCellsReference");
                     errorText.Text = message;
                     errorText.IsVisible = true;
-                    ShowEditIssue(message);
-                    resultCellsBox.Focus();
-                    resultCellsBox.SelectAll();
+                    ShowEditIssue(message, resultCellsBox);
                     return;
                 }
 
@@ -24929,7 +24916,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 errorText.Text = FormatDataTablePlanError(planResult);
                 errorText.IsVisible = true;
-                FocusDataTableErrorField(planResult.Status, rowInputBox, columnInputBox);
+                ShowEditIssue(errorText.Text,
+                    GetDataTableErrorField(planResult.Status, rowInputBox, columnInputBox));
                 return;
             }
 
@@ -25014,16 +25002,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 : "one-variable column-input";
 
     private static string FormatDataTablePlanError(DataTablePlanResult result) =>
-        string.IsNullOrWhiteSpace(result.InvalidText)
-            ? result.StatusText
-            : $"{result.StatusText} ({result.InvalidText})";
+        result.Status switch
+        {
+            DataTablePlanStatus.InvalidRowInputCell => UiText.Get("DataTable_InvalidRowInputMessage"),
+            DataTablePlanStatus.InvalidColumnInputCell => UiText.Get("DataTable_InvalidColumnInputMessage"),
+            DataTablePlanStatus.MissingInputCell => UiText.Get("DataTable_MissingInputMessage"),
+            DataTablePlanStatus.RowInputCellInsideTableRange => UiText.Get("DataTable_RowInputInsideRangeMessage"),
+            DataTablePlanStatus.ColumnInputCellInsideTableRange => UiText.Get("DataTable_ColumnInputInsideRangeMessage"),
+            DataTablePlanStatus.InputCellsMustBeDifferent => UiText.Get("DataTable_SameInputCellMessage"),
+            _ => string.IsNullOrWhiteSpace(result.InvalidText)
+                ? result.StatusText
+                : $"{result.StatusText} ({result.InvalidText})"
+        };
 
-    private static void FocusDataTableErrorField(
+    private static TextBox GetDataTableErrorField(
         DataTablePlanStatus status,
         TextBox rowInputBox,
-        TextBox columnInputBox)
-    {
-        var target = status switch
+        TextBox columnInputBox) =>
+        status switch
         {
             DataTablePlanStatus.InvalidRowInputCell or
             DataTablePlanStatus.RowInputCellInsideTableRange => rowInputBox,
@@ -25032,9 +25028,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             DataTablePlanStatus.InputCellsMustBeDifferent => columnInputBox,
             _ => rowInputBox
         };
-        target.Focus();
-        target.SelectAll();
-    }
 
     private static void AddDataTableReferenceRow(
         Grid fields,
@@ -28823,20 +28816,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private async Task<bool> TryHandleWorkbookShortcutRouteAsync(KeyEventArgs e)
     {
         var effectiveShortcut = GetEffectiveWorkbookShortcut(e);
+        var commandArgs = e;
         if (effectiveShortcut.Key != e.Key || effectiveShortcut.Modifiers != e.KeyModifiers)
         {
-            var normalizedArgs = new KeyEventArgs
+            // Preserve the normalized callback payload used by the existing recursive route.
+            commandArgs = new KeyEventArgs
             {
                 Key = effectiveShortcut.Key,
                 PhysicalKey = e.PhysicalKey,
                 KeyModifiers = effectiveShortcut.Modifiers,
             };
-            var handled = await TryHandleWorkbookShortcutRouteAsync(normalizedArgs);
-            e.Handled = normalizedArgs.Handled;
-            return handled;
         }
 
-        if (!TryGetWorkbookShortcutRoute(e.Key, e.KeyModifiers, out var route))
+        if (!TryGetWorkbookShortcutRoute(commandArgs.Key, commandArgs.KeyModifiers, out var route))
             return false;
 
         if (!WorkbookApplicationCommandRouter.TryRouteShortcut(route, out var applicationRoute))
@@ -28844,11 +28836,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var execution = await WorkbookApplicationCommands.TryExecuteAsync(
             applicationRoute,
-            nativeSource: e.Source,
-            nativeEventArgs: e);
+            nativeSource: commandArgs.Source,
+            nativeEventArgs: commandArgs,
+            onBound: () =>
+            {
+                commandArgs.Handled = true;
+                e.Handled = true;
+            });
         if (!execution.IsBound)
             return false;
 
+        commandArgs.Handled = execution.Handled;
         e.Handled = execution.Handled;
         return true;
     }
@@ -29400,6 +29398,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (e.Source is TextBox or TextPresenter ||
             string.IsNullOrEmpty(e.Text))
             return;
+
+        // A worksheet text packet must not begin an edit while a file operation owns the workbook.
+        // TextBox-origin packets retain their existing local handling above.
+        if (_isOpening || _isSaving)
+        {
+            e.Handled = true;
+            return;
+        }
 
         // X11 can source the first post-F2 TextInput from the worksheet while Avalonia is handing
         // focus to the attached editor. The packet can arrive after the editor claims focus, so
@@ -30317,7 +30323,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 var fileAccessIdentity = await _workbookFileAccessService.CreateIdentityAsync(
                     path,
                     pickedStorageFile.StorageFile);
-                return await SaveWorkbookToTargetAsync(target!, fileAccessIdentity);
+                return await SaveWorkbookToTargetAsync(
+                    target!,
+                    fileAccessIdentity,
+                    // The save panel can return a bookmark before this file exists. Refresh it
+                    // after the atomic write, while the original picker grant is still alive.
+                    resolveCommittedFileAccessIdentityAsync: async () =>
+                        await _workbookFileAccessService.CreateIdentityAsync(
+                            path,
+                            pickedStorageFile.StorageFile,
+                            existingIdentity: fileAccessIdentity));
             }
         }
         finally
@@ -30368,7 +30383,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task<bool> ConfirmNormalizedOverwriteAsync(
         string normalizedPath,
-        NormalizedOverwriteTargetKind targetKind)
+        NormalizedOverwriteTargetKind targetKind,
+        Window? owner = null)
     {
         var prompt = NormalizedOverwritePromptPlanner.Build(targetKind, normalizedPath);
 
@@ -30464,7 +30480,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             },
         };
 
-        await dialog.ShowDialog(this);
+        await dialog.ShowDialog(owner ?? this);
         return shouldReplace;
     }
 
@@ -30589,7 +30605,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                                 return false;
                             }
 
-                            var exportExecution = await new AtomicExportExecutor()
+                            var exportExecution = await AtomicExportExecutorFactory.Create()
                                 .ExecutePathAsync<string>(
                                 effectiveRequest.Path,
                                 (temporaryPath, token) =>
@@ -30693,9 +30709,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     private Task<AvaloniaPickedStorageFile?> ShowPortablePdfSavePickerAsync(string title) =>
+        ShowPortablePdfSavePickerAsync(title, owner: null);
+
+    private Task<AvaloniaPickedStorageFile?> ShowPortablePdfSavePickerAsync(string title, Window? owner) =>
         ShowPortableExportSavePickerAsync(
             title,
-            ExportFilePickerPlanner.BuildPortablePdfPickerPlan(_session.DisplayName, ApplicationTitle));
+            ExportFilePickerPlanner.BuildPortablePdfPickerPlan(_session.DisplayName, ApplicationTitle),
+            owner);
 
     // Test-only seam (implemented in the parity-capture/test support partial): lets validation harnesses
     // replace the native export save panel with a deterministic, cancelling picker. Null in production.
@@ -30704,20 +30724,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private Task<AvaloniaPickedStorageFile?> ShowPortableExportSavePickerAsync(
         string title,
-        ExportSavePickerPlan pickerPlan)
+        ExportSavePickerPlan pickerPlan,
+        Window? owner = null)
     {
         Func<string, ExportSavePickerPlan, Task<AvaloniaPickedStorageFile?>>? pickerOverride = null;
         ResolveExportSavePicker(ref pickerOverride);
         return pickerOverride is not null
             ? pickerOverride(title, pickerPlan)
-            : PickExportSaveFileAsync(title, pickerPlan);
+            : PickExportSaveFileAsync(title, pickerPlan, owner);
     }
 
     private Task<AvaloniaPickedStorageFile?> PickExportSaveFileAsync(
         string title,
-        ExportSavePickerPlan pickerPlan) =>
+        ExportSavePickerPlan pickerPlan,
+        Window? owner = null) =>
         AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(
-            StorageProvider,
+            (owner ?? this).StorageProvider,
             AvaloniaFilePickerSaveRequest.FromDescriptors(
                 title,
                 pickerPlan.FileTypes,
@@ -30728,7 +30750,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task<bool> SaveWorkbookToTargetAsync(
         FileSaveTarget target,
-        WorkbookFileAccessIdentity? fileAccessIdentity = null)
+        WorkbookFileAccessIdentity? fileAccessIdentity = null,
+        Func<Task<WorkbookFileAccessIdentity?>>? resolveCommittedFileAccessIdentityAsync = null)
     {
         if (_fileWorkflow.ShouldSkipSaveTargetWrite(_session.IsDirty, _session.CurrentFilePath, target))
         {
@@ -30782,7 +30805,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     var fileAccess = await _workbookFileAccessService.BeginAccessAsync(
                         StorageProvider,
                         fileAccessIdentity);
-                    return new WorkbookSaveExecutionPreparation(fileAccessIdentity, fileAccess);
+                    return new WorkbookSaveExecutionPreparation(
+                        fileAccessIdentity,
+                        fileAccess,
+                        resolveCommittedFileAccessIdentityAsync);
                 },
                 ApplyCompletion: plan => _session.ApplySaveCompletion(plan),
                 CancellationToken: operationCancellation.Token,
@@ -30984,7 +31010,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _statusText.Foreground = Brush(143, 74, 18);
     }
 
-    private void ShowEditIssue(string message)
+    private void ShowEditIssue(string message, Control? focusTarget = null)
     {
         // Announce the failure to screen readers: the Avalonia shell has no owned modal message box
         // for validation/commit failures (unlike WPF's ShowOwnedMessage), so _statusText's live
@@ -30995,7 +31021,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         UpdateSaveButton();
         // WPF reports these failures in an owned modal message box titled with the dialog; the
         // status bar is hidden behind an open modal dialog, so surface it there as well.
-        ShowWarningOverOpenModalDialog(message);
+        ShowWarningOverOpenModalDialog(message, focusTarget);
     }
 
     private void ShowHelpIssue(string message)

@@ -17,7 +17,7 @@ namespace FreeX.App.Avalonia;
 ///   selected tab page and the button row beneath it, and wrap at both ends;</item>
 ///   <item>Escape cancels (clicks the Cancel button, or closes a dialog that has none);</item>
 ///   <item>a dialog that focuses nothing itself gets its first control focused;</item>
-///   <item>closing the dialog returns focus to what the owner had focused when it opened.</item>
+///   <item>closing the dialog preserves explicit owner focus, otherwise returning to its prior control.</item>
 /// </list>
 /// Dialogs that handle a key themselves (a per-dialog tab cycle, a deferred cancel) keep it: this
 /// only acts on keys nobody handled. The capture harness installs this same implementation.
@@ -175,7 +175,7 @@ internal static class OwnedDialogKeyboard
         return -1;
     }
 
-    private static bool FocusStop(Control target)
+    internal static bool FocusStop(Control target)
     {
         if (target.Focus(NavigationMethod.Tab))
             return true;
@@ -274,19 +274,28 @@ internal static class OwnedDialogKeyboard
     private static void RestoreOwnerFocus(State state)
     {
         var owner = state.Owner;
-        if (!owner.IsVisible)
+        // A successor modal can open before this queued close callback runs. Its owner is still
+        // disabled by the platform; activating it here would steal the successor's initial focus.
+        if (!owner.IsVisible || owner.OwnedWindows.Any(child => child.IsDialog))
             return;
 
+        // A validation continuation can focus a specific owner field during Closed, before
+        // this queued fallback runs. Capture that choice before activation can restore an older one.
+        var establishedFocus = owner.FocusManager?.GetFocusedElement();
         owner.Activate();
-        if (state.OwnerFocusBeforeOpen is InputElement prior &&
-            prior.Focusable && prior.IsEffectivelyEnabled && IsFocusInside(owner, prior))
+        if (TryFocusOwnerControl(owner, establishedFocus) ||
+            TryFocusOwnerControl(owner, state.OwnerFocusBeforeOpen))
         {
-            prior.Focus();
             return;
         }
 
         (owner as MainWindow)?.FocusSheetGridAfterDialog();
     }
+
+    private static bool TryFocusOwnerControl(Window owner, IInputElement? element) =>
+        element is InputElement target && target is not Window &&
+        target.Focusable && target.IsVisible && target.IsEffectivelyEnabled &&
+        IsFocusInside(owner, target) && target.Focus();
 }
 
 public sealed partial class MainWindow

@@ -36,7 +36,7 @@ public sealed class ScenarioManagerDialogBehaviorParitySourceTests
         dialogSource.Should().Contain("ScenarioManager_EnterValidResultCellsReference");
         dialogSource.Should().Contain("CreateSummaryReportPlan(_session.Workbook, resultCells)");
         dialogSource.Should().Contain("resultRanges.SelectMany(range => range.AllCells()).Distinct().ToArray()");
-        dialogSource.Should().Contain("resultCellsBox.Focus();");
+        dialogSource.Should().Contain("ShowEditIssue(message, resultCellsBox);");
     }
 
     private static int SourceStart(string source) =>

@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 
+using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -410,7 +411,7 @@ public sealed partial class MainWindow
         dialog.Height = Math.Max(ChartAreaFormatPlanner.DialogHeight, ChartAreaDialogRenderedHeight) - WpfNoResizeClientFrameHeight;
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("FormatChartArea");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             var chosenPosition = positionCombo.SelectedItem is ChartLegendPositionChoice picked
                 ? picked.Position
@@ -432,12 +433,28 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget switch
+                {
+                    ChartAreaFormatDialogFieldId.PlotAreaFillColor => plotAreaEditor.Box,
+                    ChartAreaFormatDialogFieldId.PlotAreaBorderColor => plotBorderEditor.Box,
+                    ChartAreaFormatDialogFieldId.PlotAreaBorderThickness => borderWidthBox,
+                    ChartAreaFormatDialogFieldId.LegendTextColor => legendTextEditor.Box,
+                    ChartAreaFormatDialogFieldId.LegendFillColor => legendFillEditor.Box,
+                    ChartAreaFormatDialogFieldId.LegendBorderColor => legendBorderEditor.Box,
+                    ChartAreaFormatDialogFieldId.LegendBorderThickness => legendBorderWidthBox,
+                    ChartAreaFormatDialogFieldId.LegendFontSize => legendFontSizeBox,
+                    _ => chartAreaEditor.Box,
+                };
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartAreaFormatInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartAreaFormatInput?)null);
 
         // The two group boxes stacked in a scroll viewer so the taller (legend) content stays reachable,

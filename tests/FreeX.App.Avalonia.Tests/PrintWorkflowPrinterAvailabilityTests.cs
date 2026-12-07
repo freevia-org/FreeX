@@ -197,6 +197,7 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
 
                 service.AllowDiscovery();
                 await SettleAsync();
+                printer.SelectedItem = QueueName; // Explicit printer intent; discovery preserves the initial PDF choice.
                 button.IsEnabled.Should().BeTrue();
                 printer.SelectedItem = SecondQueueName;
                 var properties = await OpenPropertiesAsync(preview, button);
@@ -257,6 +258,7 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
                 var frame = (AvaloniaBackstageFrame)typeof(MainWindow)
                     .GetField("_backstageOverlay", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .GetValue(window)!;
+                Find<ComboBox>(frame.CurrentPaneContent!, "PrintPreviewSettingsPrinter").SelectedItem = QueueName;
                 var properties = await OpenPropertiesAsync(
                     window, Find<Button>(frame.CurrentPaneContent!, "BackstagePrinterPropertiesButton"));
                 Find<ComboBox>(properties, "PrinterPropertiesOption-ColorModel").SelectedIndex = 2;
@@ -308,6 +310,7 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
             {
                 ConfigureThreePrintPages(window.Session.ActiveSheet);
                 var dialog = await OpenModalAsync(window, "ShowPrintPreviewDialogAsync", [null, null, null]);
+                Find<ComboBox>(dialog, "PrintPreviewToolbarPrinter").SelectedItem = QueueName;
                 var rangeMode = Find<ComboBox>(dialog, "PrintPreviewToolbarPageRange");
                 rangeMode.SelectedIndex.Should().Be((int)PrintPreviewPageRangeMode.AllPages);
 
@@ -426,6 +429,9 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
                         break;
                 }
 
+                Find<ComboBox>(root, surface == "dialog" ? "PrintPrinterComboBox" : "PrintPreviewSettingsPrinter")
+                    .SelectedItem = QueueName;
+                await SettleAsync();
                 if (nextId is not null)
                 {
                     var next = Find<Button>(root, nextId);

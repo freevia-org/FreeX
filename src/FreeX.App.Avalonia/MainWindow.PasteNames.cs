@@ -16,8 +16,8 @@ namespace FreeX.App.Avalonia;
 
 /// <summary>
 /// Paste Names dialog for the Avalonia/macOS shell (Formulas ▸ Use in Formula ▸ Paste Names). It lists the
-/// workbook's defined names (Name | Refers To) and offers either pasting the selected name's reference into
-/// the active cell or pasting the whole list as a two-column block. The portable projection and the
+/// workbook's defined names (Name | Refers To) and offers either inserting the selected name into
+/// a pending formula or pasting the whole list as a two-column block. The portable projection and the
 /// paste-list edit plan come from <see cref="PasteNamesPlanner"/>; edits run through the shared session
 /// command path (undoable + refreshing). User-facing strings route through <see cref="UiText"/>.
 /// </summary>
@@ -28,8 +28,24 @@ public sealed partial class MainWindow
 
     private async Task ShowPasteNamesDialogAsync()
     {
-        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+        if (_isOpening || _isSaving)
             return;
+
+        // Opening or canceling this chooser must not commit even an incomplete formula. Capture
+        // the editor before the modal takes focus, then insert only after its close lifecycle.
+        var formulaText = _formulaBox.Text ?? "";
+        var formulaCaret = _formulaBox.CaretIndex;
+        var formulaSelectionStart = _formulaBox.SelectionStart;
+        var formulaSelectionEnd = _formulaBox.SelectionEnd;
+        var wasEditingFormula = _session.FormulaEditAddress is not null;
+        var inlineEditor = _inlineCellEditor;
+        var inlineHadFocus = inlineEditor?.IsFocused == true;
+        var inlineCaret = inlineEditor?.CaretIndex ?? 0;
+        var inlineSelectionStart = inlineEditor?.SelectionStart ?? 0;
+        var inlineSelectionEnd = inlineEditor?.SelectionEnd ?? 0;
+        var destination = _session.SelectedRange.Start;
+        PasteNamesItem? acceptedName = null;
+        IReadOnlyList<(CellAddress Address, Cell NewCell)>? acceptedListEdits = null;
 
         var commandPlan = DefinedNameUiPolicy.PlanUseInFormula(
             _session.Workbook,
@@ -109,30 +125,20 @@ public sealed partial class MainWindow
             if (plan.SelectedItem is not { } item)
                 return;
 
-            if (!ApplyPasteNameReference(item))
-                return;
-
+            acceptedName = item;
             dialog.Close();
         };
 
         pasteListButton.Click += (_, _) =>
         {
             warningText.IsVisible = false;
-            if (!PasteNamesPlanner.TryBuildPasteListEdits(_session.SelectedRange.Start, items, out var edits, out var error))
+            if (!PasteNamesPlanner.TryBuildPasteListEdits(destination, items, out var edits, out var error))
             {
                 ShowWarning(DescribePasteNamesListError(error));
                 return;
             }
 
-            var command = new EditCellsCommand(_session.ActiveSheet.Id, edits);
-            var result = _session.ExecuteReviewCommand(command);
-            if (!result.Success)
-            {
-                ShowWarning(result.ErrorMessage ?? DescribePasteNamesListError(PasteNamesListError.NoNames));
-                return;
-            }
-
-            RefreshShell(UiText.Format("PasteNames_PastedList", items.Count));
+            acceptedListEdits = edits.ToArray();
             dialog.Close();
         };
         cancelButton.Click += (_, _) => dialog.Close();
@@ -189,32 +195,93 @@ public sealed partial class MainWindow
         };
 
         await dialog.ShowDialog(this);
+
+        if (acceptedName is not null)
+        {
+            RestoreFormulaEditorState();
+            ApplyPasteNameReference(acceptedName);
+            return;
+        }
+
+        if (acceptedListEdits is not null)
+        {
+            var sheetIds = _session.GetCurrentGroupedEditSheetIds();
+            IWorkbookCommand command = sheetIds.Count > 1
+                ? new GroupedEditCellsCommand(sheetIds, destination.Sheet, acceptedListEdits)
+                : new EditCellsCommand(destination.Sheet, acceptedListEdits);
+            var result = _session.ExecuteCommandPreservingSelection(command);
+            if (!result.Success)
+            {
+                ShowEditIssue(result.ErrorMessage ?? DescribePasteNamesListError(PasteNamesListError.NoNames));
+                return;
+            }
+
+            RefreshShell(UiText.Format("PasteNames_PastedList", items.Count));
+            return;
+        }
+
+        if (wasEditingFormula)
+        {
+            if (inlineHadFocus && inlineEditor is not null && ReferenceEquals(inlineEditor, _inlineCellEditor))
+            {
+                inlineEditor.Focus();
+                inlineEditor.CaretIndex = inlineCaret;
+                inlineEditor.SelectionStart = inlineSelectionStart;
+                inlineEditor.SelectionEnd = inlineSelectionEnd;
+            }
+            else
+            {
+                _formulaBox.Focus();
+            }
+            RestoreFormulaEditorState();
+        }
+
+        void RestoreFormulaEditorState()
+        {
+            _formulaBox.Text = formulaText;
+            _formulaBox.CaretIndex = formulaCaret;
+            _formulaBox.SelectionStart = formulaSelectionStart;
+            _formulaBox.SelectionEnd = formulaSelectionEnd;
+        }
     }
 
     /// <summary>
-    /// Pastes the selected defined name as a live "=Name" FORMULA into the active cell (matching
-    /// Excel's Paste Name, which inserts a reference that re-evaluates if the name's target
-    /// changes) through the session command path. Previously this wrote the name's current
-    /// RefersTo address as static text, so the pasted cell never updated when the name was
-    /// redefined and displayed a raw address instead of evaluating like a formula.
+    /// Stages a live name reference at the formula caret, using the same insertion service as WPF.
+    /// Ordinary Enter commits through the formula editor; Escape discards it without a model edit.
     /// </summary>
     private bool ApplyPasteNameReference(PasteNamesItem item)
     {
-        var address = _session.SelectedRange.Start;
-        var edits = new (CellAddress Address, Cell NewCell)[]
+        var address = _session.FormulaEditAddress ?? _session.SelectedRange.Start;
+        var text = _formulaBox.Text ?? "";
+        var caret = _formulaBox.CaretIndex;
+        if (_session.FormulaEditAddress is null &&
+            _inlineCellEditor?.IsVisible != true &&
+            !_formulaRangeEditingSession.IsFormulaText(text) &&
+            string.Equals(text, FormatEditText(_session.Workbook.GetSheet(address.Sheet)?.GetCell(address), address), StringComparison.Ordinal))
         {
-            (address, Cell.FromFormula(item.Name)),
-        };
-
-        var command = new EditCellsCommand(_session.ActiveSheet.Id, edits);
-        var result = _session.ExecuteReviewCommand(command);
-        if (!result.Success)
-        {
-            ShowEditIssue(result.ErrorMessage ?? UiText.Format("PasteNames_Pasted", item.Name));
-            return false;
+            text = "";
+            caret = 0;
         }
 
-        RefreshShell(UiText.Format("PasteNames_Pasted", item.Name));
+        var insertion = FormulaInsertionService.InsertDefinedName(text, caret, item.Name);
+        ClearInlineCellEditorState();
+        BeginFormulaEdit(address, insertion.Text);
+        _formulaBox.CaretIndex = insertion.CaretIndex;
+        _formulaBox.SelectionStart = insertion.CaretIndex;
+        _formulaBox.SelectionEnd = insertion.CaretIndex;
+        HideFormulaFunctionAutocomplete();
+        // TextBox posts TextChanged at Normal priority. Let those already queued insertion
+        // notifications settle, then dismiss completion for this accepted name only. A later
+        // editor change must retain its ordinary autocomplete behavior.
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (IsVisible && _session.FormulaEditAddress == address &&
+                string.Equals(_formulaBox.Text, insertion.Text, StringComparison.Ordinal) &&
+                _formulaBox.CaretIndex == insertion.CaretIndex)
+            {
+                HideFormulaFunctionAutocomplete();
+            }
+        }, global::Avalonia.Threading.DispatcherPriority.Normal);
         return true;
     }
 

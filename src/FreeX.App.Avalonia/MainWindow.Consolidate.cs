@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 
+using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Consolidate;
 using FreeX.App.Presentation.Shell;
@@ -38,7 +39,7 @@ public sealed partial class MainWindow
     /// choose a destination anchor (defaulting to the active selection's top-left), and toggle "Use labels in
     /// Top row" / "Left column". On Apply the shared planner reads the source ranges, plans the output, and
     /// the result is applied through the shared session command path (undoable + refreshing). Overwriting non-empty
-    /// destination cells requires a second Apply click.
+    /// destination cells requires an owned confirmation of the accepted request.
     /// </summary>
     private async Task ShowConsolidateDialogAsync(ConsolidateDialogInitialState? initialState = null)
     {
@@ -157,12 +158,11 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(warningText, FreeXAutomationIdCatalog.Consolidate.WarningText);
 
         var references = ConsolidateDialogPlanner.SplitSourceRangeText(defaultSource).ToList();
-        var overwriteConfirmed = false;
+        ConsolidateDialogResult? acceptedRequest = null;
 
         void RefreshReferences()
         {
             referencesList.ItemsSource = references.ToList();
-            overwriteConfirmed = false;
         }
 
         RefreshReferences();
@@ -246,7 +246,7 @@ public sealed partial class MainWindow
                 TryParseConsolidateReference,
                 options,
                 createLinksBox.IsChecked == true,
-                overwriteConfirmed);
+                overwriteConfirmed: false);
             if (plan.Disposition == ConsolidateApplicationDisposition.Invalid)
             {
                 warningText.Text = ConsolidateDialogPlanner
@@ -259,36 +259,9 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (plan.Disposition == ConsolidateApplicationDisposition.ConfirmOverwrite)
-            {
-                overwriteConfirmed = true;
-                warningText.Text = ConsolidateApplicationWorkflow
-                    .DescribeOverwriteConfirmation(plan)
-                    .Resolve(UiText.Get, UiText.Format);
-                warningText.IsVisible = true;
-                return;
-            }
-
-            var outcome = ConsolidateApplicationWorkflow.Execute(
-                plan,
-                commandFactory =>
-                {
-                    var result = _session.ExecuteReviewCommand(commandFactory());
-                    return new ConsolidateCommandAdapterResult(result.Success, result.ErrorMessage);
-                });
-            if (!outcome.Success)
-            {
-                ShowEditIssue(ConsolidateApplicationWorkflow
-                    .DescribeFailure(outcome)
-                    .Resolve(UiText.Get, UiText.Format));
-                return;
-            }
-
-            SelectCell(outcome.DestinationCell);
-            RefreshShell(ConsolidateApplicationWorkflow
-                .DescribeSuccess(outcome)
-                .Resolve(UiText.Get, UiText.Format));
-
+            // Match WPF's accepted dialog.Result boundary. Subsequent control callbacks cannot
+            // change what the owned overwrite confirmation or the repeat factory will authorize.
+            acceptedRequest = plan.Request with { SourceRanges = plan.Request.SourceRanges.ToArray() };
             dialog.Close();
         };
         cancelButton.Click += (_, _) => dialog.Close();
@@ -384,6 +357,60 @@ public sealed partial class MainWindow
         ConfigureNativeDialogInitialFocus(dialog, root, functionBox);
 
         await dialog.ShowDialog(this);
+        var request = acceptedRequest;
+        if (request is null)
+            return;
+
+        var acceptedPlan = ConsolidateApplicationWorkflow.Plan(_session.Workbook, request, overwriteConfirmed: false);
+        if (acceptedPlan.Disposition == ConsolidateApplicationDisposition.Invalid)
+        {
+            ShowEditIssue(ConsolidateDialogPlanner
+                .DescribeIssue(acceptedPlan.Issue, ConsolidateDialogMessageContext.FinalValidation)
+                .Message.Resolve(UiText.Get, UiText.Format));
+            return;
+        }
+
+        if (acceptedPlan.Disposition == ConsolidateApplicationDisposition.ConfirmOverwrite)
+        {
+            var answer = await AvaloniaUserMessageDialog.ShowMessageAsync(
+                this,
+                new UserMessageRequest(
+                    ConsolidateApplicationWorkflow.DescribeOverwriteConfirmation(acceptedPlan).Resolve(UiText.Get, UiText.Format),
+                    UiText.Get("Consolidate_Consolidate"),
+                    UserMessageButtons.OkCancel,
+                    UserMessageIcon.Warning));
+            if (answer != UserMessageResult.Ok)
+                return;
+
+            acceptedPlan = ConsolidateApplicationWorkflow.Plan(_session.Workbook, request, overwriteConfirmed: true);
+            if (acceptedPlan.Disposition == ConsolidateApplicationDisposition.Invalid)
+            {
+                ShowEditIssue(ConsolidateDialogPlanner
+                    .DescribeIssue(acceptedPlan.Issue, ConsolidateDialogMessageContext.FinalValidation)
+                    .Message.Resolve(UiText.Get, UiText.Format));
+                return;
+            }
+        }
+
+        var outcome = ConsolidateApplicationWorkflow.Execute(
+            acceptedPlan,
+            commandFactory =>
+            {
+                var result = _session.ExecuteRepeatableCommandPreservingSelection(commandFactory);
+                return new ConsolidateCommandAdapterResult(result.Success, result.ErrorMessage);
+            });
+        if (!outcome.Success)
+        {
+            ShowEditIssue(ConsolidateApplicationWorkflow
+                .DescribeFailure(outcome)
+                .Resolve(UiText.Get, UiText.Format));
+            return;
+        }
+
+        SelectCell(outcome.DestinationCell);
+        RefreshShell(ConsolidateApplicationWorkflow
+            .DescribeSuccess(outcome)
+            .Resolve(UiText.Get, UiText.Format));
     }
 
     /// <summary>

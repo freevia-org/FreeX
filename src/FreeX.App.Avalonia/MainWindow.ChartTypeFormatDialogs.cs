@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 
+using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -74,7 +75,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get(ChartBarFormatPlanner.TitleResourceKey), ChartBarFormatPlanner.DialogAutomationId, gapWidthBox);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartBarFormat");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             if (!ChartBarFormatPlanner.TryParseDialogInput(
                     gapWidthBox.Text ?? string.Empty,
@@ -82,12 +83,17 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget == ChartBarFormatDialogFieldId.Overlap ? overlapBox : gapWidthBox;
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartBarFormatInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartBarFormatInput?)null);
 
         // WPF ChartBarFormatDialog: 340 wide, one options group with inline help above the two fields.
@@ -168,7 +174,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get(ChartPieFormatPlanner.TitleResourceKey), ChartPieFormatPlanner.DialogAutomationId, angleBox);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartPieFormat");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             if (!ChartPieFormatPlanner.TryParseDialogInput(
                     angleBox.Text ?? string.Empty,
@@ -179,12 +185,23 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget switch
+                {
+                    ChartPieFormatDialogFieldId.ExplodedSliceIndex => explodedIndexBox,
+                    ChartPieFormatDialogFieldId.ExplodedSliceDistance => explodedDistBox,
+                    ChartPieFormatDialogFieldId.DoughnutHoleSize => holeBox,
+                    _ => angleBox,
+                };
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartPieFormatInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartPieFormatInput?)null);
 
         var panel = new StackPanel();
@@ -268,7 +285,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get(ChartBubbleFormatPlanner.TitleResourceKey), ChartBubbleFormatPlanner.DialogAutomationId, scaleBox);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartBubbleFormat");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             var sizeRepresents = sizeCombo.SelectedItem is ChartBubbleSizeRepresents picked
                 ? picked
@@ -280,12 +297,17 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = scaleBox;
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartBubbleFormatInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartBubbleFormatInput?)null);
 
         // WPF ChartBubbleFormatDialog: 360 wide, one options group with inline help above the fields.
@@ -369,7 +391,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get(ChartStockFormatPlanner.TitleResourceKey), ChartStockFormatPlanner.DialogAutomationId, gapWidthBox);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartStockFormat");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             if (!ChartStockFormatPlanner.TryParseDialogInput(
                     gapWidthBox.Text ?? string.Empty,
@@ -382,12 +404,17 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget == ChartStockFormatDialogFieldId.HighLowLineThickness ? thicknessBox : gapWidthBox;
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartStockFormatInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartStockFormatInput?)null);
 
         // WPF ChartStockFormatDialog: 380 wide, one options group that opens with the inline help

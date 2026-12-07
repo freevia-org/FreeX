@@ -16412,4 +16412,16 @@ and {0} more.</value>
   <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
     <value>Voer een geheel aantal berekeningsthreads in van 1 tot en met 1024.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Kies de afdrukbestemming.</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Sjablonenmap kiezen...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Map voor persoonlijke sjablonen kiezen</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>De map voor persoonlijke sjablonen is niet beschikbaar. Kies de map opnieuw.</value>
+  </data>
 </root>

@@ -54,8 +54,6 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private const string PrintPreviewDefaultPrinterName = "Windows print dialog";
-
     private static readonly ITextMeasurer PrintPreviewTextMeasurer = new AvaloniaTextMeasurer();
     // WPF DocumentViewer uses its light neutral control surface around the white paper.
     private static readonly IBrush PrintPreviewSurfaceBackground = Brush(240, 240, 240);
@@ -111,9 +109,8 @@ public sealed partial class MainWindow
         Func<int, Control>? externalPageViewFactory = null)
     {
         var hasExternalPageSource = externalPageViewFactory is not null;
-        // A real preview prints to a real queue: list the installed printers so the Print button can
-        // send the job (it used to export a PDF whatever the destination said). Without a spooler the
-        // destination reads "Save as PDF" and Print keeps the print-ready-PDF fallback.
+        // Queue discovery adds real printers without removing the explicit Save-as-PDF destination.
+        // A typed PDF item cannot collide with an installed queue's localized display name.
         // Discovery shells out to the spooler (lpstat), so it must never delay the window: the preview
         // opens at once on the Save-as-PDF destination and the printers fill in when discovery returns.
         var canSpool = false;
@@ -127,7 +124,23 @@ public sealed partial class MainWindow
         // Ephemeral print-job settings (Print What / Sides / Collation / Copies / Printer / page
         // range / ignore print area) tracked across the settings-rail's own controls -- see
         // CreatePrintPreviewSettingsRail's interactive wiring below.
-        var currentSettings = new PrintPreviewSettings();
+        var currentSettings = new PrintPreviewSettings
+        {
+            DestinationKind = printerNameOverride is null && !hasExternalPageSource
+                ? PrintDestinationKind.PdfFile
+                : PrintDestinationKind.Printer,
+        };
+        var pdfDestination = new PdfPrintDestination(UiText.Get("Print_SaveAsPdfButton")
+            .Replace("_", string.Empty, StringComparison.Ordinal).TrimEnd('.'));
+        void RegisterPrinterBox(ComboBox box)
+        {
+            printerBoxes.Add(box);
+            if (printerNameOverride is null && !hasExternalPageSource)
+            {
+                box.ItemsSource = new object[] { pdfDestination };
+                box.SelectedItem = pdfDestination;
+            }
+        }
         var documentToolbarPlan = PrintPreviewSurfacePlanner.CreateDocumentToolbarPlan(
             pageCount,
             PrintPreviewSettingsTextResolver);
@@ -257,14 +270,22 @@ public sealed partial class MainWindow
             VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
         };
         AutomationProperties.SetAutomationId(exportButton, PrintPreviewDialogPlanner.ExportPdfButtonAutomationId);
-        exportButton.IsEnabled = canSpool || StorageProvider.CanSave;
+        var previewPrintInProgress = false;
+        void UpdatePrintAvailability()
+        {
+            var available = !previewPrintInProgress && pageCount > 0 &&
+                ((canSpool && currentSettings.DestinationKind == PrintDestinationKind.Printer) || dialog.StorageProvider.CanSave);
+            exportButton.IsEnabled = available;
+            printIcon.IsEnabled = available;
+        }
+        UpdatePrintAvailability();
 
         var topToolbar = CreatePrintPreviewTopToolbar(
             topToolbarPlan,
             exportButton,
             () => dialog.Close(),
             out var toolbarControls);
-        printerBoxes.Add(toolbarControls.Printer);
+        RegisterPrinterBox(toolbarControls.Printer);
 
         void UpdateCopyState(object? sender, EventArgs e) => copyIcon.IsEnabled = textCanvas?.HasSelection == true;
 
@@ -359,7 +380,7 @@ public sealed partial class MainWindow
             prevButton.IsEnabled = navigator.CanGoPrevious;
             nextButton.IsEnabled = navigator.CanGoNext;
             lastButton.IsEnabled = navigator.CanGoNext;
-            exportButton.IsEnabled = pageCount > 0 && (canSpool || StorageProvider.CanSave);
+            UpdatePrintAvailability();
             if (!hasExternalPageSource)
             {
                 toolbarControls.Status.Text = PrintPreviewToolbarStatePlanner.CreateStatusText(
@@ -624,14 +645,17 @@ public sealed partial class MainWindow
                     updated => currentSettings = updated,
                     RepaginateAndRender,
                     dialog,
-                    () => ResolvePreviewPrinterName(currentSettings.PrinterName, canSpool, printerNames, defaultPrinterName),
+                    () => ResolvePreviewPrinterName(currentSettings.PrinterName,
+                        canSpool && currentSettings.DestinationKind == PrintDestinationKind.Printer, printerNames, defaultPrinterName),
                     "PrintPreviewSettingsPrinterPropertiesButton"),
-            printerBoxes.Add,
+            RegisterPrinterBox,
             out var rangeFields,
             hasExternalPageSource ? null : toolbarControls);
 
         exportButton.Click += (_, _) => RunGuarded(async () =>
         {
+            if (previewPrintInProgress || !dialog.IsVisible)
+                return;
             var rangeIndex = toolbarControls.PageRangeMode.SelectedIndex;
             var rangeMode = rangeIndex >= 0
                 ? topToolbarPlan.PageRangeChoices[rangeIndex].Mode
@@ -668,10 +692,20 @@ public sealed partial class MainWindow
 
             var range = PrintPreviewToolbarStatePlanner.ResolvePageRange(
                 rangeMode, currentPage, pageRange?.FromPage, pageRange?.ToPage);
-            dialog.Close();
-            await PrintWithPreviewSettingsAsync(
-                currentSettings with { PageFrom = range?.FromPage, PageTo = range?.ToPage },
-                canSpool, printerNames, defaultPrinterName);
+            previewPrintInProgress = true;
+            UpdatePrintAvailability();
+            try
+            {
+                await PrintWithPreviewSettingsAsync(
+                    currentSettings with { PageFrom = range?.FromPage, PageTo = range?.ToPage },
+                    canSpool, printerNames, defaultPrinterName, dialog);
+            }
+            finally
+            {
+                previewPrintInProgress = false;
+                if (dialog.IsVisible)
+                    UpdatePrintAvailability();
+            }
         });
 
         var layout = new Grid
@@ -716,12 +750,17 @@ public sealed partial class MainWindow
                         name => string.Equals(name, discovery.DefaultPrinter, StringComparison.Ordinal))
                     ?? printerNames[0];
                 canSpool = true;
-                exportButton.IsEnabled = pageCount > 0;
+                // Discovery must not silently turn an already selected PDF destination into a
+                // hardware job. Capture intent before ItemsSource replacement raises selection events.
+                object selectedDestination = currentSettings.DestinationKind == PrintDestinationKind.PdfFile
+                    ? pdfDestination
+                    : ResolvePreviewPrinterName(currentSettings.PrinterName, true, printerNames, defaultPrinterName)!;
                 foreach (var printerBox in printerBoxes)
                 {
-                    printerBox.ItemsSource = printerNames;
-                    printerBox.SelectedItem = defaultPrinterName;
+                    printerBox.ItemsSource = printerNames.Cast<object>().Append(pdfDestination).ToArray();
+                    printerBox.SelectedItem = selectedDestination;
                 }
+                UpdatePrintAvailability();
             });
         };
 
@@ -765,7 +804,8 @@ public sealed partial class MainWindow
         PrintPreviewSettings settings,
         bool canSpool,
         IReadOnlyList<string> printerNames,
-        string? defaultPrinterName)
+        string? defaultPrinterName,
+        Window? printOwner = null)
     {
         var hasPageRange = settings.PageFrom.HasValue || settings.PageTo.HasValue;
         var request = BuildPrintJobRequest(
@@ -782,15 +822,18 @@ public sealed partial class MainWindow
             settings.Collated) with
         {
             IgnorePrintAreas = settings.IgnorePrintArea,
-            Sides = settings.Sides switch
-            {
-                PrintPreviewSidesMode.TwoSidedLongEdge => PrintSides.TwoSidedLongEdge,
-                PrintPreviewSidesMode.TwoSidedShortEdge => PrintSides.TwoSidedShortEdge,
-                _ => PrintSides.OneSided,
-            },
+            Sides = settings.DestinationKind == PrintDestinationKind.PdfFile
+                ? PrintSides.PrinterDefault
+                : settings.Sides switch
+                {
+                    PrintPreviewSidesMode.TwoSidedLongEdge => PrintSides.TwoSidedLongEdge,
+                    PrintPreviewSidesMode.TwoSidedShortEdge => PrintSides.TwoSidedShortEdge,
+                    _ => PrintSides.OneSided,
+                },
         };
-        var targetPrinter = ResolvePreviewPrinterName(settings.PrinterName, canSpool, printerNames, defaultPrinterName);
-        await ExecutePrintJobAsync(request, targetPrinter, canSpool);
+        var usePrinter = canSpool && settings.DestinationKind == PrintDestinationKind.Printer;
+        var targetPrinter = ResolvePreviewPrinterName(settings.PrinterName, usePrinter, printerNames, defaultPrinterName);
+        await ExecutePrintJobAsync(request, targetPrinter, usePrinter, printOwner);
     }
 
     private static string? ResolvePreviewPrinterName(
@@ -1105,17 +1148,26 @@ public sealed partial class MainWindow
         var printerBox = CreatePreviewComboBox(plan.PrinterComboWidth, plan.PrinterName);
         AutomationProperties.SetAutomationId(printerBox, "PrintPreviewSettingsPrinter");
         // WPF PrintPreviewSettingsPanelFactory: printer selector tooltip + automation name/help.
-        ToolTip.SetTip(printerBox, UiText.Get("PrintPreview_PrinterToolTip"));
+        ToolTip.SetTip(printerBox, UiText.Get("PrintPreview_DestinationHelpText"));
         AutomationProperties.SetName(printerBox, UiText.Get("PrintPreview_PrinterAutomationName"));
-        AutomationProperties.SetHelpText(printerBox, UiText.Get("PrintPreview_PrinterHelpText"));
+        AutomationProperties.SetHelpText(printerBox, UiText.Get("PrintPreview_DestinationHelpText"));
         registerPrinterBox(printerBox);
 
         if (interaction is not null)
         {
-            printerBox.SelectionChanged += (_, _) => ApplyAction(
-                PrintPreviewSettingsPanelPlanner.CreatePrinterAction(
-                    interaction.GetSettings(),
-                    printerBox.SelectedItem as string ?? plan.PrinterName));
+            printerBox.SelectionChanged += (_, _) =>
+            {
+                if (printerBox.SelectedItem is null)
+                    return; // ItemsSource replacement briefly clears selection during discovery.
+                ApplyAction(PrintPreviewSettingsPanelPlanner.CreatePrinterAction(
+                    interaction.GetSettings() with
+                    {
+                        DestinationKind = printerBox.SelectedItem is PdfPrintDestination
+                            ? PrintDestinationKind.PdfFile
+                            : PrintDestinationKind.Printer,
+                    },
+                    printerBox.SelectedItem as string));
+            };
         }
 
         var printerPropertiesButton = new Button
@@ -1176,11 +1228,21 @@ public sealed partial class MainWindow
 
         var sidesBox = CreatePreviewChoiceComboBox(plan.ChoiceComboWidth, plan.Settings.SidesOptions, plan.Settings.SidesSelectedIndex);
         AutomationProperties.SetName(sidesBox, UiText.Get("PrintPreview_SidesAutomationName"));
-        AutomationProperties.SetHelpText(sidesBox, UiText.Get("PrintPreview_SidesHelpText"));
+        AutomationProperties.SetHelpText(sidesBox, UiText.Get("PrintPreview_SidesToolTip"));
         if (interaction is not null)
         {
             sidesBox.SelectionChanged += (_, _) => ApplyAction(
                 PrintPreviewSettingsPanelPlanner.CreateSidesAction(plan.Settings, interaction.GetSettings(), sidesBox.SelectedIndex));
+            void UpdateSidesAvailability()
+            {
+                // Static printer-name overrides retain their capture layout; only an actual typed
+                // PDF choice disables physical duplex controls.
+                sidesBox.IsEnabled = printerBox.SelectedItem is not PdfPrintDestination;
+                if (toolbarControls is not null)
+                    toolbarControls.Sides.IsEnabled = sidesBox.IsEnabled;
+            }
+            UpdateSidesAvailability();
+            printerBox.SelectionChanged += (_, _) => UpdateSidesAvailability();
         }
 
         var collationBox = CreatePreviewChoiceComboBox(plan.ChoiceComboWidth, plan.Settings.CollationOptions, plan.Settings.CollationSelectedIndex);
@@ -1210,7 +1272,7 @@ public sealed partial class MainWindow
             // and only copy a printer after that printer is present in the other selector.
             toolbarControls.Printer.SelectionChanged += (_, _) =>
             {
-                if (toolbarControls.Printer.SelectedItem is string name &&
+                if (toolbarControls.Printer.SelectedItem is { } name &&
                     !Equals(printerBox.SelectedItem, name) && printerBox.Items.Contains(name))
                 {
                     printerBox.SelectedItem = name;
@@ -1218,7 +1280,7 @@ public sealed partial class MainWindow
             };
             printerBox.SelectionChanged += (_, _) =>
             {
-                if (printerBox.SelectedItem is string name &&
+                if (printerBox.SelectedItem is { } name &&
                     !Equals(toolbarControls.Printer.SelectedItem, name) && toolbarControls.Printer.Items.Contains(name))
                 {
                     toolbarControls.Printer.SelectedItem = name;

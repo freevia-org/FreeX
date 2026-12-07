@@ -41,7 +41,7 @@ public sealed partial class MainWindow
     /// dialog; this shell's status bar sits behind the modal dialog and is invisible, so the same text is
     /// also shown in an owned warning above the dialog. The status text remains the accessible live region.
     /// </summary>
-    private void ShowWarningOverOpenModalDialog(string message)
+    private void ShowWarningOverOpenModalDialog(string message, Control? focusTarget = null)
     {
         if (string.IsNullOrWhiteSpace(message) || FindTopmostOpenModalDialog() is not { } dialog)
             return;
@@ -55,6 +55,13 @@ public sealed partial class MainWindow
                 try
                 {
                     await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                    if (dialog.IsVisible && focusTarget is { IsVisible: true, IsEffectivelyEnabled: true })
+                    {
+                        if (focusTarget is TextBox textBox)
+                            AvaloniaCompactDialogChrome.FocusAndSelect(textBox);
+                        else
+                            OwnedDialogKeyboard.FocusStop(focusTarget);
+                    }
                 }
                 catch (InvalidOperationException)
                 {

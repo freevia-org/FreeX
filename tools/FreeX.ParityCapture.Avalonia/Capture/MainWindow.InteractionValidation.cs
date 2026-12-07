@@ -226,52 +226,83 @@ public sealed partial class MainWindow
 
     private async Task AddShortcutScenarioInteractionResultsAsync(List<InteractionValidationResult> results)
     {
-        var interactionOrdinal = 0;
-        foreach (var scenario in InteractiveValidationInventory.KeyboardShortcuts)
-        for (var index = 0; index < scenario.Interactions.Count; index++)
+        MainWindow? validationWindow = null;
+        try
         {
-            var interaction = scenario.Interactions[index];
-            var interactionId = $"{scenario.Id}:{index}";
-            var externalBoundary = scenario.IsNative || scenario.IsExternal;
-            if (externalBoundary || interaction.Kind == ShortcutInteractionKind.MouseWheel)
+            var interactionOrdinal = 0;
+            foreach (var scenario in InteractiveValidationInventory.KeyboardShortcuts)
+            for (var index = 0; index < scenario.Interactions.Count; index++)
             {
+                var interaction = scenario.Interactions[index];
+                var interactionId = $"{scenario.Id}:{index}";
+                var externalBoundary = scenario.IsNative || scenario.IsExternal;
+                if (externalBoundary || interaction.Kind == ShortcutInteractionKind.MouseWheel)
+                {
+                    results.Add(new InteractionValidationResult(
+                        Id: interactionId,
+                        Category: "shortcut-scenario",
+                        Status: "skipped",
+                        EvidenceLevel: interaction.Kind == ShortcutInteractionKind.MouseWheel
+                            ? "physical-pointer-boundary"
+                            : "native-or-external-boundary",
+                        Evidence: $"{interaction.DisplayText} | {interaction.Context} | {interaction.Kind}",
+                        Note: interaction.Kind == ShortcutInteractionKind.MouseWheel
+                            ? "Requires a physical wheel-event probe; no keyboard-dispatch credit was assigned."
+                            : "Requires a cancel-only physical desktop probe; no managed interaction credit was assigned."));
+                    continue;
+                }
+
+                // Close is a real top-level lifecycle action. Keep the report/capture owner alive,
+                // and replace only the isolated shortcut window after a close actually occurred.
+                if (validationWindow is null || !validationWindow.IsVisible)
+                {
+                    if (validationWindow is not null)
+                    {
+                        validationWindow.AllowCloseWithoutDirtyPromptForParityCapture();
+                        TearDownRibbonValidationWindow(validationWindow);
+                    }
+
+                    validationWindow = new MainWindow([]);
+                    validationWindow._workbookSaveAsPickerOverride = _workbookSaveAsPickerOverride
+                        ?? (static _ => Task.FromResult<WorkbookSaveAsPickerSelection?>(null));
+                    validationWindow._exportSavePickerOverride = _exportSavePickerOverride;
+                    validationWindow.InstallCancellingExportSavePicker();
+                    validationWindow.Show(this);
+                }
+
+                var probe = await validationWindow.ExerciseShortcutInteractionAsync(
+                    interaction,
+                    replaceSession: true,
+                    interactionId);
                 results.Add(new InteractionValidationResult(
                     Id: interactionId,
                     Category: "shortcut-scenario",
-                    Status: "skipped",
-                    EvidenceLevel: interaction.Kind == ShortcutInteractionKind.MouseWheel
-                        ? "physical-pointer-boundary"
-                        : "native-or-external-boundary",
+                    Status: probe.Passed ? "passed" : "failed",
+                    EvidenceLevel: probe.Passed
+                        ? GetShortcutInteractionEvidenceLevel(interactionId)
+                        : "production-key-event-unhandled-or-unsettled",
                     Evidence: $"{interaction.DisplayText} | {interaction.Context} | {interaction.Kind}",
-                    Note: interaction.Kind == ShortcutInteractionKind.MouseWheel
-                        ? "Requires a physical wheel-event probe; no keyboard-dispatch credit was assigned."
-                        : "Requires a cancel-only physical desktop probe; no managed interaction credit was assigned."));
-                continue;
+                    Note: $"{probe.Note} Expected: {scenario.ExpectedBehavior}"));
+                interactionOrdinal++;
+                if (interactionOrdinal % 32 == 0)
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
             }
-
-            var probe = await ExerciseShortcutInteractionAsync(
-                interaction,
-                replaceSession: true,
-                interactionId);
-            results.Add(new InteractionValidationResult(
-                Id: interactionId,
-                Category: "shortcut-scenario",
-                Status: probe.Passed ? "passed" : "failed",
-                EvidenceLevel: probe.Passed
-                    ? GetShortcutInteractionEvidenceLevel(interactionId)
-                    : "production-key-event-unhandled-or-unsettled",
-                Evidence: $"{interaction.DisplayText} | {interaction.Context} | {interaction.Kind}",
-                Note: $"{probe.Note} Expected: {scenario.ExpectedBehavior}"));
-            interactionOrdinal++;
-            if (interactionOrdinal % 32 == 0)
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
+        }
+        finally
+        {
+            if (validationWindow is not null)
+            {
+                validationWindow.AllowCloseWithoutDirtyPromptForParityCapture();
+                TearDownRibbonValidationWindow(validationWindow);
+            }
         }
     }
 
     internal async Task<(bool Passed, string Note)> ExerciseShortcutInteractionAsync(
         ShortcutInteractionDescriptor interaction,
         bool replaceSession = true,
-        string? interactionId = null)
+        string? interactionId = null,
+        Func<string, Task>? beforeSavePickerForTest = null)
     {
         var mappedSteps = new List<(Key Key, KeyModifiers Modifiers)>();
         if (interaction.Steps.Count == 0)
@@ -284,6 +315,9 @@ public sealed partial class MainWindow
         }
 
         ShortcutSemanticProbe? semanticProbe = null;
+        var windowClosed = false;
+        void OnWindowClosed(object? sender, EventArgs args) => windowClosed = true;
+        Closed += OnWindowClosed;
         try
         {
             var requiresFreshSemanticFixture =
@@ -292,7 +326,7 @@ public sealed partial class MainWindow
             ResetShortcutValidationState(
                 interaction.Context,
                 replaceSession || requiresFreshSemanticFixture);
-            semanticProbe = PrepareShortcutSemanticProbe(interactionId, interaction);
+            semanticProbe = PrepareShortcutSemanticProbe(interactionId, interaction, beforeSavePickerForTest);
             for (var index = 0; index < mappedSteps.Count; index++)
             {
                 var step = mappedSteps[index];
@@ -312,6 +346,15 @@ public sealed partial class MainWindow
                 }
             }
 
+            if (IsCloseShortcutInteraction(interactionId, interaction))
+            {
+                return windowClosed && !IsVisible
+                    ? (true, "The production Close route raised Closed and hid the validation window.")
+                    : (false, "The Close shortcut was handled without closing its production window.");
+            }
+            if (windowClosed)
+                return (false, "A non-Close shortcut unexpectedly closed its production window.");
+
             var semanticResult = semanticProbe!.Verify();
             if (!semanticResult.Passed)
                 return semanticResult;
@@ -326,15 +369,20 @@ public sealed partial class MainWindow
         }
         finally
         {
+            Closed -= OnWindowClosed;
             CloseOwnedWindows(OwnedWindows.ToArray());
             semanticProbe?.Dispose();
-            ResetShortcutValidationState(ShortcutInteractionContext.Worksheet, replaceSession: false);
+            // Closed disposes the view session. Resetting that window would mutate a retired view
+            // and cannot make it a valid owner for any later dialog.
+            if (!windowClosed)
+                ResetShortcutValidationState(ShortcutInteractionContext.Worksheet, replaceSession: false);
         }
     }
 
     private ShortcutSemanticProbe PrepareShortcutSemanticProbe(
         string? interactionId,
-        ShortcutInteractionDescriptor interaction)
+        ShortcutInteractionDescriptor interaction,
+        Func<string, Task>? beforeSavePickerForTest)
     {
         if (IsFillSelectionInteraction(interactionId))
         {
@@ -361,9 +409,12 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException(edit.ErrorMessage ?? "Could not dirty the save validation workbook.");
 
             var previousPicker = _workbookSaveAsPickerOverride;
-            _workbookSaveAsPickerOverride = _ =>
-                Task.FromResult<WorkbookSaveAsPickerSelection?>(
-                    CreateTransientWorkbookSaveAsSelection(path));
+            _workbookSaveAsPickerOverride = async _ =>
+            {
+                if (beforeSavePickerForTest is not null)
+                    await beforeSavePickerForTest(path);
+                return CreateTransientWorkbookSaveAsSelection(path);
+            };
             return ShortcutSemanticProbe.ForSave(this, path, previousPicker);
         }
 
@@ -392,6 +443,16 @@ public sealed partial class MainWindow
                 StringComparison.Ordinal)
                 ? "production-filter-state-transition"
                 : "production-key-event-dispatched";
+
+    private static bool IsCloseShortcutInteraction(
+        string? interactionId,
+        ShortcutInteractionDescriptor interaction) =>
+        interactionId?.StartsWith("shortcut.file.close-workbook:", StringComparison.Ordinal) == true ||
+        ShortcutInteractionValidationCatalog.TryResolveAvaloniaHostInteraction(
+            interaction, out _, out _, out var command) &&
+            command == KeyboardCommandShortcut.CloseWorkbook ||
+        ShortcutInteractionValidationCatalog.TryResolveRibbonKeytipInteraction(interaction, out var route) &&
+            string.Equals(route, "backstage:C", StringComparison.Ordinal);
 
     private static bool IsSaveShortcutInteraction(
         string? interactionId,
@@ -631,9 +692,16 @@ public sealed partial class MainWindow
         Task dispatch,
         IReadOnlySet<global::Avalonia.Controls.Window> ownedBefore)
     {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-        while (!dispatch.IsCompleted && DateTimeOffset.UtcNow < deadline)
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        string? watchdogState = null;
+        while (!dispatch.IsCompleted)
         {
+            if (watchdogState is null &&
+                System.Diagnostics.Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(5))
+            {
+                watchdogState = $"dispatch={dispatch.Status}, saving={_isSaving}, " +
+                    $"fileOperationActive={_fileOperationCancellationSession.IsActive}, visible={IsVisible}";
+            }
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 var newlyOwned = OwnedWindows
@@ -644,9 +712,26 @@ public sealed partial class MainWindow
             await Task.Delay(10);
         }
 
-        if (!dispatch.IsCompleted)
-            throw new TimeoutException("Shortcut dispatch did not settle within five seconds after closing newly opened owned windows.");
-        await dispatch;
+        // A failed watchdog must not release a live producer's picker, delete its save
+        // target, reset its session, or let the next catalog row reuse its window.
+        // Keep pumping owned dialogs until that same dispatch is terminal; the watchdog
+        // still fails even if the operation subsequently succeeds. The test host's hang
+        // timeout bounds a producer that never terminates.
+        try
+        {
+            await dispatch;
+        }
+        catch (Exception ex) when (watchdogState is not null)
+        {
+            throw new TimeoutException(WatchdogFailureNote() + " The dispatch subsequently faulted.", ex);
+        }
+        if (watchdogState is not null)
+            throw new TimeoutException(WatchdogFailureNote());
+
+        string WatchdogFailureNote() =>
+            "Shortcut dispatch did not settle within five seconds after closing newly opened owned windows. " +
+            $"At the watchdog: {watchdogState}. The owned dispatch was drained before fixture cleanup " +
+            $"(elapsed={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F3}s).";
     }
 
     private static bool TryResolveSharedShortcutInteraction(

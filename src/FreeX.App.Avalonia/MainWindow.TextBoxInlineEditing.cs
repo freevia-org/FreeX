@@ -92,7 +92,10 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(_textBoxInlineEditor, "TextBoxInlineEditor");
         AutomationProperties.SetName(_textBoxInlineEditor, UiText.Get("TextBoxInlineEditor_AutomationName"));
         AutomationProperties.SetHelpText(_textBoxInlineEditor, UiText.Get("TextBoxInlineEditor_HelpText"));
-        _textBoxInlineEditor.KeyDown += TextBoxInlineEditor_KeyDown;
+        _textBoxInlineEditor.AddHandler(
+            InputElement.KeyDownEvent,
+            TextBoxInlineEditor_KeyDown,
+            RoutingStrategies.Tunnel);
         _textBoxInlineEditor.TextChanged += (_, _) =>
         {
             if (_textBoxInlineEditSession.EditingTextBoxId is { } textBoxId && _textBoxInlineEditor.IsVisible)

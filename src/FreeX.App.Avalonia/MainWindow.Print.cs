@@ -75,6 +75,7 @@ public sealed partial class MainWindow
     {
         var selectedScope = scopePlan.DefaultScope;
         var selectedSides = PrintPreviewSidesMode.OneSided;
+        ComboBox? destinationPicker = null;
         var canSpool = _printService.IsSupported && discovery.IsAvailable;
         var dialogDiscovery = canSpool
             ? discovery
@@ -99,13 +100,21 @@ public sealed partial class MainWindow
                     LastPage: "PrintPagesTo"),
                 Collation = AvaloniaPrintDialogCollation.Selectable,
                 PageRangeKinds = [PrintPageRangeKind.All, PrintPageRangeKind.Range],
-                CreatePrinterAccessory = canSpool ? CreatePrintDialogPrinterPropertiesButton : null,
+                CreatePrinterAccessory = canSpool ? (owner, printer) =>
+                {
+                    // The shared dialog builds this selector before the product scope/sides controls.
+                    destinationPicker = printer;
+                    return CreatePrintDialogPrinterPropertiesButton(owner, printer);
+                } : null,
                 CreateAdditionalContent = () => CreatePrintScopePanel(
                     scopePlan,
                     scope => selectedScope = scope,
                     // Sides only mean something to a real printer queue, not to the Save-as-PDF fallback.
-                    canSpool ? sides => selectedSides = sides : null),
+                    canSpool ? sides => selectedSides = sides : null,
+                    destinationPicker),
                 AllowSubmissionWithoutPrinter = true,
+                SaveAsPdfLabel = UiText.Get("Print_SaveAsPdfButton")
+                    .Replace("_", string.Empty, StringComparison.Ordinal).TrimEnd('.'),
                 ShowOrientation = false,
                 Text = BuildPrintDialogText(canSpool),
             });
@@ -113,6 +122,7 @@ public sealed partial class MainWindow
         if (selection is null)
             return;
 
+        var usePrinter = canSpool && selection.DestinationKind == PrintDestinationKind.Printer;
         var effectiveRange = selection.EffectivePageRange;
         var request = BuildPrintJobRequest(
             selectedScope,
@@ -124,7 +134,7 @@ public sealed partial class MainWindow
             selection.Copies,
             selection.Collate) with
         {
-            Sides = canSpool
+            Sides = usePrinter
                 ? selectedSides switch
                 {
                     PrintPreviewSidesMode.TwoSidedLongEdge => PrintSides.TwoSidedLongEdge,
@@ -136,8 +146,8 @@ public sealed partial class MainWindow
 
         await ExecutePrintJobAsync(
             request,
-            canSpool ? selection.PrinterName : null,
-            canSpool);
+            usePrinter ? selection.PrinterName : null,
+            usePrinter);
     }
 
     private static AvaloniaPrintDialogText BuildPrintDialogText(bool canSpool) =>
@@ -165,7 +175,8 @@ public sealed partial class MainWindow
     private Control CreatePrintScopePanel(
         WorkbookExportScopePlan scopePlan,
         Action<WorkbookExportPrintScope> selectScope,
-        Action<PrintPreviewSidesMode>? selectSides = null)
+        Action<PrintPreviewSidesMode>? selectSides = null,
+        ComboBox? destinationPicker = null)
     {
         var panel = new StackPanel { Spacing = 4 };
         panel.Children.Add(CreatePrintSectionHeader(UiText.Get("Print_ScopeHeader")));
@@ -213,6 +224,12 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(sidesBox, sidesHeader);
             sidesBox.SelectionChanged += (_, _) =>
                 selectSides(PrintPreviewToolbarStatePlanner.SidesIndexToMode(sidesBox.SelectedIndex));
+            if (destinationPicker is not null)
+            {
+                void UpdateSidesAvailability() => sidesBox.IsEnabled = destinationPicker.SelectedItem is string;
+                UpdateSidesAvailability();
+                destinationPicker.SelectionChanged += (_, _) => UpdateSidesAvailability();
+            }
             panel.Children.Add(sidesBox);
         }
 
@@ -262,7 +279,7 @@ public sealed partial class MainWindow
     /// spools it through <see cref="IPlatformPrintService"/> or, when no spooler is available, falls back to the
     /// save-file picker so the print-ready document still reaches the user.
     /// </summary>
-    private async Task ExecutePrintJobAsync(PrintJobRequest request, string? printerId, bool canSpool)
+    private async Task ExecutePrintJobAsync(PrintJobRequest request, string? printerId, bool canSpool, Window? printOwner = null)
     {
         if (_isSaving)
             return;
@@ -294,7 +311,7 @@ public sealed partial class MainWindow
                 BuildPrintJobTitle(),
                 RenderPrintReadyPdfAsync,
                 _printService,
-                SavePrintReadyPdfAsync);
+                (bytes, token) => SavePrintReadyPdfAsync(bytes, token, printOwner));
         }
         finally
         {
@@ -322,9 +339,21 @@ public sealed partial class MainWindow
             return;
         }
 
-        ShowExportIssue(result.Exception is not null
+        var message = result.Exception is not null
             ? UiText.Format("Print_RenderFailed", result.Exception.Message)
-            : result.StatusText);
+            : result.StatusText;
+        ShowExportIssue(message);
+        if (printOwner is { IsVisible: true })
+        {
+            try
+            {
+                await AvaloniaUserMessageDialog.ShowWarningAsync(printOwner, message, printOwner.Title ?? UiText.Get("Print_Title"));
+            }
+            catch (InvalidOperationException) when (!printOwner.IsVisible)
+            {
+                // Preview closed during submission; the workbook status retains the failure.
+            }
+        }
     }
 
     private Task<WorkbookPrintRenderResult> RenderPrintReadyPdfAsync(
@@ -357,19 +386,20 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task<WorkbookPrintFallbackResult> SavePrintReadyPdfAsync(
         byte[] documentBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Window? pickerOwner = null)
     {
         if (!TryBeginFileOperation())
             return WorkbookPrintFallbackResult.Canceled(statusText: "");
 
         try
         {
-            if (!StorageProvider.CanSave)
+            if (!(pickerOwner ?? this).StorageProvider.CanSave)
             {
                 return WorkbookPrintFallbackResult.Failure(UiText.Get("Print_NoSpoolerNoSave"));
             }
 
-            var storageFile = await ShowPortablePdfSavePickerAsync(UiText.Get("Print_SaveAsPdfButton"));
+            var storageFile = await ShowPortablePdfSavePickerAsync(UiText.Get("Print_SaveAsPdfButton"), pickerOwner);
 
             if (storageFile is null)
                 return WorkbookPrintFallbackResult.Canceled(statusText: "");
@@ -386,7 +416,7 @@ public sealed partial class MainWindow
                 if (exportTargetPlan.ShouldConfirmNormalizedOverwrite &&
                     !await ConfirmNormalizedOverwriteAsync(
                         exportTargetPlan.Path,
-                        NormalizedOverwriteTargetKind.Pdf))
+                        NormalizedOverwriteTargetKind.Pdf, pickerOwner))
                 {
                     return WorkbookPrintFallbackResult.Canceled(UiText.Get("Print_SaveCanceled"));
                 }
@@ -395,7 +425,23 @@ public sealed partial class MainWindow
 
                 try
                 {
-                    await AtomicFileWriter.WriteAllBytesAsync(path, documentBytes, cancellationToken);
+                    var exportExecution = await AtomicExportExecutorFactory.Create()
+                        .ExecuteAsync<int>(
+                            path,
+                            async (output, token) =>
+                            {
+                                await output.WriteAsync(documentBytes.AsMemory(), token).ConfigureAwait(false);
+                                return documentBytes.Length;
+                            },
+                            cancellationToken);
+                    if (!exportExecution.Succeeded)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        throw exportExecution.Exception ?? new IOException(
+                            exportExecution.Error?.Detail.Message ??
+                            exportExecution.Validation?.Detail.ToString() ??
+                            "File export did not complete.");
+                    }
                     return WorkbookPrintFallbackResult.Success(
                         UiText.Format("Print_SavedPdf", Path.GetFileName(path)),
                         path);

@@ -215,12 +215,16 @@ public sealed class WorkbookApplicationCommandBindings
         WorkbookApplicationCommandRoute route,
         CellAddress? targetAddress = null,
         object? nativeSource = null,
-        object? nativeEventArgs = null)
+        object? nativeEventArgs = null,
+        Action? onBound = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         if (!_callbacks.TryGetValue(route.Intent, out var callback))
             return WorkbookApplicationCommandExecutionResult.NotBound;
 
+        // Native input dispatch needs a synchronous claim before a bound callback can yield.
+        // Unbound routes do not claim the packet; action completion retains its existing result.
+        onBound?.Invoke();
         var handled = await callback(new WorkbookApplicationCommandInvocation(
             route,
             targetAddress,

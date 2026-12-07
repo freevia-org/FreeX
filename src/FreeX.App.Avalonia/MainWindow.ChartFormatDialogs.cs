@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get("ChartDataLabels_Title"), "ChartDataLabelsDialog", showCheck);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartDataLabels");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             var position = positionCombo.SelectedItem is ChartDataLabelPositionChoice picked
                 ? picked.Position
@@ -127,12 +127,25 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget switch
+                {
+                    ChartDataLabelsDialogFieldId.BorderColor => borderEditor.Box,
+                    ChartDataLabelsDialogFieldId.TextColor => textEditor.Box,
+                    ChartDataLabelsDialogFieldId.BorderThickness => borderThicknessBox,
+                    ChartDataLabelsDialogFieldId.FontSize => fontSizeBox,
+                    ChartDataLabelsDialogFieldId.TextAngle => angleBox,
+                    _ => fillEditor.Box,
+                };
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartDataLabelsInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartDataLabelsInput?)null);
 
         var labelOptionPanel = ApplyWpfChartFieldMetrics(new StackPanel
@@ -337,7 +350,7 @@ public sealed partial class MainWindow
         ApplyWpfContentHeightSizing(dialog, 660);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartAxisFormat");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             var numberFormat = numberFormatCombo.SelectedItem is ChartAxisNumberFormatChoice picked
                 ? picked.NumberFormat
@@ -372,12 +385,31 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget switch
+                {
+                    ChartAxisDialogFieldId.Maximum => maximumBox,
+                    ChartAxisDialogFieldId.MajorUnit => majorUnitBox,
+                    ChartAxisDialogFieldId.MinorUnit => minorUnitBox,
+                    ChartAxisDialogFieldId.MajorGridlineColor => majorGridColorEditor.Box,
+                    ChartAxisDialogFieldId.MinorGridlineColor => minorGridColorEditor.Box,
+                    ChartAxisDialogFieldId.GridlineThickness => gridlineThicknessBox,
+                    ChartAxisDialogFieldId.LabelTextColor => labelColorEditor.Box,
+                    ChartAxisDialogFieldId.LabelFontSize => labelFontSizeBox,
+                    ChartAxisDialogFieldId.LabelAngle => labelAngleBox,
+                    ChartAxisDialogFieldId.LineColor => lineColorEditor.Box,
+                    ChartAxisDialogFieldId.LineThickness => lineThicknessBox,
+                    _ => minimumBox,
+                };
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartAxisInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartAxisInput?)null);
 
         var axisOptionsPanel = ApplyWpfChartFieldMetrics(new StackPanel
@@ -612,7 +644,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get("ChartSeriesFormat_Title"), "ChartSeriesFormatDialog", seriesCombo);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartSeriesFormat");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             if (!ChartSeriesFormatPlanner.TryParseDialogInput(
                     Math.Max(0, seriesCombo.SelectedIndex),
@@ -625,12 +657,23 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget switch
+                {
+                    ChartSeriesFormatDialogFieldId.StrokeColor => strokeEditor.Box,
+                    ChartSeriesFormatDialogFieldId.StrokeThickness => strokeThicknessBox,
+                    ChartSeriesFormatDialogFieldId.MarkerSize => markerSizeBox,
+                    _ => fillEditor.Box,
+                };
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartSeriesFormatInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartSeriesFormatInput?)null);
 
         var seriesSection = ChartSeriesFormatPlanner.GetSeriesOptionsSection();
@@ -788,7 +831,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get("ChartTrendline_Title"), "ChartTrendlineDialog", showCheck);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartTrendline");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             var type = typeCombo.SelectedItem is ChartTrendlineTypeChoice picked ? picked.Type : ChartTrendlineType.Linear;
             var dashStyle = dashCombo.SelectedItem is ChartLineDashStyle selectedDashStyle
@@ -807,12 +850,23 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var presentation = ChartValidationPresentationPlanner.Describe(issue);
+                var target = presentation.FocusTarget switch
+                {
+                    ChartTrendlineDialogFieldId.Order => orderBox,
+                    ChartTrendlineDialogFieldId.LineColor => colorEditor.Box,
+                    ChartTrendlineDialogFieldId.LineThickness => thicknessBox,
+                    _ => periodBox,
+                };
+                var message = presentation.Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(target);
                 return;
             }
 
             dialog.Close((ChartTrendlineInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartTrendlineInput?)null);
 
         var optionsPanel = ApplyWpfChartFieldMetrics(new StackPanel
@@ -963,7 +1017,7 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get("ChartErrorBars_Title"), "ChartErrorBarsDialog", showCheck);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartErrorBars");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             var kind = kindCombo.SelectedItem is ChartErrorBarKindChoice pickedKind ? pickedKind.Kind : ChartErrorBarKind.StandardError;
             var direction = directionCombo.SelectedItem is ChartErrorBarDirectionChoice pickedDir ? pickedDir.Direction : ChartErrorBarDirection.Both;
@@ -976,12 +1030,15 @@ public sealed partial class MainWindow
                     out var input,
                     out var issue))
             {
-                RefreshShell(ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format));
+                var message = ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format);
+                RefreshShell(message);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(valueBox);
                 return;
             }
 
             dialog.Close((ChartErrorBarsInput?)input);
-        };
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartErrorBarsInput?)null);
 
         var amountPanel = ApplyWpfChartFieldMetrics(new StackPanel

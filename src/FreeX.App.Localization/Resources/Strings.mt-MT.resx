@@ -15296,6 +15296,9 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Agħżel id-destinazzjoni tal-istampar.</value>
+  </data>
   <data name="DataAnalysis_Alpha" xml:space="preserve">
     <value>_Alfa:</value>
   </data>
@@ -15581,5 +15584,14 @@ and {0} more.</value>
   </data>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>V_arjanza tal-Varjabbli 2 (magħrufa):</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Agħżel il-fowlder tal-mudelli...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Agħżel il-fowlder tal-mudelli personali</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Il-fowlder tal-mudelli personali mhuwiex disponibbli. Agħżel il-fowlder mill-ġdid.</value>
   </data>
 </root>

@@ -42,6 +42,8 @@ public sealed partial class MainWindow
             new PivotApplicationTarget(_session.ActiveSheet, pivot));
         var workflowText = PivotCalculatedFieldSessionText.Default with
         {
+            EmptyNameMessage = UiText.Get("PivotCalculated_EnterCalculatedFieldName"),
+            EmptyFormulaMessage = UiText.Get("PivotCalculated_EnterCalculatedFieldFormula"),
             SavedStatusFormat = UiText.Get("PivotCalcField_Saved"),
             DeletedStatusFormat = UiText.Get("PivotCalcField_Deleted")
         };
@@ -154,7 +156,9 @@ public sealed partial class MainWindow
             var plan = calculatedFieldSession.PlanSave(nameBox.Text, formulaBox.Text);
             if (!plan.Success)
             {
-                ShowEditIssue(plan.Issue!.Message);
+                var issue = plan.Issue!;
+                ShowEditIssue(issue.Message,
+                    issue.Target == PivotCalculatedInputTarget.Formula ? formulaBox : nameBox);
                 return;
             }
 
@@ -166,7 +170,7 @@ public sealed partial class MainWindow
             var plan = calculatedFieldSession.PlanDelete(nameBox.Text);
             if (!plan.Success)
             {
-                ShowEditIssue(plan.Issue!.Message);
+                ShowEditIssue(plan.Issue!.Message, nameBox);
                 return;
             }
 

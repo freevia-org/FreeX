@@ -6,6 +6,7 @@ using FluentAssertions;
 using FreeX.App.Presentation.InteractionValidation;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
+using WorkbookSaveAsPickerSelection = FreeX.App.Avalonia.MainWindow.WorkbookSaveAsPickerSelection;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -147,6 +148,7 @@ public sealed class AvaloniaShortcutInteractionCoverageTests
         {
             var window = new MainWindow([]);
             window.Show();
+            var reportSession = window.Session;
             try
             {
                 var results = await window.RunShortcutInteractionValidationCoreForTestAsync();
@@ -174,6 +176,13 @@ public sealed class AvaloniaShortcutInteractionCoverageTests
                     "every managed shortcut must pass and only explicit native/external/wheel boundaries may skip; mismatches: {0}",
                     string.Join(Environment.NewLine, mismatches.Select(result =>
                         $"{result.Id}: expected={expectedStatuses[result.Id]}, actual={result.Status}, note={result.Note}")));
+                scenarioResults.Where(result => result.Id.StartsWith(
+                        "shortcut.file.close-workbook:", StringComparison.Ordinal))
+                    .Should().HaveCount(2)
+                    .And.OnlyContain(result => result.Note.Contains(
+                        "raised Closed and hid the validation window", StringComparison.Ordinal));
+                window.IsVisible.Should().BeTrue("real Close probes use isolated owners, leaving later report work usable");
+                window.Session.Should().BeSameAs(reportSession);
                 window.OwnedWindows.Should().BeEmpty();
             }
             finally
@@ -182,6 +191,41 @@ public sealed class AvaloniaShortcutInteractionCoverageTests
                 window.Close();
             }
 
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task ProductionCloseShortcut_RaisesClosedBeforeTheProbeReturns(int interactionIndex)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var interaction = InteractiveValidationInventory.KeyboardShortcuts
+                .Single(scenario => scenario.Id == "shortcut.file.close-workbook")
+                .Interactions[interactionIndex];
+            var window = new MainWindow([]);
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            window.Show();
+            try
+            {
+                var result = await window.ExerciseShortcutInteractionAsync(
+                    interaction, interactionId: $"shortcut.file.close-workbook:{interactionIndex}");
+
+                result.Passed.Should().BeTrue(result.Note);
+                result.Note.Should().Contain("raised Closed and hid the validation window");
+                closed.Should().BeTrue("the production Close action must really close this view");
+                window.IsVisible.Should().BeFalse();
+                AssertSessionDisposed(window.Session, "the real Closed handler retires the closed view session");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
             return true;
         }, CancellationToken.None);
     }
@@ -282,6 +326,85 @@ public sealed class AvaloniaShortcutInteractionCoverageTests
                 window.Close();
             }
 
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task SaveWatchdog_DrainsOwnedDispatchBeforeResettingFixture(int interactionIndex)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var interaction = InteractiveValidationInventory.KeyboardShortcuts
+                .Single(scenario => scenario.Id == "shortcut.file.save")
+                .Interactions[interactionIndex];
+            var releasePicker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var enteredPicker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow([]);
+            Func<WorkbookSaveAsCommandPickerPlan, Task<WorkbookSaveAsPickerSelection?>> previousPicker =
+                _ => Task.FromResult<WorkbookSaveAsPickerSelection?>(null);
+            window.WorkbookSaveAsPickerOverrideForTest = previousPicker;
+            Task<(bool Passed, string Note)>? exercise = null;
+            string? savePath = null;
+            window.Show();
+            try
+            {
+                exercise = window.ExerciseShortcutInteractionAsync(
+                    interaction,
+                    interactionId: $"shortcut.file.save:{interactionIndex}",
+                    beforeSavePickerForTest: path =>
+                    {
+                        savePath = path;
+                        enteredPicker.SetResult();
+                        return releasePicker.Task;
+                    });
+                await enteredPicker.Task;
+                var producerSession = window.Session;
+
+                // Cross the real five-second watchdog while the real Save As route owns
+                // the picker. Release and drain before asserting, including on the old path.
+                await Task.Delay(TimeSpan.FromMilliseconds(5300));
+                var returnedBeforeProducer = exercise.IsCompleted;
+                var pickerRestoredBeforeProducer = ReferenceEquals(
+                    window.WorkbookSaveAsPickerOverrideForTest, previousPicker);
+                var savingBeforeRelease = window.IsSavingForTest;
+                releasePicker.TrySetResult();
+                var result = await exercise;
+                while (window.IsSavingForTest)
+                    await Task.Delay(10);
+
+                returnedBeforeProducer.Should().BeFalse("the save still owns the fixture at the watchdog deadline");
+                pickerRestoredBeforeProducer.Should().BeFalse("cleanup must wait for the real producer");
+                savingBeforeRelease.Should().BeTrue();
+                result.Passed.Should().BeFalse("the original five-second watchdog remains a failure");
+                result.Note.Should().Contain("five seconds");
+                window.Session.Should().BeSameAs(producerSession);
+                window.IsSavingForTest.Should().BeFalse();
+                window.WorkbookSaveAsPickerOverrideForTest.Should().BeSameAs(previousPicker);
+                File.Exists(savePath).Should().BeFalse("the terminal save target is cleaned after its writer finishes");
+
+                var close = InteractiveValidationInventory.KeyboardShortcuts
+                    .Single(scenario => scenario.Id == "shortcut.file.close-workbook")
+                    .Interactions[0];
+                var closeResult = await window.ExerciseShortcutInteractionAsync(
+                    close, interactionId: "shortcut.file.close-workbook:0");
+                closeResult.Passed.Should().BeTrue(closeResult.Note);
+                window.IsVisible.Should().BeFalse();
+            }
+            finally
+            {
+                releasePicker.TrySetResult();
+                if (exercise is not null)
+                    await exercise;
+                while (window.IsSavingForTest)
+                    await Task.Delay(10);
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+                if (savePath is not null)
+                    File.Delete(savePath);
+            }
             return true;
         }, CancellationToken.None);
     }

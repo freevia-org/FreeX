@@ -135,14 +135,21 @@ public sealed partial class MainWindow
 
         var rows = new List<DefinedNameRow>();
 
-        void RefreshRows()
+        void RefreshRows(DefinedNameDraft? committed = null)
         {
+            var selected = namesList.SelectedItem as DefinedNameRow;
+            var selectedName = committed?.Name ?? selected?.Name;
+            var selectedScope = committed?.Scope ?? selected?.Scope;
             var filter = DefinedNameUiPolicy.ResolveFilter(filterBox.SelectedIndex);
             rows.Clear();
             rows.AddRange(definedNames.ProjectRows(filter));
             namesList.ItemsSource = rows.ToList();
+            namesList.SelectedItem = selectedName is not null && selectedScope is { } scope
+                ? DefinedNameUiPolicy.FindRow(rows, selectedName, scope)
+                : null;
+            // Recompute from the actual replacement row even when SelectedIndex did not change.
             ApplySelectionPlan(DefinedNameUiPolicy.PlanManagerSelection(
-                selectedRow: null,
+                namesList.SelectedItem as DefinedNameRow,
                 profile: DefinedNameUiProfile.Avalonia));
         }
 
@@ -168,8 +175,9 @@ public sealed partial class MainWindow
         newButton.Click += (_, _) => RunGuarded(async () =>
         {
             warningText.IsVisible = false;
-            await ShowDefineNameDialogAsync(null);
-            RefreshRows();
+            DefinedNameDraft? committed = null;
+            await ShowDefineNameDialogAsync(null, dialog, draft => committed = draft);
+            RefreshRows(committed);
         });
 
         editButton.Click += (_, _) => RunGuarded(async () =>
@@ -182,8 +190,9 @@ public sealed partial class MainWindow
             if (selection.SelectedRow is not { } selectedRow)
                 return;
 
-            await ShowDefineNameDialogAsync(selectedRow);
-            RefreshRows();
+            DefinedNameDraft? committed = null;
+            await ShowDefineNameDialogAsync(selectedRow, dialog, draft => committed = draft);
+            RefreshRows(committed);
         });
 
         deleteButton.Click += (_, _) => RunGuarded(async () =>
@@ -419,7 +428,10 @@ public sealed partial class MainWindow
     /// definitions, and constructs the Core command. When <paramref name="seed"/> is supplied the editor is in
     /// Edit mode and its exact name/scope identity is excluded from the duplicate check.
     /// </summary>
-    private async Task ShowDefineNameDialogAsync(DefinedNameRow? seed)
+    private async Task ShowDefineNameDialogAsync(
+        DefinedNameRow? seed,
+        Window? owner = null,
+        Action<DefinedNameDraft>? onCommitted = null)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -597,6 +609,7 @@ public sealed partial class MainWindow
             RefreshShell(isEdit
                 ? UiText.Format("InsertLoc_UpdatedName", plan.Draft.Name)
                 : UiText.Format("InsertLoc_DefinedName", plan.Draft.Name));
+            onCommitted?.Invoke(plan.Draft);
             dialog.Close();
         });
         cancelButton.Click += (_, _) => dialog.Close();
@@ -639,7 +652,7 @@ public sealed partial class MainWindow
             refersToBox,
             "range.named-ranges.definition-refers-to");
 
-        await dialog.ShowDialog(this);
+        await dialog.ShowDialog(owner ?? this);
     }
 
     /// <summary>

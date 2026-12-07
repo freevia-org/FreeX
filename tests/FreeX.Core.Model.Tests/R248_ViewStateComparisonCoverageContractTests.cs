@@ -45,4 +45,26 @@ public sealed class R248_ViewStateComparisonCoverageContractTests
             + "custom view can change and the guard will call unchanged. Compare it, or exempt it "
             + "with a reason. Missing:\n" + string.Join("\n", missing));
     }
+
+    [Fact]
+    public void EveryWholeAutoFilterMemberIncludingGetOnlyCollectionsIsComparedByContent()
+    {
+        var source = File.ReadAllText(Path.Combine(
+            TestWorkspaceFileLocator.FindDirectoryFromBaseDirectory("src", "FreeX.Core.Commands"),
+            "WorksheetCustomViewStateComparer.cs"));
+        var start = source.IndexOf("private static bool SameAutoFilter(", StringComparison.Ordinal);
+        start.Should().BeGreaterThan(0);
+        var end = source.IndexOf("\n    private static ", start + 1, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        var body = source[start..end];
+        // FilterColumns is get-only and mutable: filtering to CanWrite misses the
+        // very reference-compared member that broke otherwise identical captures.
+        var members = typeof(WorksheetAutoFilterModel).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => property.Name)
+            .Where(name => name != "EqualityContract")
+            .ToArray();
+        members.Should().HaveCountGreaterThan(3);
+        members.Where(name => !body.Contains("left." + name, StringComparison.Ordinal)).Should().BeEmpty();
+        body.Should().Contain(".SameAs(", "nested filter columns must retain the R253 content comparison and metadata contract");
+    }
 }

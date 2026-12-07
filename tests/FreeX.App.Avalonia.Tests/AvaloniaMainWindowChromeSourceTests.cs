@@ -53,7 +53,8 @@ public sealed class AvaloniaMainWindowChromeSourceTests
             "MainWindow.ApplicationCommandRouting.cs"));
 
         source.Should().Contain("TryHandleWorkbookShortcutRouteAsync(e)");
-        source.Should().Contain("TryGetWorkbookShortcutRoute(e.Key, e.KeyModifiers, out var route)");
+        source.Should().Contain("var effectiveShortcut = GetEffectiveWorkbookShortcut(e);");
+        source.Should().Contain("TryGetWorkbookShortcutRoute(commandArgs.Key, commandArgs.KeyModifiers, out var route)");
         source.Should().Contain("TryGetWorkbookShortcutRoute(shortcutKey, ToWorkbookShortcutModifiers(modifiers), out route)");
         source.Should().Contain("WorkbookKeyboardShortcutCatalog.TryGetWindowsRoute(key, modifiers, out route)");
         source.Should().Contain("WorkbookKeyboardShortcutCatalog.TryGetNativeMenuRoute(key, modifiers, out route)");
