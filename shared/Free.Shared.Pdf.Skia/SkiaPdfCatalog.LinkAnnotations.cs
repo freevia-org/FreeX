@@ -149,8 +149,8 @@ internal static partial class SkiaPdfCatalog
             }
             bytes = decoded.ToArray();
         }
-        return bytes.AsSpan().StartsWith([0xfe, 0xff]) ? Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2)
-            : bytes.AsSpan().StartsWith([0xff, 0xfe]) ? Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2)
+        return bytes.Length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff ? Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2)
+            : bytes.Length >= 2 && bytes[0] == 0xff && bytes[1] == 0xfe ? Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2)
             : Encoding.UTF8.GetString(bytes);
     }
 
