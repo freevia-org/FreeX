@@ -16123,6 +16123,292 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="DataAnalysis_Alpha" xml:space="preserve">
+    <value>_Alpha:</value>
+  </data>
+  <data name="DataAnalysis_BinRange" xml:space="preserve">
+    <value>_Bin Range:</value>
+  </data>
+  <data name="DataAnalysis_ChartOutput" xml:space="preserve">
+    <value>_Chart Output</value>
+  </data>
+  <data name="DataAnalysis_ConfidenceLevel" xml:space="preserve">
+    <value>Con_fidence Level:</value>
+  </data>
+  <data name="DataAnalysis_ConfidenceLevelForMean" xml:space="preserve">
+    <value>Co_nfidence Level for Mean:</value>
+  </data>
+  <data name="DataAnalysis_ConstantIsZero" xml:space="preserve">
+    <value>Constant is _Zero</value>
+  </data>
+  <data name="DataAnalysis_CumulativePercentage" xml:space="preserve">
+    <value>Cumulative Percen_tage</value>
+  </data>
+  <data name="DataAnalysis_DampingFactor" xml:space="preserve">
+    <value>_Damping factor:</value>
+  </data>
+  <data name="DataAnalysis_Distribution" xml:space="preserve">
+    <value>Dis_tribution:</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Bernoulli" xml:space="preserve">
+    <value>Bernoulli</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Binomial" xml:space="preserve">
+    <value>Binomial</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Discrete" xml:space="preserve">
+    <value>Discrete</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Normal" xml:space="preserve">
+    <value>Normal</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Patterned" xml:space="preserve">
+    <value>Patterned</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Poisson" xml:space="preserve">
+    <value>Poisson</value>
+  </data>
+  <data name="DataAnalysis_Distribution_Uniform" xml:space="preserve">
+    <value>Uniform</value>
+  </data>
+  <data name="DataAnalysis_GroupedBy" xml:space="preserve">
+    <value>Grouped By:</value>
+  </data>
+  <data name="DataAnalysis_GroupedByColumns" xml:space="preserve">
+    <value>_Columns</value>
+  </data>
+  <data name="DataAnalysis_GroupedByRows" xml:space="preserve">
+    <value>_Rows</value>
+  </data>
+  <data name="DataAnalysis_HypothesizedMeanDifference" xml:space="preserve">
+    <value>Hypoth_esized Mean Difference:</value>
+  </data>
+  <data name="DataAnalysis_InputGroup" xml:space="preserve">
+    <value>Input</value>
+  </data>
+  <data name="DataAnalysis_InputRange" xml:space="preserve">
+    <value>_Input Range:</value>
+  </data>
+  <data name="DataAnalysis_InputXRange" xml:space="preserve">
+    <value>Input _X Range:</value>
+  </data>
+  <data name="DataAnalysis_InputYRange" xml:space="preserve">
+    <value>Input _Y Range:</value>
+  </data>
+  <data name="DataAnalysis_Interval" xml:space="preserve">
+    <value>I_nterval:</value>
+  </data>
+  <data name="DataAnalysis_Inverse" xml:space="preserve">
+    <value>In_verse</value>
+  </data>
+  <data name="DataAnalysis_KthLargest" xml:space="preserve">
+    <value>Kth L_argest:</value>
+  </data>
+  <data name="DataAnalysis_KthSmallest" xml:space="preserve">
+    <value>Kth S_mallest:</value>
+  </data>
+  <data name="DataAnalysis_Labels" xml:space="preserve">
+    <value>_Labels</value>
+  </data>
+  <data name="DataAnalysis_LabelsInFirstRow" xml:space="preserve">
+    <value>_Labels in first row</value>
+  </data>
+  <data name="DataAnalysis_LineFitPlots" xml:space="preserve">
+    <value>L_ine Fit Plots</value>
+  </data>
+  <data name="DataAnalysis_NewWorkbook" xml:space="preserve">
+    <value>New _Workbook</value>
+  </data>
+  <data name="DataAnalysis_NewWorksheet" xml:space="preserve">
+    <value>New Worksheet _Ply:</value>
+  </data>
+  <data name="DataAnalysis_NormalProbabilityGroup" xml:space="preserve">
+    <value>Normal Probability</value>
+  </data>
+  <data name="DataAnalysis_NormalProbabilityPlots" xml:space="preserve">
+    <value>_Normal Probability Plots</value>
+  </data>
+  <data name="DataAnalysis_NumberOfRandomNumbers" xml:space="preserve">
+    <value>Number of Random Num_bers:</value>
+  </data>
+  <data name="DataAnalysis_NumberOfVariables" xml:space="preserve">
+    <value>Number of _Variables:</value>
+  </data>
+  <data name="DataAnalysis_OutputGroup" xml:space="preserve">
+    <value>Output options</value>
+  </data>
+  <data name="DataAnalysis_OutputRange" xml:space="preserve">
+    <value>_Output Range:</value>
+  </data>
+  <data name="DataAnalysis_OverwritePrompt" xml:space="preserve">
+    <value>Output range will overwrite existing data. Press OK to overwrite data in range:
+{0}</value>
+  </data>
+  <data name="DataAnalysis_Param_And" xml:space="preserve">
+    <value>an_d</value>
+  </data>
+  <data name="DataAnalysis_Param_Between" xml:space="preserve">
+    <value>Bet_ween</value>
+  </data>
+  <data name="DataAnalysis_Param_From" xml:space="preserve">
+    <value>F_rom</value>
+  </data>
+  <data name="DataAnalysis_Param_Lambda" xml:space="preserve">
+    <value>_Lambda =</value>
+  </data>
+  <data name="DataAnalysis_Param_Mean" xml:space="preserve">
+    <value>M_ean =</value>
+  </data>
+  <data name="DataAnalysis_Param_P" xml:space="preserve">
+    <value>p Val_ue =</value>
+  </data>
+  <data name="DataAnalysis_Param_RepeatNumber" xml:space="preserve">
+    <value>repeating each n_umber</value>
+  </data>
+  <data name="DataAnalysis_Param_RepeatSequence" xml:space="preserve">
+    <value>repeating the se_quence</value>
+  </data>
+  <data name="DataAnalysis_Param_StandardDeviation" xml:space="preserve">
+    <value>_Standard deviation =</value>
+  </data>
+  <data name="DataAnalysis_Param_Step" xml:space="preserve">
+    <value>in steps o_f</value>
+  </data>
+  <data name="DataAnalysis_Param_To" xml:space="preserve">
+    <value>_to</value>
+  </data>
+  <data name="DataAnalysis_Param_Trials" xml:space="preserve">
+    <value>Number of tria_ls =</value>
+  </data>
+  <data name="DataAnalysis_ParametersGroup" xml:space="preserve">
+    <value>Parameters</value>
+  </data>
+  <data name="DataAnalysis_Pareto" xml:space="preserve">
+    <value>P_areto (sorted histogram)</value>
+  </data>
+  <data name="DataAnalysis_Periodic" xml:space="preserve">
+    <value>Per_iodic  Period:</value>
+  </data>
+  <data name="DataAnalysis_PickerAutomationName" xml:space="preserve">
+    <value>Analysis tools list</value>
+  </data>
+  <data name="DataAnalysis_RandomSamples" xml:space="preserve">
+    <value>Rando_m  Number of Samples:</value>
+  </data>
+  <data name="DataAnalysis_RandomSeed" xml:space="preserve">
+    <value>_Random Seed:</value>
+  </data>
+  <data name="DataAnalysis_RangePickerAutomationNameFormat" xml:space="preserve">
+    <value>Select {0} on the worksheet</value>
+  </data>
+  <data name="DataAnalysis_ResidualPlots" xml:space="preserve">
+    <value>Resi_dual Plots</value>
+  </data>
+  <data name="DataAnalysis_Residuals" xml:space="preserve">
+    <value>_Residuals</value>
+  </data>
+  <data name="DataAnalysis_ResidualsGroup" xml:space="preserve">
+    <value>Residuals</value>
+  </data>
+  <data name="DataAnalysis_RowsPerSample" xml:space="preserve">
+    <value>_Rows per sample:</value>
+  </data>
+  <data name="DataAnalysis_SamplingMethodGroup" xml:space="preserve">
+    <value>Sampling Method</value>
+  </data>
+  <data name="DataAnalysis_SelectToolMessage" xml:space="preserve">
+    <value>Select an analysis tool.</value>
+  </data>
+  <data name="DataAnalysis_StandardErrors" xml:space="preserve">
+    <value>_Standard Errors</value>
+  </data>
+  <data name="DataAnalysis_StandardizedResiduals" xml:space="preserve">
+    <value>Standardi_zed Residuals</value>
+  </data>
+  <data name="DataAnalysis_StatusFormat" xml:space="preserve">
+    <value>{0} output written to {1}</value>
+  </data>
+  <data name="DataAnalysis_SummaryStatistics" xml:space="preserve">
+    <value>_Summary statistics</value>
+  </data>
+  <data name="DataAnalysis_Title" xml:space="preserve">
+    <value>Data Analysis</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaSingleFactor" xml:space="preserve">
+    <value>Anova: Single Factor</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaTwoFactorWithReplication" xml:space="preserve">
+    <value>Anova: Two-Factor With Replication</value>
+  </data>
+  <data name="DataAnalysis_Tool_AnovaTwoFactorWithoutReplication" xml:space="preserve">
+    <value>Anova: Two-Factor Without Replication</value>
+  </data>
+  <data name="DataAnalysis_Tool_Correlation" xml:space="preserve">
+    <value>Correlation</value>
+  </data>
+  <data name="DataAnalysis_Tool_Covariance" xml:space="preserve">
+    <value>Covariance</value>
+  </data>
+  <data name="DataAnalysis_Tool_DescriptiveStatistics" xml:space="preserve">
+    <value>Descriptive Statistics</value>
+  </data>
+  <data name="DataAnalysis_Tool_ExponentialSmoothing" xml:space="preserve">
+    <value>Exponential Smoothing</value>
+  </data>
+  <data name="DataAnalysis_Tool_FTest" xml:space="preserve">
+    <value>F-Test Two-Sample for Variances</value>
+  </data>
+  <data name="DataAnalysis_Tool_FourierAnalysis" xml:space="preserve">
+    <value>Fourier Analysis</value>
+  </data>
+  <data name="DataAnalysis_Tool_Histogram" xml:space="preserve">
+    <value>Histogram</value>
+  </data>
+  <data name="DataAnalysis_Tool_MovingAverage" xml:space="preserve">
+    <value>Moving Average</value>
+  </data>
+  <data name="DataAnalysis_Tool_RandomNumberGeneration" xml:space="preserve">
+    <value>Random Number Generation</value>
+  </data>
+  <data name="DataAnalysis_Tool_RankAndPercentile" xml:space="preserve">
+    <value>Rank and Percentile</value>
+  </data>
+  <data name="DataAnalysis_Tool_Regression" xml:space="preserve">
+    <value>Regression</value>
+  </data>
+  <data name="DataAnalysis_Tool_Sampling" xml:space="preserve">
+    <value>Sampling</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestEqual" xml:space="preserve">
+    <value>t-Test: Two-Sample Assuming Equal Variances</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestPaired" xml:space="preserve">
+    <value>t-Test: Paired Two Sample for Means</value>
+  </data>
+  <data name="DataAnalysis_Tool_TTestUnequal" xml:space="preserve">
+    <value>t-Test: Two-Sample Assuming Unequal Variances</value>
+  </data>
+  <data name="DataAnalysis_Tool_ZTest" xml:space="preserve">
+    <value>z-Test: Two Sample for Means</value>
+  </data>
+  <data name="DataAnalysis_ToolsLabel" xml:space="preserve">
+    <value>_Analysis Tools</value>
+  </data>
+  <data name="DataAnalysis_ValueProbabilityRange" xml:space="preserve">
+    <value>Value and Probability Input Range:</value>
+  </data>
+  <data name="DataAnalysis_Variable1Range" xml:space="preserve">
+    <value>Variable _1 Range:</value>
+  </data>
+  <data name="DataAnalysis_Variable1Variance" xml:space="preserve">
+    <value>Variable 1 _Variance (known):</value>
+  </data>
+  <data name="DataAnalysis_Variable2Range" xml:space="preserve">
+    <value>Variable _2 Range:</value>
+  </data>
+  <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
+    <value>Variable 2 V_ariance (known):</value>
+  </data>
   <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
     <value>Enable multi-threaded calculation</value>
   </data>

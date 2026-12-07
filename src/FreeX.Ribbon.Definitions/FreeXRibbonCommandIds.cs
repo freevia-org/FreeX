@@ -98,6 +98,7 @@ public static class FreeXRibbonCommandIds
     public const string DataWhatIfGoalSeek = "data.whatIf.goalSeek";
     public const string DataWhatIfScenarioManager = "data.whatIf.scenarioManager";
     public const string DataWhatIfDataTable = "data.whatIf.dataTable";
+    public const string DataAnalysis = "data.analysis.dataAnalysis";
     public const string DataOutlineGroup = "data.outline.group";
     public const string DataOutlineGroupRows = "data.outline.groupRows";
     public const string DataOutlineUngroup = "data.outline.ungroup";

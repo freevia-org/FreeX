@@ -20,7 +20,8 @@ public readonly record struct AnalysisOutputCell(
     AnalysisOutputCellKind Kind,
     string? Text = null,
     double Number = 0,
-    string? NumberFormat = null)
+    string? NumberFormat = null,
+    bool HasCachedNumber = false)
 {
     public static AnalysisOutputCell Blank => default;
 
@@ -37,6 +38,23 @@ public readonly record struct AnalysisOutputCell(
         new(AnalysisOutputCellKind.Formula, formulaWithoutEquals, 0, numberFormat);
 
     public static AnalysisOutputCell NotAvailable => FromError("#N/A");
+
+    /// <summary>
+    /// A formula cell that also carries the value it evaluates to, so chart output can plot it
+    /// before the workbook recalculates.
+    /// </summary>
+    public AnalysisOutputCell WithCachedNumber(double value) =>
+        Kind == AnalysisOutputCellKind.Formula && double.IsFinite(value)
+            ? this with { Number = value, HasCachedNumber = true }
+            : this;
+
+    /// <summary>The numeric value of a Number cell, or the cached value of a Formula cell.</summary>
+    public double? NumericValue => Kind switch
+    {
+        AnalysisOutputCellKind.Number => Number,
+        AnalysisOutputCellKind.Formula when HasCachedNumber => Number,
+        _ => null,
+    };
 
     public ScalarValue ToScalarValue() => Kind switch
     {

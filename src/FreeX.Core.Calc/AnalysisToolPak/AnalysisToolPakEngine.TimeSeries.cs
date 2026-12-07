@@ -25,7 +25,11 @@ public static partial class AnalysisToolPakEngine
                 continue;
             }
 
-            grid.Set(i, 0, AnalysisOutputCell.FromFormula($"AVERAGE({RangeText(input, positions, i - interval + 1, i)})"));
+            var window = 0.0;
+            for (var j = i - interval + 1; j <= i; j++)
+                window += cells[j];
+            grid.Set(i, 0, AnalysisOutputCell.FromFormula($"AVERAGE({RangeText(input, positions, i - interval + 1, i)})")
+                .WithCachedNumber(window / interval));
         }
 
         if (options.StandardErrors)
@@ -48,12 +52,14 @@ public static partial class AnalysisToolPakEngine
         var alpha = Math.Round(1 - d, 12);
         var grid = new AnalysisOutputGrid();
         grid.Set(0, 0, AnalysisOutputCell.NotAvailable);
-        grid.Set(1, 0, AnalysisOutputCell.FromFormula(CellText(input, positions[0])));
+        grid.Set(1, 0, AnalysisOutputCell.FromFormula(CellText(input, positions[0])).WithCachedNumber(cells[0]));
+        var forecast = cells[0];
         for (var i = 2; i < cells.Length; i++)
         {
             var previousForecast = AnalysisRangeData.ColumnLetters(outputColumn) + (outputRow + (uint)i - 1).ToString(CultureInfo.InvariantCulture);
+            forecast = alpha * cells[i - 1] + d * forecast;
             grid.Set(i, 0, AnalysisOutputCell.FromFormula(
-                $"{Num(alpha)}*{CellText(input, positions[i - 1])}+{Num(d)}*{previousForecast}"));
+                $"{Num(alpha)}*{CellText(input, positions[i - 1])}+{Num(d)}*{previousForecast}").WithCachedNumber(forecast));
         }
 
         if (options.StandardErrors)

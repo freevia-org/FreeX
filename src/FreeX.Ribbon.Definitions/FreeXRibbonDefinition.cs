@@ -225,6 +225,9 @@ public static class FreeXRibbonDefinition
                 .Large("Subtotal", "Subtotal", Ico.Sum, "B")
                 .Medium("Hide Detail", "Hide Detail", Ico.List, "H")
                 .Medium("Show Detail", "Show Detail", Ico.List, "J"))
+            .Group("DataAnalysisGroup", "Analysis", null, priority: 60,
+                g => g
+                .Large(FreeXRibbonCommandIds.DataAnalysis, "Data Analysis", Ico.ChartColumn, "Y2"))
         )
         .Tab("ReviewTab", "Review", "R", tab => tab
             .Group("ReviewProofingGroup", "Proofing", null, priority: 200,

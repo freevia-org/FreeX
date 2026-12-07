@@ -16,6 +16,11 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
     private readonly string? _newSheetName;
     private readonly List<(CellAddress Address, Cell? OldCell)> _previous = [];
     private SheetId? _addedSheetId;
+    private IReadOnlyList<AnalysisChartRequest> _chartRequests = [];
+    private AnalysisChartInput? _chartInput;
+    private AnalysisChartInput? _chartSecondInput;
+    private readonly List<Guid> _chartIds = [];
+    private readonly List<ChartModel> _addedCharts = [];
 
     public string Label { get; }
 
@@ -41,6 +46,24 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
         _newSheetName = string.IsNullOrWhiteSpace(newSheetName) ? null : newSheetName.Trim();
     }
 
+    /// <summary>
+    /// Also embeds the tool's charts (Chart Output, Regression plots) beside the table. The inputs
+    /// say where series drawn from the input ranges live. Call before the command is first applied.
+    /// </summary>
+    public AnalysisToolOutputCommand WithCharts(
+        IReadOnlyList<AnalysisChartRequest> charts,
+        AnalysisChartInput? input,
+        AnalysisChartInput? secondInput)
+    {
+        _chartRequests = charts ?? [];
+        _chartInput = input;
+        _chartSecondInput = secondInput;
+        return this;
+    }
+
+    /// <summary>The charts the last Apply embedded.</summary>
+    public IReadOnlyList<ChartModel> AddedCharts => _addedCharts;
+
     /// <summary>The sheet the output went to (the new sheet for New Worksheet Ply), once applied.</summary>
     public SheetId? OutputSheetId { get; private set; }
 
@@ -50,6 +73,7 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
     public CommandOutcome Apply(ICommandContext ctx)
     {
         _previous.Clear();
+        _addedCharts.Clear();
         if (_output.RowCount == 0 || _output.ColumnCount == 0)
             return new CommandOutcome(false, "The analysis produced no output.");
 
@@ -69,8 +93,9 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
             top = anchor.Row;
             left = anchor.Col;
 
-            // Re-running a tool on unchanged data into the same range writes exactly what is there.
-            if (OutputAlreadyPresent(ctx.Workbook, sheet, top, left))
+            // Re-running a tool on unchanged data into the same range writes exactly what is there
+            // (a run with chart output still adds its charts, as Excel's does).
+            if (_chartRequests.Count == 0 && OutputAlreadyPresent(ctx.Workbook, sheet, top, left))
             {
                 OutputSheetId = sheet.Id;
                 OutputRange = RangeAt(sheet.Id, top, left);
@@ -118,9 +143,36 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
             }
         }
 
+        AddCharts(sheet, top, left);
         OutputSheetId = sheet.Id;
         OutputRange = RangeAt(sheet.Id, top, left);
         return new CommandOutcome(true, AffectedCells: affected);
+    }
+
+    private void AddCharts(Sheet sheet, uint top, uint left)
+    {
+        if (_chartRequests.Count == 0)
+            return;
+        var charts = AnalysisChartPlanner.Plan(_chartRequests, _output, sheet, top, left, _chartInput, _chartSecondInput, _chartIds);
+        for (var i = 0; i < charts.Count; i++)
+        {
+            // Redo re-creates each chart under the id the first Apply minted.
+            if (i >= _chartIds.Count)
+                _chartIds.Add(charts[i].Id);
+            charts[i].Name ??= UniqueChartName(sheet);
+            sheet.Charts.Add(charts[i]);
+            _addedCharts.Add(charts[i]);
+        }
+    }
+
+    private static string UniqueChartName(Sheet sheet)
+    {
+        for (var index = sheet.Charts.Count + 1; ; index++)
+        {
+            var name = $"Chart {index}";
+            if (!sheet.Charts.Any(chart => string.Equals(chart.Name, name, StringComparison.OrdinalIgnoreCase)))
+                return name;
+        }
     }
 
     private GridRange RangeAt(SheetId sheetId, uint top, uint left) => new(
@@ -177,6 +229,9 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
         var sheet = ctx.Workbook.GetSheet(_outputTopLeft.Value.Sheet);
         if (sheet is null)
             return;
+        foreach (var chart in _addedCharts)
+            sheet.Charts.Remove(chart);
+        _addedCharts.Clear();
         for (var i = _previous.Count - 1; i >= 0; i--)
         {
             var (address, oldCell) = _previous[i];

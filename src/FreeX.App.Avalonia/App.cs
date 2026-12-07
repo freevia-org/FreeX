@@ -356,6 +356,9 @@ public sealed partial class App : Application
 
     private static MainWindow OpenIndependentWindow() => CreateIndependentWindow(show: true);
 
+    /// <summary>Opens a new, independent workbook window (Data Analysis "New Workbook" output).</summary>
+    internal static MainWindow OpenNewDocumentWindow() => CreateIndependentWindow(show: true);
+
     private static MainWindow CreateIndependentWindow(bool show)
     {
         var window = new MainWindow([], deferStartupFileOpen: true);

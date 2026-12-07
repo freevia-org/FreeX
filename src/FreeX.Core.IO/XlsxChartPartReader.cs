@@ -169,8 +169,41 @@ public static partial class XlsxChartPartReader
         IReadOnlyDictionary<string, SheetId>? sheetNameResolver,
         ChartModel chart)
     {
-        var verbatim = XlsxChartSeriesRangeReader.TryCollectVerbatimFormulas(allSeries, sheetId, sheetNameResolver);
+        var seriesList = allSeries as IReadOnlyList<XElement> ?? allSeries.ToList();
+        if (chart.EmbeddedSeriesData is { Count: > 0 }
+            && XlsxChartSeriesRangeReader.MixesSheets(seriesList, sheetId, sheetNameResolver))
+        {
+            UseSnapshotForMixedSheetChart(chart, seriesList, sheetId, sheetNameResolver);
+            return;
+        }
+
+        var verbatim = XlsxChartSeriesRangeReader.TryCollectVerbatimFormulas(seriesList, sheetId, sheetNameResolver);
         if (verbatim is not null)
             chart.VerbatimSeriesFormulas = verbatim;
+    }
+
+    /// <summary>
+    /// A chart whose series come partly from its own sheet and partly from other sheets (Excel's
+    /// Analysis ToolPak Regression plots on a new sheet are one) has no single data range: draw it
+    /// from the file's cached values, and keep every series formula verbatim so saving writes the
+    /// same references back. The data range becomes a one-row placeholder on the chart's sheet
+    /// (an XY chart's writer takes one series per column after the X column, so it spans those).
+    /// </summary>
+    private static void UseSnapshotForMixedSheetChart(
+        ChartModel chart,
+        IReadOnlyList<XElement> seriesList,
+        SheetId sheetId,
+        IReadOnlyDictionary<string, SheetId>? sheetNameResolver)
+    {
+        chart.VerbatimSeriesFormulas = XlsxChartSeriesRangeReader.CollectAllSeriesFormulas(seriesList, sheetId, sheetNameResolver);
+        var width = chart.Type is ChartType.Scatter or ChartType.Bubble ? (uint)seriesList.Count * (chart.Type == ChartType.Bubble ? 2u : 1u) : 0u;
+        chart.DataRange = new GridRange(
+            new CellAddress(sheetId, 1, 1),
+            new CellAddress(sheetId, 1, Math.Min(CellAddress.MaxCol, 1 + width)));
+        // A header-only placeholder has no data rows, so the chart always draws its snapshot.
+        chart.FirstRowIsHeader = true;
+        chart.FirstColIsCategories = false;
+        chart.SeriesInRows = false;
+        chart.SeriesColumnMappings = [];
     }
 }
