@@ -54,6 +54,65 @@ public static class SelectionRangeService
             new CellAddress(activeCell.Sheet, bounds.Bottom, bounds.Right));
     }
 
+    /// <summary>
+    /// Returns the next Ctrl+A selection. Inside a structured table, Excel advances from the
+    /// table's data body to the whole table and then to the worksheet; elsewhere it keeps the
+    /// current-region-to-worksheet behavior.
+    /// </summary>
+    public static GridRange GetNextCtrlASelection(Sheet sheet, CellAddress activeCell, GridRange? selectedRange)
+    {
+        var wholeSheet = GetWholeSheetRange(sheet.Id);
+        if (selectedRange == wholeSheet)
+            return wholeSheet;
+
+        var table = sheet.StructuredTables.FirstOrDefault(candidate => candidate.Range.Contains(activeCell));
+        if (table is not null)
+        {
+            var dataBody = GetTableDataBodyRange(sheet, table);
+            if (dataBody is { } body)
+            {
+                if (selectedRange == body)
+                    return table.Range;
+                if (selectedRange == table.Range)
+                    return GetWholeSheetRange(sheet.Id);
+                return body;
+            }
+
+            // A header-only or totals-only table has no data body. Treat its table range as the
+            // first meaningful table selection, then preserve the normal whole-sheet escalation.
+            return selectedRange == table.Range ? GetWholeSheetRange(sheet.Id) : table.Range;
+        }
+
+        if (GetCurrentRegion(sheet, activeCell) is { } currentRegion && selectedRange != currentRegion)
+            return currentRegion;
+
+        return wholeSheet;
+    }
+
+    private static GridRange? GetTableDataBodyRange(Sheet sheet, StructuredTableModel table)
+    {
+        var rowCount = checked((int)table.Range.RowCount);
+        var headerRows = Math.Clamp(table.HeaderRowCount ?? 1, 0, rowCount);
+        var remainingRows = rowCount - headerRows;
+        var totalsRows = table.TotalsRowShown
+            ? Math.Clamp(table.TotalsRowCount ?? 1, 0, remainingRows)
+            : 0;
+        var dataRows = remainingRows - totalsRows;
+        if (dataRows == 0)
+            return null;
+
+        var firstDataRow = table.Range.Start.Row + checked((uint)headerRows);
+        var lastDataRow = firstDataRow + checked((uint)dataRows) - 1;
+        return new GridRange(
+            new CellAddress(sheet.Id, firstDataRow, table.Range.Start.Col),
+            new CellAddress(sheet.Id, lastDataRow, table.Range.End.Col));
+    }
+
+    private static GridRange GetWholeSheetRange(SheetId sheetId) =>
+        new(
+            new CellAddress(sheetId, 1, 1),
+            new CellAddress(sheetId, CellAddress.MaxRow, CellAddress.MaxCol));
+
     public static IReadOnlyList<GridRange> CompressAddresses(IEnumerable<CellAddress> addresses)
     {
         var sorted = addresses

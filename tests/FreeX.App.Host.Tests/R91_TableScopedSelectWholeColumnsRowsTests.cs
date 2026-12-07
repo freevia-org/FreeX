@@ -113,6 +113,14 @@ public sealed class R91_TableScopedSelectWholeColumnsRowsTests
         PumpDispatcher();
     }
 
+    private static void InvokeSelectCurrentRegionOrAll(MainWindow window)
+    {
+        var method = typeof(MainWindow).GetMethod("SelectCurrentRegionOrAll", BindingFlags.Instance | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+        method!.Invoke(window, null);
+        PumpDispatcher();
+    }
+
     /// <summary>Builds a 3-column, 10-row table (A1:C1 header, A2:C10 data), with unrelated data
     /// below the table in the same column (B50) to prove the fix doesn't sweep it in prematurely.</summary>
     private static void CreateTable(Workbook workbook, Sheet sheet)
@@ -134,6 +142,51 @@ public sealed class R91_TableScopedSelectWholeColumnsRowsTests
             HeaderRowCount = 1
         });
     }
+
+    [Fact]
+    public void CtrlA_InsideStructuredTable_EscalatesDataBodyThenWholeTableThenWorksheet() =>
+        StaTestRunner.Run(() =>
+        {
+            var (window, _, sheet) = CreateAdoptedWindow();
+            try
+            {
+                var tableRange = new GridRange(
+                    new CellAddress(sheet.Id, 2, 2),
+                    new CellAddress(sheet.Id, 6, 4));
+                sheet.StructuredTables.Add(new StructuredTableModel
+                {
+                    Id = 1,
+                    Name = "Table1",
+                    DisplayName = "Table1",
+                    Range = tableRange,
+                    HeaderRowCount = 1,
+                    TotalsRowShown = true,
+                    TotalsRowCount = 1
+                });
+                sheet.SetCell(new CellAddress(sheet.Id, 4, 5), Cell.FromValue(new TextValue("outside table")));
+                var activeCell = new CellAddress(sheet.Id, 4, 3);
+                SelectRange(window, new GridRange(activeCell, activeCell));
+
+                InvokeSelectCurrentRegionOrAll(window);
+                SelectedRange(window).Should().Be(new GridRange(
+                    new CellAddress(sheet.Id, 3, 2), new CellAddress(sheet.Id, 5, 4)),
+                    "the first Ctrl+A in a table selects its data body, excluding header and totals");
+
+                InvokeSelectCurrentRegionOrAll(window);
+                SelectedRange(window).Should().Be(tableRange,
+                    "the second Ctrl+A includes the table header and totals row");
+
+                InvokeSelectCurrentRegionOrAll(window);
+                SelectedRange(window).Should().Be(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
+            }
+            finally
+            {
+                MainWindowTestCleanup.CloseWithoutSavePrompt(window);
+                PumpDispatcher();
+            }
+        });
 
     [Fact]
     public void CtrlSpace_InsideTable_FirstPressSelectsTableColumnData_SecondPressAddsHeader_ThirdPressSelectsWholeSheetColumn() =>

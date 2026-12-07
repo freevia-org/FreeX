@@ -409,6 +409,56 @@ public sealed class AvaloniaMainWindowKeyboardFillStage2Tests
     // ── J36: arrow navigation onto a merged region snaps to the whole merge ─────────────────────
 
     [Fact]
+    public async Task CtrlA_InsideStructuredTable_EscalatesDataBodyThenWholeTableThenWorksheet()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("CtrlATableFixture");
+                window.Session.SelectSheet(sheet.Id);
+                var tableRange = new GridRange(
+                    new CellAddress(sheet.Id, 2, 2),
+                    new CellAddress(sheet.Id, 6, 4));
+                sheet.StructuredTables.Add(new StructuredTableModel
+                {
+                    Id = 1,
+                    Name = "Table1",
+                    DisplayName = "Table1",
+                    Range = tableRange,
+                    HeaderRowCount = 1,
+                    TotalsRowShown = true,
+                    TotalsRowCount = 1
+                });
+                sheet.SetCell(new CellAddress(sheet.Id, 4, 5), new TextValue("outside table"));
+                var activeCell = new CellAddress(sheet.Id, 4, 3);
+                window.Session.SelectCell(activeCell);
+
+                await window.RaiseKeyDownForTest(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Control });
+                window.Session.SelectedRange.Should().Be(new GridRange(
+                    new CellAddress(sheet.Id, 3, 2), new CellAddress(sheet.Id, 5, 4)),
+                    "the first Ctrl+A in a table selects its data body, excluding header and totals");
+
+                await window.RaiseKeyDownForTest(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Control });
+                window.Session.SelectedRange.Should().Be(tableRange,
+                    "the second Ctrl+A includes the table header and totals row");
+
+                await window.RaiseKeyDownForTest(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Control });
+                window.Session.SelectedRange.Should().Be(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LeftArrow_OntoMergedRegion_SnapsToWholeMerge()
     {
         await Session.Dispatch(async () =>

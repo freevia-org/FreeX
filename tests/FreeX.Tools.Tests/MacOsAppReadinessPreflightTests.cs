@@ -4620,15 +4620,9 @@ public sealed class MacOsAppReadinessPreflightTests
 
                 public GridRange SelectCurrentRegionOrAll()
                 {
-                    if (SelectionRangeService.GetCurrentRegion(ActiveSheet, ActiveCell) is { } currentRegion &&
-                        SelectedRange != currentRegion)
-                    {
-                        return currentRegion;
-                    }
-
-                    return new GridRange(
-                        new CellAddress(ActiveSheet.Id, 1, 1),
-                        new CellAddress(ActiveSheet.Id, CellAddress.MaxRow, CellAddress.MaxCol));
+                    var nextSelection = SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange);
+                    SelectRange(nextSelection);
+                    return nextSelection;
                 }
 
                 public WorkbookCellEditResult UndoLastEdit()

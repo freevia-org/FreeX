@@ -30,6 +30,89 @@ public class SelectionRangeServiceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void GetNextCtrlASelection_InsideStructuredTableEscalatesDataBodyWholeTableThenWorksheet()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var tableRange = new GridRange(
+            new CellAddress(sheet.Id, 2, 2),
+            new CellAddress(sheet.Id, 6, 4));
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1,
+            Name = "Table1",
+            DisplayName = "Table1",
+            Range = tableRange,
+            HeaderRowCount = 1,
+            TotalsRowShown = true,
+            TotalsRowCount = 1
+        });
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 5), new TextValue("adjacent"));
+
+        var activeCell = new CellAddress(sheet.Id, 4, 3);
+        var initialSelection = new GridRange(activeCell, activeCell);
+        var tableData = new GridRange(
+            new CellAddress(sheet.Id, 3, 2),
+            new CellAddress(sheet.Id, 5, 4));
+
+        var firstPress = SelectionRangeService.GetNextCtrlASelection(sheet, activeCell, initialSelection);
+        firstPress.Should().Be(tableData, "the first press selects table data without headers or totals");
+
+        var secondPress = SelectionRangeService.GetNextCtrlASelection(sheet, activeCell, firstPress);
+        secondPress.Should().Be(tableRange, "the second press includes the table header and totals row");
+
+        var thirdPress = SelectionRangeService.GetNextCtrlASelection(sheet, activeCell, secondPress);
+        thirdPress.Should().Be(new GridRange(
+            new CellAddress(sheet.Id, 1, 1),
+            new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
+    }
+
+    [Fact]
+    public void GetNextCtrlASelection_OutsideStructuredTablePreservesCurrentRegionEscalation()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var topLeft = new CellAddress(sheet.Id, 2, 2);
+        var bottomRight = new CellAddress(sheet.Id, 3, 3);
+        sheet.SetCell(topLeft, new TextValue("A"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new TextValue("B"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new TextValue("C"));
+        sheet.SetCell(bottomRight, new TextValue("B"));
+        var activeCell = topLeft;
+        var currentRegion = new GridRange(topLeft, bottomRight);
+
+        SelectionRangeService.GetNextCtrlASelection(sheet, activeCell, new GridRange(activeCell, activeCell))
+            .Should().Be(currentRegion);
+        SelectionRangeService.GetNextCtrlASelection(sheet, activeCell, currentRegion)
+            .Should().Be(new GridRange(
+                new CellAddress(sheet.Id, 1, 1),
+                new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
+    }
+
+    [Fact]
+    public void GetNextCtrlASelection_WhenWholeWorksheetAlreadySelected_DoesNotReenterTableAtA1()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1,
+            Name = "Table1",
+            DisplayName = "Table1",
+            Range = new GridRange(
+                new CellAddress(sheet.Id, 1, 1),
+                new CellAddress(sheet.Id, 4, 3)),
+            HeaderRowCount = 1
+        });
+        var wholeSheet = new GridRange(
+            new CellAddress(sheet.Id, 1, 1),
+            new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol));
+
+        SelectionRangeService.GetNextCtrlASelection(sheet, wholeSheet.Start, wholeSheet)
+            .Should().Be(wholeSheet, "repeated Ctrl+A after worksheet selection must remain at worksheet scope");
+    }
+
+    [Fact]
     public void GetCurrentRegion_IncludesInternalBlankCellsInsideDataBlock()
     {
         var workbook = new Workbook("test");
