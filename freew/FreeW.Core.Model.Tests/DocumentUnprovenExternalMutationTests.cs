@@ -80,7 +80,9 @@ public sealed class DocumentUnprovenExternalMutationTests
     public void BoundFailureReportRequiresItsCurrentCanonicalBinding(bool current)
     {
         var (document, context, bus) = Create(); var saved = bus.GetCommittedState();
-        var view = DocumentCommandBus.CreateDocumentBound(bus, document, context, () => current);
+        var bindingCurrent = true;
+        var view = DocumentCommandBus.CreateDocumentBound(bus, document, context, () => bindingCurrent);
+        bindingCurrent = current;
         var receipts = new List<DocumentCommittedTransition>();
         using var subscription = bus.ObserveCommittedTransitions(receipts.Add, _ => { });
 
