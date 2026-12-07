@@ -182,7 +182,8 @@ internal static class FreeWAvaloniaRibbonCommands
         mailMerge = new MailMergeEngine(editor, callbacks, UiText.Get);
         var formatting = CreateFormattingSession(editor, ApplyStyle);
         var paragraphFormatting = CreateParagraphFormattingSession(editor, resolveParagraphEditor, ApplyParagraph);
-        FreeWRibbonHostExecutionProfile.Register(r, callbacks, registerFileAdapterCommands: true);
+        FreeWRibbonHostExecutionProfile.Register(r, callbacks, registerFileAdapterCommands: true,
+            canResolveRevisions: () => editor.CanResolveRevisions);
 
         // ── File ─────────────────────────────────────────────────────────────
 
@@ -536,7 +537,8 @@ internal static class FreeWAvaloniaRibbonCommands
                 ApplyShowMarkupFormatting: editor.ApplyShowMarkupFormatting,
                 AcceptAllRevisions: () => editor.AcceptAllRevisions(),
                 RejectAllRevisions: () => editor.RejectAllRevisions(),
-                IsTrackChangesLockedByProtection: () => editor.RestrictEditingPolicy.ShouldForceTrackChanges));
+                IsTrackChangesLockedByProtection: () => editor.RestrictEditingPolicy.ShouldForceTrackChanges)
+            { CanResolveRevisions = () => editor.CanResolveRevisions });
         r.Bind(FreeWRibbonCommandAction.ShowMarkupBalloons, new ShowMarkupBalloonsCommand(editor, callbacks));
         // Comments — thread navigation/actions over the shared comment model.
         ReviewCommentRibbonWorkflow.Register(

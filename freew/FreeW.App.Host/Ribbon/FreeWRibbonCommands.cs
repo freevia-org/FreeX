@@ -160,7 +160,8 @@ internal static partial class FreeWRibbonCommands
             hostCommands = FreeWRibbonHostExecutionProfile.Register(
                 registry,
                 hostPorts,
-                registerFileAdapterCommands: true);
+                registerFileAdapterCommands: true,
+                canResolveRevisions: () => editor.CanResolveRevisions);
         }
 
         var tableCommands = new FreeWRibbonEditorCommandFamilyBuilder();
@@ -234,6 +235,7 @@ internal static partial class FreeWRibbonCommands
 
         editor.SelectionChanged += (_, _) => RefreshStatefulCommands();
         editor.LayoutChanged += (_, _) => RefreshStatefulCommands();
+        editor.ProtectionStateChanged += (_, _) => RefreshStatefulCommands();
 
         // Home > Font: character effects. Superscript/subscript are mutually exclusive baseline
         // offsets; small caps / all caps map to WPF typography. Each is a toggle over the selection.
@@ -816,7 +818,8 @@ internal static partial class FreeWRibbonCommands
                 ApplyShowMarkupFormatting: editor.ApplyShowMarkupFormatting,
                 AcceptAllRevisions: editor.AcceptAllRevisions,
                 RejectAllRevisions: editor.RejectAllRevisions,
-                IsTrackChangesLockedByProtection: () => editor.RestrictEditingPolicy.ShouldForceTrackChanges));
+                IsTrackChangesLockedByProtection: () => editor.RestrictEditingPolicy.ShouldForceTrackChanges)
+            { CanResolveRevisions = () => editor.CanResolveRevisions });
 
         // Review tab — Tracking display controls: Display for Review and Show Markup per-category toggles.
         //
@@ -1359,6 +1362,9 @@ internal static partial class FreeWRibbonCommands
             FreeWRibbonCommandWorkflow.GetPrimaryCommandId(FreeWRibbonCommandAction.ChartToggleLegend),
             chartCommands.ChartLegend));
 
+        foreach (var id in new[] { "freew.accept-this", "freew.reject-this", "freew.accept-change", "freew.reject-change", "freew.accept-all", "freew.reject-all" })
+            if (registry.TryGet(id, out var resolution) && resolution is IRibbonStatefulCommand resolutionState)
+                stateful.Add((id, resolutionState));
         RefreshStatefulCommands();
         return FreeWRibbonExecutionProfile.Build(registry).Registry;
     }

@@ -20242,8 +20242,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     public void AcceptAllRevisions()
     {
-        CommitToModel();
-        _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Accept);
+        _ = TryResolveAllRevisions(RevisionResolutionAction.Accept);
     }
 
     /// <summary>
@@ -20252,8 +20251,16 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     public void RejectAllRevisions()
     {
+        _ = TryResolveAllRevisions(RevisionResolutionAction.Reject);
+    }
+
+    public bool CanResolveRevisions => _editingSession.Review.CanResolveRevisions;
+
+    public bool TryResolveAllRevisions(RevisionResolutionAction action)
+    {
+        if (!CanResolveRevisions) return false;
         CommitToModel();
-        _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Reject);
+        return CanResolveRevisions && _editingSession.Review.TryResolveAllRevisions(action);
     }
 
     /// <summary>
@@ -20274,6 +20281,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     public bool AcceptRevision(RevisionEntry entry)
     {
+        if (!CanResolveRevisions) return false;
         var target = _editingSession.Review.ResolveRevisionTarget(entry);
         return target is not null
                && _editingSession.Review.TryResolveRevision(target, RevisionResolutionAction.Accept);
@@ -20286,6 +20294,7 @@ public sealed partial class DocumentView : RichTextBox
     /// </summary>
     public bool RejectRevision(RevisionEntry entry)
     {
+        if (!CanResolveRevisions) return false;
         var target = _editingSession.Review.ResolveRevisionTarget(entry);
         return target is not null
                && _editingSession.Review.TryResolveRevision(target, RevisionResolutionAction.Reject);

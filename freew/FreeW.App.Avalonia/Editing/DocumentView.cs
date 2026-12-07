@@ -22726,6 +22726,10 @@ public sealed partial class DocumentView : Control
     /// <summary>True when the document carries any tracked change (insertion/deletion/formatting).</summary>
     public bool HasRevisions => TrackChanges.HasRevisions(_doc);
 
+    public bool CanResolveRevisions => (!HasBoundHistory || IsBoundHistoryCurrent)
+        && _editingSession.Review.CanResolveRevisions
+        && RestrictEditingPolicy.Allows(RestrictEditingOperationKind.RevisionResolution);
+
     /// <summary>
     /// Accept exactly one tracked change — the one at or after the caret, falling back to the first revision
     /// in reading order. Undoable; re-renders. Returns true when a revision was resolved.
@@ -22740,6 +22744,7 @@ public sealed partial class DocumentView : Control
 
     private bool ResolveCurrentRevision(bool accept)
     {
+        if (!CanResolveRevisions) return false;
         var target = _editingSession.Review.ResolveRevisionTargetAtOrAfterTopLevelBlock(_caret.Block);
         if (target is null)
             return false;
@@ -22758,7 +22763,7 @@ public sealed partial class DocumentView : Control
         ResolveRevision(entry, RevisionResolutionAction.Reject);
 
     private bool ResolveRevision(RevisionEntry entry, RevisionResolutionAction action) =>
-        _editingSession.Review.ResolveRevisionTarget(entry) is { } target
+        CanResolveRevisions && _editingSession.Review.ResolveRevisionTarget(entry) is { } target
         && _editingSession.Review.TryResolveRevision(target, action);
 
     /// <summary>
@@ -22767,7 +22772,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public bool AcceptAllRevisions()
     {
-        return _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Accept);
+        return CanResolveRevisions && _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Accept);
     }
 
     /// <summary>
@@ -22776,7 +22781,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public bool RejectAllRevisions()
     {
-        return _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Reject);
+        return CanResolveRevisions && _editingSession.Review.TryResolveAllRevisions(RevisionResolutionAction.Reject);
     }
 
     /// <summary>

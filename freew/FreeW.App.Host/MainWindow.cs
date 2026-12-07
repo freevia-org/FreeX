@@ -455,18 +455,17 @@ public sealed partial class MainWindow : Window
                 editor.RejectRevision,
                 () =>
                 {
-                    if (!editor.HasRevisions())
+                    if (!editor.CanResolveRevisions || !editor.HasRevisions())
                         return false;
-                    editor.AcceptAllRevisions();
-                    return true;
+                    return editor.TryResolveAllRevisions(RevisionResolutionAction.Accept);
                 },
                 () =>
                 {
-                    if (!editor.HasRevisions())
+                    if (!editor.CanResolveRevisions || !editor.HasRevisions())
                         return false;
-                    editor.RejectAllRevisions();
-                    return true;
-                }));
+                    return editor.TryResolveAllRevisions(RevisionResolutionAction.Reject);
+                })
+            { CanResolveRevisions = () => editor.CanResolveRevisions });
         _documentNotesPaneSession = new DocumentNotesPaneSession(
             CurrentPaneDocument,
             new DocumentNotesPaneMutationActions(
@@ -765,6 +764,7 @@ public sealed partial class MainWindow : Window
         editor.ProtectionStateChanged += (_, _) =>
         {
             RefreshMarkedAsFinalBanner();
+            if (_reviewPaneVisible) RefreshReviewPane();
             var protectionStatePlan = ReviewProtectionStatePlanner.Build(_editor.Model.Protection, _editor.IsMarkedAsFinal);
             foreach (var commandState in protectionStatePlan.Commands)
                 _stateStore.SetChecked(commandState.CommandId, commandState.IsChecked);

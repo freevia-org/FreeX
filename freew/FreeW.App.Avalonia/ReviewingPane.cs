@@ -49,7 +49,8 @@ public sealed partial class ReviewingPane : SidePaneBase
                 entry => ResolveEntry(entry, accept: true),
                 entry => ResolveEntry(entry, accept: false),
                 editor.AcceptAllRevisions,
-                editor.RejectAllRevisions));
+                editor.RejectAllRevisions)
+            { CanResolveRevisions = () => editor.CanResolveRevisions });
 
         // --- Accept-All / Reject-All buttons ------------------------------------
         _acceptAllButton = new Button
@@ -148,8 +149,8 @@ public sealed partial class ReviewingPane : SidePaneBase
     private void Render(ReviewingPaneOutcome outcome)
     {
         var state = outcome.State;
-        _acceptAllButton.IsEnabled = state.HasRevisions;
-        _rejectAllButton.IsEnabled = state.HasRevisions;
+        _acceptAllButton.IsEnabled = state.CanResolveAll;
+        _rejectAllButton.IsEnabled = state.CanResolveAll;
         _countLabel.Text = ReviewingPanePresentationPlanner.BuildCountText(
             state.Entries.Count,
             ReviewingPanePresentationProfile.DetailedAvalonia);
@@ -283,6 +284,7 @@ public sealed partial class ReviewingPane : SidePaneBase
                 Padding = new Thickness(6, 2),
                 Margin = new Thickness(0, 0, 4, 0),
                 FontSize = 10,
+                IsEnabled = pane._session.State.ResolutionAllowed,
             };
             ToolTip.SetTip(acceptBtn, presentation.AcceptToolTip);
             acceptBtn.Click += (_, _) => pane.AcceptEntry(entry);
@@ -292,6 +294,7 @@ public sealed partial class ReviewingPane : SidePaneBase
                 Content = Presentation.Actions.RejectSelected.Label,
                 Padding = new Thickness(6, 2),
                 FontSize = 10,
+                IsEnabled = pane._session.State.ResolutionAllowed,
             };
             ToolTip.SetTip(rejectBtn, presentation.RejectToolTip);
             rejectBtn.Click += (_, _) => pane.RejectEntry(entry);
