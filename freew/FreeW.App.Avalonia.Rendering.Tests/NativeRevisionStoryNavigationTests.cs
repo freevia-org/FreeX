@@ -135,7 +135,9 @@ public sealed class NativeRevisionStoryNavigationTests
             try
             {
                 list.SelectedIndex = -1; Layout(window);
-                list.Focus().Should().BeTrue();
+                var focusButton = row.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Accept"));
+                focusButton.IsEffectivelyVisible.Should().BeTrue(); focusButton.Focus().Should().BeTrue();
+                list.SelectedIndex.Should().Be(-1, "focusing the existing button must not already select or navigate the revision");
                 list.SelectedItem = row; Layout(window);
                 list.SelectedItem.Should().BeSameAs(row);
                 row.Entry.Paragraph.Should().BeSameAs(target);
