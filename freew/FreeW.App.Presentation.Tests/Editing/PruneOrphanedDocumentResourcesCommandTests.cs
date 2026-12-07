@@ -72,9 +72,10 @@ public sealed class PruneOrphanedDocumentResourcesCommandTests
         var document = Document(); Add(document, "comment", 7, 7); var session = new DocumentEditingSession(); session.LoadDocument(document);
         ApplyGroup(session); var bus = session.Commands; if (redo) bus.Undo().Should().BeTrue();
         var anchor = new Paragraph(); anchor.Runs.Add(new Run("Foreign anchor") { CommentId = 7 });
+        Footnote? foreignNote = null;
         if (inNote)
         {
-            var foreignNote = new Footnote(99, ""); foreignNote.Content.Clear(); foreignNote.Content.Add(anchor);
+            foreignNote = new Footnote(99, ""); foreignNote.Content.Clear(); foreignNote.Content.Add(anchor);
             document.Footnotes[99] = foreignNote;
         }
         else document.Blocks.Add(anchor);
@@ -86,6 +87,8 @@ public sealed class PruneOrphanedDocumentResourcesCommandTests
 
         ((Paragraph)document.Blocks[0]).PlainText.Should().Be(text);
         ((Paragraph)document.Blocks[0]).Formatting.Should().Be(alignment); anchor.Runs[0].CommentId.Should().Be(7);
+        if (inNote) document.Footnotes[99].Should().BeSameAs(foreignNote);
+        else document.Blocks.Last().Should().BeSameAs(anchor);
         bus.GetCommittedState().Identity.Should().Be(state.Identity);
     }
 
@@ -96,7 +99,8 @@ public sealed class PruneOrphanedDocumentResourcesCommandTests
     {
         var document = Document(); var source = (Paragraph)document.Blocks[0]; source.Runs[0].CommentId = 7;
         if (crossParagraph) { var second = new Paragraph("CD"); second.Runs[0].CommentId = 7; document.Blocks.Add(second); }
-        var resource = Add(document, "comment", 7, 7); var beforeText = document.PlainText;
+        var resource = Add(document, "comment", 7, 7); var orphan = Add(document, "comment", 8, 8);
+        var beforeText = document.PlainText;
         var session = new DocumentEditingSession(); session.LoadDocument(document); var bus = session.Commands; var before = bus.GetCommittedState();
         bus.BeginUndoGroup();
         session.TryReplaceBodyText(Range(0, 1, 0, 1), "X", null, out _).Should().BeTrue();
@@ -108,6 +112,7 @@ public sealed class PruneOrphanedDocumentResourcesCommandTests
         bus.Undo().Should().BeTrue();
 
         document.PlainText.Should().Be(beforeText); document.Comments[7].Should().BeSameAs(resource);
+        document.Comments[8].Should().BeSameAs(orphan);
         bus.GetCommittedState().Identity.Should().Be(before.Identity);
         bus.Redo().Should().BeTrue(); document.PlainText.Should().BeEmpty(); document.Comments.Should().BeEmpty();
         bus.GetCommittedState().Identity.Should().Be(after.Identity);
@@ -126,6 +131,65 @@ public sealed class PruneOrphanedDocumentResourcesCommandTests
 
         document.PlainText.Should().Be("AB"); document.Comments[7].Should().BeSameAs(resource);
         bus.CanUndo.Should().BeFalse(); bus.GetCommittedState().Identity.Should().Be(before.Identity);
+    }
+
+    [Theory]
+    [InlineData("footnote")]
+    [InlineData("endnote")]
+    [InlineData("comment")]
+    public void UnrelatedForeignEntriesSurviveUndoAndRedoWithoutACatalogRebuild(string kind)
+    {
+        var document = Document(); var original = Add(document, kind, 7, 7);
+        var session = new DocumentEditingSession(); session.LoadDocument(document); var bus = session.Commands;
+        bus.Execute(new PruneOrphanedDocumentResourcesCommand(document));
+        var foreign = Add(document, kind, 99, 99); bus.RecordExternalMutation();
+
+        bus.Undo().Should().BeTrue();
+
+        Read(document, kind, 7).Should().BeSameAs(original); Read(document, kind, 99).Should().BeSameAs(foreign);
+        bus.GetCommittedState().Identity.Should().BeNull("old history cannot recover equivalence across the explicit external barrier");
+        bus.Redo().Should().BeTrue(); Read(document, kind, 7).Should().BeNull();
+        Read(document, kind, 99).Should().BeSameAs(foreign);
+    }
+
+    [Fact]
+    public void ARealLaterSourceFailureRollsTheResourceDeltaBackWithItsText()
+    {
+        var document = Document(); var original = Add(document, "comment", 7, 7);
+        var session = new DocumentEditingSession(); session.LoadDocument(document); var bus = session.Commands;
+        var before = bus.GetCommittedState(); var alignment = ((Paragraph)document.Blocks[0]).Formatting;
+        using var scope = bus.BeginCommandScope();
+        session.TryReplaceBodyText(Range(0, 0, 0, 0), "X", null, out _).Should().BeTrue();
+        bus.Execute(new PruneOrphanedDocumentResourcesCommand(document));
+        var fault = new FaultAfterApply(new SetParagraphFormattingCommand(0, alignment with { Alignment = TextAlignment.Center }));
+
+        Action apply = () => bus.Execute(fault);
+        apply.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(fault.Failure);
+        scope.Rollback().Should().BeEmpty();
+
+        document.PlainText.Should().Be("AB"); ((Paragraph)document.Blocks[0]).Formatting.Should().Be(alignment);
+        document.Comments[7].Should().BeSameAs(original); bus.GetCommittedState().Identity.Should().Be(before.Identity);
+        bus.CanUndo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void RefusedRollbackPreservesTheForeignResourceAndLeavesIdentityUncertain()
+    {
+        var document = Document(); Add(document, "comment", 7, 7);
+        var session = new DocumentEditingSession(); session.LoadDocument(document); var bus = session.Commands;
+        var receipts = new List<DocumentCommittedTransition>();
+        using var subscription = bus.ObserveCommittedTransitions(receipts.Add, _ => { });
+        using var scope = bus.BeginCommandScope();
+        session.TryReplaceBodyText(Range(0, 0, 0, 0), "X", null, out _).Should().BeTrue();
+        bus.Execute(new PruneOrphanedDocumentResourcesCommand(document));
+        var foreign = Add(document, "comment", 7, 77);
+
+        scope.Rollback().Should().ContainSingle();
+
+        document.Comments[7].Should().BeSameAs(foreign); document.PlainText.Should().Be("AB");
+        bus.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
+        bus.GetCommittedState().Identity.Should().BeNull();
+        receipts.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
     }
 
     private static void ApplyGroup(DocumentEditingSession session)
@@ -148,4 +212,11 @@ public sealed class PruneOrphanedDocumentResourcesCommandTests
         new(new(startBlock, startOffset), new(endBlock, endOffset));
     private static TextDocument Document()
     { var document = new TextDocument(); document.Blocks.Add(new Paragraph("AB")); return document; }
+    private sealed class FaultAfterApply(IDocumentCommand inner) : IDocumentCommand
+    {
+        public InvalidOperationException Failure { get; } = new("Synthetic later source failure");
+        public string Label => inner.Label;
+        public void Apply(IDocumentCommandContext context) { inner.Apply(context); throw Failure; }
+        public void Revert(IDocumentCommandContext context) => inner.Revert(context);
+    }
 }
