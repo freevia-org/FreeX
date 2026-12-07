@@ -32,9 +32,11 @@ public sealed class OpenDocumentPreviewProjectionTests
         var source = Document(family); using var open = new OpenDocumentEditingSession(source);
         using var view = new DocumentView(); view.AttachDocument(open); Select(view, family);
         var before = Snapshot(source); var state = open.GetCommittedState();
-        using var baselineView = Paint.Layout(DocxSnapshotCodec.Clone(source));
+        // Independent, fresh authored fixtures retain the real model's native policy. Going through
+        // the same DOCX snapshot on both sides would mask any snapshot-induced display changes.
+        using var baselineView = Paint.Layout(Document(family));
         var baseline = Raster(baselineView);
-        var expected = DocxSnapshotCodec.Clone(source); ApplyExpected(expected, family);
+        var expected = Document(family); ApplyExpected(expected, family);
         using var expectedView = Paint.Layout(expected);
         var requested = Raster(expectedView);
         requested.Should().NotBe(baseline, "the fixture's requested style has a visible paint effect");
@@ -47,7 +49,7 @@ public sealed class OpenDocumentPreviewProjectionTests
 
         Cancel(view, family);
         ProjectionSurface(view).Should().BeNull();
-        using var canonicalView = Paint.Layout(DocxSnapshotCodec.Clone(source));
+        using var canonicalView = Paint.Layout(source);
         Raster(canonicalView).Should().Be(baseline);
         // Clear object-selection chrome through the ordinary semantic load; disposal/cancel must not
         // write any transient snapshot data back to the real source.
