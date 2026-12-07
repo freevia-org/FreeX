@@ -5,7 +5,7 @@
         xmlns:services="clr-namespace:FreeX.App.Services;assembly=FreeX.App.Services"
         Width="{x:Static services:FindReplaceDialogPlanner.WpfCompactWidth}"
         MaxHeight="{x:Static services:FindReplaceDialogPlanner.WpfCompactMaximumHeight}"
-        MinWidth="{x:Static services:FindReplaceDialogPlanner.MinWidth}"
+        MinHeight="{x:Static services:FindReplaceDialogPlanner.WpfCompactMinimumHeight}"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
@@ -135,11 +135,11 @@
                    AutomationProperties.LiveSetting="Polite"/>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="ReplaceAllBtn" Width="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" Visibility="Collapsed" Click="ReplaceAll_Click"/>
-            <Button x:Name="ReplaceBtn" Width="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" Visibility="Collapsed" Click="Replace_Click"/>
-            <Button x:Name="FindAllBtn" Width="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" Click="FindAll_Click"/>
-            <Button x:Name="FindNextBtn" Width="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" IsDefault="True" Click="FindNext_Click"/>
-            <Button x:Name="CloseBtn" Width="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" IsCancel="True" Click="Close_Click"/>
+            <Button x:Name="ReplaceAllBtn" MinWidth="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" Visibility="Collapsed" Click="ReplaceAll_Click"/>
+            <Button x:Name="ReplaceBtn" MinWidth="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" Visibility="Collapsed" Click="Replace_Click"/>
+            <Button x:Name="FindAllBtn" MinWidth="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" Click="FindAll_Click"/>
+            <Button x:Name="FindNextBtn" MinWidth="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" Margin="{x:Static local:FindReplaceDialog.CompactActionButtonMargin}" IsDefault="True" Click="FindNext_Click"/>
+            <Button x:Name="CloseBtn" MinWidth="{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}" IsCancel="True" Click="Close_Click"/>
         </StackPanel>
     </Grid>
 </Window>

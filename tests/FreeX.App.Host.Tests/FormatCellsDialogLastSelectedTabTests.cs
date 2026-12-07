@@ -55,6 +55,37 @@ public sealed class FormatCellsDialogLastSelectedTabTests
         });
     }
 
+    [Fact]
+    public void FormatCellsDialog_ExplicitNumberRequestOpensNumber_EvenAfterAnotherTabWasUsed()
+    {
+        // Excel: the Number group launcher, More Number Formats and the pivot Number Format button open
+        // the Number tab; only the generic Format Cells command (no tab) reopens on the last-used tab.
+        StaTestRunner.Run(() =>
+        {
+            var first = new FormatCellsDialog(CellStyle.Default, WorkbookTheme.Office, FormatCellsDialogTab.Fill);
+            first.Dispatcher.BeginInvoke(() => CancelDialog(first));
+            first.ShowDialog();
+
+            var number = new FormatCellsDialog(CellStyle.Default, WorkbookTheme.Office, FormatCellsDialogTab.Number);
+            number.Dispatcher.BeginInvoke(() =>
+            {
+                ((TabControl)number.FindName("Tabs")).SelectedIndex
+                    .Should().Be((int)FormatCellsDialogTab.Number);
+                CancelDialog(number);
+            });
+            number.ShowDialog();
+
+            var generic = new FormatCellsDialog(CellStyle.Default, WorkbookTheme.Office);
+            generic.Dispatcher.BeginInvoke(() =>
+            {
+                ((TabControl)generic.FindName("Tabs")).SelectedIndex
+                    .Should().Be((int)FormatCellsDialogTab.Number, "the Number open is now the last-used tab");
+                CancelDialog(generic);
+            });
+            generic.ShowDialog();
+        });
+    }
+
     private static void CancelDialog(FormatCellsDialog dialog)
     {
         var cancel = FindVisualChildren<Button>(dialog)

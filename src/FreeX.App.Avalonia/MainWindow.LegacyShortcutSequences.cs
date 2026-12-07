@@ -309,15 +309,9 @@ public sealed partial class MainWindow
                     TryActivateBackstagePane(pane);
                 break;
             case FreeXRibbonKeyTipRouteKind.BackstageCommand:
+                // Save As is a pane now (Excel's Save As page), so F, A arrives as BackstagePane.
                 if (route.BackstageCommand is { } command)
-                {
-                    // WPF e3949d9fff: the Save As key tip focuses the existing rail action instead
-                    // of launching the picker; Enter then runs it.
-                    if (command == FreeXBackstageCommandId.SaveAs)
-                        TryFocusBackstageCommandEntry(command);
-                    else
-                        TryActivateBackstageCommand(command);
-                }
+                    TryActivateBackstageCommand(command);
                 break;
             case FreeXRibbonKeyTipRouteKind.QuickAccessToolbar:
                 ExecuteQuickAccessKeyTip(route.QuickAccessIndex);

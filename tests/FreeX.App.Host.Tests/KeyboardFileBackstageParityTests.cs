@@ -108,7 +108,7 @@ public sealed class KeyboardFileBackstageParityTests
     }
 
     [Fact]
-    public void SaveAsKeyTip_FocusesExistingActionAndEscapeDoesNotChangeWorkbook()
+    public void SaveAsKeyTip_OpensSaveAsPageAndEscapeDoesNotChangeWorkbook()
     {
         StaTestRunner.Run(() =>
         {
@@ -118,9 +118,9 @@ public sealed class KeyboardFileBackstageParityTests
             sheet.SetCell(address, new TextValue("keep"));
             harness.OpenBackstage();
 
-            harness.FocusSaveAsFromKeyTip().Should().BeTrue();
-            harness.IsRailButtonFocused("BackstageSaveAsButton").Should().BeTrue();
-            harness.IsBackstageVisible.Should().BeTrue("the key tip enters the backstage destination without launching the picker");
+            harness.ActivateSaveAsFromKeyTip();
+            harness.CurrentEntryId.Should().Be("freex.backstage.pane.saveas");
+            harness.IsBackstageVisible.Should().BeTrue("Excel's Alt+F, A opens the Save As page without launching the picker");
 
             harness.PressKeyOnFrame(Key.Escape);
 
@@ -129,8 +129,8 @@ public sealed class KeyboardFileBackstageParityTests
         });
 
         var keyTips = DialogSourceTestSupport.ReadHostSources("MainWindow.KeyTips.cs", "MainWindow.BackstageFrame.cs");
-        keyTips.Should().Contain("TryFocusBackstageSaveAsKeyTip(button)")
-            .And.Contain("BackstageSaveAsButton")
+        keyTips.Should().NotContain("TryFocusBackstageSaveAsKeyTip(button)")
+            .And.Contain("FreeXBackstagePaneId.SaveAs => BuildBackstageSaveAsPane()")
             .And.Contain("SaveWorkbookAsAsync: () => RunBackstageCommand(() => SaveAsButton_Click(this, new RoutedEventArgs()))");
     }
 }

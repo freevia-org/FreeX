@@ -844,7 +844,7 @@ public sealed partial class MainWindow
 
     internal Task ShowDeleteCellsDialogForTestAsync() => ShowDeleteCellsDialogAsync();
 
-    internal Task ShowFormatCellsDialogForTestAsync(int initialTabIndex = 0) =>
+    internal Task ShowFormatCellsDialogForTestAsync(int? initialTabIndex = null) =>
         ShowFormatCellsDialogAsync(initialTabIndex);
 
     internal Task ShowFillSeriesDialogForTestAsync() => ShowFillSeriesDialogAsync();
@@ -895,7 +895,7 @@ public sealed partial class MainWindow
     internal Task ShowFindReplaceTabbedDialogForTestAsync(bool replaceMode = false) =>
         ShowFindReplaceTabbedDialogAsync(replaceMode);
 
-    internal async Task ShowFormatCellsInputDialogForTestAsync(int initialTabIndex = 0) =>
+    internal async Task ShowFormatCellsInputDialogForTestAsync(int? initialTabIndex = null) =>
         _ = await ShowFormatCellsInputDialogAsync(initialTabIndex);
 
     internal static void ConfigureDialogCancelOnEscapeForTest(Window dialog, Button cancelButton) =>

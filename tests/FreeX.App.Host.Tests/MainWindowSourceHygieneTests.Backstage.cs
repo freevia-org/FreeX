@@ -31,14 +31,14 @@ public sealed partial class MainWindowSourceHygieneTests
         mainSource.Should().NotContain("private void UpdateSsRecentList(");
         mainSource.Should().NotContain("private async Task OpenFileAsync(");
         mainSource.Should().NotContain("private async void OpenButton_Click(");
-        mainSource.Should().NotContain("private async Task<bool> SaveWorkbookWithDialogAsync()");
+        mainSource.Should().NotContain("private async Task<bool> SaveWorkbookWithDialogAsync(string? initialDirectory)");
 
         backstageSource.Should().Contain("internal void ShowStartScreen()");
         backstageSource.Should().Contain("private void UpdateSsRecentList(");
         backstageSource.Should().Contain("private async Task OpenFileAsync(");
         backstageSource.Should().Contain("private void OpenButton_Click(");
         backstageSource.Should().Contain("private async Task OpenFromBackstageAsync(");
-        backstageSource.Should().Contain("private async Task<bool> SaveWorkbookWithDialogAsync()");
+        backstageSource.Should().Contain("private async Task<bool> SaveWorkbookWithDialogAsync(string? initialDirectory)");
         backstageSource.Should().Contain("private void SaveAsButton_Click(");
         backstageSource.Should().Contain("private async Task SaveAsFromBackstageAsync(");
     }
@@ -129,11 +129,11 @@ public sealed partial class MainWindowSourceHygieneTests
         // "Save Workbook As" -- a rename that changes user-facing error text and nothing this test is
         // about, which is that Save As runs through the guard rather than being invoked bare.
         backstageSource.Should().MatchRegex(
-            @"RunGuardedUiCommand\(\s*""[^""]+""\s*,\s*SaveAsFromBackstageAsync\s*\)");
+            @"RunGuardedUiCommand\(\s*""[^""]+""\s*,\s*\(\)\s*=>\s*SaveAsFromBackstageAsync\(\)\s*\)");
         // Save As forces the Save-As dialog directly (it does NOT route through the shared
         // SaveResolvedAsync existing-path resolution that Save uses), then closes the backstage.
         var saveAsMethod = ExtractMethodSource(backstageSource, "private async Task SaveAsFromBackstageAsync(");
-        saveAsMethod.Should().Contain("await SaveWorkbookWithDialogAsync()");
+        saveAsMethod.Should().Contain("await SaveWorkbookWithDialogAsync(initialDirectory)");
         saveAsMethod.Should().NotContain("SaveResolvedAsync");
         saveAsMethod.Should().Contain("HideStartScreen();");
 
@@ -143,7 +143,7 @@ public sealed partial class MainWindowSourceHygieneTests
             harness.OpenBackstage();
 
             var saveAs = harness.RailButton("BackstageSaveAsButton");
-            saveAs.Should().NotBeNull("Save As is a first-class rail command");
+            saveAs.Should().NotBeNull("Save As is a first-class rail entry (Excel's Save As page)");
             harness.KeyTip(saveAs!).Should().Be("A");
         });
     }
@@ -223,7 +223,7 @@ public sealed partial class MainWindowSourceHygieneTests
         saveButtonMethod.Should().Contain("HideStartScreen();");
 
         var saveAsMethod = ExtractMethodSource(backstageSource, "private async Task SaveAsFromBackstageAsync(");
-        saveAsMethod.Should().Contain("await SaveWorkbookWithDialogAsync()");
+        saveAsMethod.Should().Contain("await SaveWorkbookWithDialogAsync(initialDirectory)");
         saveAsMethod.Should().Contain("HideStartScreen();");
 
         var saveTargetMethod = ExtractMethodSource(backstageSource, "internal async Task<bool> SaveWorkbookToTargetAsync(");

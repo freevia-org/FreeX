@@ -45,7 +45,7 @@ public sealed class HomeCellsCommandSourceTests
         source.Should().Contain("private void FormatProtectSheetMenuItem_Click(object sender, RoutedEventArgs e) { ProtectSheetBtn_Click(sender, e); }");
         source.Should().Contain("ApplyStyleDiff(new StyleDiff(Locked: !style.Locked))");
         source.Should().Contain("private void FormatCellsMenuItem_Click(object sender, RoutedEventArgs e) => OpenFormatCellsDialog();");
-        source.Should().Contain("private void OpenFormatCellsDialog(FormatCellsDialogTab initialTab = FormatCellsDialogTab.Number)");
+        source.Should().Contain("private void OpenFormatCellsDialog(FormatCellsDialogTab? initialTab = null)");
         // R128-cellscmds-formatcells-activecell-1: the dialog must seed from the TRUE active cell of
         // the selection (SheetGrid.ActiveCell), not SelectedRange's normalized top-left Start -- see
         // ResolveFormatCellsSeedCell and R128_FormatCellsDialogActiveCellSeedTests. Previously this

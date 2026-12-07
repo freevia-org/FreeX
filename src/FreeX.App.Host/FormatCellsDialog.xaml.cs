@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using FreeX.App.Presentation.FormatCells;
 using FreeX.App.Services;
 using FreeX.Core.Model;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
@@ -41,7 +42,7 @@ public partial class FormatCellsDialog : Window
     public FormatCellsDialog(
         CellStyle current,
         WorkbookTheme theme,
-        FormatCellsDialogTab initialTab = FormatCellsDialogTab.Number,
+        FormatCellsDialogTab? initialTab = null,
         bool mergeCells = false,
         string? numberPreviewText = null)
     {
@@ -49,7 +50,11 @@ public partial class FormatCellsDialog : Window
         _theme = theme;
         _initialMergeCells = mergeCells;
         _numberPreviewText = numberPreviewText;
-        var effectiveInitialTab = initialTab == FormatCellsDialogTab.Number ? _lastSelectedTab : initialTab;
+        // Excel: only the generic Format Cells command (initialTab null) reopens on the last-used tab;
+        // launchers and "More ..." items, Number included, open the tab they name.
+        var effectiveInitialTab = (FormatCellsDialogTab)FormatCellsTabRoutePlanner.ResolveInitialTabIndex(
+            (int?)initialTab,
+            (int)_lastSelectedTab);
         InitializeComponent();
         Loaded += (_, _) =>
         {

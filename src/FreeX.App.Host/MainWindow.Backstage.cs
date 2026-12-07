@@ -1338,15 +1338,19 @@ public partial class MainWindow
     }
 
     private void SaveAsButton_Click(object sender, RoutedEventArgs e) =>
-        RunGuardedUiCommand("Save Workbook As", SaveAsFromBackstageAsync);
+        RunGuardedUiCommand("Save Workbook As", () => SaveAsFromBackstageAsync());
 
-    private async Task SaveAsFromBackstageAsync()
+    // F12 / Save As command, and the Save As page's Browse button and folder rows: the same dialog,
+    // started in the chosen folder when there is one.
+    private async Task SaveAsFromBackstageAsync(string? initialDirectory = null)
     {
-        if (await SaveWorkbookWithDialogAsync())
+        if (await SaveWorkbookWithDialogAsync(initialDirectory))
             HideStartScreen();
     }
 
-    private async Task<bool> SaveWorkbookWithDialogAsync()
+    private Task<bool> SaveWorkbookWithDialogAsync() => SaveWorkbookWithDialogAsync(initialDirectory: null);
+
+    private async Task<bool> SaveWorkbookWithDialogAsync(string? initialDirectory)
     {
         var plan = WorkbookFilePickerPlanner.BuildSaveDialogPlan(
             _fileAdapters,
@@ -1357,7 +1361,10 @@ public partial class MainWindow
             plan.Filter,
             plan.SuggestedFileName,
             plan.DefaultExtensionWithDot,
-            plan.FilterIndex);
+            plan.FilterIndex,
+            initialDirectory: !string.IsNullOrWhiteSpace(initialDirectory) && System.IO.Directory.Exists(initialDirectory)
+                ? initialDirectory
+                : null);
 
         if (result.Chosen)
         {

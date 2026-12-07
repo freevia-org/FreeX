@@ -158,13 +158,21 @@ public sealed partial class FindReplaceDialog : Window
     {
         OptionsExpander.Header = DialogText(FindReplaceDialogText.OptionsExpanded);
         UpdateFormatSurfaceVisibility();
+        UpdateDialogWidth();
     }
 
     private void OptionsExpander_Collapsed(object sender, RoutedEventArgs e)
     {
         OptionsExpander.Header = DialogText(FindReplaceDialogText.Options);
         UpdateFormatSurfaceVisibility();
+        UpdateDialogWidth();
     }
+
+    // Excel-size compact surface until options or Find All results need the wider layout.
+    private void UpdateDialogWidth() =>
+        Width = FindReplaceDialogPlanner.ResolveWpfWidth(
+            OptionsExpander.IsExpanded,
+            FindResultsGrid.Visibility == Visibility.Visible);
     private void FindFormatButton_Click(object sender, RoutedEventArgs e) => PickFormat(ref _findFormatDiff, FindFormatButton, ReplaceFindFormatButton);
     private void ReplaceWithFormatButton_Click(object sender, RoutedEventArgs e) => PickFormat(ref _replaceFormatDiff, ReplaceWithFormatButton);
     private void ChooseFindFormatFromCellButton_Click(object sender, RoutedEventArgs e) => PickFormatFromCell(ref _findFormatDiff);
@@ -423,8 +431,11 @@ public sealed partial class FindReplaceDialog : Window
         FindResultsGrid.ItemsSource = FindReplaceDialogPlanner.BuildFindResultRows(_getWorkbook(), _results);
     }
 
-    private void ShowFindAllResults() =>
+    private void ShowFindAllResults()
+    {
         FindResultsGrid.Visibility = Visibility.Visible;
+        UpdateDialogWidth();
+    }
 
     private void HideFindAllResults()
     {
@@ -432,6 +443,7 @@ public sealed partial class FindReplaceDialog : Window
         FindResultsGrid.SelectedItem = null;
         FindResultsGrid.ItemsSource = null;
         FindResultsGrid.Visibility = Visibility.Collapsed;
+        UpdateDialogWidth();
     }
 
     /// <summary>

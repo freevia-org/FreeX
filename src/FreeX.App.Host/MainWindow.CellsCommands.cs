@@ -643,7 +643,7 @@ public partial class MainWindow
     /// </summary>
     internal CellAddress ResolveFormatCellsSeedCell(GridRange range) => SheetGrid.ActiveCell ?? range.Start;
 
-    private void OpenFormatCellsDialog(FormatCellsDialogTab initialTab = FormatCellsDialogTab.Number)
+    private void OpenFormatCellsDialog(FormatCellsDialogTab? initialTab = null)
     {
         if (SheetGrid.SelectedRange is not { } range) return;
         var sheet = _workbook.GetSheet(_currentSheetId);
