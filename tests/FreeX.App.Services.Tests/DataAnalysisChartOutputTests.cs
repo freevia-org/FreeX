@@ -123,6 +123,42 @@ public sealed class DataAnalysisChartOutputTests
     }
 
     [Fact]
+    public void MovingAverage_OutputOnAnotherSheet_LineChartReopensWithItsValues()
+    {
+        using var session = SessionWithData();
+        var sheet = session.ActiveSheet;
+        session.Workbook.InsertSheet(session.Workbook.Sheets.Count, "Out");
+        var plan = DataAnalysisPlanner.CreatePlan(session.Workbook, sheet.Id, new DataAnalysisRequest(AnalysisToolKind.MovingAverage)
+        {
+            InputRange = "A1:A9",
+            Labels = true,
+            Interval = "2",
+            ChartOutput = true,
+            OutputRange = "Out!$B$3",
+        });
+        plan.IsReady.Should().BeTrue(plan.ErrorMessage);
+        session.ExecuteDataAnalysisPlan(plan).Success.Should().BeTrue();
+        var output = session.Workbook.Sheets.Single(s => s.Name == "Out");
+        var chart = output.Charts.Should().ContainSingle().Subject;
+        var before = ResolveData(session.Workbook, chart);
+
+        using var stream = new MemoryStream();
+        new XlsxFileAdapter().Save(session.Workbook, stream);
+        var reloaded = new XlsxFileAdapter().Load(new MemoryStream(stream.ToArray(), writable: false));
+        var reloadedChart = reloaded.Sheets.Single(s => s.Name == "Out").Charts.Should().ContainSingle().Subject;
+        reloadedChart.Type.Should().Be(ChartType.Line);
+        var after = ResolveData(reloaded, reloadedChart);
+        after.Series.Select(s => s.Name).Should().Equal("Actual", "Forecast");
+        after.Series[0].Values.Should().Equal(before.Series[0].Values);
+        after.Series[1].Values.Should().Equal(before.Series[1].Values);
+
+        using var resaved = new MemoryStream();
+        new XlsxFileAdapter().Save(reloaded, resaved);
+        var xml = ReadPart(resaved.ToArray(), "xl/charts/chart1.xml");
+        xml.Should().Contain("<c:f>Sheet1!$A$2:$A$9</c:f>").And.Contain("<c:f>Out!$B$3:$B$10</c:f>");
+    }
+
+    [Fact]
     public void Regression_PlotsGoToNewSheetAndSurviveXlsxSave()
     {
         using var session = SessionWithData();
@@ -164,6 +200,22 @@ public sealed class DataAnalysisChartOutputTests
         var reloadedOutput = reloaded.Sheets.Single(s => s.Name == "Fit");
         reloadedOutput.Charts.Should().HaveCount(3);
         reloadedOutput.Charts.Should().OnlyContain(c => c.Type == ChartType.Scatter);
+
+        // The plots mix Sheet1 (X) with Fit (residuals, predictions): reopened, they still draw
+        // the saved values, not a union range across the two sheets.
+        var reloadedResiduals = ResolveData(reloaded, reloadedOutput.Charts[0]).Series.Should().ContainSingle().Subject;
+        reloadedResiduals.Values.Should().Equal(residuals.Series[0].Values);
+        reloadedResiduals.XValues.Should().Equal(residuals.Series[0].XValues);
+        var reloadedLineFit = ResolveData(reloaded, reloadedOutput.Charts[1]);
+        reloadedLineFit.Series.Select(s => s.Name).Should().Equal("Sales", "Predicted Sales");
+        reloadedLineFit.Series[1].Values.Should().Equal(lineFit.Series[1].Values);
+
+        // Saving again writes the same references.
+        using var resaved = new MemoryStream();
+        new XlsxFileAdapter().Save(reloaded, resaved);
+        var resavedXml = ReadPart(resaved.ToArray(), "xl/charts/chart2.xml");
+        resavedXml.Should().Contain("<c:f>Sheet1!$B$2:$B$9</c:f>").And.Contain("<c:f>Fit!$B$25:$B$32</c:f>").And.Contain("<c:f>Sheet1!$A$2:$A$9</c:f>");
+        resavedXml.Should().Contain("<c:v>Predicted Sales</c:v>");
     }
 
     private static string ReadPart(byte[] package, string name)

@@ -604,10 +604,10 @@ internal static partial class XlsxChartXmlWriter
                     new XElement(chartNs + "f", formula)));
         }
 
-        // A series with a literal name and no name cell (Excel's "Series name: ={"Actual"}", as the
-        // Analysis ToolPak's Moving Average chart has) keeps that name as <c:tx><c:v>.
-        if (!chart.FirstRowIsHeader
-            && chart.EmbeddedSeriesData?.FirstOrDefault(entry => entry.SeriesIndex == seriesIndex)?.SeriesName is { Length: > 0 } literalName)
+        // A chart drawn from cached values (EmbeddedSeriesData) whose series has a literal name and no
+        // name cell (Excel's "Series name: ={"Actual"}", as the Analysis ToolPak's Moving Average
+        // chart has) keeps that name as <c:tx><c:v> rather than pointing at a placeholder cell.
+        if (chart.EmbeddedSeriesData?.FirstOrDefault(entry => entry.SeriesIndex == seriesIndex)?.SeriesName is { Length: > 0 } literalName)
         {
             return new XElement(chartNs + "tx", new XElement(chartNs + "v", literalName));
         }
