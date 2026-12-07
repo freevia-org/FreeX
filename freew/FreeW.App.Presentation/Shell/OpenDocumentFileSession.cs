@@ -39,6 +39,12 @@ public sealed record OpenDocumentFileAutosavePorts(
     Func<AutosaveDocumentPorts<TextDocument>, FreeWAutosaveSession> CreateSession,
     Func<TimeSpan, Action, Action, IDisposable>? Register = null);
 
+/// <summary>Invocation-scoped native staging. Commit changes only local host ownership; native
+/// notification follows the returned result. Rollback restores a partially staged attachment.
+/// None of these callbacks is retained by the document or its accepted command history.</summary>
+public sealed record OpenDocumentWindowReplacementActions(Func<bool> TryStage, Action Commit, Action Rollback);
+public sealed record OpenDocumentWindowReplacementResult(bool Adopted, Exception? Exception = null);
+
 /// <summary>
 /// Stable nonvisual file ownership for one editing authority. Hosts serialize source access; the
 /// async gate serializes file operations, not arbitrary model writers. It does not wire New Window
@@ -283,40 +289,92 @@ public sealed class OpenDocumentFileSession : IDisposable
         catch (OperationCanceledException) { return false; }
         try
         {
-            if (!Current(host)) return false;
-            if (_windows.Count > 1) { Release(host.Window); return true; }
-            var beforePrompt = QueryCurrent(); var promptEpoch = _receiptEpoch;
-            if (Dirty(beforePrompt))
-            {
-                if (host.ConfirmCloseAsync is null) return false;
-                var choice = await host.ConfirmCloseAsync(cancellationToken);
-                if (!Current(host) || cancellationToken.IsCancellationRequested || choice == SaveChangesPrompt.Cancel) return false;
-                if (_windows.Count > 1) { Release(host.Window); return true; }
-                if (choice == SaveChangesPrompt.Save)
-                {
-                    // Already owns the gate. Calling public SaveAsync here would self-deadlock.
-                    var saved = await SaveCoreAsync(host, null, false, DocumentSaveExecutionKind.Save, cancellationToken);
-                    if (!saved.Succeeded || !Current(host) || cancellationToken.IsCancellationRequested || IsDirty) return false;
-                }
-                else
-                {
-                    var afterPrompt = QueryCurrent();
-                    if (afterPrompt.Availability is not (DocumentCommittedStateAvailability.Available or DocumentCommittedStateAvailability.Uncertain)
-                        || beforePrompt != afterPrompt || promptEpoch != _receiptEpoch) return false;
-                }
-            }
-            // The final host-currentness callback can itself reenter the canonical bus. A
-            // previously approved clean/save/discard boundary must still be the current one
-            // after it returns; no native callback runs between this fence and Release.
-            var closeBoundary = QueryCurrent(); var closeEpoch = _receiptEpoch;
-            if (!Current(host) || cancellationToken.IsCancellationRequested) return false;
-            if (QueryCurrent() != closeBoundary || _receiptEpoch != closeEpoch) return false;
+            if (!await ConfirmDepartureCoreAsync(host, cancellationToken)) return false;
             Release(host.Window);
             if (_windows.Count == 0) DisposeCore(cleanExit: true);
             return true;
         }
         catch (OperationCanceledException) { return false; }
         finally { _fileGate.Release(); }
+    }
+
+    /// <summary>Replaces one host attachment while retaining this membership until the candidate
+    /// is staged and its ownership commit succeeds. The caller owns the candidate and its rollback;
+    /// canceled/failed staging cannot discard the old canonical source. There is no nested gate.
+    /// Post-commit retirement errors are reported alongside Adopted=true, never fictional rollback.</summary>
+    public async Task<OpenDocumentWindowReplacementResult> ReplaceWindowAsync(OpenDocumentFileOperationHost host,
+        OpenDocumentWindowReplacementActions actions, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(host); ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(actions.TryStage); ArgumentNullException.ThrowIfNull(actions.Commit);
+        ArgumentNullException.ThrowIfNull(actions.Rollback);
+        if (!Current(host)) return new(false);
+        try { await _fileGate.WaitAsync(cancellationToken); }
+        catch (OperationCanceledException) { return new(false); }
+        var staging = false; var adopted = false; Exception? failure = null;
+        try
+        {
+            if (!await ConfirmDepartureCoreAsync(host, cancellationToken)) return new(false);
+            var approved = QueryCurrent(); var approvedEpoch = _receiptEpoch;
+            staging = true;
+            if (!actions.TryStage()) return new(false);
+            // Source edits during the actual attachment need a new decision. Restoring the native
+            // view must not discard them merely because an earlier prompt approved another state.
+            if (!Current(host) || cancellationToken.IsCancellationRequested
+                || QueryCurrent() != approved || _receiptEpoch != approvedEpoch) return new(false);
+            actions.Commit();
+            if (QueryCurrent() != approved || _receiptEpoch != approvedEpoch) return new(false);
+            adopted = true;
+            Release(host.Window);
+            if (_windows.Count == 0) DisposeCore(cleanExit: true);
+            return new(true);
+        }
+        catch (OperationCanceledException error) { return new(adopted, adopted ? error : null); }
+        catch (Exception error) { failure = error; return new(adopted, error); }
+        finally
+        {
+            try
+            {
+                if (staging && !adopted)
+                {
+                    try { actions.Rollback(); }
+                    catch (Exception rollbackError)
+                    {
+                        if (failure is not null) throw new AggregateException("Native replacement and rollback failed.", failure, rollbackError);
+                        throw;
+                    }
+                }
+            }
+            finally { _fileGate.Release(); }
+        }
+    }
+
+    private async Task<bool> ConfirmDepartureCoreAsync(OpenDocumentFileOperationHost host, CancellationToken cancellationToken)
+    {
+        if (!Current(host)) return false;
+        if (_windows.Count > 1) return true;
+        var beforePrompt = QueryCurrent(); var promptEpoch = _receiptEpoch;
+        if (Dirty(beforePrompt))
+        {
+            if (host.ConfirmCloseAsync is null) return false;
+            var choice = await host.ConfirmCloseAsync(cancellationToken);
+            if (!Current(host) || cancellationToken.IsCancellationRequested || choice == SaveChangesPrompt.Cancel) return false;
+            if (_windows.Count > 1) return true;
+            if (choice == SaveChangesPrompt.Save)
+            {
+                var saved = await SaveCoreAsync(host, null, false, DocumentSaveExecutionKind.Save, cancellationToken);
+                if (!saved.Succeeded || !Current(host) || cancellationToken.IsCancellationRequested || IsDirty) return false;
+            }
+            else
+            {
+                var afterPrompt = QueryCurrent();
+                if (afterPrompt.Availability is not (DocumentCommittedStateAvailability.Available or DocumentCommittedStateAvailability.Uncertain)
+                    || beforePrompt != afterPrompt || promptEpoch != _receiptEpoch) return false;
+            }
+        }
+        var closeBoundary = QueryCurrent(); var closeEpoch = _receiptEpoch;
+        if (!Current(host) || cancellationToken.IsCancellationRequested) return false;
+        return QueryCurrent() == closeBoundary && _receiptEpoch == closeEpoch;
     }
     private void Release(OpenDocumentFileWindow window)
     {
