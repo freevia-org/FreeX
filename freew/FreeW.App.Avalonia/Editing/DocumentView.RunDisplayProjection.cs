@@ -586,12 +586,7 @@ public sealed partial class DocumentView
             // both contracts instead of replacing their font or size with the ordinary CS policy.
             var displayFormatting = tokenFormatting;
             if (source.Equation is null)
-            {
-                var script = DocumentRunFormattingResolver.ProjectForScript(tokenFormatting, text);
-                displayFormatting = script.FontFamily == tokenFormatting.FontFamily && script.FontSizePt == tokenFormatting.FontSizePt
-                    ? tokenFormatting
-                    : tokenFormatting with { FontFamily = script.FontFamily, FontSizePt = script.FontSizePt };
-            }
+                displayFormatting = DocumentRunFormattingResolver.ProjectForScript(tokenFormatting, text);
             tokens.Add(new(source, sourceRunIndex, displayLength, text, displayFormatting, equationElement));
             displayLength += text.Length;
         }
