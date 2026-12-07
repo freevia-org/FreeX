@@ -8,9 +8,10 @@ internal sealed class RetainedStyleCatalogSnapshot
     private readonly Dictionary<string, DocumentStyle> _catalog;
     private readonly KeyValuePair<string, DocumentStyle>[] _entries;
     private readonly DocumentStyle[] _policy;
-    public RetainedStyleCatalogSnapshot(TextDocument document)
+    public RetainedStyleCatalogSnapshot(TextDocument document) : this(document, document.Styles.ToArray()) { }
+    internal RetainedStyleCatalogSnapshot(TextDocument document, IEnumerable<KeyValuePair<string, DocumentStyle>> entries)
     {
-        _document = document; _catalog = document.Styles; _entries = _catalog.ToArray();
+        _document = document; _catalog = document.Styles; _entries = entries.ToArray();
         _policy = _entries.Select(pair => NamedStyleCatalogDeltaCommand.CopyDefinition(pair.Value)).ToArray();
     }
     public int EstimatedBytes => 128 + _entries.Length * 384;
