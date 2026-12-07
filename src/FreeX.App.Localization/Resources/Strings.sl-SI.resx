@@ -13452,6 +13452,42 @@ Vrednost spreminjajoče se celice: {2}</value>
   <data name="PivotFieldGrouping_GroupByLabel" xml:space="preserve">
     <value>_Skupina po</value>
   </data>
+  <data name="PivotFieldGrouping_Seconds" xml:space="preserve">
+    <value>Sekunde</value>
+  </data>
+  <data name="PivotFieldGrouping_Minutes" xml:space="preserve">
+    <value>Minute</value>
+  </data>
+  <data name="PivotFieldGrouping_Hours" xml:space="preserve">
+    <value>Ure</value>
+  </data>
+  <data name="PivotFieldGrouping_Days" xml:space="preserve">
+    <value>Dnevi</value>
+  </data>
+  <data name="PivotFieldGrouping_Months" xml:space="preserve">
+    <value>Meseci</value>
+  </data>
+  <data name="PivotFieldGrouping_Quarters" xml:space="preserve">
+    <value>Četrtletja</value>
+  </data>
+  <data name="PivotFieldGrouping_Years" xml:space="preserve">
+    <value>Leta</value>
+  </data>
+  <data name="PivotFieldGrouping_NumberRange" xml:space="preserve">
+    <value>Številski obseg</value>
+  </data>
+  <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
+    <value>Združite po številskem obsegu ali po eni ali več ravneh datuma in časa.</value>
+  </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Izberi več elementov</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Vse)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Izberite vsaj en element.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Obseg</value>
   </data>

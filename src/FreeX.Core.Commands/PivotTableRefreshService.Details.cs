@@ -18,7 +18,13 @@ public static partial class PivotTableRefreshService
             return new PivotDetailRows([], []);
 
         var headers = ReadHeaders(sourceSheet, pivotTable.SourceRange);
-        var sourceRows = ReadSourceRows(sourceSheet, pivotTable.SourceRange, headers.Count).ToList();
+        var sourceFieldCount = headers.Count;
+        // Grouping fields past the source columns (see PivotGroupFieldExpander) must resolve while matching
+        // the clicked cell, but Excel's Show Details sheet lists only the source columns.
+        var groupFieldExpander = PivotGroupFieldExpander.Create(CommandGuards.FindPivotCache(workbook, pivotTable), headers);
+        var sourceRows = ReadSourceRows(sourceSheet, pivotTable.SourceRange, sourceFieldCount)
+            .Select(row => groupFieldExpander is null ? row : groupFieldExpander.Extend(row))
+            .ToList();
         var outputRow = pivotCell.Row;
         var columnFields = pivotTable.ColumnFields.ToList();
         var firstDataRow = pivotTable.TargetRange.Start.Row + (uint)Math.Max(1, columnFields.Count);
@@ -44,6 +50,7 @@ public static partial class PivotTableRefreshService
             .Where(row => MatchesFieldSelections(row, columnFields))
             .Where(row => RowDetailMatches(row, rowFields, rowSelection.Keys, rowSelection.IsRowGrandTotal, rowSelection.IsSubtotal))
             .Where(row => ColumnDetailMatches(row, columnFields, columnKeys))
+            .Select(row => groupFieldExpander is null ? row : row.Take(sourceFieldCount).ToArray())
             .ToList();
         return new PivotDetailRows(headers, rows);
     }

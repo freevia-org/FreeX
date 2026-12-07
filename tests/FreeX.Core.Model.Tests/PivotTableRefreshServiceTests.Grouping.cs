@@ -26,9 +26,9 @@ public sealed partial class PivotTableRefreshServiceTests
         PivotTableRefreshService.Refresh(workbook, sheet, pivot);
 
         Text(sheet, "D2").Should().Be("Order Date");
-        Text(sheet, "D3").Should().Be("2026-01");
+        Text(sheet, "D3").Should().Be("Jan");
         Number(sheet, "E3").Should().Be(30);
-        Text(sheet, "D4").Should().Be("2026-02");
+        Text(sheet, "D4").Should().Be("Feb");
         Number(sheet, "E4").Should().Be(70);
         Text(sheet, "D5").Should().Be("Grand Total");
         Number(sheet, "E5").Should().Be(100);

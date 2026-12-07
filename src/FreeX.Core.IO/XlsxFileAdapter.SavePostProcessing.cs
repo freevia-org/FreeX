@@ -723,6 +723,10 @@ public sealed partial class XlsxFileAdapter
                 cachesById[cache.CacheId] = cache;
         }
 
+        // Grouping changed in FreeX (levels, Group Selection) goes back into the preserved cache first, so the
+        // pivotFields below can be lined up with the cache's new field list.
+        var regroupedCaches = XlsxPreservedPivotGroupingRewriter.RewriteCaches(archive, workbook);
+
         foreach (var sheet in workbook.Sheets)
         {
             foreach (var pivot in sheet.PivotTables)
@@ -743,14 +747,21 @@ public sealed partial class XlsxFileAdapter
                 cachesById.TryGetValue(pivot.CacheId, out var cache);
                 var fieldMetadata = PreservedPivotFieldMetadata.Create(pivot);
 
-                var changed = RewritePreservedPivotFieldAxes(root, pivot, cache, fieldMetadata, workbookNs);
+                var changed = cache is not null && regroupedCaches.TryGetValue(pivot.CacheId, out var regrouped) &&
+                    XlsxPreservedPivotGroupingRewriter.RewritePivotFields(root, pivot, cache, regrouped);
+                changed |= RewritePreservedPivotFieldAxes(root, pivot, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotFieldItemFilters(root, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotFieldItemExpansion(root, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotPageFieldSelections(root, cache, fieldMetadata, workbookNs);
                 changed |= RewritePreservedPivotValueAndLabelFilters(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotGrandTotals(root, pivot);
                 changed |= RewritePreservedPivotReportLayout(root, pivot, workbookNs);
-                changed |= RewritePreservedPivotDataFieldSummaries(root, pivot, workbookNs, numberFormatIdMap);
+                changed |= RewritePreservedPivotDataFieldSummaries(
+                    root,
+                    pivot,
+                    cache ?? workbook.PivotCaches.FirstOrDefault(candidate => candidate.CacheId == pivot.CacheId),
+                    workbookNs,
+                    numberFormatIdMap);
                 if (changed)
                     XlsxPackageXmlEditor.ReplaceXml(archive, pivotPath, pivotXml);
             }
@@ -1121,10 +1132,12 @@ public sealed partial class XlsxFileAdapter
     private static bool RewritePreservedPivotDataFieldSummaries(
         XElement root,
         PivotTableModel pivot,
+        PivotCacheModel? cache,
         XNamespace workbookNs,
         PivotNumberFormatIdMap numberFormatIdMap)
     {
         var dataFieldsElement = root.Element(workbookNs + "dataFields");
+        var pivotFieldsElement = root.Element(workbookNs + "pivotFields");
         if (dataFieldsElement is null || pivot.DataFields.Count == 0)
             return false;
 
@@ -1149,6 +1162,25 @@ public sealed partial class XlsxFileAdapter
                     "baseField",
                     XlsxPivotTableWriter.ToPivotBaseFieldAttribute(model)?.Value))
                 changed = true;
+
+            // baseItem is an index into the base field's items. Leave the file's index alone while it
+            // still names the model's base item; rewrite it only when the base item was changed.
+            var existingBaseItem = XlsxPivotBaseItem.FromAttributeText(
+                element.Attribute("baseItem")?.Value,
+                model.ShowValuesAs,
+                model.BaseFieldIndex,
+                pivotFieldsElement,
+                workbookNs,
+                cache);
+            // When the new name has no index FreeX can be sure of, the file's index stays.
+            if (!string.Equals(existingBaseItem?.Trim(), model.BaseItem?.Trim(), StringComparison.Ordinal) &&
+                (string.IsNullOrWhiteSpace(model.BaseItem)
+                    ? element.Attribute("baseItem") is { } staleBaseItem && RemoveAttribute(staleBaseItem)
+                    : XlsxPivotBaseItem.ToAttributeText(model, cache, pivotFieldsElement, workbookNs) is { } baseItemText &&
+                      SetPreservedOptionalAttribute(element, "baseItem", baseItemText)))
+            {
+                changed = true;
+            }
 
             string? desiredNumFmtId = null;
             if (model.NumberFormatId is { } numberFormatId)
@@ -1223,6 +1255,12 @@ public sealed partial class XlsxFileAdapter
 
     // Sets attributeName to value when non-null, or removes it when null; returns true only when the XML
     // actually changed. Mirrors XlsxSlicerTimelineStateRewriter.cs's SetOptionalAttribute.
+    private static bool RemoveAttribute(XAttribute attribute)
+    {
+        attribute.Remove();
+        return true;
+    }
+
     private static bool SetPreservedOptionalAttribute(XElement element, string attributeName, string? value)
     {
         var attribute = element.Attribute(attributeName);
@@ -1292,11 +1330,41 @@ public sealed partial class XlsxFileAdapter
     {
         var existingItem = pageFieldElement.Attribute("item")?.Value;
         var existingName = pageFieldElement.Attribute("name")?.Value;
+        var ns = pageFieldElement.Name.Namespace;
+        var pivotFieldElement = XlsxXmlAttributeReader.ReadIntAttribute(pageFieldElement, "fld") is { } fld
+            ? pageFieldElement.Parent?.Parent?.Element(ns + "pivotFields")?.Elements(ns + "pivotField").ElementAtOrDefault(fld)
+            : null;
+
+        // Excel's "Select Multiple Items": the checked items are the unhidden ones and pageField@item is off.
+        var multi = XlsxPivotTableWriter.IsMultiItemPageField(model);
+        var flagChanged = false;
+        if (pivotFieldElement?.Attribute("axis")?.Value == "axisPage" &&
+            XlsxXmlAttributeReader.ReadBoolAttribute(pivotFieldElement, "multipleItemSelectionAllowed") != multi)
+        {
+            if (multi)
+                pivotFieldElement.SetAttributeValue("multipleItemSelectionAllowed", "1");
+            else
+                pivotFieldElement.Attribute("multipleItemSelectionAllowed")?.Remove();
+            flagChanged = true;
+        }
+
+        if (multi)
+        {
+            if (existingItem is null && existingName is null)
+                return flagChanged;
+
+            pageFieldElement.Attribute("item")?.Remove();
+            pageFieldElement.Attribute("name")?.Remove();
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(model.SelectedItem) && model.SelectedItems is { Count: 1 } onlyItem)
+            model = model with { SelectedItem = onlyItem[0] };
 
         if (string.IsNullOrWhiteSpace(model.SelectedItem))
         {
             if (existingItem is null && existingName is null)
-                return false;
+                return flagChanged;
 
             pageFieldElement.Attribute("item")?.Remove();
             pageFieldElement.Attribute("name")?.Remove();
@@ -1306,9 +1374,11 @@ public sealed partial class XlsxFileAdapter
         var resolvedIndex = ResolvePreservedPageFieldItemIndex(model, cache);
         if (resolvedIndex is { } index)
         {
+            // pageField@item indexes the pivotField's <items> list, which Excel orders by the field's sort.
+            index = ResolvePreservedPivotItemPosition(pivotFieldElement, model, cache, index) ?? index;
             var desiredItem = index.ToString(CultureInfo.InvariantCulture);
             if (existingItem == desiredItem && existingName is null)
-                return false;
+                return flagChanged;
 
             pageFieldElement.SetAttributeValue("item", desiredItem);
             pageFieldElement.Attribute("name")?.Remove();
@@ -1316,11 +1386,50 @@ public sealed partial class XlsxFileAdapter
         }
 
         if (existingName == model.SelectedItem && existingItem is null)
-            return false;
+            return flagChanged;
 
         pageFieldElement.SetAttributeValue("name", model.SelectedItem);
         pageFieldElement.Attribute("item")?.Remove();
         return true;
+    }
+
+    // Maps a materialized shared-item index to its position in the pivotField's <items> list (by @x, across
+    // any dropped <m/> blank items). Null when the list can't be mapped, in which case the caller keeps the
+    // shared index (the shape FreeX's own writer produces, where both orders agree).
+    private static int? ResolvePreservedPivotItemPosition(
+        XElement? pivotFieldElement,
+        PivotFieldModel model,
+        PivotCacheModel? cache,
+        int materializedIndex)
+    {
+        if (pivotFieldElement is null || cache is null ||
+            model.SourceFieldIndex < 0 || model.SourceFieldIndex >= cache.Fields.Count ||
+            cache.Fields[model.SourceFieldIndex].SharedItems is not { Count: > 0 } sharedItems)
+        {
+            return null;
+        }
+
+        var ns = pivotFieldElement.Name.Namespace;
+        var itemElements = pivotFieldElement.Element(ns + "items")?.Elements(ns + "item").ToList();
+        if (itemElements is not { Count: > 0 })
+            return null;
+
+        var rawToMaterialized = ResolvePreservedRawToMaterializedIndexMap(
+            itemElements, cache.Fields[model.SourceFieldIndex].SharedItemCount, sharedItems.Count);
+        if (rawToMaterialized is null)
+            return null;
+
+        for (var position = 0; position < itemElements.Count; position++)
+        {
+            if (XlsxXmlAttributeReader.ReadIntAttribute(itemElements[position], "x") is { } raw &&
+                rawToMaterialized.TryGetValue(raw, out var materialized) &&
+                materialized == materializedIndex)
+            {
+                return position;
+            }
+        }
+
+        return null;
     }
 
     // Mirrors XlsxPivotTableWriter's ResolvePivotPageFieldSelectedItemIndex: resolves the model's
@@ -1376,6 +1485,18 @@ public sealed partial class XlsxFileAdapter
             if (cacheField.SharedItems is not { Count: > 0 } sharedItems)
                 continue;
 
+            // A grouped field's items index its group labels, not its shared items.
+            if (cacheField.Grouping != PivotFieldGrouping.None || cacheField.IsGroupingField)
+                continue;
+
+            // A single report-filter pick (no "Select Multiple Items") hides nothing: pageField@item selects it.
+            if (pivotFieldElements[fieldIndex].Attribute("axis")?.Value == "axisPage" &&
+                fieldMetadata.PageFieldBySourceFieldIndex.TryGetValue(fieldIndex, out var pageModel) &&
+                !XlsxPivotTableWriter.IsMultiItemPageField(pageModel))
+            {
+                selectedItems = sharedItems;
+            }
+
             var itemsElement = pivotFieldElements[fieldIndex].Element(workbookNs + "items");
             if (itemsElement is null)
                 continue;
@@ -1395,14 +1516,16 @@ public sealed partial class XlsxFileAdapter
 
                 var value = sharedItems[materializedIndex];
                 var shouldBeHidden = !selectedSet.Contains(value);
-                var isHidden = XlsxXmlAttributeReader.ReadBoolAttribute(itemElement, "hidden");
-                if (shouldBeHidden == isHidden)
+                var isHidden = XlsxXmlAttributeReader.ReadPivotItemHidden(itemElement);
+                if (shouldBeHidden == isHidden && itemElement.Attribute("hidden") is null)
                     continue;
 
+                // ECMA-376 CT_Item's hidden flag is "h"; drop the non-schema "hidden" older FreeX builds wrote.
+                itemElement.Attribute("hidden")?.Remove();
                 if (shouldBeHidden)
-                    itemElement.SetAttributeValue("hidden", "1");
+                    itemElement.SetAttributeValue("h", "1");
                 else
-                    itemElement.Attribute("hidden")?.Remove();
+                    itemElement.Attribute("h")?.Remove();
                 changed = true;
             }
         }

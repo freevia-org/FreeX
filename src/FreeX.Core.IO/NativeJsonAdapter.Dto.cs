@@ -1404,6 +1404,16 @@ public sealed partial class NativeJsonAdapter
         public List<string>? SharedItemKinds { get; set; }
         public string? Formula { get; set; }
         public bool IsDatabaseField { get; set; } = true;
+        public PivotFieldGrouping Grouping { get; set; } = PivotFieldGrouping.None;
+        public double? GroupStart { get; set; }
+        public double? GroupEnd { get; set; }
+        public double? GroupInterval { get; set; }
+        public string? GroupStartDate { get; set; }
+        public string? GroupEndDate { get; set; }
+        public List<string>? GroupItems { get; set; }
+        public int? GroupBaseFieldIndex { get; set; }
+        public int? GroupParentFieldIndex { get; set; }
+        public List<int>? DiscreteGroupMap { get; set; }
     }
 
     private class PivotTableDto

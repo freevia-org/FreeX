@@ -255,8 +255,12 @@ internal static partial class XlsxExcelCompatibilityNormalizer
             var cacheFields = cacheRoot.Element(WorkbookNs + "cacheFields")?
                 .Elements(WorkbookNs + "cacheField")
                 .ToList() ?? [];
+            // Grouping fields (Excel's "Years", "Region2") and calculated fields are databaseField="0" and
+            // legitimately follow the source columns; only extra database fields mean the cache is corrupt.
             var sourceColumnCount = TryGetWorksheetSourceColumnCount(cacheRoot);
-            if (sourceColumnCount <= 0 || cacheFields.Count <= sourceColumnCount)
+            var databaseFieldCount = cacheFields.Count(field =>
+                field.Attribute("databaseField")?.Value?.Trim() is not ("0" or "false"));
+            if (sourceColumnCount <= 0 || databaseFieldCount <= sourceColumnCount)
                 continue;
 
             var pivotTables = FindPivotTablesForCache(archive, cacheId).ToList();

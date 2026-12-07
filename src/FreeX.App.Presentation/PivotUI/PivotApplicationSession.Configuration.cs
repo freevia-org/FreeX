@@ -47,6 +47,21 @@ public sealed partial class PivotApplicationSession
                 sorts ?? target.PivotTable.Sorts.ToList()));
     }
 
+    /// <summary>Applies Excel's report filter dropdown result to the page field it was opened on.</summary>
+    public PivotApplicationPlan PlanReportFilter(PivotApplicationTarget target, PivotFieldModel updatedPageField)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(updatedPageField);
+        var pivot = target.PivotTable;
+        return PlanFieldFilters(
+            target,
+            pivot.RowFields.ToList(),
+            pivot.ColumnFields.ToList(),
+            PivotReportFilterPlanner.ReplacePageField(pivot, updatedPageField),
+            pivot.LabelFilters.ToList(),
+            pivot.ValueFilters.ToList());
+    }
+
     public PivotApplicationPlan PlanFieldItemSelection(
         PivotApplicationTarget target,
         PivotHeaderArea area,
@@ -191,6 +206,60 @@ public sealed partial class PivotApplicationSession
                 pageFields,
                 calculatedFields,
                 calculatedItems));
+    }
+
+    /// <summary>Excel's Grouping dialog result: groups a field by several date levels, a number range, or ungroups it.</summary>
+    public PivotApplicationPlan PlanGroupLevels(
+        PivotApplicationTarget target,
+        PivotGroupLevelsSubmission submission)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(submission);
+        return PlanMutation(
+            target,
+            new GroupPivotFieldCommand(
+                target.Sheet.Id,
+                target.PivotTable.Name,
+                submission.SourceFieldIndex,
+                submission.Levels,
+                submission.Start,
+                submission.End,
+                submission.Interval));
+    }
+
+    /// <summary>Excel's "Group Selection" on items, or "Ungroup" of manual groups.</summary>
+    public PivotApplicationPlan PlanGroupItems(
+        PivotApplicationTarget target,
+        PivotGroupSelectionTarget selection,
+        bool ungroup)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(selection);
+        return PlanMutation(
+            target,
+            new GroupPivotItemsCommand(
+                target.Sheet.Id,
+                target.PivotTable.Name,
+                selection.SourceFieldIndex,
+                selection.Items,
+                ungroup));
+    }
+
+    /// <summary>The pivot items under <paramref name="selectedRange"/>, for Group Selection / Ungroup.</summary>
+    public PivotGroupSelectionTarget? ResolveGroupSelection(PivotApplicationTarget target, GridRange? selectedRange)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return PivotGroupSelectionPlanner.Resolve(_workbook, target.Sheet, target.PivotTable, selectedRange);
+    }
+
+    /// <summary>The levels the source field is grouped by now, for seeding the Grouping dialog.</summary>
+    public IReadOnlyList<PivotFieldGrouping> ReadGroupLevels(PivotApplicationTarget target, int sourceFieldIndex)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return PivotGroupFieldPlanner.CaptureLevels(
+            target.PivotTable,
+            CommandGuards.FindPivotCache(_workbook, target.PivotTable),
+            sourceFieldIndex);
     }
 
     public PivotApplicationPlan PlanDesignOptions(

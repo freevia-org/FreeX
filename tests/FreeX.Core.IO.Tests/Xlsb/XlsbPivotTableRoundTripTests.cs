@@ -107,6 +107,115 @@ public sealed class XlsbPivotTableRoundTripTests
         SavedPivotXml(reloaded).Should().Equal(expected);
     }
 
+    [Theory]
+    [InlineData(PivotShowValuesAs.PercentOfGrandTotal)]
+    [InlineData(PivotShowValuesAs.RunningTotalIn)]
+    [InlineData(PivotShowValuesAs.Index)]
+    [InlineData(PivotShowValuesAs.PercentOfParentRowTotal)]
+    [InlineData(PivotShowValuesAs.PercentOfParentColumnTotal)]
+    [InlineData(PivotShowValuesAs.PercentOfParentTotal)]
+    [InlineData(PivotShowValuesAs.PercentOfRunningTotalIn)]
+    [InlineData(PivotShowValuesAs.RankSmallest)]
+    [InlineData(PivotShowValuesAs.RankLargest)]
+    public void SaveThenOpen_KeepsShowValuesAs(PivotShowValuesAs showValuesAs)
+    {
+        var workbook = BuildWorkbook(showValuesAs);
+        using var xlsx = new MemoryStream();
+        new XlsxFileAdapter().Save(BuildWorkbook(showValuesAs), xlsx);
+        xlsx.Position = 0;
+        var viaXlsx = new XlsxFileAdapter().Load(xlsx).Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single();
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out var loadWarnings, out var package);
+
+        saveWarnings.Should().BeEmpty();
+        loadWarnings.Should().BeEmpty();
+        var data = reloaded.Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single();
+        viaXlsx.ShowValuesAs.Should().Be(showValuesAs);
+        data.ShowValuesAs.Should().Be(showValuesAs);
+        data.BaseFieldIndex.Should().Be(viaXlsx.BaseFieldIndex);
+        data.BaseItem.Should().Be(viaXlsx.BaseItem);
+
+        // Excel 2010 modes go in a BrtSXDI14 future record right after the data item, with df 0 in BrtBeginSXDI.
+        using var zip = new ZipArchive(new MemoryStream(package));
+        var records = XlsbRecordReader.ReadAll(ReadBytes(zip, "xl/pivotTables/pivotTable1.bin")).ToList();
+        var types = records.Select(r => r.Type).ToList();
+        var isExcel2010Mode = showValuesAs is PivotShowValuesAs.PercentOfParentRowTotal or PivotShowValuesAs.PercentOfParentColumnTotal
+            or PivotShowValuesAs.PercentOfParentTotal or PivotShowValuesAs.PercentOfRunningTotalIn
+            or PivotShowValuesAs.RankSmallest or PivotShowValuesAs.RankLargest;
+        if (isExcel2010Mode)
+        {
+            types.Should().ContainInOrder(XlsbRecordType.BeginSXDI, XlsbRecordType.FrtBegin, XlsbRecordType.SXDI14, XlsbRecordType.FrtEnd, XlsbRecordType.EndSXDI);
+            var sxdi = records.Single(r => r.Type == XlsbRecordType.BeginSXDI).Data.Span;
+            BitConverter.ToInt32(sxdi[8..12]).Should().Be(0);
+            var sxdi14 = records.Single(r => r.Type == XlsbRecordType.SXDI14).Data.Span;
+            BitConverter.ToInt32(sxdi14[4..8]).Should().BeInRange(9, 14);
+        }
+        else
+        {
+            types.Should().NotContain(XlsbRecordType.SXDI14);
+        }
+    }
+
+    [Theory]
+    [InlineData(PivotShowValuesAs.PercentOf, "West")]
+    [InlineData(PivotShowValuesAs.DifferenceFrom, "North")]
+    [InlineData(PivotShowValuesAs.PercentDifferenceFrom, "(previous)")]
+    [InlineData(PivotShowValuesAs.DifferenceFrom, "(next)")]
+    public void SaveThenOpen_KeepsBaseItem(PivotShowValuesAs showValuesAs, string baseItem)
+    {
+        var workbook = BuildWorkbook(showValuesAs, baseItem);
+        // A pivot built in FreeX has its cache items (PivotTableCommands builds them from the source).
+        workbook.PivotCaches[0].Fields[0] = new PivotCacheFieldModel(
+            "Region", SharedItemCount: 3, ContainsString: true, SharedItems: ["East", "West", "North"], SharedItemKinds: ['s', 's', 's']);
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out var loadWarnings, out _);
+
+        saveWarnings.Should().BeEmpty();
+        loadWarnings.Should().BeEmpty();
+        var data = reloaded.Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single();
+        data.ShowValuesAs.Should().Be(showValuesAs);
+        data.BaseFieldIndex.Should().Be(0);
+        data.BaseItem.Should().Be(baseItem);
+    }
+
+    [Fact]
+    public void Save_BaseItemMatchingNoItem_WarnsThatItIsLeftOut()
+    {
+        var workbook = BuildWorkbook(PivotShowValuesAs.PercentOf, "Nowhere");
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out _, out _);
+
+        saveWarnings.Should().ContainSingle().Which.Should().Contain("base item");
+        reloaded.Sheets.SelectMany(s => s.PivotTables).Single().DataFields.Single().BaseItem.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SaveThenOpen_KeepsRepeatItemLabels(bool repeat)
+    {
+        var workbook = BuildWorkbook();
+        workbook.Sheets.SelectMany(s => s.PivotTables).Single().RepeatItemLabels = repeat;
+
+        var reloaded = RoundTripXlsb(workbook, out var saveWarnings, out var loadWarnings, out var package);
+
+        saveWarnings.Should().BeEmpty();
+        loadWarnings.Should().BeEmpty();
+        reloaded.Sheets.SelectMany(s => s.PivotTables).Single().RepeatItemLabels.Should().Be(repeat);
+
+        // Excel 2010's fillDownLabels goes in a BrtSXVD14 future record at the end of the row field's SXVD.
+        using var zip = new ZipArchive(new MemoryStream(package));
+        var records = XlsbRecordReader.ReadAll(ReadBytes(zip, "xl/pivotTables/pivotTable1.bin")).ToList();
+        // FreeX's "off" is stated explicitly too, since FreeX reads a missing setting as on.
+        var sxvd14 = records.FindIndex(r => r.Type == XlsbRecordType.SXVD14);
+        sxvd14.Should().BePositive();
+        records.Count(r => r.Type == XlsbRecordType.SXVD14).Should().Be(1, "only the row field is on an axis");
+        records[sxvd14 - 1].Type.Should().Be(XlsbRecordType.FrtBegin);
+        records[sxvd14 + 1].Type.Should().Be(XlsbRecordType.FrtEnd);
+        records[sxvd14 + 2].Type.Should().Be(XlsbRecordType.EndSXVD);
+        records[sxvd14].Data.ToArray().Should().Equal(0, 0, 0, 0, (byte)(repeat ? 1 : 0), 0, 0, 0, 0, 0, 0, 0);
+    }
+
     [Fact]
     public void Open_ExcelPivotWithNamedSourceAndOldItems_ReadsIt()
     {
@@ -140,7 +249,9 @@ public sealed class XlsbPivotTableRoundTripTests
         workbookRecords.Should().NotContain(XlsbRecordType.BeginPivotCacheIds);
     }
 
-    internal static Workbook BuildWorkbook()
+    internal static Workbook BuildWorkbook() => BuildWorkbook(PivotShowValuesAs.None);
+
+    internal static Workbook BuildWorkbook(PivotShowValuesAs showValuesAs, string? baseItem = null)
     {
         var workbook = new Workbook("PivotBook");
         var sheet = workbook.AddSheet("Data");
@@ -172,7 +283,9 @@ public sealed class XlsbPivotTableRoundTripTests
             TargetRange = new GridRange(new CellAddress(sheet.Id, 1, 4), new CellAddress(sheet.Id, 5, 5)),
         };
         pivot.RowFields.Add(new PivotFieldModel(0));
-        pivot.DataFields.Add(new PivotDataFieldModel(1, "Sum of Amount", "sum", 1));
+        pivot.DataFields.Add(showValuesAs == PivotShowValuesAs.None
+            ? new PivotDataFieldModel(1, "Sum of Amount", "sum", 1)
+            : new PivotDataFieldModel(1, "Sum of Amount", "sum", 1, null, showValuesAs, 0, baseItem));
         sheet.PivotTables.Add(pivot);
         return workbook;
     }

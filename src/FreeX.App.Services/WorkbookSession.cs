@@ -684,6 +684,13 @@ public sealed partial class WorkbookSession : IDisposable
 
     public ViewportModel Viewport { get; private set; }
 
+    /// <summary>
+    /// Resolves an occupied cell through this session's viewport service so off-screen merge anchors
+    /// retain the same evaluated and formatted display as cells in the current viewport.
+    /// </summary>
+    public DisplayCell? ResolveDisplayCell(CellAddress address) =>
+        _viewportService.ResolveDisplayCell(Workbook, address);
+
     public double ViewportHeight => _viewportHeight;
 
     public double ViewportWidth => _viewportWidth;

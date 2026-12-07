@@ -375,7 +375,7 @@ internal static partial class XlsxPivotTableWriter
             ToPivotFieldCollectionXml("rowFields", pivot.RowFields, workbookNs),
             ToPivotFieldCollectionXml("colFields", pivot.ColumnFields, workbookNs),
             ToPivotPageFieldsXml(pivot.PageFields, pivotCache, workbookNs),
-            ToPivotDataFieldsXml(pivot.DataFields, calculatedFieldIndexes, workbookNs, numberFormatIdMap),
+            ToPivotDataFieldsXml(pivot.DataFields, pivotCache, calculatedFieldIndexes, workbookNs, numberFormatIdMap),
             // R116-io-pivot-calcitem-part: calculatedItems is NOT a child of CT_pivotTableDefinition at
             // all (verified via reflection against DocumentFormat.OpenXml.Spreadsheet.PivotTableDefinition
             // -- it has no CalculatedItems property). It is a child of CT_PivotCacheDefinition instead
@@ -408,7 +408,7 @@ internal static partial class XlsxPivotTableWriter
             // (those two functions are kept only for the AboveAverage/BelowAverage fallback and the
             // preserved-part patch path, respectively).
             ToPivotFiltersXml(pivot.ValueFilters, pivot.LabelFilters, workbookNs),
-            FreeXPivotTableExtension(pivot, workbookNs)));
+            FreeXPivotTableExtension(pivot, pivotCache, workbookNs)));
     }
 
     // Persists FreeX-authored field selection/grouping state, plus a legacy repeatItemLabels marker kept
@@ -416,7 +416,7 @@ internal static partial class XlsxPivotTableWriter
     // real OOXML wire format for "Repeat All Item Labels" is the per-field x14 fillDownLabels extension
     // (see ToX14FillDownLabelsExtension), which real Excel actually reads/writes.
     // Returns null when nothing needs preserving.
-    private static XElement? FreeXPivotTableExtension(PivotTableModel pivot, XNamespace workbookNs)
+    private static XElement? FreeXPivotTableExtension(PivotTableModel pivot, PivotCacheModel? pivotCache, XNamespace workbookNs)
     {
         XNamespace freeXNs = FreeXPivotExtensionNamespace;
         var tableProps = new XElement(freeXNs + "tableProps");
@@ -433,10 +433,25 @@ internal static partial class XlsxPivotTableWriter
             FreeXPivotFieldExtensionElements("column", pivot.ColumnFields, freeXNs),
             FreeXPivotFieldExtensionElements("page", pivot.PageFields, freeXNs));
 
-        if (!tableProps.HasAttributes && !fields.HasElements)
+        // A base item name that matches no cache item cannot go in dataField/@baseItem (a number), so
+        // FreeX keeps the name here instead of losing it.
+        var dataFields = new XElement(
+            freeXNs + "dataFields",
+            pivot.DataFields
+                .Select((field, index) => (field, index))
+                .Where(entry => !string.IsNullOrWhiteSpace(entry.field.BaseItem) &&
+                                XlsxPivotBaseItem.ToAttributeText(entry.field, pivotCache) is null)
+                .Select(entry => new XElement(
+                    freeXNs + "dataField",
+                    new XAttribute("index", entry.index.ToString(CultureInfo.InvariantCulture)),
+                    new XAttribute("baseItem", entry.field.BaseItem!))));
+
+        if (!tableProps.HasAttributes && !fields.HasElements && !dataFields.HasElements)
             return null;
         if (fields.HasElements)
             tableProps.Add(fields);
+        if (dataFields.HasElements)
+            tableProps.Add(dataFields);
 
         return new XElement(
             workbookNs + "extLst",
@@ -498,6 +513,14 @@ internal static partial class XlsxPivotTableWriter
         var dataFieldIndexes = pivot.DataFields
             .Select(field => ResolvePivotDataFieldIndex(field, calculatedFieldIndexes))
             .Where(index => index >= 0)
+            .ToHashSet();
+        // A data field's baseItem indexes its base field's items, so that field must list them.
+        var baseItemFieldIndexes = pivot.DataFields
+            .Where(field => XlsxPivotBaseItem.UsesBaseItem(field.ShowValuesAs) &&
+                            field.BaseFieldIndex is not null &&
+                            !string.IsNullOrWhiteSpace(field.BaseItem) &&
+                            XlsxPivotBaseItem.FindItemIndex(pivotCache, field.BaseFieldIndex, field.BaseItem.Trim()) is not null)
+            .Select(field => field.BaseFieldIndex!.Value)
             .ToHashSet();
         // A pivot table can declare many fields, and this method emits one <pivotField> for every
         // source-field index up to the highest used index. Build the lookup state once instead of
@@ -598,14 +621,22 @@ internal static partial class XlsxPivotTableWriter
                     // below), so an unset ShowAll stays omitted and the true default is preserved.
                     ToOptionalBoolAttribute("showAll", metadataField?.ShowAll),
                     ToOptionalBoolAttribute("includeNewItemsInFilter", metadataField?.IncludeNewItemsInFilter),
-                    ToOptionalBoolAttribute("multipleItemSelectionAllowed", metadataField?.MultipleItemSelectionAllowed),
+                    axisValue == "axisPage" && metadataField is not null && IsMultiItemPageField(metadataField)
+                        ? new XAttribute("multipleItemSelectionAllowed", "1")
+                        : ToOptionalBoolAttribute("multipleItemSelectionAllowed", metadataField?.MultipleItemSelectionAllowed),
                     ToOptionalBoolAttribute("dragToRow", metadataField?.DragToRow),
                     ToOptionalBoolAttribute("dragToCol", metadataField?.DragToColumn),
                     ToOptionalBoolAttribute("dragToPage", metadataField?.DragToPage),
                     ToOptionalBoolAttribute("dragToData", metadataField?.DragToData),
                     ToOptionalBoolAttribute("showDropDowns", metadataField?.ShowDropDowns),
                     sort is not null ? new XAttribute("sortType", sort.Direction == PivotSortDirection.Descending ? "descending" : "ascending") : null,
-                    ToPivotFieldItemsXml(metadataField, pivotCache, index, workbookNs),
+                    ToPivotFieldItemsXml(
+                        metadataField,
+                        pivotCache,
+                        index,
+                        workbookNs,
+                        isPageField: axisValue == "axisPage",
+                        listAllItems: baseItemFieldIndexes.Contains(index)),
                     // CT_PivotField declares autoSortScope BEFORE its extLst (PivotFieldExtensionList) --
                     // must come after <items> and before the x14 fillDownLabels extension below.
                     sort is { Target: PivotSortTarget.Value } ? ToPivotFieldAutoSortScopeXml(sort.DataFieldIndex, workbookNs) : null,
@@ -648,17 +679,45 @@ internal static partial class XlsxPivotTableWriter
     // PivotFieldModel.SelectedItems) was previously dropped entirely for a brand-new pivot table's first
     // save: this always emitted a single placeholder <items count="1"><item t="default"/></items>
     // regardless of SelectedItems, never reading it or enumerating one <item> per pivot-cache shared item.
-    // Emit one <item x="i" hidden="1"?/> per shared item (matching real Excel's shape -- and
+    // Emit one <item x="i" h="1"?/> per shared item (matching real Excel's shape -- and
     // XlsxFileAdapter.SavePostProcessing.cs's RewritePreservedPivotFieldItemFilters/
     // ResolvePreservedRawToMaterializedIndexMap, which already reads this exact shape back on the
     // preserved-part path) whenever the model records an explicit selection for this field; otherwise
     // keep the schema-minimum placeholder (no explicit selection means "everything visible", the default).
+    // Excel's report filter: "Select Multiple Items" (multipleItemSelectionAllowed) hides the unchecked
+    // items (h="1") and leaves pageField@item off; a single pick lists every item unhidden and points
+    // pageField@item at it.
+    internal static bool IsMultiItemPageField(PivotFieldModel field) =>
+        field.MultipleItemSelectionAllowed == true || field.SelectedItems is { Count: > 1 };
+
+    private static string? SinglePageFieldItem(PivotFieldModel field) =>
+        IsMultiItemPageField(field)
+            ? null
+            : !string.IsNullOrWhiteSpace(field.SelectedItem) &&
+              !string.Equals(field.SelectedItem, "(All)", StringComparison.OrdinalIgnoreCase)
+                ? field.SelectedItem
+                : field.SelectedItems is { Count: 1 } single ? single[0] : null;
+
     private static XElement ToPivotFieldItemsXml(
         PivotFieldModel? metadataField,
         PivotCacheModel? pivotCache,
         int fieldIndex,
-        XNamespace workbookNs)
+        XNamespace workbookNs,
+        bool isPageField = false,
+        bool listAllItems = false)
     {
+        // A single report-filter pick hides nothing; the pageField's item index selects it, and that index
+        // needs the full per-item list below.
+        var singlePageItem = isPageField && metadataField is not null ? SinglePageFieldItem(metadataField) : null;
+        if (singlePageItem is not null &&
+            pivotCache is not null &&
+            fieldIndex >= 0 &&
+            fieldIndex < pivotCache.Fields.Count &&
+            pivotCache.Fields[fieldIndex].SharedItems is { Count: > 0 } allItems)
+        {
+            metadataField = metadataField! with { SelectedItems = allItems };
+        }
+
         var itemStatesByIndex = metadataField?.ItemStates?
             .Where(state => state.ItemIndex >= 0)
             .GroupBy(state => state.ItemIndex)
@@ -682,7 +741,7 @@ internal static partial class XlsxPivotTableWriter
                 items.Add(new XElement(
                     workbookNs + "item",
                     new XAttribute("x", rawIndex.ToString(CultureInfo.InvariantCulture)),
-                    isHidden ? new XAttribute("hidden", "1") : null,
+                    isHidden ? new XAttribute("h", "1") : null,
                     ToOptionalBoolAttribute("d", itemState?.Expanded),
                     ToOptionalBoolAttribute("sd", itemState?.HideDetails)));
             }
@@ -695,14 +754,17 @@ internal static partial class XlsxPivotTableWriter
                 items);
         }
 
-        if (itemStatesByIndex is { Count: > 0 })
+        if (itemStatesByIndex is { Count: > 0 } || listAllItems)
         {
+            itemStatesByIndex ??= [];
             var sharedItemCount = pivotCache is not null &&
                                   fieldIndex >= 0 &&
                                   fieldIndex < pivotCache.Fields.Count
                 ? pivotCache.Fields[fieldIndex].SharedItems?.Count ?? 0
                 : 0;
-            var itemCount = Math.Max(sharedItemCount, itemStatesByIndex.Keys.Max() + 1);
+            if (listAllItems && pivotCache?.Fields[fieldIndex].GroupItems is { Count: > 0 } groupItems)
+                sharedItemCount = groupItems.Count;
+            var itemCount = Math.Max(sharedItemCount, itemStatesByIndex.Count == 0 ? 0 : itemStatesByIndex.Keys.Max() + 1);
             var items = new List<XElement>(itemCount + 1);
             for (var itemIndex = 0; itemIndex < itemCount; itemIndex++)
             {
@@ -760,7 +822,10 @@ internal static partial class XlsxPivotTableWriter
 
     private static XAttribute? ToPivotPageFieldItemAttribute(PivotFieldModel field, PivotCacheModel? pivotCache)
     {
-        var itemIndex = ResolvePivotPageFieldSelectedItemIndex(field, pivotCache);
+        if (SinglePageFieldItem(field) is not { } single)
+            return null;
+
+        var itemIndex = ResolvePivotPageFieldSelectedItemIndex(field with { SelectedItem = single }, pivotCache);
         return itemIndex is null
             ? null
             : new XAttribute("item", itemIndex.Value.ToString(CultureInfo.InvariantCulture));
@@ -793,6 +858,7 @@ internal static partial class XlsxPivotTableWriter
 
     private static XElement? ToPivotDataFieldsXml(
         IReadOnlyList<PivotDataFieldModel> fields,
+        PivotCacheModel? pivotCache,
         IReadOnlyDictionary<string, int> calculatedFieldIndexes,
         XNamespace workbookNs,
         PivotNumberFormatIdMap numberFormatIdMap) =>
@@ -812,7 +878,8 @@ internal static partial class XlsxPivotTableWriter
                     // they go in the x14 dataField extension below and showDataAs is omitted.
                     ToPivotShowDataAsAttributeText(field.ShowValuesAs) is { } showDataAs ? new XAttribute("showDataAs", showDataAs) : null,
                     ToPivotBaseFieldAttribute(field),
-                    string.IsNullOrWhiteSpace(field.BaseItem) ? null : new XAttribute("baseItem", field.BaseItem),
+                    // baseItem is the item's index in the base field's items, not its name (ECMA-376 18.10.1.20).
+                    XlsxPivotBaseItem.ToAttributeText(field, pivotCache) is { } baseItem ? new XAttribute("baseItem", baseItem) : null,
                     ToPivotNumberFormatAttribute(field, numberFormatIdMap),
                     ToX14DataFieldExtension(field.ShowValuesAs, workbookNs))));
 
@@ -856,6 +923,7 @@ internal static partial class XlsxPivotTableWriter
         {
             var field = fields[index];
             if ((field.IsDatabaseField && string.IsNullOrWhiteSpace(field.Formula)) ||
+                field.IsGroupingField ||
                 string.IsNullOrWhiteSpace(field.Name))
             {
                 continue;
