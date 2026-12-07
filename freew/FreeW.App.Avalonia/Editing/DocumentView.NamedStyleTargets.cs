@@ -163,6 +163,9 @@ public sealed partial class DocumentView
             _executingFontTarget = font;
             try { ApplyTargetRunFormatting(formatting => NamedStyleApplicationPlanner.OverlayCharacterStyle(formatting, plan.EffectiveStyle.Run)); }
             finally { _executingFontTarget = null; }
+            if (!hasText)
+                SetPendingNamedStyle(target, capture, font, plan.EffectiveStyle.Id,
+                    _pendingFontFormatting?.Formatting ?? _pendingRunFmt ?? FontCaretFormatting(font));
             return plan.RequestedStyleId;
         }
         if (font.Owner == FontOwner.Body && !HasLiveNoteBinding)

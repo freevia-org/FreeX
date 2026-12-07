@@ -28,6 +28,8 @@ public sealed partial class DocumentView
         var stateRecipient = _textStateRecipient;
         var pendingFormatting = _pendingRunFmt;
         var pendingOwnerFormatting = _pendingFontFormatting;
+        var pendingNamedStyle = _pendingNamedStyle;
+        _pendingNamedStyleInput = null;
         _textGestureLayoutWidth = _laidOutWidth > 0 && double.IsFinite(_laidOutWidth)
             ? _laidOutWidth
             : Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : FallbackWidth;
@@ -50,6 +52,7 @@ public sealed partial class DocumentView
             _textGestureActive = false;
             scope.Commit(label, command =>
             {
+                CompletePendingNamedStyleInput();
                 IDocumentCommand history = stateRecipient is { } recipient
                     ? StateRestoringDocumentCommand<TextCaretState>.FromAppliedWithRecipient(
                         command, before, after, recipient, estimatedStateBytes: 304)
@@ -68,6 +71,7 @@ public sealed partial class DocumentView
                 RestoreTextCaretState(before);
                 _pendingRunFmt = pendingFormatting;
                 _pendingFontFormatting = pendingOwnerFormatting;
+                _pendingNamedStyle = pendingNamedStyle;
                 try { PublishTextHistorySelection(); }
                 finally { CaretMoved?.Invoke(); }
                 if (failures.Count > 0)
@@ -77,6 +81,7 @@ public sealed partial class DocumentView
         }
         finally
         {
+            _pendingNamedStyleInput = null;
             _textGestureActive = false;
             if (scope.IsCommitted)
                 CaretMoved?.Invoke();

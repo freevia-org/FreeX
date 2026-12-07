@@ -19823,6 +19823,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertTextCore(string text)
     {
+        if (text.Length == 0) return;
         if (TryEditBodyNestedText(text)) return;
         if (TryLiveNoteLiteral(text)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
@@ -19961,6 +19962,7 @@ public sealed partial class DocumentView : Control
         // BZ5: use pending format if set (from collapsed-caret Font dialog apply), otherwise
         // inherit from the character at the caret position.
         var pendingFmt = PendingFontFormattingForCurrentCaret(paragraph, bodyOffset);
+        var styledInput = bodyRange.IsCollapsed ? PreparePendingNamedStyleInput(paragraph, bodyOffset, text) : null;
         ClearPendingFontFormatting(); // consume immediately so only the next typed char gets it
         var bodyFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
         // AV-TRACKEDIT: when Track Changes is on, typed characters are recorded as a tracked insertion
@@ -19978,11 +19980,13 @@ public sealed partial class DocumentView : Control
                     TrackChangesEnabled,
                     bodyFmt,
                     InheritHyperlink: false,
-                    Hyperlink: bodyLink),
+                    Hyperlink: bodyLink,
+                    CharacterStyleId: styledInput?.Intent.StyleId),
                 out var result))
         {
             _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
             _selectionAnchor = _caret;
+            if (styledInput is not null) styledInput.Receipt = result.StyledInput;
 
             // r160-remediation: typing over a selection DELETES that selection, through the same
             // shared fast path the three delete gestures use -- so it orphans a comment the same
@@ -19993,6 +19997,8 @@ public sealed partial class DocumentView : Control
             PruneOrphanedCommentAndNoteAnchorsIfAny();
             return;
         }
+
+        if (styledInput is not null) return; // A refused typed style intent never falls back to unlinked text.
 
         // Structurally special paragraphs stay on the renderer-owned path.
         // AV-UNDOGROUP: DeleteSelection() and the ReplaceParagraphRunsCommand below are two separate
@@ -27386,6 +27392,7 @@ public sealed partial class DocumentView : Control
     private void OnModelChanged()
     {
         DropDrawingPreview(invalidated: true);
+        RetireStalePendingNamedStyle();
         RefreshEmbeddedFonts();
         _clipboardModelGeneration++;
         if (HasLiveNoteBinding && IsLiveNoteBindingCurrent)

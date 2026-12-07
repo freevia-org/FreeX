@@ -99,6 +99,14 @@ public sealed partial class DocumentView
             || !NoteContentInputAllowed(display.Model, from)) return true;
         if (!NoteSelectionIsLiteral(display, start, end, from, to)) return true;
         var formatting = PendingFontFormattingForCurrentCaret(display.Model, start);
+        if (start == end && NoteLiteralEditPlanner.TryOffset(address.Paragraph, from, out var raw)
+            && PreparePendingNamedStyleInput(address.Paragraph, raw, text) is { } styledInput)
+        {
+            var styledPlan = NoteEditorPlanner.NamedStyleLiteral(address, from, text,
+                formatting ?? styledInput.Intent.Formatting, styledInput.Intent.StyleId, out var command);
+            if (ApplyNotePlan(styledPlan, "Edit note text")) styledInput.Receipt = command?.Receipt;
+            return true;
+        }
         var plan = TrackChangesEnabled
             ? NoteEditorPlanner.TrackedLiteral(address, from, to, text, RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), formatting)
             : NoteEditorPlanner.Literal(address, from, to, text, formatting);
