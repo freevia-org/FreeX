@@ -44,6 +44,20 @@ internal static class FilterCriterionInputParser
             return true;
         }
 
+        const string datePresetPrefix = "datepreset:";
+        if (trimmed.StartsWith(datePresetPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var type = DynamicDateFilterCriterion.NormalizeType(trimmed[datePresetPrefix.Length..]);
+            if (type is null)
+            {
+                error = "Choose a supported dynamic date filter preset.";
+                return false;
+            }
+
+            criterion = new DynamicDateFilterCriterion(type);
+            return true;
+        }
+
         const string dateBetweenPrefix = "datebetween:";
         if (trimmed.StartsWith(dateBetweenPrefix, StringComparison.OrdinalIgnoreCase))
         {
