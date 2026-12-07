@@ -78,8 +78,7 @@ public sealed class ShippingNewWorkbookSiblingLifecycleTests
                 foreach (var prompt in first.OwnedWindows.ToArray()) prompt.Close();
                 await Fixture.DrainAsync();
                 if (pendingNew is not null) await pendingNew.WaitAsync(TimeSpan.FromSeconds(5));
-                typeof(ShippingMainWindow).GetField("_allowCloseWithoutDirtyPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(sibling, true);
+                sibling.AllowCloseWithoutDirtyPromptForParityCapture();
                 if (sibling.IsVisible) sibling.Close();
                 await Fixture.DrainAsync();
             }
@@ -94,4 +93,11 @@ public sealed class ShippingNewWorkbookSiblingLifecycleTests
             .GetProperty("Windows", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(registry)!)
             .Cast<ShippingMainWindow>().ToArray();
     }
+}
+
+file static class ShippingNewWorkbookSiblingWindowLifetime
+{
+    internal static void AllowCloseWithoutDirtyPromptForParityCapture(this ShippingMainWindow window) =>
+        typeof(ShippingMainWindow).GetField("_allowCloseWithoutDirtyPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(window, true);
 }

@@ -167,8 +167,14 @@ public sealed class ShippingCloseWorkbookLifecycleTests
     private static void CloseForCleanup(ShippingMainWindow window)
     {
         foreach (var prompt in window.OwnedWindows.ToArray()) prompt.Close();
-        typeof(ShippingMainWindow).GetField("_allowCloseWithoutDirtyPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(window, true);
+        window.AllowCloseWithoutDirtyPromptForParityCapture();
         if (window.IsVisible) window.Close();
     }
+}
+
+file static class ShippingCloseWorkbookWindowLifetime
+{
+    internal static void AllowCloseWithoutDirtyPromptForParityCapture(this ShippingMainWindow window) =>
+        typeof(ShippingMainWindow).GetField("_allowCloseWithoutDirtyPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(window, true);
 }
