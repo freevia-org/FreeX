@@ -371,6 +371,7 @@ public partial class MainWindow
     private void RefreshToolbarAfterSelectionChange()
     {
         SynchronizeWorkbookSessionSelection();
+        RefreshQuickAnalysisSelectionButton();
         RefreshPivotFieldListPaneAfterSelectionChange();
         RefreshPivotChartInsertCommandState();
 
