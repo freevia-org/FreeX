@@ -247,11 +247,12 @@ public sealed class EquationPdfNativePaintTests
     public Task EarlierOrdinaryGlyphRecordingCannotChangeALaterMathOwnerBeforeAdmission() => Session.Dispatch(() =>
     {
         var (document, _, run) = Document("body", Equation.FromText("12"));
-        var earlier = new Paragraph("prior"); earlier.Runs[0].Formatting = new RunFormatting { Underline = true };
+        var earlier = new Paragraph("prior e\u0301"); earlier.Runs[0].Formatting = new RunFormatting { Underline = true };
         document.Blocks.Insert(0, earlier);
         using var view = Paint.Layout(document);
+        view.BodyUsesShapedLiteralText(earlier).Should().BeTrue("the earlier owner must use the real native glyph recorder");
         AssertMutationRefusesSave(view, () => run.Formatting = run.Formatting with { FontSizePt = 19 },
-            drawing => drawing.GlyphRun is { } glyph && glyph.Characters.ToString().Contains("prior", StringComparison.Ordinal));
+            drawing => drawing.GlyphRun is { } glyph && glyph.Characters.Span.ToString().Contains("prior", StringComparison.Ordinal));
     }, CancellationToken.None);
 
     private static void AssertMutationRefusesSave(DocumentView view, Action mutate, Func<GlyphRunDrawing, bool>? eligible = null)
