@@ -1,4 +1,5 @@
 using System.Globalization;
+using Free.Shared.AppServices.Printing;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PageLayout;
@@ -28,7 +29,10 @@ public sealed record PrintPreviewSettings(
     int? PageFrom = null,
     int? PageTo = null,
     PrintPreviewSidesMode Sides = PrintPreviewSidesMode.OneSided,
-    bool Collated = true);
+    bool Collated = true)
+{
+    public PrintDestinationKind DestinationKind { get; init; } = PrintDestinationKind.Printer;
+}
 
 public sealed record PrintSettingsTextResolver(
     Func<string, string> GetText,

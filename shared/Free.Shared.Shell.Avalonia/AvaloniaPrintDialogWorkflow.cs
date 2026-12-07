@@ -97,6 +97,9 @@ public sealed record AvaloniaPrintDialogOptions
     /// </summary>
     public bool AllowSubmissionWithoutPrinter { get; init; }
 
+    /// <summary>Opt-in PDF destination for products providing a print-ready PDF save callback.</summary>
+    public string? SaveAsPdfLabel { get; init; }
+
     public bool ShowOrientation { get; init; } = true;
 
     public bool ApplyCompactActionButtonChrome { get; init; } = true;
@@ -174,7 +177,12 @@ public static class AvaloniaPrintDialogWorkflow
                 return;
             }
 
-            result = submission.Selection;
+            result = submission.Selection! with
+            {
+                DestinationKind = controls.Printer.SelectedItem is PdfPrintDestination
+                    ? PrintDestinationKind.PdfFile
+                    : PrintDestinationKind.Printer,
+            };
             dialog.Close();
         };
         controls.Cancel.Click += (_, _) => dialog.Close();
@@ -211,7 +219,14 @@ public static class AvaloniaPrintDialogWorkflow
         dialog.ShowInTaskbar = false;
 
         var printer = Choice(state.PrinterNames, state.SelectedPrinterIndex, options.ChoiceMinWidth);
-        printer.IsEnabled = state.PrinterNames.Count > 0;
+        if (!string.IsNullOrWhiteSpace(options.SaveAsPdfLabel))
+        {
+            var destinations = state.PrinterNames.Cast<object>()
+                .Append(new PdfPrintDestination(options.SaveAsPdfLabel)).ToArray();
+            printer.ItemsSource = destinations;
+            printer.SelectedIndex = state.PrinterNames.Count > 0 ? state.SelectedPrinterIndex : 0;
+        }
+        printer.IsEnabled = printer.Items.Count > 0;
         var copies = Text(state.CopiesText);
         var selectedPageRangeIndex = pageRangeChoices.ChoiceIndexFor(
             (PrintPageRangeKind)state.PageRangeIndex);

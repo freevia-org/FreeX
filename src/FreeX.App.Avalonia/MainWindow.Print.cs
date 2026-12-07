@@ -75,6 +75,7 @@ public sealed partial class MainWindow
     {
         var selectedScope = scopePlan.DefaultScope;
         var selectedSides = PrintPreviewSidesMode.OneSided;
+        ComboBox? destinationPicker = null;
         var canSpool = _printService.IsSupported && discovery.IsAvailable;
         var dialogDiscovery = canSpool
             ? discovery
@@ -99,13 +100,21 @@ public sealed partial class MainWindow
                     LastPage: "PrintPagesTo"),
                 Collation = AvaloniaPrintDialogCollation.Selectable,
                 PageRangeKinds = [PrintPageRangeKind.All, PrintPageRangeKind.Range],
-                CreatePrinterAccessory = canSpool ? CreatePrintDialogPrinterPropertiesButton : null,
+                CreatePrinterAccessory = canSpool ? (owner, printer) =>
+                {
+                    // The shared dialog builds this selector before the product scope/sides controls.
+                    destinationPicker = printer;
+                    return CreatePrintDialogPrinterPropertiesButton(owner, printer);
+                } : null,
                 CreateAdditionalContent = () => CreatePrintScopePanel(
                     scopePlan,
                     scope => selectedScope = scope,
                     // Sides only mean something to a real printer queue, not to the Save-as-PDF fallback.
-                    canSpool ? sides => selectedSides = sides : null),
+                    canSpool ? sides => selectedSides = sides : null,
+                    destinationPicker),
                 AllowSubmissionWithoutPrinter = true,
+                SaveAsPdfLabel = UiText.Get("Print_SaveAsPdfButton")
+                    .Replace("_", string.Empty, StringComparison.Ordinal).TrimEnd('.'),
                 ShowOrientation = false,
                 Text = BuildPrintDialogText(canSpool),
             });
@@ -113,6 +122,7 @@ public sealed partial class MainWindow
         if (selection is null)
             return;
 
+        var usePrinter = canSpool && selection.DestinationKind == PrintDestinationKind.Printer;
         var effectiveRange = selection.EffectivePageRange;
         var request = BuildPrintJobRequest(
             selectedScope,
@@ -124,7 +134,7 @@ public sealed partial class MainWindow
             selection.Copies,
             selection.Collate) with
         {
-            Sides = canSpool
+            Sides = usePrinter
                 ? selectedSides switch
                 {
                     PrintPreviewSidesMode.TwoSidedLongEdge => PrintSides.TwoSidedLongEdge,
@@ -136,8 +146,8 @@ public sealed partial class MainWindow
 
         await ExecutePrintJobAsync(
             request,
-            canSpool ? selection.PrinterName : null,
-            canSpool);
+            usePrinter ? selection.PrinterName : null,
+            usePrinter);
     }
 
     private static AvaloniaPrintDialogText BuildPrintDialogText(bool canSpool) =>
@@ -165,7 +175,8 @@ public sealed partial class MainWindow
     private Control CreatePrintScopePanel(
         WorkbookExportScopePlan scopePlan,
         Action<WorkbookExportPrintScope> selectScope,
-        Action<PrintPreviewSidesMode>? selectSides = null)
+        Action<PrintPreviewSidesMode>? selectSides = null,
+        ComboBox? destinationPicker = null)
     {
         var panel = new StackPanel { Spacing = 4 };
         panel.Children.Add(CreatePrintSectionHeader(UiText.Get("Print_ScopeHeader")));
@@ -213,6 +224,12 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(sidesBox, sidesHeader);
             sidesBox.SelectionChanged += (_, _) =>
                 selectSides(PrintPreviewToolbarStatePlanner.SidesIndexToMode(sidesBox.SelectedIndex));
+            if (destinationPicker is not null)
+            {
+                void UpdateSidesAvailability() => sidesBox.IsEnabled = destinationPicker.SelectedItem is string;
+                UpdateSidesAvailability();
+                destinationPicker.SelectionChanged += (_, _) => UpdateSidesAvailability();
+            }
             panel.Children.Add(sidesBox);
         }
 

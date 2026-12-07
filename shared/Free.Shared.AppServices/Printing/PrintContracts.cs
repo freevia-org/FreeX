@@ -66,6 +66,19 @@ public sealed record PrintPageRange(PrintPageRangeKind Kind, int? FirstPage = nu
     }
 }
 
+/// <summary>Explicit destination intent; PDF must never be inferred from a queue's display name.</summary>
+public enum PrintDestinationKind
+{
+    Printer,
+    PdfFile,
+}
+
+/// <summary>A PDF choice is a distinct UI value even when an installed queue has the same label.</summary>
+public sealed record PdfPrintDestination(string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
 public sealed record PrintSelection(
     string? PrinterName = null,
     int Copies = 1,
@@ -80,6 +93,8 @@ public sealed record PrintSelection(
     /// their tests) with <see cref="MissingMethodException"/> until all of them are rebuilt.
     /// </summary>
     public PrintSides Sides { get; init; } = PrintSides.PrinterDefault;
+
+    public PrintDestinationKind DestinationKind { get; init; } = PrintDestinationKind.Printer;
 
     /// <summary>Overrides for this job only. Kept outside the positional record signature.</summary>
     public PrinterOptionSelection? PrinterOptions { get; init; }

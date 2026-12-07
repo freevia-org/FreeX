@@ -52,7 +52,8 @@ internal sealed class ShippingFunctionArgumentsEditBoundaryFixture
     internal static Task Run(
         Func<ShippingFunctionArgumentsEditBoundaryFixture, Task> test,
         string culture,
-        Func<IDisposable>? configureServices = null) =>
+        Func<IDisposable>? configureServices = null,
+        Free.Shared.AppServices.Printing.IPlatformPrintService? printService = null) =>
         Headless.Dispatch(async () =>
         {
             using var serviceScope = configureServices?.Invoke();
@@ -76,7 +77,20 @@ internal sealed class ShippingFunctionArgumentsEditBoundaryFixture
                 RecentColorsStore.DefaultStorePath.Should().Be(Path.Combine(profile, "recent-colors.json"));
                 typeof(ShippingMainWindow).Assembly.GetType("FreeX.App.Avalonia.OwnedDialogKeyboard", throwOnError: true)!
                     .GetMethod("Install", BindingFlags.Static | BindingFlags.Public)!.Invoke(null, null);
-                window = new ShippingMainWindow([]);
+                if (printService is null)
+                    window = new ShippingMainWindow([]);
+                else
+                {
+                    var assembly = typeof(ShippingMainWindow).Assembly;
+                    var share = assembly.GetType("FreeX.App.Avalonia.WorkbookShareSheetServiceFactory", true)!
+                        .GetMethod("Create", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, ["Synthetic Share"]);
+                    var access = assembly.GetType("FreeX.App.Avalonia.WorkbookFileAccessServiceFactory", true)!
+                        .GetMethod("Create", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [null]);
+                    var constructor = typeof(ShippingMainWindow).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Single(candidate => candidate.GetParameters().Length == 5 &&
+                            candidate.GetParameters()[3].ParameterType == typeof(Free.Shared.AppServices.Printing.IPlatformPrintService));
+                    window = (ShippingMainWindow)constructor.Invoke([Array.Empty<string>(), share, access, printService, null]);
+                }
                 window.Show();
                 window.Measure(new Size(1120, 720));
                 window.Arrange(new Rect(0, 0, 1120, 720));

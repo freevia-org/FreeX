@@ -413,6 +413,8 @@ The print preview shows how the active sheet will print. Controls in the preview
 - **Gridlines / Headings** - Toggle printed gridlines and row/column headers.
 - **Ignore Print Area** - Preview/print the full sheet, ignoring any set print area.
 
+On macOS, **Save as PDF** remains available in the printer list even when printers are installed. Select it, then choose **Print** to pick a PDF file location. Canceling the save returns to the preview.
+
 ### Page Setup
 
 Page Layout tab -> Page Setup:
