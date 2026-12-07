@@ -173,7 +173,7 @@ public sealed class EquationPdfNativePaintTests
     public Task InternalEquationLinkRetainsTheNamedTargetAndPublicGoToAnnotation(string surface) => Session.Dispatch(() =>
     {
         var (document, paragraph, run) = Document(surface, Equation.FromText("12"));
-        paragraph.BookmarkName = "math-destination";
+        document.Blocks.Add(new Paragraph("destination") { BookmarkName = "math-destination" });
         run.HyperlinkAnchor = "#math-destination"; run.HyperlinkTooltip = "Internal math destination";
         using var view = Paint.Layout(document);
         using (var legacy = view.AcquireEmbeddedFontExport())
@@ -183,6 +183,8 @@ public sealed class EquationPdfNativePaintTests
             content.Pages[0].LinkOverlays.Should().NotBeNull().And.NotBeEmpty();
             content.Pages[0].LinkOverlays.Should().OnlyContain(link => link.DestinationName == "math-destination"
                 && link.Tooltip == "Internal math destination" && link.Uri == null);
+            content.Pages.SelectMany(page => page.NamedDestinations ?? []).Should()
+                .Contain(destination => destination.Name == "math-destination");
         }
         var bytes = SaveUnchanged(view, document, paragraph, run);
         using var pdf = PdfDocument.Open(bytes); var page = pdf.GetPage(1);
