@@ -130,12 +130,41 @@ public sealed class EquationPdfNativePaintTests
         var (document, paragraph, run) = Document(surface, equation);
         run.HyperlinkUrl = "https://example.invalid/math"; run.HyperlinkTooltip = "Math destination";
         using var view = Paint.Layout(document);
+        using (var legacy = view.AcquireEmbeddedFontExport())
+        using (var fonts = new DocumentView.ShapedPdfExportSource(legacy.Open))
+        {
+            var content = view.BuildPdfContentForSave(fonts);
+            content.Pages[0].LinkOverlays.Should().NotBeNull().And.NotBeEmpty();
+            content.Pages[0].LinkOverlays.Should().OnlyContain(link => link.Tooltip == "Math destination"
+                && link.Uri == "https://example.invalid/math");
+        }
         var bytes = SaveUnchanged(view, document, paragraph, run);
         using var pdf = PdfDocument.Open(bytes); var links = pdf.GetPage(1).GetHyperlinks();
         links.Should().NotBeEmpty().And.OnlyContain(link => link.Uri == "https://example.invalid/math");
         links.Should().OnlyContain(link => link.Annotation.Content == "Math destination");
         links.Should().OnlyContain(link => link.Bounds.Width > 0 && link.Bounds.Height > 0);
         run.HyperlinkUrl.Should().Be("https://example.invalid/math"); run.HyperlinkTooltip.Should().Be("Math destination");
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task OrdinaryPublicPdfLinkAlsoRetainsItsCarrierTooltipAsAnnotationContents() => Session.Dispatch(() =>
+    {
+        var (document, paragraph, run) = Document("body", Equation.FromText("12"));
+        run.Equation = null; run.Text = "ordinary link";
+        run.HyperlinkUrl = "https://example.invalid/ordinary"; run.HyperlinkTooltip = "Ordinary destination";
+        using var view = Paint.Layout(document);
+        using (var legacy = view.AcquireEmbeddedFontExport())
+        using (var fonts = new DocumentView.ShapedPdfExportSource(legacy.Open))
+        {
+            var content = view.BuildPdfContentForSave(fonts);
+            content.Pages[0].LinkOverlays.Should().NotBeNull().And.NotBeEmpty();
+            content.Pages[0].LinkOverlays.Should().OnlyContain(link => link.Tooltip == "Ordinary destination"
+                && link.Uri == "https://example.invalid/ordinary");
+        }
+        using var pdf = PdfDocument.Open(SaveUnchanged(view, document, paragraph, run));
+        var links = pdf.GetPage(1).GetHyperlinks();
+        links.Should().NotBeEmpty().And.OnlyContain(link => link.Uri == "https://example.invalid/ordinary");
+        links.Should().OnlyContain(link => link.Annotation.Content == "Ordinary destination");
     }, CancellationToken.None);
 
     [Theory]
