@@ -46,6 +46,10 @@ public sealed partial class DocumentView
         snapshot.DefaultParagraph = CopyPreviewParagraphPolicy(source.DefaultParagraph);
         snapshot.UseWordApplicationDefaultLineSpacing = source.UseWordApplicationDefaultLineSpacing;
         snapshot.UseWordApplicationDefaultRunFormatting = source.UseWordApplicationDefaultRunFormatting;
+        snapshot.CompatibilityMode = source.CompatibilityMode;
+        snapshot.CompatibilityFlags.Clear(); snapshot.CompatibilityFlags.AddRange(source.CompatibilityFlags);
+        snapshot.PageBordersDoNotSurroundHeader = source.PageBordersDoNotSurroundHeader;
+        snapshot.PageBordersDoNotSurroundFooter = source.PageBordersDoNotSurroundFooter;
         snapshot.Preserved.DocumentDefaults = source.Preserved.DocumentDefaults?.Duplicate();
         snapshot.Theme = source.Theme with { NativeResources = source.Theme.NativeResources };
         var independentNumbering = snapshot.Styles.ToDictionary(pair => pair.Key, pair => pair.Value.PreservedNumbering);
