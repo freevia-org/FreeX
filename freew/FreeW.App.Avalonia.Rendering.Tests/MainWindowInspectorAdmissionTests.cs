@@ -71,7 +71,7 @@ public sealed class MainWindowInspectorAdmissionTests
         }
         else if (scenario == "peer-protection")
         {
-            peer.Editor.SetProtection(new(ProtectionMode.ReadOnly));
+            peer.Editor.SetProtection(new ProtectionSettings(ProtectionMode.ReadOnly));
             source.Protection.Mode.Should().Be(ProtectionMode.ReadOnly);
             owner.GetCommittedState().Identity.Should().NotBe(initialState.Identity);
         }
@@ -119,7 +119,7 @@ public sealed class MainWindowInspectorAdmissionTests
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
     {
         document.Properties.Title, document.Properties.Author, document.Properties.Subject,
-        document.Properties.Keywords, document.Properties.Comments, document.Properties.Category,
+        document.Properties.Keywords, PropertyComments = document.Properties.Comments, document.Properties.Category,
         document.Properties.ContentStatus, document.Properties.Language, document.Properties.Version,
         document.Protection, document.MarkedAsFinal,
         Paragraphs = document.Blocks.Cast<Paragraph>().Select(paragraph => new
