@@ -10,13 +10,29 @@ public static class FindReplaceDialogPlanner
     public const double Height = 430;
     public const double MinWidth = 520;
     public const double MinHeight = 360;
-    // Excel's collapsed Ctrl+H surface is substantially narrower than the result-bearing
-    // dialog used by the cross-platform host. Keep this WPF-only starting size separate so
-    // the Avalonia renderer can retain its independently verified result layout.
-    public const double WpfCompactWidth = 540;
+    // Excel 365's collapsed Find and Replace dialog measures 440 x 194 visible px at 100% scaling
+    // (manual QA UXQA-20261116-01, where FreeX measured 528 x 160 with Width=540). WPF window sizes
+    // also count the invisible DWM resize border (540 outer showed 528 visible), so the outer sizes
+    // below add that frame back. Showing the search options or Find All results widens the dialog to
+    // WpfExpandedWidth so the Format/Choose Format controls and the results columns are not clipped.
+    public const double ExcelCollapsedVisibleWidth = 440;
+    public const double ExcelCollapsedFindVisibleHeight = 194;
+    public const double WpfInvisibleFrameWidth = 12;
+    public const double WpfInvisibleFrameBottom = 6;
+    public const double WpfCompactWidth = ExcelCollapsedVisibleWidth + WpfInvisibleFrameWidth;
+    public const double WpfCompactMinimumHeight = ExcelCollapsedFindVisibleHeight + WpfInvisibleFrameBottom;
+    public const double WpfExpandedWidth = 540;
     public const double WpfCompactMaximumHeight = Height;
-    public const double WpfCompactActionButtonWidth = 90;
-    public const double WpfCompactActionButtonSpacing = 12;
+    // Excel's command buttons are 75 px wide with 6 px gaps; labels longer than that still grow.
+    public const double WpfCompactActionButtonWidth = 75;
+    public const double WpfCompactActionButtonSpacing = 6;
+
+    /// <summary>
+    /// Outer WPF width for the current state: Excel's compact width until the options or the Find All
+    /// results are shown.
+    /// </summary>
+    public static double ResolveWpfWidth(bool optionsExpanded, bool resultsVisible) =>
+        optionsExpanded || resultsVisible ? WpfExpandedWidth : WpfCompactWidth;
     public const double RootMargin = 12;
     public const double AvaloniaRootRightMargin = 28;
     public const double AvaloniaRootBottomMargin = 44;

@@ -12,8 +12,10 @@ public enum FreeXBackstageNavigationEntryKind
 public enum FreeXBackstagePaneId
 {
     Home,
+    New,
     Open,
     Info,
+    SaveAs,
     Print
 }
 
@@ -53,6 +55,8 @@ public sealed record FreeXBackstageNavigationEntry(
 public static class FreeXBackstageNavigationPlanner
 {
     public const string HomePaneAutomationId = "BackstageHomeButton";
+    public const string NewPaneAutomationId = "BackstageNewButton";
+    public const string SaveAsPaneAutomationId = "BackstageSaveAsButton";
     public const string OpenPaneAutomationId = "BackstageOpenButton";
     public const string InfoPaneAutomationId = "BackstageInfoButton";
     public const string PrintPaneAutomationId = "BackstagePrintButton";
@@ -70,13 +74,15 @@ public static class FreeXBackstageNavigationPlanner
             "MainWindow_TooltipTitle_Home",
             "MainWindow_TooltipTitle_Home"),
 
-        Command(
-            FreeXBackstageCommandId.New,
+        // Excel's File > New lands on a template-selection page (Blank workbook + templates); only
+        // Ctrl+N creates a blank workbook directly. The page's Blank workbook card runs the New command.
+        Pane(
+            FreeXBackstagePaneId.New,
             "Common_New",
             BackstageIconKind.Insert,
             "New",
             "N",
-            "BackstageNewButton",
+            NewPaneAutomationId,
             "Common_New",
             "MainWindow_TooltipDescription_CreateANewWorkbook",
             "MainWindow_TooltipTitle_New"),
@@ -116,13 +122,15 @@ public static class FreeXBackstageNavigationPlanner
             "MainWindow_TooltipDescription_SaveTheWorkbook",
             "MainWindow_TooltipTitle_Save"),
 
-        Command(
-            FreeXBackstageCommandId.SaveAs,
+        // Excel's File > Save As lands on a page (Browse + recent folders); F12 still opens the
+        // Save As dialog directly. The page's Browse/folder rows run the SaveAs command workflow.
+        Pane(
+            FreeXBackstagePaneId.SaveAs,
             "MainWindow_Text_SaveAs",
             BackstageIconKind.Save,
             "Save As",
             "A",
-            "BackstageSaveAsButton",
+            SaveAsPaneAutomationId,
             "MainWindow_TooltipTitle_SaveAs",
             "MainWindow_TooltipDescription_SaveTheWorkbookWithANewNameOrFormat",
             "MainWindow_TooltipTitle_SaveAs"),

@@ -129,9 +129,9 @@ public sealed class R145_RibbonCommandHandlersUseRunGuardedTests
         source.Should().NotContain("[\"Format Cells\"] = () => _ = ShowFormatCellsDialogAsync()");
 
         // The finding also names these four duplicated Format-Cells-dialog launchers explicitly.
-        source.Should().Contain("[\"More Borders\"] = () => RunGuarded(() => ShowFormatCellsDialogAsync())");
+        source.Should().Contain("[\"More Borders\"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.MoreBorders))");
         source.Should().Contain("[\"Format\"] = () => RunGuarded(() => ShowFormatCellsDialogAsync())");
-        source.Should().Contain("[\"More Accounting Formats\"] = () => RunGuarded(() => ShowFormatCellsDialogAsync())");
+        source.Should().Contain("[\"More Accounting Formats\"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.MoreAccountingFormats))");
         source.Should().Contain("RunGuarded(() => ShowFormatCellsDialogAsync());");
     }
 

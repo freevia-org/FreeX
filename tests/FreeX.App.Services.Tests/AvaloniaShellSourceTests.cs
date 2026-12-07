@@ -527,7 +527,7 @@ public sealed class AvaloniaShellSourceTests
 
         var saveAsBlock = ExtractSourceBlock(
             source,
-            "private async Task<bool> SaveWorkbookAsAsync()",
+            "private async Task<bool> SaveWorkbookAsAsync(string? initialDirectory)",
             "private Task ExportActiveSheetPdfAsync() =>");
         saveAsBlock.Should().Contain("if (!TryBeginFileOperation())");
         saveAsBlock.Should().Contain("return await SaveWorkbookToTargetAsync(");
@@ -3909,7 +3909,7 @@ public sealed class AvaloniaShellSourceTests
 
         var handlerIndex = normalizedSource.IndexOf("private async Task ShowReviewSummaryDialogAsync(bool focusAccessibility = false)", StringComparison.Ordinal);
         handlerIndex.Should().BeGreaterThanOrEqualTo(0);
-        var nextMethodIndex = normalizedSource.IndexOf("\n    private async Task ShowFormatCellsDialogAsync(int initialTabIndex = 0)", handlerIndex, StringComparison.Ordinal);
+        var nextMethodIndex = normalizedSource.IndexOf("\n    private async Task ShowFormatCellsDialogAsync(int? initialTabIndex = null)", handlerIndex, StringComparison.Ordinal);
         nextMethodIndex.Should().BeGreaterThan(handlerIndex);
         var routeSource = normalizedSource[handlerIndex..nextMethodIndex];
 
