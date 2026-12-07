@@ -46,7 +46,11 @@ public sealed partial class DocumentView : IDisposable
     /// Releases this view's document-font ownership. Previously returned lazy text and recorded
     /// drawings remain valid; a detached or reused view can resolve its document again on demand.
     /// </summary>
-    public void Dispose() => ReleaseEmbeddedFonts();
+    public void Dispose()
+    {
+        RetireNativeDocumentBinding();
+        ReleaseEmbeddedFonts();
+    }
 
     private string? PdfFamilyForSelectedGlyphs(string? authored, GlyphTypeface selected,
         bool retainUnembeddedName = false)

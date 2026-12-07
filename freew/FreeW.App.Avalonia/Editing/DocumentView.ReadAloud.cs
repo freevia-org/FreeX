@@ -30,7 +30,8 @@ public sealed partial class DocumentView
         {
             var projectionDocument = _doc;
             var owner = CommandOwnerEditor;
-            var ownerDocument = owner?.Document ?? _doc;
+            var ownerDocument = CommandSourceDocument;
+            var bindingIdentity = _caretBindingIdentity;
             var generation = _clipboardModelGeneration;
             var review = CurrentReviewDisplayPolicy;
             var viewMode = _viewMode;
@@ -83,7 +84,7 @@ public sealed partial class DocumentView
                 // than inspect Avalonia visual properties from an arbitrary engine callback thread.
                 if (!Dispatcher.UIThread.CheckAccess()) return false;
                 if (!ReferenceEquals(_doc, projectionDocument) || _clipboardModelGeneration != generation
-                    || !ReferenceEquals(CommandOwnerEditor, owner) || !ReferenceEquals(owner?.Document ?? _doc, ownerDocument)
+                    || !ReferenceEquals(CommandOwnerEditor, owner) || !ReferenceEquals(CommandSourceDocument, ownerDocument) || !ReferenceEquals(_caretBindingIdentity, bindingIdentity)
                     || HasBoundHistory && !IsBoundHistoryCurrent || !IsVisible || !IsEnabled
                     || !ReferenceEquals(TopLevel.GetTopLevel(this), top)
                     || CurrentReviewDisplayPolicy != review || _viewMode != viewMode) return false;

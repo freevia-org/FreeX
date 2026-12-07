@@ -171,8 +171,8 @@ public sealed partial class DocumentView
             insertion.HyperlinkTooltip = null;
         }
         var editedOffset = offset + text.Length;
-        void Rebuild(Paragraph paragraph) => ApplyDisplayInsertion(paragraph, literal, modelOffset, runBoundary, insertion);
-        IDocumentCommand command = CreateDisplayRunEditCommand(address, Rebuild);
+        var edit = new DisplayInsertionEdit(literal, modelOffset, runBoundary, insertion);
+        IDocumentCommand command = CreateDisplayRunEditCommand(address, edit.Apply);
         ExecuteDisplayRunEdit(address, command, () =>
         {
             ClearPendingFontFormatting();
@@ -343,11 +343,10 @@ public sealed partial class DocumentView
             || AnnotationCleanupDocumentCommand.ReplacementKeepsExistingCommentAnchor(_doc, target.Address.Model, plan, trackChanges, author);
         var affected = plan.LiteralRanges.Select(slice => slice.Span.SourceRun)
             .Concat(plan.WholeAtomicRuns.Select(span => span.SourceRun)).ToArray();
-        var keptDeletedText = false;
-        void Rebuild(Paragraph paragraph) => keptDeletedText = ApplyDisplaySelectionDeletion(
-            paragraph, plan, trackChanges, author, date, replacementText, replacementFormatting, preserveReplacementComment);
+        var edit = new DisplaySelectionEdit(plan, trackChanges, author, date, replacementText,
+            replacementFormatting, preserveReplacementComment);
         var address = target.Address;
-        IDocumentCommand command = CreateDisplayRunEditCommand(address, Rebuild);
+        IDocumentCommand command = CreateDisplayRunEditCommand(address, edit.Apply);
         if (affected.Any(run => run.FootnoteId is not null || run.EndnoteId is not null || run.CommentId is not null))
             command = new AnnotationCleanupDocumentCommand(command, affected,
                 replacementText is null ? "Delete selection" : "Replace selection");
@@ -355,7 +354,7 @@ public sealed partial class DocumentView
         {
             if (!string.IsNullOrEmpty(replacementText))
                 _pendingRunFmt = null;
-            var desiredOffset = advancePastRetainedDeletion && keptDeletedText
+            var desiredOffset = advancePastRetainedDeletion && edit.KeptDeletedText
                 ? plan.DisplayEnd
                 : plan.DisplayStart + (replacementText?.Length ?? 0);
             PlaceDisplaySelectionCaret(address, desiredOffset);
@@ -500,7 +499,7 @@ public sealed partial class DocumentView
         return plan.WholeAtomicRuns.All(span => ContentControlInteractionPlanner.CanDeleteContentControl(span.SourceRun.Control));
     }
 
-    private bool ApplyDisplaySelectionDeletion(
+    private static bool ApplyDisplaySelectionDeletion(
         Paragraph paragraph,
         DocumentDisplaySelectionPlan plan,
         bool trackChanges,
@@ -552,6 +551,23 @@ public sealed partial class DocumentView
         paragraph.BookmarkBoundaries.Clear();
         paragraph.BookmarkBoundaries.AddRange(bookmarks);
         return keptDeletedText;
+    }
+
+    // These command payloads cannot share the compiler-generated closure used by native caret
+    // placement below. Accepted history retains only source data and scalar revision options.
+    private sealed class DisplayInsertionEdit(DocumentRunDisplaySpan? literal, int modelOffset,
+        int runBoundary, Run insertion)
+    {
+        public void Apply(Paragraph paragraph) => ApplyDisplayInsertion(paragraph, literal, modelOffset, runBoundary, insertion);
+    }
+
+    private sealed class DisplaySelectionEdit(DocumentDisplaySelectionPlan plan, bool trackChanges,
+        string author, string? date, string? replacementText, RunFormatting? replacementFormatting,
+        bool preserveReplacementComment)
+    {
+        public bool KeptDeletedText { get; private set; }
+        public void Apply(Paragraph paragraph) => KeptDeletedText = ApplyDisplaySelectionDeletion(paragraph, plan,
+            trackChanges, author, date, replacementText, replacementFormatting, preserveReplacementComment);
     }
 
     private static Run DisplaySelectionInsertion(Run source, string text, bool tracked, string author, string? date,

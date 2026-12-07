@@ -16,18 +16,23 @@ public sealed partial class DocumentView
     private DocumentView? _sharedDocumentOwnerEditor;
     private TextDocument? _sharedDocumentOwnerDocument;
 
-    private bool HasLiveNoteBinding => _liveNoteOwnerEditor is not null;
-    private bool HasBoundHistory => HasLiveNoteBinding || _sharedDocumentOwnerEditor is not null;
+    private bool HasLiveNoteBinding => _liveNoteOwnerEditor is not null
+        || _hasOpenDocumentBinding && _liveNoteId is not null;
+    private bool HasBoundHistory => HasLiveNoteBinding || _sharedDocumentOwnerEditor is not null || _hasOpenDocumentBinding;
     private bool IsBoundHistoryCurrent => HasLiveNoteBinding ? IsLiveNoteBindingCurrent : IsSharedDocumentBindingCurrent;
     private DocumentView? CommandOwnerEditor => _liveNoteOwnerEditor ?? _sharedDocumentOwnerEditor;
     internal bool IsLiveNoteEditor => HasLiveNoteBinding;
     internal bool SharesHistoryAuthority(DocumentView other) =>
         ReferenceEquals(_bus.HistoryAuthority, other._bus.HistoryAuthority);
-    internal bool IsLiveNoteBindingCurrent => _liveNoteOwnerEditor is { } owner
-        && ReferenceEquals(owner.Document, _liveNoteOwnerDocument) && _bus.IsNoteBindingCurrent;
-    internal bool IsSharedDocumentBindingCurrent => _sharedDocumentOwnerEditor is { } owner
-        && ReferenceEquals(owner.Document, _sharedDocumentOwnerDocument)
-        && ReferenceEquals(_doc, _sharedDocumentOwnerDocument) && _bus.IsDocumentBindingCurrent;
+    internal bool IsLiveNoteBindingCurrent => _hasOpenDocumentBinding
+        ? _documentViewLease?.IsCurrent == true && _bus.IsNoteBindingCurrent
+        : _liveNoteOwnerEditor is { } owner
+            && ReferenceEquals(owner.Document, _liveNoteOwnerDocument) && _bus.IsNoteBindingCurrent;
+    internal bool IsSharedDocumentBindingCurrent => _hasOpenDocumentBinding
+        ? _documentViewLease?.IsCurrent == true && _bus.IsDocumentBindingCurrent
+        : _sharedDocumentOwnerEditor is { } owner
+            && ReferenceEquals(owner.Document, _sharedDocumentOwnerDocument)
+            && ReferenceEquals(_doc, _sharedDocumentOwnerDocument) && _bus.IsDocumentBindingCurrent;
 
     internal void LoadSharedDocument(DocumentView owner)
     {
@@ -40,6 +45,11 @@ public sealed partial class DocumentView
 
     internal void DetachSharedDocument()
     {
+        if (_hasOpenDocumentBinding)
+        {
+            if (!HasLiveNoteBinding) ReleaseOpenDocumentAttachment(replacingBinding: false);
+            return;
+        }
         if (_sharedDocumentOwnerEditor is null) return;
         _activeContextMenu?.Close();
         _bus.DetachBinding();
@@ -61,10 +71,15 @@ public sealed partial class DocumentView
                 _liveNoteIsFootnote = footnote;
             }, owner);
         SetNoteDisplayContext(document, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote, displayNumber, fresh);
-        if (fresh && _doc.Blocks.FirstOrDefault() is Table recursive && IsRecursiveNoteTable(recursive)) PlaceInitialRecursiveNoteCaret();
-        else if (fresh && _doc.Blocks.FirstOrDefault() is Table table && table.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { NestedTables.Count: 0 } cell
-            && cell.Paragraphs.FirstOrDefault() is { } firstCellParagraph)
-            PlaceInitialNoteCellCaret(firstCellParagraph, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote);
+        if (fresh) InitializeLiveNoteCaret(document, footnote);
+    }
+
+    private void InitializeLiveNoteCaret(TextDocument document, bool footnote)
+    {
+        if (document.Blocks.FirstOrDefault() is Table recursive && IsRecursiveNoteTable(recursive)) PlaceInitialRecursiveNoteCaret();
+        else if (document.Blocks.FirstOrDefault() is Table table && table.Rows.FirstOrDefault()?.Cells.FirstOrDefault() is { NestedTables.Count: 0 } cell
+            && cell.Paragraphs.FirstOrDefault() is { } paragraph)
+            PlaceInitialNoteCellCaret(paragraph, footnote ? NoteReferenceMarkKind.Footnote : NoteReferenceMarkKind.Endnote);
     }
 
     internal void DetachLiveNoteDocument()
@@ -72,7 +87,8 @@ public sealed partial class DocumentView
         if (!HasLiveNoteBinding) return;
         _activeContextMenu?.Close();
         ClearNativeNoteCaret();
-        _bus.DetachNoteBinding();
+        if (_hasOpenDocumentBinding) ReleaseOpenDocumentAttachment(replacingBinding: false);
+        else _bus.DetachNoteBinding();
     }
 
     private void ClampLiveNoteCaret()

@@ -423,7 +423,8 @@ public sealed partial class DocumentView : Control
 
     internal DocumentView(CustomDictionaryStore? customDictionary)
     {
-        _editingSession = new DocumentEditingSession(CurrentRevisionAuthor);
+        _editingSession = new DocumentEditingSession(_revisionAuthorContext.Resolve);
+        _revisionAuthorContext.Document = _doc;
         CaretMoved += DiscardFontPendingAfterCaretMove;
         _customDictionary = customDictionary ?? CustomDictionaryStore.Load();
         Focusable = true;
@@ -600,41 +601,43 @@ public sealed partial class DocumentView : Control
         RestrictEditingOperationKind historyOperation,
         DocumentCommandMutationKind? mutationKind) =>
         CommandOwnerEditor?.GetRestrictEditingHistoryDecision(historyOperation, mutationKind)
-            ?? _editingSession.Review.DecisionForHistory(historyOperation, mutationKind);
+            ?? RestrictEditingPolicy.DecisionForHistory(historyOperation, mutationKind);
     public bool SpellCheckEnabled { get; private set; } = true;
     /// <summary>Raised whenever document protection or Mark-as-Final state changes.</summary>
     public event EventHandler? ProtectionStateChanged;
 
     /// <summary>True when restrict-editing protection is enforced.</summary>
-    public bool IsProtected => _doc.Protection.IsProtected;
+    public bool IsProtected => Protection.IsProtected;
 
     /// <summary>The current restrict-editing mode stored in the document model.</summary>
-    public ProtectionMode ProtectionMode => _doc.Protection.Mode;
+    public ProtectionMode ProtectionMode => Protection.Mode;
 
     /// <summary>The full document protection settings stored in the document model.</summary>
-    public ProtectionSettings Protection => _doc.Protection;
+    public ProtectionSettings Protection => _hasOpenDocumentBinding ? CommandSourceDocument.Protection : _doc.Protection;
 
     /// <summary>True when the document is marked final, Word's advisory read-only state.</summary>
-    public bool IsMarkedAsFinal => _doc.MarkedAsFinal;
+    public bool IsMarkedAsFinal => (_hasOpenDocumentBinding ? CommandSourceDocument : _doc).MarkedAsFinal;
 
     /// <summary>True when free typing/editing should be blocked by final/protection state.</summary>
     public bool IsEditingLocked => (HasBoundHistory && !IsBoundHistoryCurrent)
         || RestrictEditingPolicy.IsBodyEditingLocked;
 
     public RestrictEditingEnforcementPolicy RestrictEditingPolicy =>
-        CommandOwnerEditor?.RestrictEditingPolicy ?? _editingSession.Review.RestrictEditingPolicy;
+        CommandOwnerEditor?.RestrictEditingPolicy ?? (_hasOpenDocumentBinding
+            ? RestrictEditingEnforcementPolicy.From(CommandSourceDocument.Protection, CommandSourceDocument.MarkedAsFinal)
+            : _editingSession.Review.RestrictEditingPolicy);
 
     public RestrictEditingEnforcementDecision GetRestrictEditingDecision(RestrictEditingOperationKind operation) =>
-        CommandOwnerEditor?.GetRestrictEditingDecision(operation) ?? _editingSession.Review.DecisionFor(operation);
+        CommandOwnerEditor?.GetRestrictEditingDecision(operation) ?? RestrictEditingPolicy.DecisionFor(operation);
 
     private bool AllowsRestrictEditingOperation(RestrictEditingOperationKind operation) =>
-        CommandOwnerEditor?.AllowsRestrictEditingOperation(operation) ?? _editingSession.Review.Allows(operation);
+        CommandOwnerEditor?.AllowsRestrictEditingOperation(operation) ?? RestrictEditingPolicy.Allows(operation);
 
     private bool AllowsRestrictEditingHistoryOperation(
         RestrictEditingOperationKind operation,
         DocumentCommandMutationKind? mutationKind) =>
         CommandOwnerEditor?.AllowsRestrictEditingHistoryOperation(operation, mutationKind)
-            ?? _editingSession.Review.AllowsHistory(operation, mutationKind);
+            ?? RestrictEditingPolicy.AllowsHistory(operation, mutationKind);
 
     public void LoadDocument(TextDocument document) =>
         LoadDocumentCore(document, () => _editingSession.LoadDocument(document), liveNoteOwner: null);
@@ -642,6 +645,9 @@ public sealed partial class DocumentView : Control
     private void LoadDocumentCore(TextDocument document, Action bindSession, DocumentView? liveNoteOwner,
         DocumentView? sharedDocumentOwner = null)
     {
+        ReleaseOpenDocumentAttachment(replacingBinding: true);
+        _editingSession.Changed -= OnModelChanged;
+        _editingSession.Changed += OnModelChanged;
         if (!ReferenceEquals(document, _doc))
             _activeContextMenu?.Close();
         _noteDraftDisplayContext = null;
@@ -660,6 +666,8 @@ public sealed partial class DocumentView : Control
         _sharedDocumentOwnerEditor = sharedDocumentOwner;
         _sharedDocumentOwnerDocument = sharedDocumentOwner?.Document;
         bindSession();
+        _revisionAuthorContext.Source = (liveNoteOwner ?? sharedDocumentOwner)?._revisionAuthorContext;
+        _revisionAuthorContext.Document = CommandSourceDocument;
         ClearBitmapCache();
         if (_doc.Blocks.Count == 0)
             _doc.Blocks.Add(new Paragraph());
@@ -781,6 +789,13 @@ public sealed partial class DocumentView : Control
     /// <summary>Set the document's Word-style Mark as Final advisory read-only state.</summary>
     public void SetMarkedAsFinal(bool markedAsFinal)
     {
+        if (_hasOpenDocumentBinding)
+        {
+            if (!TryGetCanonicalPolicyTarget(out var session, out var document) || document.MarkedAsFinal == markedAsFinal) return;
+            document.MarkedAsFinal = markedAsFinal;
+            PublishCanonicalPolicyMutation(session, protectionChanged: true);
+            return;
+        }
         if (_doc.MarkedAsFinal == markedAsFinal)
             return;
 
@@ -792,7 +807,14 @@ public sealed partial class DocumentView : Control
     public void SetProtection(ProtectionSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-
+        if (_hasOpenDocumentBinding)
+        {
+            if (!TryGetCanonicalPolicyTarget(out var session, out var document) || document.Protection == settings) return;
+            document.Protection = settings;
+            if (RestrictEditingPolicy.ShouldForceTrackChanges) _trackChangesEnabled = true;
+            PublishCanonicalPolicyMutation(session, protectionChanged: true);
+            return;
+        }
         if (_doc.Protection == settings)
             return;
 
@@ -808,6 +830,12 @@ public sealed partial class DocumentView : Control
     /// <summary>Toggle the common no-changes/read-only protection mode.</summary>
     public ProtectionMode ToggleReadOnlyProtection()
     {
+        if (_hasOpenDocumentBinding)
+        {
+            if (!TryGetCanonicalPolicyTarget(out _, out var document)) return ProtectionMode;
+            SetProtection(document.Protection.Mode == ProtectionMode.None ? ProtectionMode.ReadOnly : ProtectionMode.None);
+            return document.Protection.Mode;
+        }
         var next = _doc.Protection.Mode == ProtectionMode.None
             ? ProtectionMode.ReadOnly
             : ProtectionMode.None;
@@ -19817,30 +19845,17 @@ public sealed partial class DocumentView : Control
                 if (para == null || !IsEditable(para))
                     return;
                 var offset = replacementCaret.Offset;
-                var nextOffset = offset;
-                var fmt = ActiveFormatting(para, offset);
+                var insertion = new CellTextInsertion(text, ActiveFormatting(para, offset), offset,
+                    CurrentCellInsertionOptions());
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(
                     replacementCaret.TableBlock, replacementCaret.Row, replacementCaret.Col,
-                    replacementCaret.ParaIdx, p =>
-                    {
-                        nextOffset = RevisionEditPlanner.InsertText(
-                            p,
-                            offset,
-                            text,
-                            fmt,
-                            TrackChangesEnabled
-                                ? new RevisionEditPlanner.InsertOptions(
-                                    RevisionKind.Inserted,
-                                    RevisionAuthor,
-                                    _editingSession.RevisionDateXmlForEdit())
-                                : default);
-                    }));
-                _cellCaret = replacementCaret with { Offset = nextOffset };
+                    replacementCaret.ParaIdx, insertion.Apply));
+                _cellCaret = replacementCaret with { Offset = insertion.CaretOffset };
                 _cellAnchor = _cellCaret;
                 _caret = new DocPosition(
                     replacementCaret.TableBlock,
                     FindCellGlyphOffset(replacementCaret.TableBlock, replacementCaret.Row,
-                        replacementCaret.Col, replacementCaret.ParaIdx, nextOffset));
+                        replacementCaret.Col, replacementCaret.ParaIdx, insertion.CaretOffset));
                 _selectionAnchor = _caret;
             }
             finally
@@ -19857,28 +19872,15 @@ public sealed partial class DocumentView : Control
             if (para == null || !IsEditable(para))
                 return;
             var offset = cc.Offset;
-            var nextOffset = offset;
             var fmt = PendingFontFormattingForCurrentCaret(para, offset) ?? ActiveFormatting(para, offset);
-            _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
-            {
-                nextOffset = RevisionEditPlanner.InsertText(
-                    p,
-                    offset,
-                    text,
-                    fmt,
-                    TrackChangesEnabled
-                        ? new RevisionEditPlanner.InsertOptions(
-                            RevisionKind.Inserted,
-                            RevisionAuthor,
-                            _editingSession.RevisionDateXmlForEdit())
-                        : default);
-            }));
+            var insertion = new CellTextInsertion(text, fmt, offset, CurrentCellInsertionOptions());
+            _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, insertion.Apply));
             ClearPendingFontFormatting();
-            _cellCaret = cc with { Offset = nextOffset };
+            _cellCaret = cc with { Offset = insertion.CaretOffset };
             _cellAnchor = _cellCaret;
             // Update _caret.Offset to match so TryGetCaretRect can find the sentinel.
             _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(
-                cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, nextOffset));
+                cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, insertion.CaretOffset));
             _selectionAnchor = _caret;
             return;
         }
@@ -22500,7 +22502,8 @@ public sealed partial class DocumentView : Control
 
     public bool TrackChangesEnabled
     {
-        get => CommandOwnerEditor?.TrackChangesEnabled ?? _trackChangesEnabled;
+        get => CommandOwnerEditor?.TrackChangesEnabled ?? (_hasOpenDocumentBinding
+            ? CommandSourceDocument.TrackRevisions || RestrictEditingPolicy.ShouldForceTrackChanges : _trackChangesEnabled);
         private set
         {
             if (CommandOwnerEditor is { } owner)
@@ -22509,7 +22512,7 @@ public sealed partial class DocumentView : Control
                 return;
             }
             _trackChangesEnabled = value;
-            _doc.TrackRevisions = value;
+            CommandSourceDocument.TrackRevisions = value;
         }
     }
 
@@ -22517,14 +22520,13 @@ public sealed partial class DocumentView : Control
     /// Whether formatting-only edits participate in tracked revisions. Word persists the inverse policy
     /// as <c>w:doNotTrackFormatting</c>.
     /// </summary>
-    public bool TrackFormattingEnabled => CommandOwnerEditor?.TrackFormattingEnabled ?? !_doc.DoNotTrackFormatting;
+    public bool TrackFormattingEnabled => CommandOwnerEditor?.TrackFormattingEnabled ?? !CommandSourceDocument.DoNotTrackFormatting;
 
     /// <summary>The default revision author stamped on tracked changes this editor records.</summary>
-    private string _revisionAuthor = "FreeW User";
     public string RevisionAuthor
     {
-        get => CommandOwnerEditor?.RevisionAuthor ?? _revisionAuthor;
-        set => _revisionAuthor = value;
+        get => CommandOwnerEditor?.RevisionAuthor ?? _revisionAuthorContext.PreferredAuthor;
+        set => _revisionAuthorContext.PreferredAuthor = value;
     }
 
     private ReviewDisplayState _reviewDisplayState = ReviewDisplayState.Default;
@@ -22607,6 +22609,14 @@ public sealed partial class DocumentView : Control
     {
         if (HasBoundHistory && !IsBoundHistoryCurrent) return TrackChangesEnabled;
         if (CommandOwnerEditor is { } owner) return owner.ToggleTrackChanges();
+        if (_hasOpenDocumentBinding)
+        {
+            if (!TryGetCanonicalPolicyTarget(out var session, out var document)) return TrackChangesEnabled;
+            var previous = document.TrackRevisions;
+            TrackChangesEnabled = !TrackChangesEnabled;
+            if (previous != document.TrackRevisions) PublishCanonicalPolicyMutation(session, protectionChanged: false);
+            return TrackChangesEnabled;
+        }
         TrackChangesEnabled = !TrackChangesEnabled;
         InvalidateVisual();
         DocumentChanged?.Invoke();
@@ -22617,7 +22627,15 @@ public sealed partial class DocumentView : Control
     {
         if (HasBoundHistory && !IsBoundHistoryCurrent) return TrackFormattingEnabled;
         if (CommandOwnerEditor is { } owner) return owner.ToggleTrackFormatting();
-        _doc.DoNotTrackFormatting = TrackFormattingEnabled;
+        if (_hasOpenDocumentBinding)
+        {
+            if (!TryGetCanonicalPolicyTarget(out var session, out var document)) return TrackFormattingEnabled;
+            var previous = document.DoNotTrackFormatting;
+            document.DoNotTrackFormatting = TrackFormattingEnabled;
+            if (previous != document.DoNotTrackFormatting) PublishCanonicalPolicyMutation(session, protectionChanged: false);
+            return TrackFormattingEnabled;
+        }
+        CommandSourceDocument.DoNotTrackFormatting = TrackFormattingEnabled;
         DocumentChanged?.Invoke();
         return TrackFormattingEnabled;
     }
@@ -23011,19 +23029,19 @@ public sealed partial class DocumentView : Control
 
     // Modal paragraph editors capture the actual source objects as well as native selection state.
     // Equal-data paragraph replacement must not retarget a dialog to somebody else's paragraph.
-    private sealed record ParagraphFormattingWitness(TextDocument Document, DocumentView Owner,
+    private sealed record ParagraphFormattingWitness(TextDocument Document, object Owner,
         DocumentCommandBus Binding, ParagraphFormattingTarget[] Targets);
 
     internal object? CaptureParagraphFormattingWitness()
     {
         var targets = SelectedParagraphFormattingTargets().ToArray();
-        return targets.Length == 0 ? null : new ParagraphFormattingWitness(_doc, CommandOwnerEditor ?? this, _bus, targets);
+        return targets.Length == 0 ? null : new ParagraphFormattingWitness(_doc, CommandOwnerIdentity, _bus, targets);
     }
 
     internal bool MatchesParagraphFormattingWitness(object witness)
     {
         if (witness is not ParagraphFormattingWitness target || !ReferenceEquals(target.Document, _doc)
-            || !ReferenceEquals(target.Owner, CommandOwnerEditor ?? this) || !ReferenceEquals(target.Binding, _bus)) return false;
+            || !ReferenceEquals(target.Owner, CommandOwnerIdentity) || !ReferenceEquals(target.Binding, _bus)) return false;
         var current = SelectedParagraphFormattingTargets();
         return current.Count == target.Targets.Length
             && current.Select((item, index) => target.Targets[index].HasSameOwner(item)).All(matches => matches);
@@ -24037,7 +24055,7 @@ public sealed partial class DocumentView : Control
     /// <summary>The bookmark names defined in the document, in document order.</summary>
     public IReadOnlyList<string> BookmarkNames() =>
         HasBoundHistory && !IsBoundHistoryCurrent ? []
-            : Bookmarks.List(HasLiveNoteBinding ? _liveNoteOwnerEditor!.Document : _doc)
+            : Bookmarks.List(CommandSourceDocument)
                 .Select(b => b.Name).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>
@@ -24136,7 +24154,8 @@ public sealed partial class DocumentView : Control
             return true;
         }
         if (link.IsInternal)
-            return (HasLiveNoteBinding ? _liveNoteOwnerEditor! : this).GoToBookmark(link.Anchor!);
+            return _hasOpenDocumentBinding && HasLiveNoteBinding ? FollowCanonicalBookmark(link.Anchor!)
+                : (HasLiveNoteBinding ? _liveNoteOwnerEditor! : this).GoToBookmark(link.Anchor!);
         return false;
     }
 

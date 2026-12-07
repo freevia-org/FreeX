@@ -20,10 +20,12 @@ public sealed partial class DocumentView
 
     private T RunTextGesture<T>(string label, Func<T> action)
     {
+        if (_hasOpenDocumentBinding && !IsBoundHistoryCurrent) return default!;
         if (_textGestureActive)
             return action();
 
         var before = CaptureTextCaretState();
+        var stateRecipient = _textStateRecipient;
         var pendingFormatting = _pendingRunFmt;
         var pendingOwnerFormatting = _pendingFontFormatting;
         _textGestureLayoutWidth = _laidOutWidth > 0 && double.IsFinite(_laidOutWidth)
@@ -41,14 +43,18 @@ public sealed partial class DocumentView
         try
         {
             var result = action();
-            var after = CaptureTextCaretState();
+            var after = ReferenceEquals(before.BindingIdentity, _caretBindingIdentity)
+                ? CaptureTextCaretState() : before;
             // Changed observers may initiate another gesture. The source scope closes
             // before it publishes, so reentrant edits must start their own scope too.
             _textGestureActive = false;
             scope.Commit(label, command =>
             {
-                IDocumentCommand history = StateRestoringDocumentCommand<TextCaretState>.FromApplied(
-                    command, before, after, RestoreTextCaretState, estimatedStateBytes: 304);
+                IDocumentCommand history = stateRecipient is { } recipient
+                    ? StateRestoringDocumentCommand<TextCaretState>.FromAppliedWithRecipient(
+                        command, before, after, recipient, estimatedStateBytes: 304)
+                    : StateRestoringDocumentCommand<TextCaretState>.FromApplied(
+                        command, before, after, RestoreTextCaretState, estimatedStateBytes: 304);
                 return before.HeaderFooterCaret is { } headerFooter && headerFooter.Target.SourceAddress is not null
                     ? new OrderedHeaderFooterHistoryGuard(history) : history;
             });
@@ -79,7 +85,7 @@ public sealed partial class DocumentView
 
     private sealed record TextCaretState(
         TextDocument Document,
-        DocumentCommandBus? OwnerBinding,
+        object BindingIdentity,
         BodyNestedCaret? NestedCaret,
         BodyNestedCaret? NestedAnchor,
         BodySelectionWitness? NestedSelection,
@@ -100,7 +106,7 @@ public sealed partial class DocumentView
         IReadOnlyList<(int BlockIndex, int RunIndex, string Kind)> FloatingSelections);
 
     private TextCaretState CaptureTextCaretState() => new(
-        _doc, HasBoundHistory ? _bus : null,
+        _doc, _caretBindingIdentity,
         _bodyNestedCaret, _bodyNestedAnchor, _bodySelectionWitness, _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
         _shapeCaret, _shapeSelectionAnchor, _activeShapeTextChildPath?.ToArray(),
         _selectedFloating, _selectedInlineObject, _selectedFloatingGroupChild, _selectedFloatingObjects.ToArray());
@@ -110,8 +116,8 @@ public sealed partial class DocumentView
         // Accepted commands keep their original view context after a note switch or split close.
         // Model replay must not install that caret in a new binding or a retired view.
         if (!ReferenceEquals(state.Document, _doc)
-            || state.OwnerBinding is not null
-                && (!ReferenceEquals(state.OwnerBinding, _bus) || !IsBoundHistoryCurrent))
+            || !ReferenceEquals(state.BindingIdentity, _caretBindingIdentity)
+            || HasBoundHistory && !IsBoundHistoryCurrent)
             return;
         // A user may select a table or drawing after the edit, then undo it. Those
         // transient modes must not continue to outrank the restored text story.
@@ -168,6 +174,18 @@ public sealed partial class DocumentView
 
     private void ExecuteTextEditWithCaretHistory(IDocumentCommand command, Action placeEditedCaret)
     {
+        if (_textStateRecipient is not null)
+        {
+            // Initial placement/capture callbacks belong only to this invocation. The committed
+            // gesture stores pure state plus the detachable recipient, never these closures.
+            RunTextGesture(command.Label, () =>
+            {
+                _bus.Execute(command);
+                InvalidateLayoutAndVisual();
+                placeEditedCaret();
+            });
+            return;
+        }
         // Restore the story and both selection endpoints before the bus publishes Changed.
         // Observer notifications remain in the outer host history path.
         _bus.Execute(new StateRestoringDocumentCommand<TextCaretState>(

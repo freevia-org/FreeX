@@ -73,6 +73,22 @@ public sealed class OpenDocumentEditingSession : IDisposable
         }
     }
 
+    /// <summary>Refreshes attached projections after an already reported external source change.
+    /// Hosts serialize this cache-only operation. It publishes no authority Changed event or
+    /// committed transition and does not create history or a new source identity.</summary>
+    public void RefreshAttachedViews()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        List<Exception>? failures = null;
+        foreach (var lease in _views.Values.ToArray())
+        {
+            try { lease.RefreshProjection(); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (failures is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures is { Count: > 1 }) throw new AggregateException("Attached projection refresh failed.", failures);
+    }
+
     public DocumentEditingViewLease AttachBodyView(DocumentEditingSession view)
     {
         ValidateAttach(view);
@@ -156,6 +172,12 @@ public sealed class DocumentEditingViewLease : IDisposable
         var recipient = new DocumentViewStateRecipient<TState>(this, restore);
         _stateRecipients.Add(recipient);
         return recipient;
+    }
+
+    internal void RefreshProjection()
+    {
+        var view = _view;
+        if (view is not null && IsCurrent) view.NotifyChanged();
     }
 
     internal void ReleaseRecipient(IDisposable recipient) => _stateRecipients.Remove(recipient);

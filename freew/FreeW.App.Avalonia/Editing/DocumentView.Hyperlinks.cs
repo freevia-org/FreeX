@@ -74,8 +74,8 @@ public sealed partial class DocumentView
 
     private object[] HyperlinkOwners(HyperlinkParagraphTarget target)
     {
-        var owners = new List<object> { this, _doc, CommandOwnerEditor ?? this,
-            CommandOwnerEditor?.Document ?? _doc, _doc.Blocks };
+        var owners = new List<object> { this, _doc, CommandOwnerIdentity,
+            CommandSourceDocument, _doc.Blocks };
         if (target.HeaderFooter is { } hf && ResolveHfStore(hf) is { } store)
         {
             owners.Add(store);
