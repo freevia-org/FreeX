@@ -105,9 +105,9 @@ public sealed class RevisionNavigationTargetTests
         document.FinalSectionHeadersFooters.Header = story;
         var entries = RevisionList.Enumerate(document); entries.Should().HaveCount(2);
         var first = Required(document, entries[0]); var last = Required(document, entries[1]);
-        first.HeaderFooter!.SectionIndex.Should().Be(0); first.HeaderFooter.Section.Should().BeSameAs(section);
-        last.HeaderFooter!.SectionIndex.Should().Be(1); last.HeaderFooter.Section.Should().BeNull();
-        first.HeaderFooter.Story.Should().BeSameAs(story); last.HeaderFooter.Story.Should().BeSameAs(story);
+        first.HeaderFooter!.SectionIndex.Should().Be(0); first.HeaderFooter!.Section.Should().BeSameAs(section);
+        last.HeaderFooter!.SectionIndex.Should().Be(1); last.HeaderFooter!.Section.Should().BeNull();
+        first.HeaderFooter!.Story.Should().BeSameAs(story); last.HeaderFooter!.Story.Should().BeSameAs(story);
         var replacement = new Section(section.Page, section.BreakKind) { HeadersFooters = section.HeadersFooters };
         ((Paragraph)document.Blocks[0]).SectionBreak = replacement;
         first.IsCurrent(document).Should().BeFalse(); last.IsCurrent(document).Should().BeFalse();
@@ -138,8 +138,8 @@ public sealed class RevisionNavigationTargetTests
         if (footnote) document.Footnotes.Add(7, Footnote.FromOrderedBlocks(7, [outer]));
         else document.Endnotes.Add(7, Endnote.FromOrderedBlocks(7, [outer]));
         var entry = RevisionList.Enumerate(document).Single(); var packet = Required(document, entry);
-        packet.Note!.IsFootnote.Should().Be(footnote); packet.Note.Id.Should().Be(7);
-        packet.Note.Address.Paragraph.Should().BeSameAs(source); packet.TablePath.Should().HaveCount(2);
+        packet.Note!.IsFootnote.Should().Be(footnote); packet.Note!.Id.Should().Be(7);
+        packet.Note!.Address!.Paragraph.Should().BeSameAs(source); packet.TablePath.Should().HaveCount(2);
         packet.TablePath[0].Table.Should().BeSameAs(outer); packet.TablePath[1].Table.Should().BeSameAs(nested);
         packet.TablePath[0].NestedTableIndex.Should().BeNull(); packet.TablePath[1].NestedTableIndex.Should().Be(0);
         var old = cell.NestedTables[0]; cell.NestedTables[0] = TableWith(new Paragraph("foreign"));
@@ -170,7 +170,7 @@ public sealed class RevisionNavigationTargetTests
         var document = new TextDocument(); document.Blocks.Add(host);
         var entry = RevisionList.Enumerate(document).Single(); entry.Target.Should().Be(RevisionEntryTarget.ParagraphProperties);
         var packet = Required(document, entry); packet.Shape!.AnchorRun.Should().BeSameAs(anchorRun);
-        packet.Shape.ChildPath.Should().Equal(0, 0); packet.Shape.Shape.Should().BeSameAs(shape);
+        packet.Shape!.ChildPath.Should().Equal(0, 0); packet.Shape!.Shape.Should().BeSameAs(shape);
         inner.Children[0] = new Shape(ShapeKind.TextBox, 100, 40, "#FFFFFF"); packet.IsCurrent(document).Should().BeFalse();
     }
 
@@ -182,7 +182,7 @@ public sealed class RevisionNavigationTargetTests
         var document = new TextDocument(); document.FinalSectionHeadersFooters.FirstHeader = story;
         var packet = Required(document, RevisionList.Enumerate(document).Single());
         packet.HeaderFooter!.Slot.Should().Be(StoryHeaderFooterSlot.FirstHeader); packet.Shape!.ChildPath.Should().BeEmpty();
-        packet.Shape.AnchorParagraph.Should().BeSameAs(host); packet.Shape.AnchorRunIndex.Should().Be(0);
+        packet.Shape!.AnchorParagraph.Should().BeSameAs(host); packet.Shape!.AnchorRunIndex.Should().Be(0);
     }
 
     [Fact]
@@ -218,6 +218,81 @@ public sealed class RevisionNavigationTargetTests
         first.HeaderFooter!.DisplayParagraphIndex.Should().Be(0); second.HeaderFooter!.DisplayParagraphIndex.Should().Be(1);
         table.Rows[0].Cells[0].Paragraphs[0] = new Paragraph("replacement");
         first.IsCurrent(document).Should().BeFalse(); second.IsCurrent(document).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void MixedCellOffsetsPreserveLegacyPhysicalOrderAndUnrelatedBodySentinel(int offset)
+    {
+        var first = new Paragraph("first"); var second = new Paragraph("second"); var nestedSource = Revised("run");
+        var nested = TableWith(nestedSource); var outer = TableWith(first); var cell = outer.Rows[0].Cells[0];
+        cell.Paragraphs.Add(second); cell.NestedTables.Add(nested); cell.NestedTableParagraphOffsets.Add(offset);
+        var sentinel = Revised("mark"); var document = new TextDocument(); document.Blocks.Add(outer); document.Blocks.Add(sentinel);
+        var legacy = TextDocumentStoryTraversal.EnumerateParagraphs(document, TextDocumentStorySubset.All,
+            TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes | TextDocumentStoryTraversalOptions.IncludeNestedTables
+            | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs).ToArray();
+        legacy.Should().Equal(first, second, nestedSource, sentinel);
+        var entries = RevisionList.Enumerate(document); entries.Select(entry => entry.Paragraph).Should().Equal(nestedSource, sentinel);
+        entries.Select(entry => entry.BlockIndex).Should().Equal(2, 3);
+        var packet = Required(document, entries[0]); packet.RootIndex.Should().Be(0); packet.ParagraphIndex.Should().Be(0);
+        packet.TablePath.Select(step => step.Table).Should().Equal(outer, nested);
+        packet.TablePath[1].NestedTableIndex.Should().Be(0);
+        var outside = Required(document, entries[1]); outside.RootIndex.Should().Be(1); outside.TablePath.Should().BeEmpty();
+        packet.IsCurrent(document).Should().BeTrue(); outside.IsCurrent(document).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LegacyNoteDuplicateParagraphsExposeIndexedOccurrencesWithoutOrderedAddress(bool footnote)
+    {
+        var source = Revised("run"); var document = new TextDocument();
+        var foot = new Footnote(7); var end = new Endnote(7);
+        var content = footnote ? foot.Content : end.Content; content.Add(source); content.Add(source);
+        if (footnote) document.Footnotes.Add(7, foot); else document.Endnotes.Add(7, end);
+        var entries = RevisionList.Enumerate(document); entries.Should().HaveCount(2);
+        var first = Required(document, entries[0]); var second = Required(document, entries[1]);
+        first.Note!.Address.Should().BeNull(); second.Note!.Address.Should().BeNull();
+        first.Note!.LegacyParagraphIndex.Should().Be(0); second.Note!.LegacyParagraphIndex.Should().Be(1);
+        first.RootIndex.Should().Be(0); second.RootIndex.Should().Be(1);
+        if (footnote) first.Note!.Footnote.Should().BeSameAs(foot); else first.Note!.Endnote.Should().BeSameAs(end);
+        content[0] = new Paragraph("replacement"); first.IsCurrent(document).Should().BeFalse(); second.IsCurrent(document).Should().BeTrue();
+        RevisionList.ResolveNavigationTarget(document, entries[0]).Should().BeNull();
+        Required(document, entries[1]).Note!.LegacyParagraphIndex.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(0, StoryHeaderFooterSlot.Header)]
+    [InlineData(1, StoryHeaderFooterSlot.Footer)]
+    [InlineData(2, StoryHeaderFooterSlot.EvenHeader)]
+    [InlineData(3, StoryHeaderFooterSlot.EvenFooter)]
+    [InlineData(4, StoryHeaderFooterSlot.FirstHeader)]
+    [InlineData(5, StoryHeaderFooterSlot.FirstFooter)]
+    public void EveryHeaderFooterSlotMapsExplicitlyAcrossEnumOrders(int authoredSlot, StoryHeaderFooterSlot expected)
+    {
+        var source = Revised("run"); var story = new HeaderFooter(); story.Paragraphs.Add(source);
+        var document = new TextDocument(); var store = document.FinalSectionHeadersFooters;
+        switch (authoredSlot)
+        {
+            case 0: store.Header = story; break; case 1: store.Footer = story; break;
+            case 2: store.EvenHeader = story; break; case 3: store.EvenFooter = story; break;
+            case 4: store.FirstHeader = story; break; case 5: store.FirstFooter = story; break;
+        }
+        var packet = Required(document, RevisionList.Enumerate(document).Single());
+        packet.HeaderFooter!.Slot.Should().Be(expected); packet.HeaderFooter!.Story.Should().BeSameAs(story);
+        packet.HeaderFooter!.Store.Should().BeSameAs(store); packet.HeaderFooter!.DisplayParagraphIndex.Should().Be(0);
+    }
+
+    [Fact]
+    public void HeaderTableDisplayAliasReplacementCannotReusePhysicalSourcePacket()
+    {
+        var source = Revised("run"); var story = new HeaderFooter { Table = TableWith(source) }; story.Paragraphs.Add(source);
+        var document = new TextDocument(); document.FinalSectionHeadersFooters.Header = story;
+        var entry = RevisionList.Enumerate(document).Single(); var packet = Required(document, entry);
+        var replacement = Revised("run"); story.Paragraphs[0] = replacement;
+        packet.IsCurrent(document).Should().BeFalse(); RevisionList.ResolveNavigationTarget(document, entry).Should().BeNull();
+        story.Table!.Rows[0].Cells[0].Paragraphs[0].Should().BeSameAs(source); story.Paragraphs[0].Should().BeSameAs(replacement);
     }
 
     private static RevisionNavigationTarget Required(TextDocument document, RevisionEntry entry)

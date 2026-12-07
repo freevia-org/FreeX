@@ -40,13 +40,16 @@ public sealed class RevisionNavigationHeaderFooter
 
 public sealed class RevisionNavigationNote
 {
-    internal RevisionNavigationNote(bool footnote, int id, object note, NoteParagraphAddress address)
-    { IsFootnote = footnote; Id = id; Footnote = note as Footnote; Endnote = note as Endnote; Address = address; }
+    internal RevisionNavigationNote(bool footnote, int id, object note, NoteParagraphAddress? address, int? legacyParagraphIndex)
+    { IsFootnote = footnote; Id = id; Footnote = note as Footnote; Endnote = note as Endnote;
+        Address = address; LegacyParagraphIndex = legacyParagraphIndex; }
     public bool IsFootnote { get; }
     public int Id { get; }
     public Footnote? Footnote { get; }
     public Endnote? Endnote { get; }
-    public NoteParagraphAddress Address { get; }
+    /// <summary>Exact ordered address only; legacy Content occurrences use LegacyParagraphIndex.</summary>
+    public NoteParagraphAddress? Address { get; }
+    public int? LegacyParagraphIndex { get; }
 }
 
 public sealed class RevisionNavigationShape
@@ -103,12 +106,19 @@ public static partial class RevisionList
         private readonly RevisionEntry _entry;
         private readonly int _runIndex;
         private readonly FormatRevision? _format;
+        private readonly HeaderFooter? _displayStory;
+        private readonly Paragraph? _displayParagraph;
         internal TextDocument Document { get; }
         internal Paragraph Paragraph => _entry.Paragraph;
         internal NavigationStamp(TextDocument document, RevisionEntry entry, NavigationOccurrence? occurrence, int runIndex)
         {
             Document = document; _entry = entry; _occurrence = occurrence; _runIndex = runIndex;
             _format = entry.Run?.FormatRevision;
+            if (occurrence is { DisplayParagraphIndex: >= 0 })
+            {
+                _displayStory = occurrence.Owner.NavigationEdges().FirstOrDefault(edge => edge.Kind == PropertiesEdgeKind.StoryAttachments)?.Value as HeaderFooter;
+                _displayParagraph = _displayStory?.Paragraphs.ElementAtOrDefault(occurrence.DisplayParagraphIndex);
+            }
         }
         internal bool Matches(RevisionEntry entry) => _entry.BlockIndex == entry.BlockIndex && _entry.Kind == entry.Kind
             && _entry.Author == entry.Author && _entry.DateXml == entry.DateXml && _entry.Text == entry.Text
@@ -117,7 +127,9 @@ public static partial class RevisionList
         internal bool IsCurrent(TextDocument document)
         {
             if (!ReferenceEquals(Document, document) || _occurrence is not { } occurrence
-                || !occurrence.Owner.IsNavigationPathCurrent(document)) return false;
+                || !occurrence.Owner.IsNavigationPathCurrent(document)
+                || _displayStory is not null && (_displayParagraph is null
+                    || !ReferenceEquals(_displayStory.Paragraphs.ElementAtOrDefault(occurrence.DisplayParagraphIndex), _displayParagraph))) return false;
             if (_entry.Target == RevisionEntryTarget.ParagraphProperties)
                 return _entry.PropertiesWitness?.IsNavigationRevisionCurrent(_entry) == true
                     && PropertiesOwnerLedger.Capture(document).Count(Paragraph) == 1;
@@ -162,9 +174,11 @@ public static partial class RevisionList
             if (edges.FirstOrDefault(edge => edge.Kind == PropertiesEdgeKind.Note) is { } noteEdge)
             {
                 if (edges.Any(edge => edge.Kind == PropertiesEdgeKind.ShapeParagraph)) return null;
-                var owner = NoteStoryOwner.Capture(Document, (int)noteEdge.Value!, noteEdge.Index == 0);
-                note = new(noteEdge.Index == 0, (int)noteEdge.Value!, edges.First(edge => edge.Kind == PropertiesEdgeKind.NoteMode).Owner,
-                    owner.ParagraphAddress(Paragraph));
+                var mode = edges.First(edge => edge.Kind == PropertiesEdgeKind.NoteMode);
+                var legacyIndex = mode.Value is null ? edges.First(edge => edge.Kind == PropertiesEdgeKind.NoteRoot).Index : (int?)null;
+                var address = mode.Value is null ? null
+                    : NoteStoryOwner.Capture(Document, (int)noteEdge.Value!, noteEdge.Index == 0).ParagraphAddress(Paragraph);
+                note = new(noteEdge.Index == 0, (int)noteEdge.Value!, mode.Owner, address, legacyIndex);
             }
             RevisionNavigationShape? shapeRoute = null;
             if (edges.Count(edge => edge.Kind == PropertiesEdgeKind.ShapeParagraph) > 1) return null;
@@ -227,8 +241,16 @@ public static partial class RevisionList
         }
         var legacyTableProjections = new Dictionary<HeaderFooter, ParagraphPropertiesOwner[]?>(ReferenceEqualityComparer.Instance);
         var emitted = new List<(Paragraph Paragraph, NavigationOccurrence? Occurrence)>();
+        // The ledger's storage pass is authority, not the reading-order contract. Join each
+        // indexed BODY emission to its exact captured path, independently of ledger list order.
+        var body = new Dictionary<string, ParagraphPropertiesOwner?>(StringComparer.Ordinal);
         foreach (var owner in owners.Where(owner => !owner.Grouped && paths[owner][0].Kind == PropertiesEdgeKind.BodyBlock))
-            emitted.Add((owner.Paragraph, new(owner, null, -1)));
+        {
+            var key = BodyEmissionKey(paths[owner].Where(edge => IsBodyEmissionIndex(edge.Kind)).Select(edge => (edge.Kind, edge.Index)));
+            if (!body.TryAdd(key, owner)) body[key] = null;
+        }
+        for (var index = 0; index < document.Blocks.Count; index++)
+            AppendBodyBlock(document.Blocks[index], [(PropertiesEdgeKind.BodyBlock, index)]);
         foreach (var section in document.Sections.Select((value, index) => (value, index)))
             for (var slot = 0; slot < 6; slot++)
                 if (PropertiesSlot(section.value.HeadersFooters, slot) is { } story)
@@ -245,6 +267,34 @@ public static partial class RevisionList
             return new NavigationOccurrence?[legacy.Length];
         return emitted.Select(item => item.Occurrence).ToArray();
 
+        void AppendBodyBlock(Block block, List<(PropertiesEdgeKind Kind, int Index)> route)
+        {
+            if (block is Paragraph paragraph) { AppendBodyParagraph(paragraph, route); return; }
+            if (block is not Table table) return;
+            for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+                for (var cellIndex = 0; cellIndex < table.Rows[rowIndex].Cells.Count; cellIndex++)
+                {
+                    var cell = table.Rows[rowIndex].Cells[cellIndex];
+                    List<(PropertiesEdgeKind Kind, int Index)> cellRoute = [.. route,
+                        (PropertiesEdgeKind.Row, rowIndex), (PropertiesEdgeKind.Cell, cellIndex)];
+                    // Match the existing non-logical legacy BODY walk exactly: paragraphs, then
+                    // nested tables. NestedTableParagraphOffsets belongs to other opt-in walks.
+                    for (var index = 0; index < cell.Paragraphs.Count; index++)
+                        AppendBodyParagraph(cell.Paragraphs[index], [.. cellRoute, (PropertiesEdgeKind.CellParagraph, index)]);
+                    for (var index = 0; index < cell.NestedTables.Count; index++)
+                        AppendBodyBlock(cell.NestedTables[index], [.. cellRoute, (PropertiesEdgeKind.NestedTable, index)]);
+                }
+        }
+        void AppendBodyParagraph(Paragraph paragraph, List<(PropertiesEdgeKind Kind, int Index)> route)
+        {
+            body.TryGetValue(BodyEmissionKey(route), out var owner);
+            emitted.Add((paragraph, owner is not null && ReferenceEquals(owner.Paragraph, paragraph) ? new(owner, null, -1) : null));
+            for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
+                if (paragraph.Runs[runIndex].Shape is { } shape)
+                    for (var index = 0; index < shape.TextParagraphs.Count; index++)
+                        AppendBodyParagraph(shape.TextParagraphs[index], [.. route,
+                            (PropertiesEdgeKind.Run, runIndex), (PropertiesEdgeKind.Shape, 0), (PropertiesEdgeKind.ShapeParagraph, index)]);
+        }
         void AppendNote(object note)
         {
             var story = note is Footnote f ? f.OrderedStory : ((Endnote)note).OrderedStory;
@@ -300,6 +350,14 @@ public static partial class RevisionList
             }
         }
     }
+    // This private indexed emission key joins a known traversal to an existing owner. It is not
+    // public authority: the stamp still validates every original reference/wrapper edge.
+    private static bool IsBodyEmissionIndex(PropertiesEdgeKind kind) => kind is PropertiesEdgeKind.BodyBlock
+        or PropertiesEdgeKind.Row or PropertiesEdgeKind.Cell or PropertiesEdgeKind.CellParagraph or PropertiesEdgeKind.NestedTable
+        or PropertiesEdgeKind.Run or PropertiesEdgeKind.Shape or PropertiesEdgeKind.ShapeParagraph;
+    private static string BodyEmissionKey(IEnumerable<(PropertiesEdgeKind Kind, int Index)> route) =>
+        string.Join("/", route.Select(step => $"{(int)step.Kind}:{step.Index}"));
+
     private static IEnumerable<Paragraph> ExpandNavigationParagraph(Paragraph paragraph)
     {
         yield return paragraph;
