@@ -389,6 +389,44 @@ public sealed class OpenDocumentFileSession : IDisposable
         return _autosave.PlanRecoveries();
     }
 
+    /// <summary>Terminal notification after the native host has already retired, not a user close
+    /// decision. Surviving windows retain their authority. An unconfirmed last teardown preserves
+    /// recovery rather than deleting it or inventing a successful discard.</summary>
+    public void AbandonRetiredWindow(OpenDocumentFileWindow window)
+    {
+        if (_disposed || !_windows.Contains(window)) return;
+        if (_windows.Count == 1) TryEmergencySnapshot();
+        Release(window);
+        if (_windows.Count == 0) DisposeCore(cleanExit: false);
+    }
+
+    public int GetSourceSaveFilterIndex(string? preferredExtension = null)
+    {
+        if (_saveTarget is { } saved && (string.IsNullOrWhiteSpace(preferredExtension)
+            || string.Equals(saved.Format?.Extension ?? saved.Adapter.Extension, preferredExtension, StringComparison.OrdinalIgnoreCase)))
+        {
+            var index = 0;
+            foreach (var adapter in _persistence.Adapters)
+            foreach (var format in adapter.Formats.Where(format => format.CanSave))
+            {
+                index++;
+                if (ReferenceEquals(adapter, saved.Adapter) && (saved.Format is null || format == saved.Format)) return index;
+            }
+        }
+        return _persistence.GetSourceSaveFilterIndex(Document, preferredExtension);
+    }
+
+    public bool TryResolveSaveTarget(string path, int filterIndex, out DocumentSaveTarget target)
+    {
+        if (filterIndex == 0 && _saveTarget is { } saved
+            && string.Equals(saved.Format?.Extension ?? saved.Adapter.Extension, System.IO.Path.GetExtension(path), StringComparison.OrdinalIgnoreCase))
+        {
+            target = saved with { Path = path }; return true;
+        }
+        return filterIndex > 0 ? _persistence.TryResolveSaveTarget(path, filterIndex, out target)
+            : _persistence.TryResolveCurrentSaveTarget(path, Document, out target);
+    }
+
     public void Snapshot() => SnapshotCore(false);
     public void TryEmergencySnapshot() => SnapshotCore(true);
     private void SnapshotCore(bool emergency)

@@ -40,8 +40,8 @@ public sealed class NewWindowSaveBaselineTests
         Workflow(source).IsDirty.Should().Be(dirtyAtClone);
 
         var child = fixture.OpenNewWindow(source);
-        child.Editor.Document.Should().NotBeSameAs(source.Editor.Document,
-            "this repair preserves the existing clone model; shared live views remain a separate parity gap");
+        child.Editor.Document.Should().BeSameAs(source.Editor.Document,
+            "New Window is another live view of this canonical source");
         child.Editor.PlainText.Should().Be(sourceContent);
         Workflow(child).CurrentPath.Should().Be(path);
         Workflow(child).IsDirty.Should().Be(dirtyAtClone);
@@ -111,8 +111,8 @@ public sealed class NewWindowSaveBaselineTests
         fixture.AutosaveSessions.Should().ContainSingle();
         fixture.AutosaveSessions[0].PlanRecoveries().Should().ContainSingle();
         var child = fixture.OpenNewWindow(source);
-        fixture.AutosaveSessions.Should().HaveCount(2, "the real child must use the injected autosave service as well");
-        fixture.AutosaveSessions[1].PlanRecoveries().Should().ContainSingle(
+        fixture.AutosaveSessions.Should().ContainSingle("both top-level views use the one document-owned autosave session");
+        fixture.AutosaveSessions[0].PlanRecoveries().Should().ContainSingle(
             "an available prior snapshot makes the no-offer control meaningful, independent of timer duration");
         fixture.UnexpectedDialogs.Should().BeEmpty("New Window supplies its document and must not repeat application startup recovery");
         child.Editor.PlainText.Should().Contain("supplied current document");

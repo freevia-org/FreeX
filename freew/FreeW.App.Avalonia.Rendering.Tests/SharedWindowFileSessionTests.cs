@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
@@ -80,6 +81,144 @@ public sealed class SharedWindowFileSessionTests
         return true;
     }, CancellationToken.None);
 
+    [Fact]
+    public Task StaleOpenPickerCannotReplaceTheNewOwnerOrPublishItsPath() => Session.Dispatch<bool>(async () =>
+    {
+        var answer = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var fixture = new Fixture(); var source = fixture.CreateSource(_ => { entered.SetResult(); return answer.Task; });
+        var path = fixture.PathFor("stale-open.docx"); DocxSnapshotCodec.Write(Document("stale candidate"), path);
+        var open = (Task)typeof(MainWindow).GetMethod("OpenAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(source, null)!;
+        await entered.Task;
+        var create = (Task<bool>)typeof(MainWindow).GetMethod("NewDocumentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(source, null)!;
+        (await create).Should().BeTrue(); source.Editor.InsertText("owner B live source");
+        var current = source.Editor.Document; answer.SetResult(path); await open;
+        source.Editor.Document.Should().BeSameAs(current); source.Editor.PlainText.Should().Contain("owner B live source").And.NotContain("stale candidate");
+        Workflow(source).CurrentPath.Should().BeNull(); Workflow(source).IsDirty.Should().BeTrue();
+        Workflow(source).RecentEntries.Select(entry => entry.Path).Should().NotContain(path); return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task FailedReadKeepsTheOriginalSharedOwnerHistoryAndFileIdentity() => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var source = fixture.CreateSource(); source.Editor.InsertText("prior accepted source");
+        var child = fixture.OpenNewWindow(source); var original = source.Editor.Document;
+        var path = fixture.PathFor("invalid.docx"); File.WriteAllText(path, "not an OOXML package");
+        var result = await Files(source).OpenPathAsync(path, suppressRecentFiles: true);
+        result.Outcome.Should().Be(DocumentFileExecutionOutcome.Failed); source.Editor.Document.Should().BeSameAs(original);
+        child.Editor.Document.Should().BeSameAs(original); fixture.ClosePrompts.Should().Be(0); fixture.AutosaveSessions.Should().ContainSingle();
+        Workflow(source).CurrentPath.Should().BeNull(); Workflow(source).RecentEntries.Select(x => x.Path).Should().NotContain(path);
+        child.Editor.Undo(); source.Editor.PlainText.Should().NotContain("prior accepted source");
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task FailedNativeAttachmentRollsBackTheViewWithoutRetiringItsOriginalSharedMembership() => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var source = fixture.CreateSource(); source.Editor.InsertText("retained accepted source");
+        var child = fixture.OpenNewWindow(source); var original = source.Editor.Document;
+        var owner = Field<OpenDocumentFileSession>(source, "_documentSession"); var snapshotId = owner.AutosaveSnapshotId;
+        var path = fixture.PathFor("valid-candidate.docx"); DocxSnapshotCodec.Write(Document("candidate attachment"), path);
+        var rejected = false;
+        void FailCandidate()
+        {
+            if (!rejected && source.Editor.PlainText.Contains("candidate attachment", StringComparison.Ordinal))
+            { rejected = true; throw new InvalidOperationException("synthetic native attachment callback failure"); }
+        }
+        source.Editor.DocumentLoaded += FailCandidate;
+        try
+        {
+            var result = await Files(source).OpenPathAsync(path, suppressRecentFiles: true);
+            rejected.Should().BeTrue(); result.Outcome.Should().Be(DocumentFileExecutionOutcome.Failed);
+            source.Editor.Document.Should().BeSameAs(original); child.Editor.Document.Should().BeSameAs(original);
+            Field<OpenDocumentFileSession>(source, "_documentSession").Should().BeSameAs(owner);
+            owner.WindowCount.Should().Be(2); owner.Editing.AttachedViewCount.Should().Be(2); owner.IsDisposed.Should().BeFalse();
+            owner.AutosaveSnapshotId.Should().Be(snapshotId); Workflow(source).CurrentPath.Should().BeNull();
+            Workflow(source).RecentEntries.Select(x => x.Path).Should().NotContain(path);
+            child.Editor.Undo(); source.Editor.PlainText.Should().NotContain("retained accepted source");
+        }
+        finally { source.Editor.DocumentLoaded -= FailCandidate; }
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task SaveAsFromAPeerPublishesOnePathAndSavepointToBothWindowTitles() => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var path = fixture.PathFor("shared-save.docx");
+        var source = fixture.CreateSource(savePicker: _ => Task.FromResult<FreeWDocumentSavePickerResult?>(new(path)));
+        source.Editor.InsertText("shared save contents"); var child = fixture.OpenNewWindow(source);
+        var save = (Task<bool>)typeof(MainWindow).GetMethod("SaveAsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(child, null)!;
+        (await save).Should().BeTrue(); DocxReader.Read(path).PlainText.Should().Contain("shared save contents");
+        Workflow(source).CurrentPath.Should().Be(path); Workflow(child).CurrentPath.Should().Be(path);
+        source.Title.Should().Contain("shared-save.docx").And.NotContain("*"); child.Title.Should().Contain("shared-save.docx").And.Contain(" : 2").And.NotContain("*");
+        child.Editor.Undo(); source.Title.Should().Contain("*"); child.Title.Should().Contain("*");
+        source.Editor.Redo(); source.Title.Should().NotContain("*"); child.Title.Should().NotContain("*");
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task PreviewSaveAndNewWindowUseTheFixedTemplateWithoutReplacingTheVisibleRecord() => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var source = fixture.CreateSource(); source.Editor.InsertText("Dear «Name».");
+        var owner = Field<OpenDocumentFileSession>(source, "_documentSession"); var canonical = owner.Document;
+        var merge = Field<FreeW.App.Avalonia.Ribbon.MailMergeEngine>(source, "_mailMerge");
+        merge.LoadRecipientsCsv("Name\nRecipientOne\nRecipientTwo"); merge.TogglePreview();
+        source.Editor.Document.Should().NotBeSameAs(canonical); source.Editor.PlainText.Should().Contain("RecipientOne");
+        var path = fixture.PathFor("template-copy.docx"); (await source.SaveCopyToPathAsync(path)).Should().BeTrue();
+        DocxReader.Read(path).PlainText.Should().Contain("«Name»").And.NotContain("RecipientOne");
+        source.Editor.PlainText.Should().Contain("RecipientOne"); var child = fixture.OpenNewWindow(source);
+        child.Editor.Document.Should().BeSameAs(canonical); child.Editor.PlainText.Should().Contain("«Name»");
+        source.Editor.PlainText.Should().Contain("RecipientOne"); fixture.AutosaveSessions.Should().ContainSingle();
+        merge.TogglePreview(); source.Editor.Document.Should().BeSameAs(canonical);
+        child.Editor.Undo(); source.Editor.PlainText.Should().NotContain("«Name»");
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task FinishedMergeCreatesANewDirtyOwnerAndRestoresTheOriginalTemplateView() => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var source = fixture.CreateSource(); source.Editor.InsertText("Dear «Name».");
+        var owner = Field<OpenDocumentFileSession>(source, "_documentSession"); var template = owner.Document;
+        var merge = Field<FreeW.App.Avalonia.Ribbon.MailMergeEngine>(source, "_mailMerge");
+        merge.LoadRecipientsCsv("Name\nRecipientOne\nRecipientTwo"); merge.TogglePreview();
+        var output = merge.FinishMerge(); output.Should().NotBeNull();
+        var generated = fixture.OtherWindow(source);
+        generated.Editor.Document.Should().BeSameAs(output).And.NotBeSameAs(template);
+        generated.Editor.PlainText.Should().Contain("RecipientOne").And.Contain("RecipientTwo");
+        source.Editor.Document.Should().BeSameAs(template); source.Editor.PlainText.Should().Contain("«Name»").And.NotContain("RecipientOne");
+        merge.Session.IsPreviewing.Should().BeFalse(); Workflow(generated).CurrentPath.Should().BeNull(); Workflow(generated).IsDirty.Should().BeTrue();
+        Field<OpenDocumentFileSession>(generated, "_documentSession").Should().NotBeSameAs(owner);
+        fixture.AutosaveSessions.Should().HaveCount(2, "the template and generated result are two independent canonical documents");
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ClosedOriginalWindowIsCollectibleWhileItsPeerReplaysAcceptedHistory() => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var created = CreateOriginalAndRequestClose(fixture);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (IsVisible(created.Original) && DateTime.UtcNow < deadline) { fixture.Pump(); await Task.Delay(5); }
+        IsVisible(created.Original).Should().BeFalse(); fixture.ForgetClosedWindow(created.Original);
+        created.Peer.Activate(); created.Peer.Editor.Focus(); fixture.Pump(); await Task.Yield();
+        for (var attempt = 0; attempt < 8 && created.Original.IsAlive; attempt++)
+        { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); fixture.Pump(); await Task.Delay(5); }
+        created.Original.IsAlive.Should().BeFalse("the live file owner/history/registration must retain data, not the original native window");
+        created.Peer.Editor.PlainText.Should().Contain("accepted before closing");
+        created.Peer.Editor.Undo(); created.Peer.Editor.PlainText.Should().NotContain("accepted before closing");
+        created.Peer.Editor.Redo(); created.Peer.Editor.PlainText.Should().Contain("accepted before closing");
+        return true;
+    }, CancellationToken.None);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference Original, MainWindow Peer) CreateOriginalAndRequestClose(Fixture fixture)
+    {
+        var source = fixture.CreateSource(); source.Editor.InsertText("accepted before closing");
+        var peer = fixture.OpenNewWindow(source); var weak = new WeakReference(source); source.Close();
+        return (weak, peer);
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsVisible(WeakReference reference) => reference.Target is MainWindow { IsVisible: true };
+
     private static TextDocument Document(string text)
     {
         var document = DocumentEmbeddedFontTests.Document();
@@ -101,7 +240,6 @@ public sealed class SharedWindowFileSessionTests
         private readonly IDisposable _observeWindows;
         private readonly List<MainWindow> _windows = [];
         private readonly AutosaveSnapshotStore _store;
-        private MainWindow? _source;
         public List<string> ConflictMessages { get; } = [];
         public int ClosePrompts { get; private set; }
         public List<string> UnexpectedDialogs { get; } = [];
@@ -132,10 +270,14 @@ public sealed class SharedWindowFileSessionTests
 
         public string PathFor(string name) => System.IO.Path.Combine(_directory, name);
 
-        public MainWindow CreateSource()
+        public MainWindow CreateSource(Func<FreeWDocumentOpenPickerRequest, Task<string?>>? picker = null,
+            Func<FreeWDocumentSavePickerRequest, Task<FreeWDocumentSavePickerResult?>>? savePicker = null)
         {
-            _source = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
+            var source = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
                 printService: new NoPrinterService(), suppressStartupRecoveryOffer: true,
+                pickDocumentOpenPathAsync: picker,
+                pickDocumentSaveTargetAsync: savePicker,
+                loadDocumentRecentFilesStore: () => RecentFilesStore.Load(PathFor("recent.json")),
                 promptSaveChangesAsync: _ => { ClosePrompts++; return Task.FromResult(SaveChangesPrompt.DontSave); },
                 createAutosaveSession: ports =>
                 {
@@ -143,10 +285,18 @@ public sealed class SharedWindowFileSessionTests
                     AutosaveSessions.Add(session);
                     return session;
                 }) { Width = 1200, Height = 900 };
-            _source.Show();
+            source.Show();
             Pump();
-            return _source;
+            return source;
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void ForgetClosedWindow(WeakReference reference)
+        {
+            if (reference.Target is MainWindow source && !source.IsVisible) _windows.Remove(source);
+        }
+
+        public MainWindow OtherWindow(MainWindow source) => _windows.Single(window => !ReferenceEquals(window, source));
 
         public MainWindow OpenNewWindow(MainWindow source)
         {

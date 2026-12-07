@@ -54,7 +54,7 @@ public sealed partial class MainWindow : Window
 
     private readonly DocumentPersistenceWorkflow _documentPersistence;
     private readonly FreeWDocumentFileWorkflow _documentFileWorkflow;
-    private readonly FreeWDocumentFileCommandSession _fileCommands;
+    private FreeWDocumentFileCommandSession _fileCommands => CreateCurrentFileCommands();
     private readonly IPlatformPrintService _printService;
     private readonly PortablePrintSubmissionWorkflow _portablePrintWorkflow;
     private readonly Func<Window, PrinterDiscoveryResult, CancellationToken, Task<PrintSelection?>> _showPrintSelectionDialog;
@@ -218,7 +218,11 @@ public sealed partial class MainWindow : Window
         // production AvaloniaUserMessageService owned by this window.
         IUserMessageService? messageService = null,
         Func<ReadAloudSettings, ISpeechEngine>? createReadAloudEngine = null,
-        Func<AutosaveDocumentPorts<TextDocument>, FreeWAutosaveSession>? createAutosaveSession = null)
+        Func<AutosaveDocumentPorts<TextDocument>, FreeWAutosaveSession>? createAutosaveSession = null,
+        OpenDocumentFileSession? documentFileSession = null,
+        Func<FreeWDocumentOpenPickerRequest, Task<string?>>? pickDocumentOpenPathAsync = null,
+        Func<FreeWDocumentSavePickerRequest, Task<FreeWDocumentSavePickerResult?>>? pickDocumentSaveTargetAsync = null,
+        Func<RecentFilesStore>? loadDocumentRecentFilesStore = null)
     {
         if (documentWindowNumber < 1)
             throw new ArgumentOutOfRangeException(nameof(documentWindowNumber));
@@ -226,6 +230,10 @@ public sealed partial class MainWindow : Window
         _optionsStore = optionsStore;
         _createSpeechEngine = createReadAloudEngine ?? CreateReadAloudEngine;
         _createAutosaveSession = createAutosaveSession;
+        _documentPromptOverride = promptSaveChangesAsync;
+        _documentOpenPickerOverride = pickDocumentOpenPathAsync;
+        _documentSavePickerOverride = pickDocumentSaveTargetAsync;
+        _documentRecentFilesFactory = loadDocumentRecentFilesStore;
         _documentWindowPlanner = documentWindowPlanner ?? new FreeWDocumentWindowPlanner();
         _documentWindowNumber = documentWindowNumber;
         _documentPersistence = documentPersistence ?? new DocumentPersistenceWorkflow();
@@ -278,6 +286,7 @@ public sealed partial class MainWindow : Window
                 CollapseCleanUntitledTitle: FreeWApplicationFrameDescriptor.Title.CollapseCleanDefaultDocumentTitle),
             maxRecentEntries: () => _options.RecentFilesCap,
             onChanged: OnFileWorkflowChanged,
+            loadRecentFilesStore: loadDocumentRecentFilesStore,
             saveAsync: SaveAsync,
             promptSaveChangesAsync: promptSaveChangesAsync,
             showFileCommandErrorAsync: showFileCommandErrorAsync,
@@ -285,60 +294,7 @@ public sealed partial class MainWindow : Window
             messageService: messageService,
             getText: UiText.Get);
         RefreshDocumentWindowTitle();
-        _documentFileWorkflow = new FreeWDocumentFileWorkflow(
-            _fileWorkflow.Workflow,
-            _documentPersistence,
-            new FreeWDocumentFilePorts(
-                // r164: mirrors FreeW.App.Host/FileCommands.cs's r163 fix. While Mailings > Preview
-                // Results is active, _editor.Document holds the merged, single-record document the
-                // preview loaded for on-screen display (MailMergeSessionWorkflow.TogglePreview/
-                // NavigatePreview -> MailMergeEngine.Realize -> _editor.LoadDocument), not the mail-merge
-                // template -- so Ctrl+S (routed through this same GetDocument port, for Save/Save As/Save
-                // a Copy alike) would bake the previewed recipient's literal values over every
-                // MERGEFIELD/ADDRESSBLOCK/GREETINGLINE in the user's template. Prefer the session's
-                // still-live Template whenever a preview is active, exactly as the WPF host does.
-                GetDocument: () => _mailMerge?.Session.Template ?? _editor.Document,
-                LoadDocumentAsync: (document, _) =>
-                {
-                    LoadDocumentContent(document);
-                    return ValueTask.CompletedTask;
-                },
-                ConfirmSaveCompatibilityAsync: (plan, _) =>
-                    new ValueTask<bool>(SaveCompatibilityWarningDialog.ShowAsync(this, plan)),
-                ConfirmExternallyModifiedOverwriteAsync: (path, cancellationToken) =>
-                    _fileWorkflow.ConfirmExternallyModifiedOverwriteAsync(path, cancellationToken),
-                UpdateFieldsAsync: _ =>
-                {
-                    _suppressEditorDirty = true;
-                    try
-                    {
-                        _editor.UpdateFields();
-                    }
-                    finally
-                    {
-                        _suppressEditorDirty = false;
-                    }
-                    return ValueTask.CompletedTask;
-                }));
-        _fileCommands = new FreeWDocumentFileCommandSession(
-            _documentFileWorkflow,
-            new FreeWFileCommandLifecyclePorts(
-                CurrentPath: () => _fileWorkflow.CurrentPath,
-                CurrentFileName: () => _fileWorkflow.CurrentFileName,
-                NewAsync: (action, loadAsync) => _fileWorkflow.NewAsync(action, loadAsync),
-                OpenAsync: _fileWorkflow.OpenAsync,
-                SaveAsync: _fileWorkflow.SaveAsync),
-            new FreeWDocumentFileCommandPorts(
-                LoadNewDocumentAsync: () =>
-                {
-                    LoadDocumentContent(FreeW.App.Presentation.Documents.FreeWNewBlankDocumentFactory.Create());
-                    return Task.CompletedTask;
-                },
-                PickOpenPathAsync: PromptOpenPathAsync,
-                PickPdfImportPathAsync: _pickPdfImportPathAsync,
-                PickSaveTargetAsync: PromptSavePathAsync,
-                PresentFeedback: feedback => ApplyFileFeedback(feedback)),
-            FileText);
+        _documentFileWorkflow = CreateNativeDocumentWorkflow();
         _inlineFindReplaceSession = new FindReplaceDialogSession(
             new AvaloniaFindReplaceCommandHost(_editor),
             policyText: FindReplaceDialogPlanner.ResolvePolicyText(UiText.Get),
@@ -368,22 +324,7 @@ public sealed partial class MainWindow : Window
             ToggleFieldCodes: _editor.ToggleFieldCodes,
             UpdateCurrentField: _editor.UpdateFieldAtCaret,
             InsertHyperlink: () => FreeWApplicationCommandRouter.ExecuteInsertHyperlink(_ribbonRegistry)));
-        _autosave = new AutosaveAdapter(
-            _editor,
-            _fileWorkflow.Workflow,
-            sessionFactory: _createAutosaveSession,
-            recoverInNewWindowAsync: OpenNewWindowWithRecoveredSnapshotAsync,
-            confirmDiscardOrSaveAsync: () => _fileWorkflow.ConfirmCloseAllowedAsync(
-                FreeWAutosaveProfile.Recovery.ResolveText(UiText.Get).DirtyGateAction),
-            // Deferred accessor: _mailMerge is only built later, when the Mailings tab's commands are
-            // wired up in BuildRibbon(). Null unless Mailings > Preview Results is currently showing a
-            // merged record, in which case the autosave snapshot must capture the template instead.
-            getMailMergeTemplate: () => _mailMerge?.Session.Template,
-            // Round-172 finding shared-autosave-recovery/F3: share THIS window's real
-            // FreeWDocumentFileWorkflow (built above) so a crash-recovery restore re-arms the same
-            // external-modification write-time guard a normal Ctrl+S save reads, instead of the
-            // adapter falling back to its own throwaway default instance.
-            documentFileWorkflow: _documentFileWorkflow);
+        _autosave = new AutosaveAdapter(() => _documentSession, RecoverDocumentCandidateAsync);
         _closeCoordinator = new SisterAvaloniaAsyncWindowCloseCoordinator(
             confirmCloseAllowedAsync: ConfirmCloseAllowedAndStopAutosaveAsync,
             requestClose: () =>
@@ -520,118 +461,131 @@ public sealed partial class MainWindow : Window
         // missing file, must still alert, matching the WPF host's equivalent gesture).
         _startupOpenFailed = startupDocument is null && startupArguments.Count > 0;
         _startupOpenFailurePath = startupArguments.Count > 0 ? startupArguments[0] : null;
-        if (startupDocument is null)
-            LoadDocumentAsSaved(FreeW.App.Presentation.Documents.FreeWNewBlankDocumentFactory.Create(), path: null);
-        else
-            ApplyOpenResult(startupDocument);
-        AddHandler(
-            InputElement.KeyDownEvent,
-            OnSplitHistoryKeyDown,
-            RoutingStrategies.Tunnel,
-            handledEventsToo: true);
-        AddHandler(InputElement.KeyDownEvent, OnReadAloudKeyDown, RoutingStrategies.Tunnel);
-        AddHandler(InputElement.KeyUpEvent, OnReadAloudKeyUp, RoutingStrategies.Tunnel);
-        Deactivated += OnReadAloudWindowDeactivated;
-        KeyDown += MainWindow_KeyDown;
-        AddHandler(
-            InputElement.PointerPressedEvent,
-            (_, _) => SetRibbonKeyTipsVisible(false),
-            RoutingStrategies.Tunnel,
-            handledEventsToo: true);
-        Deactivated += (_, _) => SetRibbonKeyTipsVisible(false);
-
-        // Start autosave once the window is shown; offer recovery on first open.
-        // R133-remediation: OfferRecoveryAsync now enumerates and offers EVERY pending snapshot,
-        // not just the latest. The extra windows it opens (via
-        // OpenNewWindowWithRecoveredSnapshotAsync) pass suppressStartupRecoveryOffer:true so their
-        // own Opened handler does not re-run OfferRecoveryAsync and re-prompt for the very
-        // candidates this window's call is already working through.
-        Opened += async (_, _) =>
+        try
         {
-            try
+            if (documentFileSession is not null)
+                AttachInitialDocumentOwner(documentFileSession);
+            else if (startupDocument is null)
+                LoadDocumentAsSaved(FreeW.App.Presentation.Documents.FreeWNewBlankDocumentFactory.Create(), path: null);
+            else
+                ApplyOpenResult(startupDocument);
+            _editor.DocumentLoaded += OnUnscopedEditorDocumentLoaded;
+            AddHandler(
+                InputElement.KeyDownEvent,
+                OnSplitHistoryKeyDown,
+                RoutingStrategies.Tunnel,
+                handledEventsToo: true);
+            AddHandler(InputElement.KeyDownEvent, OnReadAloudKeyDown, RoutingStrategies.Tunnel);
+            AddHandler(InputElement.KeyUpEvent, OnReadAloudKeyUp, RoutingStrategies.Tunnel);
+            Deactivated += OnReadAloudWindowDeactivated;
+            KeyDown += MainWindow_KeyDown;
+            AddHandler(
+                InputElement.PointerPressedEvent,
+                (_, _) => SetRibbonKeyTipsVisible(false),
+                RoutingStrategies.Tunnel,
+                handledEventsToo: true);
+            Deactivated += (_, _) => SetRibbonKeyTipsVisible(false);
+
+            // Start autosave once the window is shown; offer recovery on first open.
+            // R133-remediation: OfferRecoveryAsync now enumerates and offers EVERY pending snapshot,
+            // not just the latest. The extra windows it opens (via
+            // OpenNewWindowWithRecoveredSnapshotAsync) pass suppressStartupRecoveryOffer:true so their
+            // own Opened handler does not re-run OfferRecoveryAsync and re-prompt for the very
+            // candidates this window's call is already working through.
+            Opened += async (_, _) =>
             {
-                _autosave.Start();
-                // r148-startup-fileopen: deferred to Opened (not shown synchronously in the constructor)
-                // for the same reason the recovery offer below is -- AvaloniaUserMessageDialog.ShowDialog
-                // needs an owner window that is already shown.
-                await ShowStartupOpenFailureIfAnyAsync();
-                if (!suppressStartupRecoveryOffer)
-                    await _autosave.OfferRecoveryAsync(this);
-                await RefreshPrinterDiscoveryAsync();
-            }
-            catch (OperationCanceledException)
+                try
+                {
+                    _autosave.Start();
+                    // r148-startup-fileopen: deferred to Opened (not shown synchronously in the constructor)
+                    // for the same reason the recovery offer below is -- AvaloniaUserMessageDialog.ShowDialog
+                    // needs an owner window that is already shown.
+                    await ShowStartupOpenFailureIfAnyAsync();
+                    if (!suppressStartupRecoveryOffer)
+                        await _autosave.OfferRecoveryAsync(this);
+                    await RefreshPrinterDiscoveryAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    // The owner can close while a startup/recovery dialog is active.
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // Opened is an async-void event boundary. Recovery/picker infrastructure is
+                    // best-effort startup work and must not tear down an otherwise usable editor.
+                    _status.Text = SisterAppFileTextPlanner.FormatCommandFailed(
+                        FileText,
+                        UiText.Get("Operation_Startup"),
+                        ex.Message);
+                }
+            };
+
+            // shared-startup-args F1: opens every startup file argument beyond the first (already opened
+            // synchronously above), each in its own new window -- deferred to Opened so the dispatcher is
+            // guaranteed to be pumping first, mirroring the WPF host's own equivalent Loaded-deferred fan-
+            // out and OpenNewWindow()'s (already-proven-safe) window-creation pattern below.
+            if (_additionalStartupEntries.Count > 0)
+                Opened += (_, _) => OpenAdditionalStartupDocuments(_additionalStartupEntries);
+
+            // Dirty-gate on close: cancel the synchronous event and let the shared async
+            // coordinator resume the close only after the dirty decision settles.
+            Closing += OnWindowClosing;
+            Closed += (_, _) => ReleaseNativeDocumentHost();
+
+            var frame = SisterAppClientFrameBuilder.Build(SisterAppClientFrameSpec.ForWorkArea(
+                chrome: ribbon,
+                workArea: workArea,
+                statusBar: statusBar,
+                bottomPanelsAboveStatus: [findBar]));
+
+            var titleBarForeground = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
+                ThemeResources.Brush("TitleBarForeground"),
+                new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarForeground)));
+            var titleBarVisuals = new SisterQuickAccessToolbarVisualOptions
             {
-                // The owner can close while a startup/recovery dialog is active.
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                // Opened is an async-void event boundary. Recovery/picker infrastructure is
-                // best-effort startup work and must not tear down an otherwise usable editor.
-                _status.Text = SisterAppFileTextPlanner.FormatCommandFailed(
-                    FileText,
-                    UiText.Get("Operation_Startup"),
-                    ex.Message);
-            }
-        };
+                HoverBackground = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
+                    ThemeResources.Brush("TitleBarHover"),
+                    new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarHover))),
+                PressedBackground = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
+                    ThemeResources.Brush("TitleBarPressed"),
+                    new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarPressed))),
+                InteractionBorder = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
+                    ThemeResources.Brush("TitleBarButtonBorder"),
+                    new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarButtonBorder))),
+            };
+            var windowFrame = SisterAppWindowFrameBuilder.Build(new SisterAppWindowFrameSpec(
+                Window: this,
+                Body: frame.Root,
+                TitleBarBackground: AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
+                    ThemeResources.TitleBarBrush,
+                    new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBar))),
+                TitleBarForeground: titleBarForeground,
+                AppBadgeLetter: App.ActiveTheme.VisualAssets.ProductGlyph,
+                AppBadgeBackground: AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
+                    ThemeResources.BadgeBrush,
+                    new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.Accent)))));
+            _titleBar = windowFrame.TitleBar;
+            _quickAccessButtons = SisterQuickAccessToolbarBuilder.Render(
+                windowFrame.QatHost,
+                new SisterQuickAccessToolbarActions(
+                    Save: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocument),
+                    Undo: () => _applicationCommands.Execute(FreeWKeyboardCommand.Undo),
+                    Redo: () => _applicationCommands.Execute(FreeWKeyboardCommand.Redo)),
+                titleBarForeground,
+                titleBarVisuals);
 
-        // shared-startup-args F1: opens every startup file argument beyond the first (already opened
-        // synchronously above), each in its own new window -- deferred to Opened so the dispatcher is
-        // guaranteed to be pumping first, mirroring the WPF host's own equivalent Loaded-deferred fan-
-        // out and OpenNewWindow()'s (already-proven-safe) window-creation pattern below.
-        if (_additionalStartupEntries.Count > 0)
-            Opened += (_, _) => OpenAdditionalStartupDocuments(_additionalStartupEntries);
-
-        // Dirty-gate on close: cancel the synchronous event and let the shared async
-        // coordinator resume the close only after the dirty decision settles.
-        Closing += OnWindowClosing;
-        Closed += (_, _) => _autosave.Dispose();
-
-        var frame = SisterAppClientFrameBuilder.Build(SisterAppClientFrameSpec.ForWorkArea(
-            chrome: ribbon,
-            workArea: workArea,
-            statusBar: statusBar,
-            bottomPanelsAboveStatus: [findBar]));
-
-        var titleBarForeground = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
-            ThemeResources.Brush("TitleBarForeground"),
-            new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarForeground)));
-        var titleBarVisuals = new SisterQuickAccessToolbarVisualOptions
+            Content = windowFrame.Root;
+            InstallInitialEditorFocus();
+            InstallMacOsMenu();
+            UpdateStatus();
+        }
+        catch (Exception constructionFailure)
         {
-            HoverBackground = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
-                ThemeResources.Brush("TitleBarHover"),
-                new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarHover))),
-            PressedBackground = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
-                ThemeResources.Brush("TitleBarPressed"),
-                new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarPressed))),
-            InteractionBorder = AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
-                ThemeResources.Brush("TitleBarButtonBorder"),
-                new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBarButtonBorder))),
-        };
-        var windowFrame = SisterAppWindowFrameBuilder.Build(new SisterAppWindowFrameSpec(
-            Window: this,
-            Body: frame.Root,
-            TitleBarBackground: AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
-                ThemeResources.TitleBarBrush,
-                new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.TitleBar))),
-            TitleBarForeground: titleBarForeground,
-            AppBadgeLetter: App.ActiveTheme.VisualAssets.ProductGlyph,
-            AppBadgeBackground: AvaloniaThemeResourceResolver.ResolveOr<IBrush>(
-                ThemeResources.BadgeBrush,
-                new SolidColorBrush(AvaloniaThemeApplier.ToColor(BrandThemes.FreeW.Colors.Accent)))));
-        _titleBar = windowFrame.TitleBar;
-        _quickAccessButtons = SisterQuickAccessToolbarBuilder.Render(
-            windowFrame.QatHost,
-            new SisterQuickAccessToolbarActions(
-                Save: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocument),
-                Undo: () => _applicationCommands.Execute(FreeWKeyboardCommand.Undo),
-                Redo: () => _applicationCommands.Execute(FreeWKeyboardCommand.Redo)),
-            titleBarForeground,
-            titleBarVisuals);
+            try { ReleaseNativeDocumentHost(); }
+            catch (Exception cleanupFailure) { throw new AggregateException("Window construction and owned attachment cleanup failed.", constructionFailure, cleanupFailure); }
+            throw;
+        }
 
-        Content = windowFrame.Root;
-        InstallInitialEditorFocus();
-        InstallMacOsMenu();
-        UpdateStatus();
     }
 
     private void ApplyWindowIcon() =>
@@ -1575,12 +1529,10 @@ public sealed partial class MainWindow : Window
         return _documentPersistence.Open(path).Document;
     }
 
-    private void LoadReviewResult(TextDocument document, string statusText)
+    private void LoadReviewResult(TextDocument document, string statusText) => RunUiTask(async () =>
     {
-        LoadDocumentContent(document);
-        _fileWorkflow.MarkDirtyWithPath(null);
-        _status.Text = statusText;
-    }
+        if (await ReplaceFreshDocumentAsync(document, new(InitiallyDirty: true), CaptureFileInvocation())) _status.Text = statusText;
+    });
 
     private async Task ReplyToCommentAsync()
     {
@@ -1686,29 +1638,24 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var plan = _documentWindowPlanner.CreateNext(
-                _editor.Document,
-                _fileWorkflow.CurrentPath,
-                _fileWorkflow.IsDirty);
-            var second = new MainWindow(
-                Array.Empty<string>(),
-                _options,
-                _optionsStore,
+            var invocation = CaptureFileInvocation();
+            if (!IsFileInvocationCurrent(invocation) || invocation.Owner is null) return;
+            var second = new MainWindow([], _options, _optionsStore,
+                documentPersistence: _documentPersistence,
                 documentWindowPlanner: _documentWindowPlanner,
-                documentWindowNumber: plan.WindowNumber,
+                documentWindowNumber: _documentWindowPlanner.ReserveNextViewNumber(),
                 suppressStartupRecoveryOffer: true,
-                createAutosaveSession: _createAutosaveSession);
-            second.LoadDocumentContent(plan.Document);
-            second._fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty);
-            second._documentFileWorkflow.ApplyWindowState(plan.CurrentPath);
+                createAutosaveSession: _createAutosaveSession,
+                documentFileSession: invocation.Owner,
+                promptSaveChangesAsync: _documentPromptOverride,
+                pickDocumentOpenPathAsync: _documentOpenPickerOverride,
+                pickDocumentSaveTargetAsync: _documentSavePickerOverride,
+                loadDocumentRecentFilesStore: _documentRecentFilesFactory);
             second.Show();
         }
         catch (Exception ex)
         {
-            _status.Text = SisterAppFileTextPlanner.FormatCommandFailed(
-                FileText,
-                FreeWFileTextResources.NewWindowCommand,
-                ex.Message);
+            _status.Text = SisterAppFileTextPlanner.FormatCommandFailed(FileText, FreeWFileTextResources.NewWindowCommand, ex.Message);
         }
     }
 
@@ -1747,46 +1694,24 @@ public sealed partial class MainWindow : Window
     /// Factored out of <see cref="OpenNewWindowWithRecoveredSnapshotAsync"/> so tests can observe the
     /// store the production path builds without showing a window.
     /// </summary>
-    internal static async Task<MainWindow> CreateRecoveredSnapshotWindowAsync(
-        string snapshotPath,
-        string? originalFilePath)
+    internal static Task<MainWindow> CreateRecoveredSnapshotWindowAsync(string snapshotPath, string? originalFilePath)
     {
-        var newWindow = new MainWindow(
-            Array.Empty<string>(),
-            null,
-            ApplicationOptionsStore<FreeWOptions>.Create(),
-            suppressStartupRecoveryOffer: true);
-
-        // r172: read the snapshot through the GUARDED workflow rather than DocxReader plus a bare
-        // MarkDirtyWithPath. The hand-rolled load left the new window _documentFileWorkflow guard
-        // baseline null while its CurrentPath was the real original file, so the first save in a
-        // recovered window skipped the changed-on-disk check and could overwrite a copy edited
-        // while the app was gone. OpenSnapshotAsync is the one place that arms that baseline.
-        await newWindow._documentFileWorkflow.OpenSnapshotAsync(snapshotPath, originalFilePath);
-        return newWindow;
-    }
-
-    private void OpenMailMergeErrorReport(TextDocument report)
-    {
-        // r173 remediation: pass THIS window's real options store. The parameterless ctor
-        // defaults to an in-memory store, so any option the user changed from the error-report
-        // window was silently discarded on close. Same defect the WPF shell had; its twin was
-        // fixed in the same round and this one was missed.
-        var reportWindow = new MainWindow(Array.Empty<string>(), null, _optionsStore)
+        var persistence = new DocumentPersistenceWorkflow();
+        var snapshot = persistence.OpenSnapshot(snapshotPath, originalFilePath);
+        PrepareFreshDocument(snapshot.Document, snapshot.TargetPath);
+        var owner = CreateDocumentFileOwnerCore(snapshot.Document, new(snapshot.TargetPath, InitiallyDirty: true,
+            IsReadOnly: snapshot.IsFileSystemReadOnly,
+            LastWriteTimeUtc: snapshot.TargetPath is { } path && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null), persistence);
+        try
         {
-            Title = FreeWUiTextCatalog.MailMergeErrorReportWindowTitle
-        };
-        reportWindow.LoadDocumentContent(report);
-        reportWindow.Show();
-        reportWindow._editor.Focus();
+            return Task.FromResult(new MainWindow([], null, ApplicationOptionsStore<FreeWOptions>.Create(),
+                documentPersistence: persistence, suppressStartupRecoveryOffer: true, documentFileSession: owner));
+        }
+        catch { owner.Dispose(); throw; }
     }
 
-    /// <summary>
-    /// AV-VIEW: Window > Arrange All. Tiles every visible FreeW top-level window on the screen that
-    /// owns this window, using the screen working area so desktop panels/taskbars remain unobscured.
-    /// Avalonia reports working-area coordinates in physical pixels while Window dimensions are DIPs;
-    /// the planner converts only the latter before applying each tile.
-    /// </summary>
+    private void OpenMailMergeErrorReport(TextDocument report) => OpenIndependentDocumentWindow(report);
+
     private void ArrangeAllWindows()
     {
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
@@ -2502,6 +2427,7 @@ public sealed partial class MainWindow : Window
         registry.Register(new RibbonCommandId("freew.select-all"), new ActionRibbonCommand(() => ResolveClipboardEditor(forMutation: false)?.SelectAll()));
         _ribbonRegistry = registry;
         _mailMerge = mailMerge;
+        mailMerge.ConfigureDocumentPresentation(PresentMailMergeDocument, OpenIndependentDocumentWindow);
         registry.Register(new RibbonCommandId("freew.start-mail-merge"),
             new ActionRibbonCommand(() => RunUiTask(OpenStartMailMergeAsync)));
         registry.Register(new RibbonCommandId("freew.merge-envelopes"),
@@ -3625,13 +3551,12 @@ public sealed partial class MainWindow : Window
         e.Cancel = _closeCoordinator.ShouldCancelClosing();
     }
 
-    private async Task<bool> ConfirmCloseAllowedAndStopAutosaveCoreAsync()
+    private Task<bool> ConfirmCloseAllowedAndStopAutosaveCoreAsync()
     {
-        if (!await _fileWorkflow.ConfirmCloseAllowedAsync("closing"))
-            return false;
-
-        await _autosave.StopAsync();
-        return true;
+        var invocation = CaptureFileInvocation();
+        return invocation.Owner is null || !IsFileInvocationCurrent(invocation)
+            ? Task.FromResult(true)
+            : invocation.Owner.CloseAsync(CreateDocumentOperationHost(invocation));
     }
 
     private Task<bool> ConfirmCloseAllowedAndStopAutosaveAsync() =>
@@ -4120,9 +4045,9 @@ public sealed partial class MainWindow : Window
         return file?.LocalPath;
     }
 
-    private Task<bool> SaveAsync() => _fileCommands.SaveAsync();
+    private Task<bool> SaveAsync() => SaveCurrentDocumentOwnerAsync();
 
-    private Task<bool> SaveAsAsync() => _fileCommands.SaveAsAsync();
+    private Task<bool> SaveAsAsync() => SaveDocumentOwnerAsAsync();
 
     private async Task<FreeWDocumentSavePickerResult?> PromptSavePathAsync(
         FreeWDocumentSavePickerRequest request)
@@ -4762,61 +4687,19 @@ public sealed partial class MainWindow : Window
 
     private void LoadDocumentAsSaved(TextDocument document, string? path)
     {
-        LoadDocumentContent(document);
-
-        if (path is null)
-            _fileWorkflow.MarkSavedWithoutPath();
-        else
-            MarkDocumentSavedWithPath(path);
-
-        if (document.UpdateFieldsOnOpen)
-        {
-            _suppressEditorDirty = true;
-            try
-            {
-                _editor.UpdateFields();
-            }
-            finally
-            {
-                _suppressEditorDirty = false;
-            }
-        }
+        if (_documentSession is not null) throw new InvalidOperationException("Saved initialization requires a fresh document host.");
+        PrepareFreshDocument(document, path);
+        AttachInitialDocumentOwner(CreateDocumentFileOwner(document, new(path,
+            LastWriteTimeUtc: path is not null && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null)));
     }
 
-    /// <summary>
-    /// Swaps the whole document out from under the window (File &gt; New / Open / recovery restore).
-    ///
-    /// <para>
-    /// The mail-merge session lives for the lifetime of the WINDOW, but its
-    /// <see cref="FreeW.App.Presentation.Ribbon.MailMergeSession.Template"/> belongs to ONE document.
-    /// Now that the autosave port prefers that template whenever a preview is active, a preview left
-    /// running on document A would otherwise be snapshotted under document B the moment the user opened
-    /// B -- the same wider blast radius the WPF host closed in <c>FileCommands</c>'
-    /// <c>AbandonStaleMailMergePreview</c>. Ending the preview here only drops the template; the loaded
-    /// recipients and field mapping survive, so re-running a merge in this window need not start over.
-    /// </para>
-    /// </summary>
+    // Compatibility for an explicitly unguarded native replacement. Real file commands use the
+    // typed staged adopter; DocumentLoaded preserves the retired source's recovery here.
     private void LoadDocumentContent(TextDocument document)
     {
-        // r164 remediation (paired with the GetDocument fallback above). _mailMerge is built once per
-        // WINDOW, but its Session.Template is captured per DOCUMENT by TogglePreview; nothing cleared it
-        // when a different document was loaded here. With Save now preferring Template whenever one is
-        // set, a preview left active on document A would otherwise get written over document B the
-        // moment this window loaded B and the user pressed Ctrl+S -- a document that has nothing to do
-        // with the mail merge. This is a no-op on a fresh window (Session.Template is already null) and
-        // does not touch the recipient data/mapping, only the stashed template.
-        _mailMerge?.Session.EndPreview();
-        StopReadAloud();
+        _mailMerge?.Session.EndPreview(); StopReadAloud();
         ApplyViewDepthTransition(_viewSession.RestoreLiveEditor(), updateStatus: false);
-        _suppressEditorDirty = true;
-        try
-        {
-            _editor.LoadDocument(document);
-        }
-        finally
-        {
-            _suppressEditorDirty = false;
-        }
+        _editor.LoadDocument(document);
     }
 
     private void ToggleReadAloud()
@@ -4924,7 +4807,7 @@ public sealed partial class MainWindow : Window
 
     private void OnDocumentEditorChanged(DocumentView source)
     {
-        if (_synchronizingSplitEditors)
+        if (_synchronizingSplitEditors || _changingDocumentBinding)
             return;
 
         if (!ReferenceEquals(source, _editor))
@@ -4946,8 +4829,8 @@ public sealed partial class MainWindow : Window
             finally { _synchronizingSplitEditors = false; }
         }
 
-        if (!_suppressEditorDirty)
-            _fileWorkflow.RecordContentChange();
+        if (!_suppressEditorDirty && !_changingDocumentBinding)
+            SyncDocumentFileChrome();
 
         UpdateStatus(ResolveActiveDocumentEditor());
     }
@@ -4997,7 +4880,7 @@ public sealed partial class MainWindow : Window
     /// class this shell has been bitten by before.
     /// </summary>
     private bool IsCurrentDocumentReadOnly() =>
-        _documentFileWorkflow is { IsCurrentFileReadOnly: true };
+        _documentSession?.IsReadOnly == true;
 
     private void RefreshDocumentWindowTitle()
     {
@@ -5073,7 +4956,7 @@ public sealed partial class MainWindow : Window
             Save: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocument),
             SaveAs: () => _applicationCommands.Execute(FreeWKeyboardCommand.SaveDocumentAs),
             SaveAsFormat: (extension, filterIndex) =>
-                RunUiTask(() => _fileCommands.SaveAsFormatAsync(extension, filterIndex)),
+                RunUiTask(() => SaveDocumentOwnerAsAsync(extension, filterIndex)),
             SaveCopy: () => RunUiTask(SaveCopyAsync),
             OpenContainingFolder: path =>
             {
@@ -5105,10 +4988,10 @@ public sealed partial class MainWindow : Window
             GetPersonalTemplatesFolder: () =>
                 PersonalTemplatesFolder.Resolve(_options.PersonalTemplatesFolder));
 
-    private async Task SaveCopyAsync() => await _fileCommands.SaveCopyAsync();
+    private async Task SaveCopyAsync() => await SaveDocumentOwnerAsAsync(kind: DocumentSaveExecutionKind.SaveCopy);
 
     internal Task<bool> SaveCopyToPathAsync(string path, int filterIndex = 0)
-        => _fileCommands.SavePathAsync(path, filterIndex, DocumentSaveExecutionKind.SaveCopy);
+        => SaveDocumentOwnerPathAsync(path, filterIndex, DocumentSaveExecutionKind.SaveCopy);
 
     private async Task OpenPropertiesAsync()
     {

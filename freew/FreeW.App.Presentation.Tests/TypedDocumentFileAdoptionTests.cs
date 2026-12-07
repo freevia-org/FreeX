@@ -20,7 +20,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     [InlineData(false)]
     public async Task OpenReceivesExactTypedOriginAndPublishesOnlyAfterAcceptedAdoption(bool accept)
     {
-        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior);
+        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior, suppressRecentFiles: true);
         var d = Document("new source"); var path = PathFor("opened.docx"); var adapter = new DocxFileAdapter();
         var origin = new DocumentOpenResult(d, path, false, adapter, adapter.Formats[0], DateTime.UtcNow, true);
         DocumentOpenResult? observed = null; var legacyLoads = 0; var names = new List<string?>();
@@ -42,7 +42,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     [InlineData(false)]
     public async Task SnapshotKeepsOriginalTargetAndDeclinePreservesPriorLifecycle(bool accept)
     {
-        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior);
+        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior, suppressRecentFiles: true);
         var original = PathFor("original.docx"); var snapshot = PathFor("snapshot.docx");
         DocxSnapshotCodec.Write(Document("snapshot contents"), snapshot); DocxSnapshotCodec.Write(Document("original contents"), original);
         DocumentSnapshotOpenResult? observed = null; var legacyLoads = 0;
@@ -61,7 +61,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     [InlineData(false)]
     public async Task ImportCarriesItsAdapterAndDoesNotMakeADeclinedCandidateDirty(bool accept)
     {
-        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior);
+        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior, suppressRecentFiles: true);
         var d = Document("imported contents"); var adapter = new ImportAdapter(d); var path = PathFor("import.pdf"); File.WriteAllText(path, "synthetic adapter payload");
         DocumentImportResult? observed = null; var legacyLoads = 0;
         var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(pdfImportAdapters: [adapter]), new(() => Document("prior"),
@@ -76,7 +76,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     [Fact]
     public async Task NativeAdoptionFailureDoesNotPublishPathRecentsOrFileName()
     {
-        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior); var names = new List<string?>();
+        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior, suppressRecentFiles: true); var names = new List<string?>();
         var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(), new(() => Document("prior"),
             (_, _) => ValueTask.CompletedTask, SetCurrentFileName: names.Add)
         { TryLoadOpenedDocumentAsync = (_, _) => throw new InvalidOperationException("native attachment failed") });
@@ -94,7 +94,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
         using var second = new OpenDocumentFileSession(new(Document("second")), new(), autosave: new(ports =>
             new FreeWAutosaveSession(ports, new AutosaveSnapshotStore(PathFor("second-recovery")))));
         var firstWindow = first.AttachWindow(); var secondWindow = second.AttachWindow(); var current = first;
-        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior);
+        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior, suppressRecentFiles: true);
         var adapter = new ReentrantTextAdapter(() => current = second); var candidate = PathFor("candidate.txt"); File.WriteAllText(candidate, "candidate source");
         var adopted = 0;
         var workflow = new FreeWDocumentFileWorkflow(lifecycle, new([adapter]), new(() => current.Document,
