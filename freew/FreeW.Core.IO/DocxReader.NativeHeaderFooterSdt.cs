@@ -9,6 +9,10 @@ public static partial class DocxReader
     private static bool IsNativeRichTextHeaderFooterSource(XElement root, string partPath)
     {
         var children = root.Elements().ToArray();
+        // The same ordinary payload can be authored directly in a story, without an SDT.
+        // It must cross every payload guard used by the existing unbound rich-text class.
+        if (children.Length == 3)
+            return IsNativeMixedHeaderFooterPayload(root, partPath, children);
         if (children.Length != 1 || children[0].Name != W + "sdt" || HasNonWhitespaceText(root))
             return false;
         var wrapper = children[0];
@@ -46,12 +50,17 @@ public static partial class DocxReader
                 return false;
         }
 
-        var blocks = content.Elements().ToArray();
-        if (blocks.Length != 3 || blocks[0].Name != W + "p" || blocks[1].Name != W + "tbl" || blocks[2].Name != W + "p")
+        return IsNativeMixedHeaderFooterPayload(root, partPath, content.Elements().ToArray());
+    }
+
+    private static bool IsNativeMixedHeaderFooterPayload(XElement root, string partPath, XElement[] blocks)
+    {
+        if (HasNonWhitespaceText(root) || blocks.Length != 3
+            || blocks[0].Name != W + "p" || blocks[1].Name != W + "tbl" || blocks[2].Name != W + "p")
             return false;
 
-        // Validate the payload against the exhaustive ordinary decoder boundary without stripping
-        // the real source wrapper. The ordered decoder below still receives the original XML.
+        // Recognition checks copies; the ordered decoder still receives the complete original
+        // source, including its wrapper when one exists.
         var ordinary = new XElement(root.Name, root.Attributes(), blocks.Select(block => new XElement(block)));
         if (!RemoveUnusedNativeRootIgnorable(root, ordinary)) return false;
         if (OrdinaryHeaderFooterSourceReason(ordinary) is not null || HasDuplicateNativeProperties(ordinary)
