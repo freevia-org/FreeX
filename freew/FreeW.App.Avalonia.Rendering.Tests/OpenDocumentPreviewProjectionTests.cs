@@ -260,14 +260,14 @@ public sealed class OpenDocumentPreviewProjectionTests
             var chart = Chart.Create(ChartKind.Column, new[] { "One", "Two" }, new[] { 1.0, 3.0 });
             chart.StyleId = 1; chart.WidthPt = 240; chart.HeightPt = 150;
             chart.Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront, VerticalOffsetPt = 30 };
-            paragraph.Runs.Add(Run.FromChart(chart));
+            paragraph.Runs.Add(global::FreeW.Core.Model.Run.FromChart(chart));
         }
         else if (family == "SmartArt")
         {
             var art = SmartArt.Create(SmartArtKind.Process, new[] { "Plan", "Build" });
             art.WidthPt = 240; art.HeightPt = 150;
             art.Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront, VerticalOffsetPt = 30 };
-            paragraph.Runs.Add(Run.FromSmartArt(art));
+            paragraph.Runs.Add(global::FreeW.Core.Model.Run.FromSmartArt(art));
         }
         else document.Blocks.Add(new Paragraph("Second paragraph") { StyleId = "Normal" });
         return document;
