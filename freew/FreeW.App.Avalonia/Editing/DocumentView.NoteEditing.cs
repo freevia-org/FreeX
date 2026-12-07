@@ -234,6 +234,7 @@ public sealed partial class DocumentView
     private bool ApplyNotePlan(NoteEditorPlan? plan, string label)
     {
         if (plan is null || !plan.IsAvailable) return false;
+        plan = NoteAnnotationCleanupPlanner.CoupleLiteralEdit(plan);
         plan.Execute(_bus, label);
         ClearPendingFontFormatting(); PlaceNoteCaret(plan.CaretParagraph, plan.CaretSourceOffset, plan.CaretAtParagraphStart);
         InvalidateLayoutAndVisual(); CaretMoved?.Invoke(); return true;

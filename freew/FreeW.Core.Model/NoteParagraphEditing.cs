@@ -52,6 +52,7 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
         _affectedControls = targets.Select(run => run.Control).ToArray();
     }
     internal StoryParagraphRunEditPlan AfterPlan => _after;
+    internal IReadOnlyList<Run> AdmittedSourceRuns => Array.AsReadOnly(_initialRuns);
     public NoteStoryOwner Owner => _address.Owner;
     public string Label => "Edit Note Text";
     public DocumentCommandMutationKind MutationKind => _affectedControls.Any(control => control is not null)

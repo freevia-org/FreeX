@@ -4,6 +4,7 @@ public sealed class NoteEditorPlan
 {
     private readonly NoteStoryOwner _owner;
     private readonly IDocumentCommand[] _commands;
+    internal IReadOnlyList<IDocumentCommand> AdmittedCommands => Array.AsReadOnly(_commands);
     public Paragraph CaretParagraph { get; }
     public int CaretSourceOffset { get; }
     public bool CaretAtParagraphStart { get; }
