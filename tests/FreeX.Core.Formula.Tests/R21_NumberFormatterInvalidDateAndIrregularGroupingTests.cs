@@ -1,4 +1,4 @@
-﻿using FreeX.Core.Formula;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 using FluentAssertions;
 
