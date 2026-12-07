@@ -156,6 +156,7 @@ docx reader/writer; unsupported renderings are noted under [Known limitations](#
 ### Review & collaboration
 - **Comments** (`word/comments.xml`, `w:commentRangeStart/End` + `w:commentReference`) with author/text tooltip.
 - **Track changes** (`w:ins`/`w:del`, author/date) with Track-Changes toggle and Accept All / Reject All.
+- **Tracked paragraph formatting and styles** retain the earlier paragraph formatting and style link in DOCX. Individual formatting rows for top-level body paragraphs can be accepted or rejected separately from text and paragraph-mark revisions, with Undo/Redo preserving that distinction.
 - **Compare documents** — two-level (paragraph-anchor + word-level) LCS diff producing tracked changes.
 - **Restrict editing / protection** — Restrict Editing pane (No changes / Tracked changes / Comments / Filling in forms), enforced on the live editor (read-only, forced track-changes, comment-only) and persisted as `w:documentProtection` (`w:edit` + `w:enforcement`) in `settings.xml`; "Stop Protection" lifts it.
 - **Mark as Final** — Word's advisory read-only flag (`_MarkAsFinal` boolean custom property in `docProps/custom.xml`): locks the editor, shows a "Marked as Final" banner, and "Edit Anyway" clears it.
@@ -243,6 +244,8 @@ self-contained and does not pull in FreeX. The build treats warnings as errors, 
 ---
 
 ## Known limitations
+
+- **Legacy tracked paragraph styles** may lack the earlier style link. Rejecting such a revision preserves the current style; resolve the pending revision before making another tracked style change. Individual paragraph-formatting review rows currently cover top-level body paragraphs; other stories use Accept All / Reject All.
 
 FreeW renders into a WPF `FlowDocument`, which is excellent for live editing but cannot reproduce every
 print-layout detail. The model/IO still round-trip these faithfully; the live view is the approximation.
