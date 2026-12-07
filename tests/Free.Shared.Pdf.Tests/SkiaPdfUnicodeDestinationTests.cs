@@ -55,6 +55,21 @@ public sealed class SkiaPdfUnicodeDestinationTests
         AssertAuthoredNameBytes(bytes, names, occurrences);
     }
 
+    [Theory]
+    [InlineData("vector")]
+    [InlineData("rasterized")]
+    public void LegitimateUnicodeReplacementCharacterIsAcceptedAndDistinctFromQuestionMark(string backend)
+    {
+        string[] names = ["\ufffd", "?"];
+        int[] occurrences = [0, 1, 0];
+        using var output = new OutputStream("readable");
+        var bytes = Export(backend, NavigationDocument(names, occurrences), output);
+        using var pdf = PdfDocument.Open(bytes);
+
+        AssertDestinations(pdf, names.Length, occurrences);
+        AssertAuthoredNameBytes(bytes, names, occurrences);
+    }
+
     public static IEnumerable<object[]> InvalidEmittedNames()
     {
         foreach (var backend in new[] { "vector", "rasterized" })
