@@ -190,6 +190,8 @@ public static class SkiaPdfWriter
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("PDF export requires at least one rendered page.");
 
+        SkiaPdfDestinationEncoding.ValidateEmittedNames(document);
+
         if (stream.CanSeek)
         {
             stream.Position = 0;
@@ -311,9 +313,10 @@ public static class SkiaPdfWriter
     {
         foreach (var destination in PdfAnnotationPlanner.BuildNamedDestinations(page))
         {
+            using var name = SkiaPdfDestinationEncoding.CreateData(destination.Name);
             canvas.DrawNamedDestinationAnnotation(
                 new SKPoint((float)destination.X, (float)destination.Y),
-                destination.Name);
+                name);
         }
     }
 
@@ -325,7 +328,10 @@ public static class SkiaPdfWriter
             if (!string.IsNullOrEmpty(link.Uri))
                 canvas.DrawUrlAnnotation(rect, link.Uri);
             else
-                canvas.DrawLinkDestinationAnnotation(rect, link.DestinationName!);
+            {
+                using var name = SkiaPdfDestinationEncoding.CreateData(link.DestinationName!);
+                canvas.DrawLinkDestinationAnnotation(rect, name);
+            }
         }
     }
 

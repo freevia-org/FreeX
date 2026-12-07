@@ -48,7 +48,7 @@ internal static partial class SkiaPdfCatalog
                     double.Parse(rect.Groups[name].Value, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
                 var candidates = pending.Where(item => !item.Used && (uri is not null
                     ? !string.IsNullOrEmpty(item.Plan.Uri) && NativeAnnotationText(item.Plan.Uri) == uri
-                    : string.IsNullOrEmpty(item.Plan.Uri) && NativeAnnotationText(item.Plan.DestinationName!) == destination))
+                    : string.IsNullOrEmpty(item.Plan.Uri) && item.Plan.DestinationName == destination))
                     .Select(item => (Item: item, Distance: LinkDistance(item.Plan, canvasHeight, coordinates)))
                     .Where(item => item.Distance <= 1).OrderBy(item => item.Distance).ToArray();
                 if (candidates.Length == 0)
@@ -82,8 +82,8 @@ internal static partial class SkiaPdfCatalog
 
     private static string NativeAnnotationText(string value)
     {
-        // Pinned SkiaSharp 3.119.4 string annotation overloads use SKData.FromCString (ASCII).
-        // Match that existing transport only; never normalize/rewrite the native URI or name.
+        // External URLs still use pinned SkiaSharp's ASCII string overload. Match that existing
+        // transport only; internal names use exact UTF8 through the raw SKData overload instead.
         var bytes = Encoding.ASCII.GetBytes(value);
         var zero = Array.IndexOf(bytes, (byte)0);
         return Encoding.ASCII.GetString(bytes, 0, zero < 0 ? bytes.Length : zero);
