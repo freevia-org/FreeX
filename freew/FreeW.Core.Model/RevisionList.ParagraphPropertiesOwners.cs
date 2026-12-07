@@ -126,12 +126,14 @@ public static partial class RevisionList
     {
         if (owners.Count == 0) return [];
         var ledger = PropertiesOwnerLedger.Capture(owners[0].Document);
+        if (!ledger.IsValid) throw new InvalidOperationException("The resolved grouped source ownership is invalid.");
         return owners.Select(owner => owner.SealAppliedBoundary(ledger.Count(owner.Paragraph))).ToArray();
     }
     internal static void ValidateAppliedPropertiesOwners(TextDocument document, IReadOnlyList<PropertiesAppliedBoundary> boundaries)
     {
         if (boundaries.Count == 0) return;
         var ledger = PropertiesOwnerLedger.Capture(document);
+        if (!ledger.IsValid) throw new InvalidOperationException("The resolved grouped source ownership changed before Undo.");
         foreach (var boundary in boundaries) boundary.Validate(document, ledger.Count(boundary.Paragraph));
     }
     private static HeaderAttachment[] CurrentAttachments(TextDocument document, HeaderFooter story)
@@ -177,6 +179,8 @@ public static partial class RevisionList
             (source with { TabStops = expected.TabStops }) == expected && source.TabStops.SequenceEqual(expected.TabStops);
     }
 
+    private sealed class PropertiesOwnerCycleException() : InvalidOperationException("Cyclic paragraph-properties source ownership supplies no review authority.") { }
+
     private sealed class PropertiesOwnerLedger
     {
         private readonly TextDocument _document;
@@ -184,21 +188,30 @@ public static partial class RevisionList
         private readonly Dictionary<Paragraph, int> _counts = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> _ancestry = new(ReferenceEqualityComparer.Instance);
         private Paragraph? _lastLegacy;
+        internal bool IsValid { get; private set; }
         private PropertiesOwnerLedger(TextDocument document) => _document = document;
         internal static PropertiesOwnerLedger Capture(TextDocument document)
         {
-            HeaderFooter.ValidateOrderedDocumentOwnership(document);
-            var result = new PropertiesOwnerLedger(document); result.Capture(); return result;
+            try
+            {
+                HeaderFooter.ValidateOrderedDocumentOwnership(document);
+                var result = new PropertiesOwnerLedger(document); result.Capture(); result.IsValid = true; return result;
+            }
+            // Admission of NEW pPr authority must not expand the legacy listing/query failure
+            // scope. Discard the whole partial ledger, never admit an early valid-looking owner.
+            // Actual resolution keeps its existing structural/source validation.
+            catch (HeaderFooterIntegrityException) { return new(document); }
+            catch (PropertiesOwnerCycleException) { return new(document); }
         }
         internal int Count(Paragraph paragraph) => _counts.GetValueOrDefault(paragraph);
         internal bool TryGetOwner(Paragraph paragraph, out ParagraphPropertiesOwner owner)
         {
             owner = null!;
-            if (!_counts.TryGetValue(paragraph, out var count) || count != 1) return false;
+            if (!IsValid || !_counts.TryGetValue(paragraph, out var count) || count != 1) return false;
             owner = _occurrences.First(item => ReferenceEquals(item.Paragraph, paragraph));
             return owner.Eligible;
         }
-        internal IEnumerable<ParagraphPropertiesOwner> Owners => _occurrences.Where(owner => owner.Eligible && _counts[owner.Paragraph] == 1);
+        internal IEnumerable<ParagraphPropertiesOwner> Owners => _occurrences.Where(owner => IsValid && owner.Eligible && _counts[owner.Paragraph] == 1);
         internal Dictionary<int, List<ParagraphPropertiesWitness>> EmissionPoints(Paragraph[] legacy)
         {
             // A reference joins an ALREADY admitted exact owner to its existing row position only.
@@ -241,7 +254,7 @@ public static partial class RevisionList
         private static List<PropertiesEdge> Append(IReadOnlyList<PropertiesEdge> path, params PropertiesEdge[] edges) => [.. path, .. edges];
         private void Enter(object node)
         {
-            if (!_ancestry.Add(node)) throw new InvalidOperationException("Cyclic paragraph-properties source ownership supplies no review authority.");
+            if (!_ancestry.Add(node)) throw new PropertiesOwnerCycleException();
         }
         private void Note(int id, object note, bool footnote)
         {
