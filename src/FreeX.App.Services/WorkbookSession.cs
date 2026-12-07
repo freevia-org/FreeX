@@ -1307,18 +1307,9 @@ public sealed partial class WorkbookSession : IDisposable
 
     public GridRange SelectCurrentRegionOrAll()
     {
-        if (SelectionRangeService.GetCurrentRegion(ActiveSheet, ActiveCell) is { } currentRegion &&
-            SelectedRange != currentRegion)
-        {
-            SelectRange(currentRegion);
-            return currentRegion;
-        }
-
-        var wholeSheet = new GridRange(
-            new CellAddress(ActiveSheet.Id, 1, 1),
-            new CellAddress(ActiveSheet.Id, CellAddress.MaxRow, CellAddress.MaxCol));
-        SelectRange(wholeSheet);
-        return wholeSheet;
+        var nextSelection = SelectionRangeService.GetNextCtrlASelection(ActiveSheet, ActiveCell, SelectedRange);
+        SelectRange(nextSelection);
+        return nextSelection;
     }
 
     public WorkbookNavigationResult GoToCell(CellAddress address) =>
