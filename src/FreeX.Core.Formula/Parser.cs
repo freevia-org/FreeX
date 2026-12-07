@@ -413,6 +413,16 @@ public sealed class Parser
         // regression). This only ever applies directly to a FunctionCallNode fresh off ParsePrimary
         // -- never after '%'/'#'/chained-call has already been applied to it -- so it's checked
         // once here, before the postfix loop below.
+        // A parenthesized reference used as one side of ':' -- (B72):B78, (A1:B2):C3 -- forms the
+        // bounding box of both sides, as in Excel (Apache POI's Excel-saved FormulaEvalTestData).
+        if (Current.Type == TokenType.Colon && ReferenceEquals(node, _lastParenthesizedExpression) &&
+            node is CellRefNode or RangeRefNode)
+        {
+            Advance();
+            var parenthesizedEnd = ParseIndexRangeEndpoint();
+            return BoundingRange(node, parenthesizedEnd) ?? parenthesizedEnd;
+        }
+
         if (Current.Type == TokenType.Colon && node is FunctionCallNode indexCall &&
             TryFoldFunctionEndpointToCellRef(indexCall, out var startEndpoint))
         {
@@ -527,6 +537,37 @@ public sealed class Parser
             : throw new FormulaParseException($"Unexpected '#' at position {hashToken.Position}");
     }
 
+    // The ':' operator's result for two reference operands: the smallest range covering both.
+    // Null when either side is not a plain same-sheet cell or range reference.
+    private static RangeRefNode? BoundingRange(FormulaNode left, FormulaNode right)
+    {
+        static (CellRefNode Start, CellRefNode End)? Corners(FormulaNode node) => node switch
+        {
+            CellRefNode cell => (cell, cell),
+            RangeRefNode range => (range.Start, range.End),
+            _ => null
+        };
+
+        if (Corners(left) is not { } a || Corners(right) is not { } b)
+            return null;
+        if (!string.Equals(a.Start.SheetName, b.Start.SheetName, StringComparison.OrdinalIgnoreCase) &&
+            b.Start.SheetName is not null)
+            return null;
+
+        CellRefNode[] cells = [a.Start, a.End, b.Start, b.End];
+        var minRow = cells.Min(c => c.Row);
+        var maxRow = cells.Max(c => c.Row);
+        var minCol = cells.Min(c => c.ColumnNumber);
+        var maxCol = cells.Max(c => c.ColumnNumber);
+        var sheet = a.Start.SheetName;
+        return new RangeRefNode(
+            new CellRefNode(Model.CellAddress.NumberToColumnName(minCol), minRow,
+                a.Start.IsColAbsolute, a.Start.IsRowAbsolute, sheet),
+            new CellRefNode(Model.CellAddress.NumberToColumnName(maxCol), maxRow,
+                b.End.IsColAbsolute, b.End.IsRowAbsolute, sheet),
+            sheet);
+    }
+
     // A chained range operator on plain cell references, e.g. C2:C3:C30 -- Excel's ':' is left-associative
     // and yields the bounding box of its operands, so this is C2:C30. (Previously the trailing ':C30' was
     // left unparsed and the whole formula became #VALUE!.)
@@ -567,6 +608,19 @@ public sealed class Parser
     {
         if (Current.Type == TokenType.CellRef)
             return ParseCellRef(Advance());
+
+        // A parenthesized reference as the end endpoint, e.g. J7:(I8); callers take the bounding box.
+        if (Current.Type == TokenType.OpenParen)
+        {
+            var openParen = Advance();
+            using var nesting = EnterNesting(openParen);
+            var inner = ParseExpression();
+            Expect(TokenType.CloseParen);
+            if (inner is CellRefNode or RangeRefNode)
+                return inner;
+            throw new FormulaParseException(
+                $"Expected cell reference after ':' at position {openParen.Position}");
+        }
 
         // A defined NAME used as the range's end endpoint (e.g. A1:EndName) -- Excel resolves the
         // name to its (top-left) cell and forms the range from there. The caller wraps this in a
@@ -886,6 +940,7 @@ public sealed class Parser
                     {
                         CellRefNode rangeEndRef => ExtendChainedRange(new RangeRefNode(rangeStartRef, rangeEndRef)),
                         NamedRangeNode => new NamedRangeEndpointNode(rangeStartRef, endRef),
+                        RangeRefNode => BoundingRange(rangeStartRef, endRef) ?? endRef,
                         _ => endRef
                     };
                 }
