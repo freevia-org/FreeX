@@ -1129,10 +1129,17 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private async Task CreateNewWorkbookAsync()");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_NewWorkbookTitle\"),");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_DiscardAndCreate\"))");
-        source.Should().Contain("_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)");
         normalizedSource.Should().Contain("var workbook = WorkbookFactory.CreateFromAppOptions(\n            _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());");
         normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(_session.StartupStatus);");
-        normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(status);");
+        var closeWorkflow = ExtractSourceBlock(
+            normalizedSource,
+            "private Task CloseWorkbookAsync()",
+            "private async Task RenameActiveSheetAsync()");
+        closeWorkflow.Should().Contain("Close();");
+        closeWorkflow.Should().Contain("return Task.CompletedTask;");
+        closeWorkflow.Should().NotContain("ReplaceSession(");
+        closeWorkflow.Should().NotContain("ConfirmBeforeDestructiveWorkbookActionAsync(");
+        closeWorkflow.Should().NotContain("TryShutdown(");
         source.Should().Contain("RefreshShell(_session.StartupStatus);");
         source.Should().Contain("RecordStartupRecentWorkbook(source);");
         source.Should().Contain("private NativeMenu CreateNativeOpenRecentMenu(bool isIdle)");
@@ -1166,10 +1173,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_fileWorkflow.OpenAsync(new WorkbookOpenWorkflowRequest(");
         source.Should().Contain("completionPlan: context.CompletionPlan");
         source.Should().Contain("Closing += MainWindow_Closing;");
-        source.Should().Contain("private async Task CloseWorkbookAsync()");
-        source.Should().Contain("UiText.Get(\"DirtyWorkbook_CloseWorkbookTitle\"),");
-        source.Should().Contain("UiText.Get(\"DirtyWorkbook_DiscardAndClose\"))");
-        source.Should().Contain("ResetToNewWorkbook(\"Closed workbook.\");");
+        source.Should().Contain("private Task CloseWorkbookAsync()");
         source.Should().Contain("private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e)");
         source.Should().Contain("e.Cancel = true;");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_CloseFreeXTitle\"),");

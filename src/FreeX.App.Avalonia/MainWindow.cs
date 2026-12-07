@@ -13504,7 +13504,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        if (!await ConfirmBeforeDestructiveWorkbookActionAsync(
+        if (!WindowRegistry.HasOtherWindowForDocument(this) &&
+            !await ConfirmBeforeDestructiveWorkbookActionAsync(
                 UiText.Get("DirtyWorkbook_NewWorkbookTitle"),
                 UiText.Get("DirtyWorkbook_DiscardAndCreate")))
             return;
@@ -13522,31 +13523,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
     }
 
-    private async Task CloseWorkbookAsync()
+    private Task CloseWorkbookAsync()
     {
-        if (_isOpening || _isSaving)
-            return;
-
-        if (!TryCommitPendingFormulaEdit())
-            return;
-
-        if (!await ConfirmBeforeDestructiveWorkbookActionAsync(
-                UiText.Get("DirtyWorkbook_CloseWorkbookTitle"),
-                UiText.Get("DirtyWorkbook_DiscardAndClose")))
-            return;
-
-        ResetToNewWorkbook("Closed workbook.");
-    }
-
-    private void ResetToNewWorkbook(string status)
-    {
-        var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
-        RefreshViewportSizeForZoom();
-        ClearSelectedDrawingObject();
-        RefreshShell(status);
-        _session.DataValidationPromptResolver = ResolveDataValidationPrompt;
-        _session.SortAdjacentDataPromptResolver = ResolveSortAdjacentDataPrompt;
+        // The window's Closing guard owns busy checks, pending edits and the last-view save prompt.
+        // Close only this view; do not replace its document or explicitly shut down the application.
+        Close();
+        return Task.CompletedTask;
     }
 
     private async Task RenameActiveSheetAsync()
