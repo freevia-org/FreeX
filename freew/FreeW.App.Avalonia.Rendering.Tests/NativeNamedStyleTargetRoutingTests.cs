@@ -238,10 +238,12 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
         var list = dialog.GetVisualDescendants().OfType<ListBox>().Single(control =>
             AutomationProperties.GetAutomationId(control) == "ManageStylesListBox");
         var visibleChoice = list.Items.OfType<string>().Single(text => text == "Strong  (built-in)");
-        list.SelectedItem = visibleChoice; list.Focus().Should().BeTrue(); Pump();
+        list.IsVisible.Should().BeTrue(); list.IsEnabled.Should().BeTrue();
+        list.SelectedItem = visibleChoice; Pump(); list.SelectedItem.Should().Be(visibleChoice);
         var apply = dialog.GetVisualDescendants().OfType<Button>().Single(control =>
             AutomationProperties.GetAutomationId(control) == "ManageStylesApplyButton");
-        apply.IsEnabled.Should().BeTrue(); apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
+        apply.Focus().Should().BeTrue(); apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
         dialog.IsVisible.Should().BeFalse();
     }
     private static void AssertCharacterStyle(TextDocument document, Paragraph paragraph, string token, string styleId)
