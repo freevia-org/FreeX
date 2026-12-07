@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -35,6 +36,25 @@ public sealed class NativeReviewResolutionProtectionTests
     private static readonly string[] ResolutionIds = ["freew.accept-this", "freew.reject-this", "freew.accept-all", "freew.reject-all"];
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+    private static readonly JsonSerializerOptions SnapshotJsonOptions = new()
+    {
+        Converters = { new SnapshotXElementConverter() },
+    };
+
+    [Fact]
+    public void SourceSnapshotPreservesRawXmlValuesWithoutFollowingTheirParentGraph()
+    {
+        var document = new TextDocument(); document.Blocks.Add(new Paragraph("Snapshot source"));
+        var settings = new XElement("settings", new XAttribute("snapshotProbe", "original"));
+        document.Preserved.OriginalSettings = settings;
+        var before = Snapshot(document);
+        Snapshot(document).Should().Be(before);
+        settings.Attribute("snapshotProbe")!.Value = "changed";
+        Snapshot(document).Should().NotBe(before, "raw XML is included rather than ignored to avoid its parent graph");
+        settings.Attribute("snapshotProbe")!.Value = "original";
+        Snapshot(document).Should().Be(before);
+        document.Preserved.OriginalSettings.Should().BeSameAs(settings);
+    }
 
     [Theory]
     [InlineData(ProtectionMode.ReadOnly, false)]
@@ -183,7 +203,14 @@ public sealed class NativeReviewResolutionProtectionTests
     private static T Field<T>(object source, string name) =>
         (T)source.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(source)!;
     private static string Snapshot(TextDocument document) =>
-        JsonSerializer.Serialize(new { Document = document, Body = document.Blocks.Cast<object>().ToArray() });
+        JsonSerializer.Serialize(new { Document = document, Body = document.Blocks.Cast<object>().ToArray() }, SnapshotJsonOptions);
+    private sealed class SnapshotXElementConverter : JsonConverter<XElement>
+    {
+        public override XElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException("The source snapshot converter only writes XML values.");
+        public override void Write(Utf8JsonWriter writer, XElement value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString(SaveOptions.DisableFormatting));
+    }
     private static void AssertSnapshot(TextDocument document, string expected)
     {
         var actual = Snapshot(document);
