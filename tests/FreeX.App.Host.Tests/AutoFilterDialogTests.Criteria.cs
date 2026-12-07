@@ -111,21 +111,21 @@ public sealed partial class AutoFilterDialogTests
     }
 
     [Theory]
-    [InlineData("Today", "date=2026-05-22")]
-    [InlineData("Yesterday", "date=2026-05-21")]
-    [InlineData("Tomorrow", "date=2026-05-23")]
-    [InlineData("This Week", "datebetween:2026-05-17:2026-05-23")]
-    [InlineData("Last Week", "datebetween:2026-05-10:2026-05-16")]
-    [InlineData("Next Week", "datebetween:2026-05-24:2026-05-30")]
-    [InlineData("This Month", "datebetween:2026-05-01:2026-05-31")]
-    [InlineData("Last Month", "datebetween:2026-04-01:2026-04-30")]
-    [InlineData("Next Month", "datebetween:2026-06-01:2026-06-30")]
-    [InlineData("This Year", "datebetween:2026-01-01:2026-12-31")]
-    [InlineData("Last Year", "datebetween:2025-01-01:2025-12-31")]
-    [InlineData("Next Year", "datebetween:2027-01-01:2027-12-31")]
+    [InlineData("Today", "datepreset:today")]
+    [InlineData("Yesterday", "datepreset:yesterday")]
+    [InlineData("Tomorrow", "datepreset:tomorrow")]
+    [InlineData("This Week", "datepreset:thisWeek")]
+    [InlineData("Last Week", "datepreset:lastWeek")]
+    [InlineData("Next Week", "datepreset:nextWeek")]
+    [InlineData("This Month", "datepreset:thisMonth")]
+    [InlineData("Last Month", "datepreset:lastMonth")]
+    [InlineData("Next Month", "datepreset:nextMonth")]
+    [InlineData("This Year", "datepreset:thisYear")]
+    [InlineData("Last Year", "datepreset:lastYear")]
+    [InlineData("Next Year", "datepreset:nextYear")]
     public void BuildDatePresetCriteriaText_UsesExcelDateFilterPresets(string preset, string expected)
     {
-        AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset, new DateTime(2026, 5, 22))
+        AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset)
             .Should()
             .Be(expected);
     }

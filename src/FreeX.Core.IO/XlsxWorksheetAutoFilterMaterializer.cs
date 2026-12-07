@@ -277,8 +277,25 @@ internal static class XlsxWorksheetAutoFilterMaterializer
             {
                 if (!IsAverageDynamicFilter(dynamicFilter, out var above))
                 {
-                    // A dynamicFilter type other than above/belowAverage (e.g. "today", "nextMonth",
-                    // "Q1", ...) is not currently represented either -- count it the same way.
+                    // Excel date presets are represented by dynamicFilter tokens and can be
+                    // re-evaluated when no persisted row visibility is available. If visibility
+                    // was saved, the caller still trusts those row bits just as Excel does on open.
+                    if (DynamicDateFilterRange.IsSupportedType(dynamicFilter.Type))
+                    {
+                        var dateType = dynamicFilter.Type!;
+                        var evaluationDate = DateOnly.FromDateTime(DateTime.Today);
+                        DynamicDateFilterRange.TryGetRange(dateType, evaluationDate, out var start, out var end);
+                        filters.Add(new WorksheetAutoFilterState(
+                            column,
+                            null,
+                            false,
+                            null,
+                            value => value is DateTimeValue date && date.TryToDateTime(out var dateTime) &&
+                                DateOnly.FromDateTime(dateTime) >= start && DateOnly.FromDateTime(dateTime) <= end));
+                        continue;
+                    }
+
+                    // Other dynamicFilter tokens (e.g. quarters, months and Q1) remain native-only.
                     unsupportedColumnCount++;
                     unsupportedColumnsSeen.Add(column);
                     continue;

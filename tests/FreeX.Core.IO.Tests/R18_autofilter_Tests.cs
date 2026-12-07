@@ -83,4 +83,36 @@ public sealed class R18_autofilter_Tests
         model!.FilterColumns.Should().HaveCount(1);
         model.FilterColumns[0].Values.Should().BeEquivalentTo([" ", "X"]);
     }
+
+    [Fact]
+    public void MaterializeFilters_TodayDynamicFilter_UsesTheCurrentDateWhenVisibilityIsAbsent()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Date"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), DateTimeValue.FromDateTime(today.AddDays(-1).ToDateTime(TimeOnly.MinValue)));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), DateTimeValue.FromDateTime(today.ToDateTime(TimeOnly.MinValue)));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 1), DateTimeValue.FromDateTime(today.AddDays(1).ToDateTime(TimeOnly.MinValue)));
+        sheet.AutoFilter = new WorksheetAutoFilterModel("A1:A4", null);
+        sheet.AutoFilter.FilterColumns.Add(new WorksheetAutoFilterColumnModel(
+            ColumnId: 0,
+            Values: [],
+            IncludeBlank: false,
+            CustomFilters: [],
+            CustomFiltersAnd: false,
+            CustomFiltersAndRaw: null,
+            NativeCustomFiltersAttributes: null,
+            Top10: null,
+            DynamicFilter: new WorksheetAutoFilterDynamicFilterModel(Type: "today"),
+            ColorFilter: null,
+            IconFilter: null,
+            DateGroups: [],
+            NativeFiltersAttributes: null,
+            NativeFilterXmls: []));
+
+        XlsxWorksheetAutoFilterMaterializer.MaterializeFilters(sheet);
+
+        sheet.FilterHiddenRows.Should().BeEquivalentTo([2u, 4u]);
+    }
 }

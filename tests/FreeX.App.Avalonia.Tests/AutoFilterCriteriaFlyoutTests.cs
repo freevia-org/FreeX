@@ -76,7 +76,7 @@ public sealed class AutoFilterCriteriaFlyoutTests
     }
 
     [Fact]
-    public async Task DatePresetFiltersTheColumnAndReopensAsAnEditableDate()
+    public async Task DatePresetFiltersTheColumnAndReopensAsADynamicPreset()
     {
         await Session.Dispatch(() =>
         {
@@ -93,15 +93,17 @@ public sealed class AutoFilterCriteriaFlyoutTests
             var secondOperatorRow = Assert.IsAssignableFrom<Control>(
                 Find<ComboBox>(panel, "AutoFilterSecondCriteriaOperatorBox").Parent);
             Assert.False(secondOperatorRow.IsVisible);
-            var expectedCriteria = AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText("Today", today);
+            var expectedCriteria = AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText("Today");
             Assert.Equal(expectedCriteria, RawCriteria(panel).Text);
             Click(panel, "AutoFilterOkButton");
             Assert.Equal([2u, 4u], fixture.Sheet.FilterHiddenRows.Order());
+            Assert.Equal("today", fixture.Sheet.AutoFilter!.FilterColumns.Single().DynamicFilter!.Type);
+            Assert.Empty(fixture.Sheet.AutoFilter.FilterColumns.Single().CustomFilters);
 
             panel = fixture.Open();
             Assert.Equal(0, Find<ComboBox>(panel, "AutoFilterDatePresetBox").SelectedIndex);
             Assert.Equal(expectedCriteria, RawCriteria(panel).Text);
-            Assert.Equal(expectedCriteria["date=".Length..], Find<TextBox>(panel, "AutoFilterCriteriaValueBox").Text);
+            Assert.Equal(string.Empty, Find<TextBox>(panel, "AutoFilterCriteriaValueBox").Text ?? string.Empty);
         }, CancellationToken.None);
     }
 
@@ -233,16 +235,15 @@ public sealed class AutoFilterCriteriaFlyoutTests
     }
 
     [Theory]
-    [InlineData("Today", "date=2026-01-12")]
-    [InlineData("This Month", "datebetween:2026-01-01:2026-01-31")]
+    [InlineData("Today", "datepreset:today")]
+    [InlineData("This Month", "datepreset:thisMonth")]
     public void DatePresetsUseTheIsoCalendarRequiredByTheFilterParser(string preset, string expected)
     {
         var previousCulture = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fa-IR");
-            Assert.Equal(expected, AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(
-                preset, new DateTime(2026, 1, 12)));
+            Assert.Equal(expected, AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset));
         }
         finally
         {

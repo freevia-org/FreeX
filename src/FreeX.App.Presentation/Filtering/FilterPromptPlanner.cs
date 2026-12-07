@@ -68,6 +68,7 @@ public static class FilterPromptPlanner
         "date<=",
         "date<",
         "datebetween:",
+        "datepreset:",
         "contains:",
         "notcontains:",
         "begins:",

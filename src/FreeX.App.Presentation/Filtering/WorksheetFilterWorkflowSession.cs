@@ -497,6 +497,14 @@ public sealed class WorksheetFilterWorkflowSession
         if (column.DynamicFilter is { } dynamicFilter && TryGetAverageDirection(dynamicFilter.Type, out var above))
             return new AverageFilterCommand(sheetId, range, columnOffset, above);
 
+        if (column.DynamicFilter is { } dateDynamicFilter &&
+            DynamicDateFilterCriterion.IsSupportedType(dateDynamicFilter.Type))
+            return new FilterConditionCommand(
+                sheetId,
+                range,
+                columnOffset,
+                new DynamicDateFilterCriterion(dateDynamicFilter.Type!));
+
         if (column.ColorFilter is { } colorFilter)
             return TryCreatePersistedColorCommand(sheetId, range, columnOffset, colorFilter);
 
