@@ -18,6 +18,23 @@ namespace FreeX.App.Host.Tests;
 public sealed class MainWindowQuickAnalysisKeyboardTests
 {
     [Fact]
+    public void SelectionEdgeQuickAnalysisButton_OpensMenuForSelectedData()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SelectRange(1, 1, 3, 2);
+
+            harness.QuickAnalysisSelectionButtonVisibility.Should().Be(
+                Visibility.Visible,
+                harness.QuickAnalysisAffordanceDiagnostics);
+            harness.ClickQuickAnalysisSelectionButton();
+            harness.IsQuickAnalysisPopupOpen.Should().BeTrue();
+            harness.QuickAnalysisPopupTabHeaders.Should().Contain("Formatting");
+        });
+    }
+
+    [Fact]
     public void KeyboardQuickAnalysisMenu_FocusesFirstOptionAndTargetsSelectedRange()
     {
         StaTestRunner.Run(() =>
@@ -153,6 +170,11 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
 
         public IReadOnlyList<string> OpenMenuHeaders => _openMenuHeaders;
 
+        public IReadOnlyList<string> QuickAnalysisPopupTabHeaders =>
+            ActiveQuickAnalysisPopup?.Child is Border { Child: TabControl tabs }
+                ? tabs.Items.OfType<TabItem>().Select(item => item.Header?.ToString() ?? string.Empty).ToArray()
+                : [];
+
         public QuickAnalysisPreviewVisualKind QuickAnalysisPreviewVisual =>
             SheetGrid.QuickAnalysisPreviewVisual;
 
@@ -170,6 +192,31 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
         public string StatusText =>
             ((TextBlock)_window.FindName("StatusReadyText")).Text;
 
+        public Visibility QuickAnalysisSelectionButtonVisibility =>
+            _window.QuickAnalysisSelectionButtonForTest?.Visibility ?? Visibility.Collapsed;
+
+        public string QuickAnalysisAffordanceDiagnostics
+        {
+            get
+            {
+                var selection = SheetGrid.SelectedRange;
+                var sheet = _workbook.GetSheet(_quickAnalysisSheetId);
+                var planned = QuickAnalysisSelectionAffordancePlanner.Plan(sheet, selection);
+                var viewport = SheetGrid.Viewport;
+                return $"selection={selection}, planned={planned}, viewport={viewport is not null}, rows={viewport?.RowMetrics.Count}, cols={viewport?.ColMetrics.Count}, sheet={sheet?.Id}, current={_quickAnalysisSheetId}";
+            }
+        }
+
+        public bool IsQuickAnalysisPopupOpen => ActiveQuickAnalysisPopup?.IsOpen == true;
+
+        public void ClickQuickAnalysisSelectionButton()
+        {
+            var button = _window.QuickAnalysisSelectionButtonForTest
+                ?? throw new InvalidOperationException("Quick Analysis selection button was not created.");
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            PumpDispatcher();
+        }
+
         public void SelectRange(uint startRow, uint startCol, uint endRow, uint endCol)
         {
             var sheet = _workbook.GetSheet(_quickAnalysisSheetId)
@@ -178,6 +225,7 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
                 new CellAddress(sheet.Id, startRow, startCol),
                 new CellAddress(sheet.Id, endRow, endCol));
             SheetGrid.SelectedRange = _selectedRange;
+            _window.RefreshQuickAnalysisSelectionButtonForTest();
             PumpDispatcher();
         }
 
@@ -305,11 +353,14 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
                 Height = 720
             };
 
+            window.Show();
+            window.UpdateLayout();
+            PumpDispatcher();
+            workbook = window.WorkbookForTest;
             var currentSheetId = GetCurrentSheetId(window);
             var currentSheet = workbook.GetSheet(currentSheetId)
                 ?? throw new InvalidOperationException("MainWindow current sheet was not found.");
             SeedQuickAnalysisRange(currentSheet);
-            window.Show();
             window.UpdateLayout();
             PumpDispatcher();
             return new MainWindowHarness(window, workbook, currentSheetId);

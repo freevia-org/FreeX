@@ -772,6 +772,7 @@ public partial class MainWindow
         RefreshInlineEditorPosition();
         RefreshErrorSmartTag();
         RefreshPasteOptionsButton();
+        RefreshQuickAnalysisSelectionButton();
         RefreshInsertOptionsButton();
         RefreshAutofillOptionsButton();
         UpdateChartsheetPresentation(sheet);

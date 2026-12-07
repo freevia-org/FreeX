@@ -803,6 +803,13 @@ public sealed partial class MainWindow : Window
         return editor?.CaptureNamedStyleTarget() is not null ? editor : null;
     }
 
+    private Task OpenNewStyleDialogAsync()
+    {
+        var editor = ResolveRibbonNamedStyleEditor();
+        return editor is null ? Task.CompletedTask
+            : StyleDialog.ShowNewAndApplyAsync(this, editor, () => IsLiveFindEditor(editor));
+    }
+
     private Task OpenManageStylesDialogAsync()
     {
         var editor = ResolveRibbonNamedStyleEditor();
@@ -2259,7 +2266,7 @@ public sealed partial class MainWindow : Window
             PastePlainText: () => _applicationCommands.Execute(FreeWKeyboardCommand.PasteTextOnly),
             PasteMergeFormatting: () => RunUiTask(PasteMergeFormattingAsync),
             OpenPasteSpecial: () => RunUiTask(OpenPasteSpecialAsync),
-            OpenNewStyleDialog: () => RunUiTask(() => StyleDialog.ShowNewAndApplyAsync(this, _editor)),
+            OpenNewStyleDialog: () => RunUiTask(OpenNewStyleDialogAsync),
             OpenManageStylesDialog: () => RunUiTask(OpenManageStylesDialogAsync),
             Backstage: () => RunUiTask(ShowBackstageAsync),
             NewDocument: () => _applicationCommands.Execute(FreeWKeyboardCommand.NewDocument),

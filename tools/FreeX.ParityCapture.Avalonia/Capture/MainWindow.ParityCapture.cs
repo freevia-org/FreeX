@@ -4763,7 +4763,7 @@ public sealed partial class MainWindow
 
         using var composed = new SKBitmap(baseBitmap.Width, baseBitmap.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
         using (var canvas = new SKCanvas(composed))
-            canvas.DrawBitmap(baseBitmap, 0, 0);
+            canvas.DrawBitmap(baseBitmap, 0, 0, SKSamplingOptions.Default);
 
         for (var y = 0; y < composed.Height; y++)
         {

@@ -261,7 +261,7 @@ public static class SkiaPdfWriter
                 if (rasterization is { } settings)
                 {
                     using var image = RasterizePage(page, settings.Dpi, typefaces, textRenderer, imageDiagnostics);
-                    canvas.DrawImage(image, new SKRect(0, 0, (float)page.WidthPoints, (float)page.HeightPoints));
+                    canvas.DrawImage(image, new SKRect(0, 0, (float)page.WidthPoints, (float)page.HeightPoints), SKSamplingOptions.Default);
                     if (settings.IncludeSelectableText)
                         RenderPage(canvas, page, typefaces, textRenderer, selectableTextOnly: true);
                 }
@@ -597,11 +597,12 @@ public static class SkiaPdfWriter
             case PdfFilledTriangle triangle:
             {
                 fillPaint.Color = ToSkColor(colorOverride ?? triangle.Color);
-                using var path = new SKPath();
-                path.MoveTo((float)triangle.X1, (float)PdfRenderGeometry.ToCanvasY(pageHeight, triangle.Y1));
-                path.LineTo((float)triangle.X2, (float)PdfRenderGeometry.ToCanvasY(pageHeight, triangle.Y2));
-                path.LineTo((float)triangle.X3, (float)PdfRenderGeometry.ToCanvasY(pageHeight, triangle.Y3));
-                path.Close();
+                using var builder = new SKPathBuilder();
+                builder.MoveTo((float)triangle.X1, (float)PdfRenderGeometry.ToCanvasY(pageHeight, triangle.Y1));
+                builder.LineTo((float)triangle.X2, (float)PdfRenderGeometry.ToCanvasY(pageHeight, triangle.Y2));
+                builder.LineTo((float)triangle.X3, (float)PdfRenderGeometry.ToCanvasY(pageHeight, triangle.Y3));
+                builder.Close();
+                using var path = builder.Detach();
                 canvas.DrawPath(path, fillPaint);
                 break;
             }
@@ -847,10 +848,11 @@ public static class SkiaPdfWriter
                 skImage,
                 SKRect.Create(plan.SourceX, plan.SourceY, plan.SourceWidth, plan.SourceHeight),
                 target,
+                SKSamplingOptions.Default,
                 imagePaint);
         }
         else
-            canvas.DrawImage(skImage, target, imagePaint);
+            canvas.DrawImage(skImage, target, SKSamplingOptions.Default, imagePaint);
     }
 
     private static void RenderEffectGroup(
@@ -951,17 +953,18 @@ public static class SkiaPdfWriter
                 Color = new SKColor(255, 255, 255,
                     ToAlphaByte(opacity * band.OpacityScale)),
             };
-            using var path = new SKPath();
-            path.MoveTo(
+            using var builder = new SKPathBuilder();
+            builder.MoveTo(
                 (float)band.Points[0].X,
                 (float)PdfRenderGeometry.ToCanvasY(pageHeight, band.Points[0].Y));
             for (var index = 1; index < band.Points.Count; index++)
             {
-                path.LineTo(
+                builder.LineTo(
                     (float)band.Points[index].X,
                     (float)PdfRenderGeometry.ToCanvasY(pageHeight, band.Points[index].Y));
             }
-            path.Close();
+            builder.Close();
+            using var path = builder.Detach();
 
             canvas.Save();
             canvas.ClipRect(bounds);
@@ -1102,7 +1105,7 @@ public static class SkiaPdfWriter
 
     private static SKPath ToSkPath(IReadOnlyList<PdfPathContour> contours, float pageHeight)
     {
-        var path = new SKPath();
+        using var path = new SKPathBuilder();
         foreach (var contour in contours)
         {
             path.MoveTo((float)contour.Start.X, (float)PdfRenderGeometry.ToCanvasY(pageHeight, contour.Start.Y));
@@ -1129,7 +1132,7 @@ public static class SkiaPdfWriter
                 path.Close();
         }
 
-        return path;
+        return path.Detach();
     }
 
     private static void ApplyLinearGradient(
@@ -1250,8 +1253,9 @@ public static class SkiaPdfWriter
         {
             case PdfImageClipKind.Ellipse:
             {
-                using var path = new SKPath();
-                path.AddOval(bounds);
+                using var builder = new SKPathBuilder();
+                builder.AddOval(bounds, SKPathDirection.Clockwise);
+                using var path = builder.Detach();
                 canvas.ClipPath(path, antialias: true);
                 break;
             }
@@ -1277,7 +1281,7 @@ public static class SkiaPdfWriter
 
     internal static SKPath CreatePresetClipPath(PdfImageClipKind clipKind, SKRect bounds)
     {
-        var path = new SKPath();
+        using var path = new SKPathBuilder();
         var pdfPoints = PdfRenderGeometry.GetPresetClipPolygonPoints(
             bounds.Left,
             bounds.Top,
@@ -1285,14 +1289,14 @@ public static class SkiaPdfWriter
             bounds.Height,
             clipKind);
         if (pdfPoints.Length == 0)
-            return path;
+            return path.Detach();
 
         var canvasYSum = bounds.Top + bounds.Bottom;
         path.MoveTo((float)pdfPoints[0].X, canvasYSum - (float)pdfPoints[0].Y);
         for (var i = 1; i < pdfPoints.Length; i++)
             path.LineTo((float)pdfPoints[i].X, canvasYSum - (float)pdfPoints[i].Y);
         path.Close();
-        return path;
+        return path.Detach();
     }
 
     private static SKColor ToSkColor(PdfColor color) => new(color.R, color.G, color.B);
@@ -1366,19 +1370,8 @@ public static class SkiaPdfWriter
                 PdfFontFace.BoldItalic => (SKFontStyleWeight.Bold, SKFontStyleSlant.Italic),
                 _ => (SKFontStyleWeight.Normal, SKFontStyleSlant.Upright),
             };
-            // A missing system family can return a non-null substitute. The caller's exact
-            // source must therefore be tried first, rather than only after a null system result.
-            var typeface = FromSource(family, face) ?? SKTypeface.FromFamilyName(
-                    family.Length == 0 ? null : family,
-                    weight,
-                    SKFontStyleWidth.Normal,
-                    slant)
-                ?? SKTypeface.FromFamilyName(
-                    null,
-                    weight,
-                    SKFontStyleWidth.Normal,
-                    slant)
-                ?? SKTypeface.Default;
+            // Preserve the caller's exact font source before trying system-family fallback.
+            var typeface = FromSource(family, face) ?? SkiaTypefaceResolver.Resolve(family, weight, slant);
             _cache[key] = typeface;
             return typeface;
         }
@@ -1481,6 +1474,7 @@ public static class SkiaPdfWriter
     {
         private readonly SKFontManager _fontManager = SKFontManager.Default;
         private readonly Dictionary<string, SKTypeface> _fallbackByFamily = new(StringComparer.Ordinal);
+        private readonly Dictionary<SKTypeface, SKFont> _glyphLookupFonts = new(ReferenceEqualityComparer.Instance);
 
         public void DrawText(
             SKCanvas canvas,
@@ -1501,7 +1495,7 @@ public static class SkiaPdfWriter
                 var runTypeface = ResolveRun(text, index, baseTypeface, out var runEnd);
                 var run = text[index..runEnd];
                 using var font = new SKFont(runTypeface, sizePoints);
-                canvas.DrawText(run, cursorX, baseline, font, paint);
+                canvas.DrawText(run, cursorX, baseline, SKTextAlign.Left, font, paint);
                 cursorX += font.MeasureText(run);
                 index = runEnd;
             }
@@ -1518,7 +1512,13 @@ public static class SkiaPdfWriter
 
         private SKTypeface Resolve(SKTypeface baseTypeface, int codepoint)
         {
-            if (baseTypeface.GetGlyph(codepoint) != 0)
+            if (!_glyphLookupFonts.TryGetValue(baseTypeface, out var lookupFont))
+            {
+                lookupFont = new SKFont(baseTypeface);
+                _glyphLookupFonts[baseTypeface] = lookupFont;
+            }
+
+            if (lookupFont.GetGlyph(codepoint) != 0)
                 return baseTypeface;
 
             var match = _fontManager.MatchCharacter(baseTypeface.FamilyName, codepoint);
@@ -1548,6 +1548,9 @@ public static class SkiaPdfWriter
 
         public void Dispose()
         {
+            foreach (var font in _glyphLookupFonts.Values)
+                font.Dispose();
+            _glyphLookupFonts.Clear();
             foreach (var typeface in _fallbackByFamily.Values)
                 typeface.Dispose();
             _fallbackByFamily.Clear();
