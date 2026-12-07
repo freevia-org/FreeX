@@ -149,7 +149,9 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         var row = PropertiesEntry(document, target);
         RevisionList.Enumerate(document).Where(entry => entry.Target == RevisionEntryTarget.ParagraphProperties)
             .Select(entry => entry.Paragraph).Should().Equal(new[] { (Paragraph)document.Blocks[0], target }, (a, b) => ReferenceEquals(a, b));
+        AssertPackageGraph("after import, before selective Reject");
         var bus = new DocumentCommandBus(new Context(document)); RevisionResolutionCoordinator.Reject(bus, document, row).Should().BeTrue();
+        AssertPackageGraph("after selective Reject, before save");
         var output = Write(document, preserveOpaque: true);
         foreach (var pair in expected) ReadEntry(output, pair.Key).Should().Equal(pair.Value);
         var reopened = Read(output, preserveOpaque: true);
@@ -161,6 +163,31 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         opaque.OriginalSource.Should().NotBeNull(); opaque.EnsurePreservedSourceProjectionUnchanged();
         var replayed = Write(document, preserveOpaque: true);
         foreach (var pair in expected) ReadEntry(replayed, pair.Key).Should().Equal(pair.Value);
+
+        void AssertPackageGraph(string phase)
+        {
+            // Scalar metadata only: no model cycles, raw XML, byte payloads or machine-local paths.
+            var diagnostic = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Phase = phase,
+                SourcePartNames = opaque.OriginalSource!.PartNames,
+                Expected = parts.Select(Fingerprint).ToArray(),
+                Actual = document.Preserved.Parts.Select(Fingerprint).ToArray(),
+                ExpectedDefaults = source.Preserved.ContentTypeDefaults,
+                ActualDefaults = document.Preserved.ContentTypeDefaults,
+            });
+            opaque.OriginalSource.MatchesParts(document.Preserved.Parts, document.Preserved.ContentTypeDefaults)
+                .Should().BeTrue("the original opaque graph must remain current: {0}", diagnostic);
+        }
+        static object Fingerprint(PreservedPart part) => new
+        {
+            part.PartName,
+            Bytes = part.Bytes.Length,
+            SHA256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(part.Bytes)),
+            part.ContentTypeOverride,
+            part.RelationshipType,
+            part.PackageRelationshipType,
+        };
     }
 
     private static TextDocument Create(string surface)
