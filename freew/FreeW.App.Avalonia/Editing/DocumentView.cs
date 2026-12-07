@@ -7086,13 +7086,18 @@ public sealed partial class DocumentView : Control
     {
         _bodyPageVerticalOffsets.Clear();
         _bodyPageVerticalJustifiedGaps.Clear();
-        if (_viewMode != DocumentViewMode.PrintLayout
-            || _doc.Page.VerticalAlignment == PageVerticalAlignment.Top)
+        if (_viewMode != DocumentViewMode.PrintLayout)
         {
             return;
         }
 
         var pageCount = Math.Max(1, _pageCount);
+        var pageAlignments = ComputePageSectionMap(pageCount)
+            .Select(page => page.PageSettings.VerticalAlignment)
+            .ToArray();
+        if (pageAlignments.All(alignment => alignment == PageVerticalAlignment.Top))
+            return;
+
         var bodyBottoms = new double[pageCount];
         var hasBody = new bool[pageCount];
         var bodyBlockStarts = Enumerable.Range(0, pageCount)
@@ -7209,30 +7214,33 @@ public sealed partial class DocumentView : Control
                 ? Math.Max(0, bodyBottoms[page] - pageTop - _marginTopDip - _surfacePlan.BodyTopInsetDip(logicalBodyPage))
                 : 0;
             var freeSpace = Math.Max(0, availableTextHeight - usedHeight);
-            if (_doc.Page.VerticalAlignment == PageVerticalAlignment.Justified)
+            var alignment = pageAlignments[page];
+            if (alignment == PageVerticalAlignment.Justified)
             {
                 var starts = PageVerticalAlignmentPlanner.OrderBodyStartsByColumn(
                     bodyBlockStarts[page].Values);
                 justifiedBoundariesByPage[page] = starts.Skip(1).ToArray();
+                _bodyPageVerticalOffsets.Add(0);
                 _bodyPageVerticalJustifiedGaps.Add(PageVerticalAlignmentPlanner.ResolveJustifiedParagraphGap(
-                    _doc.Page.VerticalAlignment,
+                    alignment,
                     freeSpace,
                     justifiedBoundariesByPage[page].Length));
             }
             else
             {
                 justifiedBoundariesByPage[page] = [];
+                _bodyPageVerticalJustifiedGaps.Add(0);
                 _bodyPageVerticalOffsets.Add(PageVerticalAlignmentPlanner.ResolveBodyOffset(
-                    _doc.Page.VerticalAlignment,
+                    alignment,
                     freeSpace));
             }
         }
 
         double OffsetForFlow(int page, int column, double flowY)
         {
-            if (_doc.Page.VerticalAlignment == PageVerticalAlignment.Justified)
+            page = Math.Clamp(page, 0, pageCount - 1);
+            if (pageAlignments[page] == PageVerticalAlignment.Justified)
             {
-                page = Math.Clamp(page, 0, _bodyPageVerticalJustifiedGaps.Count - 1);
                 var boundaries = justifiedBoundariesByPage[page];
                 var boundariesPassed = boundaries.Count(boundary =>
                     boundary.ColumnIndex < column
@@ -7240,8 +7248,7 @@ public sealed partial class DocumentView : Control
                 return boundariesPassed * _bodyPageVerticalJustifiedGaps[page];
             }
 
-            var offsetPage = Math.Clamp(page, 0, _bodyPageVerticalOffsets.Count - 1);
-            return _bodyPageVerticalOffsets[offsetPage];
+            return _bodyPageVerticalOffsets[page];
         }
 
         double OffsetFor(double x, double y) =>
