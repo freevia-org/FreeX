@@ -82,6 +82,14 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
     {
         if (!_bound || !ReferenceEquals(context.Document, Owner.Document)) throw Stale();
         Owner.Validate(); NoteGraphOwnership.ValidateCurrent(Owner);
+        // A stable external reference target must still be a canonical paragraph before ANY
+        // ordinary sibling replays. Targets covered by the actual source certificate retain
+        // their staged membership proof instead of requiring a future note node to be attached.
+        if (_prepared && _references.Any(reference => !_covered.Contains(reference.Paragraph)))
+        {
+            var live = AnnotationCommentCleanupPolicy.Paragraphs(Owner.Document).ToHashSet(ReferenceEqualityComparer.Instance);
+            if (_references.Any(reference => !_covered.Contains(reference.Paragraph) && !live.Contains(reference.Paragraph))) throw Stale();
+        }
     }
     private void Prepare()
     {
