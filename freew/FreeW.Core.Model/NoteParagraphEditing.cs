@@ -295,7 +295,36 @@ public static class NoteLiteralEditPlanner
 
     /// <summary>Formats a nonempty raw literal range on one captured paragraph. Atomic runs are preserved, never inferred from cached text.</summary>
     public static NoteParagraphRunEditCommand? PrepareFormatting(NoteParagraphAddress address, int from, int to,
-        Func<RunFormatting, RunFormatting> transform)
+        Func<RunFormatting, RunFormatting> transform) => PrepareFormattingCore(address, from, to, transform, null);
+
+    /// <summary>Links a selected literal range to its named character style without interpreting atomic
+    /// display caches or loosening the ordinary note formatting/revision/control fences.</summary>
+    public static NoteParagraphRunEditCommand? PrepareNamedStyle(NoteParagraphAddress address, int from, int to,
+        string styleId, RunFormatting styleFormatting)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        ArgumentException.ThrowIfNullOrWhiteSpace(styleId);
+        ArgumentNullException.ThrowIfNull(styleFormatting);
+        if (address.Owner.Document.TrackRevisions || address.Owner.Document.Protection.Mode == ProtectionMode.TrackChangesOnly) return null;
+        // The caller supplies the same resolved style overlay used by ordinary named-style commands.
+        // This payload contains values only; no native editor or late selection callback is retained.
+        return PrepareFormattingCore(address, from, to, formatting => OverlayNamedStyle(formatting, styleFormatting), styleId);
+    }
+
+    private static RunFormatting OverlayNamedStyle(RunFormatting formatting, RunFormatting style) => formatting with
+    {
+        Bold = formatting.Bold || style.Bold, Italic = formatting.Italic || style.Italic,
+        Underline = formatting.Underline || style.Underline, Strikethrough = formatting.Strikethrough || style.Strikethrough,
+        DoubleStrikethrough = formatting.DoubleStrikethrough || style.DoubleStrikethrough,
+        Hidden = formatting.Hidden || style.Hidden, WebHidden = formatting.WebHidden || style.WebHidden,
+        NoProof = formatting.NoProof || style.NoProof, SmallCaps = formatting.SmallCaps || style.SmallCaps,
+        AllCaps = formatting.AllCaps || style.AllCaps, FontFamily = style.FontFamily ?? formatting.FontFamily,
+        FontSizePt = style.FontSizePt ?? formatting.FontSizePt, ColorHex = style.ColorHex ?? formatting.ColorHex,
+        HighlightColorHex = style.HighlightColorHex ?? formatting.HighlightColorHex,
+    };
+
+    private static NoteParagraphRunEditCommand? PrepareFormattingCore(NoteParagraphAddress address, int from, int to,
+        Func<RunFormatting, RunFormatting> transform, string? styleId)
     {
         ArgumentNullException.ThrowIfNull(address); ArgumentNullException.ThrowIfNull(transform); address.Validate();
         var source = address.Paragraph; var text = source.PlainText;
@@ -318,6 +347,16 @@ public static class NoteLiteralEditPlanner
         if (targets.Count == 0) return null;
         var clone = DocumentModelCloner.CloneParagraphTextRange(source, from, to, RevisionClonePolicy.Preserve,
             transform, preserveUnselectedText: true);
+        if (styleId is not null)
+        {
+            var position = 0;
+            foreach (var run in clone.Runs)
+            {
+                var end = position + run.Text.Length;
+                if (Math.Min(to, end) > Math.Max(from, position)) run.StyleId = styleId;
+                position = end;
+            }
+        }
         var command = new NoteParagraphRunEditCommand(address,
             new(clone.Runs.ToArray(), clone.BookmarkBoundaries.ToArray(), from, to, to), targets);
         try { command.ValidateAvailability(); } catch (InvalidOperationException) { return null; }

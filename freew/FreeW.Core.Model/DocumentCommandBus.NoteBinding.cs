@@ -73,6 +73,16 @@ public sealed partial class DocumentCommandBus
         }
         public void RefreshProjection()
         {
+            // Resource definitions belong to the canonical document. Note views carry a derived
+            // catalog context, just as their block list is a projection; never adopt it in reverse.
+            if (Projection.Styles.Count != _expectedDocument.Styles.Count
+                || _expectedDocument.Styles.Any(pair => !Projection.Styles.TryGetValue(pair.Key, out var style)
+                    || !NamedStyleCatalogDeltaCommand.SameDefinition(style, pair.Value)))
+            {
+                Projection.Styles.Clear();
+                foreach (var pair in _expectedDocument.Styles)
+                    Projection.Styles.Add(pair.Key, NamedStyleCatalogDeltaCommand.CopyDefinition(pair.Value));
+            }
             var roots = Roots;
             if (roots.Count == 0)
             {
