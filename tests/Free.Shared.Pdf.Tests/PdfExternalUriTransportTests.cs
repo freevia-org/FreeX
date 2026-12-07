@@ -127,6 +127,9 @@ public sealed class PdfExternalUriTransportTests
     [InlineData("legacy-raster", null)]
     [InlineData("legacy-raster", "")]
     [InlineData("legacy-raster", "  ")]
+    [InlineData("portable", null)]
+    [InlineData("portable", "")]
+    [InlineData("portable", "  ")]
     public void TooltipFallbackKeepsAuthoredIriRatherThanTheWireEncoding(string backend, string? tooltip)
     {
         const string authored = "https://example.invalid/Δ";
@@ -137,6 +140,18 @@ public sealed class PdfExternalUriTransportTests
         var link = pdf.GetPage(1).GetHyperlinks().Should().ContainSingle().Which;
         link.Uri.Should().Be("https://example.invalid/%CE%94");
         link.Annotation.Content.Should().Be(tooltip ?? authored);
+    }
+
+    [Theory]
+    [InlineData("€\nΔ\t🎼")]
+    [InlineData("\r\n")]
+    public void PortableAnnotationTextIsUnicodeMetadataRatherThanWinAnsiPageText(string tooltip)
+    {
+        using var output = new ObservedOutput("readable");
+        Write("portable", new PdfContentDocument([new PdfContentPage(100, 80, [],
+            [new PdfLinkOverlay(10, 10, 20, 10, "https://example.invalid/ok", tooltip)])]), output);
+        using var pdf = PdfDocument.Open(output.Bytes);
+        pdf.GetPage(1).GetHyperlinks().Should().ContainSingle().Which.Annotation.Content.Should().Be(tooltip);
     }
 
     private static void Write(string backend, PdfContentDocument document, Stream output)
