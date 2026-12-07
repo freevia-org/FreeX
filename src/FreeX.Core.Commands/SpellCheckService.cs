@@ -41,7 +41,8 @@ public static partial class SpellCheckService
         SheetId? sheetId = null,
         IReadOnlySet<string>? customDictionary = null,
         bool ignoreUppercase = false,
-        bool flagRepeatedWords = true)
+        bool flagRepeatedWords = true,
+        bool ignoreNumbers = true)
     {
         List<SpellingIssue>? result = null;
 
@@ -60,7 +61,8 @@ public static partial class SpellCheckService
                     customDictionary,
                     SpellingIssueSource.CellText,
                     ignoreUppercase: ignoreUppercase,
-                    flagRepeatedWords: flagRepeatedWords);
+                    flagRepeatedWords: flagRepeatedWords,
+                    ignoreNumbers: ignoreNumbers);
             }
 
             foreach (var (address, noteText) in sheet.Comments)
@@ -72,7 +74,8 @@ public static partial class SpellCheckService
                     customDictionary,
                     SpellingIssueSource.Note,
                     ignoreUppercase: ignoreUppercase,
-                    flagRepeatedWords: flagRepeatedWords);
+                    flagRepeatedWords: flagRepeatedWords,
+                    ignoreNumbers: ignoreNumbers);
             }
 
             foreach (var (address, threadedComment) in sheet.ThreadedComments)
@@ -84,7 +87,8 @@ public static partial class SpellCheckService
                     customDictionary,
                     SpellingIssueSource.ThreadedComment,
                     ignoreUppercase: ignoreUppercase,
-                    flagRepeatedWords: flagRepeatedWords);
+                    flagRepeatedWords: flagRepeatedWords,
+                    ignoreNumbers: ignoreNumbers);
 
                 for (var replyIndex = 0; replyIndex < threadedComment.Replies.Count; replyIndex++)
                 {
@@ -96,7 +100,8 @@ public static partial class SpellCheckService
                         SpellingIssueSource.ThreadedCommentReply,
                         replyIndex,
                         ignoreUppercase: ignoreUppercase,
-                        flagRepeatedWords: flagRepeatedWords);
+                        flagRepeatedWords: flagRepeatedWords,
+                        ignoreNumbers: ignoreNumbers);
                 }
             }
 
@@ -110,7 +115,8 @@ public static partial class SpellCheckService
                     SpellingIssueSource.TextBox,
                     textBoxId: textBox.Id,
                     ignoreUppercase: ignoreUppercase,
-                    flagRepeatedWords: flagRepeatedWords);
+                    flagRepeatedWords: flagRepeatedWords,
+                    ignoreNumbers: ignoreNumbers);
             }
 
             if (sheetIssues is null)
@@ -133,11 +139,13 @@ public static partial class SpellCheckService
         string text,
         IReadOnlySet<string>? customDictionary = null,
         bool ignoreUppercase = false,
-        bool flagRepeatedWords = true) =>
+        bool flagRepeatedWords = true,
+        bool ignoreNumbers = true) =>
         FindIssuesInText(
             address, text, customDictionary, SpellingIssueSource.CellText,
             ignoreUppercase: ignoreUppercase,
-            flagRepeatedWords: flagRepeatedWords);
+            flagRepeatedWords: flagRepeatedWords,
+            ignoreNumbers: ignoreNumbers);
 
     private static IReadOnlyList<SpellingIssue> FindIssuesInText(
         CellAddress address,
@@ -147,13 +155,14 @@ public static partial class SpellCheckService
         int replyIndex = -1,
         Guid? textBoxId = null,
         bool ignoreUppercase = false,
-        bool flagRepeatedWords = true)
+        bool flagRepeatedWords = true,
+        bool ignoreNumbers = true)
     {
         List<SpellingIssue>? issues = null;
         var ignoredSpans = FindIgnoredSpans(text);
         WordToken? previousWord = null;
         var index = 0;
-        while (TryReadNextWord(text, index, out var word))
+        while (TryReadNextWord(text, index, includeMixedDigits: !ignoreNumbers, out var word))
         {
             index = word.End;
             if (OverlapsIgnoredSpan(word.Start, word.Length, ignoredSpans))
@@ -163,16 +172,23 @@ public static partial class SpellCheckService
             }
 
             var wordSpan = text.AsSpan(word.Start, word.Length);
-            var isKnownCorrection = TryGetKnownCorrection(wordSpan, out var suggestion);
+            var isKnownCorrection = TryGetKnownCorrectionForSpellCheckWord(
+                wordSpan,
+                includeMixedDigits: !ignoreNumbers,
+                out var suggestion);
+            var containsCustomDictionaryEntry = ContainsCustomDictionaryEntry(customDictionary, wordSpan);
             var ignoreKnownCorrection = ignoreUppercase && IsAllUppercase(wordSpan);
-            if (isKnownCorrection && !ignoreKnownCorrection && !ContainsCustomDictionaryEntry(customDictionary, wordSpan))
+            var isUncheckedMixedDigitWord = !ignoreNumbers && ContainsDigit(wordSpan);
+            if ((isKnownCorrection || isUncheckedMixedDigitWord) &&
+                !ignoreKnownCorrection &&
+                !containsCustomDictionaryEntry)
             {
                 var wordText = wordSpan.ToString();
                 issues ??= [];
                 issues.Add(new SpellingIssue(
                     address,
                     wordText,
-                    MatchCapitalization(wordSpan, suggestion),
+                    isKnownCorrection ? MatchCapitalization(wordSpan, suggestion) : string.Empty,
                     text,
                     word.Start,
                     word.Length,
@@ -186,7 +202,7 @@ public static partial class SpellCheckService
                 word.Length >= 2 &&
                 IsWhitespaceOnly(text, previous.End, word.Start) &&
                 EqualWordsIgnoreCase(text.AsSpan(previous.Start, previous.Length), wordSpan) &&
-                !isKnownCorrection &&
+                !isKnownCorrection && !isUncheckedMixedDigitWord &&
                 !ContainsCustomDictionaryEntry(customDictionary, text.AsSpan(previous.Start, word.End - previous.Start)))
             {
                 issues ??= [];
@@ -217,13 +233,14 @@ public static partial class SpellCheckService
         int replyIndex = -1,
         Guid? textBoxId = null,
         bool ignoreUppercase = false,
-        bool flagRepeatedWords = true)
+        bool flagRepeatedWords = true,
+        bool ignoreNumbers = true)
     {
-        if (!HasSpellCheckIssueCandidate(text, customDictionary))
+        if (!HasSpellCheckIssueCandidate(text, customDictionary, ignoreNumbers))
             return;
 
         var textIssues = FindIssuesInText(
-            address, text, customDictionary, source, replyIndex, textBoxId, ignoreUppercase, flagRepeatedWords);
+            address, text, customDictionary, source, replyIndex, textBoxId, ignoreUppercase, flagRepeatedWords, ignoreNumbers);
         if (textIssues.Count == 0)
             return;
 
@@ -610,6 +627,101 @@ public static partial class SpellCheckService
         return false;
     }
 
+    private static bool TryReadNextWord(
+        string text,
+        int startIndex,
+        bool includeMixedDigits,
+        out WordToken word)
+    {
+        if (!includeMixedDigits)
+            return TryReadNextWord(text, startIndex, out word);
+
+        var index = startIndex;
+        while (index < text.Length)
+        {
+            while (index < text.Length && !char.IsLetterOrDigit(text[index]))
+                index++;
+
+            if (index >= text.Length)
+                break;
+
+            var start = index;
+            var hasLetter = false;
+            while (index < text.Length && IsMixedDigitWordContinuation(text[index]))
+            {
+                hasLetter |= char.IsLetter(text[index]);
+                index++;
+            }
+
+            if (hasLetter && IsWordBoundaryBefore(text, start) && IsWordBoundaryAfter(text, index))
+            {
+                word = new WordToken(start, index);
+                return true;
+            }
+        }
+
+        word = default;
+        return false;
+    }
+
+    private static bool IsMixedDigitWordContinuation(char value) =>
+        char.IsLetterOrDigit(value) || value == '\'';
+
+    private static bool ContainsDigit(ReadOnlySpan<char> value)
+    {
+        foreach (var character in value)
+            if (char.IsDigit(character))
+                return true;
+
+        return false;
+    }
+
+    private static bool TryGetKnownCorrectionForSpellCheckWord(
+        ReadOnlySpan<char> word,
+        bool includeMixedDigits,
+        out string suggestion)
+    {
+        if (TryGetKnownCorrection(word, out suggestion))
+            return true;
+
+        if (!includeMixedDigits)
+        {
+            suggestion = string.Empty;
+            return false;
+        }
+
+        var correctedWord = new StringBuilder(word.Length);
+        var changed = false;
+        var index = 0;
+        while (index < word.Length)
+        {
+            if (!char.IsLetter(word[index]))
+            {
+                correctedWord.Append(word[index]);
+                index++;
+                continue;
+            }
+
+            var segmentStart = index;
+            while (index < word.Length && IsWordContinuation(word[index]))
+                index++;
+
+            var segment = word[segmentStart..index];
+            if (TryGetKnownCorrection(segment, out var segmentSuggestion))
+            {
+                correctedWord.Append(segmentSuggestion);
+                changed = true;
+            }
+            else
+            {
+                correctedWord.Append(segment);
+            }
+        }
+
+        suggestion = changed ? correctedWord.ToString() : string.Empty;
+        return changed;
+    }
+
     private static bool IsWordContinuation(char value) =>
         char.IsLetter(value) || value == '\'';
 
@@ -637,16 +749,24 @@ public static partial class SpellCheckService
     private static bool EqualWordsIgnoreCase(ReadOnlySpan<char> left, ReadOnlySpan<char> right) =>
         left.Equals(right, StringComparison.OrdinalIgnoreCase);
 
-    private static bool HasSpellCheckIssueCandidate(string text, IReadOnlySet<string>? customDictionary)
+    private static bool HasSpellCheckIssueCandidate(
+        string text,
+        IReadOnlySet<string>? customDictionary,
+        bool ignoreNumbers)
     {
         WordToken? previousWord = null;
         var index = 0;
-        while (TryReadNextWord(text, index, out var word))
+        while (TryReadNextWord(text, index, includeMixedDigits: !ignoreNumbers, out var word))
         {
             index = word.End;
             var wordSpan = text.AsSpan(word.Start, word.Length);
-            var isKnownCorrection = TryGetKnownCorrection(wordSpan, out _);
-            if (isKnownCorrection && !ContainsCustomDictionaryEntry(customDictionary, wordSpan))
+            var isKnownCorrection = TryGetKnownCorrectionForSpellCheckWord(
+                wordSpan,
+                includeMixedDigits: !ignoreNumbers,
+                out _);
+            var isUncheckedMixedDigitWord = !ignoreNumbers && ContainsDigit(wordSpan);
+            if ((isKnownCorrection || isUncheckedMixedDigitWord) &&
+                !ContainsCustomDictionaryEntry(customDictionary, wordSpan))
                 return true;
 
             if (previousWord is { } previous &&
@@ -654,7 +774,7 @@ public static partial class SpellCheckService
                 word.Length >= 2 &&
                 IsWhitespaceOnly(text, previous.End, word.Start) &&
                 EqualWordsIgnoreCase(text.AsSpan(previous.Start, previous.Length), wordSpan) &&
-                !isKnownCorrection &&
+                !isKnownCorrection && !isUncheckedMixedDigitWord &&
                 !ContainsCustomDictionaryEntry(customDictionary, text.AsSpan(previous.Start, word.End - previous.Start)))
             {
                 return true;
