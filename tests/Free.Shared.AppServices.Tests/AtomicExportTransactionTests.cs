@@ -231,10 +231,12 @@ public sealed class AtomicExportTransactionTests
     {
         private readonly string _target;
         private readonly string _staged;
+        private readonly TestTemporaryDirectory _temporaryDirectory;
         public RecordingTransaction(string root, string target, string extension)
         {
             _target = target;
-            Directory = System.IO.Directory.CreateDirectory(Path.Combine(root, "os-replacement")).FullName;
+            _temporaryDirectory = new TestTemporaryDirectory("atomic-export-os-replacement-", root);
+            Directory = _temporaryDirectory.Path;
             _staged = Path.Combine(Directory, "document" + extension);
         }
         public string Directory { get; }
@@ -261,7 +263,7 @@ public sealed class AtomicExportTransactionTests
         public void Dispose()
         {
             DisposeCount++;
-            if (!RetainOnFailure && System.IO.Directory.Exists(Directory)) System.IO.Directory.Delete(Directory, true);
+            if (!RetainOnFailure) _temporaryDirectory.Dispose();
             if (ThrowOnDispose) throw new IOException("synthetic cleanup failure");
         }
     }
