@@ -5391,6 +5391,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AddDataValidationDropdownOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddErrorSmartTagOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddPasteOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
+        AddQuickAnalysisSelectionOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddInsertOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
         AddAutofillOptionsOverlay(overlay, viewport, showHeadings, zoomFactor);
 

@@ -46,7 +46,8 @@ public static class SkiaRasterPdfWriter
                     {
                         canvas.DrawImage(
                             image,
-                            new SKRect(0, 0, (float)page.WidthPoints, (float)page.HeightPoints));
+                            new SKRect(0, 0, (float)page.WidthPoints, (float)page.HeightPoints),
+                            SKSamplingOptions.Default);
                     }
                 }
                 if (page.TextOverlays is { Count: > 0 } textOverlays)
