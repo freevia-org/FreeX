@@ -43,6 +43,24 @@ public sealed record RevisionEntry(
         init => _target = value;
     }
     internal RevisionList.ParagraphPropertiesWitness? PropertiesWitness { get; init; }
+    internal RevisionList.NavigationStamp? NavigationOwner { get; init; }
+
+    // Navigation authority is deliberately excluded from the public record's pre-existing value
+    // contract. A new enumeration must not make otherwise equal legacy rows unequal.
+    public bool Equals(RevisionEntry? other) => other is not null
+        && BlockIndex == other.BlockIndex && Kind == other.Kind && Author == other.Author
+        && DateXml == other.DateXml && Text == other.Text
+        && EqualityComparer<Paragraph>.Default.Equals(Paragraph, other.Paragraph)
+        && EqualityComparer<Run?>.Default.Equals(Run, other.Run)
+        && _target == other._target && ReferenceEquals(PropertiesWitness, other.PropertiesWitness);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(BlockIndex); hash.Add(Kind); hash.Add(Author); hash.Add(DateXml); hash.Add(Text);
+        hash.Add(Paragraph); hash.Add(Run); hash.Add(_target); hash.Add(PropertiesWitness);
+        return hash.ToHashCode();
+    }
+
 }
 
 /// <summary>
@@ -75,34 +93,38 @@ public static partial class RevisionList
         var ledger = PropertiesOwnerLedger.Capture(document);
         var paragraphs = EnumerateParagraphs(document).ToArray();
         var properties = ledger.EmissionPoints(paragraphs);
+        var navigation = NavigationEmissionOwners(document, ledger, paragraphs);
         var blockIndex = 0;
         foreach (var paragraph in paragraphs)
         {
-            foreach (var run in paragraph.Runs)
+            for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
             {
+                var run = paragraph.Runs[runIndex];
                 if (run.Revision == RevisionKind.Inserted)
-                    entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Insertion, run.RevisionAuthor, run.RevisionDateXml, run.Text, paragraph, run));
+                    entries.Add(StampNavigation(document, new RevisionEntry(blockIndex, RevisionEntryKind.Insertion, run.RevisionAuthor, run.RevisionDateXml, run.Text, paragraph, run), navigation[blockIndex], runIndex));
                 else if (run.Revision == RevisionKind.Deleted)
-                    entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Deletion, run.RevisionAuthor, run.RevisionDateXml, run.Text, paragraph, run));
+                    entries.Add(StampNavigation(document, new RevisionEntry(blockIndex, RevisionEntryKind.Deletion, run.RevisionAuthor, run.RevisionDateXml, run.Text, paragraph, run), navigation[blockIndex], runIndex));
 
                 if (run.FormatRevision is { } format)
-                    entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, format.Author, format.DateXml, run.Text, paragraph, run));
+                    entries.Add(StampNavigation(document, new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, format.Author, format.DateXml, run.Text, paragraph, run), navigation[blockIndex], runIndex));
             }
 
             var markText = FormattingMarks.Pilcrow.ToString();
             if (paragraph.MarkRevision == RevisionKind.Inserted)
-                entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Insertion, paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml, markText, paragraph, null));
+                entries.Add(StampNavigation(document, new RevisionEntry(blockIndex, RevisionEntryKind.Insertion, paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml, markText, paragraph, null), navigation[blockIndex], -1));
             else if (paragraph.MarkRevision == RevisionKind.Deleted)
-                entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Deletion, paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml, markText, paragraph, null));
+                entries.Add(StampNavigation(document, new RevisionEntry(blockIndex, RevisionEntryKind.Deletion, paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml, markText, paragraph, null), navigation[blockIndex], -1));
 
             if (properties.TryGetValue(blockIndex, out var witnesses))
                 foreach (var witness in witnesses)
                 {
                     var source = witness.Paragraph;
                     var revision = source.ParagraphFormatRevision!;
-                    entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, revision.Author, revision.DateXml,
+                    var entry = new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, revision.Author, revision.DateXml,
                         ParagraphPropertiesPreview(source), source, null)
-                    { Target = RevisionEntryTarget.ParagraphProperties, PropertiesWitness = witness });
+                    { Target = RevisionEntryTarget.ParagraphProperties, PropertiesWitness = witness };
+                    entries.Add(StampNavigation(document, entry, new NavigationOccurrence(witness.Owner,
+                        navigation[blockIndex]?.Attachment, navigation[blockIndex]?.DisplayParagraphIndex ?? -1), -1));
                 }
             blockIndex++;
         }

@@ -86,6 +86,23 @@ public static partial class RevisionList
                 && first.Zip(second).All(pair => pair.First.SectionIndex == pair.Second.SectionIndex
                     && ReferenceEquals(pair.First.Section, pair.Second.Section)
                     && ReferenceEquals(pair.First.Store, pair.Second.Store) && pair.First.Slot == pair.Second.Slot);
+        // Navigation exports copies of the same captured physical edges. It does not borrow
+        // mutation eligibility (e.g. read-only story policy) or a paragraph-format snapshot.
+        internal PropertiesEdge[] NavigationEdges() => _path.ToArray();
+        internal HeaderAttachment[] NavigationAttachments() => _attachments?.ToArray() ?? [];
+        internal bool IsNavigationPathCurrent(TextDocument document)
+        {
+            if (!ReferenceEquals(document, _document)) return false;
+            try
+            {
+                return _path.All(edge => edge.Kind == PropertiesEdgeKind.Note
+                    ? ReferenceEquals(edge.Read(), _path.First(item => item.Kind == PropertiesEdgeKind.NoteMode).Owner)
+                    : edge.Kind == PropertiesEdgeKind.StoryAttachments
+                        ? PropertiesEdge.SameValue(edge.Read(), _attachments)
+                        : PropertiesEdge.SameValue(edge.Read(), edge.Value));
+            }
+            catch (InvalidOperationException) { return false; }
+        }
         internal int EstimatedBytes => 256 + _path.Length * 64 + (_attachments?.Length ?? 0) * 64;
         internal PropertiesAppliedBoundary SealAppliedBoundary(int count) => new(this, _path, count);
         internal bool IsOwnerCurrent(TextDocument document)
@@ -168,6 +185,8 @@ public static partial class RevisionList
         internal bool MatchesEntry(RevisionEntry entry) => ReferenceEquals(entry.Paragraph, Paragraph)
             && entry.Author == _revision.Author && entry.DateXml == _revision.DateXml;
         internal bool IsOwnerCurrent(TextDocument document) => Owner.IsOwnerCurrent(document);
+        internal bool IsNavigationRevisionCurrent(RevisionEntry entry) => MatchesEntry(entry)
+            && ReferenceEquals(Paragraph.ParagraphFormatRevision, _revision);
         internal bool IsCurrent(TextDocument document, RevisionEntry entry) => MatchesEntry(entry) && Owner.IsOwnerCurrent(document)
             && ReferenceEquals(Paragraph.ParagraphFormatRevision, _revision) && Paragraph.StyleId == _style
             && SameFormatting(Paragraph.Formatting, _formatting)
@@ -212,6 +231,8 @@ public static partial class RevisionList
             owner = _occurrences.First(item => ReferenceEquals(item.Paragraph, paragraph));
             return owner.Eligible;
         }
+        internal IReadOnlyList<ParagraphPropertiesOwner> NavigationOccurrences =>
+            IsValid ? _occurrences.AsReadOnly() : Array.Empty<ParagraphPropertiesOwner>();
         internal IEnumerable<ParagraphPropertiesOwner> Owners => _occurrences.Where(owner => IsValid && owner.Eligible && _counts[owner.Paragraph] == 1);
         internal Dictionary<int, List<ParagraphPropertiesWitness>> EmissionPoints(Paragraph[] legacy)
         {
