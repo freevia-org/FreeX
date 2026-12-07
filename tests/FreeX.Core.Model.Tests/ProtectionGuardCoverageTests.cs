@@ -207,6 +207,7 @@ public class ProtectionGuardCoverageTests
         // Hard to construct + covered by sub-command guards
         ["AddPivotTableToNewWorksheetCommand"] = "Delegates to AddSheetCommand (structure-guarded). Complex ctor.",
         ["ForecastSheetCommand"] = "Adds sheet + writes cells; calls AddChartSheetCommand + EditCellsCommand. Complex ctor.",
+        ["AnalysisToolOutputCommand"] = "Needs an AnalysisOutputGrid; guards sheet protection (output range) and workbook structure (new sheet) itself, covered by AnalysisToolOutputCommandTests.",
         ["ScenarioSummaryReportCommand"] = "Adds sheet + writes summary; calls AddSheetCommand. Requires scenario model.",
         ["DrillDownPivotTableCommand"] = "Adds drilldown sheet; calls AddSheetCommand. Requires pivot model.",
         ["ImportSheetCommand"] = "Copies cells; calls CanEditCell per target. Requires two Workbooks.",
