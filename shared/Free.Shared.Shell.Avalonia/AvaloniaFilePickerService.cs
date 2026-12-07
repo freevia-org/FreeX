@@ -34,6 +34,9 @@ public sealed record AvaloniaFilePickerSaveRequest(
     bool ShowOverwritePrompt = false,
     bool SuggestFirstFileType = false)
 {
+    /// <summary>Folder the picker opens in, when the caller has one (e.g. a recent folder).</summary>
+    public IStorageFolder? SuggestedStartLocation { get; init; }
+
     public static AvaloniaFilePickerSaveRequest FromDescriptors(
         string title,
         IEnumerable<FileDialogPickerTypeDescriptor> fileTypes,
@@ -195,6 +198,7 @@ public static class AvaloniaFilePickerService
             FileTypeChoices = fileTypes,
             SuggestedFileType = request.SuggestFirstFileType ? fileTypes.FirstOrDefault() : null,
             ShowOverwritePrompt = request.ShowOverwritePrompt,
+            SuggestedStartLocation = request.SuggestedStartLocation,
         };
     }
 

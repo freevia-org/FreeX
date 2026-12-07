@@ -227,6 +227,7 @@ public class ProtectionGuardCoverageTests
         ["SetCalculationModeCommand"] = "Workbook-global calc setting; not protection-blocked.",
         ["DefineNamedFormulaCommand"] = "Workbook/sheet-scoped named-formula metadata edit; not cell content, not protection-blocked.",
         ["SetIterativeCalculationOptionsCommand"] = "Workbook-global calc setting (iterative calc); not protection-blocked.",
+        ["SetConcurrentCalculationOptionsCommand"] = "Workbook-global calc setting (multi-threaded calc); not protection-blocked.",
         ["SetWorkbookThemeCommand"] = "Workbook theme; not protection-blocked.",
         ["DefineCustomCellStyleCommand"] = "Workbook-level named cell style definition; not cell content, not protection-blocked.",
         ["SetWorkbookWindowArrangementCommand"] = "Window layout metadata; not protection-blocked.",

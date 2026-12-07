@@ -15488,6 +15488,21 @@ A new blank workbook was opened instead.</value>
   <data name="Options_InvalidMaxChangeMessage" xml:space="preserve">
     <value>Maximum Change must be a number that is zero or greater.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Enable multi-threaded calculation</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Number of calculation threads</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Use all processors on this computer: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manually:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Enter a whole number of calculation threads from 1 to 1024.</value>
+  </data>
   <data name="MainWindow_Header_Formulas" xml:space="preserve">
     <value>Formulas</value>
   </data>
@@ -20449,6 +20464,18 @@ and {0} more.</value>
   </data>
   <data name="ScenarioManager_MergeOpenFailedMessage" xml:space="preserve">
     <value>The selected file could not be opened for merging scenarios.</value>
+  </data>
+  <data name="Backstage_SaveAs_CurrentFolder" xml:space="preserve">
+    <value>Current Folder</value>
+  </data>
+  <data name="Backstage_SaveAs_RecentFolders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="Backstage_New_PersonalTemplates" xml:space="preserve">
+    <value>Personal</value>
+  </data>
+  <data name="Backstage_New_NoPersonalTemplates" xml:space="preserve">
+    <value>No personal templates yet. Save a workbook as an Excel Template (.xltx) in your Custom Office Templates folder to see it here.</value>
   </data>
   <data name="Backstage_Home_NoRecentWorkbooks" xml:space="preserve">
     <value>(No recent workbooks)</value>

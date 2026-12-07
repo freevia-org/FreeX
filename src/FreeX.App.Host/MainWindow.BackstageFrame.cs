@@ -210,8 +210,10 @@ public partial class MainWindow
         pane switch
         {
             FreeXBackstagePaneId.Home => SsHomeView,
+            FreeXBackstagePaneId.New => BuildBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildBackstageOpenPane(),
             FreeXBackstagePaneId.Info => SsInfoView,
+            FreeXBackstagePaneId.SaveAs => BuildBackstageSaveAsPane(),
             FreeXBackstagePaneId.Print => SsPrintView,
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{pane}'.")
         };

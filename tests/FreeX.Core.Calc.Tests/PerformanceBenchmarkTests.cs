@@ -287,7 +287,9 @@ public class PerformanceBenchmarkTests
         var source = CalcSourceTestSupport.ReadCalcSourceFromCurrentDirectoryOrFallback("RecalcEngine.cs");
         var recalculate = source[
             source.IndexOf("var evaluationPlan = plan;", StringComparison.Ordinal)..
-            source.IndexOf("foreach (var addr in directFormulaRoots ?? evaluationPlan.OrderedCells)", StringComparison.Ordinal)];
+            // The per-cell loop now walks a parallel-batch-aware order (multi-threaded
+            // calculation); its source is still directFormulaRoots ?? evaluationPlan.OrderedCells.
+            source.IndexOf("var orderedSource = directFormulaRoots ?? evaluationPlan.OrderedCells;", StringComparison.Ordinal)];
         var fastPath = source[
             source.IndexOf("private static bool CanEvaluateChangedFormulaRootsDirectly", StringComparison.Ordinal)..
             // AddCyclicCell became an instance method (no longer "private static") once it started

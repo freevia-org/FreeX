@@ -154,13 +154,12 @@ internal sealed class BackstageRailHarness : IDisposable
         PumpDispatcher();
     }
 
-    public bool FocusSaveAsFromKeyTip()
+    public void ActivateSaveAsFromKeyTip()
     {
         var button = RailButton("BackstageSaveAsButton")
             ?? throw new InvalidOperationException("Backstage Save As button was not found.");
-        var focused = _window.TryFocusBackstageSaveAsKeyTip(button);
+        button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, button));
         PumpDispatcher();
-        return focused;
     }
 
     public string? CurrentEntryId =>

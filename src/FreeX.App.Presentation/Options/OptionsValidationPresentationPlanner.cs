@@ -8,7 +8,8 @@ public enum OptionsValidationFocusTarget
     DefaultFontSize,
     DefaultSheetCount,
     MaxIterations,
-    MaxChange
+    MaxChange,
+    CalculationThreads
 }
 
 public static class OptionsValidationPresentationPlanner
@@ -25,11 +26,16 @@ public static class OptionsValidationPresentationPlanner
 
     public static ValidationPresentationDescriptor<OptionsValidationFocusTarget> DescribeCalculationInput(
         CalculationOptionsInputError error) =>
-        error == CalculationOptionsInputError.InvalidMaxIterations
-            ? new(
+        error switch
+        {
+            CalculationOptionsInputError.InvalidMaxIterations => new(
                 LocalizedTextDescriptor.Resource("Options_InvalidMaxIterationsMessage"),
-                OptionsValidationFocusTarget.MaxIterations)
-            : new(
+                OptionsValidationFocusTarget.MaxIterations),
+            CalculationOptionsInputError.InvalidThreadCount => new(
+                LocalizedTextDescriptor.Resource("Options_InvalidCalculationThreadsMessage"),
+                OptionsValidationFocusTarget.CalculationThreads),
+            _ => new(
                 LocalizedTextDescriptor.Resource("Options_InvalidMaxChangeMessage"),
-                OptionsValidationFocusTarget.MaxChange);
+                OptionsValidationFocusTarget.MaxChange),
+        };
 }

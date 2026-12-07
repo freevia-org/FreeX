@@ -488,7 +488,9 @@ internal static class XlsxWorkbookMetadataPreserver
             "iterate",
             "iterateCount",
             "iterateDelta",
-            "fullPrecision"
+            "fullPrecision",
+            "concurrentCalc",
+            "concurrentManualCount"
         ];
         var modeledAttributeNames = modeledAttributes
             .Select(name => XName.Get(name))
@@ -504,6 +506,16 @@ internal static class XlsxWorkbookMetadataPreserver
                 continue;
 
             targetCalculationProperties.SetAttributeValue(attribute.Name, attribute.Value);
+            changed = true;
+        }
+
+        // concurrentCalc is modeled (Workbook.ConcurrentCalculation), and the writer only emits it
+        // as "0" when multi-threaded calculation is off. When it is on, keep a source file's
+        // explicit concurrentCalc="1" instead of dropping it.
+        if (targetCalculationProperties.Attribute("concurrentCalc") is null &&
+            sourceCalculationProperties.Attribute("concurrentCalc")?.Value is "1" or "true")
+        {
+            targetCalculationProperties.SetAttributeValue("concurrentCalc", "1");
             changed = true;
         }
 
