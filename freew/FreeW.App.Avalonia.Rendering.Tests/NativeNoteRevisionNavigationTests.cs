@@ -56,7 +56,7 @@ public sealed class NativeNoteRevisionNavigationTests
             {
                 SelectRow(fixture.Window, row);
                 var noteEditor = fixture.Notes.CurrentEditor.Should().NotBeNull().And.BeOfType<DocumentView>().Which;
-                fixture.Window.FocusManager!.GetFocusedElement().Should().BeSameAs(noteEditor);
+                fixture.Window.FocusManager!.GetFocusedElement().Should().BeSameAs(noteEditor, "the synchronous note host boundary was {0}", fixture.NavigationBoundary);
                 noteEditor.IsLiveNoteBindingCurrent.Should().BeTrue(); noteEditor.IsEditingLocked.Should().Be(readOnly);
                 noteEditor.CaretTableCell().Should().NotBeNull();
                 noteEditor.CaretTableCell()!.Value.Table.Should().BeSameAs(leaf);
@@ -88,7 +88,7 @@ public sealed class NativeNoteRevisionNavigationTests
             var before = Snapshot(document); var state = fixture.Owner.Editing.GetCommittedState();
             SelectRow(fixture.Window, row);
             var editor = fixture.Notes.CurrentEditor.Should().NotBeNull().And.BeOfType<DocumentView>().Which;
-            fixture.Window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+            fixture.Window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor, "the synchronous note host boundary was {0}", fixture.NavigationBoundary);
             editor.Document.Blocks.Should().HaveCount(3);
             editor.Document.Blocks[1].Should().BeSameAs(target); editor.Document.Blocks[2].Should().BeSameAs(target);
             AssertTargetSelection(editor, target);
@@ -122,7 +122,8 @@ public sealed class NativeNoteRevisionNavigationTests
                 SelectRow(fixture.Window, row, requireRetainedRow: false);
                 reentered.Should().BeTrue();
                 Snapshot(document).Should().Be(sourceBefore); Snapshot(replacement).Should().Be(replacementBefore);
-                fixture.Owner.Editing.GetCommittedState().Should().Be(state);
+                if (change == "body-rebind") fixture.Owner.IsDisposed.Should().BeTrue("the unscoped load retires the last old file-window owner");
+                else fixture.Owner.Editing.GetCommittedState().Should().Be(state);
                 main.CanUndo.Should().BeFalse(); main.CanRedo.Should().BeFalse();
                 fixture.Window.FocusManager!.GetFocusedElement().Should().NotBeSameAs(main);
                 if (change == "body-rebind")
@@ -237,7 +238,10 @@ public sealed class NativeNoteRevisionNavigationTests
         editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
     private static void Layout(Window window)
     { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
-    private sealed record Fixture(MainWindow Window, OpenDocumentFileSession Owner, NotesPane Notes);
+    private sealed record Fixture(MainWindow Window, OpenDocumentFileSession Owner, NotesPane Notes)
+    {
+        public string NavigationBoundary { get; set; } = "request event was not observed";
+    }
     private static Task InWindow(bool footnote, bool ordered, bool duplicate, Func<Fixture, Task> action) => Session.Dispatch<bool>(async () =>
     {
         using var temporary = new TestTemporaryDirectory(nameof(NativeNoteRevisionNavigationTests));
@@ -262,18 +266,46 @@ public sealed class NativeNoteRevisionNavigationTests
         }
         var app = global::Avalonia.Application.Current!; var theme = new FluentTheme(); app.Styles.Add(theme);
         var store = new AutosaveSnapshotStore(Path.Combine(temporary.Path, "recovery"));
+        var autosaves = new List<FreeWAutosaveSession>();
+        FreeWAutosaveSession CreateAutosave(AutosaveDocumentPorts<TextDocument> ports)
+        {
+            var session = new FreeWAutosaveSession(ports, store, "note-nav-" + Guid.NewGuid().ToString("N"));
+            autosaves.Add(session); return session;
+        }
         using var owner = new OpenDocumentFileSession(new OpenDocumentEditingSession(document), new DocumentPersistenceWorkflow(),
-            autosave: new(ports => new FreeWAutosaveSession(ports, store, "note-nav-" + Guid.NewGuid().ToString("N"))));
+            autosave: new(CreateAutosave));
         MainWindow? window = null; Exception? primary = null; var cleanup = new List<Exception>();
         try
         {
             window = new MainWindow([], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
-                documentFileSession: owner, promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
+                documentFileSession: owner, createAutosaveSession: CreateAutosave,
+                promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave),
                 suppressStartupRecoveryOffer: true,
                 loadDocumentRecentFilesStore: () => RecentFilesStore.Load(Path.Combine(temporary.Path, "recent.json"))) { Width = 1920, Height = 1100 };
             window.Show(); Layout(window); window.Editor.Document.Should().BeSameAs(document);
             var notes = window.GetVisualDescendants().OfType<NotesPane>().Single();
-            await action(new(window, owner, notes));
+            var fixture = new Fixture(window, owner, notes);
+            window.Editor.NoteRevisionNavigationRequested += CaptureBoundary;
+            try { await action(fixture); }
+            finally { window.Editor.NoteRevisionNavigationRequested -= CaptureBoundary; }
+            void CaptureBoundary(object? sender, DocumentView.NoteRevisionNavigationRequestedEventArgs request)
+            {
+                // The owning host subscribed in its constructor; this observes its synchronous
+                // result before SelectRow performs the ordinary dispatcher/layout settlement.
+                var editor = notes.CurrentEditor;
+                var topLevel = editor is null ? null : TopLevel.GetTopLevel(editor);
+                fixture.NavigationBoundary = JsonSerializer.Serialize(new
+                {
+                    request.Handled, request.IsCurrent, editorPresent = editor is not null,
+                    noteKind = request.Target.Note?.IsFootnote, noteId = request.Target.Note?.Id,
+                    topLevel = topLevel?.GetType().FullName, isOwningWindow = ReferenceEquals(topLevel, window),
+                    visualParent = editor?.GetVisualParent()?.GetType().FullName,
+                    visible = editor?.IsEffectivelyVisible, enabled = editor?.IsEffectivelyEnabled,
+                    focusable = editor?.Focusable, focused = editor?.IsFocused,
+                    width = editor?.Bounds.Width, height = editor?.Bounds.Height,
+                    measureValid = editor?.IsMeasureValid, arrangeValid = editor?.IsArrangeValid,
+                });
+            }
         }
         catch (Exception error) { primary = error; }
         finally
@@ -289,6 +321,7 @@ public sealed class NativeNoteRevisionNavigationTests
                 }
                 catch (Exception error) { cleanup.Add(error); }
             }
+            foreach (var session in autosaves) try { session.Dispose(); } catch (Exception error) { cleanup.Add(error); }
             try { app.Styles.Remove(theme).Should().BeTrue(); } catch (Exception error) { cleanup.Add(error); }
         }
         if (primary is not null && cleanup.Count > 0) throw new AggregateException(new[] { primary }.Concat(cleanup));
