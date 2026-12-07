@@ -38,6 +38,13 @@ public sealed partial class DocumentView
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (ReferenceEquals(owner, this)) throw new ArgumentException("A shared view requires a separate owning editor.", nameof(owner));
+        if (owner._hasOpenDocumentBinding)
+        {
+            if (owner._openDocumentSession is not { } session || owner._documentViewLease?.IsCurrent != true || owner.HasLiveNoteBinding)
+                throw new InvalidOperationException("The canonical body attachment is no longer current.");
+            AttachDocument(session);
+            return;
+        }
         if (ReferenceEquals(owner, _sharedDocumentOwnerEditor) && IsSharedDocumentBindingCurrent) return;
         LoadDocumentCore(owner.Document, () => _editingSession.BindSharedDocument(owner._editingSession),
             liveNoteOwner: null, sharedDocumentOwner: owner);
@@ -61,6 +68,14 @@ public sealed partial class DocumentView
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(displayNumber);
         if (ReferenceEquals(owner, this)) throw new ArgumentException("A note editor requires a separate owning editor.", nameof(owner));
+        if (owner._hasOpenDocumentBinding)
+        {
+            if (owner._openDocumentSession is not { } session || owner._documentViewLease?.IsCurrent != true)
+                throw new InvalidOperationException("The canonical note host is no longer current.");
+            AttachNoteDocument(document, session, id, footnote, displayNumber);
+            _revisionAuthorContext.Source = owner._revisionAuthorContext; // data only, no renderer callback
+            return;
+        }
         var fresh = !ReferenceEquals(document, _doc) || !ReferenceEquals(owner, _liveNoteOwnerEditor)
             || _liveNoteId != id || _liveNoteIsFootnote != footnote || !IsLiveNoteBindingCurrent;
         if (fresh)

@@ -83,6 +83,12 @@ internal sealed partial class NotesPane : Border
         _subEditor.GotFocus += (_, _) => FontEditorFocused?.Invoke(_subEditor);
         _subEditor.CaretMoved += () => { FontEditorStateChanged?.Invoke(); RequestCaretScroll(); };
         _subEditor.DocumentChanged += () => FontEditorStateChanged?.Invoke();
+        _subEditor.CanonicalBookmarkNavigationRequested += (_, request) =>
+        {
+            if (!ReferenceEquals(request.Document, _ownerEditor.Document) || !_ownerEditor.IsSharedDocumentBindingCurrent) return;
+            request.Handled = _ownerEditor.GoToBookmark(request.Anchor);
+            if (request.Handled) _ownerEditor.Focus();
+        };
         _delete = MakeButton(FreeWUiTextCatalog.NotesDelete, DeleteSelected);
         _delete.IsVisible = false;
 
@@ -135,6 +141,8 @@ internal sealed partial class NotesPane : Border
     }
 
     private void OnOwnerDocumentChanged() => Refresh();
+
+    internal void ReleaseDocumentAttachment() => _subEditor.Dispose();
 
     public void Toggle()
     {
