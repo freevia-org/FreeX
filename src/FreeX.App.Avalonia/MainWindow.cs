@@ -1159,6 +1159,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 SetNumberFormat = ApplyRibbonNumberFormat,
                 ExtraCommands = new Dictionary<string, Action>(StringComparer.Ordinal)
                 {
+                    ["Copy as Picture (As Printed)"] = () => RunGuarded(CopySelectedRangeAsPrintedPictureAsync),
                     // Borders dropdown items.
                     ["All Borders"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.All),
                     ["Outside Borders"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.Outside),
