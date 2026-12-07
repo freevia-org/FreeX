@@ -162,6 +162,39 @@ public sealed class CalculationWorkflowSession
             plan.RecalculationScope);
     }
 
+    /// <summary>Applies Excel's "Enable multi-threaded calculation" setting and its thread count.</summary>
+    public IterativeCalculationWorkflowOutcome ChangeConcurrentCalculation(bool enabled, int? manualThreadCount)
+    {
+        var plan = CalculationCommandPolicy.PlanConcurrentCalculationChange(
+            _workbook.ConcurrentCalculation,
+            _workbook.ConcurrentManualThreadCount,
+            enabled,
+            manualThreadCount);
+        if (plan.IsNoOp)
+        {
+            return new IterativeCalculationWorkflowOutcome(
+                Success: true,
+                ExecutedCommand: false,
+                IsNoOp: true,
+                plan.RecalculationScope);
+        }
+
+        var execution = _executeCommand(plan.Command!, CalculationCommandPolicy.CommandLabel);
+        return execution.Success
+            ? new IterativeCalculationWorkflowOutcome(
+                Success: true,
+                ExecutedCommand: true,
+                execution.IsNoOp,
+                plan.RecalculationScope)
+            : new IterativeCalculationWorkflowOutcome(
+                Success: false,
+                ExecutedCommand: true,
+                execution.IsNoOp,
+                CalculationRecalculationScope.None,
+                plan.FailureResourceKey,
+                execution.ErrorMessage);
+    }
+
     public FormulaErrorRuleWorkflowOutcome ChangeFormulaErrorRules(
         IEnumerable<string> requestedDisabledErrorCodes)
     {

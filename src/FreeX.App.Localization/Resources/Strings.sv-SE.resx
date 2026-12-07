@@ -16148,6 +16148,21 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Aktivera flertrådsberäkning</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Antal beräkningstrådar</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Använd alla processorer på den här datorn: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manuellt:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Ange ett heltal mellan 1 och 1024 för antalet beräkningstrådar.</value>
+  </data>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Välj utskriftsmål.</value>
   </data>

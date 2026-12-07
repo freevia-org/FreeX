@@ -16148,6 +16148,21 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Habilitar cálculo multithread</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Número de threads de cálculo</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Usar todos os processadores deste computador: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manualmente:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Insira um número inteiro de threads de cálculo entre 1 e 1024.</value>
+  </data>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Escolha o destino de impressão.</value>
   </data>

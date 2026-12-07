@@ -16148,6 +16148,21 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Activare calcul cu mai multe fire</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Număr de fire de calcul</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Utilizați toate procesoarele acestui computer: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manual:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Introduceți un număr întreg de fire de calcul între 1 și 1024.</value>
+  </data>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Alegeți destinația de imprimare.</value>
   </data>

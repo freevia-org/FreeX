@@ -54,6 +54,11 @@ public sealed partial class NativeJsonAdapter
         // "Set precision as displayed", calcPr/@fullPrecision on the XLSX side). Default true matches
         // Workbook.FullPrecision's default so an omitted/older .fxl still loads as "full precision".
         public bool FullPrecision { get; set; } = true;
+        // Excel's "Enable multi-threaded calculation" (calcPr/@concurrentCalc) and manual thread
+        // count (calcPr/@concurrentManualCount). Defaults match Workbook's so older .fxl files load
+        // with multi-threading on and "use all processors".
+        public bool ConcurrentCalculation { get; set; } = true;
+        public int? ConcurrentManualThreadCount { get; set; }
         public List<string> DisabledFormulaErrorCodes { get; set; } = [];
         public List<NamedRangeDto> NamedRanges { get; set; } = [];
         public List<CustomCellStyleDto>? CustomCellStyles { get; set; }
