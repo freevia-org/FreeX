@@ -84,7 +84,7 @@ public sealed partial class DocumentView
             DocumentView? surface = null;
             try
             {
-                var snapshot = DocxSnapshotCodec.Clone(source);
+                var snapshot = CreateDrawingPreviewSnapshot(source);
                 if (!Current() || snapshot.Blocks.Count != source.Blocks.Count
                     || source.Blocks.Where((block, index) => block.GetType() != snapshot.Blocks[index].GetType()).Any())
                     return false;
@@ -94,7 +94,7 @@ public sealed partial class DocumentView
                 if (!Current()) { surface.Dispose(); return false; }
                 _drawingPreview = new DrawingPreviewProjection(family, surface, Current, target);
             }
-            catch (Exception error) when (error is InvalidDataException or NotSupportedException or ArgumentException)
+            catch (Exception error) when (error is InvalidDataException or NotSupportedException or ArgumentException or InvalidOperationException)
             {
                 surface?.Dispose();
                 // Unsupported snapshot/target: decline hover, leaving the canonical command available.
