@@ -404,7 +404,7 @@ static string EnsureTargetCrop(Capture capture, CaptureManifest manifest, string
     var crop = new SKBitmap(Math.Max(1, rect.Width), Math.Max(1, rect.Height));
     using var canvas = new SKCanvas(crop);
     canvas.Clear(SKColors.Transparent);
-    canvas.DrawBitmap(bitmap, new SKRect(rect.X, rect.Y, rect.X + rect.Width, rect.Y + rect.Height), new SKRect(0, 0, crop.Width, crop.Height));
+    canvas.DrawBitmap(bitmap, new SKRect(rect.X, rect.Y, rect.X + rect.Width, rect.Y + rect.Height), new SKRect(0, 0, crop.Width, crop.Height), SKSamplingOptions.Default);
     using var image = SKImage.FromBitmap(crop);
     using var data = image.Encode(SKEncodedImageFormat.Png, 100);
     File.WriteAllBytes(target, data.ToArray());
@@ -417,7 +417,7 @@ static SKBitmap DecodeAndScale(string path, int width, int height)
     var result = new SKBitmap(Math.Max(1, width), Math.Max(1, height));
     using var canvas = new SKCanvas(result);
     canvas.Clear(SKColors.Transparent);
-    canvas.DrawBitmap(source, new SKRect(0, 0, result.Width, result.Height));
+    canvas.DrawBitmap(source, new SKRect(0, 0, result.Width, result.Height), SKSamplingOptions.Default);
     return result;
 }
 

@@ -68,9 +68,10 @@ public sealed class SkiaXpsWriterTests
         using var fontData = SKData.CreateCopy(fontBytes);
         using var typeface = SKTypeface.FromData(fontData, collectionIndex);
         typeface.Should().NotBeNull();
+        using var font = new SKFont(typeface!);
         var glyphIds = glyph.Attribute("Indices")!.Value.Split(';')
             .Select(entry => ushort.Parse(entry.Split(',')[0], CultureInfo.InvariantCulture));
-        glyphIds.Should().Equal(text.Select(character => typeface!.GetGlyph(character)));
+        glyphIds.Should().Equal(text.Select(character => font.GetGlyph(character)));
     }
 
     [Fact]

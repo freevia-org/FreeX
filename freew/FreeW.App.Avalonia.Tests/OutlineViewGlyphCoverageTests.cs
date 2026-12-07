@@ -46,7 +46,10 @@ public sealed class OutlineViewGlyphCoverageTests
     private static bool IsCoveredByPlatformFallback(int codePoint)
     {
         using var matched = SKFontManager.Default.MatchCharacter(codePoint);
-        return matched is not null && matched.ContainsGlyph(codePoint);
+        if (matched is null)
+            return false;
+        using var font = new SKFont(matched);
+        return font.ContainsGlyph(codePoint);
     }
 
     [Fact]

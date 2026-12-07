@@ -30,6 +30,19 @@
                         '$(MSBuildProjectName)' == 'Free.Shared.Ribbon.Tests'" />
   </ItemGroup>
 
+  <!-- Avalonia.Skia is built against SkiaSharp 3.119.4 and pulls SkiaSharp.NativeAssets.Linux 3.119.4.
+       FreeX uses SkiaSharp 4 (see Directory.Packages.props), whose managed assembly refuses a 3.x native
+       library, so every project that brings in the Avalonia Skia backend references the SkiaSharp 4
+       managed and Linux native packages directly. Consumers inherit them through project references. -->
+  <ItemGroup>
+    <_FreeAvaloniaSkiaPackage Include="@(PackageReference->WithMetadataValue('Identity','Avalonia.Skia'))" />
+    <_FreeAvaloniaSkiaPackage Include="@(PackageReference->WithMetadataValue('Identity','Avalonia.Desktop'))" />
+    <PackageReference Include="SkiaSharp"
+                      Condition="'@(_FreeAvaloniaSkiaPackage)' != '' And '@(PackageReference->WithMetadataValue('Identity','SkiaSharp'))' == ''" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux"
+                      Condition="'@(_FreeAvaloniaSkiaPackage)' != '' And '@(PackageReference->WithMetadataValue('Identity','SkiaSharp.NativeAssets.Linux'))' == ''" />
+  </ItemGroup>
+
   <Target Name="FilterFreeSharedLocalizationSatelliteResources"
           BeforeTargets="_CopyFilesMarkedCopyLocal;CopyFilesToOutputDirectory"
           Condition="'$(FreeSharedLocalizationProduct)' != ''">
