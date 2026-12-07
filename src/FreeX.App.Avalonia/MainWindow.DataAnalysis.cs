@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -123,6 +124,15 @@ public sealed partial class MainWindow
             dialog.Close();
         }
 
+        // ListBoxItem consumes Enter as selection before the dialog's default button sees it.
+        // Match the WPF picker's default action without changing modified keys or other dialogs.
+        list.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None)
+                return;
+            e.Handled = true;
+            Accept();
+        }, RoutingStrategies.Tunnel);
         list.DoubleTapped += (_, _) => Accept();
         var (ok, cancel) = CreateDataAnalysisButtons(Accept, dialog.Close);
         dialog.KeyDown += (_, e) => HandleDataAnalysisDialogKey(e, Accept, dialog.Close);
@@ -143,7 +153,16 @@ public sealed partial class MainWindow
                 },
             },
         };
-        dialog.Opened += (_, _) => list.Focus();
+        if (dialog.Content is Control contentRoot)
+        {
+            ConfigureNativeDialogInitialFocusWithResolver(dialog, contentRoot, () =>
+            {
+                if (list.SelectedIndex < 0)
+                    return null;
+                list.ScrollIntoView(list.SelectedIndex);
+                return list.ContainerFromIndex(list.SelectedIndex) as ListBoxItem;
+            });
+        }
         await dialog.ShowDialog(this);
         return selected;
     }

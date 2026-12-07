@@ -10,7 +10,13 @@ public sealed partial class MainWindow
     private static Action ConfigureNativeDialogInitialFocus(
         Window dialog,
         Control root,
-        Control initialFocus)
+        Control initialFocus) =>
+        ConfigureNativeDialogInitialFocusWithResolver(dialog, root, () => initialFocus);
+
+    private static Action ConfigureNativeDialogInitialFocusWithResolver(
+        Window dialog,
+        Control root,
+        Func<Control?> resolveInitialFocus)
     {
         dialog.Focusable = true;
         KeyboardNavigation.SetTabNavigation(root, KeyboardNavigationMode.Cycle);
@@ -40,7 +46,8 @@ public sealed partial class MainWindow
             focusAttemptInProgress = true;
             try
             {
-                if (initialFocus.IsVisible && initialFocus.IsEffectivelyEnabled)
+                var initialFocus = resolveInitialFocus();
+                if (initialFocus is not null && initialFocus.IsVisible && initialFocus.IsEffectivelyEnabled)
                 {
                     initialFocus.BringIntoView();
                     if (initialFocus.Focus() &&
