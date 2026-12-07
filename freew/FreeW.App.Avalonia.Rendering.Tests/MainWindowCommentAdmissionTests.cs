@@ -11,6 +11,7 @@ using Free.Shared.AppServices.Printing;
 using Free.Shared.Shell.Avalonia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Editing;
+using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.Options;
 using FreeW.App.Presentation.Shell;
 using FreeW.Core.IO;
@@ -74,7 +75,7 @@ public sealed class MainWindowCommentAdmissionTests
         var acceptedState = owner.GetCommittedState(); var acceptedReceipts = transitions.Count;
         var dirtyA = Workflow(peer).IsDirty; var currentDirty = Workflow(window).IsDirty;
         var undo = window.Editor.CanUndo; var redo = window.Editor.CanRedo;
-        var status = Field<TextBlock>(window, "_status").Text;
+        var nativeCaret = window.Editor.AutomationSnapshot(); var selection = window.Editor.SelectedText;
         var currentOwner = Owner(window).Editing; var currentState = currentOwner.GetCommittedState();
         var replacementReceipts = new List<DocumentCommittedTransition>();
         using var currentObservation = ReferenceEquals(currentOwner, owner) ? null : currentOwner.ObserveCommittedTransitions(replacementReceipts.Add, _ => { });
@@ -110,7 +111,10 @@ public sealed class MainWindowCommentAdmissionTests
             currentOwner.GetCommittedState().Should().Be(currentState); replacementReceipts.Should().BeEmpty();
             Workflow(peer).IsDirty.Should().Be(dirtyA); Workflow(window).IsDirty.Should().Be(currentDirty);
             window.Editor.CanUndo.Should().Be(undo); window.Editor.CanRedo.Should().Be(redo);
-            Field<TextBlock>(window, "_status").Text.Should().Be(status, "stale or policy-refused input must not publish a missing-target status");
+            window.Editor.AutomationSnapshot().Should().BeEquivalentTo(nativeCaret); window.Editor.SelectedText.Should().Be(selection);
+            Field<TextBlock>(window, "_status").Text.Should().NotBe(CommentDialogPresentationPlanner.Text.MissingReplyTargetMessage);
+            if (scenario == "cancel") Field<TextBlock>(window, "_status").Text.Should().Be(
+                FreeWEditorStatusPlanner.Build(new FreeWEditorStatusContext(window.Editor.Document, SelectionText: selection)).CountsStatus);
         }
         return true;
     }, CancellationToken.None);
