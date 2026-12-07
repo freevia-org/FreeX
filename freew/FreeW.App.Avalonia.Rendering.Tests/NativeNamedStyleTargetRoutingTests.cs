@@ -1,3 +1,7 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Avalonia.Input;
+using FreeW.App.Presentation.Editing;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
@@ -35,6 +39,18 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
     [Theory]
     [MemberData(nameof(Cases))]
     public Task NamedStyleUsesTheNativeOwnerWithCanonicalUndoAndSavedStyleLinks(string surface, string kind, string route) =>
+        VerifyRouting(surface, kind, route, ordered: false);
+
+    public static IEnumerable<object[]> OrderedNoteCases => new[] { "footnote", "endnote" }.SelectMany(surface =>
+        new[] { "paragraph", "character", "linked" }.SelectMany(kind =>
+            new[] { "direct", "ui" }.Select(route => new object[] { surface, kind, route })));
+
+    [Theory]
+    [MemberData(nameof(OrderedNoteCases))]
+    public Task OrderedNestedNoteCellUsesCanonicalStyleAndSharedHistory(string surface, string kind, string route) =>
+        VerifyRouting(surface, kind, route, ordered: true);
+
+    private Task VerifyRouting(string surface, string kind, string route, bool ordered) =>
         InWindow(async window =>
         {
             var document = window.Editor.Document; Layout(window);
@@ -85,9 +101,290 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             if (kind == "paragraph") savedTarget.StyleId.Should().Be(effective);
             else AssertCharacterStyle(reopened, savedTarget, token, effective);
             window.Editor.Undo(); Layout(window); Snapshot(document).Should().Be(before);
+        }, ordered);
+
+    public static IEnumerable<object[]> NestedPreviewCases => new[] { "cell", "header", "footer", "footnote", "endnote" }
+        .SelectMany(surface => new[] { "paragraph", "linked" }.Select(kind => new object[] { surface, kind }));
+
+    [Theory]
+    [MemberData(nameof(NestedPreviewCases))]
+    public Task NativeHoverPaintCancelAndCommitKeepTheOriginalCanonicalOwner(string surface, string kind) =>
+        InWindow(async window =>
+        {
+            var document = window.Editor.Document;
+            window.Editor.FindNext("BODY_TARGET").Should().BeTrue();
+            var editor = SelectOwner(window, surface); var token = Token(surface);
+            editor.FindNext(token).Should().BeTrue(); Focus(window, editor);
+            var before = Snapshot(document);
+            var styleId = kind == "paragraph" ? "Quote" : "Heading1";
+            var effective = kind == "paragraph" ? "Quote" : "Heading1Char";
+            var style = StyleSwatch(window, styleId);
+            HoverStyle(window, style, enter: true); Layout(window);
+            Snapshot(document).Should().Be(before); window.Editor.CanUndo.Should().BeFalse();
+            AssertPaint(editor, document, token, effective);
+            HoverStyle(window, style, enter: false); Layout(window);
+            Snapshot(document).Should().Be(before); window.Editor.CanUndo.Should().BeFalse();
+            var canonical = BodyTableGlyphPdfSaveTests.Capture(editor.Render, Color.Parse(document.Styles[effective].Run.ColorHex!));
+            canonical.Text.Should().NotContain(token);
+            HoverStyle(window, style, enter: true); Layout(window);
+            style.Focus().Should().BeTrue(); // expected focus transition must not recapture the body
+            style.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+            if (kind == "paragraph") Target(document, surface).StyleId.Should().Be(effective);
+            else AssertCharacterStyle(document, Target(document, surface), token, effective);
+            FocusWasRestoredToOwner(window, editor);
+            var accepted = Snapshot(document); accepted.Should().NotBe(before);
+            window.Editor.Undo(); Layout(window); Snapshot(document).Should().Be(before);
+            window.Editor.Redo(); Layout(window); Snapshot(document).Should().Be(accepted);
+            await Task.CompletedTask;
         });
 
-    private static TextDocument CreateDocument()
+    [Theory]
+    [InlineData("footnote", false)]
+    [InlineData("endnote", false)]
+    [InlineData("footnote", true)]
+    [InlineData("endnote", true)]
+    public Task OrderedAndRootNoteStyleCaptureRefusesLockAndRetiredModal(string surface, bool ordered) =>
+        InWindow(async window =>
+        {
+            var document = window.Editor.Document;
+            window.Editor.FindNext("BODY_TARGET").Should().BeTrue();
+            var editor = SelectOwner(window, surface); var token = Token(surface);
+            editor.FindNext(token).Should().BeTrue(); Focus(window, editor);
+            var target = Target(document, surface); var intent = editor.CaptureNamedStyleTarget(); intent.Should().NotBeNull();
+            var originalControl = target.BlockContentControl;
+            target.BlockContentControl = new BlockContentControl(BlockContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+            var locked = Snapshot(document);
+            editor.ApplyNamedStyle(intent!, "Quote").Should().BeNull(); Snapshot(document).Should().Be(locked);
+            window.Editor.CanUndo.Should().BeFalse();
+            target.BlockContentControl = originalControl;
+            Focus(window, editor);
+            var before = Snapshot(document);
+            ActivateStyleUi(window, "Strong", "character", (dialog, apply) =>
+            {
+                var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+                pane.ShowAndSelect(surface != "footnote", surface == "footnote" ? 48 : 47); Layout(window);
+                apply.IsEnabled.Should().BeFalse("the original modal style intent was retired");
+            });
+            Snapshot(document).Should().Be(before); window.Editor.CanUndo.Should().BeFalse();
+            document.Styles.ContainsKey("IntenseEmphasis").Should().BeFalse();
+            editor.ApplyNamedStyle(intent!, "IntenseEmphasis").Should().BeNull(); Snapshot(document).Should().Be(before);
+            await Task.CompletedTask;
+        }, ordered);
+
+    [Theory]
+    [InlineData("footnote")]
+    [InlineData("endnote")]
+    public Task RetiredHoverCannotCommitItsStyleToTheReplacementNote(string surface) => InWindow(async window =>
+    {
+        var document = window.Editor.Document; window.Editor.FindNext("BODY_TARGET").Should().BeTrue();
+        var editor = SelectOwner(window, surface); editor.FindNext(Token(surface)).Should().BeTrue(); Focus(window, editor);
+        var style = StyleSwatch(window, "Quote"); HoverStyle(window, style, enter: true); Layout(window);
+        var before = Snapshot(document); window.Editor.CanUndo.Should().BeFalse();
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        pane.ShowAndSelect(surface != "footnote", surface == "footnote" ? 48 : 47); Layout(window);
+        var second = StyleSwatch(window, "Heading1");
+        HoverStyle(window, second, enter: true); Layout(window);
+        second.Focus().Should().BeTrue(); second.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        Snapshot(document).Should().Be(before); window.Editor.CanUndo.Should().BeFalse();
+        // Explicit cancellation is the boundary that admits a new gesture on the new live note.
+        HoverStyle(window, second, enter: false); Layout(window);
+        var replacement = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+        var replacementSurface = surface == "footnote" ? "endnote" : "footnote";
+        replacement.FindNext(Token(replacementSurface)).Should().BeTrue(); Focus(window, replacement);
+        HoverStyle(window, style, enter: true); Layout(window);
+        style.Focus().Should().BeTrue(); style.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        Target(document, replacementSurface).StyleId.Should().Be("Quote");
+        Target(document, surface).StyleId.Should().Be("Original"); window.Editor.CanUndo.Should().BeTrue();
+        window.Editor.Undo(); Layout(window); Snapshot(document).Should().Be(before);
+        await Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("body", false, "paragraph")]
+    [InlineData("body", false, "character")]
+    [InlineData("footnote", false, "paragraph")]
+    [InlineData("footnote", false, "character")]
+    [InlineData("footnote", true, "paragraph")]
+    [InlineData("footnote", true, "character")]
+    public Task LazyBuiltInStyleDefinitionBelongsToCanonicalCatalogAndTheSameUndoGesture(string surface, bool ordered, string kind) =>
+        InWindow(async window =>
+        {
+            var document = window.Editor.Document; var editor = SelectOwner(window, surface); var token = Token(surface);
+            editor.FindNext(token).Should().BeTrue(); Focus(window, editor);
+            var id = kind == "paragraph" ? "IntenseQuote" : "IntenseEmphasis";
+            document.Styles.ContainsKey(id).Should().BeFalse(); editor.Document.Styles.ContainsKey(id).Should().BeFalse();
+            var before = Snapshot(document); var title = window.Title; var existing = document.Styles.ToArray();
+            editor.ApplyNamedStyle(id).Should().Be(id); Layout(window);
+            document.Styles.ContainsKey(id).Should().BeTrue("the canonical file, not just its note projection, owns style resources");
+            editor.Document.Styles.ContainsKey(id).Should().BeTrue();
+            var added = document.Styles[id]; var target = Target(document, surface);
+            if (kind == "paragraph") target.StyleId.Should().Be(id);
+            else target.Runs.Where(run => run.Text.Length > 0).Should().OnlyContain(run => run.StyleId == id);
+            var paint = BodyTableGlyphPdfSaveTests.Capture(editor.Render, Color.Parse(added.Run.ColorHex!));
+            paint.Text.Should().Contain(token);
+            var after = Snapshot(document); window.Editor.CanUndo.Should().BeTrue();
+            using var temporary = new TestTemporaryDirectory(nameof(LazyBuiltInStyleDefinitionBelongsToCanonicalCatalogAndTheSameUndoGesture));
+            var path = Path.Combine(temporary.Path, "lazy-style.docx"); (await window.SaveCopyToPathAsync(path)).Should().BeTrue();
+            var reopened = DocxReader.Read(path); reopened.Styles.ContainsKey(id).Should().BeTrue();
+            reopened.Styles[id].Run.Should().Be(added.Run); reopened.Styles[id].BasedOnStyleId.Should().Be(added.BasedOnStyleId);
+            if (kind == "paragraph") Target(reopened, surface).StyleId.Should().Be(id);
+            else Target(reopened, surface).Runs.Where(run => run.Text.Length > 0).Should().OnlyContain(run => run.StyleId == id);
+            window.Editor.Undo(); Layout(window); Snapshot(document).Should().Be(before);
+            document.Styles.ContainsKey(id).Should().BeFalse(); editor.Document.Styles.ContainsKey(id).Should().BeFalse();
+            window.Title.Should().Be(title, "Undo restores the actual saved source, including its catalog");
+            window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
+            existing.Should().OnlyContain(pair => ReferenceEquals(pair.Value, document.Styles[pair.Key]));
+            window.Editor.Redo(); Layout(window); Snapshot(document).Should().Be(after);
+            document.Styles[id].Should().BeSameAs(added); window.Editor.CanRedo.Should().BeFalse();
+        }, ordered);
+
+    public static IEnumerable<object[]> TrackedRefusalCases =>
+        from ordered in new[] { false, true }
+        from forced in new[] { false, true }
+        from kind in new[] { "paragraph", "character" }
+        select new object[] { ordered, forced, kind };
+
+    [Theory]
+    [MemberData(nameof(TrackedRefusalCases))]
+    public Task TrackedNoteStyleLimitationNeverSeedsOrSilentlyAppliesAnUntrackedStyle(bool ordered, bool forced, string kind) =>
+        InWindow(async window =>
+        {
+            var document = window.Editor.Document; var editor = SelectOwner(window, "footnote");
+            editor.FindNext(Token("footnote")).Should().BeTrue(); Focus(window, editor);
+            editor.TrackChangesEnabled.Should().BeTrue(); document.TrackRevisions.Should().Be(!forced);
+            var before = Snapshot(document); var title = window.Title; var catalog = document.Styles.ToArray();
+            var missing = kind == "paragraph" ? "IntenseQuote" : "Emphasis";
+            document.Styles.ContainsKey(missing).Should().BeFalse();
+            var intent = editor.CaptureNamedStyleTarget(); intent.Should().NotBeNull();
+            editor.CanApplyNamedStyle(intent!, missing).Should().BeFalse();
+            editor.ApplyNamedStyle(intent!, missing).Should().BeNull();
+            var present = kind == "paragraph" ? "Quote" : "Strong";
+            editor.ApplyNamedStyle(present).Should().BeNull();
+            if (kind == "paragraph")
+            {
+                var swatch = StyleSwatch(window, present); HoverStyle(window, swatch, enter: true); Layout(window);
+                var paint = BodyTableGlyphPdfSaveTests.Capture(editor.Render, Color.Parse(document.Styles[present].Run.ColorHex!));
+                paint.Text.Should().NotContain(Token("footnote"), "refused tracked styles must not be previewed as an available application");
+                swatch.Focus().Should().BeTrue(); swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+                HoverStyle(window, swatch, enter: false);
+            }
+            else ActivateStyleUi(window, present, kind, (dialog, apply) =>
+                apply.IsEnabled.Should().BeFalse("this bounded adapter has no tracked note-style representation"));
+            Snapshot(document).Should().Be(before); window.Editor.CanUndo.Should().BeFalse(); window.Title.Should().Be(title);
+            document.Styles.Keys.Should().Equal(catalog.Select(pair => pair.Key));
+            catalog.Should().OnlyContain(pair => ReferenceEquals(pair.Value, document.Styles[pair.Key]));
+            Target(document, "footnote").StyleId.Should().Be("Original");
+            await Task.CompletedTask;
+        }, ordered, document =>
+        {
+            document.TrackRevisions = !forced;
+            if (forced) document.Protection = new ProtectionSettings(ProtectionMode.TrackChangesOnly);
+        });
+
+    [Theory]
+    [InlineData("cell", "paragraph")]
+    [InlineData("cell", "character")]
+    [InlineData("header", "paragraph")]
+    [InlineData("header", "character")]
+    [InlineData("footnote", "paragraph")]
+    [InlineData("footnote", "character")]
+    public Task AcceptedNativeStyleHistoryDoesNotRetainTheRetiredProducer(string surface, string kind) =>
+        Session.Dispatch<bool>(() =>
+        {
+            var document = CreateDocument(); using var open = new OpenDocumentEditingSession(document);
+            using var peer = new DocumentView(); peer.AttachDocument(open); LayoutView(peer);
+            var before = Snapshot(document);
+            var accepted = ApplyStyleAndRetire(open, surface, kind);
+            peer.CanUndo.Should().BeTrue(); peer.Undo(); Snapshot(document).Should().Be(before);
+            peer.Redo(); Snapshot(document).Should().Be(accepted.After);
+            Collect(accepted.Origin); accepted.Origin.IsAlive.Should().BeFalse(
+                "accepted named-style history must retain source data, not transient native capture/factory callbacks");
+            open.AttachedViewCount.Should().Be(1);
+            peer.Undo(); Snapshot(document).Should().Be(before);
+            GC.KeepAlive(peer); GC.KeepAlive(open); return true;
+        }, CancellationToken.None);
+
+    [Theory]
+    [InlineData("paragraph")]
+    [InlineData("character")]
+    public Task FinishedVisibleStyleGestureReleasesClosedOriginWindowAndPeerReplays(string kind) =>
+        Session.Dispatch<bool>(() =>
+        {
+            using var temporary = new TestTemporaryDirectory("freew-native-style-window-retirement-");
+            var app = global::Avalonia.Application.Current!; var theme = new FluentTheme(); app.Styles.Add(theme);
+            RetiredWindowStyle? accepted = null;
+            try
+            {
+                accepted = ApplyVisibleStyleAndCloseOrigin(temporary.Path, kind);
+                var peer = accepted.Peer; var document = peer.Editor.Document;
+                peer.Editor.Undo(); Layout(peer); Snapshot(document).Should().Be(accepted.Before);
+                peer.Editor.Redo(); Layout(peer); Snapshot(document).Should().Be(accepted.After);
+                Collect(accepted.Origin); accepted.Origin.IsAlive.Should().BeFalse(
+                    "a finished gallery/Manage Apply gesture must release the closed producer while its peer keeps the source/history");
+                peer.Editor.Undo(); Layout(peer); Snapshot(document).Should().Be(accepted.Before);
+                GC.KeepAlive(peer); return true;
+            }
+            finally { if (accepted is not null) { accepted.Peer.Close(); Pump(); accepted.Peer.IsVisible.Should().BeFalse(); } app.Styles.Remove(theme); }
+        }, CancellationToken.None);
+
+    private sealed record RetiredWindowStyle(WeakReference Origin, MainWindow Peer, string Before, string After);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static RetiredWindowStyle ApplyVisibleStyleAndCloseOrigin(string directory, string kind)
+    {
+        var path = Path.Combine(directory, "source.docx"); DocxSnapshotCodec.Write(CreateDocument(), path);
+        var source = new MainWindow([path], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
+            promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave), suppressStartupRecoveryOffer: true,
+            loadDocumentRecentFilesStore: () => RecentFilesStore.Load(Path.Combine(directory, "recent.json"))) { Width = 1920, Height = 1100 };
+        MainWindow? peer = null;
+        try
+        {
+            source.Show(); Layout(source); var document = source.Editor.Document;
+            source.Editor.FindNext("BODY_TARGET").Should().BeTrue(); var editor = SelectOwner(source, "cell");
+            editor.FindNext(Token("cell")).Should().BeTrue(); Focus(source, editor); var before = Snapshot(document);
+            ActivateStyleUi(source, kind == "paragraph" ? "Quote" : "Strong", kind);
+            var after = Snapshot(document); after.Should().NotBe(before);
+            using (Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => { if (window is MainWindow candidate) peer = candidate; }))
+                typeof(MainWindow).GetMethod("OpenNewWindow", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(source, null);
+            Pump(); peer.Should().NotBeNull(); peer!.Editor.Document.Should().BeSameAs(document);
+            var weak = new WeakReference(source); source.Close(); Pump(); source.IsVisible.Should().BeFalse();
+            return new(weak, peer, before, after);
+        }
+        catch
+        {
+            foreach (var dialog in source.OwnedWindows.ToArray()) dialog.Close();
+            source.Close(); peer?.Close(); Pump(); throw;
+        }
+    }
+
+    private sealed record RetiredStyle(WeakReference Origin, string After);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static RetiredStyle ApplyStyleAndRetire(OpenDocumentEditingSession open, string surface, string kind)
+    {
+        var origin = new DocumentView();
+        if (surface == "footnote") origin.AttachNoteDocument(new TextDocument(), open, 47, true, "1");
+        else origin.AttachDocument(open);
+        LayoutView(origin);
+        if (surface == "cell") origin.PlaceCaretInCell(1, 0, 0, 0, 0);
+        else if (surface == "header") origin.PlaceCaretInHeaderFooter(false, 0, 0);
+        origin.FindNext(Token(surface)).Should().BeTrue();
+        var style = kind == "paragraph" ? "Quote" : "Strong";
+        origin.ApplyNamedStyle(style).Should().Be(style);
+        var target = Target(open.Document, surface);
+        if (kind == "paragraph") target.StyleId.Should().Be(style);
+        else AssertCharacterStyle(open.Document, target, Token(surface), style);
+        var result = new RetiredStyle(new WeakReference(origin), Snapshot(open.Document));
+        origin.Dispose(); return result;
+    }
+    private static void LayoutView(DocumentView view)
+    { view.ShowRuler = false; view.Measure(new Size(900, double.PositiveInfinity)); view.Arrange(new Rect(0, 0, 900, Math.Max(700, view.DesiredSize.Height))); Pump(); }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Collect(WeakReference reference)
+    {
+        for (var index = 0; index < 5 && reference.IsAlive; index++)
+        { Pump(); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
+    }
+
+    private static TextDocument CreateDocument(bool ordered = false)
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
         document.DefaultRun = DocumentEmbeddedFontTests.Formatting(); document.UseWordApplicationDefaultRunFormatting = false;
@@ -118,6 +415,20 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             if (footnote) document.Footnotes[47] = new Footnote(47) { Content = { paragraph } };
             else document.Endnotes[48] = new Endnote(48) { Content = { paragraph } };
         }
+        if (ordered)
+        {
+            foreach (var footnote in new[] { true, false })
+            {
+                var target = footnote ? document.Footnotes[47].Content[0] : document.Endnotes[48].Content[0];
+                var nested = Table.Create(1, 1); nested.Rows[0].Cells[0].Paragraphs.Clear();
+                nested.Rows[0].Cells[0].Paragraphs.Add(target);
+                var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0];
+                cell.Paragraphs.Clear(); cell.Paragraphs.Add(Literal(footnote ? "FOOTNOTE_TAIL" : "ENDNOTE_TAIL"));
+                cell.NestedTables.Add(nested); cell.NestedTableParagraphOffsets.Add(0);
+                if (footnote) document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [table]);
+                else document.Endnotes[48] = Endnote.FromOrderedBlocks(48, [table]);
+            }
+        }
         return document;
     }
     private static RunFormatting StyleFormatting(string color, double points) =>
@@ -127,7 +438,8 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
     {
         "body" => (Paragraph)d.Blocks[0], "cell" => ((Table)d.Blocks[1]).Rows[0].Cells[0].Paragraphs[0],
         "header" => d.Header!.Paragraphs[0], "footer" => d.Footer!.Paragraphs[0],
-        "footnote" => d.Footnotes[47].Content[0], "endnote" => d.Endnotes[48].Content[0],
+        "footnote" => d.Footnotes[47].Content.Single(p => p.PlainText == Token(surface)),
+        "endnote" => d.Endnotes[48].Content.Single(p => p.PlainText == Token(surface)),
         _ => throw new ArgumentOutOfRangeException(nameof(surface))
     };
     private static IEnumerable<Paragraph> AllParagraphs(TextDocument d) =>
@@ -201,7 +513,31 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
         if (surface is "header" or "footer") editor.HeaderFooterCaretInfo.Should().NotBeNull();
         return editor;
     }
-    private static void ActivateStyleUi(MainWindow window, string style, string kind)
+    private static Button StyleSwatch(MainWindow window, string style)
+    {
+        var tabs = window.GetVisualDescendants().OfType<TabControl>().Single(t => t.Items.OfType<TabItem>().Any(item => Equals(item.Tag, "home")));
+        tabs.ApplyTemplate(); tabs.GetVisualDescendants().OfType<ItemsPresenter>().Single(p => p.Name == "PART_ItemsPresenter").ApplyTemplate(); Layout(window);
+        AvaloniaRibbonRenderer.TryActivateTopLevelKeyTip(tabs, "H").Should().BeTrue(); Layout(window);
+        var name = style == "Heading1" ? "Heading 1" : "Quote";
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b =>
+            b.Tag is null && AutomationProperties.GetName(b) == name && b.IsVisible);
+        button.BringIntoView(); Layout(window); button.IsEnabled.Should().BeTrue();
+        return button;
+    }
+
+    private static void HoverStyle(MainWindow window, Button button, bool enter)
+    {
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window);
+        point.Should().NotBeNull();
+        var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, isPrimary: true);
+        button.RaiseEvent(new PointerEventArgs(enter ? InputElement.PointerEnteredEvent : InputElement.PointerExitedEvent,
+            button, pointer, window, point!.Value, 0,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None));
+        Pump();
+    }
+
+    private static void ActivateStyleUi(MainWindow window, string style, string kind,
+        Action<ManageStylesDialog, Button>? beforeModalApply = null)
     {
         var tabs = window.GetVisualDescendants().OfType<TabControl>().Single(t => t.Items.OfType<TabItem>().Any(item => Equals(item.Tag, "home")));
         tabs.ApplyTemplate(); tabs.GetVisualDescendants().OfType<ItemsPresenter>().Single(p => p.Name == "PART_ItemsPresenter").ApplyTemplate(); Layout(window);
@@ -242,8 +578,18 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
         list.SelectedItem = visibleChoice; Pump(); list.SelectedItem.Should().Be(visibleChoice);
         var apply = dialog.GetVisualDescendants().OfType<Button>().Single(control =>
             AutomationProperties.GetAutomationId(control) == "ManageStylesApplyButton");
-        apply.IsVisible.Should().BeTrue(); apply.IsEnabled.Should().BeTrue();
-        apply.Focus().Should().BeTrue(); apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        apply.IsVisible.Should().BeTrue();
+        if (beforeModalApply is null) apply.IsEnabled.Should().BeTrue();
+        beforeModalApply?.Invoke(dialog, apply);
+        if (apply.IsEnabled) apply.Focus().Should().BeTrue();
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        if (beforeModalApply is not null)
+        {
+            dialog.IsVisible.Should().BeTrue("a refused style cannot announce applied success by closing as Apply");
+            var close = dialog.GetVisualDescendants().OfType<Button>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "ManageStylesCloseButton");
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        }
         dialog.IsVisible.Should().BeFalse();
     }
     private static void AssertCharacterStyle(TextDocument document, Paragraph paragraph, string token, string styleId)
@@ -277,10 +623,12 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
     private static void FocusWasRestoredToOwner(MainWindow window, DocumentView editor) => window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
     private static void Pump() => Dispatcher.UIThread.RunJobs();
     private static void Layout(MainWindow window) { window.UpdateLayout(); Pump(); window.UpdateLayout(); Pump(); }
-    private static Task InWindow(Func<MainWindow, Task> action) => Session.Dispatch<bool>(async () =>
+    private static Task InWindow(Func<MainWindow, Task> action, bool ordered = false,
+        Action<TextDocument>? prepare = null) => Session.Dispatch<bool>(async () =>
     {
         using var startup = new TestTemporaryDirectory("freew-native-named-style-startup-");
-        var input = Path.Combine(startup.Path, "source.docx"); DocxSnapshotCodec.Write(CreateDocument(), input);
+        var source = CreateDocument(ordered); prepare?.Invoke(source);
+        var input = Path.Combine(startup.Path, "source.docx"); DocxSnapshotCodec.Write(source, input);
         var app = global::Avalonia.Application.Current!; var theme = new FluentTheme(); app.Styles.Add(theme); MainWindow? window = null;
         try
         {
