@@ -248,6 +248,9 @@
                         <CheckBox x:Name="OptProofingIgnoreUppercase"
                                   Content="{local:Loc Key=Options_IgnoreWordsInUPPERCASE}"
                                   FontSize="12" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="OptProofingIgnoreNumbers"
+                                  Content="{local:Loc Key=Options_IgnoreNumbers}"
+                                  FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptProofingFlagRepeatedWords"
                                   Content="{local:Loc Key=Options_FlagRepeatedWords}"
                                   FontSize="12" Margin="0,0,0,12"/>

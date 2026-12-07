@@ -195,6 +195,54 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
         }
     }
 
+    [Fact]
+    public async Task R124_SingleWindowSavePersistsIgnoreNumbersPreference()
+    {
+        var previousPath = Environment.GetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable);
+        var optionsPath = Path.Combine(Path.GetTempPath(), $"freex-options-ignore-numbers-{Guid.NewGuid():N}.json");
+        try
+        {
+            AppOptionsStore.SaveToPath(new AppOptions { ProofingIgnoreNumbers = true }, optionsPath)
+                .Should().BeTrue();
+            Environment.SetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable, optionsPath);
+
+            await Session.Dispatch(async () =>
+            {
+                var window = new MainWindow([]);
+                try
+                {
+                    window.Show();
+                    var task = window.ShowOptionsDialogForTestAsync();
+                    var dialog = FindOwnedOptionsWindow(window);
+                    SelectProofingCategory(dialog);
+
+                    var ignoreNumbers = GetByAutomationId<CheckBox>(dialog, "OptionsIgnoreNumbersCheckBox");
+                    ignoreNumbers.Should().NotBeNull();
+                    ignoreNumbers!.IsChecked.Should().BeTrue();
+                    ignoreNumbers.IsChecked = false;
+                    ClickOk(dialog);
+                    await task;
+                }
+                finally
+                {
+                    CloseOwnedWindows(window);
+                    window.AllowCloseWithoutDirtyPromptForParityCapture();
+                    window.Close();
+                }
+
+                return true;
+            }, CancellationToken.None);
+
+            AppOptionsStore.LoadFromPath(optionsPath).ProofingIgnoreNumbers.Should().BeFalse();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable, previousPath);
+            if (File.Exists(optionsPath))
+                File.Delete(optionsPath);
+        }
+    }
+
     private static Window FindOwnedOptionsWindow(MainWindow owner)
     {
         var dialog = owner.OwnedWindows.Single(window =>
@@ -211,6 +259,9 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
     /// <c>advancedPanel</c>, not <c>viewPanel</c>).
     /// </summary>
     private static void SelectAdvancedCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 6);
+
+    /// <summary>Switches the Options dialog's left category list to the "Proofing" page (index 2).</summary>
+    private static void SelectProofingCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 2);
 
     /// <summary>Switches the Options dialog's left category list to the "Formulas" page (index 1).</summary>
     private static void SelectFormulasCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 1);

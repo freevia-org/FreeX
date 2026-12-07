@@ -48,6 +48,20 @@ public sealed class SpellCheckSessionControllerTests
     }
 
     [Fact]
+    public void Start_UsesIgnoreNumbersPreferenceForFreshScans()
+    {
+        var ignored = new SpellCheckSessionController(CreateAdapter("teh2")).Start();
+        var checkedWord = new SpellCheckSessionController(
+            CreateAdapter("teh2"),
+            ignoreNumbers: false).Start();
+
+        ignored.Status.Should().Be(SpellCheckSessionStatus.Complete);
+        checkedWord.Issue.Should().NotBeNull();
+        checkedWord.Issue!.Word.Should().Be("teh2");
+        checkedWord.Issue.Suggestion.Should().Be("the2");
+    }
+
+    [Fact]
     public void IgnoreOnceThenIgnoreAll_AdvancesThroughFreshSharedScans()
     {
         var adapter = CreateAdapter("teh", "teh");

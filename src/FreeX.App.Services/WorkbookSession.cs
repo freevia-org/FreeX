@@ -1453,7 +1453,8 @@ public sealed partial class WorkbookSession : IDisposable
         ISet<string>? ignoredWords = null,
         ISet<SpellingIssueKey>? ignoredIssues = null,
         bool ignoreUppercase = false,
-        bool flagRepeatedWords = true) =>
+        bool flagRepeatedWords = true,
+        bool ignoreNumbers = true) =>
         ReviewWorkflowPlanner.CreatePlan(
             Workbook,
             ActiveSheet.Id,
@@ -1461,7 +1462,8 @@ public sealed partial class WorkbookSession : IDisposable
             ignoredWords,
             ignoredIssues,
             ignoreUppercase,
-            flagRepeatedWords);
+            flagRepeatedWords,
+            ignoreNumbers);
 
     public WorkbookNavigationResult GoToNextNote(bool previous = false) =>
         GoToReviewNavigationPlan(ReviewWorkflowPlanner.FindNextNote(ActiveSheet, ActiveCell, previous));

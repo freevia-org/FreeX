@@ -432,12 +432,16 @@ public sealed partial class MainWindow
             DeferredCommandMessagePlanner.AutoCorrectOptions(),
             AvaloniaPlannerTextResources.Text);
         autoCorrectButton.Click += (_, _) => ShowOptionsWarning(autoCorrectMessage.Body);
+        var ignoreNumbersBox = OptionsCheckBox(
+            OptionsText("Options_IgnoreNumbers"),
+            isChecked: current.ProofingIgnoreNumbers);
+        AutomationProperties.SetAutomationId(ignoreNumbersBox, "OptionsIgnoreNumbersCheckBox");
         var flagRepeatedWordsBox = OptionsCheckBox(
             OptionsText("Options_FlagRepeatedWords"),
             isChecked: current.ProofingFlagRepeatedWords);
         AutomationProperties.SetAutomationId(flagRepeatedWordsBox, "OptionsFlagRepeatedWordsCheckBox");
 
-        // Three 15 px WPF check boxes 6 px apart; the last one's 12 px bottom margin is folded into
+        // Four 15 px WPF check boxes 6 px apart; the last one's 12 px bottom margin is folded into
         // the next section header's top margin below.
         var proofingChecks = new StackPanel
         {
@@ -449,6 +453,9 @@ public sealed partial class MainWindow
                     new Thickness(0)),
                 OptionsToggleRow(
                     OptionsCheckBox(OptionsText("Options_IgnoreWordsInUPPERCASE"), isChecked: current.ProofingIgnoreUppercase),
+                    new Thickness(0)),
+                OptionsToggleRow(
+                    ignoreNumbersBox,
                     new Thickness(0)),
                 OptionsToggleRow(
                     flagRepeatedWordsBox,
@@ -1284,7 +1291,7 @@ public sealed partial class MainWindow
                     r1c1Box.IsChecked == true,
                     current.ErrorCheckingEnabled,
                     current.ProofingIgnoreUppercase,
-                    current.ProofingIgnoreNumbers,
+                    ignoreNumbersBox.IsChecked == true,
                     showFormulaBarBox.IsChecked == true,
                     showGridlinesBox.IsChecked == true,
                     showHeadingsBox.IsChecked == true,
