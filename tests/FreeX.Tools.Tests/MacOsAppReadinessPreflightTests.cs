@@ -1892,7 +1892,7 @@ public sealed class MacOsAppReadinessPreflightTests
                       grep -q "^macos_launch_smoke=passed$" "$open_with_report"
                       grep -q "^macos_launch_smoke=passed$" "$default_open_report"
                   - name: Upload app artifact
-                    uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+                    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
                     with:
                       if-no-files-found: error
                       path: |
@@ -1901,7 +1901,7 @@ public sealed class MacOsAppReadinessPreflightTests
                         artifacts/freex-${"{{"} matrix.runtime {"}}"}-macos-default-open-launch-smoke.txt
                   - name: Upload app diagnostics
                     if: always()
-                    uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+                    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
                     with:
                       name: freex-${"{{"} github.run_id {"}}"}-${"{{"} github.run_attempt {"}}"}-${"{{"} matrix.runtime {"}}"}-macos-diagnostics
                       if-no-files-found: warn
@@ -1944,7 +1944,7 @@ public sealed class MacOsAppReadinessPreflightTests
                       Assert-ContainsRequiredText -Text $smokeReportText -Needle "macos_launch_smoke=passed"
                       default_open_launch_smoke_report
                   - name: Upload release-channel prepared assets
-                    uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+                    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
                     with:
                       if-no-files-found: error
                   - name: Create or update GitHub release
