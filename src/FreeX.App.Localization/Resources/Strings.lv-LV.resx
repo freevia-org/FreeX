@@ -16148,4 +16148,19 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Iespējot vairākpavedienu aprēķinu</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Aprēķinu pavedienu skaits</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Izmantot visus šī datora procesorus: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manuāli:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Ievadiet aprēķinu pavedienu skaitu kā veselu skaitli no 1 līdz 1024.</value>
+  </data>
 </root>

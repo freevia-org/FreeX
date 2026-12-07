@@ -88,7 +88,9 @@ internal static class XlsxWorkbookMetadataWriter
         workbook.IterativeCalculation ||
         workbook.MaxCalculationIterations is not null ||
         workbook.MaxCalculationChange is not null ||
-        !workbook.FullPrecision;
+        !workbook.FullPrecision ||
+        !workbook.ConcurrentCalculation ||
+        workbook.ConcurrentManualThreadCount is not null;
 
     public static void SaveWorkbookProperties(Stream xlsxStream, Workbook workbook)
     {
@@ -510,6 +512,15 @@ internal static class XlsxWorkbookMetadataWriter
         // so — mirroring the fullCalcOnLoad pattern — only write it when the workbook deviates
         // from that default (precision-as-displayed, fullPrecision="0").
         calcPr.SetAttributeValue("fullPrecision", workbook.FullPrecision ? null : "0");
+        // Multi-threaded calculation is on unless concurrentCalc says otherwise. Keep a source
+        // file's explicit concurrentCalc="1" as it was; only write "0" when it is turned off.
+        if (!workbook.ConcurrentCalculation)
+            calcPr.SetAttributeValue("concurrentCalc", "0");
+        else if (calcPr.Attribute("concurrentCalc")?.Value is "0" or "false")
+            calcPr.SetAttributeValue("concurrentCalc", null);
+        calcPr.SetAttributeValue(
+            "concurrentManualCount",
+            workbook.ConcurrentManualThreadCount is { } threads ? threads.ToString(CultureInfo.InvariantCulture) : null);
         XlsxWorkbookLeafElementNormalizer.Normalize(calcPr);
 
         return true;

@@ -201,6 +201,37 @@ public sealed partial class OptionsDialogSourceTests
     }
 
     [Fact]
+    public void OptionsDialog_MultiThreadedCalculationRoundTripsIntoCalculationSubmission()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var calcSettings = new CalculationOptionsDialogState(true, false, null, null);
+            var dialog = new OptionsDialog(new AppOptions(), calcSettings: calcSettings);
+            dialog.Show();
+            try
+            {
+                GetControl<CheckBox>(dialog, "OptMultiThreaded").IsChecked.Should().BeTrue("Excel enables multi-threaded calculation by default");
+                GetControl<RadioButton>(dialog, "OptThreadsAll").IsChecked.Should().BeTrue();
+                GetControl<TextBox>(dialog, "OptThreadCount").IsEnabled.Should().BeFalse();
+
+                GetControl<RadioButton>(dialog, "OptThreadsManual").IsChecked = true;
+                GetControl<TextBox>(dialog, "OptThreadCount").IsEnabled.Should().BeTrue();
+                GetControl<TextBox>(dialog, "OptThreadCount").Text = "3";
+
+                ClickOkAllowingNonModalDialogResult(dialog);
+
+                dialog.CalculationSubmission.Should().NotBeNull();
+                dialog.CalculationSubmission!.ConcurrentCalculation.Should().Be(new ConcurrentCalculationSubmission(true, 3));
+                dialog.CalculationSubmission.IterativeCalculation.Should().BeNull();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void OptionsDialog_DisabledIterativeCalculationAcceptsEmptyBoundsWithoutWarning()
     {
         using var temp = new TestTemporaryDirectory();

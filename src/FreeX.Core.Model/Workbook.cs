@@ -296,6 +296,20 @@ public sealed class Workbook
     /// </summary>
     public bool FullPrecision { get; set; } = true;
 
+    /// <summary>
+    /// Excel's File &gt; Options &gt; Advanced &gt; Formulas "Enable multi-threaded calculation".
+    /// When true (Excel's default) recalculation evaluates independent formula cells on several
+    /// threads at once; results are identical to single-threaded calculation. Corresponds to XLSX
+    /// <c>calcPr/@concurrentCalc</c> (attribute omitted or "1" means enabled).
+    /// </summary>
+    public bool ConcurrentCalculation { get; set; } = true;
+
+    /// <summary>
+    /// Excel's "Number of calculation threads: Manually" value. Null means "Use all processors on
+    /// this computer". Corresponds to XLSX <c>calcPr/@concurrentManualCount</c>.
+    /// </summary>
+    public int? ConcurrentManualThreadCount { get; set; }
+
     /// <summary>Workbook-level theme definition for Excel-style theme colors, fonts, and effects.</summary>
     public WorkbookTheme Theme { get; set; } = WorkbookTheme.Office;
 

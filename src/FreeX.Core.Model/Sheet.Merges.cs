@@ -28,6 +28,18 @@ public sealed partial class Sheet
         _mergeIndex = MergeRegionIndex.Create(_mergedRegions);
     }
 
+    /// <summary>
+    /// Builds every cache this sheet otherwise fills lazily on a read (used range, merge index), so
+    /// that several threads may then read the sheet at the same time without one of them writing a
+    /// cache another is reading. Multi-threaded recalculation calls this before each parallel
+    /// evaluation batch; it is cheap when the caches are already current.
+    /// </summary>
+    public void PrepareForConcurrentReads()
+    {
+        _ = GetUsedRange();
+        EnsureMergeIndex();
+    }
+
     /// <summary>Returns the merged region that contains <paramref name="addr"/>, or null if not merged.</summary>
     public GridRange? GetMergeRegion(CellAddress addr)
     {

@@ -462,6 +462,8 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         workbook.MaxCalculationIterations = calculationProperties.MaxIterations;
         workbook.MaxCalculationChange = calculationProperties.MaxChange;
         workbook.FullPrecision = calculationProperties.FullPrecision;
+        workbook.ConcurrentCalculation = calculationProperties.ConcurrentCalculation;
+        workbook.ConcurrentManualThreadCount = calculationProperties.ConcurrentManualThreadCount;
         foreach (var (numberFormatId, formatCode) in numberFormatCatalog)
             workbook.NumberFormatCatalog[numberFormatId] = formatCode;
         foreach (var (index, color) in indexedColors.Colors)

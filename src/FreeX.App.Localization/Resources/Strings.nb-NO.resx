@@ -9600,6 +9600,21 @@ Sende krasjrapporter for dette testbygget?</value>
   <data name="Options_InvalidSheetCountMessage" xml:space="preserve">
     <value>Skriv inn antall ark som skal inkluderes fra 1 til 255.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Aktiver flertrådsberegning</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Antall beregningstråder</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Bruk alle prosessorene på denne datamaskinen: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manuelt:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Angi et heltall fra 1 til 1024 for antall beregningstråder.</value>
+  </data>
   <data name="WorkbookTheme_CustomizeThemeTitle" xml:space="preserve">
     <value>Tilpass tema</value>
   </data>

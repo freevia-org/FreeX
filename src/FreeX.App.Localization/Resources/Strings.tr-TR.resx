@@ -9600,6 +9600,21 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
   <data name="Options_InvalidSheetCountMessage" xml:space="preserve">
     <value>1'den 255'e kadar dahil edilecek sayfa sayısını girin.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Çok iş parçacıklı hesaplamayı etkinleştir</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Hesaplama iş parçacığı sayısı</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Bu bilgisayardaki tüm işlemcileri kullan: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>El ile:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>1 ile 1024 arasında bir tam sayı olarak hesaplama iş parçacığı sayısını girin.</value>
+  </data>
   <data name="WorkbookTheme_CustomizeThemeTitle" xml:space="preserve">
     <value>Temayı Özelleştir</value>
   </data>

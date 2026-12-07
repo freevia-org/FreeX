@@ -109,6 +109,115 @@ public sealed class CalculationOptionsSubmissionTests
         recalculationCount.Should().Be(1);
     }
 
+    [Fact]
+    public void Plan_UnchangedMultiThreadedSettingsSubmitNothing()
+    {
+        var workbook = new Workbook("Book") { ConcurrentManualThreadCount = 6 };
+        var initial = CalculationOptionsDialogState.FromWorkbook(workbook);
+        initial.ConcurrentCalculation.Should().BeTrue();
+        initial.ConcurrentManualThreadCount.Should().Be(6);
+
+        CalculationOptionsSubmissionPlanner.Plan(
+                initial,
+                autoCalculate: true,
+                iterativeCalculation: false,
+                CalculationCommandPolicy.DefaultMaxCalculationIterations,
+                CalculationCommandPolicy.DefaultMaxCalculationChange,
+                concurrentCalculation: true,
+                concurrentManualThreadCount: 6)
+            .Should().BeNull();
+
+        // The five-argument overload keeps whatever the dialog opened with.
+        CalculationOptionsSubmissionPlanner.Plan(
+                initial,
+                autoCalculate: true,
+                iterativeCalculation: false,
+                CalculationCommandPolicy.DefaultMaxCalculationIterations,
+                CalculationCommandPolicy.DefaultMaxCalculationChange)
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, 2)]
+    [InlineData(false, 8)]
+    public void Plan_ChangedMultiThreadedSettingsAreSubmittedAlone(bool enabled, int? threads)
+    {
+        var initial = CalculationOptionsDialogState.FromWorkbook(new Workbook("Book"));
+
+        var submission = CalculationOptionsSubmissionPlanner.Plan(
+            initial,
+            autoCalculate: true,
+            iterativeCalculation: false,
+            CalculationCommandPolicy.DefaultMaxCalculationIterations,
+            CalculationCommandPolicy.DefaultMaxCalculationChange,
+            enabled,
+            threads);
+
+        submission.Should().NotBeNull();
+        submission!.RequestedMode.Should().BeNull();
+        submission.IterativeCalculation.Should().BeNull();
+        submission.ConcurrentCalculation.Should().Be(new ConcurrentCalculationSubmission(enabled, threads));
+    }
+
+    [Fact]
+    public void Coordinator_AppliesMultiThreadedSettingsUndoablyWithoutRecalculating()
+    {
+        var workbook = new Workbook("Book");
+        workbook.AddSheet("Sheet1");
+        var recalculationCount = 0;
+        IWorkbookCommand? executed = null;
+        var workflow = new CalculationWorkflowSession(
+            workbook,
+            (command, _) =>
+            {
+                executed = command;
+                var result = command.Apply(new TestCommandContext(workbook));
+                return new CalculationCommandExecutionResult(result.Success, result.ErrorMessage);
+            },
+            new CalculationRecalculationOperations(
+                () => recalculationCount++,
+                () => recalculationCount++,
+                () => recalculationCount++));
+
+        var outcome = CalculationOptionsSubmissionCoordinator.Apply(
+            workflow,
+            new CalculationOptionsSubmission(null, null, new ConcurrentCalculationSubmission(false, 3)));
+
+        outcome.Success.Should().BeTrue();
+        outcome.ConcurrentOutcome.Should().NotBeNull();
+        workbook.ConcurrentCalculation.Should().BeFalse();
+        workbook.ConcurrentManualThreadCount.Should().Be(3);
+        recalculationCount.Should().Be(0, "the thread setting changes speed, never results");
+
+        executed.Should().BeOfType<SetConcurrentCalculationOptionsCommand>();
+        executed!.Revert(new TestCommandContext(workbook));
+        workbook.ConcurrentCalculation.Should().BeTrue();
+        workbook.ConcurrentManualThreadCount.Should().BeNull();
+    }
+
+    [Fact]
+    public void Command_RejectsThreadCountsExcelDoesNotAccept()
+    {
+        var workbook = new Workbook("Book");
+        new SetConcurrentCalculationOptionsCommand(true, 0).Apply(new TestCommandContext(workbook)).Success.Should().BeFalse();
+        new SetConcurrentCalculationOptionsCommand(true, 1025).Apply(new TestCommandContext(workbook)).Success.Should().BeFalse();
+        workbook.ConcurrentManualThreadCount.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("4", true, 4)]
+    [InlineData(" 1024 ", true, 1024)]
+    [InlineData("0", false, 0)]
+    [InlineData("1025", false, 0)]
+    [InlineData("2.5", false, 0)]
+    [InlineData("", false, 0)]
+    public void ThreadCountParser_AcceptsWholeNumbersFromOneTo1024(string text, bool valid, int expected)
+    {
+        CalculationOptionsInputParser.TryParseThreadCount(text, out var threads).Should().Be(valid);
+        threads.Should().Be(expected);
+    }
+
     private sealed class TestCommandContext(Workbook workbook) : ICommandContext
     {
         public Workbook Workbook { get; } = workbook;

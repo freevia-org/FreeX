@@ -43,6 +43,12 @@ public sealed class RecalcEngine
     // of formula cells that exist to form it), so a legitimately long chain of plain-address spill
     // readers is never truncated mid-convergence. See finding R112 spill-chain-depth-cap.
     private const int MaxSpillDependentPasses = 64;
+    // Smallest run of independent formula cells worth handing to worker threads; below this the
+    // cost of waking the workers outweighs evaluating the cells on the calling thread.
+    internal const int MinParallelBatchSize = 64;
+    // Largest batch evaluated ahead in one go, so a spill that invalidates the rest of a batch
+    // wastes a bounded amount of work.
+    private const int MaxParallelBatchSize = 16384;
     private static readonly IReadOnlySet<CellAddress> EmptyDependencyCells = FrozenSet<CellAddress>.Empty;
     private static readonly IReadOnlyList<CellAddress> EmptyCells = [];
     private static readonly IReadOnlyList<(CellAddress Cell, string Error)> EmptyErrors = [];
@@ -50,7 +56,8 @@ public sealed class RecalcEngine
 
     private readonly DependencyGraph _graph;
     private readonly FormulaEvaluator _evaluator;
-    // Single-threaded only. If multi-threaded recalc is added (Phase 4), protect with a lock.
+    // Written only on the calling thread. Multi-threaded recalculation's workers read it (never
+    // write it) while the calling thread waits for them, so it needs no lock.
     private readonly HashSet<CellAddress> _volatileCells = [];
     private readonly Dictionary<DependencyPlanCacheKey, FormulaDependencyPlan> _dependencyPlanCache = [];
     private readonly Queue<DependencyPlanCacheKey> _dependencyPlanCacheOrder = [];
@@ -125,6 +132,12 @@ public sealed class RecalcEngine
 
     /// <summary>Test-only: current volatile-cell registration count (see <see cref="_volatileCells"/>).</summary>
     internal int VolatileCellCountForTests => _volatileCells.Count;
+
+    /// <summary>Test-only: how many batches of formula cells this engine has evaluated on worker threads.</summary>
+    internal int ParallelBatchCountForTests { get; private set; }
+
+    /// <summary>Test-only: how many cells ran on worker threads and had their result applied unchanged.</summary>
+    internal int ParallelCellsAppliedForTests { get; private set; }
 
     /// <summary>Test-only: current dependency-plan cache dictionary entry count.</summary>
     internal int DependencyPlanCacheCountForTests => _dependencyPlanCache.Count;
@@ -456,8 +469,79 @@ public sealed class RecalcEngine
         var progressCompletedCells = 0;
         progress?.Report(new RecalcProgress(progressCompletedCells, progressTotalCells));
 
-        foreach (var addr in directFormulaRoots ?? evaluationPlan.OrderedCells)
+        // Multi-threaded calculation (Excel's "Enable multi-threaded calculation"): runs of
+        // consecutive cells in this order that do not read one another are evaluated concurrently
+        // ahead of time (TryEvaluateParallelBatch), and the loop below then applies each result at
+        // the cell's own position exactly as if it had just been evaluated there, so the pass
+        // produces the same values as single-threaded calculation. See ParallelRecalcBatch.
+        var orderedSource = directFormulaRoots ?? evaluationPlan.OrderedCells;
+        var threadCount = orderedSource.Count >= MinParallelBatchSize ? RecalcThreading.ResolveThreadCount(workbook) : 1;
+        var orderedCells = threadCount > 1
+            ? orderedSource as IReadOnlyList<CellAddress> ?? [.. orderedSource]
+            : null;
+        // Where the plan says which consecutive cells form one topological layer (cells of a
+        // layer never read one another), batches are simply slices of a layer. Directly evaluated
+        // changed-formula roots are one layer: none of them depends on another, or the dependency
+        // plan would have listed it.
+        IReadOnlyList<int>? layerStarts;
+        int layeredCount;
+        if (directFormulaRoots is not null)
         {
+            layerStarts = SingleLayer;
+            layeredCount = directFormulaRoots.Count;
+        }
+        else
+        {
+            layerStarts = evaluationPlan.LayerStarts;
+            layeredCount = layerStarts is null ? 0 : evaluationPlan.LayeredCount;
+        }
+
+        var nextLayerIndex = 0;
+        ParallelBatchBuilder? batchBuilder = null;
+        ParallelRecalcBatch? parallelBatch = null;
+        var nextBatchAttempt = 0;
+        // Without layer information each attempt scans ahead for independent cells; a run too short
+        // to be worth parallelizing (a dependency chain) backs off further attempts exponentially so
+        // a long chain costs next to nothing over single-threaded calculation.
+        var failedBatchScans = 0;
+        var position = -1;
+
+        foreach (var addr in (IEnumerable<CellAddress>?)orderedCells ?? orderedSource)
+        {
+            position++;
+            if (orderedCells is not null && position >= nextBatchAttempt && (parallelBatch is null || position >= parallelBatch.End))
+            {
+                if (position < layeredCount)
+                {
+                    while (nextLayerIndex < layerStarts!.Count && layerStarts[nextLayerIndex] <= position)
+                        nextLayerIndex++;
+                    var layerEnd = nextLayerIndex < layerStarts.Count
+                        ? Math.Min(layerStarts[nextLayerIndex], layeredCount)
+                        : layeredCount;
+                    parallelBatch = TryEvaluateLayerBatch(
+                        workbook, orderedCells, position, layerEnd, threadCount,
+                        restrictWritesToSheet, skipDataTableBodyCells, evaluationOptions, cancellationToken,
+                        out nextBatchAttempt);
+                }
+                else
+                {
+                    batchBuilder ??= new ParallelBatchBuilder();
+                    parallelBatch = TryEvaluateParallelBatch(
+                        workbook, orderedCells, position, threadCount, batchBuilder,
+                        restrictWritesToSheet, skipDataTableBodyCells, evaluationOptions, cancellationToken,
+                        out nextBatchAttempt);
+                    if (parallelBatch is null)
+                    {
+                        failedBatchScans = Math.Min(failedBatchScans + 1, 12);
+                        nextBatchAttempt += (1 << failedBatchScans) - 1;
+                    }
+                    else
+                    {
+                        failedBatchScans = 0;
+                    }
+                }
+            }
+
             // See the R166-shared-status-progress-F2 comment above the loop: honor cancellation and
             // surface progress once per cell so a large synchronous recalc (F9/Ctrl+Alt+F9/Shift+F9)
             // can be interrupted and shown a percentage instead of freezing the UI thread with no
@@ -515,9 +599,38 @@ public sealed class RecalcEngine
                 // Dynamic-array formulas spill: a top-level bare range reference (e.g. =A1:C3) must
                 // return the whole range so it spills, rather than collapsing to its top-left cell
                 // via implicit intersection (which is the legacy/Implicit mode behaviour).
-                var result = cell.ArrayMode == FormulaArrayMode.Dynamic
-                    ? _evaluator.EvaluateSpilling(cachedAst, sheet, workbook, addr, evaluationOptions: evaluationOptions)
-                    : _evaluator.Evaluate(cachedAst, sheet, workbook, addr, evaluationOptions: evaluationOptions);
+                ScalarValue result;
+                if (parallelBatch is not null && parallelBatch.TryTake(position, out var precomputed, out var precomputedFailure))
+                {
+                    // Applying this result may change state a later batch member read without a
+                    // dependency edge (a spill range appearing, moving or clearing): from here on
+                    // the rest of the batch is evaluated again in place, as single-threaded calc
+                    // would have done.
+                    if (hadSpill || cell.LegacyArrayRows > 0 ||
+                        ParallelRecalcBatch.MayChangeUntrackedState(precomputed))
+                    {
+                        parallelBatch.InvalidateRemaining();
+                    }
+
+                    if (precomputedFailure is not null)
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(precomputedFailure).Throw();
+                    result = precomputed!;
+                    ParallelCellsAppliedForTests++;
+                }
+                else
+                {
+                    result = EvaluateFormulaCell(cell, cachedAst, sheet, workbook, addr, evaluationOptions);
+
+                    // A cell inside a batch that a worker left for the calling thread (volatile,
+                    // thread-unsafe, not yet parsed) is evaluated here, in its own position. If
+                    // applying it changes state the static graph cannot see, the rest of the
+                    // batch is evaluated again in place too.
+                    if (parallelBatch is not null && position < parallelBatch.End &&
+                        (hadSpill || cell.LegacyArrayRows > 0 || ParallelRecalcBatch.MayChangeUntrackedState(result)))
+                    {
+                        parallelBatch.InvalidateRemaining();
+                    }
+                }
 
                 if (result is RangeValue implicitRange && cell.ArrayMode == FormulaArrayMode.Implicit)
                 {
@@ -3539,6 +3652,199 @@ public sealed class RecalcEngine
         }
     }
 
+    private ScalarValue EvaluateFormulaCell(
+        Cell cell,
+        FormulaNode ast,
+        Sheet sheet,
+        Workbook workbook,
+        CellAddress addr,
+        FormulaEvaluationOptions? evaluationOptions) =>
+        // Dynamic-array formulas spill: a top-level bare range reference (e.g. =A1:C3) must
+        // return the whole range so it spills, rather than collapsing to its top-left cell
+        // via implicit intersection (which is the legacy/Implicit mode behaviour).
+        cell.ArrayMode == FormulaArrayMode.Dynamic
+            ? _evaluator.EvaluateSpilling(ast, sheet, workbook, addr, evaluationOptions: evaluationOptions)
+            : _evaluator.Evaluate(ast, sheet, workbook, addr, evaluationOptions: evaluationOptions);
+
+    private static readonly IReadOnlyList<int> SingleLayer = [0];
+
+    /// <summary>
+    /// Evaluates cells [<paramref name="start"/>, <paramref name="layerEnd"/>) of one topological
+    /// layer on the worker pool. Cells of a layer never read one another, so every worker sees
+    /// exactly the state single-threaded calculation would show it. Each worker decides for its own
+    /// cell whether it may run off the calling thread; a cell it declines (one the main loop skips,
+    /// a volatile or thread-unsafe formula, one not parsed yet) gets no precomputed result, and the
+    /// main loop evaluates it in place, in its original position.
+    /// </summary>
+    private ParallelRecalcBatch? TryEvaluateLayerBatch(
+        Workbook workbook,
+        IReadOnlyList<CellAddress> order,
+        int start,
+        int layerEnd,
+        int threadCount,
+        SheetId? restrictWritesToSheet,
+        bool skipDataTableBodyCells,
+        FormulaEvaluationOptions? evaluationOptions,
+        CancellationToken cancellationToken,
+        out int nextAttempt)
+    {
+        var end = Math.Min(layerEnd, start + MaxParallelBatchSize);
+        nextAttempt = end;
+        if (end - start < MinParallelBatchSize)
+            return null;
+
+        foreach (var sheet in workbook.Sheets)
+            sheet.PrepareForConcurrentReads();
+
+        var batch = new ParallelRecalcBatch(start, end - start);
+        ParallelBatchCountForTests++;
+        RecalcWorkerPool.Shared.Run(end - start, threadCount, index =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
+            var memberPosition = start + index;
+            var addr = order[memberPosition];
+            if (restrictWritesToSheet is { } restrictSheet && !addr.Sheet.Equals(restrictSheet))
+                return;
+
+            var sheet = workbook.GetSheet(addr.Sheet);
+            var cell = sheet?.GetCell(addr);
+            if (sheet is null || cell is null || !cell.HasFormula ||
+                cell.CachedAst is not FormulaNode ast ||
+                (skipDataTableBodyCells && sheet.HasDataTableRanges && sheet.TryGetDataTableRange(addr, out _)) ||
+                _volatileCells.Contains(addr) ||
+                _activeIterativeCyclicCells.Contains(addr) ||
+                !ParallelEvaluationSafety.IsThreadSafe(ast))
+            {
+                return;
+            }
+
+            batch.MarkMember(memberPosition);
+            try
+            {
+                batch.SetResult(memberPosition, EvaluateFormulaCell(cell, ast, sheet, workbook, addr, evaluationOptions));
+            }
+            catch (Exception ex)
+            {
+                batch.SetFailure(memberPosition, ex);
+            }
+        });
+
+        return batch;
+    }
+
+    /// <summary>Reusable scratch state for forming parallel batches within one pass.</summary>
+    private sealed class ParallelBatchBuilder
+    {
+        public readonly HashSet<CellAddress> Members = [];
+        public readonly CandidateIndex MembersIndex = CandidateIndex.CreateEmpty();
+        public readonly List<int> Positions = [];
+        public readonly List<(Cell Cell, FormulaNode Ast, Sheet Sheet)> Work = [];
+
+        public void Reset()
+        {
+            Members.Clear();
+            MembersIndex.Clear();
+            Positions.Clear();
+            Work.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Starting at <paramref name="start"/>, collects the longest run of consecutive cells in
+    /// <paramref name="order"/> that can be evaluated concurrently: thread-safe formulas, none of
+    /// which reads another member of the run. Cells the main loop will skip without evaluating
+    /// (another sheet under Shift+F9, a frozen Data Table body, a cell that is no longer a formula)
+    /// write nothing, so they neither join nor end the run. A volatile, thread-unsafe or
+    /// not-yet-parsed formula, or a cell reading an earlier member, ends it. When the run is long
+    /// enough its members are evaluated on the worker pool and returned as a batch; otherwise the
+    /// caller evaluates the run serially. <paramref name="nextAttempt"/> is the first position at
+    /// which forming another batch is worth trying.
+    /// </summary>
+    private ParallelRecalcBatch? TryEvaluateParallelBatch(
+        Workbook workbook,
+        IReadOnlyList<CellAddress> order,
+        int start,
+        int threadCount,
+        ParallelBatchBuilder builder,
+        SheetId? restrictWritesToSheet,
+        bool skipDataTableBodyCells,
+        FormulaEvaluationOptions? evaluationOptions,
+        CancellationToken cancellationToken,
+        out int nextAttempt)
+    {
+        builder.Reset();
+        var end = start;
+        for (var i = start; i < order.Count && builder.Members.Count < MaxParallelBatchSize; i++)
+        {
+            var addr = order[i];
+            if (restrictWritesToSheet is { } restrictSheet && !addr.Sheet.Equals(restrictSheet))
+            {
+                end = i + 1;
+                continue;
+            }
+
+            var sheet = workbook.GetSheet(addr.Sheet);
+            var cell = sheet?.GetCell(addr);
+            if (sheet is null || cell is null || !cell.HasFormula ||
+                (skipDataTableBodyCells && sheet.HasDataTableRanges && sheet.TryGetDataTableRange(addr, out _)))
+            {
+                end = i + 1;
+                continue;
+            }
+
+            if (cell.CachedAst is not FormulaNode ast ||
+                _volatileCells.Contains(addr) ||
+                _activeIterativeCyclicCells.Contains(addr) ||
+                !ParallelEvaluationSafety.IsThreadSafe(ast) ||
+                _graph.HasPrecedentIn(addr, builder.Members, builder.MembersIndex))
+            {
+                break;
+            }
+
+            builder.Members.Add(addr);
+            builder.MembersIndex.Add(addr);
+            builder.Positions.Add(i);
+            builder.Work.Add((cell, ast, sheet));
+            end = i + 1;
+        }
+
+        nextAttempt = Math.Max(end, start + 1);
+        if (builder.Members.Count < MinParallelBatchSize)
+            return null;
+
+        // Several threads are about to read the model at once: build any cache a read would
+        // otherwise fill lazily, so no reader writes one while another reads it.
+        foreach (var sheet in workbook.Sheets)
+            sheet.PrepareForConcurrentReads();
+
+        var batch = new ParallelRecalcBatch(start, end - start);
+        ParallelBatchCountForTests++;
+        var positions = builder.Positions;
+        var work = builder.Work;
+        foreach (var memberPosition in positions)
+            batch.MarkMember(memberPosition);
+
+        RecalcWorkerPool.Shared.Run(work.Count, threadCount, index =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
+            var (cell, ast, sheet) = work[index];
+            var memberPosition = positions[index];
+            try
+            {
+                batch.SetResult(memberPosition, EvaluateFormulaCell(cell, ast, sheet, workbook, order[memberPosition], evaluationOptions));
+            }
+            catch (Exception ex)
+            {
+                batch.SetFailure(memberPosition, ex);
+            }
+        });
+
+        return batch;
+    }
 }
 
 /// <summary>Report of a recalculation pass.</summary>

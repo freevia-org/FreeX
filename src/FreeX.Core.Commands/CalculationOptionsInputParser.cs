@@ -7,6 +7,7 @@ public enum CalculationOptionsInputError
     None,
     InvalidMaxIterations,
     InvalidMaxChange,
+    InvalidThreadCount,
 }
 
 /// <summary>Parses the invariant-culture numeric fields shared by the calculation-options hosts.</summary>
@@ -68,6 +69,30 @@ public static class CalculationOptionsInputParser
         maxIterations = parsed;
         return true;
     }
+
+    /// <summary>
+    /// Parses Excel's "Number of calculation threads: Manually" box: a whole number from 1 to 1024.
+    /// </summary>
+    public static bool TryParseThreadCount(string? text, out int threadCount)
+    {
+        threadCount = 0;
+        if (!int.TryParse(
+                (text ?? string.Empty).Trim(),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var parsed) ||
+            parsed < 1 ||
+            parsed > MaxCalculationThreads)
+        {
+            return false;
+        }
+
+        threadCount = parsed;
+        return true;
+    }
+
+    /// <summary>Largest manual thread count Excel accepts.</summary>
+    public const int MaxCalculationThreads = 1024;
 
     public static bool TryParseMaxChange(string? text, out double maxChange)
     {

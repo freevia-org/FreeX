@@ -9579,6 +9579,21 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
   <data name="Options_InvalidSheetCountMessage" xml:space="preserve">
     <value>Daħħal in-numru ta' folji li għandhom jinkludu minn 1 sa 255.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Ippermetti kalkolu b'ħafna threads</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Numru ta' threads tal-kalkolu</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Uża l-proċessuri kollha ta' dan il-kompjuter: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manwalment:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Daħħal numru sħiħ ta' threads tal-kalkolu minn 1 sa 1024.</value>
+  </data>
   <data name="WorkbookTheme_CustomizeThemeTitle" xml:space="preserve">
     <value>Ippersonalizza Tema</value>
   </data>
