@@ -8,6 +8,40 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingFunctionArgumentsEditBoundaryTests
 {
+    [Fact]
+    public Task ArgumentsInitialFocus_AfterPickerClose_ReceivesText_AndDoesNotStealLaterFocus() =>
+        Run(async fixture =>
+        {
+            var before = fixture.Capture();
+            var picker = await fixture.OpenPickerAsync();
+            var arguments = await fixture.ChooseSumAsync(picker);
+            await DrainAsync();
+            arguments.IsActive.Should().BeTrue();
+            var first = Find<TextBox>(arguments, "FunctionArgumentBox0");
+            var second = Find<TextBox>(arguments, "FunctionArgumentBox1");
+            arguments.FocusManager.GetFocusedElement().Should().BeSameAs(first,
+                "closing the picker must leave its successor focused on the first argument");
+            first.Text.Should().BeNullOrEmpty();
+            global::Avalonia.Headless.HeadlessWindowExtensions.KeyTextInput(arguments, "7");
+            await DrainAsync();
+            first.Text.Should().Be("7", "text input must reach the initial argument without manually focusing it");
+            second.Text.Should().BeNullOrEmpty();
+            Find<TextBlock>(arguments, "FunctionArgumentsPreviewText").Text.Should().Be("=SUM(7)");
+            fixture.AssertModelUnchanged(before);
+
+            var help = Find<Button>(arguments, "FunctionArgumentsHelpButton");
+            help.Focus().Should().BeTrue();
+            arguments.Activate();
+            await Task.Delay(250);
+            await DrainAsync();
+            arguments.FocusManager.GetFocusedElement().Should().BeSameAs(help,
+                "initial focus must not steal an explicit later focus choice on activation");
+            first.Text.Should().Be("7");
+            Click(arguments, "FunctionArgumentsCancelButton");
+            await fixture.AssertClosedAsync();
+            fixture.AssertModelUnchanged(before);
+        }, "en-US");
+
     [Theory]
     [InlineData("en-US", false)]
     [InlineData("fr-FR", false)]

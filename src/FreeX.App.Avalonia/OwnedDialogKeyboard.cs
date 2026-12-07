@@ -175,7 +175,7 @@ internal static class OwnedDialogKeyboard
         return -1;
     }
 
-    private static bool FocusStop(Control target)
+    internal static bool FocusStop(Control target)
     {
         if (target.Focus(NavigationMethod.Tab))
             return true;
@@ -274,7 +274,9 @@ internal static class OwnedDialogKeyboard
     private static void RestoreOwnerFocus(State state)
     {
         var owner = state.Owner;
-        if (!owner.IsVisible)
+        // A successor modal can open before this queued close callback runs. Its owner is still
+        // disabled by the platform; activating it here would steal the successor's initial focus.
+        if (!owner.IsVisible || owner.OwnedWindows.Any(child => child.IsDialog))
             return;
 
         // A validation continuation can focus a specific owner field during Closed, before

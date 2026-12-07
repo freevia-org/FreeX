@@ -30978,7 +30978,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _statusText.Foreground = Brush(143, 74, 18);
     }
 
-    private void ShowEditIssue(string message, TextBox? focusTarget = null)
+    private void ShowEditIssue(string message, Control? focusTarget = null)
     {
         // Announce the failure to screen readers: the Avalonia shell has no owned modal message box
         // for validation/commit failures (unlike WPF's ShowOwnedMessage), so _statusText's live

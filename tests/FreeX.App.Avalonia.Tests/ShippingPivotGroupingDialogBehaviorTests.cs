@@ -17,6 +17,7 @@ public sealed class ShippingPivotGroupingDialogBehaviorTests
     [InlineData("PivotGroupStartBox", "PivotFieldGrouping_EnterValidStartingValue")]
     [InlineData("PivotGroupEndBox", "PivotFieldGrouping_EnterValidEndingValue")]
     [InlineData("PivotGroupByValueBox", "PivotFieldGrouping_EnterPositiveGroupingInterval")]
+    [InlineData("PivotGroupByBox", "PivotFieldGrouping_SelectNumberRangeOrDateLevels")]
     public Task InvalidRange_KeepsTheOwnedEditorAndModel_FocusesTheMappedInput_AndCanBeCorrected(
         string invalidId, string messageKey) => Run(async fixture =>
     {
@@ -24,9 +25,21 @@ public sealed class ShippingPivotGroupingDialogBehaviorTests
         var before = fixture.Capture();
         var dialog = await OpenAsync(fixture);
         SetNumericRange(dialog);
-        var invalid = Find<TextBox>(dialog, invalidId);
-        invalid.Text = "not-a-number";
-        Find<ComboBox>(dialog, "PivotGroupByBox").Focus().Should().BeTrue();
+        Control invalid;
+        if (invalidId == "PivotGroupByBox")
+        {
+            // Number range must stand alone; an empty selection intentionally ungroups.
+            SetGroupingLevels(dialog, PivotFieldGrouping.Month, PivotFieldGrouping.NumberRange);
+            invalid = Find<ListBox>(dialog, invalidId);
+        }
+        else
+        {
+            var invalidText = Find<TextBox>(dialog, invalidId);
+            invalidText.Text = "not-a-number";
+            invalid = invalidText;
+        }
+        // Move focus away from every invalid target before the owned warning takes it.
+        Find<ComboBox>(dialog, "PivotGroupFieldBox").Focus().Should().BeTrue();
         Click(dialog, "PivotGroupFieldOkButton");
         await DrainAsync();
 
@@ -41,9 +54,18 @@ public sealed class ShippingPivotGroupingDialogBehaviorTests
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await DrainAsync();
 
-        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(invalid);
-        invalid.SelectionStart.Should().Be(0);
-        invalid.SelectionEnd.Should().Be(invalid.Text.Length);
+        if (invalid is TextBox invalidTextBox)
+        {
+            dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(invalidTextBox);
+            invalidTextBox.SelectionStart.Should().Be(0);
+            invalidTextBox.Text.Should().Be("not-a-number");
+            invalidTextBox.SelectionEnd.Should().Be(invalidTextBox.Text!.Length);
+        }
+        else
+        {
+            invalid.IsKeyboardFocusWithin.Should().BeTrue(
+                "the invalid multi-select By list must regain keyboard focus after its owned warning");
+        }
         texts.Should().Contain(UiText.Get(messageKey));
         fixture.AssertUnchanged(before);
 
@@ -86,7 +108,7 @@ public sealed class ShippingPivotGroupingDialogBehaviorTests
         fixture.Pivot.DataFields.Should().Equal(data);
         fixture.Pivot.ColumnFields.Should().Equal(before.Columns);
         fixture.Session.UndoStackDepth.Should().Be(before.UndoDepth + 1);
-        fixture.Session.PeekUndoCommand()!.Label.Should().Be("Configure PivotTable Calculations");
+        fixture.Session.PeekUndoCommand()!.Label.Should().Be("Group PivotTable Field");
         AssertXlsxGrouping(fixture, grouped: true);
 
         fixture.Session.UndoLastEdit().Success.Should().BeTrue();
@@ -97,8 +119,7 @@ public sealed class ShippingPivotGroupingDialogBehaviorTests
         AssertGrouped(fixture.Pivot);
 
         var ungroup = await OpenAsync(fixture);
-        Find<ComboBox>(ungroup, "PivotGroupByBox").SelectedIndex.Should()
-            .Be(PivotGroupFieldPlanner.FindGroupingIndex(PivotFieldGrouping.NumberRange));
+        ReadSelectedGroupingLevels(ungroup).Should().Equal(PivotFieldGrouping.NumberRange);
         Find<TextBox>(ungroup, "PivotGroupStartBox").Text.Should().Be("0");
         Find<TextBox>(ungroup, "PivotGroupEndBox").Text.Should().Be("40");
         Find<TextBox>(ungroup, "PivotGroupByValueBox").Text.Should().Be("10");
@@ -137,11 +158,33 @@ public sealed class ShippingPivotGroupingDialogBehaviorTests
 
     private static void SetNumericRange(Window dialog)
     {
-        Find<ComboBox>(dialog, "PivotGroupByBox").SelectedIndex =
-            PivotGroupFieldPlanner.FindGroupingIndex(PivotFieldGrouping.NumberRange);
+        SetGroupingLevels(dialog, PivotFieldGrouping.NumberRange);
         Find<TextBox>(dialog, "PivotGroupStartBox").Text = "0";
         Find<TextBox>(dialog, "PivotGroupEndBox").Text = "40";
         Find<TextBox>(dialog, "PivotGroupByValueBox").Text = "10";
+    }
+
+    private static void SetGroupingLevels(Window dialog, params PivotFieldGrouping[] levels)
+    {
+        var groupingList = Find<ListBox>(dialog, "PivotGroupByBox");
+        groupingList.SelectedItems!.Clear();
+        foreach (var level in levels)
+        {
+            var index = Enumerable.Range(0, PivotGroupFieldPlanner.GroupLevels.Count)
+                .Single(index => PivotGroupFieldPlanner.GroupLevels[index].Value == level);
+            groupingList.SelectedItems.Add(groupingList.Items[index]);
+        }
+        ReadSelectedGroupingLevels(dialog).Should().Equal(
+            PivotGroupFieldPlanner.GroupLevels.Select(option => option.Value).Where(levels.Contains));
+    }
+
+    private static PivotFieldGrouping[] ReadSelectedGroupingLevels(Window dialog)
+    {
+        var groupingList = Find<ListBox>(dialog, "PivotGroupByBox");
+        return Enumerable.Range(0, PivotGroupFieldPlanner.GroupLevels.Count)
+            .Where(index => groupingList.SelectedItems?.Contains(groupingList.Items[index]) == true)
+            .Select(index => PivotGroupFieldPlanner.GroupLevels[index].Value)
+            .ToArray();
     }
 
     private static void AssertGrouped(PivotTableModel pivot)
