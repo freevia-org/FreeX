@@ -375,6 +375,78 @@ public sealed class OpenDocumentExternalMutationProducerTests
         var weak = new WeakReference(origin); origin.Dispose(); return weak;
     }
 
+    [Fact]
+    public Task MultilineNoteInsertionKeepsTheAnchorRelocatedToTheLaterInsertedParagraph() => Run(() =>
+    {
+        var (document, note, original) = NoteDocument("AB", point: false);
+        using var open = new OpenDocumentEditingSession(document);
+        using var peer = new DocumentView(); using var origin = new DocumentView(); peer.AttachDocument(open);
+        origin.AttachNoteDocument(new TextDocument(), open, 55, true, "1"); Layout(peer); Layout(origin);
+        var before = open.GetCommittedState(); var changed = 0; open.Changed += () => changed++;
+        var receipts = new List<DocumentCommittedTransition>(); using var subscription = open.ObserveCommittedTransitions(receipts.Add, _ => { });
+        origin.FindNext("A").Should().BeTrue(); Send(origin, Key.Right);
+
+        origin.PastePlainText("X\nY").Should().BeTrue();
+
+        note.Content.Select(paragraph => paragraph.PlainText).Should().Equal("AX", "YB");
+        note.Content[1].Runs.Should().Contain(run => run.Text == "B" && run.CommentId == 7);
+        document.Comments[7].Should().BeSameAs(original); changed.Should().Be(1); receipts.Should().ContainSingle();
+        var after = open.GetCommittedState(); peer.Undo(); note.Content.Should().ContainSingle().Which.PlainText.Should().Be("AB");
+        document.Comments[7].Should().BeSameAs(original); open.GetCommittedState().Identity.Should().Be(before.Identity);
+        peer.Redo(); note.Content.Select(paragraph => paragraph.PlainText).Should().Equal("AX", "YB");
+        document.Comments[7].Should().BeSameAs(original); open.GetCommittedState().Identity.Should().Be(after.Identity);
+    });
+
+    [Fact]
+    public Task MultilineNotePastePreservesPointCommentPolicyAndEmptyPasteDoesNotInventHistory() => Run(() =>
+    {
+        var (document, note, original) = NoteDocument("A", point: true);
+        using var open = new OpenDocumentEditingSession(document);
+        using var origin = new DocumentView(); origin.AttachNoteDocument(new TextDocument(), open, 55, true, "1"); Layout(origin);
+        var before = open.GetCommittedState(); var receipts = new List<DocumentCommittedTransition>();
+        using var subscription = open.ObserveCommittedTransitions(receipts.Add, _ => { });
+        origin.PastePlainText("").Should().BeFalse(); open.GetCommittedState().Identity.Should().Be(before.Identity); receipts.Should().BeEmpty();
+        origin.FindNext("A").Should().BeTrue(); origin.PastePlainText("X\nY").Should().BeTrue();
+        note.Content.Select(paragraph => paragraph.PlainText).Should().Equal("X", "Y");
+        document.Comments[7].Should().BeSameAs(original, "a point-only comment is not a lost substantive range");
+        receipts.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
+    });
+
+    [Fact]
+    public Task AcceptedMultilinePasteDoesNotRetainItsRetiredNativeOrigin() => Run(() =>
+    {
+        var (document, note, original) = NoteDocument("A", point: false);
+        using var open = new OpenDocumentEditingSession(document);
+        using var peer = new DocumentView(); peer.AttachDocument(open); Layout(peer);
+        var before = open.GetCommittedState(); var weak = PasteNoteAndRetire(open);
+        note.Content.Select(paragraph => paragraph.PlainText).Should().Equal("X", "Y"); document.Comments.Should().BeEmpty();
+        var after = open.GetCommittedState();
+        for (var attempt = 0; attempt < 8 && weak.IsAlive; attempt++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
+        weak.IsAlive.Should().BeFalse(); open.AttachedViewCount.Should().Be(1);
+        peer.Undo(); note.Content.Should().ContainSingle().Which.PlainText.Should().Be("A");
+        document.Comments[7].Should().BeSameAs(original); open.GetCommittedState().Identity.Should().Be(before.Identity);
+        peer.Redo(); note.Content.Select(paragraph => paragraph.PlainText).Should().Equal("X", "Y");
+        document.Comments.Should().BeEmpty(); open.GetCommittedState().Identity.Should().Be(after.Identity);
+        GC.KeepAlive(open); GC.KeepAlive(peer);
+    });
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference PasteNoteAndRetire(OpenDocumentEditingSession open)
+    {
+        var origin = new DocumentView(); origin.AttachNoteDocument(new TextDocument(), open, 55, true, "1"); Layout(origin);
+        origin.FindNext("A").Should().BeTrue(); origin.PastePlainText("X\nY").Should().BeTrue();
+        var weak = new WeakReference(origin); origin.Dispose(); return weak;
+    }
+    private static (TextDocument Document, Footnote Note, Comment Comment) NoteDocument(string text, bool point)
+    {
+        var document = Document(); document.Blocks[0] = new Paragraph("BODY");
+        var source = new Paragraph(text); if (!point) source.Runs[0].CommentId = 7;
+        else source.Runs.Add(new Run("") { CommentId = 7 });
+        var note = new Footnote(55, ""); note.Content.Clear(); note.Content.Add(source); document.Footnotes[55] = note;
+        var anchor = new Paragraph(); anchor.Runs.Add(new Run("") { FootnoteId = 55 }); document.Blocks.Add(anchor);
+        var comment = new Comment(7, "Note annotation source"); document.Comments[7] = comment; return (document, note, comment);
+    }
+
     private static Table TableWith(Paragraph paragraph)
     { var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph); return table; }
 
