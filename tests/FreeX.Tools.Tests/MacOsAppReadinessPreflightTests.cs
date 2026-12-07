@@ -810,7 +810,16 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("RecordFileAccessEvent(`\"workbook_file_access_scope`\", status, grantKind)");
         script.Should().Contain("[\"payloadRedacted\"] = string.IsNullOrWhiteSpace(grantKind) ? null : \"true\"");
         script.Should().Contain("_closeWorkbookMenuItem.Click += (_, _) => RunGuarded(() => ExecuteBackstageCommandWorkflowAsync(FreeXBackstageCommandId.Close));");
-        script.Should().Contain("_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)");
+        script.Should().Contain("private static readonly NewWorkbookNameSequence NewWorkbookNames = new();");
+        script.Should().Contain("WorkbookFactory.CreateFromAppOptions(");
+        script.Should().Contain("_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next()");
+        script.Should().Contain("if (!WindowRegistry.HasOtherWindowForDocument(this) &&");
+        script.Should().Contain("ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true))");
+        script.Should().Contain("private Task CloseWorkbookAsync()");
+        script.Should().Contain("if (!_session.IsDirty || WindowRegistry.HasOtherWindowForDocument(this))");
+        script.Should().Contain("MethodName = \"CreateNewWorkbookAsync\"");
+        script.Should().Contain("MethodName = \"CloseWorkbookAsync\"");
+        script.Should().Contain("TargetCall = \"Close();\"");
         script.Should().Contain("RefreshViewportSizeForZoom();");
         script.Should().Contain("private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e)");
         script.Should().Contain("private async Task<bool> ConfirmBeforeDestructiveWorkbookActionAsync(string title, string discardButtonText)");
@@ -957,6 +966,36 @@ public sealed class MacOsAppReadinessPreflightTests
         var combinedOutput = result.NormalizedCombinedOutput;
         combinedOutput.Should().Contain("AtomicFileWriter.CreateTempLease");
         combinedOutput.Should().Contain("shared/Free.Shared.AppServices/AtomicExportExecutor.cs");
+    }
+
+    [Theory]
+    [InlineData("CreateNewWorkbookAsync", "_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next()")]
+    [InlineData("CreateNewWorkbookAsync", "if (!WindowRegistry.HasOtherWindowForDocument(this) &&")]
+    [InlineData("CloseWorkbookAsync", "Close();")]
+    public void MacOsAppReadinessPreflight_FailsWhenDocumentLifecycleConsumerIsDisconnected(
+        string methodName, string targetCall)
+    {
+        using var temp = new TestTemporaryDirectory();
+        CreateMinimalMacOsReadinessRepo(temp.Path);
+        var sourcePath = Path.Combine(temp.Path, "src", "FreeX.App.Avalonia", "MainWindow.cs");
+        var source = File.ReadAllText(sourcePath);
+        var declaration = methodName == "CloseWorkbookAsync"
+            ? "private Task CloseWorkbookAsync()"
+            : "private async Task CreateNewWorkbookAsync()";
+        var methodStart = source.IndexOf(declaration, StringComparison.Ordinal);
+        methodStart.Should().BeGreaterThanOrEqualTo(0);
+        var callStart = source.IndexOf(targetCall, methodStart, StringComparison.Ordinal);
+        callStart.Should().BeGreaterThan(methodStart);
+        File.WriteAllText(sourcePath, source.Remove(callStart, targetCall.Length)
+            .Insert(callStart, "DisconnectedDocumentLifecycleCall()"));
+
+        var scriptPath = WorkspaceFileLocator.Find("tools", "Test-MacOsAppReadiness.ps1");
+        var result = RunScriptFromTemporaryWorkingDirectory(scriptPath, $"-ProjectRoot \"{temp.Path}\"");
+
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain(methodName);
+        result.NormalizedCombinedOutput.Should().Contain("must delegate to");
+        result.NormalizedCombinedOutput.Should().Contain("src/FreeX.App.Avalonia/MainWindow.cs");
     }
 
     [Fact]
@@ -2973,12 +3012,12 @@ public sealed class MacOsAppReadinessPreflightTests
                     var fileMenu = CreateNativeFileMenu();
                     NativeFileMenuItemId.NewWorkbook => _newWorkbookMenuItem,
                     NativeFileMenuItemId.CloseWorkbook => _closeWorkbookMenuItem,
-                    _sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true);
+                    WorkbookFactory.CreateFromAppOptions(
+                    _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+                    if (!WindowRegistry.HasOtherWindowForDocument(this) &&
+                    ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
                     RefreshViewportSizeForZoom();
                     Closing += MainWindow_Closing;
-                    UiText.Get("DirtyWorkbook_CloseWorkbookTitle"),
-                    UiText.Get("DirtyWorkbook_DiscardAndClose")))
-                    ResetToNewWorkbook("Closed workbook.");
                     UiText.Get("DirtyWorkbook_CloseFreeXTitle"),
                     UiText.Get("DirtyWorkbook_DiscardAndClose")))
                     TryQuitApplicationAsync().ToString();
@@ -3412,10 +3451,31 @@ public sealed class MacOsAppReadinessPreflightTests
                 private async Task OpenRecentWorkbookAsync(string path, WorkbookFileAccessIdentity? fileAccessIdentity = null) => await Task.CompletedTask;
                 private void RecordStartupRecentWorkbook(StartupWorkbookLoadResult source) { }
                 private void RecordRecentWorkbook(string path, WorkbookFileAccessIdentity? fileAccessIdentity = null) { }
-                private async Task CreateNewWorkbookAsync() => await Task.CompletedTask;
-                private async Task CloseWorkbookAsync() => await Task.CompletedTask;
-                private void ResetToNewWorkbook(string status) { }
-                private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e) => await Task.CompletedTask;
+                private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
+                private async Task CreateNewWorkbookAsync()
+                {
+                    if (!WindowRegistry.HasOtherWindowForDocument(this) &&
+                        !await ConfirmBeforeDestructiveWorkbookActionAsync(
+                            UiText.Get("DirtyWorkbook_NewWorkbookTitle"),
+                            UiText.Get("DirtyWorkbook_DiscardAndCreate")))
+                        return;
+                    var workbook = WorkbookFactory.CreateFromAppOptions(
+                        _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+                    var source = new StartupWorkbookLoadResult(
+                        workbook, workbook.Name, "Created new workbook.", IsFallback: false);
+                    ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
+                }
+                private Task CloseWorkbookAsync()
+                {
+                    Close();
+                    return Task.CompletedTask;
+                }
+                private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e)
+                {
+                    if (!_session.IsDirty || WindowRegistry.HasOtherWindowForDocument(this))
+                        return;
+                    await Task.CompletedTask;
+                }
                 private async Task TryQuitApplicationAsync() => await Task.CompletedTask;
                 private async Task<bool> ConfirmBeforeDestructiveWorkbookActionAsync(string title, string discardButtonText) => await Task.FromResult(true);
                 private async Task<DirtyWorkbookCloseChoice> ShowDirtyWorkbookCloseDialogAsync(string title, string discardButtonText) => await Task.FromResult(DirtyWorkbookCloseChoice.Cancel);

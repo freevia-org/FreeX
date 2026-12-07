@@ -90,7 +90,7 @@ function Assert-MethodDelegates {
         [Parameter(Mandatory = $true)][string]$Message
     )
 
-    $methodPattern = "(?s)\b(?:public|private|protected|internal)\s+(?:static\s+)?[\w<>,.?\[\]]+\s+$([regex]::Escape($MethodName))\s*\([^;{}]*?\)\s*(?<body>=>.*?;|\{.*?\})"
+    $methodPattern = "(?s)\b(?:public|private|protected|internal)\s+(?:static\s+)?(?:async\s+)?[\w<>,.?\[\]]+\s+$([regex]::Escape($MethodName))\s*\([^;{}]*?\)\s*(?<body>=>.*?;|\{.*?\})"
     $methodMatch = [System.Text.RegularExpressions.Regex]::Match($Text, $methodPattern)
     Assert-True -Condition $methodMatch.Success -Message $Message
     Assert-ContainsText -Text $methodMatch.Groups["body"].Value -Needle $TargetCall -Message $Message
@@ -2020,14 +2020,19 @@ function Test-SourceWiring {
                 "var fileMenu = CreateNativeFileMenu();",
                 "NativeFileMenuItemId.NewWorkbook => _newWorkbookMenuItem,",
                 "NativeFileMenuItemId.CloseWorkbook => _closeWorkbookMenuItem,",
-                "_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true)",
+                "private static readonly NewWorkbookNameSequence NewWorkbookNames = new();",
+                "private async Task CreateNewWorkbookAsync()",
+                "WorkbookFactory.CreateFromAppOptions(",
+                "_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());",
+                "if (!WindowRegistry.HasOtherWindowForDocument(this) &&",
+                "ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));",
                 "RefreshViewportSizeForZoom();",
                 "Closing += MainWindow_Closing;",
-                "private async Task CloseWorkbookAsync()",
-                "UiText.Get(`"DirtyWorkbook_CloseWorkbookTitle`"),",
-                "UiText.Get(`"DirtyWorkbook_DiscardAndClose`")))",
-                "ResetToNewWorkbook(`"Closed workbook.`");",
+                "private Task CloseWorkbookAsync()",
+                "return Task.CompletedTask;",
                 "private async void MainWindow_Closing(object? sender, WindowClosingEventArgs e)",
+                "if (!_session.IsDirty || WindowRegistry.HasOtherWindowForDocument(this))",
+                "UiText.Get(`"DirtyWorkbook_DiscardAndClose`")))",
                 "UiText.Get(`"DirtyWorkbook_CloseFreeXTitle`"),",
                 "private async Task TryQuitApplicationAsync()",
                 "UiText.Get(`"DirtyWorkbook_QuitFreeXTitle`"),",
@@ -2265,6 +2270,26 @@ function Test-SourceWiring {
                 @{
                     MethodName = "ShowReplaceDialogAsync"
                     TargetCall = "ShowFindReplaceTabbedDialogAsync(replaceMode: true)"
+                },
+                @{
+                    MethodName = "CreateNewWorkbookAsync"
+                    TargetCall = "WorkbookFactory.CreateFromAppOptions("
+                },
+                @{
+                    MethodName = "CreateNewWorkbookAsync"
+                    TargetCall = "_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next()"
+                },
+                @{
+                    MethodName = "CreateNewWorkbookAsync"
+                    TargetCall = "if (!WindowRegistry.HasOtherWindowForDocument(this) &&"
+                },
+                @{
+                    MethodName = "CreateNewWorkbookAsync"
+                    TargetCall = "ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true))"
+                },
+                @{
+                    MethodName = "CloseWorkbookAsync"
+                    TargetCall = "Close();"
                 }
             )
             OrderedPairs = @()
