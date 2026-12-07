@@ -134,6 +134,52 @@ public sealed class TrackedParagraphStyleCompositionTests
         replacement.StyleId.Should().Be("Normal"); replacement.ParagraphFormatRevision.Should().BeNull();
     }
 
+    [Fact]
+    public void CompositeRefusesKnownLegacyStyleBeforeAnyEarlierFormattingOrAuthorRead()
+    {
+        var document = TextDocument.CreateEmpty(); document.Blocks.Clear();
+        document.TrackRevisions = true; document.DoNotTrackFormatting = false;
+        var first = new Paragraph("First") { StyleId = "Normal" };
+        var second = new Paragraph("Second") { StyleId = "Normal" };
+        var third = new Paragraph("Third") { StyleId = "Normal" };
+        document.Blocks.AddRange([first, second, third]);
+        var firstFormat = first.Formatting; var secondFormat = second.Formatting; var thirdFormat = third.Formatting;
+        var firstRun = first.Runs.Single(); var secondRun = second.Runs.Single(); var thirdRun = third.Runs.Single();
+        var legacy = new ParagraphFormatRevision(thirdFormat, "Earlier reviewer", "2026-01-01T00:00:00Z");
+        third.ParagraphFormatRevision = legacy;
+        var context = new ObservingContext(document, first, firstFormat); var bus = new DocumentCommandBus(context);
+        var notifications = 0; bus.Changed += () => notifications++;
+        var composite = new CompositeDocumentCommand("Refused legacy style", [
+            new SetParagraphFormattingCommand(0, firstFormat with { SpaceAfterPt = 24, SpaceAfterIsSet = true }),
+            new SetParagraphFormattingCommand(1, secondFormat with { SpaceAfterPt = 30, SpaceAfterIsSet = true }),
+            new SetParagraphStyleCommand(2, "Heading1")]);
+        Action apply = () => bus.Execute(composite);
+        apply.Should().Throw<InvalidOperationException>();
+        context.AuthorReads.Should().Be(0, "all known child availability refusals precede sibling execution");
+        context.SawFirstFormattingWrite.Should().BeFalse(); notifications.Should().Be(0);
+        first.Formatting.Should().BeSameAs(firstFormat); second.Formatting.Should().BeSameAs(secondFormat);
+        third.Formatting.Should().BeSameAs(thirdFormat);
+        first.StyleId.Should().Be("Normal"); second.StyleId.Should().Be("Normal"); third.StyleId.Should().Be("Normal");
+        first.ParagraphFormatRevision.Should().BeNull(); second.ParagraphFormatRevision.Should().BeNull();
+        third.ParagraphFormatRevision.Should().BeSameAs(legacy);
+        first.Runs.Single().Should().BeSameAs(firstRun); second.Runs.Single().Should().BeSameAs(secondRun);
+        third.Runs.Single().Should().BeSameAs(thirdRun);
+        firstRun.Text.Should().Be("First"); secondRun.Text.Should().Be("Second"); thirdRun.Text.Should().Be("Third");
+        legacy.PreviousParagraphFormatting.Should().BeSameAs(thirdFormat);
+        legacy.Author.Should().Be("Earlier reviewer"); legacy.DateXml.Should().Be("2026-01-01T00:00:00Z");
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeFalse();
+    }
+    private sealed class ObservingContext(TextDocument document, Paragraph first, ParagraphFormatting original) : IDocumentCommandContext
+    {
+        public TextDocument Document => document;
+        public int AuthorReads { get; private set; }
+        public bool SawFirstFormattingWrite { get; private set; }
+        public string? RevisionAuthor
+        {
+            get { AuthorReads++; SawFirstFormattingWrite |= !ReferenceEquals(first.Formatting, original); return "First reviewer"; }
+        }
+    }
+
     private static (TextDocument, Paragraph, Context, DocumentCommandBus) Create()
     {
         var document = TextDocument.CreateEmpty(); document.Blocks.Clear();

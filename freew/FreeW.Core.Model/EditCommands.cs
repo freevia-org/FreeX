@@ -229,7 +229,7 @@ public sealed class SetParagraphFormattingCommand(int index, ParagraphFormatting
 /// snapshotting the previous style id for undo. Setting <paramref name="styleId"/> to null clears the
 /// style back to the document defaults.
 /// </summary>
-public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocumentCommand
+public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocumentCommand, IDocumentCommandAvailabilityPreflight
 {
     private string? _previous;
     private ParagraphFormatRevision? _previousRevision;
@@ -265,6 +265,13 @@ public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocu
         paragraph.ParagraphFormatRevision = _acceptedRevision;
         _applied = true;
     }
+
+    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context)
+    {
+        if (TryGetParagraph(context, index, out var paragraph))
+            ValidateFirstTrackedStyleChange(context, paragraph);
+    }
+    void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
 
     private void ValidateFirstTrackedStyleChange(IDocumentCommandContext context, Paragraph paragraph)
     {
