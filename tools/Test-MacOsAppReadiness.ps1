@@ -622,7 +622,7 @@ function Test-MacOsWorkflow {
         'grep -q "^macos_launch_smoke=passed$" "$launch_smoke_report"',
         'grep -q "^macos_launch_smoke=passed$" "$open_with_report"',
         'grep -q "^macos_launch_smoke=passed$" "$default_open_report"',
-        "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+        "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
         "if-no-files-found: error",
         "Upload app diagnostics",
         "if: always()",

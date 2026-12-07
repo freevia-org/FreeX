@@ -430,7 +430,7 @@ public sealed class GitHubWorkflowPreflightTests
         manifestStep.Should().Contain("\"bundle_package_type=$($entry.evidence_markers.bundle_package_type)\"");
 
         var uploadStep = ExtractRequiredYamlBlock(aggregateJob, "- name: Upload aggregate readiness");
-        uploadStep.Should().Contain("uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a");
+        uploadStep.Should().Contain("uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9");
         uploadStep.Should().Contain("name: freex-${{ github.run_id }}-${{ github.run_attempt }}-macos-preview-readiness");
         uploadStep.Should().Contain("path: artifacts/macos-preview-readiness/*");
         uploadStep.Should().Contain("if-no-files-found: error");
@@ -503,7 +503,7 @@ public sealed class GitHubWorkflowPreflightTests
                 timeout-minutes: 5
                 steps:
                   - name: Upload release artifact
-                    uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+                    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
                     with:
                       name: freex-release
                       path: artifacts/upload/*.exe
@@ -1390,7 +1390,7 @@ public sealed class GitHubWorkflowPreflightTests
                       } | tee -a "$FREEX_MACOS_TFM_EVIDENCE"
 
                   - name: Upload macOS TFM build evidence
-                    uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+                    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
                     with:
                       name: freex-${{ github.run_id }}-${{ github.run_attempt }}-macos-tfm-build-${{ matrix.arch }}-evidence
                       path: artifacts/freex-${{ matrix.arch }}-macos-tfm-*-evidence.txt
