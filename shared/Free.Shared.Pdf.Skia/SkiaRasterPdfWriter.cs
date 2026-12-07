@@ -28,6 +28,30 @@ public static class SkiaRasterPdfWriter
             stream.SetLength(0);
         }
 
+        var links = document.Pages.Select(page => (IReadOnlyList<PdfLinkAnnotationPlan>)
+            PdfAnnotationPlanner.BuildLinkAnnotations(page.WidthPoints, page.HeightPoints, page.LinkOverlays)
+                .Where(link => !string.IsNullOrEmpty(link.Uri)).ToArray()).ToArray();
+        var needsContents = links.Any(page => page.Count > 0);
+        if (!needsContents && stream.CanSeek)
+            return WriteDocument(document, stream, imageDiagnostics);
+        if (stream.CanRead && stream.CanSeek)
+        {
+            var count = WriteDocument(document, stream, imageDiagnostics);
+            // This legacy backend still has no named destination table or fractional-page fix.
+            // Add only external link contents, without enabling other catalog/geometry features.
+            SkiaPdfCatalog.AppendUpdate(stream, null, count, annotationPlans: links);
+            return count;
+        }
+        using var buffer = new MemoryStream();
+        var bufferedCount = WriteDocument(document, buffer, imageDiagnostics);
+        if (needsContents) SkiaPdfCatalog.AppendUpdate(buffer, null, bufferedCount, annotationPlans: links);
+        buffer.Position = 0;
+        buffer.CopyTo(stream);
+        return bufferedCount;
+    }
+
+    private static int WriteDocument(PdfRasterDocument document, Stream stream, ICollection<string>? imageDiagnostics)
+    {
         var metadata = BuildMetadata(document.Properties);
         var pageCount = 0;
         using (var pdf = SKDocument.CreatePdf(stream, metadata))

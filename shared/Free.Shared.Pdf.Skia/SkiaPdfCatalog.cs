@@ -19,17 +19,22 @@ internal static partial class SkiaPdfCatalog
         page.WidthPoints != Math.Truncate(page.WidthPoints) || page.HeightPoints != Math.Truncate(page.HeightPoints);
 
     public static void AppendUpdate(
-        Stream stream, PdfDocumentProperties? properties, int pageCount, IReadOnlyList<PdfContentPage>? authoredPages = null)
+        Stream stream, PdfDocumentProperties? properties, int pageCount, IReadOnlyList<PdfContentPage>? authoredPages = null,
+        IReadOnlyList<IReadOnlyList<PdfLinkAnnotationPlan>>? annotationPlans = null)
     {
         if (authoredPages is not null && authoredPages.Count != pageCount)
             throw new ArgumentException("Authored page geometry must cover every exported page.", nameof(authoredPages));
+        annotationPlans ??= authoredPages?.Select(PdfAnnotationPlanner.BuildLinkAnnotations).ToArray();
+        if (annotationPlans is not null && annotationPlans.Count != pageCount)
+            throw new ArgumentException("Annotation plans must cover every exported page.", nameof(annotationPlans));
+        var hasAnnotations = annotationPlans?.Any(links => links.Count > 0) == true;
         var hasGeometry = authoredPages?.Any(HasFractionalPageSize) == true;
         var outlines = properties?.Outlines.Where(outline =>
             (uint)outline.PageIndex < (uint)pageCount && !string.IsNullOrWhiteSpace(outline.Title)).ToArray() ?? [];
         var hasOutlines = outlines.Length > 0;
         var viewerEntries = PdfCatalogViewerEntries.Build(properties?.ViewerSettings, hasOutlines);
         var hasCatalogChanges = !string.IsNullOrWhiteSpace(properties?.Language) || !string.IsNullOrEmpty(viewerEntries) || hasOutlines;
-        if (!hasGeometry && !hasCatalogChanges)
+        if (!hasGeometry && !hasCatalogChanges && !hasAnnotations)
             return;
 
         var trailerStart = Math.Max(0, stream.Length - GeneratedTrailerReadLimit);
@@ -71,7 +76,7 @@ internal static partial class SkiaPdfCatalog
         }
 
         long[] pageReferences = [];
-        if (hasOutlines || hasGeometry)
+        if (hasOutlines || hasGeometry || hasAnnotations)
         {
             var pagesRoot = PagesReferencePattern().Match(dictionary);
             if (!TryParseOffset(pagesRoot.Groups["number"].ValueSpan, out var pagesNumber))
@@ -80,15 +85,9 @@ internal static partial class SkiaPdfCatalog
             pageReferences = ReadPages(stream, xref, pagesNumber, pageCount);
         }
 
-        if (hasOutlines)
-        {
-            dictionary = OutlinesReferencePattern().Replace(dictionary, string.Empty);
-            dictionary = dictionary.Insert(dictionary.Length - 2, FormattableString.Invariant($"\n/Outlines {objectCount} 0 R"));
-        }
-
         // Read and validate every changed page before appending anything. Annotation arrays may
         // make a generated leaf dictionary much larger than the small page-tree node prefix.
-        var pageUpdates = new List<(long Number, string Dictionary)>();
+        var pageUpdates = new Dictionary<long, string>();
         if (hasGeometry)
         {
             for (var index = 0; index < pageCount; index++)
@@ -101,19 +100,33 @@ internal static partial class SkiaPdfCatalog
                 if (boxes.Count != 1)
                     throw new InvalidDataException("Skia PDF export did not produce the expected page MediaBox.");
                 var box = $"/MediaBox [0 0 {FormatPageSize(page.WidthPoints)} {FormatPageSize(page.HeightPoints)}]";
-                pageUpdates.Add((pageReferences[index], original.Remove(boxes[0].Index, boxes[0].Length).Insert(boxes[0].Index, box)));
+                pageUpdates[pageReferences[index]] = original.Remove(boxes[0].Index, boxes[0].Length).Insert(boxes[0].Index, box);
             }
         }
+
+        var annotationUpdates = hasAnnotations
+            ? BuildAnnotationUpdates(stream, xref, pageReferences, authoredPages, annotationPlans!, pageUpdates)
+            : new AnnotationUpdates([], 0);
+        var outlineStart = objectCount + annotationUpdates.NewObjectCount;
+        if (hasOutlines)
+        {
+            dictionary = OutlinesReferencePattern().Replace(dictionary, string.Empty);
+            dictionary = dictionary.Insert(dictionary.Length - 2, FormattableString.Invariant($"\n/Outlines {outlineStart} 0 R"));
+        }
+        if (!hasCatalogChanges && pageUpdates.Count == 0 && annotationUpdates.Objects.Count == 0)
+            return;
 
         stream.Position = stream.Length;
         var revisionOffsets = new SortedDictionary<long, long>();
         if (hasCatalogChanges)
             revisionOffsets[catalogNumber] = WriteObject(stream, catalogNumber, dictionary);
-        foreach (var page in pageUpdates)
-            revisionOffsets[page.Number] = WriteObject(stream, page.Number, page.Dictionary);
-        var outlineOffsets = hasOutlines ? WriteOutlines(stream, objectCount, outlines, pageReferences) : [];
+        foreach (var (number, pageDictionary) in pageUpdates)
+            revisionOffsets[number] = WriteObject(stream, number, pageDictionary);
+        foreach (var (number, annotationDictionary) in annotationUpdates.Objects)
+            revisionOffsets[number] = WriteAnnotationObject(stream, number, annotationDictionary);
+        var outlineOffsets = hasOutlines ? WriteOutlines(stream, outlineStart, outlines, pageReferences) : [];
         for (var index = 0; index < outlineOffsets.Length; index++)
-            revisionOffsets[objectCount + index] = outlineOffsets[index];
+            revisionOffsets[outlineStart + index] = outlineOffsets[index];
         var xrefRevisionOffset = stream.Position;
         WriteAscii(stream, "xref\n");
         foreach (var (number, offset) in revisionOffsets)
@@ -121,10 +134,11 @@ internal static partial class SkiaPdfCatalog
             WriteAscii(stream, FormattableString.Invariant($"{number} 1\n"));
             WriteCrossReferenceEntry(stream, offset);
         }
-        if (outlineOffsets.Length > 0)
+        var addedObjectCount = annotationUpdates.NewObjectCount + outlineOffsets.Length;
+        if (addedObjectCount > 0)
         {
             trailerDictionary = trailerDictionary.Remove(size.Index, size.Length)
-                .Insert(size.Index, FormattableString.Invariant($"/Size {objectCount + outlineOffsets.Length}"));
+                .Insert(size.Index, FormattableString.Invariant($"/Size {objectCount + addedObjectCount}"));
         }
 
         WriteAscii(stream, FormattableString.Invariant(
@@ -133,12 +147,12 @@ internal static partial class SkiaPdfCatalog
 
     private static string FormatPageSize(double value) => value.ToString("0.################", CultureInfo.InvariantCulture);
 
-    private static string ReadPageDictionary(Stream stream, OriginalCrossReference xref, long number)
+    private static string ReadPageDictionary(Stream stream, OriginalCrossReference xref, long number, bool preserveByteText = false)
     {
         var limit = GeneratedPageTreeReadLimit;
         while (true)
         {
-            var prefix = ReadObjectPrefix(stream, xref, number, limit);
+            var prefix = ReadObjectPrefix(stream, xref, number, limit, preserveByteText);
             if (prefix.Contains("\nendobj\n", StringComparison.Ordinal))
                 return ReadDictionary(prefix);
             var nextLimit = (int)Math.Min(Math.Min(xref.Offset, int.MaxValue), (long)limit * 2);
@@ -148,7 +162,7 @@ internal static partial class SkiaPdfCatalog
         }
     }
 
-    private static string ReadObjectPrefix(Stream stream, OriginalCrossReference xref, long number, int readLimit)
+    private static string ReadObjectPrefix(Stream stream, OriginalCrossReference xref, long number, int readLimit, bool preserveByteText = false)
     {
         if (number <= 0 || number >= xref.ObjectCount)
             throw new InvalidDataException("Skia PDF export produced an invalid object reference.");
@@ -162,7 +176,7 @@ internal static partial class SkiaPdfCatalog
         }
 
         var objectHeader = FormattableString.Invariant($"{number} 0 obj\n");
-        var data = ReadAscii(stream, objectOffset, readLimit);
+        var data = ReadText(stream, objectOffset, readLimit, preserveByteText ? Encoding.Latin1 : Encoding.ASCII);
         if (!data.StartsWith(objectHeader, StringComparison.Ordinal))
             throw new InvalidDataException("Skia PDF export did not produce the expected object header.");
 
@@ -269,13 +283,15 @@ internal static partial class SkiaPdfCatalog
     private static bool TryParseOffset(ReadOnlySpan<char> text, out long value) =>
         long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 
-    private static string ReadAscii(Stream stream, long offset, int limit)
+    private static string ReadAscii(Stream stream, long offset, int limit) => ReadText(stream, offset, limit, Encoding.ASCII);
+
+    private static string ReadText(Stream stream, long offset, int limit, Encoding encoding)
     {
         stream.Position = offset;
         var length = (int)Math.Min(stream.Length - offset, limit);
         Span<byte> bytes = length <= GeneratedCatalogReadLimit ? stackalloc byte[length] : new byte[length];
         stream.ReadExactly(bytes);
-        return Encoding.ASCII.GetString(bytes);
+        return encoding.GetString(bytes);
     }
 
     private static void WriteAscii(Stream stream, string text) =>

@@ -69,6 +69,21 @@ public sealed class SkiaPdfLinkTooltipTests
     [Theory]
     [InlineData("vector")]
     [InlineData("rasterized")]
+    public void AnExplicitEmptyUriOnAnInternalLinkKeepsThePortableEmptyFallback(string backend)
+    {
+        var document = new PdfContentDocument([
+            new PdfContentPage(100, 80, [], [new PdfLinkOverlay(10, 9, 20, 13, "", null, "Target1")]),
+            new PdfContentPage(120, 90, [], NamedDestinations: [new PdfNamedDestination("Target1", 12, 20)])]);
+        using var pdf = PdfDocument.Open(Export(backend, document));
+        var annotation = Links(pdf, 1).Should().ContainSingle().Which;
+        NamedTarget(annotation).Should().Be("Target1"); annotation.Content.Should().BeEmpty();
+        using var portable = PdfDocument.Open(PortablePdfWriter.WriteToBytes(document));
+        Links(portable, 1).Should().ContainSingle().Which.Content.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("vector")]
+    [InlineData("rasterized")]
     public void MixedInternalExternalAndRepeatedTargetsKeepTheirOwnPageAndOccurrenceTooltips(string backend)
     {
         var pages = Enumerable.Range(0, 12).Select(_ => new PdfContentPage(100, 80, [])).ToArray();

@@ -197,6 +197,7 @@ public static class SkiaPdfWriter
         }
 
         var needsUpdate = document.Pages.Any(SkiaPdfCatalog.HasFractionalPageSize)
+            || document.Pages.Any(page => PdfAnnotationPlanner.BuildLinkAnnotations(page).Count > 0)
             || document.Properties is { } properties
                 && (!string.IsNullOrWhiteSpace(properties.Language) || properties.ViewerSettings is not null || properties.Outlines.Count > 0);
         // SKManagedWStream queries Position from a native callback, including on streams whose
