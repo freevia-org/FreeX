@@ -87,11 +87,44 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     }
 
     [Fact]
+    public async Task DirectOpenReadReentryCannotReplaceAnotherCanonicalOwnerOrPublishItsStalePath()
+    {
+        using var first = new OpenDocumentFileSession(new(Document("first")), new(), autosave: new(ports =>
+            new FreeWAutosaveSession(ports, new AutosaveSnapshotStore(PathFor("first-recovery")))));
+        using var second = new OpenDocumentFileSession(new(Document("second")), new(), autosave: new(ports =>
+            new FreeWAutosaveSession(ports, new AutosaveSnapshotStore(PathFor("second-recovery")))));
+        var firstWindow = first.AttachWindow(); var secondWindow = second.AttachWindow(); var current = first;
+        var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior);
+        var adapter = new ReentrantTextAdapter(() => current = second); var candidate = PathFor("candidate.txt"); File.WriteAllText(candidate, "candidate source");
+        var adopted = 0;
+        var workflow = new FreeWDocumentFileWorkflow(lifecycle, new([adapter]), new(() => current.Document,
+            (_, _) => throw new InvalidOperationException("typed port required"))
+        {
+            CaptureLoadCurrentness = () => { var captured = current; return () => ReferenceEquals(current, captured) && firstWindow.IsCurrent; },
+            TryLoadOpenedDocumentAsync = (_, _) => { adopted++; return ValueTask.FromResult(true); }
+        });
+        var result = await workflow.OpenPathAsync(candidate);
+        result.Outcome.Should().Be(DocumentFileExecutionOutcome.Canceled); adopted.Should().Be(0);
+        current.Should().BeSameAs(second); secondWindow.IsCurrent.Should().BeTrue(); second.Document.PlainText.Should().Contain("second");
+        lifecycle.CurrentPath.Should().Be(prior); lifecycle.RecentEntries.Select(x => x.Path).Should().NotContain(candidate);
+    }
+
+    [Fact]
     public void LiveViewNumberReservationDoesNotSerializeTheDocument()
     {
         var planner = new FreeWDocumentWindowPlanner(); planner.ReserveNextViewNumber().Should().Be(2);
         planner.ReserveNextViewNumber().Should().Be(3);
         planner.CreateNext(Document("legacy snapshot"), null, false).WindowNumber.Should().Be(4);
+    }
+
+    private sealed class ReentrantTextAdapter(Action onRead) : IDocumentFileAdapter
+    {
+        private readonly PlainTextFileAdapter _inner = new();
+        public string Extension => _inner.Extension;
+        public string FormatName => _inner.FormatName;
+        public IReadOnlyList<FileFormatDescriptor> Formats => _inner.Formats;
+        public TextDocument Load(Stream stream) { var document = _inner.Load(stream); onRead(); return document; }
+        public void Save(TextDocument document, Stream stream) => _inner.Save(document, stream);
     }
 
     private sealed class ImportAdapter(TextDocument document) : IDocumentFileAdapter

@@ -58,7 +58,15 @@ public sealed class DocumentFileExecutionCoordinator
             var openResult = _persistence.Open(request.Path, request.TemplateMode);
 
             cancellationToken.ThrowIfCancellationRequested();
-            await request.LoadDocumentAsync(openResult.Document, cancellationToken);
+            if (request.IsInvocationCurrent?.Invoke() == false)
+                return DocumentOpenExecutionResult.Canceled(new OperationCanceledException("The native open invocation retired during read."));
+            cancellationToken.ThrowIfCancellationRequested();
+            if (request.TryLoadOpenedDocumentAsync is { } adopt)
+            {
+                if (!await adopt(openResult, cancellationToken))
+                    return DocumentOpenExecutionResult.Canceled(new OperationCanceledException("Native document adoption was declined."));
+            }
+            else await request.LoadDocumentAsync(openResult.Document, cancellationToken);
 
             if (request.PrepareFieldContextAsync is not null)
             {
@@ -191,7 +199,11 @@ public sealed record DocumentOpenExecutionRequest(
     Func<DocumentOpenResult, bool, CancellationToken, ValueTask> CompleteOpenAsync,
     Func<string?, CancellationToken, ValueTask>? PrepareFieldContextAsync = null,
     Func<CancellationToken, ValueTask>? UpdateFieldsAsync = null,
-    DocumentTemplateOpenMode TemplateMode = DocumentTemplateOpenMode.NewDocument);
+    DocumentTemplateOpenMode TemplateMode = DocumentTemplateOpenMode.NewDocument)
+{
+    public Func<DocumentOpenResult, CancellationToken, ValueTask<bool>>? TryLoadOpenedDocumentAsync { get; init; }
+    public Func<bool>? IsInvocationCurrent { get; init; }
+}
 
 public sealed record DocumentOpenExecutionResult
 {

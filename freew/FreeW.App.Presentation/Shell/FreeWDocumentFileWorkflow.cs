@@ -19,6 +19,8 @@ public sealed record FreeWDocumentFilePorts(
 {
     // Init-only extensions preserve the existing positional constructor/deconstruction contract.
     // A configured native adopter must explicitly accept before any legacy path/recents publication.
+    // Captured once before persistence reads; source edits do not invalidate this view/owner witness.
+    public Func<Func<bool>>? CaptureLoadCurrentness { get; init; }
     public Func<DocumentOpenResult, CancellationToken, ValueTask<bool>>? TryLoadOpenedDocumentAsync { get; init; }
     public Func<DocumentSnapshotOpenResult, CancellationToken, ValueTask<bool>>? TryLoadSnapshotDocumentAsync { get; init; }
     public Func<DocumentImportResult, CancellationToken, ValueTask<bool>>? TryLoadImportedDocumentAsync { get; init; }
@@ -132,6 +134,13 @@ public sealed class FreeWDocumentFileWorkflow
 
     public DocumentPersistenceWorkflow Persistence => _persistence;
 
+    private Func<bool>? CaptureNativeLoadCurrentness()
+    {
+        if (_ports.CaptureLoadCurrentness is not { } capture) return null;
+        return capture() ?? (static () => false);
+    }
+
+
     public async Task<DocumentOpenWorkflowResult> OpenPathAsync(
         string path,
         bool suppressRecentFiles = false,
@@ -153,7 +162,11 @@ public sealed class FreeWDocumentFileWorkflow
                 return ValueTask.CompletedTask;
             },
             UpdateFieldsAsync: _ports.UpdateFieldsAsync,
-            TemplateMode: templateMode), cancellationToken);
+            TemplateMode: templateMode)
+        {
+            TryLoadOpenedDocumentAsync = _ports.TryLoadOpenedDocumentAsync,
+            IsInvocationCurrent = CaptureNativeLoadCurrentness()
+        }, cancellationToken);
 
         return new(result.Outcome, result.OpenResult, result.Exception);
     }
@@ -184,6 +197,9 @@ public sealed class FreeWDocumentFileWorkflow
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (CaptureNativeLoadCurrentness()?.Invoke() == false)
+                return new(DocumentFileExecutionOutcome.Canceled, result);
             cancellationToken.ThrowIfCancellationRequested();
             if (_ports.TryLoadOpenedDocumentAsync is { } adopt)
             {
@@ -221,7 +237,10 @@ public sealed class FreeWDocumentFileWorkflow
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var invocationCurrent = CaptureNativeLoadCurrentness();
             var result = _persistence.ImportPdfText(path);
+            if (invocationCurrent?.Invoke() == false) return new(DocumentFileExecutionOutcome.Canceled, result);
+            cancellationToken.ThrowIfCancellationRequested();
             if (_ports.TryLoadImportedDocumentAsync is { } adopt)
             {
                 if (!await adopt(result, cancellationToken))
@@ -252,7 +271,10 @@ public sealed class FreeWDocumentFileWorkflow
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var invocationCurrent = CaptureNativeLoadCurrentness();
             var result = _persistence.OpenSnapshot(snapshotPath, originalPath);
+            if (invocationCurrent?.Invoke() == false) return new(DocumentFileExecutionOutcome.Canceled, result);
+            cancellationToken.ThrowIfCancellationRequested();
             if (_ports.TryLoadSnapshotDocumentAsync is { } adopt)
             {
                 if (!await adopt(result, cancellationToken))
