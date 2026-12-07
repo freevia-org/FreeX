@@ -30,6 +30,8 @@ public sealed partial class NativeJsonAdapter
         workbook.MaxCalculationIterations = dto.MaxCalculationIterations;
         workbook.MaxCalculationChange = dto.MaxCalculationChange;
         workbook.FullPrecision = dto.FullPrecision;
+        workbook.ConcurrentCalculation = dto.ConcurrentCalculation;
+        workbook.ConcurrentManualThreadCount = dto.ConcurrentManualThreadCount;
     }
 
     private static void PopulateCalculationOptions(Workbook workbook, WorkbookDto dto)
@@ -41,6 +43,8 @@ public sealed partial class NativeJsonAdapter
         dto.MaxCalculationIterations = workbook.MaxCalculationIterations;
         dto.MaxCalculationChange = workbook.MaxCalculationChange;
         dto.FullPrecision = workbook.FullPrecision;
+        dto.ConcurrentCalculation = workbook.ConcurrentCalculation;
+        dto.ConcurrentManualThreadCount = workbook.ConcurrentManualThreadCount;
     }
 
     private static WorkbookCountrySettingsModel? ToWorkbookCountrySettings(WorkbookCountrySettingsDto? dto)

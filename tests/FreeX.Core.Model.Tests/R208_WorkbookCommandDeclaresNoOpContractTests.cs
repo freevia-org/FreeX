@@ -45,6 +45,8 @@ public sealed class R208_WorkbookCommandDeclaresNoOpContractTests
             + "already ignored, so the same cell cannot be re-ignored",
         ["SetIterativeCalculationOptionsCommand"] =
             "the planner returns IsNoOp and the session returns early WITHOUT constructing it",
+        ["SetConcurrentCalculationOptionsCommand"] =
+            "the planner returns IsNoOp and the session returns early WITHOUT constructing it",
         ["SetPrintTitlesCommand"] =
             "no production caller: the Page Setup dialog routes print titles through SetPageSetupCommand",
         ["SetRowOutlineGroupCollapsedCommand"] = "the caller passes !group.IsCollapsed -- a negation gate",

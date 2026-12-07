@@ -75,3 +75,44 @@ public sealed class SetIterativeCalculationOptionsCommand : IWorkbookCommand
         ctx.Workbook.MaxCalculationChange = _previousMaxChange;
     }
 }
+
+/// <summary>
+/// Sets Excel's File &gt; Options &gt; Advanced &gt; Formulas "Enable multi-threaded calculation"
+/// and its thread count (null = use all processors) with undo support.
+/// </summary>
+public sealed class SetConcurrentCalculationOptionsCommand : IWorkbookCommand
+{
+    private readonly bool _enabled;
+    private readonly int? _manualThreadCount;
+    private bool _previousEnabled;
+    private int? _previousManualThreadCount;
+
+    public string Label => "Calculation Options";
+
+    public SetConcurrentCalculationOptionsCommand(bool enabled, int? manualThreadCount)
+    {
+        _enabled = enabled;
+        _manualThreadCount = manualThreadCount;
+    }
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        if (_manualThreadCount is { } threads &&
+            (threads < 1 || threads > CalculationOptionsInputParser.MaxCalculationThreads))
+        {
+            return new CommandOutcome(false, "The number of calculation threads must be from 1 to 1024.");
+        }
+
+        _previousEnabled = ctx.Workbook.ConcurrentCalculation;
+        _previousManualThreadCount = ctx.Workbook.ConcurrentManualThreadCount;
+        ctx.Workbook.ConcurrentCalculation = _enabled;
+        ctx.Workbook.ConcurrentManualThreadCount = _manualThreadCount;
+        return new CommandOutcome(true);
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        ctx.Workbook.ConcurrentCalculation = _previousEnabled;
+        ctx.Workbook.ConcurrentManualThreadCount = _previousManualThreadCount;
+    }
+}

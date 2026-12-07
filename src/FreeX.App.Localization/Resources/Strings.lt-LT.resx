@@ -16148,4 +16148,19 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Įgalinti kelių gijų skaičiavimą</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Skaičiavimo gijų skaičius</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Naudoti visus šio kompiuterio procesorius: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Rankiniu būdu:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Įveskite sveikąjį skaičiavimo gijų skaičių nuo 1 iki 1024.</value>
+  </data>
 </root>

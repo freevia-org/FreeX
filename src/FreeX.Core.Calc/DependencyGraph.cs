@@ -287,6 +287,37 @@ public sealed class DependencyGraph
     public bool HasDependencies(CellAddress cell) =>
         _precedents.ContainsKey(cell) || _rangePrecedents.ContainsKey(cell);
 
+    /// <summary>
+    /// True if <paramref name="cell"/> directly reads (through an exact or a range edge) any cell in
+    /// <paramref name="members"/>, whose spatial index is <paramref name="membersIndex"/>. Used to
+    /// keep a cell out of a parallel evaluation batch that already holds one of its precedents.
+    /// </summary>
+    internal bool HasPrecedentIn(CellAddress cell, HashSet<CellAddress> members, CandidateIndex membersIndex)
+    {
+        if (members.Count == 0)
+            return false;
+
+        if (_precedents.TryGetValue(cell, out var exactPrecedents))
+        {
+            foreach (var precedent in exactPrecedents)
+            {
+                if (members.Contains(precedent))
+                    return true;
+            }
+        }
+
+        if (_rangePrecedents.TryGetValue(cell, out var ranges))
+        {
+            foreach (var range in ranges)
+            {
+                if (membersIndex.AnyInRange(range))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Get all compact ranges that the given cell directly references.</summary>
     public IReadOnlyList<GridRange> GetDirectRangePrecedents(CellAddress cell)
     {
@@ -345,17 +376,12 @@ public sealed class DependencyGraph
                 ready.Enqueue(cell);
         }
 
-        while (ready.Count > 0)
-        {
-            var cell = ready.Dequeue();
-            sorted.Add(cell);
-
-            DecrementDependentInDegrees(cell, inDegree, ready);
-        }
+        var layerStarts = RunLayeredKahn(ready, inDegree, sorted);
+        var layeredCount = sorted.Count;
 
         ResolveResidualAfterKahn(inDegree, toRecalc, candidateIndex, sorted, out var cycles);
 
-        return new RecalcPlan(sorted, cycles ?? []);
+        return new RecalcPlan(sorted, cycles ?? []) { LayerStarts = layerStarts, LayeredCount = layeredCount };
     }
 
     private bool TryBuildSingleRootExactChainPlan(
@@ -532,6 +558,7 @@ public sealed class DependencyGraph
 
         var sorted = new List<CellAddress>(candidates.Count);
         var ready = new Queue<CellAddress>();
+        List<int>? layerStarts = null;
         if (deprioritized is null || deprioritized.Count == 0)
         {
             foreach (var (cell, degree) in inDegree)
@@ -540,13 +567,7 @@ public sealed class DependencyGraph
                     ready.Enqueue(cell);
             }
 
-            while (ready.Count > 0)
-            {
-                var cell = ready.Dequeue();
-                sorted.Add(cell);
-
-                DecrementDependentInDegrees(cell, inDegree, ready);
-            }
+            layerStarts = RunLayeredKahn(ready, inDegree, sorted);
         }
         else
         {
@@ -577,9 +598,40 @@ public sealed class DependencyGraph
             }
         }
 
+        var layeredCount = layerStarts is null ? 0 : sorted.Count;
         ResolveResidualAfterKahn(inDegree, candidates, candidateIndex, sorted, out var cycles);
 
-        return new RecalcPlan(sorted, cycles ?? []);
+        return new RecalcPlan(sorted, cycles ?? []) { LayerStarts = layerStarts, LayeredCount = layeredCount };
+    }
+
+    /// <summary>
+    /// Kahn's algorithm with a single FIFO ready queue, recording where each "layer" starts in
+    /// <paramref name="sorted"/>. Every cell made ready while layer k is being dequeued is enqueued
+    /// behind all of layer k, so the queue is processed strictly layer by layer, and no cell can
+    /// read another cell of its own layer (it only became ready after all its precedents were
+    /// dequeued, i.e. in an earlier layer). The order itself is exactly the one plain Kahn gives;
+    /// the boundaries let multi-threaded recalculation evaluate a layer's cells concurrently.
+    /// </summary>
+    private List<int> RunLayeredKahn(Queue<CellAddress> ready, Dictionary<CellAddress, int> inDegree, List<CellAddress> sorted)
+    {
+        var layerStarts = new List<int>();
+        var remainingInLayer = 0;
+        while (ready.Count > 0)
+        {
+            if (remainingInLayer == 0)
+            {
+                layerStarts.Add(sorted.Count);
+                remainingInLayer = ready.Count;
+            }
+
+            var cell = ready.Dequeue();
+            remainingInLayer--;
+            sorted.Add(cell);
+
+            DecrementDependentInDegrees(cell, inDegree, ready);
+        }
+
+        return layerStarts;
     }
 
     /// <summary>
@@ -1347,6 +1399,77 @@ internal sealed class CandidateIndex
         _bySheet = bySheet;
     }
 
+    /// <summary>An empty index that grows with <see cref="Add"/> (used by parallel batch formation).</summary>
+    internal static CandidateIndex CreateEmpty() => new([]);
+
+    internal void Add(CellAddress candidate)
+    {
+        if (!_bySheet.TryGetValue(candidate.Sheet, out var sheetBuckets))
+        {
+            sheetBuckets = [];
+            _bySheet[candidate.Sheet] = sheetBuckets;
+        }
+
+        var bucket = GetBucket(candidate.Row);
+        if (!sheetBuckets.TryGetValue(bucket, out var list))
+        {
+            list = [];
+            sheetBuckets[bucket] = list;
+        }
+
+        list.Add(candidate);
+    }
+
+    internal void Clear() => _bySheet.Clear();
+
+    /// <summary>
+    /// True if any candidate falls within <paramref name="range"/>. Walks whichever is smaller: the
+    /// row buckets the range spans, or the buckets that actually hold candidates (a whole-column
+    /// range spans thousands of buckets but a batch usually fills only a few).
+    /// </summary>
+    internal bool AnyInRange(GridRange range)
+    {
+        if (!_bySheet.TryGetValue(range.Start.Sheet, out var sheetBuckets) || sheetBuckets.Count == 0)
+            return false;
+
+        var startBucket = GetBucket(range.Start.Row);
+        var endBucket = GetBucket(range.End.Row);
+        if ((ulong)endBucket - startBucket + 1 <= (ulong)sheetBuckets.Count)
+        {
+            for (var bucket = startBucket; bucket <= endBucket; bucket++)
+            {
+                if (sheetBuckets.TryGetValue(bucket, out var list) && AnyInList(list, range))
+                    return true;
+                if (bucket == uint.MaxValue)
+                    break;
+            }
+
+            return false;
+        }
+
+        foreach (var (bucket, list) in sheetBuckets)
+        {
+            if (bucket >= startBucket && bucket <= endBucket && AnyInList(list, range))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool AnyInList(List<CellAddress> list, GridRange range)
+    {
+        foreach (var candidate in list)
+        {
+            if (candidate.Row >= range.Start.Row && candidate.Row <= range.End.Row &&
+                candidate.Col >= range.Start.Col && candidate.Col <= range.End.Col)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Build the index from a set of candidate cells.</summary>
     internal static CandidateIndex Build(HashSet<CellAddress> candidates)
     {
@@ -1589,4 +1712,15 @@ internal sealed class RangeDependencyIndex
 /// <summary>Result of computing a recalculation order.</summary>
 public sealed record RecalcPlan(
     IReadOnlyList<CellAddress> OrderedCells,
-    IReadOnlyList<CellAddress> CyclicCells);
+    IReadOnlyList<CellAddress> CyclicCells)
+{
+    /// <summary>
+    /// Positions in <see cref="OrderedCells"/> where each topological layer starts, when known.
+    /// Cells of one layer never read one another. Covers the first <see cref="LayeredCount"/> cells;
+    /// null when the plan was not built layer by layer.
+    /// </summary>
+    public IReadOnlyList<int>? LayerStarts { get; init; }
+
+    /// <summary>How many leading cells of <see cref="OrderedCells"/> <see cref="LayerStarts"/> describes.</summary>
+    public int LayeredCount { get; init; }
+}
