@@ -81,6 +81,9 @@ public sealed class NativeBodyRevisionNavigationTests
         {
             var entry = editor.Revisions.Should().ContainSingle().Which;
             RevisionList.ResolveNavigationTarget(fixture.Document, entry).Should().NotBeNull();
+            // Establish native intent while this source is still admitted. Deliberately stale
+            // ownership below must not require another Available-gated Find/capture to run.
+            editor.FindNext("AWAY").Should().BeTrue(); Press(editor, Key.Left); Layout(window);
             if (change == "replace-cell")
             {
                 var replacement = Table.Create(1, 1).Rows[0].Cells[0];
@@ -94,10 +97,17 @@ public sealed class NativeBodyRevisionNavigationTests
                 fixture.Target.Runs[0] = new Run(run.Text, run.Formatting)
                     { Revision = run.Revision, RevisionAuthor = run.RevisionAuthor, RevisionDateXml = run.RevisionDateXml };
             }
-            else editor.AttachDocument(other);
-            editor.FindNext("AWAY").Should().BeTrue(); Press(editor, Key.Left); Layout(window);
+            else
+            {
+                editor.AttachDocument(other);
+                editor.FindNext("AWAY").Should().BeTrue(); Press(editor, Key.Left); Layout(window);
+            }
             var document = editor.Document; var sourceState = Snapshot(fixture.Document); var currentState = Snapshot(document);
-            var caret = (editor.CaretLeft, editor.CaretTop); var checkpoint = editor.CaptureExternalMutationInvocation()!.State;
+            var caret = (editor.CaretLeft, editor.CaretTop); var focus = window.FocusManager!.GetFocusedElement();
+            var currentSession = change == "rebind" ? other : open;
+            // The pure canonical query retains availability as observed; no nullable invocation
+            // or assumed Available identity is required after unreported foreign source writes.
+            var checkpoint = currentSession.GetCommittedState(); var originalCheckpoint = open.GetCommittedState();
             var scroll = 0; editor.ScrollToCaretRequested += OnScroll;
             try
             {
@@ -105,8 +115,10 @@ public sealed class NativeBodyRevisionNavigationTests
                 editor.Document.Should().BeSameAs(document); editor.CellCaretInfo.Should().BeNull();
                 editor.CaretTableCell().Should().BeNull(); editor.SelectedText.Should().BeEmpty();
                 (editor.CaretLeft, editor.CaretTop).Should().Be(caret); scroll.Should().Be(0);
+                window.FocusManager!.GetFocusedElement().Should().BeSameAs(focus);
                 Snapshot(fixture.Document).Should().Be(sourceState); Snapshot(document).Should().Be(currentState);
-                editor.CaptureExternalMutationInvocation()!.State.Should().Be(checkpoint);
+                currentSession.GetCommittedState().Should().Be(checkpoint);
+                open.GetCommittedState().Should().Be(originalCheckpoint);
                 editor.CanUndo.Should().BeFalse(); editor.CanRedo.Should().BeFalse();
             }
             finally { editor.ScrollToCaretRequested -= OnScroll; }
