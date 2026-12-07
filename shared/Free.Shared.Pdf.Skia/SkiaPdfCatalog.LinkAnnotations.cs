@@ -175,7 +175,9 @@ internal static partial class SkiaPdfCatalog
     private static partial Regex LinkSubtypePattern();
     [GeneratedRegex(@"(?<!\S)/Rect\s*\[\s*(?<left>" + PdfNumber + @")\s+(?<bottom>" + PdfNumber + @")\s+(?<right>" + PdfNumber + @")\s+(?<top>" + PdfNumber + @")\s*\]")]
     private static partial Regex AnnotationRectanglePattern();
-    [GeneratedRegex(@"(?<!\S)/A\s*")]
+    // Skia emits each dictionary entry on its own line. Anchor the key, not /Annot or a
+    // /Dest /A name value (and never an authored substring inside a literal URI string).
+    [GeneratedRegex(@"(?m)^[ \t]*/A(?=\s|<)\s*")]
     private static partial Regex AnnotationActionKeyPattern();
     [GeneratedRegex(@"\G(?<number>[0-9]+)\s+0\s+R\b")]
     private static partial Regex AnnotationActionReferencePattern();
