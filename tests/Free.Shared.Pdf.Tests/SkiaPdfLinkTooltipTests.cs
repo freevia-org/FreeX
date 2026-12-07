@@ -99,16 +99,20 @@ public sealed class SkiaPdfLinkTooltipTests
     }
 
     [Theory]
-    [InlineData("vector")]
-    [InlineData("rasterized")]
-    public void NamedDestinationAIsAValueRatherThanAnActionDictionaryKey(string backend)
+    [InlineData("vector", "A")]
+    [InlineData("vector", "/A")]
+    [InlineData("vector", "A\n/A")]
+    [InlineData("rasterized", "A")]
+    [InlineData("rasterized", "/A")]
+    [InlineData("rasterized", "A\n/A")]
+    public void NamedDestinationAIsAValueRatherThanAnActionDictionaryKey(string backend, string target)
     {
         var document = new PdfContentDocument([
-            new PdfContentPage(100, 80, [], [new PdfLinkOverlay(10, 9, 20, 13, null, AuthoredTooltip, "A")]),
-            new PdfContentPage(120, 90, [], NamedDestinations: [new PdfNamedDestination("A", 12, 20)])]);
+            new PdfContentPage(100, 80, [], [new PdfLinkOverlay(10, 9, 20, 13, null, AuthoredTooltip, target)]),
+            new PdfContentPage(120, 90, [], NamedDestinations: [new PdfNamedDestination(target, 12, 20)])]);
         using var pdf = PdfDocument.Open(Export(backend, document));
         var annotation = Links(pdf, 1).Should().ContainSingle().Which;
-        NamedTarget(annotation).Should().Be("A"); annotation.Content.Should().Be(AuthoredTooltip);
+        NamedTarget(annotation).Should().Be(target); annotation.Content.Should().Be(AuthoredTooltip);
     }
 
     [Theory]
@@ -117,7 +121,7 @@ public sealed class SkiaPdfLinkTooltipTests
     [InlineData("legacy-raster")]
     public void PdfLookingUriSubstringsAreNeverTreatedAsAnnotationFields(string backend)
     {
-        const string authored = "https://example.invalid/path?x=/Contents <41> /A 2 0 R /Dest /A";
+        const string authored = "https://example.invalid/path?x=/Contents <41>\n/A 2 0 R /Dest /A";
         var document = new PdfContentDocument([new PdfContentPage(100, 80, [], [new PdfLinkOverlay(10, 10, 20, 10, authored, AuthoredTooltip)])]);
         var bytes = Export(backend, document);
         using var native = PdfDocument.Open(OriginalRevision(bytes)); using var updated = PdfDocument.Open(bytes);
