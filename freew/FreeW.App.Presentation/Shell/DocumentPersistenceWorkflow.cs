@@ -310,7 +310,8 @@ public sealed class DocumentPersistenceWorkflow
     public DocumentSaveCompatibilityPlan BuildSaveCompatibilityPlan(TextDocument document, DocumentSaveTarget target) =>
         DocumentSaveCompatibilityPlanner.Build(document, target);
 
-    public void Save(TextDocument document, DocumentSaveTarget target, DateTime? expectedLastWriteTimeUtc = null)
+    public void Save(TextDocument document, DocumentSaveTarget target, DateTime? expectedLastWriteTimeUtc = null,
+        bool retainSaveMetadata = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(target);
@@ -333,7 +334,10 @@ public sealed class DocumentPersistenceWorkflow
 
         AtomicFileWriter.ReplaceTarget(temporaryFile.Path, target.Path);
         temporaryFile.Commit();
-        saveStamp.Commit();
+        // A copy receives fresh package metadata, but it does not become the open document's
+        // saved version. Dispose restores its original metadata before the success receipt.
+        if (retainSaveMetadata)
+            saveStamp.Commit();
     }
 
     private static string ResolveSaveExtension(string? currentPath, string? preferredExtension)

@@ -169,7 +169,8 @@ public sealed class DocumentFileExecutionCoordinator
                 _persistence.Save(
                     request.Document,
                     request.Target,
-                    conflictPreparation.ExpectedLastWriteTimeUtc);
+                    conflictPreparation.ExpectedLastWriteTimeUtc,
+                    retainSaveMetadata: request.Kind == DocumentSaveExecutionKind.Save);
             }
             catch (DocumentExternallyModifiedException)
             {
