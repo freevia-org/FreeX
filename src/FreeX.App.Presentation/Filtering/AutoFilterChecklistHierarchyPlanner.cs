@@ -8,6 +8,12 @@ namespace FreeX.App.Presentation.Filtering;
 /// </summary>
 public static class AutoFilterChecklistHierarchyPlanner
 {
+    /// <summary>
+    /// Excel shows at most 10,000 unique values in an AutoFilter checklist. This is a display
+    /// limit only: callers keep the full item collection for search, selection, and filter apply.
+    /// </summary>
+    public const int MaximumVisibleValueItems = 10_000;
+
     public static IReadOnlyList<AutoFilterChecklistRow> CreateRows(
         IEnumerable<AutoFilterDialogItem> items,
         string? searchText,
@@ -18,7 +24,12 @@ public static class AutoFilterChecklistHierarchyPlanner
         ArgumentNullException.ThrowIfNull(items);
         culture ??= CultureInfo.CurrentCulture;
         var allItems = items.ToList();
-        var visibleItems = AutoFilterDialogCriteriaPlanner.FilterItems(allItems, searchText);
+        // Search the complete value set before applying Excel's checklist display cap. This lets
+        // users find values beyond the first 10,000 while leaving selection/apply state in the
+        // caller's full item collection unchanged.
+        var visibleItems = AutoFilterDialogCriteriaPlanner.FilterItems(allItems, searchText)
+            .Take(MaximumVisibleValueItems)
+            .ToList();
         var hasSearch = !string.IsNullOrWhiteSpace(searchText);
         bool IsExpanded(string key) => collapsedGroups?.Contains(key) != true &&
             (hasSearch || expandedGroups?.Contains(key) == true);

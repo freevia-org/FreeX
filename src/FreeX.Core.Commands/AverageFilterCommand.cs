@@ -14,23 +14,8 @@ public sealed class AverageFilterCommand : IWorkbookCommand
     // model in sync with the interactively-applied Above/Below Average criterion, so it round-trips
     // through XlsxWorksheetAutoFilterXmlMapper instead of being silently dropped on save.
     //
-    // R106-commands-autofilter-table-sync-1: WorksheetAutoFilterColumnSync above is a no-op whenever
-    // _range is a structured table's own Range -- unlike the sibling TopBottomFilterCommand (<top10>)
-    // and FilterConditionCommand (<customFilters>), this command intentionally does NOT mirror its
-    // criterion into the table's own FilterColumns model yet. A raw <dynamicFilter> passthrough into
-    // a table's <autoFilter> (the same NativeFilterXmls approach TopBottomFilterCommand uses for
-    // <top10>) was attempted and reverted: it crashes
-    // ClosedXML.Excel.XLWorkbook.LoadAutoFilterColumns with a NullReferenceException the moment
-    // FreeX's own real Load path (XlsxFileAdapter -> OpenClosedXmlWorkbookWithSanitizationFallback)
-    // re-opens the saved file -- verified via a failing round-trip test. FreeX already has to work
-    // around the identical ClosedXML limitation for WORKSHEET-level <dynamicFilter> elements
-    // (XlsxClosedXmlLoadPackageSanitizer.HasWorksheetDynamicFilters/RemoveWorksheetDynamicFilters
-    // strips them from xl/worksheets/*.xml before handing the package to ClosedXML), but that
-    // scan+strip does not yet extend to xl/tables/*.xml parts. Until that Core.IO gap is closed,
-    // writing a table-level <dynamicFilter> would trade a silent-drop bug for a load crash, which is
-    // strictly worse -- so this command is left writing ONLY the (harmless, already-covered)
-    // worksheet-level AutoFilter model for now. See the R106 fix round's siblingLeads.
     private List<WorksheetAutoFilterColumnModel>? _previousAutoFilterColumns;
+    private StructuredTableFilterColumnSnapshot? _previousTableFilterColumns;
 
     public string Label => _above ? "Above Average Filter" : "Below Average Filter";
 
@@ -71,6 +56,19 @@ public sealed class AverageFilterCommand : IWorkbookCommand
                 DateGroups: [],
                 NativeFiltersAttributes: null,
                 NativeFilterXmls: []));
+
+        _previousTableFilterColumns = StructuredTableFilterColumnSync.Apply(
+            sheet,
+            _range,
+            (int)_filterColOffset,
+            new StructuredTableFilterColumnModel(
+                (int)_filterColOffset,
+                Values: [],
+                IncludeBlank: false)
+            {
+                DynamicFilter = new WorksheetAutoFilterDynamicFilterModel(
+                    Type: _above ? "aboveAverage" : "belowAverage")
+            });
 
         var filterCol = _range.Start.Col + _filterColOffset;
         // table-semantics-F1: see FilterHiddenRowUpdater.GetFilterableFirstRow -- a headerless
@@ -155,20 +153,22 @@ public sealed class AverageFilterCommand : IWorkbookCommand
     /// UndoRedoStack.Push clears the redo stack, destroying a real edit the user could have redone.
     ///
     /// <para>The decision is POST-HOC and reads the command's own undo record, which is by
-    /// construction the complete list of what Apply writes: Revert restores exactly
-    /// <c>_previousAutoFilterColumns</c> and <c>_undoSnapshot</c>, so if neither differs from the
+    /// construction the complete list of what Apply writes: Revert restores both AutoFilter
+    /// snapshots and <c>_undoSnapshot</c>, so if none differs from the
     /// sheet, nothing was written. Nothing here mirrors the edit, so nothing here can drift from
     /// it.</para>
     /// </summary>
     private bool NothingChanged(Sheet? sheet) =>
         sheet is not null
         && WorksheetAutoFilterColumnSync.Unchanged(sheet, _range, _previousAutoFilterColumns)
+        && StructuredTableFilterColumnSync.Unchanged(sheet, _previousTableFilterColumns)
         && (!_undoSnapshot.HasSnapshot || _undoSnapshot.Matches(sheet));
 
     public void Revert(ICommandContext ctx)
     {
         var sheet = ctx.GetSheet(_sheetId);
         WorksheetAutoFilterColumnSync.Restore(sheet, _range, _previousAutoFilterColumns);
+        StructuredTableFilterColumnSync.Restore(sheet, _previousTableFilterColumns);
 
         if (!_undoSnapshot.HasSnapshot)
             return;
