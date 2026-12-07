@@ -30,6 +30,23 @@ public sealed class SkiaPdfLinkTooltipTests
     }
 
     [Theory]
+    [InlineData("vector")]
+    [InlineData("rasterized")]
+    [InlineData("legacy-raster")]
+    public void AddingContentsDoesNotReencodeTheNativeNonAsciiUri(string backend)
+    {
+        const string iri = "https://example.invalid/Δοκιμή/漢字?q=🎼";
+        var document = new PdfContentDocument([new PdfContentPage(100, 80, [], [new PdfLinkOverlay(10, 10, 20, 10, iri, AuthoredTooltip)])]);
+        var bytes = Export(backend, document);
+        using var native = PdfDocument.Open(OriginalRevision(bytes)); using var updated = PdfDocument.Open(bytes);
+        var original = native.GetPage(1).GetHyperlinks().Should().ContainSingle().Which;
+        var current = updated.GetPage(1).GetHyperlinks().Should().ContainSingle().Which;
+        // Preserve the native target representation; this is not a new URI-normalization policy.
+        current.Uri.Should().Be(original.Uri); current.Bounds.Should().Be(original.Bounds);
+        current.Annotation.Content.Should().Be(AuthoredTooltip);
+    }
+
+    [Theory]
     [InlineData("vector", null)]
     [InlineData("vector", "")]
     [InlineData("vector", "  ")]
@@ -201,6 +218,12 @@ public sealed class SkiaPdfLinkTooltipTests
             after.Data.ToArray().Should().Equal(before.Data.ToArray(), "annotation updates must not rewrite content, fonts or images"); streams++;
         }
         streams.Should().BeGreaterThan(2); Encoding.Latin1.GetString(originalBytes).Should().Contain("/FontFile2");
+    }
+
+    private static byte[] OriginalRevision(byte[] bytes)
+    {
+        var end = Regex.Match(Encoding.Latin1.GetString(bytes), @"\nstartxref\n\d+\n%%EOF\n");
+        end.Success.Should().BeTrue(); return bytes[..(end.Index + end.Length)];
     }
 
     private sealed class OutputStream(string kind) : Stream
