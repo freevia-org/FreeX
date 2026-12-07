@@ -319,6 +319,54 @@ public sealed class OpenDocumentExternalMutationProducerTests
         GC.KeepAlive(open); GC.KeepAlive(peer);
     });
 
+    [Theory]
+    [InlineData("join")]
+    [InlineData("paste")]
+    public Task StructuralNotePlansKeepAnnotationResourcesCoupledThroughMixedReplay(string gesture) => Run(() =>
+    {
+        var document = Document(); document.Blocks[0] = new Paragraph("BODY");
+        var source = new Paragraph("A"); source.Runs[0].CommentId = 7;
+        var note = new Footnote(55, ""); note.Content.Clear(); note.Content.Add(source);
+        if (gesture == "join") note.Content.Add(new Paragraph("B"));
+        document.Footnotes[55] = note;
+        var anchor = new Paragraph(); anchor.Runs.Add(new Run("") { FootnoteId = 55 }); document.Blocks.Add(anchor);
+        var original = new Comment(7, "Live note annotation"); var orphan = new Comment(8, "Imported orphan");
+        document.Comments[7] = original; document.Comments[8] = orphan;
+        using var open = new OpenDocumentEditingSession(document);
+        var grouping = new DocumentEditingSession(); using var groupingLease = open.AttachBodyView(grouping);
+        using var body = new DocumentView(); using var actor = new DocumentView(); body.AttachDocument(open);
+        actor.AttachNoteDocument(new TextDocument(), open, 55, true, "1"); Layout(body); Layout(actor);
+        var beforeText = note.Content.Select(paragraph => paragraph.PlainText).ToArray(); var before = open.GetCommittedState();
+        grouping.Commands.BeginUndoGroup();
+
+        if (gesture == "join")
+        { actor.FindNext("B").Should().BeTrue(); Send(actor, Key.Left); Send(actor, Key.Back); }
+        else
+        { actor.FindNext("A").Should().BeTrue(); actor.PastePlainText("X\nY").Should().BeTrue(); }
+        var editedText = gesture == "join" ? new[] { "AB" } : new[] { "X", "Y" };
+        note.Content.Select(paragraph => paragraph.PlainText).Should().Equal(editedText);
+        grouping.TryReplaceBodyText(new(new(0, 4), new(0, 4)), "X", null, out _).Should().BeTrue();
+        grouping.Commands.Execute(new PruneOrphanedDocumentResourcesCommand(document));
+        grouping.Commands.CommitUndoGroup("Structural note and body source edits");
+        document.Comments.Should().NotContainKey(8);
+        if (gesture == "join") document.Comments[7].Should().BeSameAs(original);
+        else document.Comments.Should().NotContainKey(7);
+        var accepted = open.GetCommittedState();
+
+        body.Undo();
+
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("BODY");
+        note.Content.Select(paragraph => paragraph.PlainText).Should().Equal(beforeText);
+        document.Comments[7].Should().BeSameAs(original); document.Comments[8].Should().BeSameAs(orphan);
+        open.GetCommittedState().Identity.Should().Be(before.Identity);
+        body.Redo(); ((Paragraph)document.Blocks[0]).PlainText.Should().Be("BODYX");
+        note.Content.Select(paragraph => paragraph.PlainText).Should().Equal(editedText);
+        document.Comments.Should().NotContainKey(8);
+        if (gesture == "join") document.Comments[7].Should().BeSameAs(original);
+        else document.Comments.Should().NotContainKey(7);
+        open.GetCommittedState().Identity.Should().Be(accepted.Identity);
+    });
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference EditPruneAndRetire(OpenDocumentEditingSession open)
     {
