@@ -5034,20 +5034,32 @@ public sealed partial class MainWindow : Window
 
     private async Task InspectDocumentAsync()
     {
-        var result = DocumentInspector.Inspect(_editor.Document);
+        var host = CaptureFileInvocation();
+        var editor = _editor;
+        if (!IsFileInvocationCurrent(host) || editor.CaptureExternalMutationInvocation() is not { } invocation)
+            return;
+
+        var result = DocumentInspector.Inspect(invocation.Document);
         var dialog = new DocumentInspectorDialog(result);
         await dialog.ShowDialog(this);
-        if (dialog.Choice is not { } choice)
+        if (dialog.Choice is not { } choice || !IsFileInvocationCurrent(host)
+            || !ReferenceEquals(editor, _editor) || !editor.IsExternalMutationInvocationCurrent(invocation))
             return;
 
         if (choice.Any)
-            _editor.ApplyInspectorRemovals(choice);
+            editor.ApplyInspectorRemovals(choice);
+
+        // The accepted removal changes its source checkpoint. Native refresh/committed observers
+        // can also retire or replace this host, so don't announce success or focus a new document.
+        if (!IsFileInvocationCurrent(host) || !ReferenceEquals(editor, _editor)
+            || !editor.IsExternalMutationInvocationCurrent(invocation, requireUnchangedSource: false))
+            return;
 
         var text = BackstageInfoSafetyPanePlanner.ResolveText(UiText.Get);
         _status.Text = choice.Any
             ? text.SelectedDataRemovedStatus
             : text.InspectorCompletedStatus;
-        _editor.Focus();
+        editor.Focus();
     }
 
     private async Task CheckAccessibilityAsync()
