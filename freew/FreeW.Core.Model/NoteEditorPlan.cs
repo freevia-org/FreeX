@@ -95,6 +95,14 @@ public static class NoteEditorPlanner
         if (command is null || !NoteLiteralEditPlanner.TryOffset(address.Paragraph, start, out var from)) return null;
         return new(address.Owner, [command], address.Paragraph, from + text.Length);
     }
+    public static NoteEditorPlan? NamedStyleLiteral(NoteParagraphAddress address, NoteTextPoint point,
+        string text, RunFormatting formatting, string styleId, out NamedStyleTextInputCommand? command)
+    {
+        command = NamedStyleTextInputCommand.ForNote(address, point, text, formatting, styleId);
+        return command is null ? null : new(address.Owner, [command], address.Paragraph,
+            command.PlannedCaretOffset);
+    }
+
     public static NoteEditorPlan? LiteralRuns(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
         IReadOnlyList<NoteLiteralFragment> fragments)
     {

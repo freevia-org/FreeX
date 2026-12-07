@@ -377,7 +377,8 @@ public sealed partial class DocumentView
     }
 
     private RunFormatting FontCaretFormatting(FontTarget target) =>
-        _pendingFontFormatting is { } pending && SameFontInsertionTarget(pending.Target, target)
+        target.Collapsed && CurrentPendingNamedStyle() is { } named && ReferenceEquals(named.Paragraph, target.CaretParagraph)
+            ? named.Formatting : _pendingFontFormatting is { } pending && SameFontInsertionTarget(pending.Target, target)
             ? pending.Formatting : target.Owner == FontOwner.Body && _pendingRunFmt is { } bodyPending
                 ? bodyPending : target.CaretParagraph!.Runs.Count == 0
                     ? target.CaretParagraph.MarkFormatting ?? RunFormatting.Default
@@ -394,6 +395,7 @@ public sealed partial class DocumentView
             var formatting = transform(FontCaretFormatting(target));
             _pendingFontFormatting = new(target, formatting, CaptureTextCaretState());
             if (target.Owner == FontOwner.Body) _pendingRunFmt = formatting;
+            UpdatePendingNamedStyleFormatting(formatting);
             return;
         }
         if (target.Note is { } note)
@@ -483,6 +485,7 @@ public sealed partial class DocumentView
 
     private RunFormatting? PendingFontFormattingForCurrentCaret(Paragraph paragraph, int offset)
     {
+        if (CurrentPendingNamedStyle() is { } named && ReferenceEquals(named.Paragraph, paragraph)) return named.Formatting;
         if (_pendingFontFormatting is { } pending)
         {
             var target = ResolveFontTarget();
@@ -519,6 +522,7 @@ public sealed partial class DocumentView
 
     private void DiscardFontPendingAfterCaretMove()
     {
+        RetireStalePendingNamedStyle();
         if (_pendingFontFormatting is { } pending && !SameClipboardCaret(pending.Caret, CaptureTextCaretState()))
             ClearPendingFontFormatting();
     }
@@ -569,5 +573,6 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private void ClearPendingFontFormatting() { _pendingFontFormatting = null; _pendingRunFmt = null; }
+    private void ClearPendingFontFormatting()
+    { _pendingFontFormatting = null; _pendingRunFmt = null; _pendingNamedStyle = null; }
 }

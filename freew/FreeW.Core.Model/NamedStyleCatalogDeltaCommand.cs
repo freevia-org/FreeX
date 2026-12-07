@@ -32,13 +32,15 @@ public sealed class NamedStyleCatalogDeltaCommand : IDocumentCommand, IDocumentC
     }
     internal static DocumentStyle CopyDefinition(DocumentStyle style) => new(style)
     { Paragraph = style.Paragraph with { TabStops = style.Paragraph.TabStops.ToArray() } };
-    internal static bool SameDefinition(DocumentStyle a, DocumentStyle b) => a.Id == b.Id && a.Name == b.Name
+    internal static bool SameDefinitionExceptParagraph(DocumentStyle a, DocumentStyle b) => a.Id == b.Id && a.Name == b.Name
         && a.Type == b.Type && a.BasedOnStyleId == b.BasedOnStyleId && a.IsDefault == b.IsDefault
         && a.NextStyleId == b.NextStyleId && a.LinkedStyleId == b.LinkedStyleId && a.QuickFormat == b.QuickFormat
         && a.HiddenFromUi == b.HiddenFromUi && a.OutlineLevel == b.OutlineLevel && a.Run == b.Run
+        && a.TableBorders == b.TableBorders && a.PreservedTableStyleXml == b.PreservedTableStyleXml
+        && a.PreservedNumbering == b.PreservedNumbering;
+    internal static bool SameDefinition(DocumentStyle a, DocumentStyle b) => SameDefinitionExceptParagraph(a, b)
         && (a.Paragraph with { TabStops = b.Paragraph.TabStops }) == b.Paragraph
-        && a.Paragraph.TabStops.SequenceEqual(b.Paragraph.TabStops) && a.TableBorders == b.TableBorders
-        && a.PreservedTableStyleXml == b.PreservedTableStyleXml && a.PreservedNumbering == b.PreservedNumbering;
+        && a.Paragraph.TabStops.SequenceEqual(b.Paragraph.TabStops);
     public int EstimatedBytes => 256 + _before.Length * 32 + _added.Length * 512;
     public string Label => "Add Built-in Style";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
