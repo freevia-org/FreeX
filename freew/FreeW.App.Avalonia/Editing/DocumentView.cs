@@ -26054,6 +26054,16 @@ public sealed partial class DocumentView : Control
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
     {
+        if (_nativeNoteCaret is { } note)
+        {
+            if (!NativeNoteTargetIsCurrent(note.Target)
+                || _nativeNoteAnchor is { } stale && !NativeNoteTargetIsCurrent(stale.Target)) return null;
+            var offset = _nativeNoteAnchor is { } anchor
+                && ReferenceEquals(anchor.Target.Address.Paragraph, note.Target.Address.Paragraph)
+                ? Math.Min(anchor.Offset, note.Offset) : note.Offset;
+            return TryMapCellFindBoundary(NoteKeyboardParagraph(note.Target), offset, false, out var source)
+                ? (note.Target.Address.Paragraph, source) : null;
+        }
         if (_bodyNestedCaret is { } nested)
         {
             if (!BodyNestedCurrent(nested.Target)) return null;
