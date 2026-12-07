@@ -21682,6 +21682,7 @@ public sealed partial class DocumentView : Control
 
         if (TrackChangesEnabled)
         {
+            (string Author, string? Date)? revision = null;
             for (var paraIndex = startParaIndex; paraIndex <= endParaIndex; paraIndex++)
             {
                 var para = cell.Paragraphs[paraIndex];
@@ -21690,13 +21691,10 @@ public sealed partial class DocumentView : Control
                 var hi = paraIndex == endParaIndex ? endOffset : cells.Count;
                 if (hi <= lo)
                     continue;
+                revision ??= (RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
+                var deletion = new TrackedCellRangeDeletionEdit(lo, hi, revision.Value.Author, revision.Value.Date);
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(
-                    entry.TableBlock, entry.Row, entry.Col, paraIndex,
-                    p =>
-                    {
-                        var (marked, _) = MarkCellsDeleted(ParaCells(p), lo, hi);
-                        SetRuns(p, marked);
-                    }));
+                    entry.TableBlock, entry.Row, entry.Col, paraIndex, deletion.Apply));
             }
             return endParaIndex > startParaIndex || endOffset > startOffset;
         }
@@ -21745,13 +21743,9 @@ public sealed partial class DocumentView : Control
     {
         if (hi <= lo)
             return false;
+        var deletion = new TrackedCellRangeDeletionEdit(lo, hi, RevisionAuthor, _editingSession.RevisionDateXmlForEdit());
         _bus.Execute(new ReplaceCellParagraphRunsCommand(
-            entry.TableBlock, entry.Row, entry.Col, paraIndex,
-            p =>
-            {
-                var (marked, _) = MarkCellsDeleted(ParaCells(p), lo, hi);
-                SetRuns(p, marked);
-            }));
+            entry.TableBlock, entry.Row, entry.Col, paraIndex, deletion.Apply));
         return true;
     }
 
