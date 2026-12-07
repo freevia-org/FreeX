@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Free.Shared.Ribbon;
+using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Services;
 using FreeX.Core.Model;
 
@@ -16,9 +17,12 @@ public partial class MainWindow
 {
     private readonly PasteOptionsTracker _pasteOptionsTracker = new();
     private Button? _pasteOptionsButton;
+    private Button? _quickAnalysisSelectionButton;
     private bool _pasteOptionsCtrlAlone;
 
     internal Button? PasteOptionsButtonForTest => _pasteOptionsButton;
+    internal Button? QuickAnalysisSelectionButtonForTest => _quickAnalysisSelectionButton;
+    internal Workbook WorkbookForTest => _workbook;
 
     private void RefreshPasteOptionsButton()
     {
@@ -38,6 +42,74 @@ public partial class MainWindow
         Canvas.SetLeft(_pasteOptionsButton, Math.Max(0, left));
         Canvas.SetTop(_pasteOptionsButton, Math.Max(0, top));
         _pasteOptionsButton.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshQuickAnalysisSelectionButton()
+    {
+        var selection = QuickAnalysisSelectionAffordancePlanner.Plan(
+            _workbook.GetSheet(_currentSheetId),
+            SheetGrid.SelectedRange);
+        if (selection is not { } range || SheetGrid.Viewport is not { } viewport)
+        {
+            HideQuickAnalysisSelectionButton();
+            return;
+        }
+
+        EnsureQuickAnalysisSelectionButton();
+        const double buttonSize = 24;
+        var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
+            range,
+            viewport,
+            SheetGrid.ActualRowHeaderWidth,
+            SheetGrid.EffectiveColHeaderHeight);
+        var left = anchor.X;
+        if (_pasteOptionsButton is { Visibility: Visibility.Visible })
+            left += _pasteOptionsButton.ActualWidth + 2;
+        var top = anchor.Y;
+        left = Math.Min(left, Math.Max(0, CommentOverlay.ActualWidth - buttonSize));
+        top = Math.Min(top, Math.Max(0, CommentOverlay.ActualHeight - buttonSize));
+        Canvas.SetLeft(_quickAnalysisSelectionButton!, Math.Max(0, left));
+        Canvas.SetTop(_quickAnalysisSelectionButton!, Math.Max(0, top));
+        _quickAnalysisSelectionButton!.Visibility = Visibility.Visible;
+    }
+
+    internal void RefreshQuickAnalysisSelectionButtonForTest() => RefreshQuickAnalysisSelectionButton();
+
+    private void HideQuickAnalysisSelectionButton()
+    {
+        if (_quickAnalysisSelectionButton is { Visibility: not Visibility.Collapsed })
+            _quickAnalysisSelectionButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void EnsureQuickAnalysisSelectionButton()
+    {
+        if (_quickAnalysisSelectionButton is not null)
+            return;
+
+        _quickAnalysisSelectionButton = new Button
+        {
+            Width = 24,
+            Height = 24,
+            Padding = new Thickness(0),
+            Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xC6, 0xC6, 0xC6)),
+            BorderThickness = new Thickness(1),
+            Focusable = false,
+            Visibility = Visibility.Collapsed,
+            ToolTip = "Quick Analysis",
+            Content = new TextBlock
+            {
+                Text = "⚡",
+                FontFamily = new FontFamily("Segoe UI Symbol"),
+                FontSize = 16,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            },
+        };
+        AutomationProperties.SetAutomationId(_quickAnalysisSelectionButton, "QuickAnalysisSelectionButton");
+        AutomationProperties.SetName(_quickAnalysisSelectionButton, "Quick Analysis");
+        _quickAnalysisSelectionButton.Click += (_, _) => ShowQuickAnalysisMenu();
+        CommentOverlay.Children.Add(_quickAnalysisSelectionButton);
     }
 
     private void HidePasteOptionsButton()

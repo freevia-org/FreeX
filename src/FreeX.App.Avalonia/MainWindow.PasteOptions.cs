@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Free.Shared.Ribbon;
 using Free.Shared.Ribbon.Avalonia;
+using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Services;
 using FreeX.Core.Model;
 
@@ -21,6 +22,9 @@ public partial class MainWindow
     private bool _pasteOptionsCtrlAlone;
 
     private Button? _pasteOptionsButton;
+    private Button? _quickAnalysisSelectionButton;
+
+    internal Button? QuickAnalysisSelectionButtonForTest => _quickAnalysisSelectionButton;
 
     private void AddPasteOptionsOverlay(Canvas overlay, ViewportModel viewport, bool showHeadings, double zoomFactor)
     {
@@ -71,6 +75,73 @@ public partial class MainWindow
             AddHandler(KeyDownEvent, PasteOptions_KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
             AddHandler(KeyUpEvent, PasteOptions_KeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         }
+    }
+
+    private void AddQuickAnalysisSelectionOverlay(Canvas overlay, ViewportModel viewport, bool showHeadings, double zoomFactor)
+    {
+        _quickAnalysisSelectionButton = null;
+        if (QuickAnalysisSelectionAffordancePlanner.Plan(_session.ActiveSheet, _session.SelectedRange) is not { } range ||
+            viewport.RowMetrics.Count == 0 || viewport.ColMetrics.Count == 0)
+        {
+            return;
+        }
+
+        const double buttonSize = 24;
+        const double pasteOptionsWidth = 66;
+        var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
+            range,
+            viewport,
+            showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
+            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0);
+        var desiredLeft = anchor.X + (_pasteOptionsButton is null ? 0 : pasteOptionsWidth + 2);
+        var desiredTop = anchor.Y;
+        var button = new Button
+        {
+            Width = buttonSize,
+            Height = buttonSize,
+            MinWidth = buttonSize,
+            MinHeight = buttonSize,
+            Padding = new Thickness(0),
+            Background = Brushes.White,
+            BorderBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xC6, 0xC6, 0xC6)),
+            BorderThickness = new Thickness(1),
+            Focusable = false,
+            Content = new TextBlock
+            {
+                Text = "⚡",
+                FontFamily = new FontFamily("Segoe UI Symbol"),
+                FontSize = 16,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+            },
+        };
+        ToolTip.SetTip(button, "Quick Analysis");
+        AutomationProperties.SetAutomationId(button, "QuickAnalysisSelectionButton");
+        AutomationProperties.SetName(button, "Quick Analysis");
+        button.Click += (_, _) => RunGuarded(ShowQuickAnalysisDialogAsync);
+        Canvas.SetLeft(button, desiredLeft);
+        Canvas.SetTop(button, desiredTop);
+        overlay.Children.Add(button);
+        _quickAnalysisSelectionButton = button;
+
+        void Reclamp()
+        {
+            var maxLeft = overlay.Bounds.Width > 0 ? Math.Max(0, overlay.Bounds.Width - button.Bounds.Width) : desiredLeft;
+            var maxTop = overlay.Bounds.Height > 0 ? Math.Max(0, overlay.Bounds.Height - button.Bounds.Height) : desiredTop;
+            Canvas.SetLeft(button, Math.Max(0, Math.Min(desiredLeft, maxLeft)));
+            Canvas.SetTop(button, Math.Max(0, Math.Min(desiredTop, maxTop)));
+        }
+
+        overlay.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty)
+                Reclamp();
+        };
+        button.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty)
+                Reclamp();
+        };
     }
 
     /// <summary>
